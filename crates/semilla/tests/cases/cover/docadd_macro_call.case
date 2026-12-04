@@ -76,7 +76,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ macro make!#0
+~ change set
+└─ ~ step 0 "Add a doc to the macro call."
+   └─ ~ [1] add comment "/// The new doc.\n/// One more line." before { make!(three); }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-6 item `make!(three);` -> src/lib.rs:6-8 item `/// The new doc. /// One more line. make!(three …`
+      ├─ + added src/lib.rs:6-6 doc `/// The new doc.`
+      └─ + added src/lib.rs:7-7 doc `/// One more line.`
 

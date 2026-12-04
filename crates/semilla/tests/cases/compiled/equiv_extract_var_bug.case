@@ -63,28 +63,18 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `shop::total` (src/lib.rs:1): graph changes: +1 check, +1 panic, −1 check, −1 panic, 1 changed check, +3 arrows, −3 arrows; MIR changes
-              + check `overflow: n + p` (src/lib.rs:2)
-              + arrow check `overflow: n + p` (src/lib.rs:2) → check `overflow: sum + 1` (src/lib.rs:3) (ok)
-              + arrow check `overflow: n + p` (src/lib.rs:2) → panic `overflow` (src/lib.rs:2) (fail)
-              + panic `overflow` (src/lib.rs:2)
-              − check `overflow: n * p` (src/lib.rs:-2)
-              − arrow check `overflow: n * p` (src/lib.rs:-2) → check `overflow: n * p + 1` (src/lib.rs:-2) (ok)
-              − arrow check `overflow: n * p` (src/lib.rs:-2) → panic `overflow` (src/lib.rs:-2) (fail)
-              − panic `overflow` (src/lib.rs:-2)
+        differs: `shop::total` (src/lib.rs:1): same structure: 2 changed checks; MIR changes
+              ~ check `overflow: n * p` → `overflow: n + p` (src/lib.rs:-2, src/lib.rs:2)
               ~ check `overflow: n * p + 1` → `overflow: sum + 1` (src/lib.rs:-2, src/lib.rs:3)
-              + arrow entry (src/lib.rs:1) → check `overflow: n + p` (src/lib.rs:2)
-              − arrow entry (src/lib.rs:-1) → check `overflow: n * p` (src/lib.rs:-2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   └─ ~ fn total   (2 other)
-      ├─ + S0: let sum = n + p ;
-      └─ ~ tail: sum + 1   (1 other)
-         └─ ~ lhs: sum   ⟦n * p⟧→⟦sum⟧
+~ change set
+└─ ~ step 0 "Take the sum out into a variable."
+   └─ ~ [1] replace { n * p + 1 } => { let sum = n + p; sum + 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-3 fn total -> src/lib.rs:1-4 fn total
+      └─ ~ group src/lib.rs:2-2 expr `n * p + 1` -> src/lib.rs:2-2 stmt `let sum = n + p …`, src/lib.rs:3-3 expr `sum + 1`
 

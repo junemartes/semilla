@@ -103,7 +103,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 13 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::emit` (src/lib.rs:1): graph changes: +1 branch, +5 calls, +3 drops, +1 loop, +1 try, −4 drops, −1 for, −1 try, +15 arrows, −10 arrows; MIR changes
+        differs: `depot::emit` (src/lib.rs:1): graph changes: +1 branch, +5 calls, +2 drops, +1 loop, −3 drops, −1 for, 1 changed `drop` point, 1 changed `try` point, +14 arrows, −9 arrows; MIR changes
               + call `alloc::string::String::new` (src/lib.rs:2)
               + arrow call `alloc::string::String::new` (src/lib.rs:2) → loop `loop` (src/lib.rs:3) (return)
               + loop `loop` (src/lib.rs:3)
@@ -115,8 +115,6 @@ step 0  "the change"
               + branch `names.next()` (src/lib.rs:5)
               + arrow branch `names.next()` (src/lib.rs:5) → drop `buf: alloc::string::String` (src/lib.rs:11) (core::option::Option::None)
               + arrow branch `names.next()` (src/lib.rs:5) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6) (core::option::Option::Some)
-              + drop `buf: alloc::string::String` (src/lib.rs:11)
-              + arrow drop `buf: alloc::string::String` (src/lib.rs:11) → drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11)
               + call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6)
               + arrow call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6) → call `alloc::string::String::push_str` (src/lib.rs:6) (return)
               + drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11)
@@ -125,30 +123,29 @@ step 0  "the change"
               + arrow call `alloc::string::String::push_str` (src/lib.rs:6) → drop `name: alloc::string::String` (src/lib.rs:6) (return)
               + drop `name: alloc::string::String` (src/lib.rs:6)
               + arrow drop `name: alloc::string::String` (src/lib.rs:6) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:9)
-              + try `write(out, &buf)?` (src/lib.rs:9); callees `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::FromResidual<core::result::Result<!, alloc::string::String>>>::from_residual`, `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::Try>::branch`
-              + arrow try `write(out, &buf)?` (src/lib.rs:9) → loop `loop` (src/lib.rs:3) (continue)
-              + arrow try `write(out, &buf)?` (src/lib.rs:9) → drop `buf: alloc::string::String` (src/lib.rs:11) (exit)
               − for `names` (src/lib.rs:-2); callees `<alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>> as core::iter::traits::collect::IntoIterator>::into_iter`, `alloc::boxed::iter::<impl core::iter::traits::iterator::Iterator for alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>>::next`
               − arrow for `names` (src/lib.rs:-2) → drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) (done)
               − arrow for `names` (src/lib.rs:-2) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:-3) (next)
               − drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
               − arrow drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) → return (src/lib.rs:-6)
-              − try `write(out, &name)?` (src/lib.rs:-3); callees `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::FromResidual<core::result::Result<!, alloc::string::String>>>::from_residual`, `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::Try>::branch`
-              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (continue)
-              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (exit)
               − drop `name: alloc::string::String` (src/lib.rs:-4)
               − arrow drop `name: alloc::string::String` (src/lib.rs:-4) → for `names` (src/lib.rs:-2)
               − drop `name: alloc::string::String` (src/lib.rs:-4)
               − arrow drop `name: alloc::string::String` (src/lib.rs:-4) → drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
-              − drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
-              − arrow drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) → return (src/lib.rs:-6)
+              ~ try `write(out, &name)?` → `write(out, &buf)?` (src/lib.rs:-3, src/lib.rs:9)
+              ~ drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` → `buf: alloc::string::String` (src/lib.rs:-4, src/lib.rs:11)
               + arrow entry (src/lib.rs:1) → call `alloc::string::String::new` (src/lib.rs:2)
-              + arrow call `depot::write` (src/lib.rs:9) → try `write(out, &buf)?` (src/lib.rs:9) (return)
+              + arrow drop `buf: alloc::string::String` (src/lib.rs:11) → drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11)
+              + arrow try `write(out, &buf)?` (src/lib.rs:9) → loop `loop` (src/lib.rs:3) (continue)
+              + arrow try `write(out, &buf)?` (src/lib.rs:9) → drop `buf: alloc::string::String` (src/lib.rs:11) (exit)
               − arrow entry (src/lib.rs:-1) → for `names` (src/lib.rs:-2)
-              − arrow call `depot::write` (src/lib.rs:-3) → try `write(out, &name)?` (src/lib.rs:-3) (return)
+              − arrow drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) → return (src/lib.rs:-6)
+              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (continue)
+              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (exit)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::emit` changes, and a different crate can use it (in `depot::emit`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::emit` (src/lib.rs:1): graph changes: +1 branch, +5 calls, +3 drops, +1 loop, +1 try, −4 drops, −1 for, −1 try, +15 arrows, −10 arrows; MIR changes
+        differs: `depot::emit` (src/lib.rs:1): graph changes: +1 branch, +5 calls, +2 drops, +1 loop, −3 drops, −1 for, 1 changed `drop` point, 1 changed `try` point, +14 arrows, −9 arrows; MIR changes
               + call `alloc::string::String::new` (src/lib.rs:2)
               + arrow call `alloc::string::String::new` (src/lib.rs:2) → loop `loop` (src/lib.rs:3) (return)
               + loop `loop` (src/lib.rs:3)
@@ -160,8 +157,6 @@ step 0  "the change"
               + branch `names.next()` (src/lib.rs:5)
               + arrow branch `names.next()` (src/lib.rs:5) → drop `buf: alloc::string::String` (src/lib.rs:11) (core::option::Option::None)
               + arrow branch `names.next()` (src/lib.rs:5) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6) (core::option::Option::Some)
-              + drop `buf: alloc::string::String` (src/lib.rs:11)
-              + arrow drop `buf: alloc::string::String` (src/lib.rs:11) → drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11)
               + call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6)
               + arrow call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6) → call `alloc::string::String::push_str` (src/lib.rs:6) (return)
               + drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11)
@@ -170,39 +165,37 @@ step 0  "the change"
               + arrow call `alloc::string::String::push_str` (src/lib.rs:6) → drop `name: alloc::string::String` (src/lib.rs:6) (return)
               + drop `name: alloc::string::String` (src/lib.rs:6)
               + arrow drop `name: alloc::string::String` (src/lib.rs:6) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:9)
-              + try `write(out, &buf)?` (src/lib.rs:9); callees `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::FromResidual<core::result::Result<!, alloc::string::String>>>::from_residual`, `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::Try>::branch`
-              + arrow try `write(out, &buf)?` (src/lib.rs:9) → loop `loop` (src/lib.rs:3) (continue)
-              + arrow try `write(out, &buf)?` (src/lib.rs:9) → drop `buf: alloc::string::String` (src/lib.rs:11) (exit)
               − for `names` (src/lib.rs:-2); callees `<alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>> as core::iter::traits::collect::IntoIterator>::into_iter`, `alloc::boxed::iter::<impl core::iter::traits::iterator::Iterator for alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>>::next`
               − arrow for `names` (src/lib.rs:-2) → drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) (done)
               − arrow for `names` (src/lib.rs:-2) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:-3) (next)
               − drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
               − arrow drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) → return (src/lib.rs:-6)
-              − try `write(out, &name)?` (src/lib.rs:-3); callees `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::FromResidual<core::result::Result<!, alloc::string::String>>>::from_residual`, `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::Try>::branch`
-              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (continue)
-              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (exit)
               − drop `name: alloc::string::String` (src/lib.rs:-4)
               − arrow drop `name: alloc::string::String` (src/lib.rs:-4) → for `names` (src/lib.rs:-2)
               − drop `name: alloc::string::String` (src/lib.rs:-4)
               − arrow drop `name: alloc::string::String` (src/lib.rs:-4) → drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
-              − drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
-              − arrow drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) → return (src/lib.rs:-6)
+              ~ try `write(out, &name)?` → `write(out, &buf)?` (src/lib.rs:-3, src/lib.rs:9)
+              ~ drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` → `buf: alloc::string::String` (src/lib.rs:-4, src/lib.rs:11)
               + arrow entry (src/lib.rs:1) → call `alloc::string::String::new` (src/lib.rs:2)
-              + arrow call `depot::write` (src/lib.rs:9) → try `write(out, &buf)?` (src/lib.rs:9) (return)
+              + arrow drop `buf: alloc::string::String` (src/lib.rs:11) → drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11)
+              + arrow try `write(out, &buf)?` (src/lib.rs:9) → loop `loop` (src/lib.rs:3) (continue)
+              + arrow try `write(out, &buf)?` (src/lib.rs:9) → drop `buf: alloc::string::String` (src/lib.rs:11) (exit)
               − arrow entry (src/lib.rs:-1) → for `names` (src/lib.rs:-2)
-              − arrow call `depot::write` (src/lib.rs:-3) → try `write(out, &name)?` (src/lib.rs:-3) (return)
+              − arrow drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) → return (src/lib.rs:-6)
+              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (continue)
+              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (exit)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (4 other)
-└─ ~ crate depot   (4 other)
-   └─ ~ fn emit   (4 other)
-      ├─ ~ sig: fn emit (mut names : Box < dyn Iterator < Item = …   (1 other)
-      │  └─ ~ param[names]: mut names : Box < dyn Iterator < Item = String > >
-      ├─ − S0: for name in names { write (out , & name) ? ; }
-      ├─ + S1: loop { buf . clear () ; match names . next () { S…
-      └─ − tail: Ok (())
+~ change set
+└─ ~ step 0 "Read the names with next into one buffer, in place of a for loop."
+   ├─ ~ [1] replace { names: Box<dyn Iterator<Item = String>> } => { mut names: Box<dyn Iterator<Item = String>> }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-6 fn emit -> src/lib.rs:1-11 fn emit
+   │  └─ ~ changed src/lib.rs:1-1 param `names: Box<dyn Iterator …` -> src/lib.rs:1-1 param `mut names: Box<dyn …`
+   └─ ~ [2] replace { for name in names { write(out, &name)?; } Ok(()) } => { let mut buf = String::new(); loop { buf.clear(); match names.next() { Some(name) => buf.push_str(&name), None => return Ok(()), } write(out, &buf)?; } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-6 fn emit -> src/lib.rs:1-11 fn emit
+      └─ ~ group src/lib.rs:2-4 stmt `for name in names { write …`, src/lib.rs:5-5 expr `Ok(())` -> src/lib.rs:2-2 stmt `let mut buf = String: …`, src/lib.rs:3-10 expr `loop { buf.clear( …`
 

@@ -151,6 +151,23 @@ pub struct CompiledCauses {
     /// its graph changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pairs: Vec<BodyPair>,
+    /// [R142-7] For a step with a tree intent file: the places of each changed definition with
+    /// no compiled difference of its own (a type, a field, a variant, a constant, a static) that
+    /// a compiled difference names, from the records of the compiler on each side.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub definitions: std::collections::BTreeMap<String, Definition>,
+}
+
+/// [R142-7] A changed definition with no compiled difference of its own, from the records of
+/// the compiler on each side.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Definition {
+    /// The lines of its definitions.
+    pub places: Vec<crate::treejudge::Lines>,
+    /// The definitions that the names in its places resolve to (the value of a constant can
+    /// change by a changed `const fn` that it calls).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
 }
 
 /// [R141-1] One pair of bodies of the compare of a step: an old body and a new body (one side
@@ -356,6 +373,7 @@ mod tests {
             false_statements: vec!["a1".into()],
             equal: Vec::new(),
             pairs: Vec::new(),
+            definitions: std::collections::BTreeMap::new(),
         };
         let lines = unknown.lines(true, "semilla expand --step 0");
         assert!(lines[0].ends_with("0 with no cause in the source; 1 mismatch(es)"), "{lines:?}");

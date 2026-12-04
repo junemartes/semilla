@@ -3,18 +3,17 @@
 //! - [R138-8] Each reader of the stored step prints no statement of the typed form to paste, no
 //!   `new_construct`, no proposal of Semilla, no node "mapped by Semilla", and no line "no intent
 //!   file".
-//! - [R141-1] The compare of two bodies is a function of the two bodies: for each pair of bodies
-//!   (an old body and a new body) that the step with the file and the same step with no intent
-//!   file both compare, with the same pairs of the definitions that the old body names, the
-//!   verdict and the graph changes are equal. A pair that only one run
-//!   compares is no difference. The runner takes the pairs of each run from the JSON of
-//!   `semilla verify --json`: the field `tree.judgment.pairs` of the step with the file, and the
-//!   field `compiled.pairs` of the step with no file.
+//! - [R143-10] The runner does not compare the step with the file and the same step with no
+//!   intent file: the graph compare pairs the points of a body by the pairs of the file (R142-1),
+//!   and a body that a statement lists has the equal-MIR check (R143-1), so the two runs differ
+//!   by design where the run with no file uses the syntax match of Semilla.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::{TREE_INTENT, Work};
+use super::Work;
+
+/// The words of the timing line of the syntax match of Semilla (`semilla_syntax::MATCH_RUNS`).
+const MATCH_RUNS: &str = "the syntax match of Semilla";
 
 /// The words that a reader of a step with a tree intent file never prints, joined by `|`.
 const TYPED_WORDS: &str = "new_construct|proposed by Semilla|mapped by Semilla|no intent file";
@@ -22,10 +21,6 @@ const TYPED_WORDS: &str = "new_construct|proposed by Semilla|mapped by Semilla|n
 /// The readers of a stored step, each as the words of a `semilla` command, joined by `|`. The
 /// word `MD` is the path of the Markdown file of `review`.
 const READERS: &str = "status|status --verbose|remaining|remaining --full|remaining --json|expand --step 0|verify|verify --json|review --md MD";
-
-/// The pairs of bodies of a run: the two bodies (the name and the places), and the set of the
-/// results (the verdict and the graph changes) that the run gives them.
-type PairResults = BTreeMap<String, BTreeSet<String>>;
 
 /// The work folder of a case and the folder of its accepted step.
 pub(super) struct TreeCase<'w> {
@@ -57,6 +52,21 @@ impl TreeCase<'_> {
             );
         }
         Ok(problems)
+    }
+
+    /// [R142-6] The problem of a check of the stored step that runs the syntax match of Semilla:
+    /// `semilla verify` with the timing lines has no count of it.
+    pub(super) fn match_problems(&mut self) -> Result<Vec<String>, String> {
+        super::TIMED.with(|flag| flag.set(true));
+        let run = self.work.semilla(self.first, &["verify".to_string()]);
+        super::TIMED.with(|flag| flag.set(false));
+        let run = run?;
+        Ok(run
+            .stderr
+            .lines()
+            .filter(|line| line.starts_with("[timing]") && line.contains(MATCH_RUNS))
+            .map(|line| format!("a check of a step with a tree intent file runs the syntax match of Semilla: {line}"))
+            .collect())
     }
 
     /// The lines of a text with a word of the typed form or a statement to paste.
@@ -100,60 +110,6 @@ impl TreeCase<'_> {
         }
         false
     }
-
-    /// [R141-1] The problems of the compare of the pairs of bodies of the step with the file and
-    /// of the same step with no intent file.
-    pub(super) fn compiled_problems(&mut self) -> Result<Vec<String>, String> {
-        let with = self.verify_json(self.first)?;
-        let plain = self.work.copy("c")?;
-        std::fs::remove_file(plain.join("repo").join(TREE_INTENT)).map_err(|error| format!("the copy with no intent file: {error}"))?;
-        let step = self.work.step(&plain, &[])?;
-        if step.code != 0 {
-            return Ok(vec![format!("the step with no intent file is not stored:\n{}", step.text())]);
-        }
-        let without = self.verify_json(&plain)?;
-        let step = |json: &serde_json::Value, pointer: &str| json["steps"][0].pointer(pointer).cloned().unwrap_or_default();
-        Ok(TreeCase::pair_problems(
-            &step(&with, "/tree/judgment/pairs"),
-            &step(&without, "/compiled/pairs"),
-        ))
-    }
-
-    fn verify_json(&mut self, folder: &Path) -> Result<serde_json::Value, String> {
-        let run = self.work.semilla(folder, &["verify".to_string(), "--json".to_string()])?;
-        serde_json::from_str(&run.stdout).map_err(|error| format!("`semilla verify --json` gives no JSON ({error}):\n{}", run.text()))
-    }
-
-    /// The results of each pair of bodies of a list of the JSON of `verify --json`.
-    fn pair_results(pairs: &serde_json::Value) -> PairResults {
-        let mut results = PairResults::new();
-        for pair in pairs.as_array().into_iter().flatten() {
-            let bodies = format!(
-                "`{}` at {}, naming {}",
-                pair["name"].as_str().unwrap_or_default(),
-                pair["places"],
-                pair["names"]
-            );
-            let result = format!("{} | {}", pair["verdict"].as_str().unwrap_or_default(), pair["graph"]);
-            results.entry(bodies).or_default().insert(result);
-        }
-        results
-    }
-
-    /// The pairs of bodies that both lists have with results that are not equal.
-    fn pair_problems(with: &serde_json::Value, without: &serde_json::Value) -> Vec<String> {
-        let (tree, plain) = (TreeCase::pair_results(with), TreeCase::pair_results(without));
-        tree.iter()
-            .filter_map(|(bodies, results)| {
-                let other = plain.get(bodies)?;
-                (other != results).then(|| {
-                    format!(
-                        "the compare of two bodies depends on the form of the intent file: {bodies}\n  with the tree intent file: {results:?}\n  with no intent file: {other:?}"
-                    )
-                })
-            })
-            .collect()
-    }
 }
 
 #[test]
@@ -169,21 +125,4 @@ fn the_reader_property_finds_each_typed_line() {
     let code = "  + arrow check `overflow: n += s.len() as u32` (src/lib.rs:10) → return (ok)\n[1] replace { s.push(x); } => { s.push(y); }\n";
     assert_eq!(TreeCase::typed_lines(code), Vec::<String>::new());
     assert!(TreeCase::has_paste("  s.rewritten(\"f(a)\", \"x\");"));
-}
-
-#[test]
-fn a_common_pair_of_bodies_with_two_results_is_a_problem() {
-    let places =
-        serde_json::json!([{"old": true, "file": "src/lib.rs", "first": 2, "last": 4}, {"old": false, "file": "src/lib.rs", "first": 2, "last": 5}]);
-    let pair = |name: &str, verdict: &str| serde_json::json!({"name": name, "places": places, "verdict": verdict, "graph": ["same graph"]});
-    let with = serde_json::json!([pair("shop::a", "different"), pair("shop::b", "equal")]);
-    // Control: one common pair (`shop::a`) has two verdicts.
-    let without = serde_json::json!([pair("shop::a", "equal"), pair("shop::b", "equal")]);
-    let found = TreeCase::pair_problems(&with, &without);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("`shop::a`"), "{found:?}");
-    // Negative: a pair that only one run compares (a swap pairs `shop::a` with a different new
-    // body) is no problem.
-    let swapped = serde_json::json!([pair("shop::c", "equal"), pair("shop::b", "equal")]);
-    assert_eq!(TreeCase::pair_problems(&with, &swapped), Vec::<String>::new());
 }

@@ -168,26 +168,31 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `k::Opts::label` changes, and a different crate can use it (src/lib.rs:6)
+        public API: `k::Opts` changes, and a different crate can use it (src/lib.rs:3)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::Opts::new` (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
   map check: 7 compiled difference(s): 1 in a statement, 6 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `k::tests::by_macro_one` (src/lib.rs:27): possible cause [1], [2] (it calls a changed body; the drop glue of a type that it drops changes); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`)
-    indirect: `k::tests::by_macro_two` (src/lib.rs:27): possible cause [1], [2] (it calls a changed body; the drop glue of a type that it drops changes); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`)
-    indirect: `k::tests::plain_one` (src/lib.rs:38): possible cause [1], [2] (it calls a changed body; the drop glue of a type that it drops changes); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`); the expansion of `#[test]` changes (semilla expand src/lib.rs:37 --step 0)
-    indirect: `k::tests::plain_two` (src/lib.rs:44): possible cause [1], [2] (it calls a changed body; the drop glue of a type that it drops changes); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`); the expansion of `#[test]` changes (semilla expand src/lib.rs:43 --step 0)
-    indirect: `k::wide` (src/lib.rs:15): possible cause [1], [2] (it calls a changed body; the drop glue of a type that it drops changes); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`)
-    indirect: `outside::outside_one` (tests/outside.rs:4): possible cause [1], [2] (it calls a changed body; the drop glue of a type that it drops changes); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`)
-    expansion changed ``#[test]`` (src/lib.rs:37): only the context of the call changes: a value that the macro makes at the call (`#[test]`); no pair of a statement is at its place
-    expansion changed ``#[test]`` (src/lib.rs:43): only the context of the call changes: a value that the macro makes at the call (`#[test]`); no pair of a statement is at its place
+    indirect: `k::tests::by_macro_one` (src/lib.rs:27): possible cause [1], [2] (the body names a changed definition); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`)
+    indirect: `k::tests::by_macro_two` (src/lib.rs:27): possible cause [1], [2] (the body names a changed definition); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`)
+    indirect: `k::tests::plain_one` (src/lib.rs:38): possible cause [1], [2] (the body names a changed definition); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`); the expansion of `#[test]` changes (semilla expand src/lib.rs:37 --step 0)
+    indirect: `k::tests::plain_two` (src/lib.rs:44): possible cause [1], [2] (the body names a changed definition); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`); the expansion of `#[test]` changes (semilla expand src/lib.rs:43 --step 0)
+    indirect: `k::wide` (src/lib.rs:15): possible cause [1], [2] (the body names a changed definition); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`)
+    indirect: `outside::outside_one` (tests/outside.rs:4): possible cause [1], [2] (the body names a changed definition); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`)
+    expansion changed `#[test]` (src/lib.rs:37): only the context of the call changes: a value that the macro makes at the call (`#[test]`); no pair of a statement is at its place
+    expansion changed `#[test]` (src/lib.rs:43): only the context of the call changes: a value that the macro makes at the call (`#[test]`); no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate k   (2 other)
-   ├─ ~ struct Opts   (1 other)
-   │  └─ ~ fn new   (1 other)
-   │     └─ ~ tail: Opts { width , name : Cow :: Borrowed ("x") , lab…   ⟦Opts { width, name: Cow::Borrowed("x") }⟧→⟦Opts { width, name: Cow::Borrowed("x"), label: None }⟧
-   └─ + field Opts.label
+~ change set
+└─ ~ step 0 "Add an optional label to Opts."
+   ├─ ~ [1] add { pub label: Option<Cow<'static, str>> }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:3-6 struct Opts -> src/lib.rs:3-7 struct Opts
+   │  └─ + added src/lib.rs:6-6 field `pub label: Option<Cow …`
+   └─ ~ [2] add { label: None }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:8-12 impl Opts -> src/lib.rs:9-13 impl Opts
+      ├─ ~ changed src/lib.rs:9-11 fn new -> src/lib.rs:10-12 fn new
+      └─ ~ changed src/lib.rs:10-10 expr `Opts { width, name: …` -> src/lib.rs:11-11 expr `Opts { width, name: …`
 

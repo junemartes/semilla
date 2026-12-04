@@ -97,7 +97,11 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `shop::new_tax` changes, and a different crate can use it (in `shop::new_tax`)
+        public API: `shop::old_tax` changes, and a different crate can use it (in `shop::old_tax`)
     [2] no code: no pair of the statement is in Rust code
+        public API: `shop::new_tax` changes, and a different crate can use it (in `shop::new_tax`)
+        public API: `shop::old_tax` changes, and a different crate can use it (in `shop::old_tax`)
     [3] no code: no pair of the statement is in Rust code
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::new_tax` (src/lib.rs:5): graph added: 4 points, 3 arrows
@@ -108,6 +112,9 @@ step 0  "the change"
               + arrow check `overflow: x / 5 + y` (src/lib.rs:5) → panic `overflow` (src/lib.rs:5) (fail)
               + return (src/lib.rs:5)
               + panic `overflow` (src/lib.rs:5)
+        public API: `shop::new_tax` changes, and a different crate can use it (in `shop::new_tax`)
+        public API: `shop::old_tax` changes, and a different crate can use it (in `shop::old_tax`)
+        public API: `shop::new_tax` changes, and a different crate can use it (in `shop::new_tax`)
     [5] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `shop::new_tax` (src/lib.rs:5): graph added: 4 points, 3 arrows
               + entry (src/lib.rs:5)
@@ -121,15 +128,24 @@ step 0  "the change"
               − entry (src/lib.rs:-5)
               − arrow entry (src/lib.rs:-5) → return (src/lib.rs:-5)
               − return (src/lib.rs:-5)
+        public API: `shop::new_tax` changes, and a different crate can use it (in `shop::new_tax`)
+        public API: `shop::old_tax` changes, and a different crate can use it (in `shop::old_tax`)
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 5 statements
-  ! pair: `shop::old_tax` (removed) and `shop::new_tax` (added) are 79% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::old_tax' 'shop::new_tax' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   ├─ − fn old_tax
-   └─ + fn new_tax
+~ change set
+└─ ~ step 0 "Rename old_tax to new_tax, raise it to 20 percent, and add a value."
+   ├─ ~ [1] rename fn old_tax => new_tax   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/lib.rs:3-5 fn old_tax -> src/lib.rs:3-5 fn new_tax
+   ├─ ~ [2] text "old tax" => "new tax"   (no code: no pair of the statement is in Rust code)
+   │  ├─ ~ changed src/lib.rs:3-5 fn old_tax -> src/lib.rs:3-5 fn new_tax
+   │  └─ ~ changed src/lib.rs:3-3 doc `/// Gives the old tax.` -> src/lib.rs:3-3 doc `/// Gives the new tax.`
+   ├─ ~ [4] add { y: u32 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:3-5 fn old_tax -> src/lib.rs:3-5 fn new_tax
+   │  └─ + added src/lib.rs:5-5 param `y: u32`
+   └─ ~ [5] replace { x / 10 } => { x / 5 + y }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:3-5 fn old_tax -> src/lib.rs:3-5 fn new_tax
+      └─ ~ changed src/lib.rs:5-5 expr `x / 10` -> src/lib.rs:5-5 expr `x / 5 + y`
 

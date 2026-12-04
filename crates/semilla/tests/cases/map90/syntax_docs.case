@@ -67,7 +67,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn next
+~ change set
+└─ ~ step 0 "Make the doc of next clear."
+   └─ ~ [1] doc fn next   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:1-4 fn next -> src/lib.rs:1-4 fn next
+      └─ ~ changed src/lib.rs:1-1 doc `/// Adds one.` -> src/lib.rs:1-1 doc `/// Gives the next number.`
 

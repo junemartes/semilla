@@ -71,7 +71,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `depot::part` (src/lib.rs:6): graph added: 4 points, 3 arrows; explained by f4 (7 graph changes)
+        differs: `depot::part` (src/lib.rs:6): graph added: 4 points, 3 arrows
               + entry (src/lib.rs:6)
               + arrow entry (src/lib.rs:6) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:7)
               + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:7)
@@ -79,8 +79,7 @@ step 0  "the change"
               + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:8)
               + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:8) → return (src/lib.rs:9) (return)
               + return (src/lib.rs:9)
-        differs: `depot::total` (src/lib.rs:2): graph changes: explained by f2, f1, f3 (8 graph changes); MIR changes
-            graph changes: +1 call, −2 calls, +2 arrows, −3 arrows
+        differs: `depot::total` (src/lib.rs:2): graph changes: +1 call, −2 calls, +2 arrows, −3 arrows; MIR changes
               + call `depot::part` (src/lib.rs:3)
               + arrow call `depot::part` (src/lib.rs:3) → return (src/lib.rs:4) (return)
               − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-3)
@@ -95,10 +94,13 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (3 other)
-└─ ~ crate depot   (3 other)
-   ├─ ~ fn total   (2 other)
-   │  ├─ − S0: a = a . wrapping_add (1) ;
-   │  └─ + tail: part (a)
-   └─ + fn part
+~ change set
+└─ ~ step 0 "Move the body into a helper."
+   └─ ~ [1] move { a = a.wrapping_add(1); a.wrapping_mul(2) } => { part(a) } to fn part   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 fn total -> src/lib.rs:1-4 fn total
+      ├─ + added src/lib.rs:3-3 expr `part(a)`
+      ├─ + added src/lib.rs:6-9 fn part
+      ├─ + added src/lib.rs:6-6 param `mut a: u32`
+      ├─ → moved src/lib.rs:3-3 stmt `a = a.wrapping_add( …` -> src/lib.rs:7-7 stmt `a = a.wrapping_add( …`
+      └─ → moved src/lib.rs:4-4 expr `a.wrapping_mul(2)` -> src/lib.rs:8-8 expr `a.wrapping_mul(2)`
 

@@ -101,7 +101,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn total
+~ change set
+└─ ~ step 0 "A comment says the start value."
+   └─ ~ [1] add comment "// start at zero" before { let mut n = 0; }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-13 fn total -> src/lib.rs:6-14 fn total
+      └─ ~ changed src/lib.rs:7-7 stmt `let mut n = 0;` -> src/lib.rs:8-8 stmt `let mut n = 0;`
 

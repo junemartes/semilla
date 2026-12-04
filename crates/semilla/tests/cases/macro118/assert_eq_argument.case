@@ -85,16 +85,15 @@ step 0  "the change"
               ~ check `overflow: f(x) * 2` → `overflow: f(x) * 3` (src/lib.rs:-6, src/lib.rs:6)
               ~ branch `assert_eq!(f(x) * 2, 4)` → `assert_eq!(f(x) * 3, 4)` (src/lib.rs:-6, src/lib.rs:6)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``assert_eq!(f(x) * 3, 4)`` (src/lib.rs:6): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/rhs` [semantics]
+        expansion changed `assert_eq!(f(x) * 3, 4)` (src/lib.rs:6): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/rhs` [semantics]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate probe   (1 other)
-   └─ ~ fn check   (1 other)
-      └─ ~ S0: assert_eq ! (f (x) * 3 , 4) ;   (1 other)
-         └─ ~ args[0]: f (x) * 3   (1 other)
-            └─ ~ rhs: 3   ⟦2⟧→⟦3⟧
+~ change set
+└─ ~ step 0 "The check multiplies by 3."
+   └─ ~ [1] replace { f(x) * 2 } => { f(x) * 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-7 fn check -> src/lib.rs:5-7 fn check
+      └─ ~ changed src/lib.rs:6-6 stmt `assert_eq!(f(x …` -> src/lib.rs:6-6 stmt `assert_eq!(f(x …`
 

@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use semilla_core::treeform::TreeForm;
+use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement};
 use semilla_core::treejudge::{Judge, Lines, PairPlaces};
 use semilla_core::{ChangeSet, IntentFile, Step, StepReport};
 
@@ -99,10 +99,15 @@ impl App {
             result: verdict.result_line().to_string(),
             statements: TreeStep::numbers(&frame),
             frame,
+            items: TreeStep::items(&pairs),
             ..TreeForm::default()
         };
         let all = TreeStep::with_copies(pairs.iter().map(TreeStep::all_places).collect());
-        let checked = (form, pairs.iter().filter_map(TreeStep::places).collect(), Arc::new(all));
+        let checked = (
+            form,
+            TreeStep::with_copies(pairs.iter().filter_map(TreeStep::places).collect()),
+            Arc::new(all),
+        );
         self.tree_forms.0.insert(key, checked.clone());
         Ok(checked)
     }
@@ -155,6 +160,7 @@ impl TreeStep<'_> {
             .iter()
             .filter(|statement| !NO_CODE.contains(&statement.kind.as_str()))
             .map(|statement| statement.number)
+            .chain(pair.with_file)
             .filter(|number| *number > 0)
             .collect();
         let all = PairPlaces {
@@ -164,27 +170,72 @@ impl TreeStep<'_> {
         (pair.kind != semilla_transform::PairKind::Kept && !all.statements.is_empty()).then_some(all)
     }
 
+    /// [R142-4] Each statement with the pairs that are not kept, in the order of the numbers.
+    fn items(pairs: &[semilla_transform::Pair]) -> Vec<TreeStatement> {
+        let mut items: BTreeMap<usize, TreeStatement> = BTreeMap::new();
+        let side = |places: &[semilla_transform::Place]| -> Vec<String> {
+            places
+                .iter()
+                .map(|place| format!("{}:{}-{} {}", place.file, place.lines.0, place.lines.1, place.label))
+                .collect()
+        };
+        pairs
+            .iter()
+            .filter(|pair| pair.kind != semilla_transform::PairKind::Kept)
+            .flat_map(|pair| {
+                pair.statements
+                    .iter()
+                    .filter(|statement| statement.number > 0)
+                    .map(move |statement| (pair, statement))
+            })
+            .for_each(|(pair, statement)| {
+                let item = items.entry(statement.number).or_insert_with(|| TreeStatement {
+                    number: statement.number,
+                    step: statement.step.clone(),
+                    text: statement.text.lines().next().unwrap_or_default().to_string(),
+                    pairs: Vec::new(),
+                });
+                item.pairs.push(TreePairLine {
+                    kind: format!("{:?}", pair.kind).to_lowercase(),
+                    old: side(&pair.old),
+                    new: side(&pair.new),
+                });
+            });
+        items.into_values().collect()
+    }
+
     /// [R141-5] Marks each pair inside the new places of a copied pair as a pair of the copy.
-    fn with_copies(mut all: Vec<PairPlaces>) -> Vec<PairPlaces> {
+    /// [R143-5] A pair of a copy keeps only its new places: its old side is the source of the
+    /// copy, which the copy does not change, so it holds no changed node, no body, and no
+    /// spotlight.
+    fn with_copies(all: Vec<PairPlaces>) -> Vec<PairPlaces> {
         let copies: Vec<Lines> = all
             .iter()
             .filter(|pair| pair.copy)
             .flat_map(|pair| pair.places.iter().filter(|place| !place.old).cloned())
             .collect();
-        for pair in &mut all {
-            let mut new = pair.places.iter().filter(|place| !place.old).peekable();
-            let inside = new.peek().is_some() && new.all(|place| copies.iter().any(|copy| place.inside(copy)));
-            pair.copy |= inside;
-        }
-        all
+        all.into_iter()
+            .map(|pair| {
+                let mut new = pair.places.iter().filter(|place| !place.old).peekable();
+                let copy = pair.copy || new.peek().is_some() && new.all(|place| copies.iter().any(|copy| place.inside(copy)));
+                if !copy {
+                    return pair;
+                }
+                let (places, bytes) = pair.places.into_iter().zip(pair.bytes).filter(|(place, _)| !place.old).unzip();
+                PairPlaces { places, bytes, copy, ..pair }
+            })
+            .collect()
     }
 
     /// The statements and the places of a pair.
     fn all_places(pair: &semilla_transform::Pair) -> PairPlaces {
+        // [R142-5] A pair that moves with its file belongs also to the statement that moves the
+        // file.
         let statements: Vec<usize> = pair
             .statements
             .iter()
             .map(|statement| statement.number)
+            .chain(pair.with_file)
             .filter(|number| *number > 0)
             .collect();
         let side = |old: bool, places: &[semilla_transform::Place]| -> Vec<Lines> {
@@ -198,10 +249,20 @@ impl TreeStep<'_> {
                 })
                 .collect()
         };
+        // A changed pair whose own tokens do not change only holds the changed pairs inside it.
+        let container = pair.kind == semilla_transform::PairKind::Changed && !pair.own;
+        let code = pair.kind != semilla_transform::PairKind::Kept
+            && !container
+            && pair
+                .statements
+                .iter()
+                .any(|statement| statement.number > 0 && !NO_CODE.contains(&statement.kind.as_str()));
         PairPlaces {
             statements,
             places: side(true, &pair.old).into_iter().chain(side(false, &pair.new)).collect(),
             copy: pair.kind == semilla_transform::PairKind::Copied,
+            bytes: pair.old.iter().chain(&pair.new).map(|place| place.bytes).collect(),
+            code,
         }
     }
 }

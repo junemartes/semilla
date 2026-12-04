@@ -129,17 +129,19 @@ step 1  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::twice` (src/lib.rs:4): possible cause [1] (the expansion of a macro call); same graph; no edit in the body; MIR changes; the expansion of `double!(a)` changes (semilla expand src/lib.rs:5 --step 1)
-    expansion changed ``double!(a)`` (src/lib.rs:5): changed literal `2` → `3` at `expansion/args[0]` [semantics]; no pair of a statement is at its place
+  map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `shop::twice` (src/lib.rs:4): no pair of the intent file holds a cause that the dependence data names
+    expansion changed `double!(a)` (src/lib.rs:5): changed literal `2` → `3` at `expansion/args[0]` [semantics]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 2 steps · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)   steps 0, 1
-   ├─ ~ mod macros   (1 other)   step 1
-   │  └─ ~ macro double!   step 1
-   └─ ~ fn twice   (1 other)   step 0
-      └─ − tail: double ! (a)   step 0
+~ change set
+├─ ~ step 0 "The result of twice adds 0."
+│  └─ ~ [1] replace { double!(a) } => { double!(a).wrapping_add(0) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+│     ├─ ~ changed src/lib.rs:4-6 fn twice -> src/lib.rs:4-6 fn twice
+│     └─ ~ group src/lib.rs:5-5 expr `double!(a)` -> src/lib.rs:5-5 expr `double!(a). …`
+└─ ~ step 1 "The macro double multiplies by 3."
+   └─ ~ [1] replace { $$x.wrapping_mul(2) } => { $x.wrapping_mul(3) }   (no body: no pair of the statement is in a body or holds one)
+      └─ ~ changed src/macros.rs:1-5 macro double -> src/macros.rs:1-5 macro double
 

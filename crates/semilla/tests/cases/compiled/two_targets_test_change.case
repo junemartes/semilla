@@ -139,10 +139,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop (test "probe")   (1 other)
-   └─ ~ fn hash   (1 other)
-      └─ ~ S0: if x > 12 { x + 1 } else { x * 3 }   (1 other)
-         └─ ~ cond: x > 12   (1 other)
-            └─ ~ rhs: 12   ⟦10⟧→⟦12⟧
+~ change set
+└─ ~ step 0 "Move the limit of the hash in the test to 12."
+   └─ ~ [1] replace { 10 } => { 12 }   (2 bodies: 1 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed tests/probe.rs:1-7 fn hash -> tests/probe.rs:1-7 fn hash
+      └─ ~ changed tests/probe.rs:2-6 expr `if x > 10 { x …` -> tests/probe.rs:2-6 expr `if x > 12 { x …`
 

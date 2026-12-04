@@ -81,8 +81,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn total   (1 other)
-      └─ ~ tail: get (get (a) . await) . await   ⟦get(a).await⟧→⟦get(get(a).await).await⟧
+~ change set
+└─ ~ step 0 "Call get on the result of get."
+   └─ ~ [1] wrap { get(a).await } => { get(…).await }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-7 fn total -> src/lib.rs:5-7 fn total
+      └─ ~ changed src/lib.rs:6-6 expr `get(a).await` -> src/lib.rs:6-6 expr `get(get(a) …`
 

@@ -87,20 +87,19 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-        spotlight: a changed `cfg` attribute (`cfg`); inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit (src/lib.rs:5-5, old src/lib.rs:5-5)
-        spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit (src/lib.rs:7-7, old src/lib.rs:7-7)
-        expansion removed ``table!( A = 1, )`` (src/lib.rs:-6): made `depot::A`
+        expansion removed `table!( A = 1, )` (src/lib.rs:-6): made `depot::A`
     [2] no body: no pair of the statement is in a body or holds one
-        spotlight: a changed `cfg` attribute (`cfg`); inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit (src/lib.rs:5-5, old src/lib.rs:5-5)
-        spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit (src/lib.rs:7-7, old src/lib.rs:7-7)
-        expansion removed ``table!( A = 1, )`` (src/lib.rs:-6): made `depot::A`
+        expansion removed `table!( A = 1, )` (src/lib.rs:-6): made `depot::A`
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! spotlight (step 0): cfg attribute: depot::table!#0
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ macro table!#0
+~ change set
+└─ ~ step 0 "The table is for windows, and A is two."
+   ├─ ~ [1] replace { unix } => { windows }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:5-8 item `#[cfg(unix) …` -> src/lib.rs:5-8 item `#[cfg(windows) …`
+   │  └─ ~ changed src/lib.rs:5-5 attr `#[cfg(unix) …` -> src/lib.rs:5-5 attr `#[cfg(windows) …`
+   └─ ~ [2] replace { A = 1 } => { A = 2 }   (no body: no pair of the statement is in a body or holds one)
+      └─ ~ changed src/lib.rs:5-8 item `#[cfg(unix) …` -> src/lib.rs:5-8 item `#[cfg(windows) …`
 

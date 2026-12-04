@@ -106,19 +106,21 @@ step 0  "the change"
               − arrow entry (src/lib.rs:-5) → check `remainder by zero: self.0 % by` (src/lib.rs:-6)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
   map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::check` (src/lib.rs:11): possible cause [1], [2] (the body names a changed symbol); same graph; no edit in the body; MIR changes
+    indirect: `shop::check` (src/lib.rs:11): possible cause [1], [2] (the body names a changed definition); same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   └─ ~ mod hidden   (2 other)
-      └─ ~ struct Year   (2 other)
-         └─ ~ fn leap   (2 other)
-            ├─ ~ sig: fn leap (& self , by : u64) -> bool   (1 other)
-            │  └─ ~ param[by]: by : u64
-            └─ ~ tail: u64 :: from (self . 0) % by == 0   (1 other)
-               └─ ~ lhs: u64 :: from (self . 0) % by   (1 other)
-                  └─ ~ lhs: u64 :: from (self . 0)   ⟦self.0⟧→⟦u64::from(self.0)⟧
+~ change set
+└─ ~ step 0 "The leap check takes a wider divisor."
+   ├─ ~ [1] replace { by: u32 } => { by: u64 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-9 mod hidden -> src/lib.rs:1-9 mod hidden
+   │  ├─ ~ changed src/lib.rs:4-8 impl Year -> src/lib.rs:4-8 impl Year
+   │  ├─ ~ changed src/lib.rs:5-7 fn leap -> src/lib.rs:5-7 fn leap
+   │  └─ ~ changed src/lib.rs:5-5 param `by: u32` -> src/lib.rs:5-5 param `by: u64`
+   └─ ~ [2] replace { self.0 } => { u64::from(self.0) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-9 mod hidden -> src/lib.rs:1-9 mod hidden
+      ├─ ~ changed src/lib.rs:4-8 impl Year -> src/lib.rs:4-8 impl Year
+      ├─ ~ changed src/lib.rs:5-7 fn leap -> src/lib.rs:5-7 fn leap
+      └─ ~ changed src/lib.rs:6-6 expr `self.0 % by = …` -> src/lib.rs:6-6 expr `u64::from(self …`
 

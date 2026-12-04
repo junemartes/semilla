@@ -95,9 +95,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   └─ ~ fn total   (2 other)
-      ├─ − S1: let w = get (v) . await ;
-      └─ + tail: v
+~ change set
+└─ ~ step 0 "Call get one time only."
+   ├─ ~ [1] remove { let w = get(v).await; }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-9 fn total -> src/lib.rs:5-8 fn total
+   │  └─ − removed src/lib.rs:7-7 stmt `let w = get(v …`
+   └─ ~ [2] replace { $s:stmt w } => { $s v }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-9 fn total -> src/lib.rs:5-8 fn total
+      └─ ~ changed src/lib.rs:8-8 expr `w` -> src/lib.rs:7-7 expr `v`
 

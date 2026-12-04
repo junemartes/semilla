@@ -84,10 +84,13 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::total` (src/lib.rs:2): graph changes: −1 call, 1 changed call target, +1 arrow, −2 arrows; MIR changes
+        differs: `depot::total` (src/lib.rs:2): graph changes: +1 call, −2 calls, +2 arrows, −3 arrows; MIR changes
+              + call `depot::part` (src/lib.rs:3)
+              + arrow call `depot::part` (src/lib.rs:3) → return (src/lib.rs:5) (return)
               − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2)
               − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3) (return)
-              ~ call `core::num::<impl u32>::wrapping_mul` → `depot::part` (src/lib.rs:-3, src/lib.rs:3)
+              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3)
+              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3) → return (src/lib.rs:-5) (return)
               + arrow entry (src/lib.rs:2) → call `depot::part` (src/lib.rs:3)
               − arrow entry (src/lib.rs:-1) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -100,18 +103,24 @@ step 0  "the change"
               + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:9)
               + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:9) → return (src/lib.rs:10) (return)
               + return (src/lib.rs:10)
-        differs: `depot::total` (src/lib.rs:2): graph changes: −1 call, 1 changed call target, +1 arrow, −2 arrows; MIR changes
+        differs: `depot::total` (src/lib.rs:2): graph changes: +1 call, −2 calls, +2 arrows, −3 arrows; MIR changes
+              + call `depot::part` (src/lib.rs:3)
+              + arrow call `depot::part` (src/lib.rs:3) → return (src/lib.rs:5) (return)
               − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2)
               − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3) (return)
-              ~ call `core::num::<impl u32>::wrapping_mul` → `depot::part` (src/lib.rs:-3, src/lib.rs:3)
+              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3)
+              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3) → return (src/lib.rs:-5) (return)
               + arrow entry (src/lib.rs:2) → call `depot::part` (src/lib.rs:3)
               − arrow entry (src/lib.rs:-1) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::total` (src/lib.rs:2): graph changes: −1 call, 1 changed call target, +1 arrow, −2 arrows; MIR changes
+        differs: `depot::total` (src/lib.rs:2): graph changes: +1 call, −2 calls, +2 arrows, −3 arrows; MIR changes
+              + call `depot::part` (src/lib.rs:3)
+              + arrow call `depot::part` (src/lib.rs:3) → return (src/lib.rs:5) (return)
               − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2)
               − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3) (return)
-              ~ call `core::num::<impl u32>::wrapping_mul` → `depot::part` (src/lib.rs:-3, src/lib.rs:3)
+              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3)
+              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3) → return (src/lib.rs:-5) (return)
               + arrow entry (src/lib.rs:2) → call `depot::part` (src/lib.rs:3)
               − arrow entry (src/lib.rs:-1) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -120,10 +129,18 @@ step 0  "the change"
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ fn total   (1 other)
-   │  └─ − S0: a = a . wrapping_add (1) ;   (1 other)
-   │     └─ ~ init: part (a)   ⟦a.wrapping_mul(2)⟧→⟦part(a)⟧
-   └─ + fn part
+~ change set
+└─ ~ step 0 "Move the value into a helper that writes its own copy of the parameter."
+   ├─ ~ [1] add { #[allow(unused_mut)] } before { pub fn total … }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-5 fn total -> src/lib.rs:1-5 fn total
+   │  └─ + added src/lib.rs:1-1 attr `#[allow(unused_mut) …`
+   ├─ ~ [2] move { a = a.wrapping_add(1); let r = a.wrapping_mul(2); } => { let r = part(a); } to fn part { rewrite { let r = $e; } => { $e } }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-5 fn total -> src/lib.rs:1-5 fn total
+   │  ├─ + added src/lib.rs:3-3 stmt `let r = part(a …`
+   │  ├─ + added src/lib.rs:7-10 fn part
+   │  ├─ + added src/lib.rs:7-7 param `mut a: u32`
+   │  ├─ → moved src/lib.rs:2-2 stmt `a = a.wrapping_add( …` -> src/lib.rs:8-8 stmt `a = a.wrapping_add( …`
+   │  └─ → moved src/lib.rs:3-3 stmt `let r = a.wrapping_mul …` -> src/lib.rs:9-9 expr `a.wrapping_mul(2)`
+   └─ ~ [3] rewrite { let r = $e; } => { $e }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ ~ changed src/lib.rs:1-5 fn total -> src/lib.rs:1-5 fn total
 

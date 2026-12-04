@@ -76,11 +76,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn apply   (1 other)
-      └─ ~ S0: let f = async | x : u32 | x + 2 ;   (1 other)
-         └─ ~ init: async | x : u32 | x + 2   (1 other)
-            └─ ~ body: x + 2   (1 other)
-               └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
+~ change set
+└─ ~ step 0 "Add 2 in the async closure."
+   └─ ~ [1] replace { 1 } => { 2 }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn apply -> src/lib.rs:1-4 fn apply
+      └─ ~ changed src/lib.rs:2-2 stmt `let f = async |x …` -> src/lib.rs:2-2 stmt `let f = async |x …`
 

@@ -92,7 +92,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `depot::Cart::subtotal` (src/lib.rs:11): graph added: 5 points, 4 arrows; explained by f3 (9 graph changes)
+        differs: `depot::Cart::subtotal` (src/lib.rs:11): graph added: 5 points, 4 arrows
               + entry (src/lib.rs:11)
               + arrow entry (src/lib.rs:11) → call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:12)
               + call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:12)
@@ -102,8 +102,7 @@ step 0  "the change"
               + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:12)
               + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:12) → return (src/lib.rs:13) (return)
               + return (src/lib.rs:13)
-        differs: `depot::Cart::total` (src/lib.rs:7): graph changes: explained by f1, f2 (11 graph changes); MIR changes
-            graph changes: +1 call, −3 calls, 1 changed check, +2 arrows, −4 arrows
+        differs: `depot::Cart::total` (src/lib.rs:7): graph changes: +1 call, −3 calls, 1 changed check, +2 arrows, −4 arrows; MIR changes
               + call `depot::Cart::subtotal` (src/lib.rs:8)
               + arrow call `depot::Cart::subtotal` (src/lib.rs:8) → check `overflow: self.subtotal() + self.fee` (src/lib.rs:8) (return)
               − call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:-8)
@@ -117,8 +116,7 @@ step 0  "the change"
               − arrow entry (src/lib.rs:-7) → call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:-8)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::Cart::total` (src/lib.rs:7): graph changes: explained by f1, f2 (11 graph changes); MIR changes
-            graph changes: +1 call, −3 calls, 1 changed check, +2 arrows, −4 arrows
+        differs: `depot::Cart::total` (src/lib.rs:7): graph changes: +1 call, −3 calls, 1 changed check, +2 arrows, −4 arrows; MIR changes
               + call `depot::Cart::subtotal` (src/lib.rs:8)
               + arrow call `depot::Cart::subtotal` (src/lib.rs:8) → check `overflow: self.subtotal() + self.fee` (src/lib.rs:8) (return)
               − call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:-8)
@@ -136,12 +134,17 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (3 other)
-└─ ~ crate depot   (3 other)
-   └─ ~ struct Cart   (3 other)
-      ├─ ~ fn total   (2 other)
-      │  ├─ ~ tail: self . subtotal () + self . fee   (1 other)
-      │  │  └─ ~ lhs: self . subtotal ()   ⟦sum⟧→⟦self.subtotal()⟧
-      │  └─ − S0: let sum : u32 = self . items . iter () . sum () ;
-      └─ + fn subtotal
+~ change set
+└─ ~ step 0 "Move the sum of the items into a new method."
+   ├─ ~ [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { Cart } after { pub fn total … }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:6-11 impl Cart -> src/lib.rs:6-14 impl Cart
+   │  ├─ ~ changed src/lib.rs:7-10 fn total -> src/lib.rs:7-9 fn total
+   │  ├─ ~ changed src/lib.rs:9-9 expr `sum + self.fee` -> src/lib.rs:8-8 expr `self.subtotal() + …`
+   │  ├─ + added src/lib.rs:11-13 fn subtotal
+   │  ├─ + added src/lib.rs:11-11 param `&self`
+   │  └─ → moved src/lib.rs:8-8 stmt `let sum: u32 = self …` -> src/lib.rs:12-12 expr `self.items.iter( …`
+   └─ ~ [2] inline let sum   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-11 impl Cart -> src/lib.rs:6-14 impl Cart
+      ├─ ~ changed src/lib.rs:7-10 fn total -> src/lib.rs:7-9 fn total
+      └─ ~ changed src/lib.rs:9-9 expr `sum + self.fee` -> src/lib.rs:8-8 expr `self.subtotal() + …`
 

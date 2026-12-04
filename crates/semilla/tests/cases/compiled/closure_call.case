@@ -62,8 +62,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `depot::apply` (src/lib.rs:1): graph changes: explained by f3 (4 graph changes); MIR changes
-            graph changes: +1 call, +2 arrows, −1 arrow
+        differs: `depot::apply` (src/lib.rs:1): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
               + call `f` [closure] (src/lib.rs:3)
               + arrow call `f` [closure] (src/lib.rs:3) → return (src/lib.rs:4) (return)
               + arrow entry (src/lib.rs:1) → call `f` [closure] (src/lib.rs:3)
@@ -75,9 +74,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn apply   (2 other)
-      ├─ − tail: v ^ 1
-      └─ + S0: let f = | x : u32 | x ^ 1 ;
+~ change set
+└─ ~ step 0 "Apply the value through a closure."
+   └─ ~ [1] replace { v ^ 1 } => { let f = |x: u32| x ^ 1; f(v) }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-3 fn apply -> src/lib.rs:1-4 fn apply
+      └─ ~ group src/lib.rs:2-2 expr `v ^ 1` -> src/lib.rs:2-2 stmt `let f = |x: …`, src/lib.rs:3-3 expr `f(v)`
 

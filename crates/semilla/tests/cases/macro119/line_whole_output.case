@@ -96,5 +96,8 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace
+~ change set
+└─ ~ step 0 "A comment before `at`."
+   └─ ~ [1] add comment "// The line of the call." before { pub fn at … }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ ~ changed src/lib.rs:7-9 fn at -> src/lib.rs:8-10 fn at
 

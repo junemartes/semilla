@@ -112,24 +112,30 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
         equal: `shop::Till::cost` (src/lib.rs:12): equivalent (proved by equal MIR)
+        public API: `shop::Cart::price` changes, and a different crate can use it (in `shop::Till::cost`)
+        public API: `shop::Till::cost` changes, and a different crate can use it (in `shop::Till::cost`)
     [2] 1 body: 1 with equal compiled code, 0 with a compiled difference
         equal: `shop::Till::cost` (src/lib.rs:12): equivalent (proved by equal MIR)
+        public API: `shop::Cart::price` changes, and a different crate can use it (in `shop::Till::cost`)
+        public API: `shop::Till::cost` changes, and a different crate can use it (in `shop::Till::cost`)
     [3] 1 body: 1 with equal compiled code, 0 with a compiled difference
         equal: `shop::total` (src/lib.rs:18): equivalent (proved by equal MIR)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
-  ! pair: `shop::Cart::price` (removed) and `shop::Till::cost` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: the name and the module are new: Semilla derives a rename in the same module, or a move with the same name
-      if the two items are really different, run `semilla pair refuse 'shop::Cart::price' 'shop::Till::cost' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 2 other)
-└─ ~ crate shop   (1 changed · 2 other)
-   ├─ ~ struct Cart   (1 other)
-   │  └─ − fn price
-   ├─ ~ fn total   (1 other)
-   │  └─ ~ tail: Till :: cost ()   (1 other)
-   │     └─ ~ callee: Till :: cost   ⟦Cart::price⟧→⟦Till::cost⟧
-   └─ ~ struct Till   (1 changed)
-      └─ + price → fn cost   [move]
+~ change set
+└─ ~ step 0 "Move the price to the till."
+   ├─ ~ [1] move fn price in impl { Cart } to impl { Till } {   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  ├─ → moved src/lib.rs:4-7 fn price -> src/lib.rs:12-15 fn cost
+   │  ├─ → moved src/lib.rs:5-5 stmt `let base = 40;` -> src/lib.rs:13-13 stmt `let base = 40;`
+   │  └─ → moved src/lib.rs:6-6 expr `base + 2` -> src/lib.rs:14-14 expr `base + 2`
+   ├─ ~ [2] rename fn price => cost   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:3-8 impl Cart -> src/lib.rs:3-3 impl Cart
+   │  ├─ ~ changed src/lib.rs:12-16 impl Till -> src/lib.rs:7-16 impl Till
+   │  └─ → moved src/lib.rs:4-7 fn price -> src/lib.rs:12-15 fn cost
+   └─ ~ [3] rewrite { Cart::price() } => { Till::cost() }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:18-20 fn total -> src/lib.rs:18-20 fn total
+      └─ ~ changed src/lib.rs:19-19 expr `Cart::price()` -> src/lib.rs:19-19 expr `Till::cost()`
 

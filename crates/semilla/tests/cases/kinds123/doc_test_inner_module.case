@@ -78,7 +78,8 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ mod gauge
+~ change set
+└─ ~ step 0 "Call `level` with 2 in the module example."
+   └─ ~ [1] text "level(1)" => "level(2)"   (no code: no pair of the statement is in Rust code)
+      └─ ~ changed src/gauge.rs:4-4 doc `//! let _ = depot::gauge::level(1);` -> src/gauge.rs:4-4 doc `//! let _ = depot::gauge::level(2);`
 

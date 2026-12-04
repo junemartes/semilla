@@ -92,6 +92,7 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::bump` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::bump` changes, and a different crate can use it (in `depot::bump`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::bump` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -100,12 +101,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn bump   (2 other)
-      ├─ ~ sig: fn bump (n : & mut usize)   (1 other)
-      │  └─ ~ param[n]: n : & mut usize
-      └─ ~ S0: * n = n . wrapping_add (1_usize) ;   (1 other)
-         └─ ~ rhs: n . wrapping_add (1_usize)   (1 other)
-            └─ ~ args[0]: 1_usize   ⟦1 as Block⟧→⟦1_usize⟧
+~ change set
+└─ ~ step 0 "Write the alias Block of bump as usize."
+   ├─ ~ [1] replace { n: &mut Block } => { n: &mut usize }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:3-5 fn bump -> src/lib.rs:3-5 fn bump
+   │  └─ ~ changed src/lib.rs:3-3 param `n: &mut Block` -> src/lib.rs:3-3 param `n: &mut usize`
+   └─ ~ [2] replace { 1 as Block } => { 1_usize }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:3-5 fn bump -> src/lib.rs:3-5 fn bump
+      └─ ~ changed src/lib.rs:4-4 stmt `*n = n.wrapping_add …` -> src/lib.rs:4-4 stmt `*n = n.wrapping_add …`
 

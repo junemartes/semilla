@@ -77,20 +77,17 @@ step 0  "the change"
     [1] 2 bodies: 2 with equal compiled code, 0 with a compiled difference
         equal: `depot::double` (src/lib.rs:1): equivalent (proved by equal MIR)
         equal: `depot::four` (src/lib.rs:5): equivalent (proved by equal MIR)
+        public API: `depot::double` changes, and a different crate can use it (in `depot::double`)
+        public API: `depot::twice` changes, and a different crate can use it (in `depot::double`)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! pair: `depot::twice` (removed) and `depot::double` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::twice' 'depot::double' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 3 other)
-└─ ~ crate depot   (1 changed · 3 other)
-   ├─ ~ fn four   (2 other)
-   │  └─ ~ tail: double (double (x))   (2 other)
-   │     ├─ ~ callee: double   ⟦twice⟧→⟦double⟧
-   │     └─ ~ args[0]: double (x)   (1 other)
-   │        └─ ~ callee: double   ⟦twice⟧→⟦double⟧
-   ├─ − fn twice
-   └─ + twice → fn double   [rename]
+~ change set
+└─ ~ step 0 "Rename twice to double."
+   └─ ~ [1] rename fn twice => double   (2 bodies: 2 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-3 fn twice -> src/lib.rs:1-3 fn double
+      ├─ ~ changed src/lib.rs:5-7 fn four -> src/lib.rs:5-7 fn four
+      └─ ~ changed src/lib.rs:6-6 expr `twice(twice(x) …` -> src/lib.rs:6-6 expr `double(double(x) …`
 

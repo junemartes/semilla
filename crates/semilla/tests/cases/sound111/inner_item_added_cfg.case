@@ -77,22 +77,22 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::mix` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(target_pointer_width = "64"))]` at src/lib.rs:4; not on this target), so Semilla did not compare the edit (in `depot::mix`)
+        spotlight: cfg attribute (in `depot::mix`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::mix` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(target_pointer_width = "64"))]` at src/lib.rs:4; not on this target), so Semilla did not compare the edit (in `depot::mix`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (3 other)
-└─ ~ crate depot   (3 other)
-   └─ ~ fn mix   (3 other)
-      ├─ + S0: # [cfg (target_pointer_width = "64")] const ROTAT…
-      ├─ + S1: # [cfg (not (target_pointer_width = "64"))] const…
-      └─ ~ tail: x . rotate_left (ROTATE) ^ 7   (1 other)
-         └─ ~ lhs: x . rotate_left (ROTATE)   (1 other)
-            └─ ~ args[0]: ROTATE   ⟦16⟧→⟦ROTATE⟧
+~ change set
+└─ ~ step 0 "Rotate by 20 on 64 bits and by 12 on other targets."
+   ├─ ~ [1] add { #[cfg(target_pointer_width = "64")] const ROTATE: u32 = 20; #[cfg(not(target_pointer_width = "64"))] const ROTATE: u32 = 12; } before { x.rotate_left(16) ^ 7 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn mix -> src/lib.rs:1-7 fn mix
+   │  ├─ + added src/lib.rs:2-3 const ROTATE
+   │  └─ + added src/lib.rs:4-5 const ROTATE
+   └─ ~ [2] replace { 16 } => { ROTATE }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-3 fn mix -> src/lib.rs:1-7 fn mix
+      └─ ~ changed src/lib.rs:2-2 expr `x.rotate_left(16) …` -> src/lib.rs:6-6 expr `x.rotate_left(ROTATE) …`
 

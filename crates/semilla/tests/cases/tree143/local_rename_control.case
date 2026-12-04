@@ -1,0 +1,91 @@
+note: control of R143-1: a body that only renames a local and calls an unchanged function: its equal MIR text with equal callees is a proof
+must_match: accepted: step 0
+must_match: equal: `k::plain` \(src/lib.rs:5\): equivalent \(proved by equal MIR\)
+must_not_match: differs: `k::plain`
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn side(x: u32) -> u32 {
+    x.wrapping_add(1)
+}
+
+pub fn plain(x: u32) -> u32 {
+    let first = side(x);
+    first
+}
+=== new src/lib.rs
+pub fn side(x: u32) -> u32 {
+    x.wrapping_add(1)
+}
+
+pub fn plain(x: u32) -> u32 {
+    let second = side(x);
+    second
+}
+=== new .semilla/intent/step.intent
+step "Plain names its local second." {
+    rename first => second
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Plain names its local second."
+  [1] rename first => second  (changed -2 +2)
+
+step "Plain names its local second."
+  [1] rename first => second
+      src/lib.rs:6 -> 6 fn plain
+      -    6  let first = side(x);
+      +    6  let second = side(x);
+      src/lib.rs:7 -> 7 fn plain
+      -    7  first
+      +    7  second
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Plain names its local second."
+    [1] rename first => second  (changed -2 +2)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `k::plain` (src/lib.rs:5): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "Plain names its local second."
+   └─ ~ [1] rename first => second   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-8 fn plain -> src/lib.rs:5-8 fn plain
+      ├─ ~ changed src/lib.rs:6-6 stmt `let first = side(x …` -> src/lib.rs:6-6 stmt `let second = side(x …`
+      └─ ~ changed src/lib.rs:7-7 expr `first` -> src/lib.rs:7-7 expr `second`
+

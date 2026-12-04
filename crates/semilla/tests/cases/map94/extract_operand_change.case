@@ -77,8 +77,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `depot::part` (src/lib.rs:6): graph added: +1 overflow check (implicit), +1 panic (implicit), +2 arrows (implicit); explained by f2 (7 graph changes)
-            graph added: 6 points, 5 arrows
+        differs: `depot::part` (src/lib.rs:6): graph added: 6 points, 5 arrows
               + entry (src/lib.rs:6)
               + arrow entry (src/lib.rs:6) → check `overflow: a * 4` (src/lib.rs:7)
               + check `overflow: a * 4` (src/lib.rs:7)
@@ -90,8 +89,7 @@ step 0  "the change"
               + panic `overflow` (src/lib.rs:7)
               + return (src/lib.rs:8)
               + panic `overflow` (src/lib.rs:7)
-        differs: `depot::total` (src/lib.rs:1): graph changes: −1 overflow check (implicit), −1 panic (implicit), −3 arrows (implicit); explained by f1 (7 graph changes); MIR changes
-            graph changes: +1 call, −2 checks, −2 panics, +2 arrows, −5 arrows
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −2 checks, −2 panics, +2 arrows, −5 arrows; MIR changes
               + call `depot::part` (src/lib.rs:2)
               + arrow call `depot::part` (src/lib.rs:2) → check `overflow: s + 1` (src/lib.rs:3) (return)
               − check `overflow: a * 3` (src/lib.rs:-2)
@@ -106,8 +104,7 @@ step 0  "the change"
               − arrow entry (src/lib.rs:-1) → check `overflow: a * 3` (src/lib.rs:-2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `depot::part` (src/lib.rs:6): graph added: +1 overflow check (implicit), +1 panic (implicit), +2 arrows (implicit); explained by f2 (7 graph changes)
-            graph added: 6 points, 5 arrows
+        differs: `depot::part` (src/lib.rs:6): graph added: 6 points, 5 arrows
               + entry (src/lib.rs:6)
               + arrow entry (src/lib.rs:6) → check `overflow: a * 4` (src/lib.rs:7)
               + check `overflow: a * 4` (src/lib.rs:7)
@@ -119,8 +116,7 @@ step 0  "the change"
               + panic `overflow` (src/lib.rs:7)
               + return (src/lib.rs:8)
               + panic `overflow` (src/lib.rs:7)
-        differs: `depot::total` (src/lib.rs:1): graph changes: −1 overflow check (implicit), −1 panic (implicit), −3 arrows (implicit); explained by f1 (7 graph changes); MIR changes
-            graph changes: +1 call, −2 checks, −2 panics, +2 arrows, −5 arrows
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −2 checks, −2 panics, +2 arrows, −5 arrows; MIR changes
               + call `depot::part` (src/lib.rs:2)
               + arrow call `depot::part` (src/lib.rs:2) → check `overflow: s + 1` (src/lib.rs:3) (return)
               − check `overflow: a * 3` (src/lib.rs:-2)
@@ -139,10 +135,18 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ fn total   (1 other)
-   │  └─ ~ S0: let s = part (a , b) ;   (1 other)
-   │     └─ ~ init: part (a , b)   ⟦a * 3 + b⟧→⟦part(a, b)⟧
-   └─ + fn part
+~ change set
+└─ ~ step 0 "Move the sum into a helper function and change the factor to 4."
+   ├─ ~ [1] move { a * 3 + b } => { part(a, b) } to fn part { replace { 3 } => { 4 } }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+   │  ├─ ~ changed src/lib.rs:2-2 stmt `let s = a * 3 …` -> src/lib.rs:2-2 stmt `let s = part(a …`
+   │  ├─ + added src/lib.rs:6-8 fn part
+   │  ├─ + added src/lib.rs:6-6 param `a: u32`
+   │  ├─ + added src/lib.rs:6-6 param `b: u32`
+   │  └─ → moved src/lib.rs:2-2 stmt `let s = a * 3 …` -> src/lib.rs:7-7 expr `a * 4 + b`
+   └─ ~ [2] replace { 3 } => { 4 }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+      ├─ ~ changed src/lib.rs:2-2 stmt `let s = a * 3 …` -> src/lib.rs:2-2 stmt `let s = part(a …`
+      ├─ + added src/lib.rs:6-8 fn part
+      └─ → moved src/lib.rs:2-2 stmt `let s = a * 3 …` -> src/lib.rs:7-7 expr `a * 4 + b`
 

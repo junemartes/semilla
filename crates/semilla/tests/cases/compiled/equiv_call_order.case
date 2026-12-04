@@ -84,16 +84,16 @@ step 0  "the change"
               − arrow call `shop::log_a` (src/lib.rs:-8) → call `shop::log_b` (src/lib.rs:-9) (return)
               − arrow call `shop::log_b` (src/lib.rs:-9) → return (src/lib.rs:-11) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        spotlight: unsafe code (in `shop::both`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): unsafe code: shop::both/S0/body/S1
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn both   (1 other)
-      └─ ~ S0: unsafe { log_b (x) ; log_a (x) ; }   (1 other)
-         └─ ~ body: { log_b (x) ; log_a (x) ; }   (1 other)
-            └─ → S1: log_a (x) ;
+~ change set
+└─ ~ step 0 "Log b before a."
+   └─ ~ [1] move { log_b(x); } to before { log_a(x); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-11 fn both -> src/lib.rs:6-11 fn both
+      ├─ ~ changed src/lib.rs:7-10 expr `unsafe { log_a(x) …` -> src/lib.rs:7-10 expr `unsafe { log_b(x) …`
+      └─ → moved src/lib.rs:9-9 stmt `log_b(x);` -> src/lib.rs:8-8 stmt `log_b(x);`
 

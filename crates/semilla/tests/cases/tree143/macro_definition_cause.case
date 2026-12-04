@@ -1,0 +1,121 @@
+note: a `macro_rules!` definition changes and a body with an unchanged call of it differs: the definition that holds the tokens of the changed point is a named definition, so the statement of its pair is the cause (R143-2)
+must_match: accepted: step 0
+must_match: indirect: `depot::limit` \(src/lib.rs:7\): possible cause \[1\]
+must_match: 0 mismatch\(es\)
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+macro_rules! guard {
+    ($v:expr) => {
+        $v + 1
+    };
+}
+
+pub fn limit(v: u32) -> u32 {
+    guard!(v)
+}
+
+pub fn other(v: u32) -> u32 {
+    v * 2
+}
+=== new src/lib.rs
+macro_rules! guard {
+    ($v:expr) => {
+        $v + 2
+    };
+}
+
+pub fn limit(v: u32) -> u32 {
+    guard!(v)
+}
+
+pub fn other(v: u32) -> u32 {
+    v * 3
+}
+=== new .semilla/intent/step.intent
+step "The macro adds 2." {
+    replace { $v + 1 } => { $v + 2 }
+}
+step "Other multiplies by 3." {
+    replace { v * 2 } => { v * 3 }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The macro adds 2."
+  [1] replace { $v + 1 } => { $v + 2 }  (changed -1 +1)
+step "Other multiplies by 3."
+  [2] replace { v * 2 } => { v * 3 }  (changed -1 +1)
+
+step "The macro adds 2."
+  [1] replace { $v + 1 } => { $v + 2 }
+      src/lib.rs:1-5 -> 1-5 macro guard
+           1  macro_rules! guard {
+           2      ($v:expr) => {
+      -    3          $v + 1
+      +    3          $v + 2
+           4      };
+           5  }
+
+step "Other multiplies by 3."
+  [2] replace { v * 2 } => { v * 3 }
+      src/lib.rs:12 -> 12 fn other
+      -   12  v * 2
+      +   12  v * 3
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The macro adds 2."
+    [1] replace { $v + 1 } => { $v + 2 }  (changed -1 +1)
+  step "Other multiplies by 3."
+    [2] replace { v * 2 } => { v * 3 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::other` (src/lib.rs:11): same structure: 1 changed check; MIR changes
+              ~ check `overflow: v * 2` → `overflow: v * 3` (src/lib.rs:-12, src/lib.rs:12)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::limit` (src/lib.rs:7): possible cause [1] (the expansion of a macro call); same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `guard!(v)` changes (semilla expand src/lib.rs:8 --step 0)
+    expansion changed `guard!(v)` (src/lib.rs:8): changed literal `1` → `2` at `expansion/rhs` [semantics]; no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ change set
+└─ ~ step 0 "The macro adds 2."
+   ├─ ~ [1] replace { $v + 1 } => { $v + 2 }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/lib.rs:1-5 macro guard -> src/lib.rs:1-5 macro guard
+   └─ ~ [2] replace { v * 2 } => { v * 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:11-13 fn other -> src/lib.rs:11-13 fn other
+      └─ ~ changed src/lib.rs:12-12 expr `v * 2` -> src/lib.rs:12-12 expr `v * 3`
+

@@ -73,7 +73,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ other extern crate std
+~ change set
+└─ ~ step 0 "Add a doc to the extern crate line."
+   └─ ~ [1] add comment "/// The new doc.\n/// One more line." before { extern crate std as base; }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/lib.rs:5-5 item `extern crate std as base;` -> src/lib.rs:5-7 item `/// The new doc. /// One more line. extern crate std as …`
+      ├─ + added src/lib.rs:5-5 doc `/// The new doc.`
+      └─ + added src/lib.rs:6-6 doc `/// One more line.`
 

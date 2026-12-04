@@ -89,23 +89,22 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::width` (src/lib.rs:12): graph changes: +1 check, +1 panic, 1 changed check, +3 arrows, −1 arrow; MIR changes
-              + check `overflow: b * 2` (src/lib.rs:13)
+              + check `overflow: wide + 1` (src/lib.rs:14)
+              + arrow check `overflow: wide + 1` (src/lib.rs:14) → return (src/lib.rs:15) (ok)
+              + arrow check `overflow: wide + 1` (src/lib.rs:14) → panic `overflow` (src/lib.rs:14) (fail)
+              + panic `overflow` (src/lib.rs:14)
+              ~ check `overflow: b + 1` → `overflow: b * 2` (src/lib.rs:-13, src/lib.rs:13)
               + arrow check `overflow: b * 2` (src/lib.rs:13) → check `overflow: wide + 1` (src/lib.rs:14) (ok)
-              + arrow check `overflow: b * 2` (src/lib.rs:13) → panic `overflow` (src/lib.rs:13) (fail)
-              + panic `overflow` (src/lib.rs:13)
-              ~ check `overflow: b + 1` → `overflow: wide + 1` (src/lib.rs:-13, src/lib.rs:14)
-              + arrow entry (src/lib.rs:12) → check `overflow: b * 2` (src/lib.rs:13)
-              − arrow entry (src/lib.rs:-12) → check `overflow: b + 1` (src/lib.rs:-13)
+              − arrow check `overflow: b + 1` (src/lib.rs:-13) → return (src/lib.rs:-14) (ok)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   └─ ~ fn width   (2 other)
-      ├─ + S0: let wide : Block = b * 2 ;
-      └─ ~ tail: wide + 1   (1 other)
-         └─ ~ lhs: wide   ⟦b⟧→⟦wide⟧
+~ change set
+└─ ~ step 0 "Double the width in a local value before the add."
+   └─ ~ [1] replace { b + 1 } => { let wide: Block = b * 2; wide + 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:12-14 fn width -> src/lib.rs:12-15 fn width
+      └─ ~ group src/lib.rs:13-13 expr `b + 1` -> src/lib.rs:13-13 stmt `let wide: Block = b …`, src/lib.rs:14-14 expr `wide + 1`
 

@@ -72,9 +72,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn secs   (1 other)
-      └─ ~ tail: hours * HOUR   (1 other)
-         └─ ~ rhs: HOUR   ⟦3600⟧→⟦HOUR⟧
+~ change set
+└─ ~ step 0 "Use the constant HOUR."
+   └─ ~ [1] replace { 3600 } => { HOUR }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:3-5 fn secs -> src/lib.rs:3-5 fn secs
+      └─ ~ changed src/lib.rs:4-4 expr `hours * 3600` -> src/lib.rs:4-4 expr `hours * HOUR`
 

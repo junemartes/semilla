@@ -102,30 +102,33 @@ step 0  "the change"
               + entry (src/lib.rs:1)
               + arrow entry (src/lib.rs:1) → return (src/lib.rs:1)
               + return (src/lib.rs:1)
+        public API: `shop::Bits` changes, and a different crate can use it (in `shop::Bits`)
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `shop::offset` (src/lib.rs:7): same graph; no edit in the body; MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `shop::start` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::offset` changes, and a different crate can use it (in `shop::offset`)
+        public API: `shop::start` changes, and a different crate can use it (in `shop::start`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::start` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::start` changes, and a different crate can use it (in `shop::start`)
   map check: 4 compiled difference(s): 3 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::run` (src/lib.rs:11): possible cause [1], [2], [3] (the body names a changed symbol; the body uses a type of a pair of types); same graph; no edit in the body; MIR changes
+    indirect: `shop::run` (src/lib.rs:11): possible cause [1], [2], [3] (the body names a changed definition); same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (6 other)
-└─ ~ crate shop   (6 other)
-   ├─ ~ fn offset   (1 other)
-   │  └─ ~ sig: fn offset (b : & Bits) -> usize   (1 other)
-   │     └─ ~ param[b]: b : & Bits
-   ├─ ~ fn start   (2 other)
-   │  ├─ ~ sig: fn start (input : u32) -> Bits   (1 other)
-   │  │  └─ ~ ret: -> Bits
-   │  └─ ~ tail: Bits (input , 0)   ⟦(input, 0)⟧→⟦Bits(input, 0)⟧
-   ├─ + struct Bits
-   ├─ + field Bits.0
-   └─ + field Bits.1
+~ change set
+└─ ~ step 0 "The tuple becomes a struct."
+   ├─ ~ [1] add { pub struct Bits(pub u32, pub usize); } before { pub fn start … }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  └─ + added src/lib.rs:1-1 struct Bits
+   ├─ ~ [2] rewrite { (u32, usize) } => { Bits }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn start -> src/lib.rs:3-5 fn start
+   │  ├─ ~ changed src/lib.rs:5-7 fn offset -> src/lib.rs:7-9 fn offset
+   │  └─ ~ changed src/lib.rs:5-5 param `b: &(u32, …` -> src/lib.rs:7-7 param `b: &Bits`
+   └─ ~ [3] replace { (input, 0) } => { Bits(input, 0) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-3 fn start -> src/lib.rs:3-5 fn start
+      └─ ~ group src/lib.rs:2-2 expr `(input, 0)` -> src/lib.rs:4-4 expr `Bits(input, 0)`
 

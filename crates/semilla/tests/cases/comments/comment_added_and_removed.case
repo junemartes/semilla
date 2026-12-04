@@ -91,10 +91,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn price   (1 other)
-      └─ ~ S0: let tax = x / 5 ;   (1 other)
-         └─ ~ init: x / 5   (1 other)
-            └─ ~ rhs: 5   ⟦10⟧→⟦5⟧
+~ change set
+└─ ~ step 0 "Raise the tax to 20 percent and move its note into the body."
+   ├─ ~ [1] doc fn price   (no code: no pair of the statement is in Rust code)
+   │  ├─ − removed src/lib.rs:1-1 doc `/// Gives the price with a tax of 10 percent.`
+   │  └─ ~ changed src/lib.rs:1-5 fn price -> src/lib.rs:1-5 fn price
+   └─ ~ [3] replace { x / 10 } => { x / 5 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 fn price -> src/lib.rs:1-5 fn price
+      └─ ~ changed src/lib.rs:3-3 stmt `let tax = x / 10 …` -> src/lib.rs:3-3 stmt `let tax = x / 5 …`
 

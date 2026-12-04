@@ -71,8 +71,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn keep   (1 other)
-      └─ ~ tail: a | b   a ⟦^⟧→⟦|⟧ b
+~ change set
+└─ ~ step 0 "Join the two sums with or."
+   └─ ~ [1] replace { a ^ b } => { a | b }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 fn keep -> src/lib.rs:1-5 fn keep
+      └─ ~ changed src/lib.rs:4-4 expr `a ^ b` -> src/lib.rs:4-4 expr `a | b`
 

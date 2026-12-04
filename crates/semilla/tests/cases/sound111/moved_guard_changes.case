@@ -87,12 +87,11 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn push_both   (2 other)
-      └─ ~ S0: if a > 1 { out . push (b) ; out . push (a) ; }   (2 other)
-         ├─ ~ cond: a > 1   (1 other)
-         │  └─ ~ rhs: 1   ⟦0⟧→⟦1⟧
-         └─ ~ then: { out . push (b) ; out . push (a) ; }   (1 other)
-            └─ → S1: out . push (a) ;
+~ change set
+└─ ~ step 0 "Push a before b only when a is more than 1."
+   ├─ ~ [1] replace { a > 0 } => { a > 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-6 fn push_both -> src/lib.rs:1-6 fn push_both
+   │  └─ ~ changed src/lib.rs:2-5 expr `if a > 0 { out …` -> src/lib.rs:2-5 expr `if a > 1 { out …`
+   └─ ~ [2] move { out.push(a); } to after { out.push(b); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ → moved src/lib.rs:3-3 stmt `out.push(a) …` -> src/lib.rs:4-4 stmt `out.push(a) …`
 

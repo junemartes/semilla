@@ -2159,7 +2159,9 @@ impl App {
                 return Ok(true);
             }
             let (last, other) = (app.workspace(&set.head_tree)?, app.workspace(tree)?);
-            Ok(semilla_syntax::diff(&last, &other, &semilla_syntax::Renames::default()).is_empty())
+            Ok(semilla_syntax::diff_other_maps(&last, &other, &semilla_syntax::Renames::default())
+                .0
+                .is_empty())
         };
         let work = self.repo.write_tree()?;
         if head == set.base_tree {
@@ -3067,7 +3069,9 @@ impl App {
                     return Ok(true);
                 }
                 let (one, other) = (self.workspace(&last)?, self.workspace(tree)?);
-                Ok(semilla_syntax::diff(&one, &other, &semilla_syntax::Renames::default()).is_empty())
+                Ok(semilla_syntax::diff_other_maps(&one, &other, &semilla_syntax::Renames::default())
+                    .0
+                    .is_empty())
             };
             if base.is_none() {
                 add_problem(
@@ -3424,7 +3428,18 @@ impl App {
                 )
             })
             .collect();
-        let mut tree = semilla_verify::views::change_tree_with(&outcomes, &head, &base, &step_trees);
+        // [R142-4] The change tree of a change set whose steps each have a tree intent file is the
+        // tree of the files: no syntax diff of Semilla.
+        let forms: Vec<(usize, &semilla_core::treeform::TreeForm)> = report
+            .steps
+            .iter()
+            .filter_map(|step| step.tree.as_ref().map(|form| (step.step, form)))
+            .collect();
+        let mut tree = if !forms.is_empty() && forms.len() == set.steps.len() {
+            semilla_core::treeform::FormTree { forms }.tree()
+        } else {
+            semilla_verify::views::change_tree_with(&outcomes, &head, &base, &step_trees)
+        };
         if let Some(note) = &report.build_code {
             // The tree of one step has no step numbers on its nodes.
             let lone = match set.steps.as_slice() {

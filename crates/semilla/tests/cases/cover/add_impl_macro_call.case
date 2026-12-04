@@ -87,16 +87,16 @@ step 0  "the change"
               + entry (src/lib.rs:12)
               + arrow entry (src/lib.rs:12) → return (src/lib.rs:12)
               + return (src/lib.rs:12)
-        spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Tool::getter!#0` (src/lib.rs:9-12)
-        expansion added ``getter!(b)`` (src/lib.rs:12): makes `depot::Tool::b`
+        public API: `depot::Tool` changes, and a different crate can use it (in `depot::Tool::b`)
+        expansion added `getter!(b)` (src/lib.rs:12): makes `depot::Tool::b`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): cfg attribute: depot::Tool::getter!#0 (the code has a `cfg` attribute that the compiler did not evaluate in the checked configuration)
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ struct Tool   (1 other)
-      └─ + macro getter!#0
+~ change set
+└─ ~ step 0 "Add a macro call in an impl block, with docs and an attribute."
+   └─ ~ [1] add { getter!(b); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:7-10 impl Tool -> src/lib.rs:7-14 impl Tool
+      └─ + added src/lib.rs:9-12 item `/// The new doc. /// One more line. #[cfg( …`
 

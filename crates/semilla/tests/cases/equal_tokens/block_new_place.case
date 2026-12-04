@@ -76,20 +76,15 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::read` (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        spotlight: unsafe code (in `depot::read`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): unsafe code: depot::read/S1/body/tail/args[0]
-  ! spotlight (step 0): unsafe code: depot::read/S1/body/tail/recv
 
-~ workspace   (3 other)
-└─ ~ crate depot   (3 other)
-   └─ ~ fn read   (3 other)
-      ├─ + S0: let n = check (p) ;
-      └─ ~ S1: unsafe { n . wrapping_add (2) }   (2 other)
-         └─ ~ body: { n . wrapping_add (2) }   (2 other)
-            └─ ~ tail: n . wrapping_add (2)   (2 other)
-               ├─ ~ args[0]: 2   ⟦1⟧→⟦2⟧
-               └─ ~ recv: n   ⟦check(p)⟧→⟦n⟧
+~ change set
+└─ ~ step 0 "The read takes the value out of the unsafe block and adds two."
+   └─ ~ [1] replace { unsafe { check(p).wrapping_add(1) } } => { let n = check(p); unsafe { n.wrapping_add(2) } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:2-7 fn read -> src/lib.rs:2-5 fn read
+      └─ ~ group src/lib.rs:3-6 expr `unsafe { check(p) …` -> src/lib.rs:3-3 stmt `let n = check(p …`, src/lib.rs:4-4 expr `unsafe { n.wrapping_add( …`
 

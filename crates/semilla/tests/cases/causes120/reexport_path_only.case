@@ -93,9 +93,11 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ + use use#0
-   └─ ~ mod outer   (1 other)
-      └─ ~ use use#0   ⟦use crate::inner::base;⟧→⟦use crate::base;⟧
+~ change set
+└─ ~ step 0 "The crate root exports base, and outer uses that path."
+   ├─ ~ [1] add { pub use inner::base; }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/lib.rs:7-7 item `pub use inner::base …`
+   └─ ~ [2] replace { use crate::inner::base; } => { use crate::base; }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/lib.rs:7-13 mod outer -> src/lib.rs:9-15 mod outer
+      └─ ~ changed src/lib.rs:8-8 item `use crate::inner: …` -> src/lib.rs:10-10 item `use crate::base;`
 

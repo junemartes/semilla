@@ -98,9 +98,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn cost   (1 other)
-      └─ ~ S0: match s { Shape :: Dot => 1 , Shape :: Line => co…   (1 other)
-         └─ + arm[1].pat: Shape :: Line
+~ change set
+└─ ~ step 0 "Give a line its own cost."
+   └─ ~ [1] add { Shape::Line => cost_of(3) } after { Shape::Dot => 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:7-12 fn cost -> src/lib.rs:7-13 fn cost
+      ├─ ~ changed src/lib.rs:8-11 expr `match s { Shape:: …` -> src/lib.rs:8-12 expr `match s { Shape:: …`
+      └─ + added src/lib.rs:10-10 arm `Shape::Line => …`
 

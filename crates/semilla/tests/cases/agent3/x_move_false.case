@@ -170,30 +170,30 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::stock::limit` (src/lib.rs:18): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::limit` changes, and a different crate can use it (in `depot::stock::limit`)
+        public API: `depot::stock::limit` changes, and a different crate can use it (in `depot::stock::limit`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::stock::limit` (src/lib.rs:18): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::uses_limit` (src/lib.rs:27): same structure: explained by f2 (1 graph change); MIR changes (the same MIR text; a changed callee: `depot::stock::limit`)
-            same structure: 1 changed check
-              ~ check `overflow: limit() + limit()` → `overflow: stock::limit() + stock::limit()` (src/lib.rs:-26, src/lib.rs:27)
-            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::stock::limit`; no callee inlined; 0 solver queries; 0 ms
-  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+        public API: `depot::limit` changes, and a different crate can use it (in `depot::stock::limit`)
+        public API: `depot::stock::limit` changes, and a different crate can use it (in `depot::stock::limit`)
+    [3] no body: no pair of the statement is in a body or holds one
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::uses_limit` (src/lib.rs:27): possible cause [1], [2] (the body names a changed definition); same structure: 1 changed check; MIR changes (the same MIR text; a changed callee: `depot::stock::limit`)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
-  ! pair: `depot::limit` (removed) and `depot::stock::limit` (added) are 89% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::limit' 'depot::stock::limit' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 3 other)
-└─ ~ crate depot   (1 changed · 3 other)
-   ├─ − fn limit
-   ├─ ~ fn uses_limit   (2 other)
-   │  └─ ~ tail: stock :: limit () + stock :: limit ()   (2 other)
-   │     ├─ ~ lhs: stock :: limit ()   (1 other)
-   │     │  └─ ~ callee: stock :: limit   ⟦limit⟧→⟦stock::limit⟧
-   │     └─ ~ rhs: stock :: limit ()   (1 other)
-   │        └─ ~ callee: stock :: limit   ⟦limit⟧→⟦stock::limit⟧
-   └─ ~ mod stock   (1 changed)
-      └─ + limit → fn limit   [move]
+~ change set
+└─ ~ step 0 "Move limit into the module stock, and raise the limit from 10 to 11."
+   ├─ ~ [1] move { pub fn limit() -> u32 { 10 } } to after { pub struct Bin(pub u32); } {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → moved src/lib.rs:25-25 fn limit -> src/lib.rs:18-18 fn limit
+   │  └─ → moved src/lib.rs:25-25 expr `10` -> src/lib.rs:18-18 expr `11`
+   ├─ ~ [2] replace { 10 } => { 11 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:16-21 mod stock -> src/lib.rs:16-22 mod stock
+   │  ├─ → moved src/lib.rs:25-25 fn limit -> src/lib.rs:18-18 fn limit
+   │  └─ → moved src/lib.rs:25-25 expr `10` -> src/lib.rs:18-18 expr `11`
+   └─ ~ [3] rewrite { limit() } => { stock::limit() }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/lib.rs:26-26 fn uses_limit -> src/lib.rs:27-27 fn uses_limit
+      └─ ~ changed src/lib.rs:26-26 expr `limit() + limit( …` -> src/lib.rs:27-27 expr `stock::limit() …`
 

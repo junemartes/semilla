@@ -95,9 +95,7 @@ step 0  "the change"
       [2] rewrite { v.len() } => { v.len() * 2 }  (see [1])
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 4 bodies: 2 with equal compiled code, 2 with a compiled difference
-        equal: `shop::a::x` (src/lib.rs:2): equal MIR text at n0
-        equal: `shop::a::y` (src/lib.rs:5): equal MIR text at n0
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `shop::b::x` (src/lib.rs:11): graph added: 5 points, 4 arrows
               + entry (src/lib.rs:11)
               + arrow entry (src/lib.rs:11) → call `core::slice::<impl [u8]>::len` (src/lib.rs:12)
@@ -118,8 +116,11 @@ step 0  "the change"
               + arrow check `overflow: v.len() + 1` (src/lib.rs:15) → panic `overflow` (src/lib.rs:15) (fail)
               + return (src/lib.rs:16)
               + panic `overflow` (src/lib.rs:15)
-    [2] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
-        equal: `shop::a::x` (src/lib.rs:2): equal MIR text at n0
+        public API: `shop::b::x` changes, and a different crate can use it (in `shop::b::x`)
+        public API: `shop::b::y` changes, and a different crate can use it (in `shop::b::y`)
+        public API: `shop::b::x` changes, and a different crate can use it (in `shop::b::x`)
+        public API: `shop::b::y` changes, and a different crate can use it (in `shop::b::x`, `shop::b::y`)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::b::x` (src/lib.rs:11): graph added: 5 points, 4 arrows
               + entry (src/lib.rs:11)
               + arrow entry (src/lib.rs:11) → call `core::slice::<impl [u8]>::len` (src/lib.rs:12)
@@ -130,14 +131,22 @@ step 0  "the change"
               + arrow check `overflow: v.len() * 2` (src/lib.rs:12) → panic `overflow` (src/lib.rs:12) (fail)
               + return (src/lib.rs:13)
               + panic `overflow` (src/lib.rs:12)
+        public API: `shop::b::x` changes, and a different crate can use it (in `shop::b::x`)
+        public API: `shop::b::y` changes, and a different crate can use it (in `shop::b::x`, `shop::b::y`)
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   └─ + mod b   (2 other)
-      ├─ + fn x
-      └─ + fn y
+~ change set
+└─ ~ step 0 "A copy of the module a doubles x."
+   ├─ ~ [1] copy mod a to b {   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ → copied src/lib.rs:1-8 mod a -> src/lib.rs:10-17 mod b
+   │  ├─ → copied src/lib.rs:2-4 fn x -> src/lib.rs:11-13 fn x
+   │  ├─ → copied src/lib.rs:2-2 param `v: &[u8]` -> src/lib.rs:11-11 param `v: &[u8]`
+   │  └─ → copied src/lib.rs:5-7 fn y -> src/lib.rs:14-16 fn y
+   └─ ~ [2] rewrite { v.len() } => { v.len() * 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ → copied src/lib.rs:1-8 mod a -> src/lib.rs:10-17 mod b
+      ├─ → copied src/lib.rs:2-4 fn x -> src/lib.rs:11-13 fn x
+      └─ ~ group src/lib.rs:3-3 expr `v.len()` -> src/lib.rs:12-12 expr `v.len() * …`
 

@@ -84,7 +84,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ field Size.mid
+~ change set
+└─ ~ step 0 "Write a new doc for the field."
+   └─ ~ [1] doc field mid   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:5-10 struct Size -> src/lib.rs:5-11 struct Size
+      └─ ~ changed src/lib.rs:7-8 field `/// The old doc. pub mid: u16` -> src/lib.rs:7-9 field `/// The new doc. /// One more line. pub mid: u16`
 

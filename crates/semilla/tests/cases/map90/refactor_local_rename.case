@@ -73,11 +73,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn total   (2 other)
-      ├─ ~ S0: let both = a + b ;   (1 other)
-      │  └─ ~ pat: both   ⟦sum⟧→⟦both⟧
-      └─ ~ tail: both * 2   (1 other)
-         └─ ~ lhs: both   ⟦sum⟧→⟦both⟧
+~ change set
+└─ ~ step 0 "Rename the local sum to both."
+   └─ ~ [1] rename sum => both   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+      ├─ ~ changed src/lib.rs:2-2 stmt `let sum = a + b …` -> src/lib.rs:2-2 stmt `let both = a + b …`
+      └─ ~ changed src/lib.rs:3-3 expr `sum * 2` -> src/lib.rs:3-3 expr `both * 2`
 

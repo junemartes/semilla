@@ -88,7 +88,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `shop::part_a` (src/lib.rs:7): graph removed: 4 points, 3 arrows; explained by f1 (7 graph changes)
+        differs: `shop::part_a` (src/lib.rs:7): graph removed: 4 points, 3 arrows
               − entry (src/lib.rs:-7)
               − arrow entry (src/lib.rs:-7) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)
               − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)
@@ -96,8 +96,7 @@ step 0  "the change"
               − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8)
               − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8) → return (src/lib.rs:-9) (return)
               − return (src/lib.rs:-9)
-        differs: `shop::total` (src/lib.rs:1): graph changes: explained by f3, f4 (12 graph changes); MIR changes
-            graph changes: +3 calls, −2 calls, +4 arrows, −3 arrows
+        differs: `shop::total` (src/lib.rs:1): graph changes: +3 calls, −2 calls, +4 arrows, −3 arrows; MIR changes
               + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:2)
               + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2) (return)
               + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2)
@@ -112,14 +111,13 @@ step 0  "the change"
               − arrow entry (src/lib.rs:-1) → call `shop::part_a` (src/lib.rs:-2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `shop::part_b` (src/lib.rs:11): graph removed: 3 points, 2 arrows; explained by f2 (5 graph changes)
+        differs: `shop::part_b` (src/lib.rs:11): graph removed: 3 points, 2 arrows
               − entry (src/lib.rs:-11)
               − arrow entry (src/lib.rs:-11) → call `core::num::<impl u32>::rotate_left` (src/lib.rs:-12)
               − call `core::num::<impl u32>::rotate_left` (src/lib.rs:-12)
               − arrow call `core::num::<impl u32>::rotate_left` (src/lib.rs:-12) → return (src/lib.rs:-13) (return)
               − return (src/lib.rs:-13)
-        differs: `shop::total` (src/lib.rs:1): graph changes: explained by f3, f4 (12 graph changes); MIR changes
-            graph changes: +3 calls, −2 calls, +4 arrows, −3 arrows
+        differs: `shop::total` (src/lib.rs:1): graph changes: +3 calls, −2 calls, +4 arrows, −3 arrows; MIR changes
               + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:2)
               + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2) (return)
               + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2)
@@ -138,13 +136,14 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (4 other)
-└─ ~ crate shop   (4 other)
-   ├─ − fn part_a
-   ├─ − fn part_b
-   └─ ~ fn total   (2 other)
-      ├─ ~ S0: let s = a . wrapping_mul (3) . wrapping_add (b) ;   (1 other)
-      │  └─ ~ init: a . wrapping_mul (3) . wrapping_add (b)   ⟦part_a(a, b)⟧→⟦a.wrapping_mul(3).wrapping_add(b)⟧
-      └─ ~ S1: let t = s . rotate_left (5) ^ b ;   (1 other)
-         └─ ~ init: s . rotate_left (5) ^ b   ⟦part_b(s, b)⟧→⟦s.rotate_left(5) ^ b⟧
+~ change set
+└─ ~ step 0 "The parts go back into the total."
+   ├─ ~ [1] inline fn part_a into { part_a(a, b) }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-5 fn total -> src/lib.rs:1-5 fn total
+   │  ├─ ~ changed src/lib.rs:2-2 stmt `let s = part_a(a …` -> src/lib.rs:2-2 stmt `let s = a.wrapping_mul …`
+   │  └─ − removed src/lib.rs:7-9 fn part_a
+   └─ ~ [2] inline fn part_b into { part_b(s, b) }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 fn total -> src/lib.rs:1-5 fn total
+      ├─ − removed src/lib.rs:11-13 fn part_b
+      └─ ~ changed src/lib.rs:3-3 stmt `let t = part_b(s …` -> src/lib.rs:3-3 stmt `let t = s.rotate_left …`
 

@@ -95,17 +95,28 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 28 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
-        equal: `depot::list::larger` (src/list/mod.rs:11): equal MIR text at n0
+        equal: `depot::list::larger` (src/list/mod.rs:11): equivalent (proved by equal MIR)
+        public API: `depot::list::first` changes, and a different crate can use it (in `depot::list::first`)
+        public API: `depot::list::larger` changes, and a different crate can use it (in `depot::list::larger`)
     [2] no body: no pair of the statement is in a body or holds one
+        public API: `depot::list::larger` changes, and a different crate can use it (in `depot::list::larger`)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ mod list   (1 other)
-      └─ ~ fn larger   (1 other)
-         └─ ~ sig: fn larger (a : u32 , b : u32) -> u32 where u32 : …   (1 other)
-            └─ ~ where: where u32 : Copy
+~ change set
+└─ ~ step 0 ""
+   ├─ ~ [1] file "src/list.rs" => "src/list/mod.rs" {   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  ├─ → moved src/list.rs:1-1 doc `//! Tools for lists.` -> src/list/mod.rs:1-1 doc `//! Tools for lists.`
+   │  ├─ → moved src/list.rs:2-2 doc `//! A second line.` -> src/list/mod.rs:2-2 doc `//! A second line.`
+   │  ├─ → moved src/list.rs:5-5 item `use std::cmp: …` -> src/list/mod.rs:5-5 item `use std::cmp: …`
+   │  ├─ → moved src/list.rs:7-8 fn first -> src/list/mod.rs:7-8 fn first
+   │  ├─ → moved src/list.rs:10-10 doc `/// The larger one.` -> src/list/mod.rs:10-10 doc `/// The larger one.`
+   │  ├─ → moved src/list.rs:11-11 param `a: u32` -> src/list/mod.rs:11-11 param `a: u32`
+   │  ├─ → moved src/list.rs:11-11 param `b: u32` -> src/list/mod.rs:11-11 param `b: u32`
+   │  ├─ → moved src/list.rs:12-12 stmt `let m = max(a …` -> src/list/mod.rs:12-12 stmt `let m = max(a …`
+   │  └─ → moved src/list.rs:13-13 expr `m` -> src/list/mod.rs:13-13 expr `m`
+   └─ ~ [2] add { where u32: Copy, } after { pub fn larger(a: u32, b: u32) -> u32 }   (no body: no pair of the statement is in a body or holds one)
+      └─ ~ changed src/list.rs:10-14 fn larger -> src/list/mod.rs:10-14 fn larger
 

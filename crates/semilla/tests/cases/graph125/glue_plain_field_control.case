@@ -88,6 +88,8 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `depot::Request::size` changes, and a different crate can use it (src/lib.rs:4)
+        public API: `depot::Request` changes, and a different crate can use it (src/lib.rs:1)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::make` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -96,10 +98,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (3 other)
-└─ ~ crate depot   (3 other)
-   ├─ ~ struct Request
-   ├─ ~ fn make   (1 other)
-   │  └─ ~ tail: Request { id , name : String :: new () , size : 0…   ⟦Request { id, name: String::new() }⟧→⟦Request { id, name: String::new(), size: 0 }⟧
-   └─ + field Request.size
+~ change set
+└─ ~ step 0 "Add a size to Request."
+   ├─ ~ [1] add { pub size: u64 }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-4 struct Request -> src/lib.rs:1-5 struct Request
+   │  └─ + added src/lib.rs:4-4 field `pub size: u64`
+   └─ ~ [2] add { size: 0 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-8 fn make -> src/lib.rs:7-9 fn make
+      └─ ~ changed src/lib.rs:7-7 expr `Request { id, name: …` -> src/lib.rs:8-8 expr `Request { id, name: …`
 

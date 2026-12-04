@@ -79,6 +79,7 @@ step 0  "the change"
               + entry (src/lib.rs:5)
               + arrow entry (src/lib.rs:5) → return (src/lib.rs:5)
               + return (src/lib.rs:5)
+        public API: `k::Mode` changes, and a different crate can use it (in `<k::Mode as core::clone::Clone>::clone`, `<k::Mode as core::cmp::PartialEq>::eq`)
         expansion added `derive `Clone`` (src/lib.rs:5): makes `impl ::core::clone::Clone for Mode`
         expansion added `derive `PartialEq`` (src/lib.rs:5): makes `impl ::core::marker::StructuralPartialEq for Mode`, `impl ::core::cmp::PartialEq for Mode`
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
@@ -86,9 +87,8 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate k   (2 other)
-   └─ + enum Mode   (2 other)
-      ├─ + variant Fast
-      └─ + variant Slow
+~ change set
+└─ ~ step 0 "Add the enum Mode with derived Clone and PartialEq."
+   └─ ~ [1] add enum Mode   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      └─ + added src/lib.rs:5-9 enum Mode
 

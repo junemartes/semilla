@@ -123,8 +123,11 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn total   (1 other)
-      └─ − S4: for x in v { n += x ; }
+~ change set
+└─ ~ step 0 "The total no longer adds the values."
+   ├─ ~ [1] remove { for x in v { n += x; } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:6-13 fn total -> src/lib.rs:6-13 fn total
+   │  └─ − removed src/lib.rs:11-11 stmt `for x in v { n …`
+   └─ ~ [2] add comment "// for x in v { n += x; }" after { n += $text.len() as u32; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ ~ changed src/lib.rs:12-12 expr `n` -> src/lib.rs:12-12 expr `n`
 

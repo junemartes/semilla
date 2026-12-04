@@ -170,23 +170,27 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::TABLE` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `k::TABLE` changes, and a different crate can use it (in `k::TABLE`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::NAMES` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `k::NAMES` changes, and a different crate can use it (in `k::NAMES`)
   map check: 9 compiled difference(s): 2 in a statement, 7 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `k::by_closure::{closure#0}` (src/lib.rs:35): possible cause [1] (the body names a changed symbol; an edit of the item that defines it)
-    indirect: `k::look` (src/lib.rs:5): possible cause [1] (the body names a changed symbol); same graph; no edit in the body; MIR changes
-    indirect: `k::look_inline` (src/lib.rs:26): possible cause [1] (the body names a changed symbol); same graph; no edit in the body; MIR changes
-    indirect: `k::name` (src/lib.rs:39): possible cause [2] (the body names a changed symbol); same graph; reads a changed constant: `k::NAMES` (value #32595556b7929a58 → value #b3d570c35939cadf); MIR changes (the same MIR text; a constant that it names changes or has no value to compare: `k::NAMES`)
-    indirect: `k::pick` (src/lib.rs:17): possible cause [1] (the body names a changed symbol); same graph; no edit in the body; MIR changes
-    indirect: `k::sum` (src/lib.rs:9): possible cause [1] (the body names a changed symbol); same graph; no edit in the body; MIR changes
-    indirect: `k::tests::first` (src/lib.rs:46): possible cause [1] (the body names a changed symbol); same graph; no edit in the body; MIR changes
+    indirect: `k::by_closure::{closure#0}` (src/lib.rs:35): possible cause [1] (the body names a changed definition)
+    indirect: `k::look` (src/lib.rs:5): possible cause [1] (the body names a changed definition); same graph; no edit in the body; MIR changes
+    indirect: `k::look_inline` (src/lib.rs:26): possible cause [1] (the body names a changed definition); same graph; no edit in the body; MIR changes
+    indirect: `k::name` (src/lib.rs:39): possible cause [2] (the body names a changed definition); same graph; reads a changed constant: `k::NAMES` (value #32595556b7929a58 → value #b3d570c35939cadf); MIR changes (the same MIR text; a constant that it names changes or has no value to compare: `k::NAMES`)
+    indirect: `k::pick` (src/lib.rs:17): possible cause [1] (the body names a changed definition); same graph; no edit in the body; MIR changes
+    indirect: `k::sum` (src/lib.rs:9): possible cause [1] (the body names a changed definition); same graph; no edit in the body; MIR changes
+    indirect: `k::tests::first` (src/lib.rs:46): possible cause [1] (the body names a changed definition); same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate k   (2 other)
-   ├─ ~ static NAMES
-   └─ ~ const TABLE
+~ change set
+└─ ~ step 0 "Change the last value of TABLE and the second name of NAMES."
+   ├─ ~ [1] replace { 3, 4 } => { 3, 5 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  └─ ~ changed src/lib.rs:1-1 const TABLE -> src/lib.rs:1-1 const TABLE
+   └─ ~ [2] replace { "b" } => { "c" }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ ~ changed src/lib.rs:3-3 static NAMES -> src/lib.rs:3-3 static NAMES
 

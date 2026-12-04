@@ -82,8 +82,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate probe   (1 other)
-   └─ ~ fn two   (1 other)
-      └─ → S1: let a = pick ! (1) ;
+~ change set
+└─ ~ step 0 "The two lets change their order."
+   └─ ~ [1] move { let b = 2; } to before { let a = pick!(1); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:7-11 fn two -> src/lib.rs:7-11 fn two
+      └─ → moved src/lib.rs:9-9 stmt `let b = 2;` -> src/lib.rs:8-8 stmt `let b = 2;`
 

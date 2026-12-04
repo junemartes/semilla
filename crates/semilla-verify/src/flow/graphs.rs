@@ -21,7 +21,12 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
     let (before, after) = (input.before, input.after);
     let index = crate::checks::BodyIndex::new(&outcome.bodies, after, before);
     let reverse: BTreeMap<&String, &String> = outcome.renames.items.iter().map(|(old, new)| (new, old)).collect();
-    let mut map = crate::mirmap::MirMap::new(before, after, &outcome.edits);
+    // [R142-1] The changed nodes of a step with a tree intent file are the pairs of the file.
+    let mut map = match &outcome.report.tree_pairs {
+        Some(pairs) => crate::mirmap::MirMap::of_pairs(before, after, pairs),
+        None => crate::mirmap::MirMap::new(before, after, &outcome.edits),
+    };
+    let tree = outcome.report.tree_pairs.is_some();
     let mut lines = Lines::new(before, after);
     let mut results: Vec<BodyResult> = Vec::new();
     let works = works(outcome, &index, &mut map, &mut lines, [before, after], &reverse);
@@ -31,6 +36,7 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
             .as_ref()
             .map(|item| reverse.get(item).map_or_else(|| item.clone(), |old| (*old).clone()));
         let edit = match (&item, &old_item) {
+            (Some(item), Some(old)) if tree => map.pair_in_body(item, old),
             (Some(item), Some(old)) => edit_in_body(&outcome.edits, item, old, [before, after]),
             _ => false,
         };

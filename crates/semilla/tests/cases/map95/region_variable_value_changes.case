@@ -98,11 +98,14 @@ step 0  "the change"
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (3 other)
-└─ ~ crate depot   (3 other)
-   ├─ ~ const K
-   └─ ~ fn total   (2 other)
-      ├─ + S0: let s = a . wrapping_mul (K) ^ b ;
-      └─ ~ tail: keep (s)   (1 other)
-         └─ ~ args[0]: s   ⟦a.wrapping_mul(K) ^ b⟧→⟦s⟧
+~ change set
+└─ ~ step 0 "Put the part in a variable, and use 4 for K."
+   ├─ ~ [1] replace { 3 } => { 4 }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/lib.rs:1-1 const K -> src/lib.rs:1-1 const K
+   ├─ ~ [2] add { let s = a.wrapping_mul(K) ^ b; } before { keep(a.wrapping_mul(K) ^ b) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:7-9 fn total -> src/lib.rs:7-10 fn total
+   │  └─ + added src/lib.rs:8-8 stmt `let s = a.wrapping_mul …`
+   └─ ~ [3] replace { a.wrapping_mul(K) ^ b } => { s }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:7-9 fn total -> src/lib.rs:7-10 fn total
+      └─ ~ changed src/lib.rs:8-8 expr `keep(a.wrapping_mul( …` -> src/lib.rs:9-9 expr `keep(s)`
 

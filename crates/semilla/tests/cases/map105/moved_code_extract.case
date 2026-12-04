@@ -69,14 +69,13 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `shop::clamp` (src/lib.rs:1): graph added: 3 points, 2 arrows; explained by f2 (5 graph changes)
+        differs: `shop::clamp` (src/lib.rs:1): graph added: 3 points, 2 arrows
               + entry (src/lib.rs:1)
               + arrow entry (src/lib.rs:1) → call `core::cmp::impls::<impl core::cmp::Ord for u32>::min` (src/lib.rs:2)
               + call `core::cmp::impls::<impl core::cmp::Ord for u32>::min` (src/lib.rs:2)
               + arrow call `core::cmp::impls::<impl core::cmp::Ord for u32>::min` (src/lib.rs:2) → return (src/lib.rs:3) (return)
               + return (src/lib.rs:3)
-        differs: `shop::total` (src/lib.rs:5): graph changes: explained by f1 (6 graph changes); MIR changes
-            graph changes: +1 call, −1 call, +2 arrows, −2 arrows
+        differs: `shop::total` (src/lib.rs:5): graph changes: +1 call, −1 call, +2 arrows, −2 arrows; MIR changes
               + call `shop::clamp` (src/lib.rs:6)
               + arrow call `shop::clamp` (src/lib.rs:6) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:6) (return)
               − call `core::cmp::impls::<impl core::cmp::Ord for u32>::min` (src/lib.rs:-2)
@@ -84,15 +83,18 @@ step 0  "the change"
               + arrow entry (src/lib.rs:5) → call `shop::clamp` (src/lib.rs:6)
               − arrow entry (src/lib.rs:-1) → call `core::cmp::impls::<impl core::cmp::Ord for u32>::min` (src/lib.rs:-2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::clamp` changes, and a different crate can use it (in `shop::clamp`)
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   ├─ ~ fn total   (1 other)
-   │  └─ ~ tail: clamp (x) . wrapping_mul (2)   (1 other)
-   │     └─ ~ recv: clamp (x)   ⟦x.min(100)⟧→⟦clamp(x)⟧
-   └─ + fn clamp
+~ change set
+└─ ~ step 0 "The clamp moves into its own function."
+   └─ ~ [1] move { x.min(100) } => { clamp(x) } to fn clamp before { pub fn total … }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ + added src/lib.rs:1-3 fn clamp
+      ├─ + added src/lib.rs:1-1 param `x: u32`
+      ├─ → moved src/lib.rs:2-2 expr `x.min(100) …` -> src/lib.rs:2-2 expr `x.min(100)`
+      ├─ ~ changed src/lib.rs:1-3 fn total -> src/lib.rs:5-7 fn total
+      └─ ~ changed src/lib.rs:2-2 expr `x.min(100) …` -> src/lib.rs:6-6 expr `clamp(x).wrapping_mul …`
 

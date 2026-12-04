@@ -1,7 +1,6 @@
 command: verify
 note: R122-1 (control): a public inherent method is removed, and no impl block of the type has it in the new tree: it stays "removed" with the public API change
 must_match: public API
-known_failure: must_match: the reader of a tree step prints no public API line (design 139.6: the public API line by the compiler for each statement is a next part)
 === both Cargo.toml
 [package]
 name = "k"
@@ -123,6 +122,8 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
     [2] no body: no pair of the statement is in a body or holds one
+        public API: `k::big::Big` changes, and a different crate can use it (in `k::big::Big::cbrt`, `k::big::roots::<impl k::big::Big>::sqrt`)
+        public API: `k::big::roots::<impl k::big::Big>` changes, and a different crate can use it (in `k::big::roots::<impl k::big::Big>::sqrt`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::big::Big::cbrt` (src/big.rs:14): graph removed: 16 points, 16 arrows
               − entry (src/big.rs:-14)
@@ -157,25 +158,21 @@ step 0  "the change"
               − arrow check `overflow: r += 1` (src/big.rs:-17) → loop `while` (src/big.rs:-16) (ok)
               − arrow check `overflow: r += 1` (src/big.rs:-17) → panic `overflow` (src/big.rs:-17) (fail)
               − panic `overflow` (src/big.rs:-17)
+        public API: `k::big::Big::cbrt` changes, and a different crate can use it (in `k::big::Big::cbrt`)
     [4] no body: no pair of the statement is in a body or holds one
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 4 statements
-  ! spotlight (step 0): inactive code: k::big::Big::sqrt (no checked configuration compiles `k::big::Big::sqrt`)
-  ! pair: `k::big::Big::sqrt` (removed) and `k::big::roots::Big::sqrt` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::big::Big::sqrt' 'k::big::roots::Big::sqrt' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 4 other)
-└─ ~ crate k   (1 changed · 4 other)
-   └─ ~ mod big   (1 changed · 4 other)
-      ├─ ~ struct Big   (2 other)
-      │  ├─ − fn cbrt
-      │  └─ − fn sqrt
-      └─ + mod roots   (1 changed · 2 other)
-         ├─ ~ Big   (1 other)
-         │  └─ + fn sqrt
-         ├─ + use use#0
-         └─ ~ Big>   (1 changed)
-            └─ → sqrt → sqrt   [move]
+~ change set
+└─ ~ step 0 "Move the square root of Big to a module and remove the cube root."
+   ├─ ~ [1] add { mod roots; } before { pub struct Big … }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/big.rs:1-1 mod roots
+   ├─ ~ [2] move { impl Big … } to file "src/big/roots.rs" { remove fn cbrt }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ → moved src/big.rs:5-21 impl Big -> src/big/roots.rs:3-11 impl Big
+   ├─ ~ [3] remove fn cbrt   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  └─ − removed src/big.rs:14-20 fn cbrt
+   └─ ~ [4] add { use super::Big; }   (no body: no pair of the statement is in a body or holds one)
+      └─ + added src/big/roots.rs:1-1 item `use super::Big;`
 

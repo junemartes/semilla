@@ -93,15 +93,15 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-        spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit (src/lib.rs:7-10)
+        spotlight: inactive code: no checked configuration compiles the code (`#[cfg(feature = "tables")]` at src/lib.rs:1) (src/lib.rs:8)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): inactive code: shop::word#0::slow (no checked configuration compiles `shop::word#0::slow`)
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ mod word#0   (1 other)
-      └─ + fn slow
+~ change set
+└─ ~ step 0 "Add a slow form for the tables."
+   └─ ~ [1] add fn slow after { pub fn fwd(x: u32) -> u32 { let y = x.wrapping_mul(2); … } }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/lib.rs:1-7 mod word -> src/lib.rs:1-11 mod word
+      └─ + added src/lib.rs:8-10 fn slow
 

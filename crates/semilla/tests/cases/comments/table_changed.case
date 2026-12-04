@@ -8,7 +8,6 @@ must_match: docs of `shop::d`, no edit in this step
 must_match: docs of `shop::e`, no edit in this step
 command: verify
 known_failure: must_match: the reader of a tree step prints no comment line of a changed item (design 58): a gap of the reader
-known_failure: compiled_level: with the tree intent file the body `shop::a` (an added `#[inline]` and an added statement) shows a removed graph and an added graph; with no intent file it shows the graph changes: a defect of the judgment
 === both Cargo.toml
 [package]
 name = "shop"
@@ -120,23 +119,16 @@ step 0  "the change"
     [1] no body: no pair of the statement is in a body or holds one
     [2] no body: no pair of the statement is in a body or holds one
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `shop::a` (src/lib.rs:5): graph removed: 3 points, 2 arrows (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
-              − entry (src/lib.rs:-4)
-              − arrow entry (src/lib.rs:-4) → call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:-4)
-              − call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:-4)
-              − arrow call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:-4) → return (src/lib.rs:-4) (return)
-              − return (src/lib.rs:-4)
-            graph added: 5 points, 4 arrows
-              + entry (src/lib.rs:5)
-              + arrow entry (src/lib.rs:5) → call `alloc::collections::btree::set::BTreeSet::<u32>::new` (src/lib.rs:5)
+        differs: `shop::a` (src/lib.rs:5): graph changes: +1 call, +1 drop, +3 arrows, −1 arrow; MIR changes
               + call `alloc::collections::btree::set::BTreeSet::<u32>::new` (src/lib.rs:5)
               + arrow call `alloc::collections::btree::set::BTreeSet::<u32>::new` (src/lib.rs:5) → drop `alloc::collections::btree::set::BTreeSet<u32>` (src/lib.rs:5) (return)
               + drop `alloc::collections::btree::set::BTreeSet<u32>` (src/lib.rs:5)
               + arrow drop `alloc::collections::btree::set::BTreeSet<u32>` (src/lib.rs:5) → call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:5)
-              + call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:5)
-              + arrow call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:5) → return (src/lib.rs:5) (return)
-              + return (src/lib.rs:5)
+              + arrow entry (src/lib.rs:5) → call `alloc::collections::btree::set::BTreeSet::<u32>::new` (src/lib.rs:5)
+              − arrow entry (src/lib.rs:-4) → call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:-4)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [4] no body: no pair of the statement is in a body or holds one
+        public API: `shop::b` changes, and a different crate can use it (in `shop::b`)
     [5] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::d` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -144,20 +136,30 @@ step 0  "the change"
         differs: `shop::e` (src/lib.rs:11): same structure: 1 changed `construct` point; MIR changes
               ~ construct `{}` (src/lib.rs:-10, src/lib.rs:11): callees −`core::fmt::Arguments::<'_>::new::<4, 1>` +`core::fmt::Arguments::<'_>::new::<7, 2>`
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``println!("{} {}", x, x)`` (src/lib.rs:11): replace macro input `format_args!("{0}\n", x)` → `format_args!("{0} {1}\n", x, x)` at `expansion/S0/body/S0/args[0]` [macro]
+        expansion changed `println!("{} {}", x, x)` (src/lib.rs:11): replace macro input `format_args!("{0}\n", x)` → `format_args!("{0} {1}\n", x, x)` at `expansion/S0/body/S0/args[0]` [macro]
   map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 6 statements
 
-~ workspace   (5 other)
-└─ ~ crate shop   (5 other)
-   ├─ ~ fn a   (1 other)
-   │  └─ + S0: let _ : BTreeSet < u32 > = BTreeSet :: new () ;
-   ├─ ~ fn b
-   ├─ ~ fn d   (1 other)
-   │  └─ ~ tail: "five"   ⟦"ten"⟧→⟦"five"⟧
-   ├─ ~ fn e   (1 other)
-   │  └─ ~ S0: println ! ("{} {}" , x , x) ;   ⟦println!("{}", x);⟧→⟦println!("{} {}", x, x);⟧
-   └─ ~ use use#0   ⟦use std::collections::BTreeMap;⟧→⟦use std::collections::{BTreeMap, BTreeSet};⟧
+~ change set
+└─ ~ step 0 "Change an attribute, a visibility, an import, a text, and a macro input."
+   ├─ ~ [1] replace { use std::collections::BTreeMap; } => { use std::collections::{BTreeMap, BTreeSet}; }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:2-2 item `use std::collections: …` -> src/lib.rs:2-2 item `use std::collections: …`
+   │  ├─ + added src/lib.rs:2-2 use-leaf `BTreeMap`
+   │  └─ + added src/lib.rs:2-2 use-leaf `BTreeSet`
+   ├─ ~ [2] add { #[inline] }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:3-4 fn a -> src/lib.rs:3-5 fn a
+   │  └─ + added src/lib.rs:4-4 attr `#[inline]`
+   ├─ ~ [3] add { let _: BTreeSet<u32> = BTreeSet::new(); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:3-4 fn a -> src/lib.rs:3-5 fn a
+   │  └─ + added src/lib.rs:5-5 stmt `let _: BTreeSet<u32 …`
+   ├─ ~ [4] replace { fn b() -> u32 } => { pub fn b() -> u32 }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/lib.rs:5-6 fn b -> src/lib.rs:6-7 fn b
+   ├─ ~ [5] replace { "ten" } => { "five" }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:7-8 fn d -> src/lib.rs:8-9 fn d
+   │  └─ ~ changed src/lib.rs:8-8 expr `"ten"` -> src/lib.rs:9-9 expr `"five"`
+   └─ ~ [6] replace { println!("{}", x) } => { println!("{} {}", x, x) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:9-10 fn e -> src/lib.rs:10-11 fn e
+      └─ ~ changed src/lib.rs:10-10 stmt `println!("{}", x …` -> src/lib.rs:11-11 stmt `println!("{} {}", x …`
 

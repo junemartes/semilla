@@ -89,6 +89,9 @@ step 0  "the change"
         differs: `depot::first` (src/lib.rs:8): same structure: 1 changed check; MIR changes
               ~ check `overflow: n + 1` → `overflow: n as usize + 1` (src/lib.rs:-9, src/lib.rs:9)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::Item` changes, and a different crate can use it (src/lib.rs:2)
+        public API: `depot::Slot::size` changes, and a different crate can use it (src/lib.rs:5)
+        public API: `depot::first` changes, and a different crate can use it (in `depot::first`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::first` (src/lib.rs:8): same structure: 1 changed check; MIR changes
               ~ check `overflow: n + 1` → `overflow: n as usize + 1` (src/lib.rs:-9, src/lib.rs:9)
@@ -98,13 +101,15 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (4 other)
-└─ ~ crate depot   (4 other)
-   ├─ ~ type Item
-   ├─ ~ field Slot.size
-   └─ ~ fn first   (2 other)
-      ├─ ~ sig: fn first (n : u32) -> usize   (1 other)
-      │  └─ ~ param[n]: n : u32
-      └─ ~ tail: n as usize + 1   (1 other)
-         └─ ~ lhs: n as usize   ⟦n⟧→⟦n as usize⟧
+~ change set
+└─ ~ step 0 "Write the alias `Block` as `u32` in three places, and widen the value of `first`."
+   ├─ ~ [1] rewrite { Block } => { u32 } except in type Block   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:2-2 type Item -> src/lib.rs:2-2 type Item
+   │  ├─ ~ changed src/lib.rs:4-6 struct Slot -> src/lib.rs:4-6 struct Slot
+   │  ├─ ~ changed src/lib.rs:5-5 field `pub size: Block` -> src/lib.rs:5-5 field `pub size: u32`
+   │  ├─ ~ changed src/lib.rs:8-10 fn first -> src/lib.rs:8-10 fn first
+   │  └─ ~ changed src/lib.rs:8-8 param `n: Block` -> src/lib.rs:8-8 param `n: u32`
+   └─ ~ [2] replace { n + 1 } => { n as usize + 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:8-10 fn first -> src/lib.rs:8-10 fn first
+      └─ ~ changed src/lib.rs:9-9 expr `n + 1` -> src/lib.rs:9-9 expr `n as usize + 1`
 

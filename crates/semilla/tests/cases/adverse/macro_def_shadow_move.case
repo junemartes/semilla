@@ -67,10 +67,13 @@ step 0  "the change"
     [1] no body: no pair of the statement is in a body or holds one
   map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
     ! map check mismatch: `depot::a` (src/lib.rs:5): no pair of the intent file holds a cause that the dependence data names
-    expansion changed ``two!()`` (src/lib.rs:5): changed literal `2` → `3` at `expansion` [semantics]; no pair of a statement is at its place
+    expansion changed `two!()` (src/lib.rs:5): changed literal `2` → `3` at `expansion` [semantics]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace
+~ change set
+└─ ~ step 0 "Move the second `two` macro before `a`, so `a` uses it."
+   └─ ~ [1] move { macro_rules! two { () => { 3 } } } to before { pub fn a … }   (no body: no pair of the statement is in a body or holds one)
+      └─ → moved src/lib.rs:5-5 macro two -> src/lib.rs:3-3 macro two
 

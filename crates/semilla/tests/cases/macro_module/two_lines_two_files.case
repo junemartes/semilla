@@ -102,16 +102,13 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! spotlight (step 0): inactive code: src/other.rs (no checked unit reads the file)
-  ! spotlight (step 0): module of a macro input: `depot::imp#0` (`src/unix.rs`) has its line `#[path = "unix.rs"] mod imp;` in the input of the macro call `depot::cfg_if!#0` (`src/lib.rs:11`); Semilla does not expand the macro, so it does not know if the build has this module
-  ! spotlight (step 0): module of a macro input: `depot::imp#1` (`src/other.rs`) has its line `#[path = "other.rs"] mod imp;` in the input of the macro call `depot::cfg_if!#0` (`src/lib.rs:14`); Semilla does not expand the macro, so it does not know if the build has this module
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ imp#0   (1 other)
-   │  └─ ~ fn open   (1 other)
-   │     └─ ~ tail: 4   ⟦3⟧→⟦4⟧
-   └─ ~ imp#1   (1 other)
-      └─ ~ fn open   (1 other)
-         └─ ~ tail: 6   ⟦5⟧→⟦6⟧
+~ change set
+└─ ~ step 0 "Each file opens with a new value."
+   ├─ ~ [1] replace { 3 } => { 4 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/unix.rs:1-3 fn open -> src/unix.rs:1-3 fn open
+   │  └─ ~ changed src/unix.rs:2-2 expr `3` -> src/unix.rs:2-2 expr `4`
+   └─ ~ [2] replace { 5 } => { 6 }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/other.rs:1-3 fn open -> src/other.rs:1-3 fn open
+      └─ ~ changed src/other.rs:2-2 expr `5` -> src/other.rs:2-2 expr `6`
 

@@ -117,8 +117,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn f   (1 other)
-      └─ ~ S0: use crate :: again :: First ;   ⟦use crate::seq::First;⟧→⟦use crate::again::First;⟧
+~ change set
+└─ ~ step 0 "Import the trait `First` by its re-export."
+   └─ ~ [1] replace { use crate::seq::First; } => { use crate::again::First; }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:26-29 fn f -> src/lib.rs:26-29 fn f
+      └─ ~ changed src/lib.rs:27-27 item `use crate::seq: …` -> src/lib.rs:27-27 item `use crate::again: …`
 

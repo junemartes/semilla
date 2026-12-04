@@ -99,11 +99,11 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn total   (2 other)
-      └─ + S1: if live { for x in v { n += x ; } n += 1 ; }   (2 other)
-         └─ ~ then: { for x in v { n += x ; } n += 1 ; }   (2 other)
-            ├─ → S0: for x in v { n += x ; }
-            └─ → S1: n += 1 ;
+~ change set
+└─ ~ step 0 "Count the values only when the list is live."
+   └─ ~ [1] wrap { for x in v { … } n += 1; } => { if live { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:9-16 fn total -> src/lib.rs:9-18 fn total
+      ├─ + added src/lib.rs:11-16 stmt `if live { for x in …`
+      ├─ → moved src/lib.rs:11-13 stmt `for x in v { n …` -> src/lib.rs:12-14 stmt `for x in v { n …`
+      └─ → moved src/lib.rs:14-14 stmt `n += 1;` -> src/lib.rs:15-15 stmt `n += 1;`
 

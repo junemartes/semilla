@@ -63,6 +63,11 @@ impl Lines {
         places.iter().map(one).collect::<Vec<String>>().join(", ")
     }
 
+    /// The first line of the range: `src/a.rs:3`, with `old ` before a place of the old tree.
+    fn at(&self) -> String {
+        format!("{}{}:{}", if self.old { "old " } else { "" }, self.file, self.first)
+    }
+
     /// True if this range is inside `other`.
     #[must_use]
     pub fn inside(&self, other: &Lines) -> bool {
@@ -80,6 +85,18 @@ struct Found<'a> {
     differences: &'a [CompiledDifference],
     direct: &'a BTreeMap<&'a str, BTreeSet<usize>>,
     entries: &'a BTreeMap<&'a str, BTreeSet<usize>>,
+    /// [R142-7] The statements of the pairs inside the places of each changed definition with
+    /// no compiled difference of its own, the text of its places, and the names in its places.
+    defined: &'a BTreeMap<&'a str, (BTreeSet<usize>, String, &'a [String])>,
+}
+
+/// The state of the walk over the causes of one compiled difference.
+struct Walk<'a> {
+    by_name: BTreeMap<&'a str, &'a CompiledDifference>,
+    seen: BTreeSet<&'a str>,
+    work: Vec<&'a str>,
+    statements: BTreeSet<usize>,
+    open: Vec<String>,
 }
 
 impl<'a> Found<'a> {
@@ -89,28 +106,51 @@ impl<'a> Found<'a> {
     /// gives its statements; a definition with no pair passes on its own causes (its entries and
     /// the definitions that it names). The second value has each definition that the walk
     /// reaches with no pair and no cause of its own.
-    fn causes(&self, difference: &'a CompiledDifference) -> (BTreeSet<usize>, Vec<&'a CompiledDifference>) {
-        let by_name: BTreeMap<&str, &CompiledDifference> = self.differences.iter().map(|other| (other.body.as_str(), other)).collect();
-        let mut seen: BTreeSet<&str> = BTreeSet::from([difference.body.as_str()]);
-        let mut work: Vec<&str> = difference.named.iter().map(String::as_str).collect();
-        let mut statements = self.entries.get(difference.body.as_str()).cloned().unwrap_or_default();
-        let mut open = Vec::new();
-        while let Some(name) = work.pop() {
-            let Some(cause) = by_name.get(name).filter(|_| seen.insert(name)) else {
-                continue;
-            };
-            if let Some(direct) = self.direct.get(name).filter(|direct| !direct.is_empty()) {
-                statements.extend(direct.iter().copied());
-                continue;
-            }
-            let entries = self.entries.get(name).cloned().unwrap_or_default();
-            if entries.is_empty() && cause.named.is_empty() {
-                open.push(*cause);
-            }
-            statements.extend(entries);
-            work.extend(cause.named.iter().map(String::as_str));
+    fn causes(&self, difference: &'a CompiledDifference) -> (BTreeSet<usize>, Vec<String>) {
+        let mut walk = Walk {
+            by_name: self.differences.iter().map(|other| (other.body.as_str(), other)).collect(),
+            seen: BTreeSet::from([difference.body.as_str()]),
+            work: difference.named.iter().map(String::as_str).collect(),
+            statements: self.entries.get(difference.body.as_str()).cloned().unwrap_or_default(),
+            open: Vec::new(),
+        };
+        while let Some(name) = walk.work.pop() {
+            self.visit(&mut walk, name);
         }
-        (statements, open)
+        (walk.statements, walk.open)
+    }
+
+    /// One definition of the walk of [`Found::causes`].
+    fn visit(&self, walk: &mut Walk<'a>, name: &'a str) {
+        if !walk.seen.insert(name) {
+            return;
+        }
+        // [R142-7] A changed definition with no compiled difference of its own gives the
+        // statements of the pairs at its places. With no pair, it passes on to the definitions
+        // that the names in its places resolve to.
+        if let Some((found, places, names)) = self.defined.get(name).filter(|_| !walk.by_name.contains_key(name)) {
+            walk.statements.extend(found.iter().copied());
+            if found.is_empty() && names.is_empty() {
+                walk.open.push(format!("`{name}` ({places})"));
+            }
+            if found.is_empty() {
+                walk.work.extend(names.iter().map(String::as_str));
+            }
+            return;
+        }
+        let Some(cause) = walk.by_name.get(name).copied() else {
+            return;
+        };
+        if let Some(direct) = self.direct.get(name).filter(|direct| !direct.is_empty()) {
+            walk.statements.extend(direct.iter().copied());
+            return;
+        }
+        let entries = self.entries.get(name).cloned().unwrap_or_default();
+        if entries.is_empty() && cause.named.is_empty() {
+            walk.open.push(format!("`{}` ({})", cause.body, Lines::text(&cause.places)));
+        }
+        walk.statements.extend(entries);
+        walk.work.extend(cause.named.iter().map(String::as_str));
     }
 
     /// One compiled difference with its statements.
@@ -118,15 +158,17 @@ impl<'a> Found<'a> {
         let direct = self.direct.get(difference.body.as_str()).cloned().unwrap_or_default();
         // [R139-3] A difference with no class whose body names a changed definition is indirect
         // by that definition.
+        // [R142-7] A difference that the cause rules give no source cause ("build") is indirect
+        // when it names a changed definition with a pair.
         let (causes, open) = match difference.class {
-            CauseClass::Indirect | CauseClass::Unknown => self.causes(difference),
-            CauseClass::Direct | CauseClass::Build => (BTreeSet::new(), Vec::new()),
+            CauseClass::Indirect | CauseClass::Unknown | CauseClass::Build => self.causes(difference),
+            CauseClass::Direct => (BTreeSet::new(), Vec::new()),
         };
         let (class, statements, by) = match (direct.is_empty(), difference.class, causes.is_empty()) {
             (false, _, _) => (CauseClass::Direct, direct, String::new()),
-            (true, CauseClass::Build, _) => (CauseClass::Build, BTreeSet::new(), difference.by.clone()),
+            (true, CauseClass::Build, true) => (CauseClass::Build, BTreeSet::new(), difference.by.clone()),
             (true, CauseClass::Indirect, false) => (CauseClass::Indirect, causes, difference.by.clone()),
-            (true, CauseClass::Unknown, false) => (CauseClass::Indirect, causes, NAMES_A_CHANGED_DEFINITION.to_string()),
+            (true, CauseClass::Unknown | CauseClass::Build, false) => (CauseClass::Indirect, causes, NAMES_A_CHANGED_DEFINITION.to_string()),
             (true, class, _) => (CauseClass::Unknown, BTreeSet::new(), Judge::mismatch_cause(class, difference, &open)),
         };
         TreeDifference {
@@ -140,6 +182,9 @@ impl<'a> Found<'a> {
     }
 }
 
+/// The verdict of a pair of bodies with an equal MIR text whose compiled code differs.
+const SAME_TEXT: &str = "equal MIR text, compiled code differs";
+
 /// One pair of the mapping that is not kept: its statements and the places of its two sides.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PairPlaces {
@@ -147,6 +192,11 @@ pub struct PairPlaces {
     pub places: Vec<Lines>,
     /// True for the pair of a `copy` statement: its old side is the source of the copy.
     pub copy: bool,
+    /// The byte range of each place in the text of its file, in the order of `places`.
+    pub bytes: Vec<(usize, usize)>,
+    /// True for a pair that is not kept and that a statement of code writes, removes, or
+    /// carries: a statement other than `comment`, `text`, and `doc`.
+    pub code: bool,
 }
 
 impl PairPlaces {
@@ -155,6 +205,19 @@ impl PairPlaces {
     pub fn inside(&self, places: &[Lines]) -> bool {
         self.places.iter().any(|place| places.iter().any(|lines| place.inside(lines)))
     }
+}
+
+/// [R142-3] A spotlight of a pair of a tree intent file: why the code needs the attention of the
+/// reviewer, from the records of the compiler at the place of the pair.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeSpotlight {
+    /// The statements of the pair.
+    pub statements: Vec<usize>,
+    /// The place of the pair on the side of the record.
+    pub place: Lines,
+    /// `spotlight`, or `public API` for a change that a different crate can see.
+    pub kind: String,
+    pub why: String,
 }
 
 /// [R140-2] The judgment of one statement, in bodies and compiled differences.
@@ -219,9 +282,20 @@ impl Judge<'_> {
     #[must_use]
     pub fn judgment(&self) -> Option<Judgment> {
         let compiled = self.report.compiled.as_ref()?;
+        // [R143-12] A body with an equal MIR text changes only by a changed callee: unless the
+        // compiled level gives it the class "direct" (its changed callee is its own closure,
+        // R124-3), it is no difference of the pairs at its place, and the walk gives its
+        // statements.
+        let same_text: BTreeSet<&str> = compiled
+            .pairs
+            .iter()
+            .filter(|pair| pair.verdict == SAME_TEXT)
+            .map(|pair| pair.name.as_str())
+            .collect();
         let direct: BTreeMap<&str, BTreeSet<usize>> = compiled
             .differences
             .iter()
+            .filter(|difference| difference.class == CauseClass::Direct || !same_text.contains(difference.body.as_str()))
             .map(|difference| (difference.body.as_str(), self.statements_at(&difference.places)))
             .collect();
         // [R141-2] The entries of the cause rules of an indirect difference: a changed definition
@@ -235,10 +309,12 @@ impl Judge<'_> {
                 (difference.body.as_str(), statements)
             })
             .collect();
+        let defined = self.defined(compiled);
         let found = Found {
             differences: &compiled.differences,
             direct: &direct,
             entries: &entries,
+            defined: &defined,
         };
         let differences: Vec<TreeDifference> = compiled.differences.iter().map(|difference| found.difference(difference)).collect();
         let flow: BTreeMap<&str, &crate::report::FlowBody> = self
@@ -310,32 +386,44 @@ impl Judge<'_> {
         })
     }
 
-    /// [R141-4] The spotlights and the changed macro expansions of the compiled level, each with
-    /// the statements of its place. A spotlight names the body that holds its place; an
-    /// expansion is at the line of its macro call.
-    fn notes(&self, bodies: &[crate::causes::BodyPair]) -> Vec<(BTreeSet<usize>, String)> {
-        // A spotlight with no position is a note on the map of Semilla, not on the code.
-        let spotlights = self
-            .report
-            .facts
+    /// [R142-7] [R143-6] The statements, the places, and the names of each changed definition
+    /// with no compiled difference of its own.
+    fn defined<'c>(&self, compiled: &'c crate::causes::CompiledCauses) -> BTreeMap<&'c str, (BTreeSet<usize>, String, &'c [String])> {
+        compiled
+            .definitions
             .iter()
-            .filter(|fact| fact.spotlight && !fact.positions.is_empty())
-            .map(|fact| {
-                let places: Vec<Lines> = fact.positions.iter().map(Lines::of).collect();
-                let holders: BTreeSet<&str> = bodies
-                    .iter()
-                    .filter(|body| places.iter().any(|place| body.places.iter().any(|own| place.inside(own))))
-                    .map(|body| body.name.as_str())
-                    .collect();
-                let held = holders.iter().map(|name| format!("`{name}`")).collect::<Vec<String>>().join(", ");
-                let why = fact.spotlight_why.clone().unwrap_or_default();
-                let text = if held.is_empty() {
-                    format!("spotlight: {why} ({})", Lines::text(&places))
-                } else {
-                    format!("spotlight: {why} (in {held})")
-                };
-                (self.statements_of(fact), text)
-            });
+            .map(|(name, found)| {
+                (
+                    name.as_str(),
+                    (
+                        self.statements_held(&found.places, true),
+                        Lines::text(&found.places),
+                        found.names.as_slice(),
+                    ),
+                )
+            })
+            .collect()
+    }
+
+    /// [R141-4] The spotlights and the changed macro expansions of the compiled level, each with
+    /// the statements of its place. A spotlight names each body that holds its place or that its
+    /// place holds (an added function with its doc line); an expansion is at the line of its
+    /// macro call.
+    fn notes(&self, bodies: &[crate::causes::BodyPair]) -> Vec<(BTreeSet<usize>, String)> {
+        let spotlights = self.report.tree_spotlights.iter().map(|spotlight| {
+            let holders: BTreeSet<&str> = bodies
+                .iter()
+                .filter(|body| body.places.iter().any(|own| spotlight.place.inside(own) || own.inside(&spotlight.place)))
+                .map(|body| body.name.as_str())
+                .collect();
+            let held = holders.iter().map(|name| format!("`{name}`")).collect::<Vec<String>>().join(", ");
+            let text = if held.is_empty() {
+                format!("{}: {} ({})", spotlight.kind, spotlight.why, spotlight.place.at())
+            } else {
+                format!("{}: {} (in {held})", spotlight.kind, spotlight.why)
+            };
+            (spotlight.statements.iter().copied().collect::<BTreeSet<usize>>(), text)
+        });
         let expansions = self
             .report
             .flow
@@ -357,7 +445,14 @@ impl Judge<'_> {
                 };
                 (
                     self.statements_at(&[at]),
-                    format!("{} `{}` ({}){facts}", site.result, site.call, site.place),
+                    // The call in one pair of backticks: a call text in backticks loses its own
+                    // pair, a text with a code span inside it (`derive `Debug``) keeps it.
+                    format!(
+                        "{} `{}` ({}){facts}",
+                        site.result,
+                        site.call.strip_prefix('`').and_then(|call| call.strip_suffix('`')).unwrap_or(&site.call),
+                        site.place
+                    ),
                 )
             });
         spotlights.chain(expansions).collect()
@@ -367,6 +462,14 @@ impl Judge<'_> {
     /// with no such pair, the statements of the smallest pairs whose places hold a place of the
     /// body (the body is a part of a node that a statement adds, removes, moves, or changes).
     fn statements_at(&self, places: &[Lines]) -> BTreeSet<usize> {
+        self.statements_held(places, false)
+    }
+
+    /// The statements of the pairs inside the places; with no such pair, the statements of the
+    /// smallest pairs that hold a place. [R143-6] With `code`, only a pair of code (not a
+    /// container) holds: the places of a changed definition with no pair inside them (a test
+    /// function in a moved file) get the statement of the node that holds them.
+    fn statements_held(&self, places: &[Lines], code: bool) -> BTreeSet<usize> {
         let inside = self.statements_inside(places);
         if !inside.is_empty() {
             return inside;
@@ -374,7 +477,7 @@ impl Judge<'_> {
         let size = |pair: &PairPlaces| {
             pair.places
                 .iter()
-                .filter(|place| places.iter().any(|lines| lines.inside(place)))
+                .filter(|place| (pair.code || !code) && places.iter().any(|lines| lines.inside(place)))
                 .map(|place| place.last - place.first)
                 .min()
         };
@@ -414,18 +517,14 @@ impl Judge<'_> {
     }
 
     /// The cause of a mismatch, by the class that the compiled level gives the difference.
-    fn mismatch_cause(class: CauseClass, difference: &CompiledDifference, open: &[&CompiledDifference]) -> String {
+    fn mismatch_cause(class: CauseClass, difference: &CompiledDifference, open: &[String]) -> String {
         if difference.places.is_empty() && class != CauseClass::Indirect {
             return "the records of the driver give no place for the body".to_string();
         }
         if !open.is_empty() {
-            let names: Vec<String> = open
-                .iter()
-                .map(|cause| format!("`{}` ({})", cause.body, Lines::text(&cause.places)))
-                .collect();
             return format!(
                 "no pair of the intent file is in a changed definition that the body names: {}",
-                names.join(", ")
+                open.join(", ")
             );
         }
         match class {
@@ -471,21 +570,27 @@ impl Judgment {
 }
 
 impl StatementJudgment {
-    /// `[2] 3 bodies: 2 with equal compiled code, 1 with a compiled difference:` and one line
-    /// for each body; `[2] no code: …` for a statement with no pair in Rust code.
-    fn lines(&self) -> Vec<String> {
+    /// The head of the judgment: `3 bodies: 2 with equal compiled code, 1 with a compiled
+    /// difference`, `no body: …`, or `no code: …`.
+    #[must_use]
+    pub fn head(&self) -> String {
         let count = self.equal.len() + self.bodies.len();
-        let head = match (self.code, count) {
-            (false, _) => format!("  [{}] no code: no pair of the statement is in Rust code", self.number),
-            (true, 0) => format!("  [{}] no body: no pair of the statement is in a body or holds one", self.number),
+        match (self.code, count) {
+            (false, _) => "no code: no pair of the statement is in Rust code".to_string(),
+            (true, 0) => "no body: no pair of the statement is in a body or holds one".to_string(),
             (true, _) => format!(
-                "  [{}] {count} bod{}: {} with equal compiled code, {} with a compiled difference",
-                self.number,
+                "{count} bod{}: {} with equal compiled code, {} with a compiled difference",
                 if count == 1 { "y" } else { "ies" },
                 self.equal.len(),
                 self.bodies.len()
             ),
-        };
+        }
+    }
+
+    /// `[2] 3 bodies: 2 with equal compiled code, 1 with a compiled difference:` and one line
+    /// for each body; `[2] no code: …` for a statement with no pair in Rust code.
+    fn lines(&self) -> Vec<String> {
+        let head = format!("  [{}] {}", self.number, self.head());
         let equal = self.equal.iter().map(|body| format!("      equal: {body}"));
         let differs = self.bodies.iter().flat_map(|body| {
             let mut lines = body.lines();
@@ -592,11 +697,13 @@ mod tests {
                 statements: vec![1],
                 places: vec![lines(true, 4, 4), lines(false, 4, 4)],
                 copy: false,
+                ..PairPlaces::default()
             },
             PairPlaces {
                 statements: vec![2],
                 places: vec![lines(false, 9, 11)],
                 copy: false,
+                ..PairPlaces::default()
             },
             // A pair that shares lines with the body of `shop::wide`, and neither holds it nor
             // is inside it.
@@ -604,12 +711,14 @@ mod tests {
                 statements: vec![3],
                 places: vec![lines(false, 31, 40)],
                 copy: false,
+                ..PairPlaces::default()
             },
             // A pair that holds the body of `shop::held` (an added impl with the body).
             PairPlaces {
                 statements: vec![4],
                 places: vec![lines(false, 50, 60)],
                 copy: false,
+                ..PairPlaces::default()
             },
         ];
         let judgment = Judge {
@@ -688,11 +797,13 @@ mod tests {
                 statements: vec![1],
                 places: vec![lines(true, 10, 20)],
                 copy: false,
+                ..PairPlaces::default()
             },
             PairPlaces {
                 statements: vec![2],
                 places: vec![lines(false, 30, 30)],
                 copy: false,
+                ..PairPlaces::default()
             },
         ];
         let removed = difference("shop::b::<impl shop::a::Cart>::make", lines(true, 11, 13), CauseClass::Direct, &[]);
@@ -725,6 +836,7 @@ mod tests {
             statements: vec![1],
             places: vec![lines(false, 3, 3)],
             copy: false,
+            ..PairPlaces::default()
         }];
         let size = difference("shop::size", lines(false, 2, 4), CauseClass::Direct, &[]);
         // `total` names `step`, which names `size`: the walk goes through `step`.
@@ -769,11 +881,13 @@ mod tests {
                 statements: vec![1],
                 places: vec![lines(false, 2, 2)],
                 copy: false,
+                ..PairPlaces::default()
             },
             PairPlaces {
                 statements: vec![2],
                 places: vec![lines(false, 11, 11)],
                 copy: false,
+                ..PairPlaces::default()
             },
         ];
         let make = difference("shop::make", lines(false, 10, 12), CauseClass::Direct, &[]);
@@ -828,16 +942,81 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_definition_with_no_difference_gives_the_statement_of_the_pair_at_its_place() {
+        let pairs = [PairPlaces {
+            statements: vec![1],
+            places: vec![lines(false, 2, 2)],
+            ..PairPlaces::default()
+        }];
+        // `size` reads the layout of `shop::Item` (lines 1-3, the pair of the new field inside);
+        // `total` reads `shop::TOTAL`, whose value calls the changed `shop::base`.
+        let size = CompiledDifference {
+            named: vec!["shop::Item".into()],
+            ..difference("shop::size", lines(false, 10, 12), CauseClass::Unknown, &[])
+        };
+        let base = difference("shop::base", lines(false, 2, 2), CauseClass::Direct, &[]);
+        let total = CompiledDifference {
+            named: vec!["shop::TOTAL".into()],
+            ..difference("shop::total", lines(false, 20, 22), CauseClass::Build, &[])
+        };
+        // Negative: a definition with no pair and no name ends the walk as a mismatch.
+        let lost = CompiledDifference {
+            named: vec!["shop::LOST".into()],
+            ..difference("shop::lost", lines(false, 30, 32), CauseClass::Unknown, &[])
+        };
+        let definition = |first: usize, names: &[&str]| crate::causes::Definition {
+            places: vec![lines(false, first, first + 2)],
+            names: names.iter().map(|name| (*name).to_string()).collect(),
+        };
+        let report = StepReport {
+            compiled: Some(CompiledCauses {
+                differences: vec![size, base, total, lost],
+                definitions: BTreeMap::from([
+                    ("shop::Item".to_string(), definition(1, &[])),
+                    ("shop::TOTAL".to_string(), definition(15, &["shop::base"])),
+                    ("shop::LOST".to_string(), definition(40, &[])),
+                ]),
+                ..CompiledCauses::default()
+            }),
+            ..StepReport::default()
+        };
+        let judgment = Judge {
+            report: &report,
+            pairs: &pairs,
+            statements: &[1],
+        }
+        .judgment()
+        .unwrap_or_default();
+        let classes: Vec<(CauseClass, Vec<usize>)> = judgment.differences.iter().map(|d| (d.class, d.statements.clone())).collect();
+        assert_eq!(
+            classes,
+            [
+                (CauseClass::Indirect, vec![1]),
+                (CauseClass::Direct, vec![1]),
+                (CauseClass::Indirect, vec![1]),
+                (CauseClass::Unknown, vec![])
+            ]
+        );
+        assert!(
+            judgment.differences[3].by.ends_with("`shop::LOST` (src/lib.rs:40-42)"),
+            "{:?}",
+            judgment.differences[3]
+        );
+    }
+
+    #[test]
     fn a_spotlight_and_a_changed_expansion_show_under_the_statement_at_their_place() {
         let pairs = [PairPlaces {
             statements: vec![1],
             places: vec![lines(false, 4, 4)],
             copy: false,
+            ..PairPlaces::default()
         }];
-        let spotlight = Fact {
-            spotlight: true,
-            spotlight_why: Some("unsafe block".into()),
-            ..fact("f1", Compare::CodeDifferent, 4, 4)
+        let spotlight = |first: usize, statements: Vec<usize>| TreeSpotlight {
+            statements,
+            place: lines(false, first, first),
+            kind: "spotlight".into(),
+            why: "unsafe code".into(),
         };
         let site = |place: &str| crate::report::ExpansionSite {
             call: "twice!(x)".into(),
@@ -846,7 +1025,8 @@ mod tests {
             ..crate::report::ExpansionSite::default()
         };
         let report = StepReport {
-            facts: vec![spotlight],
+            // Negative: a spotlight in no body names its place.
+            tree_spotlights: vec![spotlight(4, vec![1]), spotlight(30, vec![1])],
             flow: Some(crate::report::FlowReport {
                 // Negative: a call at no pair of a statement shows in the section of the step.
                 expansions: vec![site("src/lib.rs:4"), site("src/lib.rs:40")],
@@ -872,7 +1052,8 @@ mod tests {
         assert_eq!(
             judgment.statements[0].notes,
             [
-                "spotlight: unsafe block (in `shop::price`)",
+                "spotlight: unsafe code (in `shop::price`)",
+                "spotlight: unsafe code (src/lib.rs:30)",
                 "expansion changed `twice!(x)` (src/lib.rs:4)"
             ]
         );

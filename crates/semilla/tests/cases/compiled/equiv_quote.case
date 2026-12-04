@@ -74,14 +74,12 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `shop::quote` (src/lib.rs:1): same structure: 1 changed condition (`t > 100` → `total >= 100`); explained by f3 (1 graph change); MIR changes
-            same structure: 1 changed condition, 1 changed check
+        differs: `shop::quote` (src/lib.rs:1): same structure: 1 changed condition, 1 changed check; MIR changes
               ~ branch `t > 100` → `total >= 100` (src/lib.rs:-3, src/lib.rs:3)
               ~ check `overflow: t - 5` → `overflow: total - 5` (src/lib.rs:-3, src/lib.rs:3)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `shop::quote` (src/lib.rs:1): same structure: 1 changed condition (`t > 100` → `total >= 100`); explained by f3 (1 graph change); MIR changes
-            same structure: 1 changed condition, 1 changed check
+        differs: `shop::quote` (src/lib.rs:1): same structure: 1 changed condition, 1 changed check; MIR changes
               ~ branch `t > 100` → `total >= 100` (src/lib.rs:-3, src/lib.rs:3)
               ~ check `overflow: t - 5` → `overflow: total - 5` (src/lib.rs:-3, src/lib.rs:3)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -90,16 +88,15 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (4 other)
-└─ ~ crate shop   (4 other)
-   └─ ~ fn quote   (4 other)
-      ├─ ~ S0: let total = n * p ;   (1 other)
-      │  └─ ~ pat: total   ⟦t⟧→⟦total⟧
-      └─ ~ S1: if total >= 100 { total - 5 } else { total }   (3 other)
-         ├─ ~ cond: total >= 100   ⟦t > 100⟧→⟦total >= 100⟧
-         ├─ ~ then: { total - 5 }   (1 other)
-         │  └─ ~ tail: total - 5   (1 other)
-         │     └─ ~ lhs: total   ⟦t⟧→⟦total⟧
-         └─ ~ else: { total }   (1 other)
-            └─ ~ tail: total   ⟦t⟧→⟦total⟧
+~ change set
+└─ ~ step 0 "Name the total and include 100."
+   ├─ ~ [1] rename t => total   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 fn quote -> src/lib.rs:1-4 fn quote
+   │  ├─ ~ changed src/lib.rs:2-2 stmt `let t = n * p …` -> src/lib.rs:2-2 stmt `let total = n * p …`
+   │  ├─ ~ changed src/lib.rs:3-3 expr `if t > 100 { t …` -> src/lib.rs:3-3 expr `if total >= 100 { …`
+   │  ├─ ~ changed src/lib.rs:3-3 expr `t - 5` -> src/lib.rs:3-3 expr `total - 5`
+   │  └─ ~ changed src/lib.rs:3-3 expr `t` -> src/lib.rs:3-3 expr `total`
+   └─ ~ [2] replace { t > 100 } => { total >= 100 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn quote -> src/lib.rs:1-4 fn quote
+      └─ ~ changed src/lib.rs:3-3 expr `if t > 100 { t …` -> src/lib.rs:3-3 expr `if total >= 100 { …`
 

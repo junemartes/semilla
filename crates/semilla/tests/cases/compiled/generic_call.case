@@ -79,6 +79,7 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<shop::Food as shop::Tax>::rate` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `<shop::Food as shop::Tax>::rate` changes, and a different crate can use it (in `<shop::Food as shop::Tax>::rate`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::rated` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -87,12 +88,13 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   ├─ ~ <Food as Tax>   (1 other)
-   │  └─ ~ fn rate   (1 other)
-   │     └─ ~ tail: 6   ⟦5⟧→⟦6⟧
-   └─ ~ fn rated   (1 other)
-      └─ ~ tail: t . rate () ^ 2   (1 other)
-         └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
+~ change set
+└─ ~ step 0 "Give food the rate 6, and mix the rate with 2."
+   ├─ ~ [1] replace { 5 } => { 6 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:3-3 impl Tax for Food -> src/lib.rs:3-3 impl Tax for Food
+   │  ├─ ~ changed src/lib.rs:3-3 fn rate -> src/lib.rs:3-3 fn rate
+   │  └─ ~ changed src/lib.rs:3-3 expr `5` -> src/lib.rs:3-3 expr `6`
+   └─ ~ [2] replace { 1 } => { 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-7 fn rated -> src/lib.rs:5-7 fn rated
+      └─ ~ changed src/lib.rs:6-6 expr `t.rate() ^ …` -> src/lib.rs:6-6 expr `t.rate() ^ …`
 

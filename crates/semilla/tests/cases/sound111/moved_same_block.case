@@ -78,8 +78,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn total   (1 other)
-      └─ → S2: let x = a * 2 ;
+~ change set
+└─ ~ step 0 "Compute x after z."
+   └─ ~ [1] move { let x = a * 2; } to after { let z = a - 1; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-6 fn total -> src/lib.rs:1-6 fn total
+      └─ → moved src/lib.rs:2-2 stmt `let x = a * 2 …` -> src/lib.rs:4-4 stmt `let x = a * 2 …`
 

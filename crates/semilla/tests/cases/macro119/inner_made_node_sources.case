@@ -101,20 +101,24 @@ step 0  "the change"
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::first` (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``assert!(low < high, "the numbers are {} and {}", low, high)`` (src/lib.rs:11): changed literal `"the values are {0} and {1}"` → `"the numbers are {0} and {1}"` at `expansion/S0/then/S0/body/S0/args[0]/args[0]` [semantics]
+        expansion changed `assert!(low < high, "the numbers are {} and {}", low, high)` (src/lib.rs:11): changed literal `"the values are {0} and {1}"` → `"the numbers are {0} and {1}"` at `expansion/S0/then/S0/body/S0/args[0]/args[0]` [semantics]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (3 other)
-└─ ~ crate probe   (3 other)
-   └─ ~ mod tests   (3 other)
-      └─ ~ fn first   (3 other)
-         ├─ ~ S0: let low = 2 ;   (1 other)
-         │  └─ ~ init: 2   ⟦1⟧→⟦2⟧
-         ├─ ~ S1: let high = 4 ;   (1 other)
-         │  └─ ~ init: 4   ⟦3⟧→⟦4⟧
-         └─ ~ S2: assert ! (low < high , "the numbers are {} and {}… (`"the numbers are {} and {}\u{2026}`)   (1 other)
-            └─ ~ args[1]: "the numbers are {} and {}"   ⟦"the values are {} and {}"⟧→⟦"the numbers are {} and {}"⟧
+~ change set
+└─ ~ step 0 "The test uses the values 2 and 4, and the message names numbers."
+   ├─ ~ [1] replace { let low = 1; } => { let low = 2; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-13 mod tests -> src/lib.rs:5-13 mod tests
+   │  ├─ ~ changed src/lib.rs:7-12 fn first -> src/lib.rs:7-12 fn first
+   │  └─ ~ changed src/lib.rs:9-9 stmt `let low = 1;` -> src/lib.rs:9-9 stmt `let low = 2;`
+   ├─ ~ [2] replace { let high = 3; } => { let high = 4; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-13 mod tests -> src/lib.rs:5-13 mod tests
+   │  ├─ ~ changed src/lib.rs:7-12 fn first -> src/lib.rs:7-12 fn first
+   │  └─ ~ changed src/lib.rs:10-10 stmt `let high = 3;` -> src/lib.rs:10-10 stmt `let high = 4;`
+   └─ ~ [3] replace { "the values are {} and {}" } => { "the numbers are {} and {}" }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-13 mod tests -> src/lib.rs:5-13 mod tests
+      ├─ ~ changed src/lib.rs:7-12 fn first -> src/lib.rs:7-12 fn first
+      └─ ~ changed src/lib.rs:11-11 stmt `assert!(low < high …` -> src/lib.rs:11-11 stmt `assert!(low < high …`
 

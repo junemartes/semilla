@@ -78,8 +78,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn total   (1 other)
-      └─ + S1: v . push (a + 1) ;
+~ change set
+└─ ~ step 0 "Push the next value too."
+   └─ ~ [1] add { v.push(a + 1); } after { v.push(a); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-5 fn total
+      └─ + added src/lib.rs:3-3 stmt `v.push(a + …`
 

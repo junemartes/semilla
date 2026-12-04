@@ -89,23 +89,21 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::tier` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `shop::cost` (src/lib.rs:9): same structure: explained by f1 (1 graph change); MIR changes (the same MIR text; a changed callee: `shop::tier`)
-            same structure: 1 changed check
-              ~ check `overflow: n * t` → `overflow: n * tier(k)` (src/lib.rs:-11, src/lib.rs:10)
-            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::tier`; no callee inlined; 0 solver queries; 0 ms
-  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+    [2] no body: no pair of the statement is in a body or holds one
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::cost` (src/lib.rs:9): possible cause [1] (the body names a changed definition); same structure: 1 changed check; MIR changes (the same MIR text; a changed callee: `shop::tier`)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (3 other)
-└─ ~ crate shop   (3 other)
-   ├─ ~ fn cost   (2 other)
-   │  ├─ ~ tail: n * tier (k)   (1 other)
-   │  │  └─ ~ rhs: tier (k)   ⟦t⟧→⟦tier(k)⟧
-   │  └─ − S0: let t = tier (k) ;
-   └─ ~ fn tier   (1 other)
-      └─ ~ S0: match k { 0 => 2 , 1 => 5 , _ => 8 }   (1 other)
-         └─ ~ arm[1].body: 5   ⟦4⟧→⟦5⟧
+~ change set
+└─ ~ step 0 "Give the tier 1 the value 5, and use the tier directly in cost."
+   ├─ ~ [1] replace { 1 => 4 } => { 1 => 5 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-7 fn tier -> src/lib.rs:1-7 fn tier
+   │  ├─ ~ changed src/lib.rs:2-6 expr `match k { 0 => …` -> src/lib.rs:2-6 expr `match k { 0 => …`
+   │  └─ ~ changed src/lib.rs:4-4 arm `1 => 4,` -> src/lib.rs:4-4 arm `1 => 5,`
+   └─ ~ [2] inline let t   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/lib.rs:9-12 fn cost -> src/lib.rs:9-11 fn cost
+      ├─ − removed src/lib.rs:10-10 stmt `let t = tier(k …`
+      └─ ~ changed src/lib.rs:11-11 expr `n * t` -> src/lib.rs:10-10 expr `n * tier(k)`
 

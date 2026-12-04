@@ -112,13 +112,13 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn keys   (2 other)
-      └─ ~ S1: for x in xs { if w > 0 { let key = key_of (* x) ;…   (2 other)
-         └─ ~ body: { if w > 0 { let key = key_of (* x) ; out . push …   (2 other)
-            └─ + S0: if w > 0 { let key = key_of (* x) ; out . push (k…   (2 other)
-               └─ ~ then: { let key = key_of (* x) ; out . push (key + w) ;…   (2 other)
-                  ├─ → S0: let key = key_of (* x) ;
-                  └─ → S1: out . push (key + w) ;
+~ change set
+└─ ~ step 0 "Push the key only when w is more than 0, and push 0 when w is 0."
+   └─ ~ [1] wrap { let key = key_of(*x); out.push(key + w); } => { if w > 0 { … } else if w == 0 { out.push(0); } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:10-17 fn keys -> src/lib.rs:10-21 fn keys
+      ├─ ~ changed src/lib.rs:12-15 stmt `for x in xs { let …` -> src/lib.rs:12-19 stmt `for x in xs { if …`
+      ├─ + added src/lib.rs:13-18 expr `if w > 0 { let …`
+      ├─ → moved src/lib.rs:13-13 stmt `let key = key_of(* …` -> src/lib.rs:14-14 stmt `let key = key_of(* …`
+      ├─ → moved src/lib.rs:14-14 stmt `out.push(key + …` -> src/lib.rs:15-15 stmt `out.push(key + …`
+      └─ + added src/lib.rs:17-17 stmt `out.push(0) …`
 

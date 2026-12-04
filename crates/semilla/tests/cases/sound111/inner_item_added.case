@@ -76,11 +76,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn mix   (2 other)
-      ├─ + S0: const ROTATE : u32 = 20 ;
-      └─ ~ tail: x . rotate_left (ROTATE) ^ 7   (1 other)
-         └─ ~ lhs: x . rotate_left (ROTATE)   (1 other)
-            └─ ~ args[0]: ROTATE   ⟦16⟧→⟦ROTATE⟧
+~ change set
+└─ ~ step 0 "Rotate by 20 through a new inner constant ROTATE."
+   ├─ ~ [1] add { const ROTATE: u32 = 20; } before { x.rotate_left(16) ^ 7 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn mix -> src/lib.rs:1-4 fn mix
+   │  └─ + added src/lib.rs:2-2 const ROTATE
+   └─ ~ [2] replace { 16 } => { ROTATE }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-3 fn mix -> src/lib.rs:1-4 fn mix
+      └─ ~ changed src/lib.rs:2-2 expr `x.rotate_left(16) …` -> src/lib.rs:3-3 expr `x.rotate_left(ROTATE) …`
 

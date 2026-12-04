@@ -246,26 +246,32 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `k::m::Pair` (src/m.rs:19): same graph; no edit in the body; MIR changes
+        differs: `k::m::Pair` (src/m.rs:19): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `k::m::B::subsec` changes, and a different crate can use it (src/m.rs:11)
+        public API: `k::m::Ev::A::s` changes, and a different crate can use it (src/m.rs:22)
+        public API: `k::m::Pair::0` changes, and a different crate can use it (in `k::m::Pair`)
   map check: 9 compiled difference(s): 1 in a statement, 8 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `k::fmt::Formatter::<'a, 'b, L>::fmt_subsec` (src/fmt.rs:20): possible cause [1] (the body names a changed symbol); same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
-    indirect: `k::fmt::Holder::<'a>::via_ref` (src/fmt.rs:8): possible cause [1] (the body names a changed symbol); same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
-    indirect: `k::fmt::tests::builds_b` (src/fmt.rs:31): possible cause [1] (the body names a changed symbol); same structure: 1 changed call target; no edit in the body; MIR changes
-    indirect: `k::m::B::has_sub` (src/m.rs:31): possible cause [1] (the body names a changed symbol); same structure: 1 changed call target; no edit in the body; MIR changes
-    indirect: `k::m::direct` (src/m.rs:36): possible cause [1] (the body names a changed symbol); same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
-    indirect: `k::m::field_of_field` (src/m.rs:61): possible cause [1] (the body names a changed symbol); same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
-    indirect: `k::m::tuple` (src/m.rs:49): possible cause [1] (the body names a changed symbol); same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
-    indirect: `k::m::variant` (src/m.rs:54): possible cause [1] (the body names a changed symbol); same structure: 1 changed call target; no edit in the body; MIR changes
+    indirect: `k::fmt::Formatter::<'a, 'b, L>::fmt_subsec` (src/fmt.rs:20): possible cause [1] (the body names a changed definition); same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
+    indirect: `k::fmt::Holder::<'a>::via_ref` (src/fmt.rs:8): possible cause [1] (the body names a changed definition); same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
+    indirect: `k::fmt::tests::builds_b` (src/fmt.rs:31): possible cause [1] (the body names a changed definition); same structure: 1 changed call target; no edit in the body; MIR changes
+    indirect: `k::m::B::has_sub` (src/m.rs:31): possible cause [1] (the body names a changed definition); same structure: 1 changed call target; no edit in the body; MIR changes
+    indirect: `k::m::direct` (src/m.rs:36): possible cause [1] (the body names a changed definition); same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
+    indirect: `k::m::field_of_field` (src/m.rs:61): possible cause [1] (the body names a changed definition); same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
+    indirect: `k::m::tuple` (src/m.rs:49): possible cause [1] (the body names a changed definition); same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
+    indirect: `k::m::variant` (src/m.rs:54): possible cause [1] (the body names a changed definition); same structure: 1 changed call target; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (3 other)
-└─ ~ crate k   (3 other)
-   └─ ~ mod m   (3 other)
-      ├─ ~ field B.subsec
-      ├─ ~ enum Ev   (1 other)
-      │  └─ ~ field A.s
-      └─ ~ field Pair.0
+~ change set
+└─ ~ step 0 "Store the sub-second part as a plain integer."
+   └─ ~ [1] rewrite { Option<t::Nanos> } => { Option<i32> }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/m.rs:10-13 struct B -> src/m.rs:10-13 struct B
+      ├─ ~ changed src/m.rs:11-11 field `pub subsec: Option<t …` -> src/m.rs:11-11 field `pub subsec: Option<i32 …`
+      ├─ ~ changed src/m.rs:19-19 struct Pair -> src/m.rs:19-19 struct Pair
+      ├─ ~ changed src/m.rs:19-19 field `pub Option<t:: …` -> src/m.rs:19-19 field `pub Option<i32>`
+      ├─ ~ changed src/m.rs:21-24 enum Ev -> src/m.rs:21-24 enum Ev
+      ├─ ~ changed src/m.rs:22-22 variant `A { s: Option< …` -> src/m.rs:22-22 variant `A { s: Option< …`
+      └─ ~ changed src/m.rs:22-22 field `s: Option<t: …` -> src/m.rs:22-22 field `s: Option<i32>`
 

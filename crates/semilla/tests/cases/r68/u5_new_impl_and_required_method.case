@@ -109,11 +109,13 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 16 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `shop::Speak::id` changes, and a different crate can use it (src/lib.rs:5)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<shop::Dog as shop::Speak>::id` (src/lib.rs:12): graph added: 2 points, 1 arrow
               + entry (src/lib.rs:12)
               + arrow entry (src/lib.rs:12) → return (src/lib.rs:14)
               + return (src/lib.rs:14)
+        public API: `<shop::Dog as shop::Speak>::id` changes, and a different crate can use it (in `<shop::Dog as shop::Speak>::id`)
     [3] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `<shop::Cat as shop::Speak>::id` (src/lib.rs:21): graph added: 2 points, 1 arrow
               + entry (src/lib.rs:21)
@@ -123,19 +125,20 @@ step 0  "the change"
               + entry (src/lib.rs:18)
               + arrow entry (src/lib.rs:18) → return (src/lib.rs:20)
               + return (src/lib.rs:20)
+        public API: `<shop::Cat as shop::Speak>` changes, and a different crate can use it (in `<shop::Cat as shop::Speak>::id`, `<shop::Cat as shop::Speak>::name`)
   map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (5 other)
-└─ ~ crate shop   (5 other)
-   ├─ ~ <Cat as Speak>   (2 other)
-   │  ├─ + fn id
-   │  └─ + fn name
-   ├─ ~ <Dog as Speak>   (1 other)
-   │  └─ + fn id
-   ├─ ~ trait Speak   (1 other)
-   │  └─ + fn id
-   └─ + impl <Cat as Speak>
+~ change set
+└─ ~ step 0 "Add the required method id, its impl for Dog, and the impl for Cat."
+   ├─ ~ [1] add { fn id(&self) -> u32; }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-5 trait Speak -> src/lib.rs:1-6 trait Speak
+   │  └─ + added src/lib.rs:5-5 fn id
+   ├─ ~ [2] add fn id   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:10-10 impl Speak for Dog -> src/lib.rs:11-15 impl Speak for Dog
+   │  └─ + added src/lib.rs:12-14 fn id
+   └─ ~ [3] add impl { Speak for Cat }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      └─ + added src/lib.rs:17-24 impl Speak for Cat
 

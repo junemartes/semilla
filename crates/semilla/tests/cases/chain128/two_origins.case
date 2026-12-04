@@ -101,9 +101,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate k   (1 other)
-   └─ ~ fn other   (1 other)
-      └─ ~ tail: x . wrapping_add (2)   (1 other)
-         └─ ~ args[0]: 2   ⟦1⟧→⟦2⟧
+~ change set
+└─ ~ step 0 "Add 2 in other."
+   └─ ~ [1] replace { 1 } => { 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:18-20 fn other -> src/lib.rs:18-20 fn other
+      └─ ~ changed src/lib.rs:19-19 expr `x.wrapping_add(1)` -> src/lib.rs:19-19 expr `x.wrapping_add(2)`
 

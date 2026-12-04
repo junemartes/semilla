@@ -59,15 +59,18 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::T` (src/lib.rs:1): same graph; no edit in the body; MIR changes
+        differs: `depot::T` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::T::0` changes, and a different crate can use it (src/lib.rs:2)
+        public API: `depot::T::1` changes, and a different crate can use it (old src/lib.rs:3)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ field T.0
-   └─ ~ field T.1
+~ change set
+└─ ~ step 0 "Swap the two fields of the tuple struct `T`."
+   └─ ~ [1] move { pub u32 } to before { pub u8 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 struct T -> src/lib.rs:1-4 struct T
+      └─ → moved src/lib.rs:3-3 field `pub u32` -> src/lib.rs:2-2 field `pub u32`
 

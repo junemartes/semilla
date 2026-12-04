@@ -78,47 +78,37 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `probe::at` (src/lib.rs:8): graph changes: +2 checks, +2 panics, −1 check, −1 panic, +5 arrows, −3 arrows; MIR changes
-              + check `overflow: 9u32 + 0` (src/lib.rs:9)
-              + arrow check `overflow: 9u32 + 0` (src/lib.rs:9) → check `overflow: here!() * 2` (src/lib.rs:9) (ok)
-              + arrow check `overflow: 9u32 + 0` (src/lib.rs:9) → panic `overflow` (src/lib.rs:9) (fail)
+        differs: `probe::at` (src/lib.rs:8): graph changes: +1 check, +1 panic, 1 changed check, +3 arrows, −1 arrow; MIR changes
               + check `overflow: here!() * 2` (src/lib.rs:9)
               + arrow check `overflow: here!() * 2` (src/lib.rs:9) → return (src/lib.rs:10) (ok)
               + arrow check `overflow: here!() * 2` (src/lib.rs:9) → panic `overflow` (src/lib.rs:9) (fail)
               + panic `overflow` (src/lib.rs:9)
-              + panic `overflow` (src/lib.rs:9)
-              − check `overflow: 8u32 + 0` (src/lib.rs:-8)
+              ~ check `overflow: 8u32 + 0` → `overflow: 9u32 + 0` (src/lib.rs:-8, src/lib.rs:9)
+              + arrow check `overflow: 9u32 + 0` (src/lib.rs:9) → check `overflow: here!() * 2` (src/lib.rs:9) (ok)
               − arrow check `overflow: 8u32 + 0` (src/lib.rs:-8) → return (src/lib.rs:-9) (ok)
-              − arrow check `overflow: 8u32 + 0` (src/lib.rs:-8) → panic `overflow` (src/lib.rs:-8) (fail)
-              − panic `overflow` (src/lib.rs:-8)
-              + arrow entry (src/lib.rs:8) → check `overflow: 9u32 + 0` (src/lib.rs:9)
-              − arrow entry (src/lib.rs:-7) → check `overflow: 8u32 + 0` (src/lib.rs:-8)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `probe::at` (src/lib.rs:8): graph changes: +2 checks, +2 panics, −1 check, −1 panic, +5 arrows, −3 arrows; MIR changes
-              + check `overflow: 9u32 + 0` (src/lib.rs:9)
-              + arrow check `overflow: 9u32 + 0` (src/lib.rs:9) → check `overflow: here!() * 2` (src/lib.rs:9) (ok)
-              + arrow check `overflow: 9u32 + 0` (src/lib.rs:9) → panic `overflow` (src/lib.rs:9) (fail)
+        differs: `probe::at` (src/lib.rs:8): graph changes: +1 check, +1 panic, 1 changed check, +3 arrows, −1 arrow; MIR changes
               + check `overflow: here!() * 2` (src/lib.rs:9)
               + arrow check `overflow: here!() * 2` (src/lib.rs:9) → return (src/lib.rs:10) (ok)
               + arrow check `overflow: here!() * 2` (src/lib.rs:9) → panic `overflow` (src/lib.rs:9) (fail)
               + panic `overflow` (src/lib.rs:9)
-              + panic `overflow` (src/lib.rs:9)
-              − check `overflow: 8u32 + 0` (src/lib.rs:-8)
+              ~ check `overflow: 8u32 + 0` → `overflow: 9u32 + 0` (src/lib.rs:-8, src/lib.rs:9)
+              + arrow check `overflow: 9u32 + 0` (src/lib.rs:9) → check `overflow: here!() * 2` (src/lib.rs:9) (ok)
               − arrow check `overflow: 8u32 + 0` (src/lib.rs:-8) → return (src/lib.rs:-9) (ok)
-              − arrow check `overflow: 8u32 + 0` (src/lib.rs:-8) → panic `overflow` (src/lib.rs:-8) (fail)
-              − panic `overflow` (src/lib.rs:-8)
-              + arrow entry (src/lib.rs:8) → check `overflow: 9u32 + 0` (src/lib.rs:9)
-              − arrow entry (src/lib.rs:-7) → check `overflow: 8u32 + 0` (src/lib.rs:-8)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``here!()`` (src/lib.rs:9): changed literal `8u32` → `9u32` at `expansion/lhs` [semantics]
+        expansion changed `here!()` (src/lib.rs:9): only the context of the call changes: the line of the call
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (1 other)
-└─ ~ crate probe   (1 other)
-   └─ ~ fn at   (1 other)
-      └─ − tail: here ! ()
+~ change set
+└─ ~ step 0 "The function `at` gets `must_use`, and its value doubles."
+   ├─ ~ [1] add { #[must_use] }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:7-9 fn at -> src/lib.rs:7-10 fn at
+   │  └─ + added src/lib.rs:7-7 attr `#[must_use]`
+   └─ ~ [2] replace { here!() } => { here!() * 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:7-9 fn at -> src/lib.rs:7-10 fn at
+      └─ ~ group src/lib.rs:8-8 expr `here!()` -> src/lib.rs:9-9 expr `here!() * 2`
 

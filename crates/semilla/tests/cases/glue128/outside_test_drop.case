@@ -89,19 +89,24 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `k::Opts::label` changes, and a different crate can use it (src/lib.rs:4)
+        public API: `k::Opts` changes, and a different crate can use it (src/lib.rs:1)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::Opts::new` (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
   map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `outside::outside_one` (tests/outside.rs:2): possible cause [1], [2] (it calls a changed body; the drop glue of a type that it drops changes); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`)
+    indirect: `outside::outside_one` (tests/outside.rs:2): possible cause [1], [2] (the body names a changed definition); same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate k   (2 other)
-   ├─ ~ struct Opts   (1 other)
-   │  └─ ~ fn new   (1 other)
-   │     └─ ~ tail: Opts { width , name : String :: new () , label : …   ⟦Opts { width, name: String::new() }⟧→⟦Opts { width, name: String::new(), label: None }⟧
-   └─ + field Opts.label
+~ change set
+└─ ~ step 0 "Opts gets an optional label."
+   ├─ ~ [1] add { pub label: Option<String> }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-4 struct Opts -> src/lib.rs:1-5 struct Opts
+   │  └─ + added src/lib.rs:4-4 field `pub label: Option<String …`
+   └─ ~ [2] add { label: None }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-10 impl Opts -> src/lib.rs:7-11 impl Opts
+      ├─ ~ changed src/lib.rs:7-9 fn new -> src/lib.rs:8-10 fn new
+      └─ ~ changed src/lib.rs:8-8 expr `Opts { width, name: …` -> src/lib.rs:9-9 expr `Opts { width, name: …`
 

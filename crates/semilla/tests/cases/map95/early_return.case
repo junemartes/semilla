@@ -84,7 +84,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `depot::part` (src/lib.rs:6): graph added: 4 points, 4 arrows; explained by f2 (8 graph changes)
+        differs: `depot::part` (src/lib.rs:6): graph added: 4 points, 4 arrows
               + entry (src/lib.rs:6)
               + arrow entry (src/lib.rs:6) → branch `a > 9` (src/lib.rs:7)
               + branch `a > 9` (src/lib.rs:7)
@@ -93,8 +93,7 @@ step 0  "the change"
               + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10)
               + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10) → return (src/lib.rs:11) (return)
               + return (src/lib.rs:11)
-        differs: `depot::total` (src/lib.rs:1): graph changes: explained by f1 (9 graph changes); MIR changes
-            graph changes: +1 call, −1 branch, −1 call, +2 arrows, −4 arrows
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 call, +2 arrows, −4 arrows; MIR changes
               + call `depot::part` (src/lib.rs:2)
               + arrow call `depot::part` (src/lib.rs:2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:3) (return)
               − branch `a > 9` (src/lib.rs:-2)
@@ -106,7 +105,7 @@ step 0  "the change"
               − arrow entry (src/lib.rs:-1) → branch `a > 9` (src/lib.rs:-2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `depot::part` (src/lib.rs:6): graph added: 4 points, 4 arrows; explained by f2 (8 graph changes)
+        differs: `depot::part` (src/lib.rs:6): graph added: 4 points, 4 arrows
               + entry (src/lib.rs:6)
               + arrow entry (src/lib.rs:6) → branch `a > 9` (src/lib.rs:7)
               + branch `a > 9` (src/lib.rs:7)
@@ -115,8 +114,7 @@ step 0  "the change"
               + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10)
               + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10) → return (src/lib.rs:11) (return)
               + return (src/lib.rs:11)
-        differs: `depot::total` (src/lib.rs:1): graph changes: explained by f1 (9 graph changes); MIR changes
-            graph changes: +1 call, −1 branch, −1 call, +2 arrows, −4 arrows
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 call, +2 arrows, −4 arrows; MIR changes
               + call `depot::part` (src/lib.rs:2)
               + arrow call `depot::part` (src/lib.rs:2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:3) (return)
               − branch `a > 9` (src/lib.rs:-2)
@@ -132,10 +130,20 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ fn total   (1 other)
-   │  └─ ~ S0: let s = part (a) ;   (1 other)
-   │     └─ ~ init: part (a)   ⟦if a > 9 { 0 } else { a.wrapping_mul(2) }⟧→⟦part(a)⟧
-   └─ + fn part
+~ change set
+└─ ~ step 0 "Move the value into a helper with an early return."
+   ├─ ~ [1] move { if a > 9 { 0 } else { a.wrapping_mul(2) } } => { part(a) } to fn part { rewrite { if $c { $z } else { $e } } => { if $c { return $z; } $e } }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+   │  ├─ ~ changed src/lib.rs:2-2 stmt `let s = if a > …` -> src/lib.rs:2-2 stmt `let s = part(a …`
+   │  ├─ + added src/lib.rs:6-11 fn part
+   │  ├─ + added src/lib.rs:6-6 param `a: u32`
+   │  ├─ + added src/lib.rs:7-9 stmt `if a > 9 { return …`
+   │  ├─ → moved src/lib.rs:2-2 expr `0` -> src/lib.rs:8-8 stmt `return 0;`
+   │  └─ → moved src/lib.rs:2-2 expr `a.wrapping_mul(2)` -> src/lib.rs:10-10 expr `a.wrapping_mul(2)`
+   └─ ~ [2] rewrite { if $c { $z } else { $e } } => { if $c { return $z; } $e }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+      ├─ ~ changed src/lib.rs:2-2 stmt `let s = if a > …` -> src/lib.rs:2-2 stmt `let s = part(a …`
+      ├─ + added src/lib.rs:6-11 fn part
+      ├─ + added src/lib.rs:7-9 stmt `if a > 9 { return …`
+      └─ → moved src/lib.rs:2-2 expr `0` -> src/lib.rs:8-8 stmt `return 0;`
 

@@ -79,10 +79,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 changed · 1 other)
-└─ ~ crate shop   (2 changed · 1 other)
-   └─ ~ fn both   (2 changed · 1 other)
-      ├─ → S1: let a : u32 = v . iter () . map (| x | x . wrappi…
-      ├─ → {closure#0} → {closure#1}   [rename]
-      └─ → {closure#1} → {closure#0}   [rename]
+~ change set
+└─ ~ step 0 "Compute the sum b first."
+   └─ ~ [1] move { let b: u32 = v.iter().map(|x| x.wrapping_mul(2)).sum(); } to before { let a: u32 = … ; }   (2 bodies: 1 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 fn both -> src/lib.rs:1-5 fn both
+      └─ → moved src/lib.rs:3-3 stmt `let b: u32 = v …` -> src/lib.rs:2-2 stmt `let b: u32 = v …`
 

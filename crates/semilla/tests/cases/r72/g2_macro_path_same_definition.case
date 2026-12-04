@@ -72,8 +72,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn label   (1 other)
-      └─ ~ tail: alloc :: format ! ("n = {}" , n)   ⟦format!("n = {}", n)⟧→⟦alloc::format!("n = {}", n)⟧
+~ change set
+└─ ~ step 0 "Name format by its path in alloc."
+   └─ ~ [1] rewrite { format!($..a) } => { alloc::format!($..a) }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:3-5 fn label -> src/lib.rs:3-5 fn label
+      └─ ~ changed src/lib.rs:4-4 expr `format!("n = {}", n …` -> src/lib.rs:4-4 expr `alloc::format!( …`
 

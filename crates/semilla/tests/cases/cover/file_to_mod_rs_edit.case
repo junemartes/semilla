@@ -95,6 +95,8 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::list::larger` (src/list/mod.rs:11): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::list::first` changes, and a different crate can use it (in `depot::list::first`)
+        public API: `depot::list::larger` changes, and a different crate can use it (in `depot::list::larger`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::list::larger` (src/list/mod.rs:11): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -103,12 +105,18 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ mod list   (2 other)
-      └─ ~ fn larger   (2 other)
-         └─ ~ S0: let m = max (b , a) ;   (2 other)
-            └─ ~ init: max (b , a)   (2 other)
-               ├─ ~ args[0]: b   ⟦a⟧→⟦b⟧
-               └─ ~ args[1]: a   ⟦b⟧→⟦a⟧
+~ change set
+└─ ~ step 0 ""
+   ├─ ~ [1] file "src/list.rs" => "src/list/mod.rs" {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → moved src/list.rs:1-1 doc `//! Tools for lists.` -> src/list/mod.rs:1-1 doc `//! Tools for lists.`
+   │  ├─ → moved src/list.rs:2-2 doc `//! A second line.` -> src/list/mod.rs:2-2 doc `//! A second line.`
+   │  ├─ → moved src/list.rs:5-5 item `use std::cmp: …` -> src/list/mod.rs:5-5 item `use std::cmp: …`
+   │  ├─ → moved src/list.rs:7-8 fn first -> src/list/mod.rs:7-8 fn first
+   │  ├─ → moved src/list.rs:10-10 doc `/// The larger one.` -> src/list/mod.rs:10-10 doc `/// The larger one.`
+   │  ├─ → moved src/list.rs:11-11 param `a: u32` -> src/list/mod.rs:11-11 param `a: u32`
+   │  ├─ → moved src/list.rs:11-11 param `b: u32` -> src/list/mod.rs:11-11 param `b: u32`
+   │  └─ → moved src/list.rs:13-13 expr `m` -> src/list/mod.rs:13-13 expr `m`
+   └─ ~ [2] replace { max(a, b) } => { max(b, a) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/list.rs:10-14 fn larger -> src/list/mod.rs:10-14 fn larger
+      └─ ~ changed src/list.rs:12-12 stmt `let m = max(a …` -> src/list/mod.rs:12-12 stmt `let m = max(b …`
 

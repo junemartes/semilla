@@ -139,13 +139,18 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (3 other)
-└─ ~ crate depot   (3 other)
-   ├─ ~ fn total   (2 other)
-   │  ├─ ~ S0: let s = part (a , b) ;   (1 other)
-   │  │  └─ ~ init: part (a , b)   ⟦a * 3 + b⟧→⟦part(a, b)⟧
-   │  └─ + S1: if s > 9 { s + 2 } else { s + 1 }   (1 other)
-   │     └─ ~ else: { s + 1 }   (1 other)
-   │        └─ → tail: s + 1
-   └─ + fn part
+~ change set
+└─ ~ step 0 "Extract the part and add a branch."
+   ├─ ~ [1] move { a * 3 + b } => { part(a, b) } to fn part after { pub fn total … }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+   │  ├─ ~ changed src/lib.rs:2-2 stmt `let s = a * 3 …` -> src/lib.rs:2-2 stmt `let s = part(a …`
+   │  ├─ + added src/lib.rs:6-8 fn part
+   │  ├─ + added src/lib.rs:6-6 param `a: u32`
+   │  ├─ + added src/lib.rs:6-6 param `b: u32`
+   │  └─ → moved src/lib.rs:2-2 stmt `let s = a * 3 …` -> src/lib.rs:7-7 expr `a * 3 + b`
+   └─ ~ [2] wrap { s + 1 } => { if s > 9 { s + 2 } else { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+      ├─ + added src/lib.rs:3-3 expr `if s > 9 { s …`
+      ├─ + added src/lib.rs:3-3 expr `s + 2`
+      └─ → moved src/lib.rs:3-3 expr `s + 1` -> src/lib.rs:3-3 expr `s + 1`
 

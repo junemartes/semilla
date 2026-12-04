@@ -80,20 +80,17 @@ step 0  "the change"
     [1] 2 bodies: 2 with equal compiled code, 0 with a compiled difference
         equal: `shop::load` (src/lib.rs:3): equivalent (proved by equal MIR)
         equal: `shop::util::twice` (src/util.rs:1): equivalent (proved by equal MIR)
+        public API: `shop::fetch` changes, and a different crate can use it (in `shop::load`)
+        public API: `shop::load` changes, and a different crate can use it (in `shop::load`)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! pair: `shop::fetch` (removed) and `shop::load` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::fetch' 'shop::load' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 2 other)
-└─ ~ crate shop   (1 changed · 2 other)
-   ├─ − fn fetch
-   ├─ ~ mod util   (1 other)
-   │  └─ ~ fn twice   (1 other)
-   │     └─ ~ tail: crate :: load (a) * 2   (1 other)
-   │        └─ ~ lhs: crate :: load (a)   (1 other)
-   │           └─ ~ callee: crate :: load   ⟦crate::fetch⟧→⟦crate::load⟧
-   └─ + fetch → fn load   [rename]
+~ change set
+└─ ~ step 0 "Call it load."
+   └─ ~ [1] rename fetch => load   (2 bodies: 2 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:3-5 fn fetch -> src/lib.rs:3-5 fn load
+      ├─ ~ changed src/util.rs:1-3 fn twice -> src/util.rs:1-3 fn twice
+      └─ ~ changed src/util.rs:2-2 expr `crate::fetch(a …` -> src/util.rs:2-2 expr `crate::load(a …`
 

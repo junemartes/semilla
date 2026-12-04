@@ -85,15 +85,16 @@ step 0  "the change"
               + entry (src/lib.rs:11)
               + arrow entry (src/lib.rs:11) → return (src/lib.rs:11)
               + return (src/lib.rs:11)
-        spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Tool::b` (src/lib.rs:8-11)
+        public API: `depot::Tool` changes, and a different crate can use it (in `depot::Tool::b`)
+        spotlight: cfg attribute (in `depot::Tool::b`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): cfg attribute: depot::Tool::b
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ struct Tool   (1 other)
-      └─ + fn b
+~ change set
+└─ ~ step 0 "Add a method with docs and an attribute."
+   └─ ~ [1] add fn b   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-9 impl Tool -> src/lib.rs:6-13 impl Tool
+      └─ + added src/lib.rs:8-11 fn b
 

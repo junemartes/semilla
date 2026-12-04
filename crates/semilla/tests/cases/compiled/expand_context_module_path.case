@@ -77,20 +77,16 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::south::label` (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``tag!(1)`` (src/lib.rs:7): only the context of the call changes: the module path of the call (`module_path!()`); changed code `north` → `south`
+        public API: `shop::north::label` changes, and a different crate can use it (in `shop::south::label`)
+        public API: `shop::south::label` changes, and a different crate can use it (in `shop::south::label`)
+        expansion changed `tag!(1)` (src/lib.rs:7): only the context of the call changes: the module path of the call (`module_path!()`); changed code `north` → `south`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! pair: `shop::north` (removed) and `shop::south` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::north' 'shop::south' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `shop::north::label` (removed) and `shop::south::label` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::north::label' 'shop::south::label' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 1 other)
-└─ ~ crate shop   (1 changed · 1 other)
-   ├─ − mod north   (1 other)
-   │  └─ − fn label
-   └─ + mod south   (1 changed)
-      └─ + label → fn label   [move]
+~ change set
+└─ ~ step 0 "Rename the module north to south."
+   └─ ~ [1] rename north => south   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ ~ changed src/lib.rs:5-9 mod north -> src/lib.rs:5-9 mod south
 

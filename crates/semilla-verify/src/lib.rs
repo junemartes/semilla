@@ -71,6 +71,7 @@ mod linediff;
 pub mod pattern;
 mod positions;
 mod tags;
+mod treespot;
 pub mod views;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -1427,6 +1428,13 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         no_compare_result(input.step, &mut plain.report);
         semilla_core::timing::phase("the positions of the facts", || positions::assign(input, &mut plain));
         semilla_core::timing::phase("the flow graphs and the equal-MIR checks", || flow::apply(input, bodies, &mut plain));
+        if let Some(pairs) = &plain.report.tree_pairs {
+            plain.report.tree_spotlights = treespot::TreeSpots {
+                sides: [input.before, input.after],
+                pairs,
+            }
+            .spotlights();
+        }
         semilla_core::timing::phase("the facts of the expanded code", || expand::apply(input, bodies, exprs, &mut plain));
         macro_module_spotlight(input, &mut plain.report);
         twin_notes(twin_moves, &mut plain.report);
@@ -2036,7 +2044,17 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     sites::resolve(&mut renames, input.before, input.after);
     // [R99.7-1] Each part of the main chain is a task on the time line (design 99).
     let diff_span = semilla_core::tasks::span("the syntax diff of the step");
-    let (edits, body_maps) = semilla_syntax::diff_maps(input.before, input.after, &renames);
+    // [R142-6] A step with a tree intent file has no syntax diff of Semilla: the pairs of its
+    // file are the changed nodes of each reader of the compiled level.
+    let (edits, body_maps) = if step.agent.tree_intent.is_some() {
+        (Vec::new(), semilla_syntax::BodyMaps::default())
+    } else if step.syntax_only {
+        // [R143-11] The check of the virtual crate of an expansion compare matches expanded
+        // code, not the two source trees of a step.
+        semilla_syntax::diff_other_maps(input.before, input.after, &renames)
+    } else {
+        semilla_syntax::diff_maps(input.before, input.after, &renames)
+    };
     drop(diff_span);
     let compare_span = semilla_core::tasks::span("the compare of the bodies of the step");
 
@@ -5101,7 +5119,15 @@ pub fn verify_changeset_shared(
     // [R99.7-1] The organization of a change set is on the time line (design 99).
     let _organize_span = semilla_core::tasks::span("the organization of a change set");
     report.steps = outcomes.iter().map(|outcome| outcome.report.clone()).collect();
-    for step in &report.steps {
+    // [R142-3] The spotlights of a step with a tree intent file are in the judgment of its
+    // statements.
+    let tree_steps: BTreeSet<usize> = set
+        .steps
+        .iter()
+        .filter(|step| step.agent.tree_intent.is_some())
+        .map(|step| step.index)
+        .collect();
+    for step in report.steps.iter().filter(|step| !tree_steps.contains(&step.step)) {
         for item in &step.spotlight {
             report.warnings.push(format!("spotlight (step {}): {item}", step.step));
         }
@@ -5150,6 +5176,11 @@ pub fn verify_changeset_shared(
                 .map(|step| step.index)
         })
     };
+    // [R142-2] The name map of a step with a tree intent file is the pairs of the file: Semilla
+    // proposes no pair of items for such a step.
+    report
+        .pairs
+        .retain(|pair| !pair.claims.iter().filter_map(|id| step_of(id)).any(|step| tree_steps.contains(&step)));
     let above_limit = report
         .steps
         .iter()

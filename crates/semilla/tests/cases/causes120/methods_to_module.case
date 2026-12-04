@@ -113,37 +113,33 @@ step 0  "the change"
         equal: `depot::ops::<impl depot::Tool>::a` (src/lib.rs:7): equivalent (proved by equal MIR)
         equal: `depot::ops::<impl depot::Tool>::b` (src/lib.rs:11): equivalent (proved by equal MIR)
         equal: `depot::ops::<impl depot::Tool>::c` (src/lib.rs:15): equivalent (proved by equal MIR)
+        public API: `depot::Tool::a` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`)
+        public API: `depot::Tool::b` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::b`)
+        public API: `depot::Tool::c` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::c`)
+        public API: `depot::ops::<impl depot::Tool>::a` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`)
+        public API: `depot::ops::<impl depot::Tool>::b` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::b`)
+        public API: `depot::ops::<impl depot::Tool>::c` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::c`)
+        public API: `depot::Tool` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`, `depot::ops::<impl depot::Tool>::b`, `depot::ops::<impl depot::Tool>::c`)
+        public API: `depot::ops::<impl depot::Tool>::c` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`, `depot::ops::<impl depot::Tool>::b`, `depot::ops::<impl depot::Tool>::c`)
+        public API: `depot::ops::<impl depot::Tool>` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`, `depot::ops::<impl depot::Tool>::b`, `depot::ops::<impl depot::Tool>::c`)
     [2] no body: no pair of the statement is in a body or holds one
+        public API: `depot::Tool` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`, `depot::ops::<impl depot::Tool>::b`, `depot::ops::<impl depot::Tool>::c`)
+        public API: `depot::ops::<impl depot::Tool>::c` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`, `depot::ops::<impl depot::Tool>::b`, `depot::ops::<impl depot::Tool>::c`)
+        public API: `depot::ops::<impl depot::Tool>` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`, `depot::ops::<impl depot::Tool>::b`, `depot::ops::<impl depot::Tool>::c`)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! spotlight (step 0): inactive code: depot::Tool::a (no checked configuration compiles `depot::Tool::a`)
-  ! spotlight (step 0): inactive code: depot::Tool::b (no checked configuration compiles `depot::Tool::b`)
-  ! spotlight (step 0): inactive code: depot::Tool::c (no checked configuration compiles `depot::Tool::c`)
-  ! pair: `depot::Tool::a` (removed) and `depot::ops::super::Tool::a` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::Tool::a' 'depot::ops::super::Tool::a' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `depot::Tool::b` (removed) and `depot::ops::super::Tool::b` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::Tool::b' 'depot::ops::super::Tool::b' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `depot::Tool::c` (removed) and `depot::ops::super::Tool::c` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::Tool::c' 'depot::ops::super::Tool::c' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (3 changed · 7 other)
-└─ ~ crate depot   (3 changed · 7 other)
-   ├─ ~ struct Tool   (3 other)
-   │  ├─ − fn a
-   │  ├─ − fn b
-   │  └─ − fn c
-   └─ + mod ops   (3 changed · 4 other)
-      ├─ ~ impl super   (1 other)
-      │  └─ ~ impl Tool
-      ├─ ~ super   (3 other)
-      │  └─ ~ Tool   (3 other)
-      │     ├─ + fn a
-      │     ├─ + fn b
-      │     └─ + fn c
-      └─ ~ Tool>   (3 changed)
-         ├─ → a → a   [move]
-         ├─ → b → b   [move]
-         └─ → c → c   [move]
+~ change set
+└─ ~ step 0 "The impl of Tool goes into the module ops."
+   ├─ ~ [1] wrap { impl Tool … } => { mod ops { … } }   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
+   │  ├─ + added src/lib.rs:5-19 mod ops
+   │  ├─ → moved src/lib.rs:5-17 impl Tool -> src/lib.rs:6-18 impl super::Tool
+   │  ├─ → moved src/lib.rs:6-8 fn a -> src/lib.rs:7-9 fn a
+   │  ├─ → moved src/lib.rs:10-12 fn b -> src/lib.rs:11-13 fn b
+   │  └─ → moved src/lib.rs:14-16 fn c -> src/lib.rs:15-17 fn c
+   └─ ~ [2] replace { Tool } => { super::Tool }   (no body: no pair of the statement is in a body or holds one)
+      ├─ + added src/lib.rs:5-19 mod ops
+      └─ → moved src/lib.rs:5-17 impl Tool -> src/lib.rs:6-18 impl super::Tool
 

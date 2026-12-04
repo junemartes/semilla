@@ -69,10 +69,10 @@ step 0  "the change"
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, 2 changed call targets, +2 arrows, −1 arrow; MIR changes
               + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<depot::total::{closure#0}> (trait default)` (src/lib.rs:2)
               + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<depot::total::{closure#0}> (trait default)` (src/lib.rs:2) → call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#1}> (trait default)` (src/lib.rs:2) (return)
-              ~ call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#1}::{removed by the intent file}> (trait default)` → `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#1}> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
-              ~ call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, depot::total::{closure#1}::{removed by the intent file}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` → `<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}>, depot::total::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
+              ~ call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#0}> (trait default)` → `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#1}> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
+              ~ call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` → `<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}>, depot::total::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<depot::total::{closure#0}> (trait default)` (src/lib.rs:2) (return)
-              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#1}::{removed by the intent file}> (trait default)` (src/lib.rs:-2) (return)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#0}> (trait default)` (src/lib.rs:-2) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `depot::total::{closure#0}` (src/lib.rs:2): 
         differs: `depot::total::{closure#1}` (src/lib.rs:2): 
@@ -80,10 +80,10 @@ step 0  "the change"
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, 2 changed call targets, +2 arrows, −1 arrow; MIR changes
               + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<depot::total::{closure#0}> (trait default)` (src/lib.rs:2)
               + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<depot::total::{closure#0}> (trait default)` (src/lib.rs:2) → call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#1}> (trait default)` (src/lib.rs:2) (return)
-              ~ call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#1}::{removed by the intent file}> (trait default)` → `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#1}> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
-              ~ call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, depot::total::{closure#1}::{removed by the intent file}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` → `<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}>, depot::total::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
+              ~ call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#0}> (trait default)` → `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#1}> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
+              ~ call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` → `<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, depot::total::{closure#0}>, depot::total::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<depot::total::{closure#0}> (trait default)` (src/lib.rs:2) (return)
-              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#1}::{removed by the intent file}> (trait default)` (src/lib.rs:-2) (return)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, depot::total::{closure#0}> (trait default)` (src/lib.rs:-2) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `depot::total::{closure#0}` (src/lib.rs:2): 
         differs: `depot::total::{closure#1}` (src/lib.rs:2): 
@@ -92,12 +92,14 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn total   (2 other)
-      └─ ~ tail: v . iter () . filter (| x | * * x > 1) . map (| x…   (2 other)
-         └─ ~ recv: v . iter () . filter (| x | * * x > 1) . map (| x…   (2 other)
-            ├─ ~ recv: v . iter () . filter (| x | * * x > 1)   ⟦v.iter()⟧→⟦v.iter().filter(|x| **x > 1)⟧
-            └─ ~ args[0]: | x | if * x > 5 { x * 2 } else { 0 }   (1 other)
-               └─ ~ body: if * x > 5 { x * 2 } else { 0 }   ⟦x * 2⟧→⟦if *x > 5 { x * 2 } else { 0 }⟧
+~ change set
+└─ ~ step 0 "Keep only the values above 1, and double only the values above 5."
+   ├─ ~ [1] wrap { v.iter() } => { ….filter(|x| **x > 1) }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn total -> src/lib.rs:1-3 fn total
+   │  ├─ ~ changed src/lib.rs:2-2 expr `v.iter(). …` -> src/lib.rs:2-2 expr `v.iter(). …`
+   │  └─ + added src/lib.rs:2-2 param `x`
+   └─ ~ [2] wrap { x * 2 } => { if *x > 5 { … } else { 0 } }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-3 fn total -> src/lib.rs:1-3 fn total
+      ├─ ~ changed src/lib.rs:2-2 expr `v.iter(). …` -> src/lib.rs:2-2 expr `v.iter(). …`
+      └─ + added src/lib.rs:2-2 expr `0`
 

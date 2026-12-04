@@ -104,18 +104,20 @@ step 0  "the change"
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::block::Block::words` (src/lib.rs:15): same graph; reads a changed constant: `k::block::Block::BITS` (64 → 128); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `k::block::Block::BITS` changes, and a different crate can use it (src/lib.rs:13)
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate k   (2 other)
-   ├─ ~ mod block   (1 other)
-   │  └─ ~ struct Block   (1 other)
-   │     └─ ~ const BITS
-   └─ ~ mod sizes   (1 other)
-      └─ ~ fn bytes   (1 other)
-         └─ ~ tail: BITS / 4   (1 other)
-            └─ ~ rhs: 4   ⟦8⟧→⟦4⟧
+~ change set
+└─ ~ step 0 "Make the block wider and count the bytes in four bits."
+   ├─ ~ [1] replace { 8 } => { 4 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-7 mod sizes -> src/lib.rs:1-7 mod sizes
+   │  ├─ ~ changed src/lib.rs:4-6 fn bytes -> src/lib.rs:4-6 fn bytes
+   │  └─ ~ changed src/lib.rs:5-5 expr `BITS / 8` -> src/lib.rs:5-5 expr `BITS / 4`
+   └─ ~ [2] replace { 64 } => { 128 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:9-19 mod block -> src/lib.rs:9-19 mod block
+      ├─ ~ changed src/lib.rs:12-18 impl Block -> src/lib.rs:12-18 impl Block
+      └─ ~ changed src/lib.rs:13-13 const BITS -> src/lib.rs:13-13 const BITS
 

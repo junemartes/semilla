@@ -82,10 +82,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ trait Price   (1 other)
-      └─ ~ fn tax   (1 other)
-         └─ ~ tail: self . base () / 5   (1 other)
-            └─ ~ rhs: 5   ⟦10⟧→⟦5⟧
+~ change set
+└─ ~ step 0 "Raise the default tax to 20 percent."
+   └─ ~ [1] replace { self.base() / 10 } => { self.base() / 5 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-8 trait Price -> src/lib.rs:1-8 trait Price
+      ├─ ~ changed src/lib.rs:4-7 fn tax -> src/lib.rs:4-7 fn tax
+      └─ ~ changed src/lib.rs:6-6 expr `self.base() / …` -> src/lib.rs:6-6 expr `self.base() / …`
 

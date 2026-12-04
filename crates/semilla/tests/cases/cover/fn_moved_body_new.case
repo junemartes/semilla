@@ -146,7 +146,9 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 23 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
-        equal: `depot::helper` (src/lib.rs:20): equal MIR text at n0
+        equal: `depot::helper` (src/lib.rs:20): equivalent (proved by equal MIR)
+        public API: `depot::Found` changes, and a different crate can use it (src/lib.rs:22)
+        public API: `depot::helper` changes, and a different crate can use it (in `depot::helper`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::probe` (src/lib.rs:4): graph changes: +2 branches, +1 call, +1 check, +1 panic, −1 branch, −1 call, −1 for, +9 arrows, −7 arrows; MIR changes
               + call `core::option::Option::<u32>::is_none` (src/lib.rs:6)
@@ -314,18 +316,34 @@ step 0  "the change"
 
 result: accepted · 1 step · 7 statements
 
-~ workspace   (4 other)
-└─ ~ crate depot   (4 other)
-   └─ ~ fn probe   (4 other)
-      ├─ + S1: if result . file . is_none () { result . file = S…   (2 other)
-      │  └─ ~ body: { let names = [1 , 2 , 3] ; for name in names . i…   (2 other)
-      │     ├─ − S0: let names = [1 , 2 , 3] ;
-      │     └─ − S1: for name in names . iter () { if dir == * name { …
-      └─ ~ S2: for dir in dirs () { let d = dir + 1 ; if d > 1 {…   (2 other)
-         └─ ~ body: { let d = dir + 1 ; if d > 1 { result . dirs . pu…   (2 other)
-            ├─ + S0: let d = dir + 1 ;
-            └─ + S1: if d > 1 { result . dirs . push (d) ; }   (1 other)
-               └─ ~ then: { result . dirs . push (d) ; }   (1 other)
-                  └─ → S0: result . dirs . push (d) ;   (1 other)
-                     └─ ~ args[0]: d   ⟦dir⟧→⟦d⟧
+~ change set
+└─ ~ step 0 "Move probe before its helpers, set a first file, and push only the next values that are larger than 1."
+   ├─ ~ [1] move { pub fn helper … pub struct Found … } to after { pub fn probe … }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  ├─ → moved src/lib.rs:3-3 fn helper -> src/lib.rs:20-20 fn helper
+   │  └─ → moved src/lib.rs:5-5 struct Found -> src/lib.rs:22-22 struct Found
+   ├─ ~ [2] add { if result.file.is_none() { result.file = Some(0); } } after { let mut result = $e; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:7-21 fn probe -> src/lib.rs:3-18 fn probe
+   │  └─ + added src/lib.rs:6-8 stmt `if result.file.is_none …`
+   ├─ ~ [3] remove { let names = [1, 2, 3]; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:7-21 fn probe -> src/lib.rs:3-18 fn probe
+   │  ├─ ~ changed src/lib.rs:10-19 stmt `for dir in dirs() …` -> src/lib.rs:10-15 stmt `for dir in dirs() …`
+   │  └─ − removed src/lib.rs:12-12 stmt `let names = [1, …`
+   ├─ ~ [4] remove { for name in names.iter() { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:7-21 fn probe -> src/lib.rs:3-18 fn probe
+   │  ├─ ~ changed src/lib.rs:10-19 stmt `for dir in dirs() …` -> src/lib.rs:10-15 stmt `for dir in dirs() …`
+   │  └─ − removed src/lib.rs:13-17 stmt `for name in names.iter …`
+   ├─ ~ [5] add { let d = dir + 1; } after { for name in names.iter() { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:7-21 fn probe -> src/lib.rs:3-18 fn probe
+   │  ├─ ~ changed src/lib.rs:10-19 stmt `for dir in dirs() …` -> src/lib.rs:10-15 stmt `for dir in dirs() …`
+   │  └─ + added src/lib.rs:11-11 stmt `let d = dir + 1 …`
+   ├─ ~ [6] wrap { result.dirs.push(dir); } => { if d > 1 { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:7-21 fn probe -> src/lib.rs:3-18 fn probe
+   │  ├─ ~ changed src/lib.rs:10-19 stmt `for dir in dirs() …` -> src/lib.rs:10-15 stmt `for dir in dirs() …`
+   │  ├─ + added src/lib.rs:12-14 expr `if d > 1 { result …`
+   │  └─ → moved src/lib.rs:18-18 stmt `result.dirs.push( …` -> src/lib.rs:13-13 stmt `result.dirs.push( …`
+   └─ ~ [7] replace { push(dir) } => { push(d) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:7-21 fn probe -> src/lib.rs:3-18 fn probe
+      ├─ ~ changed src/lib.rs:10-19 stmt `for dir in dirs() …` -> src/lib.rs:10-15 stmt `for dir in dirs() …`
+      ├─ + added src/lib.rs:12-14 expr `if d > 1 { result …`
+      └─ → moved src/lib.rs:18-18 stmt `result.dirs.push( …` -> src/lib.rs:13-13 stmt `result.dirs.push( …`
 

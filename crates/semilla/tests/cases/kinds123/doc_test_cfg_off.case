@@ -78,9 +78,13 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): inactive code: depot::level (no checked configuration compiles `depot::level`)
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn level
+~ change set
+└─ ~ step 0 "Add an example to the doc of `level`."
+   └─ ~ [1] doc fn level   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:1-5 fn level -> src/lib.rs:1-9 fn level
+      ├─ + added src/lib.rs:2-2 doc `///`
+      ├─ + added src/lib.rs:3-3 doc `/// ````
+      ├─ + added src/lib.rs:4-4 doc `/// assert_eq!(depot::level(1), 2);`
+      └─ + added src/lib.rs:5-5 doc `/// ````
 

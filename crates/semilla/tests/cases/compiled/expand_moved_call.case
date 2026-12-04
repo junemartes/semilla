@@ -2,8 +2,8 @@ note: batch 10c2: a new comment line moves the calls of a macro whose code has t
 rule+: R63.9-7 R63.9-8
 rule-: R73.2-1 R63.9-8
 must_match: the compiled code of `shop::one` changes with no edit at its place
-must_match: expansion changed ``here!\(1\)`` \(src/lib\.rs:8\): only the context of the call changes: the line of the call
-must_match: expansion changed ``here!\(3\)`` \(src/lib\.rs:12\): changed literal
+must_match: expansion changed `here!\(1\)` \(src/lib\.rs:8\): only the context of the call changes: the line of the call
+must_match: expansion changed `here!\(3\)` \(src/lib\.rs:12\): changed literal
 command: verify
 known_failure: must_match: a gap of the reader of a tree step: no spotlight for a body whose compiled code changes with no edit at its place
 === both Cargo.toml
@@ -91,16 +91,17 @@ step 0  "the change"
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::two` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``here!(3)`` (src/lib.rs:12): changed literal `2` → `3` at `expansion/elems[0]` [semantics]; changed literal `10u32` → `12u32` at `expansion/elems[1]` [semantics]
+        expansion changed `here!(3)` (src/lib.rs:12): changed literal `2` → `3` at `expansion/elems[0]` [semantics]; changed literal `10u32` → `12u32` at `expansion/elems[1]` [semantics]
   map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
     no cause in the source: `shop::one` (src/lib.rs:7): only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)
-    expansion changed ``here!(1)`` (src/lib.rs:8): only the context of the call changes: the line of the call; no pair of a statement is at its place
+    expansion changed `here!(1)` (src/lib.rs:8): only the context of the call changes: the line of the call; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn two   (1 other)
-      └─ ~ tail: here ! (3)   ⟦here!(2)⟧→⟦here!(3)⟧
+~ change set
+└─ ~ step 0 "Change the input of the second call, and explain the value."
+   └─ ~ [2] replace { 2 } => { 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:9-11 fn two -> src/lib.rs:11-13 fn two
+      └─ ~ changed src/lib.rs:10-10 expr `here!(2)` -> src/lib.rs:12-12 expr `here!(3)`
 

@@ -73,16 +73,16 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-        spotlight: build script: this file is code of the build script of `shop`. Cargo runs it before each build of the package, and it can change the code and the result of the build; a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate (build.rs:3-3, old build.rs:3-3)
-  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::price` (src/lib.rs:3): possible cause [1] (an affected body of the entry); same graph; no edit in the body; MIR changes; the expansion of `rate!()` changes (semilla expand src/lib.rs:4 --step 0)
-    expansion changed ``rate!()`` (src/lib.rs:4): changed literal `10` → `12` at `expansion` [semantics]; no pair of a statement is at its place
+  map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `shop::price` (src/lib.rs:3): no pair of the intent file holds a cause that the dependence data names
+    expansion changed `rate!()` (src/lib.rs:4): changed literal `10` → `12` at `expansion` [semantics]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement · build code changed from step 0
-  ! spotlight (step 0): build script: build.rs
 
-~ workspace   (1 other)
-└─ ~ files   (1 other)
-   └─ ~ build.rs
+~ change set
+└─ ~ step 0 "The build script writes a rate of 12."
+   └─ ~ [1] replace { "macro_rules! rate { () => { 10 } }\n" } => { "macro_rules! rate { () => { 12 } }\n" }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed build.rs:1-4 fn main -> build.rs:1-4 fn main
+      └─ ~ changed build.rs:3-3 stmt `std::fs:: …` -> build.rs:3-3 stmt `std::fs:: …`
 

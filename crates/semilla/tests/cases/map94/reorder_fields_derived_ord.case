@@ -89,7 +89,7 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `<depot::Pair as core::fmt::Debug>::fmt` (src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand src/lib.rs:1 --step 0)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`): the code that it makes reads the members in order (src/lib.rs:4-4, old src/lib.rs:3-3)
+        public API: `depot::Pair::b` changes, and a different crate can use it (src/lib.rs:3)
         expansion changed `derive `Debug`` (src/lib.rs:1): changed literal `"a"` → `"b"` at `depot::<Pair as ::core::fmt::Debug>::fmt/tail/args[2]` [semantics]; changed expression `self.a` → `self.b` at `depot::<Pair as ::core::fmt::Debug>::fmt/tail/args[3]/operand` [semantics]; changed literal `"b"` → `"a"` at `depot::<Pair as ::core::fmt::Debug>::fmt/tail/args[4]` [semantics]; changed expression `self.b` → `self.a` at `depot::<Pair as ::core::fmt::Debug>::fmt/tail/args[5]/operand/operand` [semantics]
         expansion changed `derive `PartialEq`` (src/lib.rs:1): changed expression `self.a` → `self.b` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/lhs/lhs` [semantics]; changed expression `other.a` → `other.b` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/lhs/rhs` [semantics]; changed expression `self.b` → `self.a` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/rhs/lhs` [semantics]; changed expression `other.b` → `other.a` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/rhs/rhs` [semantics]
         expansion changed `derive `Eq`` (src/lib.rs:1): moved statement `let _: ::core::cmp::AssertParamIsEq<u32>;` from `depot::<Pair as ::core::cmp::Eq>::assert_fields_are_eq/S0` to `depot::<Pair as ::core::cmp::Eq>::assert_fields_are_eq/S1` [semantics]
@@ -99,7 +99,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ struct Pair
+~ change set
+└─ ~ step 0 "Put the field b first."
+   └─ ~ [1] move { pub b: u64 } to before { pub a: u32 }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 struct Pair -> src/lib.rs:1-5 struct Pair
+      └─ → moved src/lib.rs:4-4 field `pub b: u64` -> src/lib.rs:3-3 field `pub b: u64`
 

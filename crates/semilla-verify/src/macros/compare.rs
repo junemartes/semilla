@@ -326,7 +326,7 @@ impl<'s, 'a> Compare<'s, 'a> {
         };
         let trees = [&old, &new];
         let index = trees.map(FileIndex::of_tree);
-        let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
+        let edits = semilla_syntax::diff_other_maps(&old, &new, &semilla_syntax::Renames::default()).0;
         let mut out: BTreeMap<usize, Vec<([NodeSet; 2], Edit)>> = BTreeMap::new();
         edits
             .iter()

@@ -109,8 +109,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn total   (1 other)
-      └─ → S2: for x in v { n += x ; }
+~ change set
+└─ ~ step 0 "The total adds the values before the length."
+   └─ ~ [1] move { for x in v { n += x; } } to before { let s = "a  b"; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-13 fn total -> src/lib.rs:6-13 fn total
+      └─ → moved src/lib.rs:11-11 stmt `for x in v { n …` -> src/lib.rs:9-9 stmt `for x in v { n …`
 

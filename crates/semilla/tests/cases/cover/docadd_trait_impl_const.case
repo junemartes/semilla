@@ -83,8 +83,11 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ <Sq as Sides>   (1 other)
-      └─ ~ const SIDES
+~ change set
+└─ ~ step 0 "Add a doc to the constant of the trait impl."
+   └─ ~ [1] doc const SIDES in impl { Sides for Sq }   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:7-10 impl Sides for Sq -> src/lib.rs:7-12 impl Sides for Sq
+      ├─ ~ changed src/lib.rs:8-8 const SIDES -> src/lib.rs:8-10 const SIDES
+      ├─ + added src/lib.rs:8-8 doc `/// The new doc.`
+      └─ + added src/lib.rs:9-9 doc `/// One more line.`
 

@@ -1,6 +1,5 @@
 note: point 5 of design 124, control (the mechanism does not show): `use std::vec::Vec;` of the module `store` becomes `use alloc::{vec, vec::Vec};` (the same type `Vec` by the compiler); the body `shop::list::fill` of a different module names `Vec` in its signature through `store::Vec`, and a changed constant `store::BASE` that it reads changes its MIR; the entry of the `use` line is no cause of the body
 must_not_match: indirect: .*possible cause [^(]*\[2\][,( ]
-known_failure: must_not_match: the judgment of a tree step gives the statement of the `use` line ([2]) as a possible cause of `shop::list::fill`: the `use` line names the same type `Vec` by the compiler, so it is no cause (R124-5)
 command: verify
 === both Cargo.toml
 [package]
@@ -124,6 +123,7 @@ step 0  "the change"
     [1] no body: no pair of the statement is in a body or holds one
     [2] no body: no pair of the statement is in a body or holds one
     [3] no body: no pair of the statement is in a body or holds one
+        public API: `shop::store::BASE` changes, and a different crate can use it (src/lib.rs:6)
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::store::size` (src/lib.rs:8): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
               + check `overflow: v.len() + 1` (src/lib.rs:9)
@@ -134,17 +134,25 @@ step 0  "the change"
               − arrow call `alloc::vec::Vec::<u32>::len` (src/lib.rs:-7) → return (src/lib.rs:-8) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
   map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::list::fill` (src/lib.rs:16): possible cause [2], [3], [4] (the body names a changed symbol); same graph; reads a changed constant: `shop::store::BASE` (1 → 2); MIR changes
+    indirect: `shop::list::fill` (src/lib.rs:16): possible cause [3] (the body names a changed definition); same graph; reads a changed constant: `shop::store::BASE` (1 → 2); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 4 statements
 
-~ workspace   (4 other)
-└─ ~ crate shop   (4 other)
-   ├─ ~ mod store   (3 other)
-   │  ├─ ~ const BASE
-   │  ├─ ~ fn size   (1 other)
-   │  │  └─ ~ tail: v . len () + 1   ⟦v.len()⟧→⟦v.len() + 1⟧
-   │  └─ ~ use use#0   ⟦pub use std::vec::Vec;⟧→⟦pub use alloc::{vec, vec::Vec};⟧
-   └─ + other extern crate alloc
+~ change set
+└─ ~ step 0 "Take Vec from alloc in store, raise BASE to 2, and give one more in size."
+   ├─ ~ [1] add { extern crate alloc; }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/lib.rs:1-1 item `extern crate alloc;`
+   ├─ ~ [2] replace { pub use std::vec::Vec; } => { pub use alloc::{vec, vec::Vec}; }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-9 mod store -> src/lib.rs:3-11 mod store
+   │  ├─ ~ changed src/lib.rs:2-2 item `pub use std::vec …` -> src/lib.rs:4-4 item `pub use alloc::{ …`
+   │  ├─ + added src/lib.rs:4-4 use-leaf `vec`
+   │  └─ + added src/lib.rs:4-4 use-leaf `vec::Vec`
+   ├─ ~ [3] replace { 1 } => { 2 }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-9 mod store -> src/lib.rs:3-11 mod store
+   │  └─ ~ changed src/lib.rs:4-4 const BASE -> src/lib.rs:6-6 const BASE
+   └─ ~ [4] wrap { v.len() } => { … + 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-9 mod store -> src/lib.rs:3-11 mod store
+      ├─ ~ changed src/lib.rs:6-8 fn size -> src/lib.rs:8-10 fn size
+      └─ ~ changed src/lib.rs:7-7 expr `v.len()` -> src/lib.rs:9-9 expr `v.len() + …`
 

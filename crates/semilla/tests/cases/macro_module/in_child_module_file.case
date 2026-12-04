@@ -77,12 +77,10 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): module of a macro input: `depot::net::tcp` (`src/net/tcp.rs`) has its line `mod tcp;` in the input of the macro call `depot::net::pick!#0` (`src/net.rs:2`); Semilla does not expand the macro, so it does not know if the build has this module
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ mod net   (1 other)
-      └─ ~ tcp   (1 other)
-         └─ ~ fn port   (1 other)
-            └─ ~ tail: 8080   ⟦80⟧→⟦8080⟧
+~ change set
+└─ ~ step 0 "The port is 8080."
+   └─ ~ [1] replace { 80 } => { 8080 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/net/tcp.rs:1-3 fn port -> src/net/tcp.rs:1-3 fn port
+      └─ ~ changed src/net/tcp.rs:2-2 expr `80` -> src/net/tcp.rs:2-2 expr `8080`
 

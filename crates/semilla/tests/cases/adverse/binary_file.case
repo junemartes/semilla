@@ -111,12 +111,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-├─ ~ crate depot   (1 other)
-│  └─ ~ mod list   (1 other)
-│     └─ ~ fn first   (1 other)
-│        └─ ~ tail: v [1]   (1 other)
-│           └─ ~ index: 1   ⟦0⟧→⟦1⟧
-└─ ~ files   (1 other)
-   └─ ~ assets/logo.bin
+~ change set
+└─ ~ step 0 "Change the binary file and the index in `first`."
+   └─ ~ [1] replace { v[0] } => { v[1] }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/list.rs:7-8 fn first -> src/list.rs:7-8 fn first
+      └─ ~ changed src/list.rs:8-8 expr `v[0]` -> src/list.rs:8-8 expr `v[1]`
 

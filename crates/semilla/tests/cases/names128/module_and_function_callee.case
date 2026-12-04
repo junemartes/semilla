@@ -87,9 +87,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ mod gauge   (1 other)
-      └─ ~ fn base   (1 other)
-         └─ ~ tail: 4   ⟦3⟧→⟦4⟧
+~ change set
+└─ ~ step 0 "Make the base value four."
+   └─ ~ [1] replace { 3 } => { 4 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-9 mod gauge -> src/lib.rs:1-9 mod gauge
+      ├─ ~ changed src/lib.rs:2-5 fn base -> src/lib.rs:2-5 fn base
+      └─ ~ changed src/lib.rs:4-4 expr `3` -> src/lib.rs:4-4 expr `4`
 

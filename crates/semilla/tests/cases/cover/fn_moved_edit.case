@@ -121,16 +121,16 @@ step 0  "the change"
         differs: `depot::beta` (src/lib.rs:19): same structure: 1 changed condition; MIR changes
               ~ branch `*x > best` → `*x >= best` (src/lib.rs:-12, src/lib.rs:22)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::beta` changes, and a different crate can use it (in `depot::beta`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn beta   (1 other)
-      └─ ~ S1: for x in v { if * x >= best { best = * x ; } }   (1 other)
-         └─ ~ body: { if * x >= best { best = * x ; } }   (1 other)
-            └─ ~ S0: if * x >= best { best = * x ; }   (1 other)
-               └─ ~ cond: * x >= best   *x ⟦>⟧→⟦>=⟧ best
+~ change set
+└─ ~ step 0 "Move beta to the end of the file, and keep an equal value as the best."
+   └─ ~ [2] replace { *x > best } => { *x >= best }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ → moved src/lib.rs:9-17 fn beta -> src/lib.rs:19-27 fn beta
+      ├─ ~ changed src/lib.rs:11-15 stmt `for x in v { if …` -> src/lib.rs:21-25 stmt `for x in v { if …`
+      └─ ~ changed src/lib.rs:12-14 expr `if *x > best { …` -> src/lib.rs:22-24 expr `if *x >= best …`
 

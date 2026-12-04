@@ -70,8 +70,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::total` (src/lib.rs:1): graph changes: explained by f1 (12 graph changes); MIR changes
-            graph changes: +2 checks, +2 panics, −1 call, +5 arrows, −2 arrows
+        differs: `depot::total` (src/lib.rs:1): graph changes: +2 checks, +2 panics, −1 call, +5 arrows, −2 arrows; MIR changes
               + check `overflow: a * 3` (src/lib.rs:2)
               + arrow check `overflow: a * 3` (src/lib.rs:2) → check `overflow: a * 3 + b` (src/lib.rs:2) (ok)
               + arrow check `overflow: a * 3` (src/lib.rs:2) → panic `overflow` (src/lib.rs:2) (fail)
@@ -90,9 +89,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn total   (1 other)
-      └─ ~ S0: let s = a * 3 + b ;   (1 other)
-         └─ ~ init: a * 3 + b   ⟦part(a, b)⟧→⟦a * 3 + b⟧
+~ change set
+└─ ~ step 0 "Put the code of the helper in the total."
+   └─ ~ [1] replace { part(a, b) } => { a * 3 + b }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+      └─ ~ changed src/lib.rs:2-2 stmt `let s = part(a …` -> src/lib.rs:2-2 stmt `let s = a * 3 …`
 

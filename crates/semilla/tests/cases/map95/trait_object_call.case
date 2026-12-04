@@ -105,11 +105,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn total   (2 other)
-      ├─ ~ S0: let _ = f ;   (1 other)
-      │  └─ ~ init: f   ⟦d⟧→⟦f⟧
-      └─ ~ tail: d . rate () ^ 1   (1 other)
-         └─ ~ lhs: d . rate ()   ⟦f.0.wrapping_mul(3)⟧→⟦d.rate()⟧
+~ change set
+└─ ~ step 0 "Call the tax rate of the trait object in place of the food."
+   ├─ ~ [1] replace { let _ = d; } => { let _ = f; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:13-16 fn total -> src/lib.rs:13-16 fn total
+   │  └─ ~ changed src/lib.rs:14-14 stmt `let _ = d;` -> src/lib.rs:14-14 stmt `let _ = f;`
+   └─ ~ [2] replace { f.0.wrapping_mul(3) } => { d.rate() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:13-16 fn total -> src/lib.rs:13-16 fn total
+      └─ ~ changed src/lib.rs:15-15 expr `f.0.wrapping_mul( …` -> src/lib.rs:15-15 expr `d.rate() ^ …`
 

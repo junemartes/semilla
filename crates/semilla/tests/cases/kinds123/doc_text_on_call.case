@@ -88,7 +88,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ macro gauge!#0
+~ change set
+└─ ~ step 0 "Call `level` with 2 in the doc example on the macro call."
+   └─ ~ [1] text "level(1)" => "level(2)"   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:9-15 item `/// Gives the level. /// /// ``` /// let _ = depot::level(1); /// ``` # …` -> src/lib.rs:9-15 item `/// Gives the level. /// /// ``` /// let _ = depot::level(2); /// ``` # …`
+      └─ ~ changed src/lib.rs:12-12 doc `/// let _ = depot::level(1);` -> src/lib.rs:12-12 doc `/// let _ = depot::level(2);`
 

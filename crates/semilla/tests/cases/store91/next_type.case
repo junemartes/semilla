@@ -117,18 +117,22 @@ step 1  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `shop::price::Price` (src/price.rs:1): same graph; no edit in the body; MIR changes
+        differs: `shop::price::Price` (src/price.rs:1): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::price::Price::0` changes, and a different crate can use it (in `shop::price::Price`)
   map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::cost` (src/lib.rs:3): possible cause [1] (the body names a changed symbol); same structure: 1 changed call target; no edit in the body; MIR changes
+    indirect: `shop::cost` (src/lib.rs:3): possible cause [1] (the body names a changed definition); same structure: 1 changed call target; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 2 steps · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)   steps 0, 1
-   ├─ ~ fn cost   (1 other)   step 0
-   │  └─ ~ tail: u64 :: from (p . 0) + 1   ⟦u64::from(p.0)⟧→⟦u64::from(p.0) + 1⟧   step 0
-   └─ ~ mod price   (1 other)   step 1
-      └─ ~ field Price.0   step 1
+~ change set
+├─ ~ step 0 "The cost adds 1."
+│  └─ ~ [1] replace { u64::from(p.0) } => { u64::from(p.0) + 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+│     ├─ ~ changed src/lib.rs:3-5 fn cost -> src/lib.rs:3-5 fn cost
+│     └─ ~ group src/lib.rs:4-4 expr `u64::from(p …` -> src/lib.rs:4-4 expr `u64::from(p …`
+└─ ~ step 1 "A price holds a u16."
+   └─ ~ [1] replace { pub u32 } => { pub u16 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/price.rs:1-1 struct Price -> src/price.rs:1-1 struct Price
+      └─ ~ changed src/price.rs:1-1 field `pub u32` -> src/price.rs:1-1 field `pub u16`
 

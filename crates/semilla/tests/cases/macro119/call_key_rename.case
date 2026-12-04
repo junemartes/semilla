@@ -105,17 +105,18 @@ step 0  "the change"
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::sum` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``pick!(1)`` (src/lib.rs:8): changed literal `10` → `20` at `expansion/rhs` [semantics]
+        public API: `probe::sum` changes, and a different crate can use it (in `probe::sum`)
+        public API: `probe::total` changes, and a different crate can use it (in `probe::sum`)
+        expansion changed `pick!(1)` (src/lib.rs:8): changed literal `10` → `20` at `expansion/rhs` [semantics]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! pair: `probe::total` (removed) and `probe::sum` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'probe::total' 'probe::sum' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 2 other)
-└─ ~ crate probe   (1 changed · 2 other)
-   ├─ ~ macro pick!
-   ├─ − fn total
-   └─ + total → fn sum   [rename]
+~ change set
+└─ ~ step 0 "The arm adds 20, and `total` gets the new name `sum`."
+   ├─ ~ [1] replace { $$a + 10 } => { $a + 20 }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/lib.rs:1-5 macro pick -> src/lib.rs:1-5 macro pick
+   └─ ~ [2] rename fn total => sum   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ ~ changed src/lib.rs:7-9 fn total -> src/lib.rs:7-9 fn sum
 

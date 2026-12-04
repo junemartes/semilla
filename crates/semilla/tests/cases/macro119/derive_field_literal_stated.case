@@ -92,8 +92,10 @@ step 0  "the change"
               + arrow entry (src/lib.rs:1) → branch `PartialEq: pub x: i32` (src/lib.rs:1)
               − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-1)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `derive `Clone`` (src/lib.rs:1): changed struct: `Point { x: ::core::clone::Clone::clone(&self.x) }` → `Point { x: ::core::clone::Clone::clone(&self.x), y: ::core::clone::Clone::clone(&self.y), }` at `probe::<Point as ::core::clone::Clone>::clone/tail` [semantics]
-        expansion changed `derive `PartialEq`` (src/lib.rs:1): changed expression `self.x == other.x` → `self.x == other.x && self.y == other.y` at `probe::<Point as ::core::cmp::PartialEq>::eq/tail` [semantics]
+        public API: `probe::Point::y` changes, and a different crate can use it (src/lib.rs:4)
+        public API: `probe::Point` changes, and a different crate can use it (in `<probe::Point as core::clone::Clone>::clone`, `<probe::Point as core::cmp::PartialEq>::eq`)
+        expansion changed `derive `Clone`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`Clone`)
+        expansion changed `derive `PartialEq`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`PartialEq`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::origin` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -102,10 +104,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (3 other)
-└─ ~ crate probe   (3 other)
-   ├─ ~ struct Point
-   ├─ ~ fn origin   (1 other)
-   │  └─ ~ tail: Point { x : 0 , y : 0 }   ⟦Point { x: 0 }⟧→⟦Point { x: 0, y: 0 }⟧
-   └─ + field Point.y
+~ change set
+└─ ~ step 0 "The point gets the field `y`, and the origin sets it to zero."
+   ├─ ~ [1] add { pub y: i32 }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 struct Point -> src/lib.rs:1-5 struct Point
+   │  └─ + added src/lib.rs:4-4 field `pub y: i32`
+   └─ ~ [2] add { y: 0 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-8 fn origin -> src/lib.rs:7-9 fn origin
+      └─ ~ changed src/lib.rs:7-7 expr `Point { x: 0 }` -> src/lib.rs:8-8 expr `Point { x: 0, …`
 

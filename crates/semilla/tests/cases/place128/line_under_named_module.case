@@ -76,5 +76,8 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace
+~ change set
+└─ ~ step 0 "Add a note above the module."
+   └─ ~ [1] add comment "// A note." before { pub mod gauge … }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ ~ changed src/lib.rs:1-5 mod gauge -> src/lib.rs:2-6 mod gauge
 

@@ -83,8 +83,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ trait Shape   (1 other)
-      └─ ~ type Unit
+~ change set
+└─ ~ step 0 "Write a new doc for the associated type of the trait."
+   └─ ~ [1] doc type Unit   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:5-10 trait Shape -> src/lib.rs:5-11 trait Shape
+      ├─ ~ changed src/lib.rs:7-8 type Unit -> src/lib.rs:7-9 type Unit
+      └─ ~ group src/lib.rs:7-7 doc `/// The old doc.` -> src/lib.rs:7-7 doc `/// The new doc.`, src/lib.rs:8-8 doc `/// One more line.`
 

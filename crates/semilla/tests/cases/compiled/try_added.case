@@ -76,9 +76,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn add   (1 other)
-      └─ ~ S0: let x = a ? ;   (1 other)
-         └─ ~ init: a ?   ⟦a.unwrap_or(0)⟧→⟦a?⟧
+~ change set
+└─ ~ step 0 "Return None when a is None, in place of the value 0."
+   └─ ~ [1] replace { a.unwrap_or(0) } => { a? }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn add -> src/lib.rs:1-4 fn add
+      └─ ~ changed src/lib.rs:2-2 stmt `let x = a.unwrap_or …` -> src/lib.rs:2-2 stmt `let x = a?;`
 

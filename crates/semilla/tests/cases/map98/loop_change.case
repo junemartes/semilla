@@ -85,10 +85,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn count   (1 other)
-      └─ ~ S1: for x in v { if * x == 0 { break ; } n += x ; }   (1 other)
-         └─ ~ body: { if * x == 0 { break ; } n += x ; }   (1 other)
-            └─ + S0: if * x == 0 { break ; }
+~ change set
+└─ ~ step 0 "Stop the count at the first zero."
+   └─ ~ [1] add { if *x == 0 { break; } } before { n += x; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-7 fn count -> src/lib.rs:1-10 fn count
+      ├─ ~ changed src/lib.rs:3-5 stmt `for x in v { n …` -> src/lib.rs:3-8 stmt `for x in v { if …`
+      └─ + added src/lib.rs:4-6 stmt `if *x == 0 …`
 

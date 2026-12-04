@@ -94,7 +94,8 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate probe   (1 other)
-   └─ ~ macro pick!
+~ change set
+└─ ~ step 0 "The second arm adds 0."
+   └─ ~ [1] replace { $$a * $$b } => { $a * $b + 0 }   (no body: no pair of the statement is in a body or holds one)
+      └─ ~ changed src/lib.rs:1-8 macro pick -> src/lib.rs:1-8 macro pick
 

@@ -1,7 +1,7 @@
 note: a region of a body becomes a new private function, and the body calls it: one entry "extract" with the call and the callee. Also the checks of the removed twin `map100/extract_leaves_check`: design 100 (R100.3-1, R100.9-1): the elements of `a * 3 + b` that the check of the extract explains leave the region, so the check of `s + 1` pairs with its own old check; the step line of the body names the extract entry and lists no change in a second form
 rule+: R94.1-1
 rule-: R94.1-2
-must_match: `depot::total` \(src/lib.rs:1\): graph changes: explained by f1
+must_match: differs: `depot::total` \(src/lib.rs:1\): graph changes
 command: verify
 === both Cargo.toml
 [package]
@@ -73,7 +73,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `depot::part` (src/lib.rs:6): graph added: 6 points, 5 arrows; explained by f2 (11 graph changes)
+        differs: `depot::part` (src/lib.rs:6): graph added: 6 points, 5 arrows
               + entry (src/lib.rs:6)
               + arrow entry (src/lib.rs:6) → check `overflow: a * 3` (src/lib.rs:7)
               + check `overflow: a * 3` (src/lib.rs:7)
@@ -85,8 +85,7 @@ step 0  "the change"
               + panic `overflow` (src/lib.rs:7)
               + return (src/lib.rs:8)
               + panic `overflow` (src/lib.rs:7)
-        differs: `depot::total` (src/lib.rs:1): graph changes: explained by f1 (12 graph changes); MIR changes
-            graph changes: +1 call, −2 checks, −2 panics, +2 arrows, −5 arrows
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −2 checks, −2 panics, +2 arrows, −5 arrows; MIR changes
               + call `depot::part` (src/lib.rs:2)
               + arrow call `depot::part` (src/lib.rs:2) → check `overflow: s + 1` (src/lib.rs:3) (return)
               − check `overflow: a * 3` (src/lib.rs:-2)
@@ -105,10 +104,13 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ fn total   (1 other)
-   │  └─ ~ S0: let s = part (a , b) ;   (1 other)
-   │     └─ ~ init: part (a , b)   ⟦a * 3 + b⟧→⟦part(a, b)⟧
-   └─ + fn part
+~ change set
+└─ ~ step 0 "Move the sum of the total into a helper function."
+   └─ ~ [1] move { a * 3 + b } => { part(a, b) } to fn part   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+      ├─ ~ changed src/lib.rs:2-2 stmt `let s = a * 3 …` -> src/lib.rs:2-2 stmt `let s = part(a …`
+      ├─ + added src/lib.rs:6-8 fn part
+      ├─ + added src/lib.rs:6-6 param `a: u32`
+      ├─ + added src/lib.rs:6-6 param `b: u32`
+      └─ → moved src/lib.rs:2-2 stmt `let s = a * 3 …` -> src/lib.rs:7-7 expr `a * 3 + b`
 

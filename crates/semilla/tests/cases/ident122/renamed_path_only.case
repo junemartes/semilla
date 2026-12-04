@@ -114,6 +114,9 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `k::code` (src/lib.rs:17): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `k::NewError` changes, and a different crate can use it (in `<k::NewError as core::cmp::PartialEq>::eq`, `<k::NewError as core::fmt::Debug>::fmt`)
+        public API: `k::OldError` changes, and a different crate can use it (in `<k::NewError as core::cmp::PartialEq>::eq`, `<k::NewError as core::fmt::Debug>::fmt`)
+        public API: `k::check` changes, and a different crate can use it (in `k::check`)
         expansion added `derive `Debug`` (src/lib.rs:1): makes `impl ::core::fmt::Debug for NewError`
         expansion added `derive `PartialEq`` (src/lib.rs:1): makes `impl ::core::marker::StructuralPartialEq for NewError`, `impl ::core::cmp::PartialEq for NewError`
         expansion removed `derive `Debug`` (src/lib.rs:-1): made `impl ::core::fmt::Debug for OldError`
@@ -122,43 +125,18 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! pair: `k::OldError` (removed) and `k::NewError` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::OldError' 'k::NewError' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `k::OldError::Empty` (removed) and `k::NewError::Empty` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::OldError::Empty' 'k::NewError::Empty' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `k::OldError::Long` (removed) and `k::NewError::Long` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::OldError::Long' 'k::NewError::Long' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (2 changed · 9 other)
-├─ ~ crate k   (9 other)
-│  ├─ − enum OldError   (2 other)
-│  │  ├─ − variant Empty
-│  │  └─ − variant Long
-│  ├─ ~ fn check   (3 other)
-│  │  ├─ ~ sig: fn check (s : & str) -> Result < () , NewError >   (1 other)
-│  │  │  └─ ~ ret: -> Result < () , NewError >
-│  │  ├─ ~ S0: if s . is_empty () { return Err (NewError :: Empt…   (1 other)
-│  │  │  └─ ~ then: { return Err (NewError :: Empty) ; }   (1 other)
-│  │  │     └─ ~ S0: return Err (NewError :: Empty) ;   (1 other)
-│  │  │        └─ ~ value: Err (NewError :: Empty)   (1 other)
-│  │  │           └─ ~ args[0]: NewError :: Empty   ⟦OldError::Empty⟧→⟦NewError::Empty⟧
-│  │  └─ ~ S1: if s . len () > 8 { return Err (NewError :: Long)…   (1 other)
-│  │     └─ ~ then: { return Err (NewError :: Long) ; }   (1 other)
-│  │        └─ ~ S0: return Err (NewError :: Long) ;   (1 other)
-│  │           └─ ~ value: Err (NewError :: Long)   (1 other)
-│  │              └─ ~ args[0]: NewError :: Long   ⟦OldError::Long⟧→⟦NewError::Long⟧
-│  ├─ ~ fn code   (2 other)
-│  │  └─ ~ S0: let e = if long { NewError :: Long } else { NewEr…   (2 other)
-│  │     └─ ~ init: if long { NewError :: Long } else { NewError :: E…   (2 other)
-│  │        ├─ ~ then: { NewError :: Long }   (1 other)
-│  │        │  └─ ~ tail: NewError :: Long   ⟦OldError::Long⟧→⟦NewError::Long⟧
-│  │        └─ ~ else: { NewError :: Empty }   (1 other)
-│  │           └─ ~ tail: NewError :: Empty   ⟦OldError::Empty⟧→⟦NewError::Empty⟧
-│  └─ + enum NewError   (2 other)
-│     ├─ + variant Empty
-│     └─ + variant Long
-├─ ~ crate <k::NewError as core::cmp::PartialEq>   (1 changed)
-│  └─ → eq → eq   [move]
-└─ ~ crate <k::NewError as core::fmt::Debug>   (1 changed)
-   └─ → fmt → fmt   [move]
+~ change set
+└─ ~ step 0 "Rename the error type to NewError."
+   └─ ~ [1] rename OldError => NewError   (4 bodies: 0 with equal compiled code, 4 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 enum OldError -> src/lib.rs:1-5 enum NewError
+      ├─ ~ changed src/lib.rs:7-15 fn check -> src/lib.rs:7-15 fn check
+      ├─ ~ changed src/lib.rs:8-10 stmt `if s.is_empty() …` -> src/lib.rs:8-10 stmt `if s.is_empty() …`
+      ├─ ~ changed src/lib.rs:9-9 stmt `return Err(OldError:: …` -> src/lib.rs:9-9 stmt `return Err(NewError:: …`
+      ├─ ~ changed src/lib.rs:11-13 stmt `if s.len() …` -> src/lib.rs:11-13 stmt `if s.len() …`
+      ├─ ~ changed src/lib.rs:12-12 stmt `return Err(OldError:: …` -> src/lib.rs:12-12 stmt `return Err(NewError:: …`
+      ├─ ~ changed src/lib.rs:17-20 fn code -> src/lib.rs:17-20 fn code
+      ├─ ~ changed src/lib.rs:18-18 stmt `let e = if long { …` -> src/lib.rs:18-18 stmt `let e = if long { …`
+      ├─ ~ changed src/lib.rs:18-18 expr `OldError::Long` -> src/lib.rs:18-18 expr `NewError::Long`
+      └─ ~ changed src/lib.rs:18-18 expr `OldError::Empty` -> src/lib.rs:18-18 expr `NewError::Empty`
 

@@ -301,45 +301,53 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 11 statements
-  ! spotlight (step 0): inactive code: shop::View::clear_all (no checked configuration compiles `shop::View::clear_all`)
-  ! spotlight (step 0): inactive code: shop::View::clear_and_push (no checked configuration compiles `shop::View::clear_and_push`)
-  ! spotlight (step 0): inactive code: shop::View::push_item (no checked configuration compiles `shop::View::push_item`)
-  ! spotlight (step 0): inactive code: shop::View::sum_items (no checked configuration compiles `shop::View::sum_items`)
-  ! pair: `shop::View::clear_and_push` (removed) and `shop::Core::clear_and_push` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::View::clear_and_push' 'shop::Core::clear_and_push' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `shop::View::push_item` (removed) and `shop::Core::push_item` (added) are 98% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::View::push_item' 'shop::Core::push_item' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `shop::View::clear_all` (removed) and `shop::Core::clear_all` (added) are 98% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::View::clear_all' 'shop::Core::clear_all' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `shop::View::sum_items` (removed) and `shop::Core::sum_items` (added) are 94% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::View::sum_items' 'shop::Core::sum_items' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (4 changed · 12 other)
-└─ ~ crate shop   (4 changed · 12 other)
-   ├─ ~ struct Core   (4 changed · 5 other)
-   │  ├─ ~ fn add   (1 other)
-   │  │  └─ ~ tail: self . push_item (x)   (1 other)
-   │  │     └─ ~ recv: self   ⟦self.view()⟧→⟦self⟧
-   │  ├─ ~ fn again   (1 other)
-   │  │  └─ ~ tail: self . clear_and_push (x)   (1 other)
-   │  │     └─ ~ recv: self   ⟦self.view()⟧→⟦self⟧
-   │  ├─ ~ fn reset   (1 other)
-   │  │  └─ ~ tail: self . clear_all ()   (1 other)
-   │  │     └─ ~ recv: self   ⟦self.view()⟧→⟦self⟧
-   │  ├─ ~ fn total   (1 other)
-   │  │  └─ ~ tail: self . sum_items ()   (1 other)
-   │  │     └─ ~ recv: self   ⟦self.view()⟧→⟦self⟧
-   │  ├─ − fn view
-   │  ├─ + clear_all → fn clear_all   [move]
-   │  ├─ + clear_and_push → fn clear_and_push   [move]
-   │  ├─ + push_item → fn push_item   [move]
-   │  └─ + sum_items → fn sum_items   [move]
-   ├─ − struct View   (4 other)
-   │  ├─ − fn clear_all
-   │  ├─ − fn clear_and_push
-   │  ├─ − fn push_item
-   │  └─ − fn sum_items
-   ├─ − field View.count
-   ├─ − field View.items
-   └─ − impl View
+~ change set
+└─ ~ step 0 "Remove the view type: its methods move to the core, and one sum adds one."
+   ├─ ~ [1] remove { struct View<'a> … }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ − removed src/lib.rs:6-9 struct View
+   ├─ ~ [2] remove fn view   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:11-31 impl Core -> src/lib.rs:6-41 impl Core
+   │  └─ − removed src/lib.rs:12-14 fn view
+   ├─ ~ [3] rewrite { self.view().$m($..a) } => { self.$m($..a) }   (4 bodies: 0 with equal compiled code, 4 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:11-31 impl Core -> src/lib.rs:6-41 impl Core
+   │  ├─ ~ changed src/lib.rs:16-18 fn add -> src/lib.rs:7-9 fn add
+   │  ├─ ~ changed src/lib.rs:17-17 expr `self.view(). …` -> src/lib.rs:8-8 expr `self.push_item(x)`
+   │  ├─ ~ changed src/lib.rs:20-22 fn reset -> src/lib.rs:11-13 fn reset
+   │  ├─ ~ changed src/lib.rs:21-21 expr `self.view(). …` -> src/lib.rs:12-12 expr `self.clear_all()`
+   │  ├─ ~ changed src/lib.rs:24-26 fn total -> src/lib.rs:15-17 fn total
+   │  ├─ ~ changed src/lib.rs:25-25 expr `self.view(). …` -> src/lib.rs:16-16 expr `self.sum_items()`
+   │  ├─ ~ changed src/lib.rs:28-30 fn again -> src/lib.rs:19-21 fn again
+   │  └─ ~ changed src/lib.rs:29-29 expr `self.view(). …` -> src/lib.rs:20-20 expr `self.clear_and_push(x)`
+   ├─ ~ [4] move fn push_item in impl { View<'a> } to impl { Core } {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → moved src/lib.rs:34-37 fn push_item -> src/lib.rs:23-26 fn push_item
+   │  ├─ → moved src/lib.rs:34-34 param `&mut self` -> src/lib.rs:23-23 param `&mut self`
+   │  ├─ → moved src/lib.rs:34-34 param `x: u32` -> src/lib.rs:23-23 param `x: u32`
+   │  └─ → moved src/lib.rs:35-35 stmt `self.items.push( …` -> src/lib.rs:24-24 stmt `self.items.push( …`
+   ├─ ~ [5] replace { *self.count += 1; } => { self.count += 1; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:11-31 impl Core -> src/lib.rs:6-41 impl Core
+   │  ├─ → moved src/lib.rs:34-37 fn push_item -> src/lib.rs:23-26 fn push_item
+   │  ├─ − removed src/lib.rs:36-36 stmt `*self.count += …`
+   │  └─ + added src/lib.rs:25-25 stmt `self.count += 1 …`
+   ├─ ~ [6] move fn clear_all in impl { View<'a> } to impl { Core } {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → moved src/lib.rs:39-42 fn clear_all -> src/lib.rs:28-31 fn clear_all
+   │  ├─ → moved src/lib.rs:39-39 param `&mut self` -> src/lib.rs:28-28 param `&mut self`
+   │  └─ → moved src/lib.rs:40-40 stmt `self.items.clear( …` -> src/lib.rs:29-29 stmt `self.items.clear( …`
+   ├─ ~ [7] replace { *self.count = 0; } => { self.count = 0; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:11-31 impl Core -> src/lib.rs:6-41 impl Core
+   │  ├─ → moved src/lib.rs:39-42 fn clear_all -> src/lib.rs:28-31 fn clear_all
+   │  ├─ − removed src/lib.rs:41-41 stmt `*self.count = 0 …`
+   │  └─ + added src/lib.rs:30-30 stmt `self.count = 0;`
+   ├─ ~ [8] move fn sum_items in impl { View<'a> } to impl { Core } {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → moved src/lib.rs:44-46 fn sum_items -> src/lib.rs:33-35 fn sum_items
+   │  └─ → moved src/lib.rs:44-44 param `&mut self` -> src/lib.rs:33-33 param `&mut self`
+   ├─ ~ [9] replace { self.items.iter().sum::<u32>() } => { self.items.iter().sum::<u32>().wrapping_add(1) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:11-31 impl Core -> src/lib.rs:6-41 impl Core
+   │  ├─ → moved src/lib.rs:44-46 fn sum_items -> src/lib.rs:33-35 fn sum_items
+   │  ├─ − removed src/lib.rs:45-45 expr `self.items.iter( …`
+   │  └─ + added src/lib.rs:34-34 expr `self.items.iter( …`
+   ├─ ~ [10] move fn clear_and_push in impl { View<'a> } to impl { Core }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  └─ → moved src/lib.rs:48-51 fn clear_and_push -> src/lib.rs:37-40 fn clear_and_push
+   └─ ~ [11] remove { impl<'a> View<'a> … }   (no body: no pair of the statement is in a body or holds one)
+      └─ − removed src/lib.rs:33-52 impl View<'a>
 

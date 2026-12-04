@@ -89,8 +89,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn all   (1 other)
-      └─ ~ tail: talk (& Dog) . wrapping_add (talk (& Cat))   ⟦talk(&Dog)⟧→⟦talk(&Dog).wrapping_add(talk(&Cat))⟧
+~ change set
+└─ ~ step 0 "Add the talk of a cat to the result of all."
+   └─ ~ [1] wrap { talk(&Dog) } => { ….wrapping_add(talk(&Cat)) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:11-11 fn all -> src/lib.rs:11-11 fn all
+      └─ ~ changed src/lib.rs:11-11 expr `talk(&Dog)` -> src/lib.rs:11-11 expr `talk(&Dog). …`
 

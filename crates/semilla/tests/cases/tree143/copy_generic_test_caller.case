@@ -1,0 +1,245 @@
+note: a module with generic methods is copied with edits that call a changed helper, and a test target calls a generic method of the source: the source and the instance in the test target are no difference of the copy (R143-5)
+must_match: accepted: step 0
+must_not_match: differs: `depot::a::
+must_not_match: differs: `checks::
+must_match: 0 mismatch\(es\)
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn helper(x: usize) -> usize {
+    x + 1
+}
+
+pub mod a {
+    pub struct Bag<T> {
+        pub items: Vec<T>,
+    }
+
+    impl<T: Clone> Bag<T> {
+        pub fn first(&self) -> Option<T> {
+            self.items.first().cloned()
+        }
+        pub fn size(&self) -> usize {
+            self.items.len()
+        }
+    }
+}
+=== new src/lib.rs
+pub fn helper(x: usize) -> usize {
+    x + 2
+}
+
+pub mod a {
+    pub struct Bag<T> {
+        pub items: Vec<T>,
+    }
+
+    impl<T: Clone> Bag<T> {
+        pub fn first(&self) -> Option<T> {
+            self.items.first().cloned()
+        }
+        pub fn size(&self) -> usize {
+            self.items.len()
+        }
+    }
+}
+
+pub mod b {
+    pub struct Bag<T> {
+        pub items: Vec<T>,
+    }
+
+    impl<T: Clone> Bag<T> {
+        pub fn first(&self) -> Option<T> {
+            self.items.last().cloned()
+        }
+        pub fn size(&self) -> usize {
+            crate::helper(self.items.len())
+        }
+    }
+}
+=== both tests/checks.rs
+#[test]
+fn first_item() {
+    let bag = depot::a::Bag { items: vec![1u32, 2] };
+    assert_eq!(bag.first(), Some(1));
+    assert_eq!(bag.size(), 2);
+}
+=== new .semilla/intent/step.intent
+step "The helper adds two." {
+    in fn helper { replace { x + 1 } => { x + 2 } }
+}
+step "A copy of the bag that reads the last item and counts by the helper." {
+    copy mod a to b {
+        replace { self.items.first() } => { self.items.last() }
+        replace { self.items.len() } => { crate::helper(self.items.len()) }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 1 (1 to 1); added 0; removed 0; moved 0; copied 9
+  changed lines by unit: copied 2, group 1, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 4 statements (copy 1, replace 3); lines: new 0, removed 0, changed -4 +4, moved 0, copied 14
+flags: none
+
+contents:
+step "The helper adds two."
+  [1] replace { x + 1 } => { x + 2 }  (changed -1 +1)
+step "A copy of the bag that reads the last item and counts by the helper."
+  [2] copy mod a to b  (changed -3 +3, copied 14)
+    [3] replace { self.items.first() } => { self.items.last() }  (see [2])
+    [4] replace { self.items.len() } => { crate::helper(self.items.len()) }  (see [2])
+
+step "The helper adds two."
+  in fn helper
+    [1] replace { x + 1 } => { x + 2 }
+        src/lib.rs:2 -> 2 fn helper
+        -    2  x + 1
+        +    2  x + 2
+
+step "A copy of the bag that reads the last item and counts by the helper."
+  [2] copy mod a to b {
+      by [2], [3], [4]
+      copied src/lib.rs:5-18 mod a -> src/lib.rs:20-33 mod b
+      -    5  pub mod a {
+      +   20  pub mod b {
+          21      pub struct Bag<T> {
+          22          pub items: Vec<T>,
+             …
+          25      impl<T: Clone> Bag<T> {
+          26          pub fn first(&self) -> Option<T> {
+      -   12              self.items.first().cloned()
+      +   27              self.items.last().cloned()
+          28          }
+          29          pub fn size(&self) -> usize {
+      -   15              self.items.len()
+      +   30              crate::helper(self.items.len())
+          31          }
+          32      }
+      [3] replace { self.items.first() } => { self.items.last() }
+          see [2]: src/lib.rs:20-33
+      [4] replace { self.items.len() } => { crate::helper(self.items.len()) }
+          see [2]: src/lib.rs:20-33
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 4 statements (copy 1, replace 3); lines: new 0, removed 0, changed -4 +4, moved 0, copied 14
+  flags: none
+  contents:
+  step "The helper adds two."
+    [1] replace { x + 1 } => { x + 2 }  (changed -1 +1)
+  step "A copy of the bag that reads the last item and counts by the helper."
+    [2] copy mod a to b  (changed -3 +3, copied 14)
+      [3] replace { self.items.first() } => { self.items.last() }  (see [2])
+      [4] replace { self.items.len() } => { crate::helper(self.items.len()) }  (see [2])
+  remaining diff: 0 hunk(s), 0 of 17 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::helper` (src/lib.rs:1): same structure: 1 changed check; MIR changes
+              ~ check `overflow: x + 1` → `overflow: x + 2` (src/lib.rs:-2, src/lib.rs:2)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::b::Bag::<T>::first` (src/lib.rs:26): graph added: 5 points, 4 arrows
+              + entry (src/lib.rs:26)
+              + arrow entry (src/lib.rs:26) → call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27)
+              + call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27)
+              + arrow call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27) → call `core::slice::<impl [T]>::last` (src/lib.rs:27) (return)
+              + call `core::slice::<impl [T]>::last` (src/lib.rs:27)
+              + arrow call `core::slice::<impl [T]>::last` (src/lib.rs:27) → call `core::option::Option::<&T>::cloned` (src/lib.rs:27) (return)
+              + call `core::option::Option::<&T>::cloned` (src/lib.rs:27)
+              + arrow call `core::option::Option::<&T>::cloned` (src/lib.rs:27) → return (src/lib.rs:28) (return)
+              + return (src/lib.rs:28)
+        differs: `depot::b::Bag::<T>::size` (src/lib.rs:29): graph added: 4 points, 3 arrows
+              + entry (src/lib.rs:29)
+              + arrow entry (src/lib.rs:29) → call `alloc::vec::Vec::<T>::len` (src/lib.rs:30)
+              + call `alloc::vec::Vec::<T>::len` (src/lib.rs:30)
+              + arrow call `alloc::vec::Vec::<T>::len` (src/lib.rs:30) → call `depot::helper` (src/lib.rs:30) (return)
+              + call `depot::helper` (src/lib.rs:30)
+              + arrow call `depot::helper` (src/lib.rs:30) → return (src/lib.rs:31) (return)
+              + return (src/lib.rs:31)
+        public API: `depot::b::Bag::<T>::first` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`)
+        public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::size`)
+        public API: `depot::b::Bag<T>` changes, and a different crate can use it (src/lib.rs:25)
+        public API: `depot::b::Bag` changes, and a different crate can use it (src/lib.rs:21)
+        public API: `depot::b::Bag::<T>::first` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`)
+        public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`, `depot::b::Bag::<T>::size`)
+        public API: `depot::b::Bag<T>` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`, `depot::b::Bag::<T>::size`)
+        public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::size`)
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::b::Bag::<T>::first` (src/lib.rs:26): graph added: 5 points, 4 arrows
+              + entry (src/lib.rs:26)
+              + arrow entry (src/lib.rs:26) → call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27)
+              + call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27)
+              + arrow call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27) → call `core::slice::<impl [T]>::last` (src/lib.rs:27) (return)
+              + call `core::slice::<impl [T]>::last` (src/lib.rs:27)
+              + arrow call `core::slice::<impl [T]>::last` (src/lib.rs:27) → call `core::option::Option::<&T>::cloned` (src/lib.rs:27) (return)
+              + call `core::option::Option::<&T>::cloned` (src/lib.rs:27)
+              + arrow call `core::option::Option::<&T>::cloned` (src/lib.rs:27) → return (src/lib.rs:28) (return)
+              + return (src/lib.rs:28)
+        public API: `depot::b::Bag::<T>::first` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`)
+        public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`, `depot::b::Bag::<T>::size`)
+        public API: `depot::b::Bag<T>` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`, `depot::b::Bag::<T>::size`)
+    [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::b::Bag::<T>::size` (src/lib.rs:29): graph added: 4 points, 3 arrows
+              + entry (src/lib.rs:29)
+              + arrow entry (src/lib.rs:29) → call `alloc::vec::Vec::<T>::len` (src/lib.rs:30)
+              + call `alloc::vec::Vec::<T>::len` (src/lib.rs:30)
+              + arrow call `alloc::vec::Vec::<T>::len` (src/lib.rs:30) → call `depot::helper` (src/lib.rs:30) (return)
+              + call `depot::helper` (src/lib.rs:30)
+              + arrow call `depot::helper` (src/lib.rs:30) → return (src/lib.rs:31) (return)
+              + return (src/lib.rs:31)
+        public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`, `depot::b::Bag::<T>::size`)
+        public API: `depot::b::Bag<T>` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`, `depot::b::Bag::<T>::size`)
+        public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::size`)
+        public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::size`)
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 4 statements
+
+~ change set
+└─ ~ step 0 "The helper adds two."
+   ├─ ~ [1] replace { x + 1 } => { x + 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn helper -> src/lib.rs:1-3 fn helper
+   │  └─ ~ changed src/lib.rs:2-2 expr `x + 1` -> src/lib.rs:2-2 expr `x + 2`
+   ├─ ~ [2] copy mod a to b {   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ → copied src/lib.rs:5-18 mod a -> src/lib.rs:20-33 mod b
+   │  ├─ → copied src/lib.rs:6-8 struct Bag -> src/lib.rs:21-23 struct Bag
+   │  ├─ → copied src/lib.rs:10-17 impl Bag<T> -> src/lib.rs:25-32 impl Bag<T>
+   │  ├─ → copied src/lib.rs:10-10 generic `T: Clone` -> src/lib.rs:25-25 generic `T: Clone`
+   │  ├─ → copied src/lib.rs:11-13 fn first -> src/lib.rs:26-28 fn first
+   │  ├─ → copied src/lib.rs:11-11 param `&self` -> src/lib.rs:26-26 param `&self`
+   │  ├─ → copied src/lib.rs:12-12 expr `self.items.first( …` -> src/lib.rs:27-27 expr `self.items.last( …`
+   │  ├─ → copied src/lib.rs:14-16 fn size -> src/lib.rs:29-31 fn size
+   │  └─ → copied src/lib.rs:14-14 param `&self` -> src/lib.rs:29-29 param `&self`
+   ├─ ~ [3] replace { self.items.first() } => { self.items.last() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → copied src/lib.rs:5-18 mod a -> src/lib.rs:20-33 mod b
+   │  ├─ → copied src/lib.rs:10-17 impl Bag<T> -> src/lib.rs:25-32 impl Bag<T>
+   │  ├─ → copied src/lib.rs:11-13 fn first -> src/lib.rs:26-28 fn first
+   │  └─ → copied src/lib.rs:12-12 expr `self.items.first( …` -> src/lib.rs:27-27 expr `self.items.last( …`
+   └─ ~ [4] replace { self.items.len() } => { crate::helper(self.items.len()) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ → copied src/lib.rs:5-18 mod a -> src/lib.rs:20-33 mod b
+      ├─ → copied src/lib.rs:10-17 impl Bag<T> -> src/lib.rs:25-32 impl Bag<T>
+      ├─ → copied src/lib.rs:14-16 fn size -> src/lib.rs:29-31 fn size
+      └─ ~ group src/lib.rs:15-15 expr `self.items.len( …` -> src/lib.rs:30-30 expr `crate::helper(self …`
+

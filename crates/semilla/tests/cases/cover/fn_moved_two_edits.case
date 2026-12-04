@@ -121,7 +121,8 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 20 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
-        equal: `depot::alpha` (src/lib.rs:11): equal MIR text at n0
+        equal: `depot::alpha` (src/lib.rs:11): equivalent (proved by equal MIR)
+        public API: `depot::alpha` changes, and a different crate can use it (in `depot::alpha`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::beta` (src/lib.rs:1): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
               + check `overflow: best + 0` (src/lib.rs:8)
@@ -145,10 +146,15 @@ step 0  "the change"
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn beta   (2 other)
-      ├─ ~ S0: let mut best = 1 ;   (1 other)
-      │  └─ ~ init: 1   ⟦0⟧→⟦1⟧
-      └─ ~ tail: best + 0   ⟦best⟧→⟦best + 0⟧
+~ change set
+└─ ~ step 0 "Move alpha after beta, and change the start value and the result of beta."
+   ├─ ~ [1] move { pub fn alpha … } to after { pub fn beta … }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  └─ → moved src/lib.rs:1-7 fn alpha -> src/lib.rs:11-17 fn alpha
+   ├─ ~ [2] replace { let mut best = 0; } => { let mut best = 1; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:9-17 fn beta -> src/lib.rs:1-9 fn beta
+   │  └─ ~ changed src/lib.rs:10-10 stmt `let mut best = 0;` -> src/lib.rs:2-2 stmt `let mut best = 1;`
+   └─ ~ [3] replace { for x in v { $..b } best } => { for x in v { $..b } best + 0 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:9-17 fn beta -> src/lib.rs:1-9 fn beta
+      ├─ ~ changed src/lib.rs:11-15 stmt `for x in v { if …` -> src/lib.rs:3-7 stmt `for x in v { if …`
+      └─ ~ group src/lib.rs:16-16 expr `best` -> src/lib.rs:8-8 expr `best + 0`
 

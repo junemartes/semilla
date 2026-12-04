@@ -89,6 +89,7 @@ step 0  "the change"
               − entry (src/lib.rs:-1)
               − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-4)
               − return (src/lib.rs:-4)
+        public API: `shop::low` changes, and a different crate can use it (in `shop::low`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::run` (src/lib.rs:6): same structure: 1 changed call target, 1 changed check; MIR changes
               ~ call `shop::low` → `shop::high` (src/lib.rs:-12, src/lib.rs:7)
@@ -99,11 +100,11 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   ├─ − fn low
-   └─ ~ fn run   (1 other)
-      └─ ~ tail: high () + high ()   (1 other)
-         └─ ~ lhs: high ()   (1 other)
-            └─ ~ callee: high   ⟦low⟧→⟦high⟧
+~ change set
+└─ ~ step 0 "Remove the low function."
+   ├─ ~ [1] remove fn low   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  └─ − removed src/lib.rs:1-4 fn low
+   └─ ~ [2] rewrite { low() } => { high() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:11-13 fn run -> src/lib.rs:6-8 fn run
+      └─ ~ changed src/lib.rs:12-12 expr `low() + high( …` -> src/lib.rs:7-7 expr `high() + high( …`
 

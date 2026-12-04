@@ -82,21 +82,17 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
         equal: `shop::two` (src/lib.rs:6): equivalent (proved by equal MIR)
+        public API: `shop::cost` changes, and a different crate can use it (in `shop::cost`)
+        public API: `shop::price` changes, and a different crate can use it (in `shop::cost`)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! pair: `shop::price` (removed) and `shop::cost` (added) are 96% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::price' 'shop::cost' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 3 other)
-└─ ~ crate shop   (1 changed · 3 other)
-   ├─ − fn price
-   ├─ ~ fn two   (2 other)
-   │  └─ ~ tail: cost (x) + cost (x)   (2 other)
-   │     ├─ ~ lhs: cost (x)   (1 other)
-   │     │  └─ ~ callee: cost   ⟦price⟧→⟦cost⟧
-   │     └─ ~ rhs: cost (x)   (1 other)
-   │        └─ ~ callee: cost   ⟦price⟧→⟦cost⟧
-   └─ + price → fn cost   [rename]
+~ change set
+└─ ~ step 0 "Rename price to cost."
+   └─ ~ [1] rename fn price => cost   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn price -> src/lib.rs:1-4 fn cost
+      ├─ ~ changed src/lib.rs:5-8 fn two -> src/lib.rs:5-8 fn two
+      └─ ~ changed src/lib.rs:7-7 expr `price(x) + price …` -> src/lib.rs:7-7 expr `cost(x) + cost …`
 
