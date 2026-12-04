@@ -1,0 +1,92 @@
+step "An added item directly above an old item that stays takes the old doc run of that item when its new doc starts with it; a `doc` statement of the old item stops this." {
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod keptdocs; }   // the new module of the rule
+    }
+    file "crates/semilla-transform/src/eval.rs" {
+        in struct Trees { add { pub(crate) doc_names: BTreeSet<String> } }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in fn build in impl { Trees } { add { doc_names: BTreeSet::new() } }
+        in fn scan_stmt in impl { Trees } { add { Op::Doc(name) => { self.doc_names.insert(name.name.trim().to_string()); } } }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        // with no `after` anchor, the added node goes under the kept doc run of the old item
+        in fn add_found { add { let (point, text) = match at { Some(Anchor::After(_)) … }; } }
+        add { pub(crate) } before { fn owner_stays … }
+    }
+}
+add file "crates/semilla-transform/src/keptdocs.rs"
+
+step "In the pairs, a doc line or an attribute at the start of an old element whose image is in a different new child is no link of the element, and a doc line that a move carries and an inner statement changes is one pair." {
+    file "crates/semilla-transform/src/pairs.rs" {
+        add { use semilla_syntax::rs::SyntaxKind; }
+        in fn build in impl { Pairs } { add { pairs.moved_docs(); } }
+        in fn targets {
+            add { let heads = self.head_elems(ofile, o); … let in_heads = |at: usize| heads.0 <= at && at < heads.1; }
+            replace { images.into_iter() } => { (el.lo..el.hi).filter_map(|at| self.map.images[ofile].0[at].as_ref().map(|image| (at, image))).filter(|(at, image)| !in_heads(*at) || own(image)).map(|(_, image)| image) }
+        }
+        add fn head_elems   // the token range of the docs and attributes at the start of an element
+    }
+}
+
+step "A pair moved with no carry takes the statement that writes its new parent." {
+    file "crates/semilla-transform/src/carried.rs" {
+        in fn carried_one {
+            rewrite { $c::None => $e } => { $c::None => { if stmts.is_empty() { stmts = self.enclosing_stmt(&f); } $e } }
+            add comment "// No statement carries the text: a statement writes a new parent around it (an\n// added item under the doc lines of an old item that stays)." before { Carry::None => … }
+        }
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        add { pub(crate) } before { fn enclosing_stmt … }
+    }
+}
+
+step "A token that a pair moved takes to its new element is moved by a statement of the pair, and a new property checks that the origins agree." {
+    file "crates/semilla-transform/src/origins.rs" {
+        rewrite { use crate::pairs::$p; } => { use crate::pairs::{At, Kind, $p}; }
+        in struct OriginIndex { add { pub(crate) held: BTreeMap<(String, usize), usize> } }
+        in fn of in impl { OriginIndex } { add { held: OriginIndex::held_tokens(pairs) } }
+        in impl { OriginIndex } { add fn held_tokens }   // the statement of each kept token of a moved pair
+        in impl { Origins<'a> } { add fn carrier }       // a held token has the carrier Moved of its statement
+        in fn origin { replace { Carrier::of(carry) } => { self.carrier(&old, (unit.0, index), carry) } }
+        in fn fate { replace { Carrier::of(carry) } => { self.carrier(file, unit, carry) } }
+    }
+    file "crates/semilla-transform/src/originprops.rs" {
+        in fn node_images {
+            wrap { self.element_pairs_agree() } => { …?; }
+            add { self.moved_pairs_agree() } after { self.element_pairs_agree() }
+        }
+        add fn moved_pairs_agree   // each kept token of a moved pair is moved or copied by a statement
+    }
+}
+
+step "An answer prints a text as a string of the intent file, and a `move comment` with two hits names the line of each hit and asks for a scope." {
+    file "crates/semilla-transform/src/shown.rs" {
+        in trait Shown { add fn quoted }
+        in impl { Shown for str } { add fn quoted }   // escapes `\` and `"`, and puts the quotes around the text
+    }
+    file "crates/semilla-transform/src/texts.rs" {
+        rewrite { from.line() } => { from.quoted() }
+        in fn text { text "the text \\\"{}\\\"" => "the text {}" }
+        in fn comment_hits { text "the text \\\"{}\\\"" => "the text {}" }
+        in fn move_comment {
+            text "the text \\\"{}\\\"; one is needed" => "the text {}{}{}; one is needed{scope}"
+            add { let at = |(k, (lo, _)): &(usize, (usize, usize))| { … }; … let scope = if hits.is_empty() { … } else { … }; } before { return Err(format!("{} plain comments or runs of doc lines hold the text \"{}\"; one is needed", …)); }
+            add { if lines.is_empty() { "" } else { " at " }, lines.join(", ") } after { from.line() }
+        }
+    }
+}
+
+step "New tests check the rules, one test reads the new message, and the guide and the README describe the rules." {
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part28; }
+    }
+    file "crates/semilla-transform/src/tests_part27.rs" {
+        in fn a_move_comment_whose_text_two_docs_hold_names_the_count {
+            text "\\\"The note.\\\"; one is needed" => "\\\"The note.\\\" at \\\"src/lib.rs\\\" line 1, \\\"src/lib.rs\\\" line 4; one is needed"
+        }
+    }
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
+add file "crates/semilla-transform/src/tests_part28.rs"
