@@ -7082,7 +7082,7 @@ fn the_compiled_check_gives_the_control_flow_of_each_body_with_an_edit_or_a_chan
     // R60.4-1, the negative case: a body with no changed point and no changed arrow has no
     // line of a point.
     let mask = "differs: `shop_core::mask` (crates/shop-core/src/lib.rs:34): same graph (the edit keeps the control flow); MIR changes\n";
-    let after = verbose.split_once(mask).map(|(_, rest)| rest).unwrap_or_else(|| panic!("{verbose}"));
+    let after = verbose.split_once(mask).map_or_else(|| panic!("{verbose}"), |(_, rest)| rest);
     assert!(after.trim_start().starts_with("equivalence (in dev): "), "{verbose}");
     // R60.4-2 and R60.3-6: one line for each body with a result. A body with no edit and a
     // changed graph has its line; a body with no edit and the same graph has none.
