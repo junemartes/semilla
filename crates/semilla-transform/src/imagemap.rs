@@ -9,14 +9,15 @@
 //! - A list element with a pair of one old and one new element (kept, changed, or moved) has the
 //!   new element as its image. A removed element and an element of a group have none: the
 //!   statements of the unit remove it.
-//! - Else the image is the new node of the same kind that starts at the image of its first
-//!   token, else the smallest new node of the same kind that holds each image of its tokens.
+//! - Else the image is the new node of the same kind whose head is the image of its head (the
+//!   first token after its attributes and its docs: a doc can move to a different node), else
+//!   the smallest new node of the same kind that holds each image of its tokens.
 //! - Of old nodes with one image, the stronger rule wins, then the nesting depth of the new node
 //!   (see `imagefate`).
 //! - A function that an `inline` removes has no image: it goes into the node of its call.
-//! - A new node that is no image is made by a `copy` when its first token is copied (its source
-//!   is the old node of the same kind there), by an extract when the statement that writes its
-//!   first token moves old code into it, else the statements that write its tokens add it.
+//! - A new node that is no image is made by a `copy` when its head is copied (its source is
+//!   the old node of the same kind there), by an extract when the statement that writes its
+//!   head moves old code into it, else the statements that write its tokens add it.
 
 use std::collections::BTreeMap;
 
@@ -89,10 +90,12 @@ pub(crate) struct Found {
     pub(crate) node: Node,
     pub(crate) syntax: SyntaxNode,
     pub(crate) toks: (usize, usize),
+    /// The first token after the attributes and the docs: the head of the node.
+    pub(crate) head: usize,
     pub(crate) depth: usize,
 }
 
-/// The nodes of each file of one side, by file and first token.
+/// The nodes of each file of one side, by file.
 pub(crate) struct Side {
     pub(crate) nodes: BTreeMap<String, Vec<Found>>,
 }
@@ -123,6 +126,7 @@ impl Side {
                         kind,
                     },
                     toks: src.tokens.range_of(bytes.0, bytes.1),
+                    head: src.tokens.index_at(Side::head_byte(&syntax)),
                     depth: syntax.ancestors().skip(1).filter(|up| up.kind() == syntax.kind()).count(),
                     syntax,
                 }
@@ -130,9 +134,22 @@ impl Side {
             .collect()
     }
 
-    /// The node of a kind that starts at a token.
+    /// The first byte of a node after its attributes and its docs. An attribute or a doc can
+    /// move to a different node, so it does not name the node.
+    fn head_byte(syntax: &SyntaxNode) -> usize {
+        let skip = |kind: SyntaxKind| {
+            matches!(
+                kind,
+                SyntaxKind::ATTR | SyntaxKind::COMMENT | SyntaxKind::DOC_COMMENT | SyntaxKind::WHITESPACE
+            )
+        };
+        let head = syntax.children_with_tokens().find(|child| !skip(child.kind()));
+        usize::from(head.map_or_else(|| syntax.text_range().start(), |child| child.text_range().start()))
+    }
+
+    /// The node of a kind whose head is a token.
     pub(crate) fn at(&self, (file, tok): &At, kind: NodeKind) -> Option<&Found> {
-        self.nodes.get(file)?.iter().find(|found| found.node.kind == kind && found.toks.0 == *tok)
+        self.nodes.get(file)?.iter().find(|found| found.node.kind == kind && found.head == *tok)
     }
 
     /// The node of a kind with a syntax node.

@@ -2,7 +2,9 @@
 //!
 //! Each row of `tests/dogfood/list.tsv` names a pull request, the merge commit of it on `main`
 //! (the new tree), and its accepted intent file. The old tree is the first parent of the
-//! commit. The test reads the two trees from the history with `git archive` and the `tar`
+//! commit. The check must accept the file, each pair that is not kept must name a statement,
+//! and the three origin properties must hold (see "The origin of a token" in `README.md`).
+//! The test reads the two trees from the history with `git archive` and the `tar`
 //! program, and the check must accept the file on them. See `tests/dogfood/README.md`.
 //!
 //! - `SEMILLA_DOGFOOD_GIT_DIR`: the git folder. Else the `.git` folder of the workspace root.
@@ -193,7 +195,13 @@ impl Check<'_> {
         let pairs = verdict.pairs().unwrap_or_default();
         pairs.iter().find(|pair| Check::unnamed(pair)).map_or(Ok(()), |pair| {
             Err(format!("a {:?} pair names no statement: {}", pair.kind, Check::places(pair)))
-        })
+        })?;
+        let origins = verdict.origin_properties().map_or_else(String::new, |properties| properties.line());
+        Check::say(&format!("pull request {}: {origins}", self.row.number));
+        let holds = ["one answer: yes", "two ways agree: yes", "node images agree: yes"]
+            .iter()
+            .all(|part| origins.contains(part));
+        holds.then_some(()).ok_or_else(|| format!("an origin property fails: {origins}"))
     }
 
     /// True for a pair that is not kept and that no statement writes, removes, or carries.

@@ -54,6 +54,12 @@ impl Case {
             checked: &checked,
         }
         .same_result();
+        crate::tests_part25::Traced {
+            old: &old,
+            new: &new,
+            checked: &checked,
+        }
+        .origins_agree();
         (checked.text, checked.accepted)
     }
 

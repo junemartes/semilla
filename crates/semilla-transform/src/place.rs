@@ -139,6 +139,7 @@ impl Eval<'_> {
     /// The one item of a name in the new side of a scope, when the old side has none.
     pub(crate) fn new_item(&self, name: &ScopeName, ctx: &[Place]) -> Result<(usize, Scope), String> {
         let found = self.new_items_in(name, ctx);
+        let found = if found.len() > 1 { self.only_new(name, ctx, found) } else { found };
         let [(k, item)] = found.as_slice() else {
             return Err(format!(
                 "the new tree has {} items `{} {}` in the scope; one is needed",

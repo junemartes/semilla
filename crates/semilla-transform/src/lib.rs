@@ -32,6 +32,8 @@ mod narrow;
 mod neighbors;
 mod nodes;
 mod ops;
+mod originprops;
+mod origins;
 mod pairlines;
 mod pairlist;
 mod pairs;
@@ -104,6 +106,8 @@ mod tests_part23;
 #[cfg(test)]
 mod tests_part24;
 #[cfg(test)]
+mod tests_part25;
+#[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
 mod tests_part5c;
@@ -160,6 +164,8 @@ mod viewunit;
 pub use files::Files;
 pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};
 pub use mapping::{Inventoried, Mapping, Verdict};
+pub use originprops::OriginProperties;
+pub use origins::{Carrier, RangeOrigin, Token, TokenFate, TokenOrigin};
 pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;

@@ -1,18 +1,19 @@
 //! The fate of each old node and the origin of each new node of the image map.
 //!
 //! The rules of one old node that is no body give a claim on a new node: the pair of its list
-//! element, the node at the image of its first token (the head), or the smallest node that holds
+//! element, the node whose head is the image of its head (the first token after its attributes
+//! and its docs), or the smallest node that holds
 //! each image of its tokens. When old nodes claim one new node, the claim of the stronger rule
 //! wins (head, then pair, then hold); for two claims of one rule, the old node at the nesting
 //! depth of the new node wins. So the outer of two nested closures keeps its image when a
 //! statement removes the inner one. Each other claimer has no image: its statements remove it.
 //! A body follows its owner.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::imagemap::{Fate, Found, Node, NodeKind, NodeMap, Origin, Side};
 use crate::pairs::{At, Kind, Pairs};
-use crate::trace::{Carry, Prov};
+use crate::trace::{Carry, Map, Prov};
 
 /// The rule that gives a claim, from the strongest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -38,10 +39,20 @@ impl Pairs {
         };
         let olds: Vec<&Found> = old.nodes.values().flatten().collect();
         let owners = fates.owners(&olds);
+        let claimed = owners
+            .values()
+            .filter_map(|fate| match fate {
+                Fate::Image(node) => Some(node),
+                Fate::Removed(_) | Fate::Inlined { .. } => None,
+            })
+            .collect();
         let fates: Vec<(Node, Fate)> = olds
             .iter()
             .map(|found| {
-                let fate = owners.get(&found.node).cloned().unwrap_or_else(|| fates.body_fate(found, &owners));
+                let fate = owners
+                    .get(&found.node)
+                    .cloned()
+                    .unwrap_or_else(|| fates.body_fate(found, (&owners, &claimed)));
                 (found.node.clone(), fate)
             })
             .collect();
@@ -80,7 +91,9 @@ impl Pairs {
 
     /// The origin of a new node that is no image: a copy, an extract, or the statements that
     /// write or carry a token of it outside the nodes in it that are images (`image`). A body
-    /// that is no image has the origin of its owner when an extract makes the owner.
+    /// that is no image has the origin of its owner when an extract makes the owner, or when no
+    /// statement writes or carries a token of the body (the old code of a hole becomes the body
+    /// of a new closure).
     fn origin(&self, found: &Found, (old, new): (&Side, &Side), image: &impl Fn(&Node) -> bool) -> Origin {
         let file = &found.node.file;
         let provs = &self.map.toks[file].0[found.toks.0..found.toks.1];
@@ -88,9 +101,9 @@ impl Pairs {
             .then(|| found.syntax.parent())
             .flatten()
             .and_then(|parent| new.of_syntax(file, &parent, NodeMap::kind_of(parent.kind())?))
-            .map(|owner| self.origin(owner, (old, new), image))
-            .filter(|origin| matches!(origin, Origin::Extracted { .. }));
-        let copied = provs.first().and_then(|prov| match prov {
+            .map(|owner| self.origin(owner, (old, new), image));
+        let extract = owner.clone().filter(|origin| matches!(origin, Origin::Extracted { .. }));
+        let copied = provs.get(found.head - found.toks.0).and_then(|prov| match prov {
             Prov::Old {
                 file,
                 index,
@@ -102,17 +115,21 @@ impl Pairs {
             source: source.node.clone(),
             statement,
         });
-        owner
+        let origin = extract
             .or(copy)
             .or_else(|| Pairs::extracted(found, provs, old))
-            .unwrap_or_else(|| Pairs::added(found, provs, (new, image)))
+            .unwrap_or_else(|| Pairs::added(found, provs, (new, image, &self.map)));
+        match (origin, owner) {
+            (Origin::Added(stmts), Some(owner)) if stmts.is_empty() && !matches!(owner, Origin::Image(_)) => owner,
+            (origin, _) => origin,
+        }
     }
 
-    /// A node whose first token a statement writes, and which holds old tokens that the same
+    /// A node whose head a statement writes, and which holds old tokens that the same
     /// statement moves (an extract), comes from the smallest old node with a body that holds the
     /// first of those tokens.
     fn extracted(found: &Found, provs: &[Prov], old: &Side) -> Option<Origin> {
-        let Some(Prov::Made(statement)) = provs.first().filter(|_| found.node.kind != NodeKind::Body) else {
+        let Some(Prov::Made(statement)) = provs.get(found.head - found.toks.0).filter(|_| found.node.kind != NodeKind::Body) else {
             return None;
         };
         let from = provs.iter().find_map(|prov| match prov {
@@ -129,8 +146,10 @@ impl Pairs {
         })
     }
 
-    /// The statements that write or carry a token of a new node outside the images in it.
-    fn added(found: &Found, provs: &[Prov], (new, image): (&Side, &impl Fn(&Node) -> bool)) -> Origin {
+    /// The statements that write or carry a token of a new node outside the images in it; when
+    /// none does, the statements whose edits hold its old tokens in a hole (the node comes out of
+    /// the input of a macro call).
+    fn added(found: &Found, provs: &[Prov], (new, image, map): (&Side, &impl Fn(&Node) -> bool, &Map)) -> Origin {
         let inner: Vec<(usize, usize)> = new.nodes[&found.node.file]
             .iter()
             .filter(|other| found.toks.0 <= other.toks.0 && other.toks.1 <= found.toks.1 && image(&other.node))
@@ -146,6 +165,16 @@ impl Pairs {
                 prov => Pairs::carrier(prov),
             })
             .collect();
+        if stmts.is_empty() {
+            let olds = provs.iter().filter_map(|prov| match prov {
+                Prov::Old { file, index, .. } => Some((file, *index)),
+                Prov::Made(_) | Prov::Free => None,
+            });
+            stmts = olds
+                .map(|(file, index)| map.hole_owner(file, index, false))
+                .filter(|stmt| *stmt != 0)
+                .collect();
+        }
         stmts.sort_unstable();
         stmts.dedup();
         Origin::Added(stmts)
@@ -197,7 +226,7 @@ impl<'a> Fates<'a> {
     }
 
     /// The claim of an old node that is no body: an inlined function has none, an element of a
-    /// group has none, else the new node at the image of its first token, else a list element
+    /// group has none, else the new node whose head is the image of its head, else a list element
     /// with a pair of one old and one new element claims the new element, else a removed element
     /// has none, else the node claims by its tokens.
     fn claim(&self, found: &'a Found) -> Claim<'a> {
@@ -252,9 +281,11 @@ impl<'a> Fates<'a> {
         })
     }
 
-    /// The fate of a body by the fate of its owner: the body of the image of the owner, or the
-    /// fate of an owner with no image.
-    fn body_fate(&self, found: &Found, owners: &BTreeMap<Node, Fate>) -> Fate {
+    /// The fate of a body by the fate of its owner: the body of the image of the owner. When the
+    /// owner has no image, the smallest new body that holds each image of its tokens and whose
+    /// owner is no image (the body gets a new owner: a function becomes a closure), else the
+    /// statements that remove it.
+    fn body_fate(&self, found: &Found, (owners, claimed): (&BTreeMap<Node, Fate>, &BTreeSet<&Node>)) -> Fate {
         let owner = found.syntax.parent().and_then(|parent| {
             let kind = NodeMap::kind_of(parent.kind())?;
             owners.get(&self.old.of_syntax(&found.node.file, &parent, kind)?.node)
@@ -267,13 +298,23 @@ impl<'a> Fates<'a> {
         match owner {
             Some(Fate::Image(node)) => body(node).map_or_else(|| self.removed(found), |body| Fate::Image(body.node.clone())),
             Some(fate @ Fate::Inlined { .. }) => fate.clone(),
-            _ => self.removed(found),
+            _ => self.free_body(found, claimed).unwrap_or_else(|| self.removed(found)),
         }
     }
 
-    /// The new node of the same kind at the image of the first token (the head).
+    /// The smallest new body that holds each image of the tokens of a body, when its owner is
+    /// the image of no old node.
+    fn free_body(&self, found: &Found, claimed: &BTreeSet<&Node>) -> Option<Fate> {
+        let (image, _) = self.holds(found)?;
+        let parent = image.syntax.parent()?;
+        let owner = self.new.of_syntax(&image.node.file, &parent, NodeMap::kind_of(parent.kind())?)?;
+        (!claimed.contains(&owner.node)).then(|| Fate::Image(image.node.clone()))
+    }
+
+    /// The new node of the same kind whose head is the image of the head of the node (the first
+    /// token after its attributes and its docs).
     fn head(&self, found: &Found) -> Option<&'a Found> {
-        let first = self.pairs.map.images[&found.node.file].0.get(found.toks.0).cloned().flatten();
+        let first = self.pairs.map.images[&found.node.file].0.get(found.head).cloned().flatten();
         first.and_then(|head| self.new.at(&head, found.node.kind))
     }
 
@@ -288,14 +329,24 @@ impl<'a> Fates<'a> {
             .map(|image| (image, Rule::Holds))
     }
 
-    /// The statements that remove a token of the node.
+    /// The statements that remove a token of the node. When no statement removes a token, the
+    /// statements that move its tokens away remove it, else the statements whose edits hold its
+    /// tokens in a hole (the node goes into the input of a macro call, where it is no node).
     fn removed(&self, found: &Found) -> Fate {
-        let mut stmts: Vec<usize> = self.pairs.map.deleters[&found.node.file].0[found.toks.0..found.toks.1]
-            .iter()
-            .flatten()
-            .copied()
-            .filter(|stmt| *stmt != 0)
-            .collect();
+        let file = &found.node.file;
+        let range = found.toks.0..found.toks.1;
+        let deleters = self.pairs.map.deleters[file].0[range.clone()].iter().flatten().copied();
+        let mut stmts: Vec<usize> = deleters.filter(|stmt| *stmt != 0).collect();
+        if stmts.is_empty() {
+            let images = self.pairs.map.images[file].0[range.clone()].iter().flatten();
+            stmts = images.filter_map(|(new, n)| Pairs::carrier(&self.pairs.map.toks[new].0[*n])).collect();
+        }
+        if stmts.is_empty() {
+            stmts = range
+                .map(|i| self.pairs.map.hole_owner(file, i, false))
+                .filter(|stmt| *stmt != 0)
+                .collect();
+        }
         stmts.sort_unstable();
         stmts.dedup();
         Fate::Removed(stmts)

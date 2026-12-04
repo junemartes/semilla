@@ -82,7 +82,7 @@ pub(crate) struct Pairs {
     /// The children that a move or a copy takes out of their parent, for the second pass.
     pending: (Vec<At>, Vec<At>),
     /// The statement of each old file that a file move or a folder move renames.
-    file_moves: BTreeMap<String, usize>,
+    pub(crate) file_moves: BTreeMap<String, usize>,
     /// For each line of one side (`true`: old): the smallest unit whose side holds it whole,
     /// and true when a statement removes or writes each of its tokens (see `pairlines.rs`).
     pub(crate) own_lines: BTreeMap<(bool, String, usize), (usize, bool)>,

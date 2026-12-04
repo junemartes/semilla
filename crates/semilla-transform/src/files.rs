@@ -43,6 +43,12 @@ impl Files {
         }
     }
 
+    /// The text of a file by its relative path.
+    #[must_use]
+    pub fn text(&self, path: &str) -> Option<&str> {
+        self.texts.get(path).map(String::as_str)
+    }
+
     fn walk(&mut self, root: &Path, dir: &Path) -> std::io::Result<()> {
         std::fs::read_dir(dir)?.try_for_each(|entry| self.visit(root, &entry?.path()))
     }

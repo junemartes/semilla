@@ -11,6 +11,8 @@ use crate::imagemap::{Fate, Node, NodeMap, Origin};
 use crate::intent::Parser;
 use crate::inventory::Inventory;
 use crate::narrow::Narrow;
+use crate::originprops::OriginProperties;
+use crate::origins::{OriginIndex, Origins, RangeOrigin, Token, TokenFate, TokenOrigin};
 use crate::pairlines::{PairLine, PairLines};
 use crate::pairlist::{Frame, Pair, Statement};
 use crate::pairtext::PairText;
@@ -31,6 +33,7 @@ pub struct Verdict<'a> {
     mapping: Mapping<'a>,
     checked: Checked,
     nodes: OnceCell<Option<NodeMap>>,
+    origin_index: OnceCell<OriginIndex>,
 }
 
 /// The inventory text and the count of its entries.
@@ -59,6 +62,7 @@ impl<'a> Mapping<'a> {
             mapping: *self,
             checked,
             nodes: OnceCell::new(),
+            origin_index: OnceCell::new(),
         }
     }
 
@@ -75,6 +79,7 @@ impl<'a> Mapping<'a> {
             mapping: *self,
             checked,
             nodes: OnceCell::new(),
+            origin_index: OnceCell::new(),
         }
     }
 
@@ -261,6 +266,47 @@ impl Verdict<'_> {
         found
             .map(|(_, origin)| origin.clone())
             .or_else(|| self.unread(new).then(|| Origin::Image(new.clone())))
+    }
+
+    /// The token (or the plain comment unit) of the new tree that holds a byte of a file, with
+    /// its origin: its old token and the statement that carries it, or the statement that
+    /// writes it. See "The origin of a token" in `README.md`. `None` when the result differs
+    /// from the new tree or when no token holds the byte.
+    #[must_use]
+    pub fn token_origin(&self, file: &str, byte: usize) -> Option<(Token, TokenOrigin)> {
+        self.origins()?.origin_at(file, byte)
+    }
+
+    /// The token (or the plain comment unit) of the old tree that holds a byte of a file, with
+    /// its fate: its new token, or the statement that removes it.
+    #[must_use]
+    pub fn token_fate(&self, file: &str, byte: usize) -> Option<(Token, TokenFate)> {
+        self.origins()?.fate_at(file, byte)
+    }
+
+    /// The origin of a byte range of a file of the new tree (a node that the caller knows, for
+    /// example a macro call with its input): the origin of each token in it, the one old range
+    /// of its tokens, and its statements (see [`RangeOrigin`]).
+    #[must_use]
+    pub fn range_origin(&self, file: &str, bytes: (usize, usize)) -> Option<RangeOrigin> {
+        self.origins()?.range(file, bytes)
+    }
+
+    /// The three properties of the origins (see [`OriginProperties`]), when the result equals
+    /// the new tree.
+    #[must_use]
+    pub fn origin_properties(&self) -> Option<OriginProperties> {
+        let nodes = self.node_map()?;
+        Some(self.origins()?.properties(nodes))
+    }
+
+    fn origins(&self) -> Option<Origins<'_>> {
+        let pairs = self.checked.pairs.as_ref()?;
+        Some(Origins {
+            pairs,
+            trees: (self.mapping.old, self.mapping.new),
+            index: self.origin_index.get_or_init(|| OriginIndex::of(pairs)),
+        })
     }
 
     fn same_node(a: &Node, b: &Node) -> bool {

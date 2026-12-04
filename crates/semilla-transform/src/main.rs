@@ -15,13 +15,18 @@
 //! - `lines OLD_DIR NEW_DIR FILE` prints the property of the review view of an accepted file:
 //!   each changed line that the view does not print exactly one time, and as its last line
 //!   `view lines: complete (N old, M new)` or `view lines: missing: …`.
+//! - `origins OLD_DIR NEW_DIR FILE` prints the three origin properties of an accepted file
+//!   (see "The origin of a token" in `README.md`); its last line starts with `origins: `.
+//! - `origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN` prints the origin of the token of the new
+//!   tree at that place and the fate of the token of the old tree at that place (the column
+//!   counts bytes from 1).
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use semilla_transform::{Files, Mapping, Verdict};
+use semilla_transform::{Carrier, Files, Mapping, Token, TokenFate, TokenOrigin, Verdict};
 
 /// The command line.
 struct Command {
@@ -29,21 +34,42 @@ struct Command {
     old: PathBuf,
     new: PathBuf,
     intent: Option<PathBuf>,
+    /// The place of the command `origin`: a path, a line, and a byte column, from 1.
+    place: Option<(String, usize, usize)>,
+}
+
+/// The two trees, to print a byte of a file as `PATH:LINE:COLUMN`.
+struct Places<'a> {
+    old: &'a Files,
+    new: &'a Files,
 }
 
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines OLD_DIR NEW_DIR FILE | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins OLD_DIR NEW_DIR FILE | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
                 .to_string();
         match args {
             [name, old, new, intent]
                 if matches!(
                     name.as_str(),
-                    "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review" | "nodes" | "lines"
+                    "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review" | "nodes" | "lines" | "origins"
                 ) =>
             {
                 Ok(Command::new(name, (old, new), Some(intent)))
+            }
+            [name, old, new, intent, place] if name == "origin" => {
+                let parse = || {
+                    let mut parts = place.rsplitn(3, ':');
+                    let column = parts.next()?.parse().ok()?;
+                    let line = parts.next()?.parse().ok()?;
+                    Some((parts.next()?.to_string(), line, column))
+                };
+                let place = parse().ok_or_else(|| format!("`{place}` is no place: write PATH:LINE:COLUMN"))?;
+                Ok(Command {
+                    place: Some(place),
+                    ..Command::new(name, (old, new), Some(intent))
+                })
             }
             [name, old, new] if name == "inventory" => Ok(Command::new(name, (old, new), None)),
             _ => Err(usage),
@@ -56,6 +82,7 @@ impl Command {
             old: PathBuf::from(old),
             new: PathBuf::from(new),
             intent: intent.map(PathBuf::from),
+            place: None,
         }
     }
 
@@ -77,6 +104,8 @@ impl Command {
             "pairs" | "review" => Ok(self.after_check(&mapping.check())),
             "nodes" => Ok(Command::nodes(&mapping.check())),
             "lines" => Ok(Command::lines(&mapping.check())),
+            "origins" => Ok(Command::origins(&mapping.check())),
+            "origin" => Ok(self.origin(&mapping.check(), &Places { old: &old, new: &new })),
             "result" => {
                 mapping.result().iter().for_each(|(path, text)| print!("=== {path}\n{text}\n"));
                 Ok(true)
@@ -127,6 +156,40 @@ impl Command {
         lines.complete()
     }
 
+    /// `origins`: the three origin properties, for a file whose result equals the new tree.
+    fn origins(verdict: &Verdict) -> bool {
+        let Some(properties) = verdict.origin_properties() else {
+            print!("{}", verdict.report());
+            return false;
+        };
+        println!("{}", properties.line());
+        properties.one_answer.is_ok() && properties.two_ways.is_ok() && properties.node_images.is_ok()
+    }
+
+    /// `origin`: the origin of the new token and the fate of the old token at one place.
+    fn origin(&self, verdict: &Verdict, places: &Places) -> bool {
+        if verdict.node_map().is_none() {
+            print!("{}", verdict.report());
+            return false;
+        }
+        let Some((path, line, column)) = &self.place else {
+            return false;
+        };
+        let new = places
+            .byte(false, path, (*line, *column))
+            .and_then(|byte| verdict.token_origin(path, byte));
+        let old = places.byte(true, path, (*line, *column)).and_then(|byte| verdict.token_fate(path, byte));
+        match &new {
+            Some((token, origin)) => println!("new {}: {}", places.token(false, token), places.origin(origin)),
+            None => println!("new {path}:{line}:{column}: no token of the new tree"),
+        }
+        match &old {
+            Some((token, fate)) => println!("old {}: {}", places.token(true, token), places.fate(fate)),
+            None => println!("old {path}:{line}:{column}: no token of the old tree"),
+        }
+        new.is_some() || old.is_some()
+    }
+
     /// `pairs` and `review`: for each file whose result equals the new file. When a file
     /// differs, the check, then the pairs or the view of the equal files, with the files that
     /// it leaves out.
@@ -159,6 +222,59 @@ impl Command {
         }
         print!("{shown}");
         verdict.accepted()
+    }
+}
+
+impl Places<'_> {
+    fn text(&self, old: bool, path: &str) -> Option<&str> {
+        let files = if old { self.old } else { self.new };
+        files.text(path)
+    }
+
+    /// The byte of a line and a byte column (from 1) of a file of one side.
+    fn byte(&self, old: bool, path: &str, (line, column): (usize, usize)) -> Option<usize> {
+        let text = self.text(old, path)?;
+        let start = text.split_inclusive('\n').take(line.checked_sub(1)?).map(str::len).sum::<usize>();
+        start.checked_add(column.checked_sub(1)?).filter(|byte| *byte < text.len())
+    }
+
+    /// A token as `PATH:LINE:COLUMN` and its text.
+    fn token(&self, old: bool, token: &Token) -> String {
+        let text = self.text(old, &token.file).unwrap_or_default();
+        let before = &text[..token.bytes.0];
+        let line = before.matches('\n').count() + 1;
+        let column = before.len() - before.rfind('\n').map_or(0, |at| at + 1) + 1;
+        let shown: String = text[token.bytes.0..token.bytes.1].chars().take(60).collect();
+        format!("{}:{line}:{column} `{}`", token.file, shown.replace('\n', "\\n"))
+    }
+
+    fn carrier(carrier: Carrier, file_move: Option<usize>) -> String {
+        let how = match carrier {
+            Carrier::Kept => "kept".to_string(),
+            Carrier::Moved(stmt) => format!("moved by statement {stmt}"),
+            Carrier::Copied(stmt) => format!("copied by statement {stmt}"),
+        };
+        file_move.map_or(how.clone(), |stmt| format!("{how}; its file gets a new path by statement {stmt}"))
+    }
+
+    fn origin(&self, origin: &TokenOrigin) -> String {
+        match origin {
+            TokenOrigin::Old { token, carrier, file_move } => {
+                format!("from old {} ({})", self.token(true, token), Places::carrier(*carrier, *file_move))
+            }
+            TokenOrigin::Made(stmt) => format!("statement {stmt} writes it"),
+            TokenOrigin::Free => "a trailing `,` that the result does not have".to_string(),
+        }
+    }
+
+    fn fate(&self, fate: &TokenFate) -> String {
+        match fate {
+            TokenFate::New { token, carrier, file_move } => {
+                format!("becomes new {} ({})", self.token(false, token), Places::carrier(*carrier, *file_move))
+            }
+            TokenFate::Removed(stmt) => format!("statement {stmt} removes it"),
+            TokenFate::Free => "a trailing `,` that the new tree does not have".to_string(),
+        }
     }
 }
 

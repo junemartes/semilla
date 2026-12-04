@@ -77,10 +77,15 @@ impl Eval<'_> {
         if let Some((target, true)) = open_item {
             return Ok(self.extract_into_new(id, (target, &place, &found.site), (&file, open, close), ex.call));
         }
+        // An outer item that is new and that no statement adds is text of the extract too.
+        let made = match &open_item {
+            Some((_, false)) => self.new_outer(&file, item).unwrap_or((item.lo, item.hi)),
+            _ => (item.lo, item.hi),
+        };
         let whole_file = std::slice::from_ref(&file);
         let point = match ex.at {
             Some(anchor) => self.anchor_point(anchor, whole_file)?.1,
-            None => self.place_of(&file, new, (item.lo, item.hi)).map_err(|error| match &open_item {
+            None => self.place_of(&file, new, made).map_err(|error| match &open_item {
                 Some((target, _)) => format!(
                     "no statement adds {target}, which holds the new item: write `add {target}`; the add leaves the body of the new item open, and the run fills it"
                 ),
@@ -91,12 +96,12 @@ impl Eval<'_> {
         let (whole, hole) = Eval::elem_bytes(src, &found.site, false);
         let hole = hole.unwrap_or(whole);
         let text = &new.tokens.text;
-        let head = text[new.lead(item.lo)..new.tokens.toks[open].end].to_string();
-        let tail = text[new.tokens.toks[close].start..new.trail(item.hi, false)].to_string();
+        let head = text[new.lead(made.0)..new.tokens.toks[open].end].to_string();
+        let tail = text[new.tokens.toks[close].start..new.trail(made.1, false)].to_string();
         let moved = if cross { Part::Import(id) } else { Part::Old(hole.0, hole.1) };
         let parts = vec![Part::Text(head), moved, Part::Text(tail)];
-        let origin = Eval::origin(&file, new, (item.lo, item.hi));
-        let mut insert = Eval::insert(&file, point, (parts, Some(Edit::node_order(item.lo)), origin), id);
+        let origin = Eval::origin(&file, new, made);
+        let mut insert = Eval::insert(&file, point, (parts, Some(Edit::node_order(made.0)), origin), id);
         insert.claim = ex.at.and_then(|anchor| self.anchor_claim(anchor, whole_file));
         let call = Edit {
             file: place.file.clone(),
@@ -123,11 +128,30 @@ impl Eval<'_> {
         Ok((vec![call, insert], lines))
     }
 
-    /// The text of the nearest item around a new item of the file place when the old file
-    /// does not have that item, and true when a statement adds it.
+    /// The text of the nearest item around a new item of the file place when that item is new
+    /// (the old file has no item of its name, or see [`Eval::new_outer`]), and true when a
+    /// statement adds it.
     fn new_scope(&self, file: &Place, item: Scope) -> Option<(String, bool)> {
         let new = self.new_src(file)?;
-        let around = crate::scope::ItemScope::all(new)
+        let outer = Eval::nearest_outer(new, item)?;
+        let name = ScopeName::plain(outer.kind, &outer.name);
+        let made = self
+            .trees
+            .made_items
+            .contains(&(outer.kind.to_string(), crate::scope::ItemScope::normal_name(outer.kind, &outer.name)));
+        let none_old = Eval::items(self.old_src(file), &Scope::file(self.old_src(file)), &name).is_empty();
+        (none_old || self.new_outer(file, item).is_some()).then(|| {
+            let shown = match outer.kind {
+                "impl" => format!("impl {{ {} }}", outer.name.trim()),
+                kind => format!("{kind} {}", outer.name.trim()),
+            };
+            (shown, made)
+        })
+    }
+
+    /// The nearest item of a source around an item.
+    fn nearest_outer(new: &crate::source::Source, item: Scope) -> Option<crate::scope::ItemScope> {
+        crate::scope::ItemScope::all(new)
             .into_iter()
             .filter(|outer| {
                 let (lo, hi) = outer.range(new);
@@ -136,22 +160,23 @@ impl Eval<'_> {
             .min_by_key(|outer| {
                 let (lo, hi) = outer.range(new);
                 hi - lo
-            });
-        let outer = around?;
-        let name = ScopeName::plain(outer.kind, &outer.name);
-        let made = self
-            .trees
-            .made_items
-            .contains(&(outer.kind.to_string(), crate::scope::ItemScope::normal_name(outer.kind, &outer.name)));
-        Eval::items(self.old_src(file), &Scope::file(self.old_src(file)), &name)
-            .is_empty()
-            .then(|| {
-                let shown = match outer.kind {
-                    "impl" => format!("impl {{ {} }}", outer.name.trim()),
-                    kind => format!("{kind} {}", outer.name.trim()),
-                };
-                (shown, made)
             })
+    }
+
+    /// The token range of the nearest item around a new item when that item is new although the
+    /// old file has items of its name: it holds no code but the new item, and the new file has
+    /// more items of its name than the old file (a new `impl T` block that holds only the new
+    /// function, beside other `impl T` blocks).
+    pub(crate) fn new_outer(&self, file: &Place, item: Scope) -> Option<(usize, usize)> {
+        let new = self.new_src(file)?;
+        let old = self.old_src(file);
+        let outer = &Eval::nearest_outer(new, item)?;
+        let (lo, hi) = outer.range(new);
+        let (open, close) = new.body_braces((lo, hi))?;
+        let key = |other: &crate::scope::ItemScope| (other.kind, crate::scope::ItemScope::normal_name(other.kind, &other.name));
+        let count = |all: Vec<crate::scope::ItemScope>| all.iter().filter(|other| key(other) == key(outer)).count();
+        let alone = open + 1 == item.lo && item.hi == close;
+        (alone && count(crate::scope::ItemScope::all(new)) > count(crate::scope::ItemScope::all(old))).then_some((lo, hi))
     }
 
     /// The edits of an extract into an item whose scope a different statement adds: the run

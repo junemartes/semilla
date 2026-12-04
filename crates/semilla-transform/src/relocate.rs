@@ -42,6 +42,9 @@ impl Eval<'_> {
             let (lo, hi) = self.new_twin(target, (src, (found.site.lo, found.site.hi)))?;
             Some((target.new_file.clone(), Scope::of_range(self.new_src(target)?, lo, hi)))
         });
+        // The place of the moved code in the new tree orders it among the other nodes that go to
+        // its point (an `add` in a function that an extract makes, next to a moved run).
+        let order = twin.as_ref().map(|(file, scope)| (file.clone(), Edit::node_order(scope.lo)));
         if let Some((file, scope)) = twin {
             site_place.new_file = file;
             site_place.new = Some(scope);
@@ -78,6 +81,15 @@ impl Eval<'_> {
         let mut done = self.move_parts(id, (&place, &found), (&targets[k], point, edge));
         if let Some(insert) = done.0.get_mut(1) {
             insert.claim = claim;
+            let inner = || {
+                self.inner_twin(id, (&place, &found.site), &targets[k])
+                    .map(|(lo, _)| Edit::node_order(lo))
+            };
+            let order = order
+                .filter(|(file, _)| *file == targets[k].new_file)
+                .map(|(_, order)| order)
+                .or_else(inner);
+            insert.order = insert.order.or(order);
         }
         Ok(done)
     }
