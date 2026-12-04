@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::elems::Els;
 use crate::trace::{Carry, Map, Prov};
+use semilla_syntax::rs::SyntaxKind;
 
 /// A file and an element index.
 pub(crate) type At = (String, usize);
@@ -129,6 +130,7 @@ impl Pairs {
         pairs.moved_chains();
         pairs.held_nodes();
         pairs.held_images();
+        pairs.moved_docs();
         pairs.name_statements();
         let mut records = std::mem::take(&mut pairs.records);
         records.sort_by_cached_key(|record| pairs.order(record));
@@ -331,12 +333,40 @@ impl Pairs {
         let kept = |(file, tok): &&(String, usize)| matches!(self.map.toks[file].0[*tok], Prov::Old { carry, .. } if carry == Carry::None || Some(carry) == parent);
         let some_kept = images.iter().any(kept);
         let head_gone = self.head_gone((ofile, o));
-        images
-            .into_iter()
+        let heads = self.head_elems(ofile, o);
+        let head = (heads.1..el.hi).find_map(|tok| self.map.images[ofile].0[tok].as_ref());
+        let head_child = head.and_then(|(file, tok)| (file == nfile).then(|| self.new_els[nfile].child_at(*tok, np)).flatten());
+        // A doc line or an attribute of the element whose image lies in a different child than
+        // the image of the head is a child of its own there: it is no link of the element.
+        let own = |(file, tok): &&(String, usize)| {
+            let child = (file == nfile).then(|| self.new_els[nfile].child_at(*tok, np)).flatten();
+            head_child.is_none() || child == head_child
+        };
+        let in_heads = |at: usize| heads.0 <= at && at < heads.1;
+        (el.lo..el.hi)
+            .filter_map(|at| self.map.images[ofile].0[at].as_ref().map(|image| (at, image)))
+            .filter(|(at, image)| !in_heads(*at) || own(image))
+            .map(|(_, image)| image)
             .filter(|image| !(some_kept || head_gone) || kept(image))
             .filter(|(file, _)| file == nfile)
             .filter_map(|(_, tok)| self.new_els[nfile].child_at(*tok, np))
             .collect()
+    }
+
+    /// The token range of the doc lines and the attributes at the start of old element `o`:
+    /// its children of those kinds that follow each other from its first token.
+    fn head_elems(&self, file: &String, o: usize) -> (usize, usize) {
+        let els = &self.old_els[file];
+        let el = &els.list[o];
+        let head = |c: usize| matches!(els.list[c].kind, SyntaxKind::ATTR | SyntaxKind::COMMENT | SyntaxKind::DOC_COMMENT);
+        let mut at = el.lo;
+        for c in els.children(Some(o)) {
+            if !head(c) || els.list[c].lo != at {
+                break;
+            }
+            at = els.list[c].hi;
+        }
+        (el.lo, at)
     }
 
     /// True if the head of old element `o` (its first token) has no image and no move holds the
@@ -700,7 +730,7 @@ impl Pairs {
     /// hole holds the first old token of the element; else each statement that writes a token
     /// of the nearest parent element with a written token. The order of the statements never
     /// counts. Empty when no parent has a token of a statement.
-    fn enclosing_stmt(&self, (file, n): &At) -> BTreeSet<usize> {
+    pub(crate) fn enclosing_stmt(&self, (file, n): &At) -> BTreeSet<usize> {
         let els = &self.new_els[file];
         let el = &els.list[*n];
         let hole = self.map.toks[file].0[el.lo..el.hi].iter().find_map(|prov| match prov {

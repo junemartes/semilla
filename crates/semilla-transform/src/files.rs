@@ -422,6 +422,7 @@ impl Trees {
             folders: Vec::new(),
             removed_files: BTreeSet::new(),
             comment_edits: BTreeSet::new(),
+            doc_names: BTreeSet::new(),
         };
         trees.scan(entries);
         trees.folder_moves();
@@ -506,6 +507,9 @@ impl Trees {
                 self.scan(inner);
             }
             Op::AddItem(name, _) => self.made(name),
+            Op::Doc(name) => {
+                self.doc_names.insert(name.name.trim().to_string());
+            }
             Op::Add { new, .. } => {
                 if let Some(name) = Trees::item_head(&new.text) {
                     self.made(&name);

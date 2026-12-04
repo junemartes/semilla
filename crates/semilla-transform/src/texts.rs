@@ -33,8 +33,8 @@ impl Eval<'_> {
         hits.sort_unstable();
         if hits.is_empty() {
             return Err(format!(
-                "no comment, doc comment, or string literal in the scope holds the text \"{}\"",
-                from.line()
+                "no comment, doc comment, or string literal in the scope holds the text {}",
+                from.quoted()
             ));
         }
         let edits = hits
@@ -288,10 +288,22 @@ impl Eval<'_> {
             return self.move_edits(id, &mv, ctx);
         }
         let [(k, (lo, hi))] = hits.as_slice() else {
+            let at = |(k, (lo, _)): &(usize, (usize, usize))| {
+                let src = self.old_src(&ctx[*k]);
+                format!("\"{}\" line {}", ctx[*k].file, src.tokens.line(*lo))
+            };
+            let lines: Vec<String> = hits.iter().map(at).collect();
+            let scope = if hits.is_empty() {
+                ""
+            } else {
+                ": name a scope that holds one of them (`in fn x { move comment … }`)"
+            };
             return Err(format!(
-                "{} plain comments or runs of doc lines hold the text \"{}\"; one is needed",
+                "{} plain comments or runs of doc lines hold the text {}{}{}; one is needed{scope}",
                 hits.len(),
-                from.line()
+                from.quoted(),
+                if lines.is_empty() { "" } else { " at " },
+                lines.join(", ")
             ));
         };
         let place = ctx[*k].clone();
@@ -396,7 +408,7 @@ impl Eval<'_> {
             })
             .collect();
         if hits.is_empty() {
-            return Err(format!("no plain comment with the text \"{}\" in the scope", from.line()));
+            return Err(format!("no plain comment with the text {} in the scope", from.quoted()));
         }
         Ok(hits)
     }

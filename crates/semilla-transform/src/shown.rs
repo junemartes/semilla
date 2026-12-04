@@ -17,6 +17,10 @@ pub(crate) trait Shown {
     /// The text for a block of lines: each control character other than a line break and a
     /// tab as its escape.
     fn block(&self) -> String;
+
+    /// The text as a string of the intent file, with its quotes, that a writer can paste back:
+    /// a `\\` and a `"` take a `\\` before them, and each control character is its escape.
+    fn quoted(&self) -> String;
 }
 
 impl Shown for str {
@@ -26,6 +30,11 @@ impl Shown for str {
 
     fn block(&self) -> String {
         self.escaped(|c| !matches!(c, '\n' | '\t'))
+    }
+
+    fn quoted(&self) -> String {
+        let inner = self.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("\"{}\"", inner.line())
     }
 }
 

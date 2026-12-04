@@ -1581,3 +1581,54 @@ fate of the old unit at one place, for a person who reads a pair.
 - **A line of the new text of a `text` statement** after `"\n"` is the comment line as written:
   `"\n//!   diff"` gives `//!   diff`. With no marker, the marker of the run and one space go
   first (`"\n  diff"` gives `//!   diff` too).
+
+## Part 28
+
+### Doc lines that stay at their lines under a new item
+
+- **An old doc run that becomes the head of the doc of a new item stays** (`keptdocs.rs`). A doc
+  line of the old tree whose token is in the new tree at the place that the statements give is
+  a kept or a moved token, never a written one. An `add` of an item whose place is directly
+  above an old item that stays takes the doc run of that old item when the new doc of the added
+  item starts with that run, no `doc` statement names the old item, and the new tree does not
+  have the run above the next item too. The run stays at its lines, the added item goes under
+  it, and the `add` writes only the doc lines after it. So old `/// A.` + `fn b() {}`, new
+  `/// A.` + `/// C.` + `fn c() {}` + `fn b() {}` is one statement: `add fn c`. A `doc fn b`
+  states the doc lines of `b`, so with it the `add` writes each of its doc lines, as before.
+- **The pair of such a doc line is "moved" by the `add`** (`pairs.rs`, `targets`). A doc line or
+  an attribute at the start of an old element whose token lies in a different new child than
+  the head of the element is no link of the element: it is a child of its own there. The
+  element and its new twin are one pair ("changed": its doc goes), and the doc line pairs with
+  the doc line of the new item, by the statement that writes its new parent.
+
+### The pairs and the origins agree
+
+- **The mechanism of the disagreement:** the pairs give an old element whose code goes into new
+  code (a hole of an edit inside a new block, `|p| b` becomes `|p| { b }`) a pair at a different
+  depth, "moved" by the statement of the hole (`depth.rs`). The origins took the carry of the
+  text only, and a hole inside its own edit has no carry, so they said "kept".
+- **A token that a pair "moved" takes to its new element is moved by a statement of that pair**
+  (`origins.rs`, `held_tokens`): the statement whose hole holds the old element, else the first
+  statement of the pair; the smallest such element decides. This holds for the code that goes
+  into new code and for an old doc run that a new item takes.
+- **The property "node images agree" checks it** (`originprops.rs`, `moved_pairs_agree`): each
+  old token that a pair "moved" takes into its new element (a token with an image of its own)
+  is moved or copied by a statement, or goes with its file to a new path. The tests check it on
+  each case, the dogfood test on each row, and the command `origins` on each file.
+
+### A doc line that moves and changes, two hits of `move comment`, and a `"` in a text
+
+- **A doc line that a move carries and an inner statement changes is "moved and changed"**
+  (`keptdocs.rs`, `Pairs::moved_docs`). The inner `text` writes the doc token again, so the old
+  token has no image. When the old doc line lies in a hole of the move, and it is the one doc
+  line that the inner statement removes while the new doc line is the one doc line that it
+  writes, the two are one pair, by the move and the inner statement. This holds for `move
+  comment "PART" to ANCHOR { text … }` and for `move { /// … } to ANCHOR { text … }`. A doc line
+  that a `text` changes at its place stays "changed".
+- **`move comment` with two or more hits names the file and the line of each hit**, and says
+  that a scope (`in fn x { move comment … }`) chooses one: the hits are searched in the scope of
+  the statement.
+- **A string of the intent file is a Rust string**: `\"` is a `"`, `\\` is a `\`, `\n` is a line
+  end. An answer prints the text of a `text`, a `comment`, or a `move comment` in that form
+  (`Shown::quoted`), so the writer can paste it back. A `text` changes the raw text of a string
+  literal: to match `\"` in the source, write `\\\"`.
