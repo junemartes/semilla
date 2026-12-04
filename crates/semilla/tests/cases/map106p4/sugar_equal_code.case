@@ -1,9 +1,8 @@
 note: R106.12-2, positive: sugar (a method call becomes a call by the path of the method), a new `let` for a value, and a block around a value; each entry is the syntax edit, and its compiled code is equal; the added block has no MIR element of its own, so it is an addition (R111.2-1), and the value that moves into it is a move (R111.1-1)
-must_match: ◆ f\d+ same code \(Semilla; R90\.2-1, equal MIR\): changed call: `items\.len\(\)` → `Vec::len\(items\)`
-must_match: ◆ f\d+ add \(Semilla; R90\.2-3, an added node with no MIR element of its own \(R111\.2-1\)[^\n]*\): added `block_expr` `\{ items\.first\(\) \}`
-must_match: ◆ f\d+ extract \(Semilla; R94\.3-1, equal MIR after the normal form[^\n]*\): extracted variable `twice`
-must_match: changed nodes: 5 in 4 entries, 1 real edits, 0 not mapped
-must_not_match: split by kind \(R92\.7-1\)
+command: verify
+must_match: equal: `depot::size` \(src/lib.rs:1\): equivalent \(proved by equal MIR\)
+must_match: equal: `depot::total` \(src/lib.rs:5\): equivalent \(proved by equal MIR\)
+must_match: equal: `depot::first` \(src/lib.rs:10\): equivalent \(proved by equal MIR\)
 === both Cargo.toml
 [package]
 name = "depot"
@@ -36,51 +35,92 @@ pub fn first(items: &[u32]) -> Option<&u32> {
         items.first()
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Use other forms of the same code." {
+    replace { items.len() } => { Vec::len(items) }
+    in fn total {
+        replace { a.wrapping_mul(2).wrapping_add(b) } => { let twice = a.wrapping_mul(2); twice.wrapping_add(b) }
+    }
+    wrap { items.first() } => { { … } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 3 equal MIR, 0 explained by claims, 0 MIR changes with no claim
-    equal MIR: `depot::first` (src/lib.rs:10)
-    equal MIR: `depot::size` (src/lib.rs:1)
-    equal MIR: `depot::total` (src/lib.rs:5)
-  changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 7 (2 statements); no proposal: 0 (0 hunks); changed nodes: 5 in 4 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::first`:
-  ◆ f3 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added `block_expr` `{ items.first() }` (each inner statement is a moved statement of the body) at `depot::first/S0` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::first`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::first, "{ items.first() }", "");`
-      equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
-      note: no compare: the entry has no MIR element of its own (R123-1); the compare of `depot::first` that holds it: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
-  transformations:
-  item `depot::first`:
-  ◆ f1 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::first` to the block `depot::first/S0/body`): moved statement `items.first()` from `depot::first/tail` to `depot::first/S0/body/tail` [semantics · code equal]
-      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `depot::first` to the block `depot::first/S0/body`; to confirm it: `s.body_changed(after::depot::first, "{ …", "{ { … }", "");`
-      equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
-  item `depot::size`:
-  ◆ f4 same code (Semilla; R90.2-1, equal MIR): changed call: `items.len()` → `Vec::len(items)` at `depot::size/tail` [semantics · code equal]
-      guaranteed by Semilla: same code
-      equivalence: equivalent (proved by equal MIR)
-  item `depot::total`:
-  ◆ f2 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `twice` = `a.wrapping_mul(2)` (1 use) at `depot::total/S0` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.body_changed(after::depot::total, "{ … …", "{ let twice = … ; twice …", "");`
-      equivalence: equivalent (proved by equal MIR)
-  cover: each of the 9 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 3 bodies
-    depot::first (src/lib.rs:10): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
-    depot::size (src/lib.rs:1): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
-    depot::total (src/lib.rs:5): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 0); groups 2 (1 to 1, 1 to 2); added 1; removed 0; moved 1; copied 0
+  changed lines by unit: added 2, group 5; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (replace 2, wrap 1); lines: new 2, removed 0, changed -2 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "Use other forms of the same code."
+  [1] replace { items.len() } => { Vec::len(items) }  (changed -1 +1)
+  [2] replace { a.wrapping_mul(2).wrapping_add(b) } => { let twice = a.wrapping_mul(2) …  (changed -1 +2)
+  [3] wrap { items.first() } => { { … } }  (new 2)
+
+step "Use other forms of the same code."
+  [1] replace { items.len() } => { Vec::len(items) }
+      src/lib.rs:2 -> 2 fn size
+      -    2  items.len()
+      +    2  Vec::len(items)
+  in fn total
+    [2] replace { a.wrapping_mul(2).wrapping_add(b) } => { let twice = a.wrapping_mul(2);
+        twice.wrapping_add(b) }
+        src/lib.rs:6 -> 6-7 fn total
+        -    6  a.wrapping_mul(2).wrapping_add(b)
+        +    6  let twice = a.wrapping_mul(2);
+        +    7  twice.wrapping_add(b)
+  [3] wrap { items.first() } => { { … } }
+      + src/lib.rs:11-13 fn first
+      +   11  {
+             … 1 line, kept from src/lib.rs:10-10 …
+      +   13  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (replace 2, wrap 1); lines: new 2, removed 0, changed -2 +3, moved 0, copied 0
+  flags: none
+  contents:
+  step "Use other forms of the same code."
+    [1] replace { items.len() } => { Vec::len(items) }  (changed -1 +1)
+    [2] replace { a.wrapping_mul(2).wrapping_add(b) } => { let twice = a.wrapping_mul(2) …  (changed -1 +2)
+    [3] wrap { items.first() } => { { … } }  (new 2)
+  remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::size` (src/lib.rs:1): equivalent (proved by equal MIR)
+    [2] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::total` (src/lib.rs:5): equivalent (proved by equal MIR)
+    [3] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::first` (src/lib.rs:10): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no proposal; 7 proposed by Semilla (2 statements)
-=== positions
-◆ f3 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added `block_expr` `{ items.first() }` (each inner statement is a moved statement of the body) at `depot::first/S0` [semantics · no compare]
-    lines: src/lib.rs:11-13
-◆ f1 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::first` to the block `depot::first/S0/body`): moved statement `items.first()` from `depot::first/tail` to `depot::first/S0/body/tail` [semantics · code equal]
-    lines: src/lib.rs:11-13, src/lib.rs:-10
-◆ f4 same code (Semilla; R90.2-1, equal MIR): changed call: `items.len()` → `Vec::len(items)` at `depot::size/tail` [semantics · code equal]
-    lines: src/lib.rs:2, src/lib.rs:-2
-◆ f2 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `twice` = `a.wrapping_mul(2)` (1 use) at `depot::total/S0` [move · code equal]
-    lines: src/lib.rs:6-7, src/lib.rs:-6
+result: accepted · 1 step · 3 statements
+
+~ workspace   (4 other)
+└─ ~ crate depot   (4 other)
+   ├─ ~ fn first   (1 other)
+   │  └─ + S0: { items . first () }   (1 other)
+   │     └─ ~ body: { items . first () }   (1 other)
+   │        └─ → tail: items . first ()
+   ├─ ~ fn size   (1 other)
+   │  └─ ~ tail: Vec :: len (items)   ⟦items.len()⟧→⟦Vec::len(items)⟧
+   └─ ~ fn total   (2 other)
+      ├─ + S0: let twice = a . wrapping_mul (2) ;
+      └─ ~ tail: twice . wrapping_add (b)   (1 other)
+         └─ ~ recv: twice   ⟦a.wrapping_mul(2)⟧→⟦twice⟧
+

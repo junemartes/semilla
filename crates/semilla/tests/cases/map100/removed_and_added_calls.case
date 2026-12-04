@@ -1,6 +1,7 @@
 note: design 100 (R100.2-1): two removed calls and two added calls of other callees in one region, each with a place of its own (no partner in the map of the locals): removed and added calls, not two changed call targets by the order of the region
 rule-: R100.2-1
-must_not_match: ~ call
+must_not_match: ~ call `
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -28,56 +29,86 @@ pub fn run(v: u32) -> u32 {
     let d = tock(v);
     c | d
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Use tick and tock." {
+    in fn run {
+        replace { let a = ping(v); let b = pong(v); a ^ b } => { let c = tick(v); let d = tock(v); c | d }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::run` (src/lib.rs:6): the full compare: `#[same(depot::run)] fn run_same() {}`; a difference: `#[change(depot::run)] fn run_change(v: u32) -> bool { … }` or `#[different(depot::run)] fn run_different() -> bool { … }`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 5 in 4 entries, 3 real edits, 0 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::run`:
-  ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed path `ping` → `tick` at `depot::run/S0/init/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 call (`tick`), −1 call (`ping`), +2 arrows, −2 arrows); to confirm it: `s.rewritten_in(after::depot::run, || before::depot::ping, || after::depot::tick, "");`
-      affected bodies: depot::run (with 2 other edits of this body)
-      graph: +1 call (`tick`), −1 call (`ping`), +2 arrows, −2 arrows
-      control flow: + call `tick` (src/lib.rs:7): return → call `tock`
-      control flow: − call `ping` (src/lib.rs:-7): return → call `pong`
-      control flow: + arrow entry (src/lib.rs:6) → call `tick` (src/lib.rs:7)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes alone; the body: MIR changes
-  ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): changed path `pong` → `tock` at `depot::run/S1/init/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 call (`tock`), −1 call (`pong`), +1 arrow, −1 arrow); to confirm it: `s.rewritten_in(after::depot::run, || before::depot::pong, || after::depot::tock, "");`
-      affected bodies: depot::run (with 2 other edits of this body)
-      graph: +1 call (`tock`), −1 call (`pong`), +1 arrow, −1 arrow
-      control flow: + call `tock` (src/lib.rs:8): return → return
-      control flow: − call `pong` (src/lib.rs:-8): return → return
-      equivalence: MIR changes alone; the body: MIR changes
-  ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `a ^ b` → `c | d` at `depot::run/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::depot::run, |a: _, b: _| a ^ b, |c: _, d: _| c | d, "");`
-      affected bodies: depot::run (with 2 other edits of this body)
-      graph: no graph change of its own
-      equivalence: MIR changes alone; the body: MIR changes
-  transformations:
-  item `depot::run`:
-  ◆ f1 same code (Semilla; R90.2-1, equal MIR; 2 nodes): `depot::run`: renamed locals `a` → `c`, `b` → `d`, 2 edit(s) [rename · code equal]
-      guaranteed by Semilla: same code
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::run (src/lib.rs:6): graph changes: +2 calls, −2 calls, +3 arrows, −3 arrows; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 1 (3 to 3); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "Use tick and tock."
+  [1] replace { let a = ping(v); let b = pong(v); a ^ b } => { let c = tick(v); let d  …  (changed -3 +3)
+
+step "Use tick and tock."
+  in fn run
+    [1] replace { let a = ping(v); let b = pong(v); a ^ b } => { let c = tick(v); let d = tock(v); c | d }
+        src/lib.rs:7-9 -> 7-9 fn run
+        -    7  let a = ping(v);
+        -    8  let b = pong(v);
+        -    9  a ^ b
+        +    7  let c = tick(v);
+        +    8  let d = tock(v);
+        +    9  c | d
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+  flags: none
+  contents:
+  step "Use tick and tock."
+    [1] replace { let a = ping(v); let b = pong(v); a ^ b } => { let c = tick(v); let d  …  (changed -3 +3)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::run` (src/lib.rs:6): graph changes: +2 calls, −2 calls, +3 arrows, −3 arrows; MIR changes
+              + call `depot::tick` (src/lib.rs:7)
+              + arrow call `depot::tick` (src/lib.rs:7) → call `depot::tock` (src/lib.rs:8) (return)
+              + call `depot::tock` (src/lib.rs:8)
+              + arrow call `depot::tock` (src/lib.rs:8) → return (src/lib.rs:10) (return)
+              − call `depot::ping` (src/lib.rs:-7)
+              − arrow call `depot::ping` (src/lib.rs:-7) → call `depot::pong` (src/lib.rs:-8) (return)
+              − call `depot::pong` (src/lib.rs:-8)
+              − arrow call `depot::pong` (src/lib.rs:-8) → return (src/lib.rs:-10) (return)
+              + arrow entry (src/lib.rs:6) → call `depot::tick` (src/lib.rs:7)
+              − arrow entry (src/lib.rs:-6) → call `depot::ping` (src/lib.rs:-7)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (3 statements)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed path `ping` → `tick` at `depot::run/S0/init/callee` [semantics · code different]
-    lines: src/lib.rs:7, src/lib.rs:-7
-◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): changed path `pong` → `tock` at `depot::run/S1/init/callee` [semantics · code different]
-    lines: src/lib.rs:8, src/lib.rs:-8
-◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `a ^ b` → `c | d` at `depot::run/tail` [semantics · code different]
-    lines: src/lib.rs:9, src/lib.rs:-9
-◆ f1 same code (Semilla; R90.2-1, equal MIR; 2 nodes): `depot::run`: renamed locals `a` → `c`, `b` → `d`, 2 edit(s) [rename · code equal]
-    lines: src/lib.rs:7-8, src/lib.rs:-7-8
+result: accepted · 1 step · 1 statement
+
+~ workspace   (5 other)
+└─ ~ crate depot   (5 other)
+   └─ ~ fn run   (5 other)
+      ├─ ~ S0: let c = tick (v) ;   (2 other)
+      │  ├─ ~ pat: c   ⟦a⟧→⟦c⟧
+      │  └─ ~ init: tick (v)   (1 other)
+      │     └─ ~ callee: tick   ⟦ping⟧→⟦tick⟧
+      ├─ ~ S1: let d = tock (v) ;   (2 other)
+      │  ├─ ~ pat: d   ⟦b⟧→⟦d⟧
+      │  └─ ~ init: tock (v)   (1 other)
+      │     └─ ~ callee: tock   ⟦pong⟧→⟦tock⟧
+      └─ ~ tail: c | d   ⟦a ^ b⟧→⟦c | d⟧
+

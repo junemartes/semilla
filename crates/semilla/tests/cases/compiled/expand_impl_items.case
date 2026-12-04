@@ -1,6 +1,7 @@
 note: defect 2 of batch 10c: a macro call in an impl block makes a method of the impl; the fact lists it, and the method of the impl itself is not in the list
 rule+: R63.2-6 R63.3-1
 rule-: R63.2-6
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -23,35 +24,63 @@ impl Cart {
     pub fn new() -> Self { Cart { sum: 0 } }
     field_get!(total, sum);
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add a getter of the total to the cart." {
+    add { field_get!(total, sum); }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::Cart::total` (src/lib.rs:1): no template: `shop::Cart::total` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 3 in the section of R92.4-1
-  compiled code that changes with no edit:
-  body `shop::Cart::total` (src/lib.rs:1): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: + entry (src/lib.rs:7): → return
-      control flow: + return (src/lib.rs:7)
-  syntax only:
-  item `shop::Cart::field_get!#0`:
-  ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `field_get!(total, sum)` (makes: `pub fn Cart::total`) [added · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("shop::Cart::field_get!#0", "");`
-      affected bodies: shop::Cart::total
-      expansion: `field_get!(total, sum)` at `shop::Cart::field_get!#0` (src/lib.rs:7): expansion added: makes `shop::Cart::total`
-  cover: each of the 1 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::Cart::total` (src/lib.rs:1): possible cause f1 (the entry adds or removes the body)
-  control flow: 1 body
-    shop::Cart::total (src/lib.rs:1): graph added: 2 points, 1 arrow; no edit in the body
-  expansions: 1 added
-    `field_get!(total, sum)` at `shop::Cart::field_get!#0` (src/lib.rs:7): expansion added: `macro_rules! field_get` (src/lib.rs:1): makes `shop::Cart::total`; the step adds the call or its input
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Add a getter of the total to the cart."
+  [1] add { field_get!(total, sum); }  (new 1)
+
+step "Add a getter of the total to the cart."
+  [1] add { field_get!(total, sum); }
+      + src/lib.rs:7 impl Cart
+      +    7  field_get!(total, sum);
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add a getter of the total to the cart."
+    [1] add { field_get!(total, sum); }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::Cart::total` (src/lib.rs:1): graph added: 2 points, 1 arrow; no edit in the body
+              + entry (src/lib.rs:7)
+              + arrow entry (src/lib.rs:7) → return (src/lib.rs:7)
+              + return (src/lib.rs:7)
+        expansion added ``field_get!(total, sum)`` (src/lib.rs:7): makes `shop::Cart::total`
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `field_get!(total, sum)` (makes: `pub fn Cart::total`) [added · code different]
-    lines: src/lib.rs:7
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate shop   (1 other)
+   └─ ~ struct Cart   (1 other)
+      └─ + macro field_get!#0
+

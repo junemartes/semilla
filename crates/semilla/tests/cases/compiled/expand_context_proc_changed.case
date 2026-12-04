@@ -2,7 +2,8 @@ note: batch 10n, part A: the step changes the code of the proc macro `depot::her
 rule+: R65.1-3
 rule-: R65.1-3 R65.1-4
 must_not_match: only the context of the call changes
-must_match: from `proc macro depot::here` \(depot/src/lib\.rs:4\)
+must_match: indirect: `shop::one` \(shop/src/lib\.rs:3\): possible cause \[1\] \(the expansion of a macro call\)
+command: verify
 === both Cargo.toml
 [workspace]
 members = ["shop", "depot"]
@@ -53,68 +54,76 @@ pub fn one() -> (u32, u32) {
 pub fn one() -> (u32, u32) {
     depot::here!(1)
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add one to the line of the call, and explain the value." {
+    replace { Span::call_site().line() as u32 } => { Span::call_site().line() as u32 + 1 }
+    add comment "// The line of the call is in its value." before { pub fn one … }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  ! build code changed in step 0: depot/src/lib.rs. It runs in the sandbox during each check, and it can change each result from step 0 on. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ! build code changed in this step; read this change first
-  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): depot/src/lib.rs: changed [build code · no code]
-      proposed by Semilla, not confirmed by the agent: a spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build
-      ! spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build
-      diff:
-        @@ line 5 @@
-        -     let line = Span::call_site().line() as u32;
-        +     let line = Span::call_site().line() as u32 + 1;
-  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `Span::call_site().line() as u32` → `Span::call_site().line() as u32 + 1` at `depot::here/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::depot::here, || Span::call_site().line() as u32, || Span::call_site().line() as u32 + 1, "");`
-      affected bodies: depot::here, shop::one
-      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
-      control flow: + check `overflow: Span::call_site().line() as u32 + 1` (depot/src/lib.rs:5): ok → call `Punct::new`, fail → panic `overflow`
-      control flow: + panic `overflow` (depot/src/lib.rs:5)
-      control flow: + arrow call `Span::line` (depot/src/lib.rs:5) → check `overflow: Span::call_site().line() as u32 + 1` (depot/src/lib.rs:5) (return)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes
-      expansion: `depot::here!(1)` at `shop::one/tail` (shop/src/lib.rs:4): expansion changed: changed literal `2u32` → `5u32` at `expansion/elems[1]` [semantics]
-  ◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::here` changes with no edit at its place: `Literal::u32_suffixed(line)` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-      affected bodies: depot::here
-      graph: no graph change of its own
-      note: lines 7; the cause: the edit of this body at depot/src/lib.rs:5 (the step changes no other input of the body) (with the build code of step 0)
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::here` (depot/src/lib.rs:4): no template: error[S0112]: the scope path `before::depot::here` names no item of the version
-    MIR changes with no claim: `shop::one` (shop/src/lib.rs:3): the full compare: `#[same(shop::one)] fn one_same() {}`; a difference: `#[change(shop::one)] fn one_change() -> bool { … }` or `#[different(shop::one)] fn one_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 5 entries, 3 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
-  real edits:
-  file `shop/src/lib.rs`:
-  ◆ f5 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `shop/src/lib.rs`: added `// The line of the call is in its value.` [docs · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("shop/src/lib.rs", "comment in 'shop/src/lib.rs': added '// The line of the call is in its value.'", "");`
-  transformations:
-  file `shop/src/lib.rs`:
-  ◆ f4 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `shop/src/lib.rs`: 1 changed line with equal tokens [layout · no code]
-      guaranteed by Semilla: same code
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 1 direct (1 with an indirect part: f3), 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::one` (shop/src/lib.rs:3): possible cause f1 (the expansion of a macro call)
-  control flow: 2 bodies
-    depot::here (depot/src/lib.rs:4): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
-    shop::one (shop/src/lib.rs:3): same graph; no edit in the body; MIR changes; the expansion of `depot::here!(1)` changes (semilla expand shop/src/lib.rs:4 --step 0)
-  expansions: 1 changed
-    `depot::here!(1)` at `shop::one/tail` (shop/src/lib.rs:4): expansion changed: `proc macro depot::here` (depot/src/lib.rs:4): changed literal `2u32` → `5u32` at `expansion/elems[1]` [semantics]; from `proc macro depot::here` (depot/src/lib.rs:4)
-  expanded code with no entry: open: a changed definition on its chain (`depot::here`: proc macro crate `depot`: the step changes `depot/src/lib.rs`): `2u32` → `5u32` in the expanded code of `depot::here!` at shop/src/lib.rs:4; a proposal, not a guarantee (R119-10)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Add one to the line of the call, and explain the value."
+  [1] replace { Span::call_site().line() as u32 } => { Span::call_site().line() as u32 …  (changed -1 +1)
+  [2] add comment "// The line of the call is in its value." before { pub fn one … }  (no own lines)
+
+step "Add one to the line of the call, and explain the value."
+  [1] replace { Span::call_site().line() as u32 } => { Span::call_site().line() as u32 + 1 }
+      depot/src/lib.rs:5 -> 5 fn here
+      -    5  let line = Span::call_site().line() as u32;
+      +    5  let line = Span::call_site().line() as u32 + 1;
+  [2] add comment "// The line of the call is in its value." before { pub fn one … }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+! build code changed in step 0 (depot/src/lib.rs). The check ran it in the sandbox. It can change each result from step 0 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add one to the line of the call, and explain the value."
+    [1] replace { Span::call_site().line() as u32 } => { Span::call_site().line() as u32 …  (changed -1 +1)
+    [2] add comment "// The line of the call is in its value." before { pub fn one … }  (no own lines)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::here` (depot/src/lib.rs:4): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+              + check `overflow: Span::call_site().line() as u32 + 1` (depot/src/lib.rs:5)
+              + arrow check `overflow: Span::call_site().line() as u32 + 1` (depot/src/lib.rs:5) → call `proc_macro::Punct::new` (depot/src/lib.rs:7) (ok)
+              + arrow check `overflow: Span::call_site().line() as u32 + 1` (depot/src/lib.rs:5) → panic `overflow` (depot/src/lib.rs:5) (fail)
+              + panic `overflow` (depot/src/lib.rs:5)
+              + arrow call `proc_macro::Span::line` (depot/src/lib.rs:5) → check `overflow: Span::call_site().line() as u32 + 1` (depot/src/lib.rs:5) (return)
+              − arrow call `proc_macro::Span::line` (depot/src/lib.rs:-5) → call `proc_macro::Punct::new` (depot/src/lib.rs:-7) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] no code: no pair of the statement is in Rust code
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::one` (shop/src/lib.rs:3): possible cause [1] (the expansion of a macro call); same graph; no edit in the body; MIR changes; the expansion of `depot::here!(1)` changes (semilla expand shop/src/lib.rs:4 --step 0)
+    expansion changed ``depot::here!(1)`` (shop/src/lib.rs:4): changed literal `2u32` → `5u32` at `expansion/elems[1]` [semantics]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
-=== positions
-◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): depot/src/lib.rs: changed [build code · no code]
-    no position
-◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `Span::call_site().line() as u32` → `Span::call_site().line() as u32 + 1` at `depot::here/S0/init` [semantics · code different]
-    lines: depot/src/lib.rs:5, depot/src/lib.rs:-5
-◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::here` changes with no edit at its place: `Literal::u32_suffixed(line)` [indirect · code different]
-    no position
-◆ f5 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `shop/src/lib.rs`: added `// The line of the call is in its value.` [docs · no code]
-    lines: shop/src/lib.rs:1
-◆ f4 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `shop/src/lib.rs`: 1 changed line with equal tokens [layout · no code]
-    lines: shop/src/lib.rs:2
+result: accepted · 1 step · 2 statements · build code changed from step 0
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn here   (1 other)
+      └─ ~ S0: let line = Span :: call_site () . line () as u32 …   (1 other)
+         └─ ~ init: Span :: call_site () . line () as u32 + 1   ⟦Span::call_site().line() as u32⟧→⟦Span::call_site().line() as u32 + 1⟧
+

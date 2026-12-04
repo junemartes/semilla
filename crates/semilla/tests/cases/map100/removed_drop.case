@@ -1,6 +1,7 @@
 note: design 100 (R100.6-1): a removed value with drop glue gives a removed drop point in the entry of the removed `let`
 rule+: R100.6-1
 must_match: −1 drop
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -15,42 +16,94 @@ pub fn count(n: usize) -> usize {
 pub fn count(n: usize) -> usize {
     n + 1
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Remove the names." {
+    remove { let names: Vec<String> = Vec::new(); }
+    replace { names.len() } => { 1 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::count` (src/lib.rs:1): the full compare: `#[same(depot::count)] fn count_same() {}`; a difference: `#[change(depot::count)] fn count_change(n: usize) -> bool { … }` or `#[different(depot::count)] fn count_different() -> bool { … }`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 11 in entries (1 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::count`:
-  ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `names.len()` → `1` at `depot::count/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<String>::len`), 1 changed check (`overflow: n + names.len()` → `overflow: n + 1`, implicit), −1 arrow); to confirm it: `s.rewritten_in(after::depot::count, |names: Vec<String>| names.len(), || 1, "");`
-      affected bodies: depot::count (with 1 other edit of this body)
-      graph: −1 call (`Vec::<String>::len`), 1 changed check (`overflow: n + names.len()` → `overflow: n + 1`, implicit), −1 arrow
-      control flow: − call `Vec::<String>::len` (src/lib.rs:-3): return → check `overflow: n + names.len()`
-      control flow: ~ check `overflow: n + names.len()` → `overflow: n + 1` (src/lib.rs:-3, src/lib.rs:2)
-      equivalence: MIR changes alone; the body: MIR changes
-  ◆ f2 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `let names: Vec<String> = Vec::new();` at `depot::count/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::count`; Semilla found no partner; to confirm it: `s.deleted_in(before::depot::count, "let names: Vec<String> = Vec::new();", "");`
-      affected bodies: depot::count (with 1 other edit of this body)
-      graph: −1 call (`Vec::<String>::new`), −1 drop (`names: alloc::vec::Vec<alloc::string::String>`), +2 arrows, −4 arrows
-      control flow: − call `Vec::<String>::new` (src/lib.rs:-2): return → call `Vec::<String>::len`
-      control flow: − drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-4): → return
-      control flow: + arrow entry (src/lib.rs:1) → check `overflow: n + 1` (src/lib.rs:2)
-      control flow: … 3 more (semilla expand --step 0)
-      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::count (src/lib.rs:1): graph changes: −2 calls, −1 drop, 1 changed check, +2 arrows, −5 arrows; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 1; moved 0; copied 0
+  changed lines by unit: one to one 2, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 1, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Remove the names."
+  [1] remove { let names: Vec<String> = Vec::new(); }  (removed 1)
+  [2] replace { names.len() } => { 1 }  (changed -1 +1)
+
+step "Remove the names."
+  [1] remove { let names: Vec<String> = Vec::new(); }
+      - src/lib.rs:2 fn count
+      -    2  let names: Vec<String> = Vec::new();
+  [2] replace { names.len() } => { 1 }
+      src/lib.rs:3 -> 2 fn count
+      -    3  n + names.len()
+      +    2  n + 1
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 1, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Remove the names."
+    [1] remove { let names: Vec<String> = Vec::new(); }  (removed 1)
+    [2] replace { names.len() } => { 1 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::count` (src/lib.rs:1): graph changes: −2 calls, −1 drop, 1 changed check, +2 arrows, −5 arrows; MIR changes
+              − call `alloc::vec::Vec::<alloc::string::String>::new` (src/lib.rs:-2)
+              − arrow call `alloc::vec::Vec::<alloc::string::String>::new` (src/lib.rs:-2) → call `alloc::vec::Vec::<alloc::string::String>::len` (src/lib.rs:-3) (return)
+              − call `alloc::vec::Vec::<alloc::string::String>::len` (src/lib.rs:-3)
+              − arrow call `alloc::vec::Vec::<alloc::string::String>::len` (src/lib.rs:-3) → check `overflow: n + names.len()` (src/lib.rs:-3) (return)
+              − drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-4)
+              − arrow drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-4) → return (src/lib.rs:-4)
+              ~ check `overflow: n + names.len()` → `overflow: n + 1` (src/lib.rs:-3, src/lib.rs:2)
+              + arrow entry (src/lib.rs:1) → check `overflow: n + 1` (src/lib.rs:2)
+              + arrow check `overflow: n + 1` (src/lib.rs:2) → return (src/lib.rs:3) (ok)
+              − arrow entry (src/lib.rs:-1) → call `alloc::vec::Vec::<alloc::string::String>::new` (src/lib.rs:-2)
+              − arrow check `overflow: n + names.len()` (src/lib.rs:-3) → drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-4) (ok)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::count` (src/lib.rs:1): graph changes: −2 calls, −1 drop, 1 changed check, +2 arrows, −5 arrows; MIR changes
+              − call `alloc::vec::Vec::<alloc::string::String>::new` (src/lib.rs:-2)
+              − arrow call `alloc::vec::Vec::<alloc::string::String>::new` (src/lib.rs:-2) → call `alloc::vec::Vec::<alloc::string::String>::len` (src/lib.rs:-3) (return)
+              − call `alloc::vec::Vec::<alloc::string::String>::len` (src/lib.rs:-3)
+              − arrow call `alloc::vec::Vec::<alloc::string::String>::len` (src/lib.rs:-3) → check `overflow: n + names.len()` (src/lib.rs:-3) (return)
+              − drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-4)
+              − arrow drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-4) → return (src/lib.rs:-4)
+              ~ check `overflow: n + names.len()` → `overflow: n + 1` (src/lib.rs:-3, src/lib.rs:2)
+              + arrow entry (src/lib.rs:1) → check `overflow: n + 1` (src/lib.rs:2)
+              + arrow check `overflow: n + 1` (src/lib.rs:2) → return (src/lib.rs:3) (ok)
+              − arrow entry (src/lib.rs:-1) → call `alloc::vec::Vec::<alloc::string::String>::new` (src/lib.rs:-2)
+              − arrow check `overflow: n + names.len()` (src/lib.rs:-3) → drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-4) (ok)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `names.len()` → `1` at `depot::count/tail/rhs` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-3
-◆ f2 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `let names: Vec<String> = Vec::new();` at `depot::count/S0` [semantics · code different]
-    lines: src/lib.rs:-2
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   └─ ~ fn count   (2 other)
+      ├─ ~ tail: n + 1   (1 other)
+      │  └─ ~ rhs: 1   ⟦names.len()⟧→⟦1⟧
+      └─ − S0: let names : Vec < String > = Vec :: new () ;
+

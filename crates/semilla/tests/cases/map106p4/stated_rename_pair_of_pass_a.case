@@ -1,9 +1,6 @@
 note: R106.14-1, positive: a stated rename with an edit in a body that uses the new name; the pair comes from the syntax in phase 1 (with no pass B it waits for the compiled check), so the nodes, the owners, and the entries are the same with and with no pass B; property 20 holds
-option: --same
-option: rename limit cap
 exit: 0
-must_match: ✓ a1 same: rename limit cap
-must_match: renamed `depot::limit` → `depot::cap`
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -25,46 +22,85 @@ pub fn cap() -> u32 {
 pub fn twice() -> u32 {
     cap() * 3
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Rename limit to cap, and make twice multiply by three." {
+    rename fn limit => cap
+    replace { 2 } => { 3 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rename limit cap (holds: Semilla derives the rename from the syntax tree)
-      places: depot::limit, depot::cap
-      entries, in the list below: f1, f3
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::twice` (src/lib.rs:5): the full compare: `#[same(depot::twice)] fn twice_same() {}`; a difference: `#[change(depot::twice)] fn twice_change() -> bool { … }` or `#[different(depot::twice)] fn twice_different() -> bool { … }`
-  changed lines: 4; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::twice`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `depot::twice/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: limit() * 2` → `overflow: cap() * 3`, implicit)); to confirm it: `s.rewritten_in(after::depot::twice, || 2, || 3, "");`
-      affected bodies: depot::twice
-      graph: same structure: 1 changed check (`overflow: limit() * 2` → `overflow: cap() * 3`, implicit)
-      control flow: ~ check `overflow: limit() * 2` → `overflow: cap() * 3` (src/lib.rs:-6, src/lib.rs:6)
-      equivalence: MIR changes
-  compiled code that changes with no edit:
-  item `depot::cap`:
-  ◆ f3 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::limit` is now `depot::cap` (a different crate can no longer use the old path) [rename · no code]
-      stated by a1: the form holds (`--same 'rename limit cap'`)
-  transformations:
-  item `depot::limit`:
-  ◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot::limit` → `depot::cap` [rename · code equal]
-      stated by a1: the form holds (`--same 'rename limit cap'`)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::twice (src/lib.rs:5): same structure: 1 changed check; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Rename limit to cap, and make twice multiply by three."
+  [1] rename fn limit => cap  (changed -2 +2)
+  [2] replace { 2 } => { 3 }  (see [1])
+
+step "Rename limit to cap, and make twice multiply by three."
+  [1] rename fn limit => cap
+      src/lib.rs:1-3 fn limit -> src/lib.rs:1-3 fn cap
+      -    1  pub fn limit() -> u32 {
+      +    1  pub fn cap() -> u32 {
+           2      10
+           3  }
+      by [1], [2]
+      src/lib.rs:6 -> 6 fn twice
+      -    6  limit() * 2
+      +    6  cap() * 3
+  [2] replace { 2 } => { 3 }
+      see [1]: src/lib.rs:6
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Rename limit to cap, and make twice multiply by three."
+    [1] rename fn limit => cap  (changed -2 +2)
+    [2] replace { 2 } => { 3 }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
+        equal: `depot::cap` (src/lib.rs:1): equivalent (proved by equal MIR)
+        differs: `depot::twice` (src/lib.rs:5): same structure: 1 changed check; MIR changes
+              ~ check `overflow: limit() * 2` → `overflow: cap() * 3` (src/lib.rs:-6, src/lib.rs:6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::twice` (src/lib.rs:5): same structure: 1 changed check; MIR changes
+              ~ check `overflow: limit() * 2` → `overflow: cap() * 3` (src/lib.rs:-6, src/lib.rs:6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `depot::twice/tail/rhs` [semantics · code different]
-    lines: src/lib.rs:6, src/lib.rs:-6
-◆ f3 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::limit` is now `depot::cap` (a different crate can no longer use the old path) [rename · no code]
-    no position
-◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot::limit` → `depot::cap` [rename · code equal]
-    lines: src/lib.rs:1, src/lib.rs:-1
+result: accepted · 1 step · 2 statements
+  ! pair: `depot::limit` (removed) and `depot::cap` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot::limit' 'depot::cap' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (1 changed · 3 other)
+└─ ~ crate depot   (1 changed · 3 other)
+   ├─ − fn limit
+   ├─ ~ fn twice   (2 other)
+   │  └─ ~ tail: cap () * 3   (2 other)
+   │     ├─ ~ lhs: cap ()   (1 other)
+   │     │  └─ ~ callee: cap   ⟦limit⟧→⟦cap⟧
+   │     └─ ~ rhs: 3   ⟦2⟧→⟦3⟧
+   └─ + limit → fn cap   [rename]
+

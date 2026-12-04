@@ -4,6 +4,7 @@ rule-: R61.5-2
 rule+: R61.5-3
 rule-: R61.5-4
 rule+: R61.6-2
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -19,46 +20,86 @@ pub fn quote(n: u32, p: u32) -> u32 {
     let total = n * p;
     if total >= 100 { total - 5 } else { total }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Name the total and include 100." {
+    in fn quote { rename t => total }
+    replace { t > 100 } => { total >= 100 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::quote` (src/lib.rs:1): the full compare: `#[same(shop::quote)] fn quote_same() {}`; a difference: `#[change(shop::quote)] fn quote_change(n: u32, p: u32) -> bool { … }` or `#[different(shop::quote)] fn quote_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (1 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
-  real edits:
-  item `shop::quote`:
-  ◆ f1 replace (Semilla; R134-1, the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body): changed pattern `t` → `total` at `shop::quote/S0/pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::shop::quote, |n: u32, p: u32| { let t = n * p; }, |n: u32, p: u32| { let total = n * p; }, "");`
-      affected bodies: shop::quote (with 1 other edit of this body)
-      graph: no graph change of its own
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): change condition `t > 100` → `total >= 100` at `shop::quote/S1/cond` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`t > 100` → `total >= 100`)); to confirm it: `s.rewritten_in(after::shop::quote, |t: _| t > 100, |total: _| total >= 100, "");`
-      affected bodies: shop::quote (with 1 other edit of this body)
-      graph: same structure: 1 changed condition (`t > 100` → `total >= 100`)
-      control flow: ~ branch `t > 100` → `total >= 100` (src/lib.rs:-3, src/lib.rs:3)
-      equivalence: MIR changes alone; the body: MIR changes
-  transformations:
-  item `shop::quote`:
-  ◆ f3 same code (Semilla; R90.2-1, equal MIR; 2 nodes): 2 site(s): changed path `t` → `total` [semantics · code equal]
-      guaranteed by Semilla: same code
-      in: shop::quote (2)
-      graph: no change after the check: the equal MIR of the node (same code) explains 1 graph change(s)
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::quote (src/lib.rs:1): same structure: 1 changed condition (`t > 100` → `total >= 100`); explained by f3 (1 graph change); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 5 (own tokens 4); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Name the total and include 100."
+  [1] rename t => total  (changed -2 +2)
+  [2] replace { t > 100 } => { total >= 100 }  (no own lines)
+
+step "Name the total and include 100."
+  in fn quote
+    [1] rename t => total
+        src/lib.rs:2 -> 2 fn quote
+        -    2  let t = n * p;
+        +    2  let total = n * p;
+        src/lib.rs:3 -> 3 fn quote
+        -    3  if t > 100 { t - 5 } else { t }
+        +    3  if total >= 100 { total - 5 } else { total }
+  [2] replace { t > 100 } => { total >= 100 }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Name the total and include 100."
+    [1] rename t => total  (changed -2 +2)
+    [2] replace { t > 100 } => { total >= 100 }  (no own lines)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::quote` (src/lib.rs:1): same structure: 1 changed condition (`t > 100` → `total >= 100`); explained by f3 (1 graph change); MIR changes
+            same structure: 1 changed condition, 1 changed check
+              ~ branch `t > 100` → `total >= 100` (src/lib.rs:-3, src/lib.rs:3)
+              ~ check `overflow: t - 5` → `overflow: total - 5` (src/lib.rs:-3, src/lib.rs:3)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::quote` (src/lib.rs:1): same structure: 1 changed condition (`t > 100` → `total >= 100`); explained by f3 (1 graph change); MIR changes
+            same structure: 1 changed condition, 1 changed check
+              ~ branch `t > 100` → `total >= 100` (src/lib.rs:-3, src/lib.rs:3)
+              ~ check `overflow: t - 5` → `overflow: total - 5` (src/lib.rs:-3, src/lib.rs:3)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 replace (Semilla; R134-1, the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body): changed pattern `t` → `total` at `shop::quote/S0/pat` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): change condition `t > 100` → `total >= 100` at `shop::quote/S1/cond` [semantics · code different]
-    lines: src/lib.rs:3, src/lib.rs:-3
-◆ f3 same code (Semilla; R90.2-1, equal MIR; 2 nodes): 2 site(s): changed path `t` → `total` [semantics · code equal]
-    lines: src/lib.rs:3, src/lib.rs:-3
+result: accepted · 1 step · 2 statements
+
+~ workspace   (4 other)
+└─ ~ crate shop   (4 other)
+   └─ ~ fn quote   (4 other)
+      ├─ ~ S0: let total = n * p ;   (1 other)
+      │  └─ ~ pat: total   ⟦t⟧→⟦total⟧
+      └─ ~ S1: if total >= 100 { total - 5 } else { total }   (3 other)
+         ├─ ~ cond: total >= 100   ⟦t > 100⟧→⟦total >= 100⟧
+         ├─ ~ then: { total - 5 }   (1 other)
+         │  └─ ~ tail: total - 5   (1 other)
+         │     └─ ~ lhs: total   ⟦t⟧→⟦total⟧
+         └─ ~ else: { total }   (1 other)
+            └─ ~ tail: total   ⟦t⟧→⟦total⟧
+

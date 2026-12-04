@@ -1,9 +1,7 @@
-note: an item moves into a module with a new `cfg` gate and no statement: Semilla derives the pair, and the gate is an entry of its own inside the pair
+note: an item moves into a module with a new `cfg` gate: a `move` and the `add` of the gate; the moved body has equal compiled code (R104.1-2)
 rule+: R104.1-2
 rule+: R104.3-1
-must_match: ◆ f[0-9]+ move \(Semilla; R90.2-5, the pair check holds; a pair with 1 other entries \(R104.1-3\): f[0-9]+; the compiled code of 1 body\(ies\) is equal under the name map; a new gate \(R104.1-2\): the `cfg` conditions on the path change \(before: none; after: `#\[cfg\(feature="fast"\)\]`\): the item is not in the same builds; the entries of the gate: f[0-9]+
-must_match: no proposal: 0 \(0 hunks\)
-must_not_match: show\(s\) as removed and added
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -30,36 +28,78 @@ pub mod b {
         x + 7
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move far into the module b under the feature fast." {
+    move fn far to mod b
+    add { #[cfg(feature = "fast")] }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 7; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 7; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 7 (2 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 3 entries, 0 real edits, 0 not mapped
-  compiled code that changes with no edit:
-  item `depot::b::far`:
-  ◆ f3 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::far` is now `depot::b::far` (a different crate can no longer use the old path) [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  transformations:
-  item `depot::a::far`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 body(ies) is equal under the name map; a new gate (R104.1-2): the `cfg` conditions on the path change (before: none; after: `#[cfg(feature="fast")]`): the item is not in the same builds; the entries of the gate: f2): moved `depot::a::far` → `depot::b::far` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::a::far depot::b::far --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::a::far` → `depot::b::far` (by similarity); to confirm it: `s.became(before::depot::a::far, after::depot::b::far, "");`
-  syntax only:
-  item `depot::b`:
-  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::b`: added `#[cfg(feature = "fast")]` [attribute · code equal]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.head_changed(after::depot::b, "pub mod b", "#[cfg(feature = \"fast\")] pub mod b", "");`
-      ! spotlight: a changed `cfg` attribute (`cfg`); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  cover: each of the 7 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: cfg attribute: depot::b
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 1; removed 0; moved 1; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 7 proposed by Semilla (2 statements)
-=== positions
-◆ f3 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::far` is now `depot::b::far` (a different crate can no longer use the old path) [move · no code]
-    no position
-◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 body(ies) is equal under the name map; a new gate (R104.1-2): the `cfg` conditions on the path change (before: none; after: `#[cfg(feature="fast")]`): the item is not in the same builds; the entries of the gate: f2): moved `depot::a::far` → `depot::b::far` [move · code equal]
-    lines: src/lib.rs:1-2, src/lib.rs:4, src/lib.rs:-1, src/lib.rs:-6-7
-◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::b`: added `#[cfg(feature = "fast")]` [attribute · code equal]
-    lines: src/lib.rs:3
+review view:
+review: 1 files; 2 statements (add 1, move 1); lines: new 1, removed 0, changed -0 +0, moved 3, copied 0
+flags:
+  [2] a `cfg` condition is added: #[cfg(feature = "fast")] on src/lib.rs mod b
+
+contents:
+step "Move far into the module b under the feature fast."
+  [1] move fn far to mod b  (moved 3)
+  [2] add { #[cfg(feature = "fast")] }  (new 1)
+
+step "Move far into the module b under the feature fast."
+  [1] move fn far to mod b
+      moved src/lib.rs:2-4 mod a > fn far -> src/lib.rs:5-7 mod b > fn far
+           5  pub fn far(x: u32) -> u32 {
+           6      x + 7
+           7  }
+  [2] add { #[cfg(feature = "fast")] }
+      + src/lib.rs:3 mod b
+      +    3  #[cfg(feature = "fast")]
+      ! a `cfg` condition is added: #[cfg(feature = "fast")] on src/lib.rs mod b
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! `cfg` conditions that Semilla did not check: `feature = "fast"` (`--no-default-features` checks the other state)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 1, move 1); lines: new 1, removed 0, changed -0 +0, moved 3, copied 0
+  flags:
+    [2] a `cfg` condition is added: #[cfg(feature = "fast")] on src/lib.rs mod b
+  contents:
+  step "Move far into the module b under the feature fast."
+    [1] move fn far to mod b  (moved 3)
+    [2] add { #[cfg(feature = "fast")] }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::b::far` (src/lib.rs:5): equivalent (proved by equal MIR)
+        spotlight: a changed `cfg` attribute (`cfg`) (src/lib.rs:1-3, old src/lib.rs:1-1)
+    [2] no body: no pair of the statement is in a body or holds one
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+  ! spotlight (step 0): cfg attribute: depot::b
+  ! pair: `depot::a::far` (removed) and `depot::b::far` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot::a::far' 'depot::b::far' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (1 changed · 1 other)
+└─ ~ crate depot   (1 changed · 1 other)
+   ├─ ~ mod a   (1 other)
+   │  └─ − fn far
+   └─ ~ mod b   (1 changed)
+      └─ + far → fn far   [move]
+

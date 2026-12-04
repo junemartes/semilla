@@ -1,5 +1,6 @@
 note: R106.22-1, negative: only the manifest changes (no overflow checks in `dev`): the compiled code of `add` changes with no edit and no entry of the source as a cause, so its class is "no cause in the source", not direct and not indirect
-must_match: map check: 1 compiled difference\(s\): 0 direct, 0 indirect, 1 with no cause in the source; 0 mismatch\(es\)
+command: verify
+must_match: map check: 1 compiled difference\(s\): 0 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch\(es\)
 must_match: no cause in the source: `shop::add` \(src/lib.rs:1\): the build configuration changes
 must_not_match: map check mismatch
 === old Cargo.toml
@@ -19,35 +20,63 @@ overflow-checks = false
 pub fn add(x: u32, y: u32) -> u32 {
     x + y
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Turn off the overflow checks of the dev profile." {
+    file "Cargo.toml" changed
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::add` (src/lib.rs:1): the full compare: `#[same(shop::add)] fn add_same() {}`; a difference: `#[change(shop::add)] fn add_change(x: u32, y: u32) -> bool { … }` or `#[different(shop::add)] fn add_different() -> bool { … }`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 6 in the section of R92.4-1
-  real edits:
-  file `Cargo.toml`:
-  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: profile.dev.overflow-checks added (false) [manifest · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a build setting (profile, patch, features, lints, or a target table); a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate; to confirm it: `s.reason_for("Cargo.toml:profile.dev.overflow-checks", "");`
-      affected bodies: shop::add
-      graph: no graph change of its own
-      ! spotlight: a build setting (profile, patch, features, lints, or a target table); a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate; it needs a reason: --reason 'Cargo.toml:profile.dev.overflow-checks=…'
-  compiled code that changes with no edit:
-  body `shop::add` (src/lib.rs:1): graph: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: − check `overflow: x + y` (src/lib.rs:-2): ok → return, fail → panic `overflow`
-      control flow: − panic `overflow` (src/lib.rs:-2)
-      control flow: + arrow entry (src/lib.rs:1) → return (src/lib.rs:3)
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -0 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "Turn off the overflow checks of the dev profile."
+  [1] "Cargo.toml" changed  (changed -0 +3)
+
+step "Turn off the overflow checks of the dev profile."
+  [1] "Cargo.toml" changed
+      Cargo.toml
+           3  version = "0.1.0"
+           4  edition = "2021"
+      +    5  
+      +    6  [profile.dev]
+      +    7  overflow-checks = false
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -0 +3, moved 0, copied 0
+  flags: none
+  contents:
+  step "Turn off the overflow checks of the dev profile."
+    [1] "Cargo.toml" changed  (changed -0 +3)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+  map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
     no cause in the source: `shop::add` (src/lib.rs:1): the build configuration changes
-  control flow: 1 body
-    shop::add (src/lib.rs:1): graph changes: −1 check, −1 panic, +1 arrow, −3 arrows; no edit in the body; MIR changes
+    spotlight: a build setting (profile, patch, features, lints, or a target table); a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate (Cargo.toml:5-7); no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: profile.dev.overflow-checks added (false) [manifest · code different]
-    lines: Cargo.toml:5-7
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ files   (1 other)
+   └─ ~ Cargo.toml
+

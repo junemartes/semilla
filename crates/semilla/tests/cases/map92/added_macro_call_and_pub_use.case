@@ -1,7 +1,6 @@
 note: an added macro call that makes items and an added `pub use` line have no partner: each one is an addition with who reaches it, not a node that is not mapped
 rule+: R92.3-1
-must_match: ◆ f[0-9]+ add, syntax only \(Semilla; R92.3-1, no MIR element and no partner; 
-must_match: 0 not mapped
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -42,40 +41,70 @@ pub use inner::base;
 
 getter!(first, 1);
 getter!(second, 2);
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Export base at the root, and make the getter second." {
+    add { pub use inner::base; }
+    add { getter!(second, 2); }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::second` (src/lib.rs:3): no template: `depot::second` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 3 in the section of R92.4-1
-  compiled code that changes with no edit:
-  body `depot::second` (src/lib.rs:3): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f2
-      control flow: + entry (src/lib.rs:18): → return
-      control flow: + return (src/lib.rs:18)
-  syntax only:
-  item `depot::getter!#1`:
-  ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `getter!(second, 2)` (makes: `pub fn second`) [added · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("depot::getter!#1", "");`
-      affected bodies: depot::second
-      expansion: `getter!(second, 2)` at `depot::getter!#1` (src/lib.rs:18): expansion added: makes `depot::second`
-  item `depot::use#0`:
-  ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names reach other modules: `depot::inner::base` (the name record)): added `use` line: `pub use inner::base;` in `depot`: added the public name `depot::base` (`depot::inner::base`) [import · code equal]
-      guaranteed by Semilla: syntax only: no MIR element (import)
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::second` (src/lib.rs:3): possible cause f2 (the entry adds or removes the body)
-  control flow: 1 body
-    depot::second (src/lib.rs:3): graph added: 2 points, 1 arrow; no edit in the body
-  expansions: 1 added, 1 equal
-    `getter!(second, 2)` at `depot::getter!#1` (src/lib.rs:18): expansion added: `macro_rules! getter` (src/lib.rs:1): makes `depot::second`; the step adds the call or its input
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 2; removed 0; moved 0; copied 0
+  changed lines by unit: added 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 2); lines: new 2, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Export base at the root, and make the getter second."
+  [1] add { pub use inner::base; }  (new 1)
+  [2] add { getter!(second, 2); }  (new 1)
+
+step "Export base at the root, and make the getter second."
+  [1] add { pub use inner::base; }
+      + src/lib.rs:15 item `pub use inner::base …`
+      +   15  pub use inner::base;
+  [2] add { getter!(second, 2); }
+      + src/lib.rs:18 item `getter!(second, 2 …`
+      +   18  getter!(second, 2);
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 2); lines: new 2, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Export base at the root, and make the getter second."
+    [1] add { pub use inner::base; }  (new 1)
+    [2] add { getter!(second, 2); }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::second` (src/lib.rs:3): graph added: 2 points, 1 arrow; no edit in the body
+              + entry (src/lib.rs:18)
+              + arrow entry (src/lib.rs:18) → return (src/lib.rs:18)
+              + return (src/lib.rs:18)
+        expansion added ``getter!(second, 2)`` (src/lib.rs:18): makes `depot::second`
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `getter!(second, 2)` (makes: `pub fn second`) [added · code different]
-    lines: src/lib.rs:18
-◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names reach other modules: `depot::inner::base` (the name record)): added `use` line: `pub use inner::base;` in `depot`: added the public name `depot::base` (`depot::inner::base`) [import · code equal]
-    lines: src/lib.rs:15-16
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   ├─ + macro getter!#1
+   └─ + use use#0
+

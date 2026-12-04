@@ -1,5 +1,6 @@
 rule-: R61.10-1
 note: a statement taken out into a variable is equivalent
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -14,28 +15,63 @@ pub fn total(n: u32, p: u32) -> u32 {
     let sum = n * p;
     sum + 1
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Take the product out into a variable." {
+    replace { n * p + 1 } => { let sum = n * p; sum + 1 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
-    equal MIR: `shop::total` (src/lib.rs:1)
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
-  transformations:
-  item `shop::total`:
-  ◆ f1 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `sum` = `n * p` (1 use) at `shop::total/S0` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.body_changed(after::shop::total, "{ n * p + 1 }", "{ let sum = n * p; sum + 1 }", "");`
-      graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
-      equivalence: equivalent (proved by equal MIR)
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::total (src/lib.rs:1): same structure: explained by f1 (1 graph change); equivalent (proved by equal MIR)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 1 (1 to 2); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Take the product out into a variable."
+  [1] replace { n * p + 1 } => { let sum = n * p; sum + 1 }  (changed -1 +2)
+
+step "Take the product out into a variable."
+  [1] replace { n * p + 1 } => { let sum = n * p; sum + 1 }
+      src/lib.rs:2 -> 2-3 fn total
+      -    2  n * p + 1
+      +    2  let sum = n * p;
+      +    3  sum + 1
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Take the product out into a variable."
+    [1] replace { n * p + 1 } => { let sum = n * p; sum + 1 }  (changed -1 +2)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::total` (src/lib.rs:1): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
-=== positions
-◆ f1 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `sum` = `n * p` (1 use) at `shop::total/S0` [move · code equal]
-    lines: src/lib.rs:2-3, src/lib.rs:-2
+result: accepted · 1 step · 1 statement
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   └─ ~ fn total   (2 other)
+      ├─ + S0: let sum = n * p ;
+      └─ ~ tail: sum + 1   (1 other)
+         └─ ~ lhs: sum   ⟦n * p⟧→⟦sum⟧
+

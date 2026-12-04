@@ -1,6 +1,7 @@
 note: design 100: a constant block (a nested body) follows the same rules: two calls in a new order in the block pair with their own callees
 rule+: R100.1-1
 must_not_match: changed call target
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -20,62 +21,71 @@ const fn large(n: u32) -> u32 { n * 2 }
 pub fn cap() -> u32 {
     const { large(4) * 10 + small(3) }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Swap the two calls in the constant block." {
+    rewrite { $a * 10 + $b } => { $b * 10 + $a }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::cap` (src/lib.rs:4): the full compare: `#[same(depot::cap)] fn cap_same() {}`; a difference: `#[change(depot::cap)] fn cap_change() -> bool { … }` or `#[different(depot::cap)] fn cap_different() -> bool { … }`
-    MIR changes with no claim: `depot::cap::{constant#0} { large(4) * 10 + small(3) }` (src/lib.rs:5): the template of `depot::cap` covers its item `depot::cap`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 10 in entries (4 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::cap`:
-  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f2, f3, f4 shares a changed MIR element (R106.12-1)): changed path `small` → `large` at `depot::cap/tail/body/tail/lhs/lhs/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 6 arrow(s) change (graph: 2 changed checks (implicit), +3 arrows (1 implicit), −3 arrows (1 implicit)); to confirm it: `s.rewritten_in(after::depot::cap, || before::depot::small, || after::depot::large, "");`
-      affected bodies: depot::cap (with 3 other edits of this body)
-      graph: 2 changed checks (implicit), +3 arrows (1 implicit), −3 arrows (1 implicit)
-      control flow: ~ check `overflow: small(3) * 10` → `overflow: large(4) * 10` (src/lib.rs:-5, src/lib.rs:5)
-      control flow: ~ check `overflow: small(3) * 10 + large(4)` → `overflow: large(4) * 10 + small(3)` (src/lib.rs:-5, src/lib.rs:5)
-      control flow: + arrow entry (src/lib.rs:5) → call `large` (src/lib.rs:5)
-      control flow: … 5 more (semilla expand --step 0)
-      equivalence: `depot::cap`: MIR changes alone; the body: MIR changes
-      equivalence: `depot::cap::{constant#0} { large(4) * 10 + small(3) }`: MIR changes alone; the body: MIR changes
-  ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f1, f3, f4 shares a changed MIR element (R106.12-1)): changed literal `3` → `4` at `depot::cap/tail/body/tail/lhs/lhs/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::depot::cap, || 3, || 4, "");`
-      affected bodies: depot::cap (with 3 other edits of this body)
-      graph: no graph change of its own
-      equivalence: `depot::cap`: MIR changes alone; the body: MIR changes
-      equivalence: `depot::cap::{constant#0} { large(4) * 10 + small(3) }`: MIR changes alone; the body: MIR changes
-  ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f1, f2, f4 shares a changed MIR element (R106.12-1)): changed path `large` → `small` at `depot::cap/tail/body/tail/rhs/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 arrow(s) change (graph: +1 arrow, −1 arrow); to confirm it: `s.rewritten_in(after::depot::cap, || before::depot::large, || after::depot::small, "");`
-      affected bodies: depot::cap (with 3 other edits of this body)
-      graph: +1 arrow, −1 arrow
-      control flow: + arrow call `small` (src/lib.rs:5) → check `overflow: large(4) * 10 + small(3)` (src/lib.rs:5) (return)
-      control flow: − arrow call `large` (src/lib.rs:-5) → check `overflow: small(3) * 10 + large(4)` (src/lib.rs:-5) (return)
-      equivalence: `depot::cap`: MIR changes alone; the body: MIR changes
-      equivalence: `depot::cap::{constant#0} { large(4) * 10 + small(3) }`: MIR changes alone; the body: MIR changes
-  ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f1, f2, f3 shares a changed MIR element (R106.12-1)): changed literal `4` → `3` at `depot::cap/tail/body/tail/rhs/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::depot::cap, || 4, || 3, "");`
-      affected bodies: depot::cap (with 3 other edits of this body)
-      graph: no graph change of its own
-      equivalence: `depot::cap`: MIR changes alone; the body: MIR changes
-      equivalence: `depot::cap::{constant#0} { large(4) * 10 + small(3) }`: MIR changes alone; the body: MIR changes
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::cap (src/lib.rs:4): same graph; MIR changes
-    depot::cap::{constant#0} { large(4) * 10 + small(3) } (src/lib.rs:5): graph changes: 2 changed checks, +4 arrows, −4 arrows; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Swap the two calls in the constant block."
+  [1] rewrite { $a * 10 + $b } => { $b * 10 + $a }  (changed -1 +1)
+
+step "Swap the two calls in the constant block."
+  [1] rewrite { $a * 10 + $b } => { $b * 10 + $a }
+      src/lib.rs:5 -> 5 fn cap
+      -    5  const { small(3) * 10 + large(4) }
+      +    5  const { large(4) * 10 + small(3) }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Swap the two calls in the constant block."
+    [1] rewrite { $a * 10 + $b } => { $b * 10 + $a }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::cap` (src/lib.rs:4): same graph; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `depot::cap::{constant#0}` (src/lib.rs:5): 
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f2, f3, f4 shares a changed MIR element (R106.12-1)): changed path `small` → `large` at `depot::cap/tail/body/tail/lhs/lhs/callee` [semantics · code different]
-    lines: src/lib.rs:5, src/lib.rs:-5
-◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f1, f3, f4 shares a changed MIR element (R106.12-1)): changed literal `3` → `4` at `depot::cap/tail/body/tail/lhs/lhs/args[0]` [semantics · code different]
-    lines: src/lib.rs:5, src/lib.rs:-5
-◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f1, f2, f4 shares a changed MIR element (R106.12-1)): changed path `large` → `small` at `depot::cap/tail/body/tail/rhs/callee` [semantics · code different]
-    lines: src/lib.rs:5, src/lib.rs:-5
-◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f1, f2, f3 shares a changed MIR element (R106.12-1)): changed literal `4` → `3` at `depot::cap/tail/body/tail/rhs/args[0]` [semantics · code different]
-    lines: src/lib.rs:5, src/lib.rs:-5
+result: accepted · 1 step · 1 statement
+
+~ workspace   (4 other)
+└─ ~ crate depot   (4 other)
+   └─ ~ fn cap   (4 other)
+      └─ ~ tail: const { large (4) * 10 + small (3) }   (4 other)
+         └─ ~ body: { large (4) * 10 + small (3) }   (4 other)
+            └─ ~ tail: large (4) * 10 + small (3)   (4 other)
+               ├─ ~ lhs: large (4) * 10   (2 other)
+               │  └─ ~ lhs: large (4)   (2 other)
+               │     ├─ ~ callee: large   ⟦small⟧→⟦large⟧
+               │     └─ ~ args[0]: 4   ⟦3⟧→⟦4⟧
+               └─ ~ rhs: small (3)   (2 other)
+                  ├─ ~ callee: small   ⟦large⟧→⟦small⟧
+                  └─ ~ args[0]: 3   ⟦4⟧→⟦3⟧
+

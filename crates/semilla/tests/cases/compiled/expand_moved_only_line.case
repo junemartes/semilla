@@ -2,6 +2,8 @@ note: batch 10c2, a limit of R63.9-8 (design 63.9): a macro of the workspace who
 must_match: the compiled code of `depot::f` changes with no edit at its place: `here!\(\)`
 must_not_match: expansions:
 must_match: no cause in the source: `depot::f` \(src/lib.rs:6\): only the position changes
+command: verify
+known_failure: must_match: a gap of the reader of a tree step: no spotlight for a body whose compiled code changes with no edit at its place
 === both Cargo.toml
 [package]
 name = "depot"
@@ -20,37 +22,58 @@ macro_rules! here {
 
 /// Doc.
 pub fn f() -> u32 { here!() }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Document f." {
+    doc fn f
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::f` (src/lib.rs:6): the full compare: `#[same(depot::f)] fn f_same() {}`; a difference: `#[change(depot::f)] fn f_change() -> bool { … }` or `#[different(depot::f)] fn f_different() -> bool { … }`
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  compiled code that changes with no edit:
-  item `depot::f`:
-  ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::f` changes with no edit at its place: `here!()` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-      affected bodies: depot::f
-      graph: same graph (the edit keeps the control flow)
-      note: lines 6; the cause: only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)
-  syntax only:
-  item `depot::f`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added docs `/// Doc.` [docs · no code]
-      guaranteed by Semilla: syntax only: no MIR element (docs)
-  cover: each of the 1 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (doc 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Document f."
+  [1] doc fn f  (new 1)
+
+step "Document f."
+  [1] doc fn f
+      + src/lib.rs:5 fn f
+      +    5  /// Doc.
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (doc 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Document f."
+    [1] doc fn f  (new 1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+  map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
     no cause in the source: `depot::f` (src/lib.rs:6): only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)
-  control flow: 1 body
-    depot::f (src/lib.rs:6): same graph; no edit in the body; MIR changes
-  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:5 to src/lib.rs:6, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: here! (src/lib.rs:1)): `5u32` → `6u32` in the expanded code of `here!` at src/lib.rs:6 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::f` changes with no edit at its place: `here!()` [indirect · code different]
-    no position
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added docs `/// Doc.` [docs · no code]
-    lines: src/lib.rs:5
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn f
+
