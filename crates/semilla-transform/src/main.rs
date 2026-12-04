@@ -12,6 +12,9 @@
 //! - `nodes OLD_DIR NEW_DIR FILE` prints the image map of an accepted file: each old node with
 //!   its image or the statements that remove it, each new node with its origin, and the line of
 //!   its property.
+//! - `lines OLD_DIR NEW_DIR FILE` prints the property of the review view of an accepted file:
+//!   each changed line that the view does not print exactly one time, and as its last line
+//!   `view lines: complete (N old, M new)` or `view lines: missing: …`.
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
 
@@ -30,13 +33,14 @@ struct Command {
 
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
-        let usage = "usage: spike-transform check|result|pairs|review|nodes OLD_DIR NEW_DIR FILE | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
-            .to_string();
+        let usage =
+            "usage: spike-transform check|result|pairs|review|nodes|lines OLD_DIR NEW_DIR FILE | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
+                .to_string();
         match args {
             [name, old, new, intent]
                 if matches!(
                     name.as_str(),
-                    "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review" | "nodes"
+                    "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review" | "nodes" | "lines"
                 ) =>
             {
                 Ok(Command::new(name, (old, new), Some(intent)))
@@ -72,6 +76,7 @@ impl Command {
             "check-all-files" => Ok(Command::check(&mapping.check_all_files())),
             "pairs" | "review" => Ok(self.after_check(&mapping.check())),
             "nodes" => Ok(Command::nodes(&mapping.check())),
+            "lines" => Ok(Command::lines(&mapping.check())),
             "result" => {
                 mapping.result().iter().for_each(|(path, text)| print!("=== {path}\n{text}\n"));
                 Ok(true)
@@ -110,6 +115,16 @@ impl Command {
             property.as_ref().map_or_else(|error| format!("no: {error}"), |()| "yes".to_string())
         );
         property.is_ok()
+    }
+
+    /// `lines`: the property of the review view, for an accepted file.
+    fn lines(verdict: &Verdict) -> bool {
+        let Some(lines) = verdict.view_lines().filter(|_| verdict.accepted()) else {
+            print!("{}", verdict.report());
+            return false;
+        };
+        print!("{}", lines.text());
+        lines.complete()
     }
 
     /// `pairs` and `review`: only for a file whose result equals the new tree; else the check.

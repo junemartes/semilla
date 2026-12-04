@@ -42,6 +42,13 @@ impl Tree {
         }
         .run();
         crate::tests_named::Named { checked: &checked }.each_pair_names_a_statement();
+        crate::tests_named::Viewed {
+            old: &old,
+            new: &new,
+            text: self.intent,
+            checked: &checked,
+        }
+        .each_changed_line_prints();
         crate::tests_named::Narrowed {
             old: &old,
             new: &new,

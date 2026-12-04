@@ -337,13 +337,14 @@ impl Source {
     /// macro or of an attribute, where a `,` at the end counts in the compare), when the element
     /// is the last one: no `,` follows it, and the `,` before it is a separator of the list.
     /// Only spaces lie between that `,` and `start`, the first byte of the element. In each other
-    /// list a `,` at the end does not count, so the element keeps it.
+    /// list a `,` at the end does not count, so the element keeps it. A run that is only
+    /// attributes and doc comments is a part of the element after it, so it takes no `,`.
     pub(crate) fn sep_before(&self, (lo, hi): (usize, usize), start: usize) -> Option<usize> {
         let toks = &self.tokens.toks;
         let comma = |i: usize| toks.get(i).is_some_and(|tok| tok.text == ",");
         let list = self
             .list_of(lo, hi)
-            .filter(|list| list.kind() == SyntaxKind::TOKEN_TREE && !comma(hi) && !comma(hi - 1))?;
+            .filter(|list| list.kind() == SyntaxKind::TOKEN_TREE && !comma(hi) && !comma(hi - 1) && !self.attrs_only(lo, hi))?;
         let k = toks.partition_point(|tok| tok.end <= start).checked_sub(1).filter(|k| comma(*k))?;
         let sep = list
             .children_with_tokens()

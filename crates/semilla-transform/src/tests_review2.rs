@@ -275,10 +275,6 @@ step "Pt moves to the new module pt and loses the method b."
              9  }
         [4] remove fn b
             see [3]: src/lib.rs:12-14
-            - src/lib.rs:12-14 impl Pt > fn b
-            -   12  pub fn b(&self) -> u32 {
-            -   13      self.x + 1
-            -   14  }
 
 step "read takes its three values in a closure and keeps a sum above LIMIT; LIMIT moves to the end."
   file "src/lib.rs"

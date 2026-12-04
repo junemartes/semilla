@@ -920,3 +920,40 @@ Worse, or lost:
 - Not built: a node added between a comment and the node that the comment is above (the
   comment stays at its place); the rule "the added node goes under the old comment when the
   new tree has the comment above the added node" changes one real file, so it is not in.
+
+## Part 15
+
+- **The review view prints each changed line of the two trees** (the property of the view,
+  `viewcover.rs`, run on each accepted case of the tests; the command `lines OLD NEW FILE`, whose
+  last line is `view lines: complete (N old, M new)` or `view lines: missing: …`). The pairs that
+  vote on a line are the units of the view and the kept pairs. A line is changed by the smallest
+  voter whose side holds the whole line; a line that no voter holds whole is changed when a voter
+  that holds a part of it changes it. A line whose tokens a statement neither writes nor removes
+  (a `,` does not count) is kept at a different place. A plain comment line is kept when a
+  voter with two sides that holds it whole keeps it. The view prints each changed old line one
+  time with `-` and each changed new line one time with `+`, or counts it one time in a note of
+  new or removed code above the limit, in a table of literals, or in a row of "and N more
+  places" (the rows now count their lines in the head and the contents).
+- **The lines of a pair by the token map.** An old line and a new line with equal texts are kept
+  only when each old token of the new line comes from the old line, and each old token of the
+  old line that stays has its image on the new line (a copy needs only the first rule). So a
+  line of a moved pair is kept, changed, added, or removed by the statements only, never by an
+  equal text at a different place in the pair (`Verdict::pair_lines` and the view use this rule).
+- **A pair inside new or removed code that moves and whose lines change** (a `wrap` or a move
+  into a new block with an inner `replace`, an unwrap) shows its changed lines inside the new or
+  removed node: a note with its place on the other side, then its old and new lines. They count
+  as changed, not as new. A unit inside such a pair (a removed parameter of a moved function)
+  shows with it. When a side of that pair is also a side of a different pair (a part of an old
+  statement moves out of it), that pair shows the lines of that side.
+- **A changed line shows one time.** A changed line that a unit shows already is left out of a
+  later diff (an old line goes, a new line stays as a kept line); a `remove` whose lines show
+  under a different statement does not show them again.
+- **A plain comment of a pair outside its children** is a part of its own change: the pair is a
+  unit of the view (`comment "old" => "// new"` above an item shows its line).
+- **A unit lies inside removed code by its old side:** a pair that moves out of a removed node
+  (an unwrap) shows inside the removed node.
+- **A copy whose head a statement writes again** (`copy fn a to b { replace { fn a() … } => {
+  fn b() … } }`): the old node pairs with the equal node inside the new one; the new node is new
+  code around it.
+- **A run of attributes in a token tree takes no separator** also when it is removed
+  (`remove { #[cfg(unix)] }` in the input of a macro).

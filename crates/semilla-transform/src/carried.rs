@@ -48,6 +48,14 @@ impl Pairs {
             self.records.push(Record::of(Kind::Added, (Vec::new(), vec![f]), stmts));
             return;
         };
+        // New code around the carried node (a copy whose head a statement writes again): the
+        // partner of the old node is the element inside that is equal to it.
+        if let Some(d) = self.inside_equal(&o, &f) {
+            let stmts = self.made_stmts(&f);
+            self.records.push(Record::of(Kind::Added, (Vec::new(), vec![f]), stmts));
+            self.carried_one(d);
+            return;
+        }
         let same = self.equal(&o, &f) && self.made_stmts(&f).is_empty();
         let carry = self.carry(&f).unwrap_or(Carry::None);
         let mut stmts = self.made_stmts(&f);
@@ -160,6 +168,21 @@ impl Pairs {
         let mut record = Record::of(Kind::Moved, (vec![o], vec![(nfile, n)]), BTreeSet::new());
         record.changed = !same;
         self.records.push(record);
+    }
+
+    /// The element strictly inside new element `f` that has equal tokens with old element `o`
+    /// and holds each image of it, when `f` is not equal to `o`.
+    fn inside_equal(&self, o: &At, f: &At) -> Option<At> {
+        if self.equal(o, f) {
+            return None;
+        }
+        let (nfile, n) = f;
+        let els = &self.new_els[nfile];
+        let end = els.list[*n].hi;
+        (*n + 1..els.list.len())
+            .take_while(|k| els.list[*k].lo < end)
+            .map(|k| (nfile.clone(), k))
+            .find(|d| self.equal(o, d) && self.source_of(d).as_ref() == Some(o))
     }
 
     /// The smallest old node that holds each old token of new node `f` with the carry of its

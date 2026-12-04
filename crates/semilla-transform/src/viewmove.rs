@@ -61,7 +61,8 @@ impl View<'_> {
         }
         let new = self.span(&record.new, false);
         if new.len() <= SMALL {
-            return new.into_iter().map(|(line, text)| Line::Code(' ', line, text)).collect();
+            let file = &record.new[0].0;
+            return new.into_iter().map(|(line, text)| Line::code(' ', file, line, text)).collect();
         }
         let lines: BTreeSet<usize> = new.iter().map(|(line, _)| *line).collect();
         let Some((note, shown)) = self.new_parent(&record.new[0].0, &lines) else {
@@ -71,7 +72,7 @@ impl View<'_> {
             .chain(
                 new.into_iter()
                     .filter(|(line, _)| shown.contains(line))
-                    .map(|(line, text)| Line::Code(' ', line, text)),
+                    .map(|(line, text)| Line::code(' ', &record.new[0].0, line, text)),
             )
             .collect()
     }

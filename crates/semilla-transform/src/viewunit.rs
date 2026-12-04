@@ -8,12 +8,13 @@ use crate::intent::{Op, Stmt};
 use crate::pairs::{At, Kind, Record};
 use crate::review::View;
 use crate::trace::Prov;
-use crate::viewlines::{Line, LineDiff};
+use crate::viewlines::{Line, LineDiff, Spot};
 
 impl View<'_> {
     /// Writes unit `i` under statement `stmt`; false when its lines show already.
     pub(crate) fn unit(&mut self, i: usize, stmt: usize, indent: usize) -> bool {
         let stmts = self.own(i, stmt);
+        self.at_stmt = Some(stmt);
         let pairs = self.review.pairs;
         let record = &pairs.records[i];
         let spans = [(true, &record.old), (false, &record.new)];
@@ -51,7 +52,7 @@ impl View<'_> {
                 self.diff(record)
             }
         };
-        Line::text(&lines, indent, &mut self.out);
+        self.write(&lines, indent);
         if let Some(flag) = self.flags.of_record(record) {
             self.flag(stmt, flag, Some(indent));
         }
@@ -114,17 +115,35 @@ impl View<'_> {
 
     /// The changed lines of a pair, a group, or a changed move or copy.
     pub(crate) fn diff(&mut self, record: &Record) -> Vec<Line> {
+        let pairs = self.review.pairs;
         let (old, new) = (self.span(&record.old, true), self.span(&record.new, false));
         let texts = |side: &[(usize, String)]| side.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>();
         let (a, b) = (texts(&old), texts(&new));
+        let file = |run: &[At]| run.first().map_or(String::new(), |at| at.0.clone());
+        let (ofile, nfile) = (file(&record.old), file(&record.new));
         let hunks = LineDiff {
             old: (&a, old.first().map_or(1, |line| line.0)),
             new: (&b, new.first().map_or(1, |line| line.0)),
+            files: (&ofile, &nfile),
         }
-        .hunks();
+        .hunks_by(|ol, nl| pairs.same_line((&ofile, ol), (&nfile, nl)));
+        let hunks = self.once(hunks);
         self.counts.changed.0 += hunks.iter().filter(|line| line.is_change('-')).count();
         self.counts.changed.1 += hunks.iter().filter(|line| line.is_change('+')).count();
         self.fold_pair_tables(hunks, record)
+    }
+
+    /// The lines of a diff with each changed line that the view shows already left out: an old
+    /// line goes, a new line stays as a kept line, so each changed line shows one time.
+    fn once(&self, hunks: Vec<Line>) -> Vec<Line> {
+        let shown: BTreeSet<(char, &Spot)> = self.signed.iter().map(|(sign, spot)| (*sign, spot)).collect();
+        hunks
+            .into_iter()
+            .filter_map(|line| match line {
+                Line::Code(sign, spot, text) if sign != ' ' && shown.contains(&(sign, &spot)) => (sign == '+').then_some(Line::Code(' ', spot, text)),
+                other => Some(other),
+            })
+            .collect()
     }
 
     /// The other places of a statement with many units, with what its holes took and what it
@@ -153,10 +172,14 @@ impl View<'_> {
     }
 
     /// One place of a statement with many units: its place, what its holes took, and what the
-    /// statement wrote there. The unit counts as shown, and its flags go to the head.
+    /// statement wrote there. The unit counts as shown, its changed lines count as lines of the
+    /// row, and its flags go to the head.
     fn site_row(&mut self, i: usize, stmt: usize) -> (String, String, String) {
         self.own(i, stmt);
         let record = &self.review.pairs.records[i];
+        let lines = self.diff(record);
+        let signed = lines.iter().flat_map(Line::signed).map(|(sign, spot)| (sign, spot.clone()));
+        self.signed.extend(signed);
         self.files.extend(record.old.iter().chain(&record.new).map(|(file, _)| file.clone()));
         if let Some(flag) = self.flags.of_record(record) {
             self.flag(stmt, flag, None);
@@ -215,10 +238,15 @@ impl View<'_> {
         let empty = Vec::new();
         let a = self.lines.get(&(true, path.clone())).unwrap_or(&empty);
         let b = self.lines.get(&(false, to.clone())).unwrap_or(&empty);
-        let hunks = LineDiff { old: (a, 1), new: (b, 1) }.hunks();
+        let hunks = LineDiff {
+            old: (a, 1),
+            new: (b, 1),
+            files: (path, to),
+        }
+        .hunks();
         self.counts.changed.0 += hunks.iter().filter(|line| line.is_change('-')).count();
         self.counts.changed.1 += hunks.iter().filter(|line| line.is_change('+')).count();
         let _ = writeln!(self.out, "{}{path}", " ".repeat(indent));
-        Line::text(&hunks, indent, &mut self.out);
+        self.write(&hunks, indent);
     }
 }

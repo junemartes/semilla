@@ -114,6 +114,12 @@ impl Tokens {
         self.line_starts.partition_point(|start| *start <= offset)
     }
 
+    /// The tokens that start on a line (from 1).
+    pub(crate) fn line_toks(&self, line: usize) -> std::ops::Range<usize> {
+        let start = |line: usize| self.line_starts.get(line.wrapping_sub(1)).copied().unwrap_or(self.text.len());
+        self.index_at(start(line))..self.index_at(start(line + 1))
+    }
+
     /// The index of the first token that starts at or after a byte offset.
     pub(crate) fn index_at(&self, offset: usize) -> usize {
         self.toks.partition_point(|tok| tok.start < offset)

@@ -15,6 +15,7 @@ use crate::pairlines::{PairLine, PairLines};
 use crate::pairlist::{Frame, Pair, Statement};
 use crate::pairtext::PairText;
 use crate::review::Review;
+use crate::viewcover::ViewLines;
 
 /// The old tree, the new tree, and the text of an intent file.
 #[derive(Clone, Copy)]
@@ -191,9 +192,13 @@ impl Verdict<'_> {
     /// added, or removed, as the review view prints them.
     #[must_use]
     pub fn pair_lines(&self, pair: &Pair) -> Vec<PairLine> {
+        let Some(pairs) = self.checked.pairs.as_ref() else {
+            return Vec::new();
+        };
         PairLines {
             old: self.mapping.old,
             new: self.mapping.new,
+            pairs,
         }
         .of(pair)
     }
@@ -209,6 +214,13 @@ impl Verdict<'_> {
     #[must_use]
     pub fn review(&self) -> Option<String> {
         self.view().map(|review| review.text())
+    }
+
+    /// The property of the review view, when the result equals the new tree: the view prints
+    /// each changed line of the pairs (see [`ViewLines`]).
+    #[must_use]
+    pub fn view_lines(&self) -> Option<ViewLines> {
+        self.view().map(|review| crate::viewcover::Cover { review: &review }.lines())
     }
 
     /// The frame of the review view, when the result equals the new tree: its head (the counts

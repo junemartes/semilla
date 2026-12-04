@@ -8,10 +8,12 @@
 //!   one line: the two counts, the count of the elements that differ, and the first of them
 //!   (by an alignment of equal elements).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::lex::{Class, Tokens};
 use crate::pairs::{At, Lcs, Record};
 use crate::review::View;
-use crate::viewlines::Line;
+use crate::viewlines::{Line, Spot};
 
 /// The fewest elements of a table.
 const TABLE_MIN: usize = 16;
@@ -142,7 +144,10 @@ impl View<'_> {
                 )
             })
             .collect();
-        View::fold(lines, &notes, &notes)
+        // The lines of a pair inside the node are lines of the other side: they keep their sign.
+        let none = Vec::new();
+        let (olds, news) = if old { (&notes, &none) } else { (&none, &notes) };
+        View::fold(lines, olds, news)
     }
 
     /// The changed lines of a pair with the n-th table of each side as one line.
@@ -171,21 +176,35 @@ impl View<'_> {
     }
 
     /// The lines with each code line inside a table left out, and the note of the table at
-    /// the place of its first left out line. A `-` line is on the old side, each other line
-    /// on the new side.
+    /// the place of its first left out line; the note counts the lines that it leaves out. A
+    /// `-` line is on the old side, each other line on the new side.
     fn fold(lines: Vec<Line>, olds: &[(&Table, String)], news: &[(&Table, String)]) -> Vec<Line> {
-        let mut noted = std::collections::BTreeSet::new();
+        let note_of = |line: &Line| {
+            let Line::Code(sign, spot, _) = line else {
+                return None;
+            };
+            let side = if *sign == '-' { olds } else { news };
+            side.iter().find(|(table, _)| table.holds(spot.line)).map(|(_, note)| note.clone())
+        };
+        let notes: Vec<Option<String>> = lines.iter().map(note_of).collect();
+        let spots = lines
+            .iter()
+            .zip(&notes)
+            .fold(BTreeMap::new(), |mut map: BTreeMap<String, Vec<(char, Spot)>>, (line, note)| {
+                if let (Line::Code(sign, spot, _), Some(note)) = (line, note) {
+                    map.entry(note.clone()).or_default().extend((*sign != ' ').then(|| (*sign, spot.clone())));
+                }
+                map
+            });
+        let mut shown = BTreeSet::new();
         lines
             .into_iter()
-            .filter_map(|line| {
-                let Line::Code(sign, number, _) = &line else {
-                    return Some(line);
-                };
-                let side = if *sign == '-' { olds } else { news };
-                let Some((_, note)) = side.iter().find(|(table, _)| table.holds(*number)) else {
-                    return Some(line);
-                };
-                noted.insert(note.clone()).then(|| Line::Note(note.clone()))
+            .zip(notes)
+            .filter_map(|(line, note)| match note {
+                None => Some(line),
+                Some(note) => shown
+                    .insert(note.clone())
+                    .then(|| Line::Fold(note.clone(), spots.get(&note).cloned().unwrap_or_default())),
             })
             .collect()
     }

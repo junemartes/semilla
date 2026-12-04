@@ -105,3 +105,30 @@ fn a_site_in_an_equal_file_makes_that_file_differ() {
     tree("in fn a { rewrite { g($x) } => { g(2) } }").equal();
     tree("rewrite { g($x) } => { g(2) }").not_equal("file \"src/b.rs\" DIFFERS");
 }
+
+/// The two trees, the intent file, and the check, for the property of the review view.
+pub(crate) struct Viewed<'a> {
+    pub(crate) old: &'a crate::files::Files,
+    pub(crate) new: &'a crate::files::Files,
+    pub(crate) text: &'a str,
+    pub(crate) checked: &'a Checked,
+}
+
+impl Viewed<'_> {
+    /// Panics when the review view of an accepted file does not print each changed line of
+    /// its pairs exactly one time (see `viewcover.rs`).
+    pub(crate) fn each_changed_line_prints(&self) {
+        let Some(pairs) = self.checked.pairs.as_ref().filter(|_| self.checked.accepted) else {
+            return;
+        };
+        let review = crate::review::Review {
+            pairs,
+            entries: &self.checked.entries,
+            text: self.text,
+            old: self.old,
+            new: self.new,
+        };
+        let lines = crate::viewcover::Cover { review: &review }.lines();
+        assert!(lines.complete(), "{}\n{}", lines.text(), review.text());
+    }
+}

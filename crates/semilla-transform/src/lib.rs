@@ -78,6 +78,8 @@ mod tests_part13b;
 #[cfg(test)]
 mod tests_part14;
 #[cfg(test)]
+mod tests_part15;
+#[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
 mod tests_part5c;
@@ -119,6 +121,7 @@ mod tests_review2;
 mod tests_review3;
 mod texts;
 mod trace;
+mod viewcover;
 mod viewflags;
 mod viewfold;
 mod viewlines;
@@ -134,6 +137,7 @@ pub use mapping::{Inventoried, Mapping, Verdict};
 pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
+pub use viewcover::{SideLine, ViewLines};
 
 /// The guide for a writer of an intent file in the tree form.
 pub const GUIDE: &str = include_str!("../GUIDE.md");

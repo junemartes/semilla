@@ -2,13 +2,19 @@
 //! added, or removed, as the review view prints them.
 //!
 //! The rule: the lines of a side run from the line of the first byte of its first element to the
-//! line of the last byte of its last element. The line diff of the view aligns the two runs
-//! (equal lines with no spaces at the start and the end are kept). In each run of lines that are
+//! line of the last byte of its last element. The line diff of the view aligns the two runs: an
+//! old line and a new line are kept when their texts are equal with no spaces at the start and
+//! the end, each old token of the new line (kept, moved, or copied) comes from the old line, and
+//! each old token of the old line that stays has its image on the new line. So a line of a moved
+//! pair is kept, changed, added, or removed only by the statements, never by an equal text
+//! elsewhere in the pair. In each run of lines that are
 //! not kept, the removed lines and the added lines pair in order as changed lines; the lines
 //! that are left are removed or added.
 
 use crate::files::Files;
 use crate::pairlist::{Pair, Place};
+use crate::pairs::Pairs;
+use crate::trace::{Carry, Prov};
 use crate::viewlines::LineDiff;
 
 /// The kind of a line of a pair.
@@ -32,6 +38,8 @@ pub struct PairLine {
 pub(crate) struct PairLines<'a> {
     pub(crate) old: &'a Files,
     pub(crate) new: &'a Files,
+    /// The pairs, for the tokens of each line.
+    pub(crate) pairs: &'a Pairs,
 }
 
 impl PairLines<'_> {
@@ -42,13 +50,19 @@ impl PairLines<'_> {
         let diff = LineDiff {
             old: (&a, a0),
             new: (&b, b0),
+            files: (
+                pair.old.first().map_or("", |place| place.file.as_str()),
+                pair.new.first().map_or("", |place| place.file.as_str()),
+            ),
         };
         let mut walk = Walk {
             old: a0,
             run: (Vec::new(), Vec::new()),
             lines: Vec::new(),
         };
-        diff.ops().into_iter().for_each(|(sign, number, _)| walk.step(sign, number));
+        let (ofile, nfile) = diff.files;
+        let same = |ol: usize, nl: usize| self.pairs.same_line((ofile, ol), (nfile, nl));
+        diff.ops_by(same).into_iter().for_each(|(sign, number, _)| walk.step(sign, number));
         walk.flush();
         walk.lines
     }
@@ -117,5 +131,71 @@ impl Walk {
     fn flush(&mut self) {
         let run = std::mem::take(&mut self.run);
         self.lines.extend(PairLines::run(run));
+    }
+}
+
+impl Pairs {
+    /// True if no token starts on a line of a file of the map (a plain comment, a blank line).
+    pub(crate) fn no_tokens(&self, old: bool, file: &str, line: usize) -> bool {
+        let src = if old { self.map.old.get(file) } else { self.map.new.get(file) };
+        src.is_some_and(|src| src.tokens.line_toks(line).is_empty())
+    }
+
+    /// True if a line holds tokens and a statement writes or removes none of them: each old
+    /// token of an old line has an image, each token of a new line is an old token. A `,` does
+    /// not count (a list keeps or drops its end separator). Such a line is kept at a different
+    /// place (a move, a wrap, an unwrap).
+    pub(crate) fn line_carried(&self, old: bool, file: &str, line: usize) -> bool {
+        let (src, images, provs) = if old {
+            (self.map.old.get(file), self.map.images.get(file), None)
+        } else {
+            (self.map.new.get(file), None, self.map.toks.get(file))
+        };
+        let Some(src) = src else {
+            return false;
+        };
+        let mut toks = src.tokens.line_toks(line).peekable();
+        toks.peek().is_some()
+            && toks.all(|k| match (images, provs) {
+                (Some(images), _) => images.0.get(k).is_some_and(Option::is_some) || src.tokens.toks[k].text == ",",
+                (_, Some(provs)) => matches!(provs.0.get(k), Some(Prov::Old { .. } | Prov::Free)),
+                _ => false,
+            })
+    }
+
+    /// True if an old line and a new line can be the same line: each old token that starts on
+    /// the new line (kept, moved, or copied) comes from the old line, and each token of the old
+    /// line with an image has it on the new line (for a copy the image is the original, so only
+    /// the first rule holds). A token that a statement writes or removes can be on either (the
+    /// equal texts decide). Lines of a file that the map does not read can be the same.
+    pub(crate) fn same_line(&self, (ofile, ol): (&str, usize), (nfile, nl): (&str, usize)) -> bool {
+        let (Some(old), Some(new), Some(provs), Some(images)) = (
+            self.map.old.get(ofile),
+            self.map.new.get(nfile),
+            self.map.toks.get(nfile),
+            self.map.images.get(ofile),
+        ) else {
+            return true;
+        };
+        let old_line = |k: usize| old.tokens.line(old.tokens.toks[k].start);
+        let new_line = |k: usize| new.tokens.line(new.tokens.toks[k].start);
+        let mut copy = false;
+        let sources = new.tokens.line_toks(nl).all(|k| match provs.0.get(k) {
+            Some(Prov::Old { file, index, carry }) => {
+                copy |= matches!(carry, Carry::Copy(_));
+                file == ofile && old_line(*index) == ol
+            }
+            _ => true,
+        });
+        let images = || {
+            old.tokens.line_toks(ol).all(|k| {
+                images
+                    .0
+                    .get(k)
+                    .and_then(Option::as_ref)
+                    .is_none_or(|(file, tok)| file == nfile && new_line(*tok) == nl)
+            })
+        };
+        sources && (copy || images())
     }
 }

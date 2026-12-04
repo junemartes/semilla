@@ -33,6 +33,13 @@ impl View {
         .run();
         assert!(checked.accepted, "{}", checked.text);
         crate::tests_named::Named { checked: &checked }.images_one_to_one();
+        crate::tests_named::Viewed {
+            old: &old,
+            new: &new,
+            text: self.intent,
+            checked: &checked,
+        }
+        .each_changed_line_prints();
         let pairs = checked.pairs.as_ref().unwrap_or_else(|| panic!("{}", checked.text));
         Review {
             pairs,
@@ -402,13 +409,13 @@ step "side is also built for the tests; two crate-private helpers are new; a tes
 "#,
 };
 
-const PC_VIEW: &str = r#"review: 2 files; 6 statements (add 3, remove 1, rewrite 2); lines: new 9, removed 4, changed -2 +2, moved 0, copied 0
+const PC_VIEW: &str = r#"review: 2 files; 6 statements (add 3, remove 1, rewrite 2); lines: new 9, removed 4, changed -5 +5, moved 0, copied 0
 flags:
   [2] a `cfg` condition changes: #[cfg(feature = "std")] -> #[cfg(any(feature = "std", test))] on src/lib.rs fn side
 
 contents:
 step "Each `unwrap` gets a message with the name of its function."
-  [1] rewrite { $a.unwrap() } => { $a.expect(…) }  (changed -1 +1)
+  [1] rewrite { $a.unwrap() } => { $a.expect(…) }  (changed -4 +4)
 step "side is also built for the tests; two crate-private helpers are new; a test goes away."
   [2] rewrite { #[cfg(feature = "std")] } => { #[cfg(any(feature = "std", test))] }  (changed -1 +1)
   [3] add fn twice  (new 3)
