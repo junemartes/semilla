@@ -85,5 +85,6 @@ result: accepted · 1 step · 1 statement
    └─ ~ [1] wrap { b * 2 } => { if b > 5 { b } else { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:1-5 fn fee -> src/lib.rs:1-5 fn fee
       ├─ ~ changed src/lib.rs:3-3 stmt `let y = b * 2 …` -> src/lib.rs:3-3 stmt `let y = if b > …`
-      └─ + added src/lib.rs:3-3 expr `b`
+      ├─ + added src/lib.rs:3-3 expr `b`
+      └─ + added src/lib.rs:3-3 expr `b * 2`
 
