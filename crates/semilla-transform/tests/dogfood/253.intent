@@ -1,0 +1,271 @@
+step "The core crate keeps the origin of each token of the new tree as data, and a pair of the mapping can be stored." {
+    // TokenOrigins: for each changed file of the new tree, each token with its old token or the statement that writes it.
+    add file "crates/semilla-core/src/treeorigins.rs"
+    file "crates/semilla-core/src/lib.rs" {
+        add { pub mod treeorigins; }
+    }
+    file "crates/semilla-core/src/treejudge.rs" {
+        replace { #[derive(Clone, Debug, Default, PartialEq, Eq)] } => { #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)] }
+    }
+}
+
+step "The syntax crate counts the compare of two trees of expanded code under its own name: the old diff_other_maps becomes the private diff_any_maps, and the new diff_expanded_maps counts a run and calls it." {
+    file "crates/semilla-syntax/src/diff.rs" {
+        rename fn diff_other_maps => diff_any_maps
+        in fn diff_other_maps {
+            remove { pub }
+        }
+        doc fn diff_other_maps
+        add { pub const EXPANDED_RUNS … }
+        // Counts a run of the syntax match of expanded code, then calls diff_any_maps.
+        add fn diff_expanded_maps
+    }
+    file "crates/semilla-syntax/src/lib.rs" {
+        remove { diff_other_maps }
+        add { diff_expanded_maps }
+    }
+    file "crates/semilla-verify/src/identity.rs", "crates/semilla-verify/src/lib.rs", "crates/semilla-verify/src/macros/compare.rs" {
+        rewrite { semilla_syntax::diff_other_maps } => { semilla_syntax::diff_expanded_maps }
+    }
+}
+
+step "The verify crate asks the oracle for the map of the tree intent file of a step and gives it to the compare of the expanded code, in place of the renames of pass A." {
+    file "crates/semilla-verify/src/lib.rs" {
+        add { pub type TreeMapData … }
+        in trait BodyOracle {
+            add fn tree_map
+        }
+        doc fn macro_compare
+        in fn macro_compare {
+            add { let map = bodies.tree_map(input.step); } before { let macros = … ; }
+            replace { renames: &outcome.renames, } => { map: map.as_ref().map(|(pairs, origins)| macros::TreeMap { pairs: pairs.as_slice(), origins: origins.as_ref(), }), }
+        }
+    }
+}
+
+step "A macro call pairs with its old call by the origins of its tokens: the key of pass A, the node pairs, and the common list of call texts are removed, and calls with no place pair by kind and name in order." {
+    file "crates/semilla-verify/src/macros.rs" {
+        doc file "crates/semilla-verify/src/macros.rs"
+        add { use semilla_core::treejudge::PairPlaces; … use semilla_core::treeorigins::{TokenOrigin, TokenOrigins}; }
+        doc struct Versions
+        in struct Versions {
+            remove { pub renames: … }
+            add { pub map: Option<TreeMap<'a>> }
+        }
+        add struct TreeMap
+        doc fn inputs
+        in fn inputs {
+            replace { self.renames } => { &self.map.map(|map| (map.pairs, map.origins)) }
+        }
+        remove { type Key = … ; }
+        in impl { Side<'a> } {
+            remove fn key
+            remove fn source
+            // The smallest call of the side whose place holds a byte range.
+            add fn holder
+            add fn name
+        }
+        rename struct StepDiff => CallMap
+        doc struct StepDiff
+        in struct StepDiff {
+            replace { <'a> } => { <'m> }
+            remove { maps: … }
+            remove { renames: … }
+            add { origins: Option<&'m TokenOrigins> }
+        }
+        in impl { StepDiff<'_> } {
+            remove fn new_path
+            remove fn old_path
+            remove fn pair_group
+            remove fn gap
+            // The calls with no place: the old pair_calls, only for these calls, by kind and name.
+        }
+        copy fn pair_calls to placeless {
+                remove { &self }
+                doc fn placeless
+                replace { Key } => { (String, String) }
+                replace { found.calls.iter().enumerate() } => { found.calls.iter().enumerate().filter(|(_, call)| call.place.is_none()) }
+                replace { found.key(call, side, self) } => { found.name(call) }
+                replace { |group| self.pair_group(sides, group) } => { |[old, new]| { if old.len() == new.len() { return old.into_iter().zip(new).map(|(one, other)| [Some(one), Some(other)]).collect::<Vec<_>>(); } old.into_iter().map(|one| [Some(one), None]).chain(new.into_iter().map(|other| [None, Some(other)])).collect() } }
+        }
+        doc fn pair_calls
+            in fn pair_calls {
+                // Each placed new call with its partner, each old call that no new call takes, then the calls with no place.
+                replace { let mut groups … collect() } => { let placed = … .collect() }
+            }
+        // The one old call that holds each old token of a new call, in the order of the old file.
+        add fn partner
+        in fn compare {
+            remove { let (renamed, maps) = … ; } keep comment
+            remove { let edits = if … ; }
+            comment "[R119-2] The calls pair by the node pairs" => "// [R147-1] The calls pair by the origins of their tokens, and the changed source ranges are\n// the places of the pairs of the tree intent file: no syntax diff of the two source trees."
+            replace { maps, renames: versions.renames, } => { origins: versions.map.map(|map| map.origins), }
+            replace { &edits } => { versions.map.map_or(&[], |map| map.pairs) }
+        }
+    }
+}
+
+step "The changed source ranges of the compare are the places of the pairs of the tree intent file that a statement of code writes, removes, or carries, each with its statements." {
+    file "crates/semilla-verify/src/macros/class.rs" {
+        add { use semilla_core::treejudge::PairPlaces; }
+        add { pub(super) type Ranges … }
+        doc struct Changed
+        in struct Changed {
+            replace { ranges: [BTreeMap<String, Vec<(usize, usize)>>; 2], } => { pub(super) ranges: [Ranges; 2], }
+            doc field ranges
+            add { pub(super) } before { crates: … }
+        }
+        doc fn new in impl { Changed }
+        in fn new in impl { Changed } {
+            replace { edits: &[Edit] } => { pairs: &[PairPlaces] }
+            replace { let ranges = [0, 1].map(…); } => { let mut ranges: [Ranges; 2] = Default::default(); pairs.iter() … ; }
+        }
+        doc fn overlaps
+        in fn overlaps {
+            replace { |(from, to)| } => { |((from, to), _)| }
+        }
+    }
+}
+
+step "A direct change of a macro call is a statement of the tree intent file in the definition of its macro, in the code of its proc macro crate, or in its input, and expand --macros prints it." {
+    // Changed::direct: the statements with a pair in a definition of the chain, in a proc macro crate of the workspace, or in the input of the call.
+    add file "crates/semilla-verify/src/macros/direct.rs"
+    file "crates/semilla-verify/src/macros.rs" {
+        add { mod direct; }
+        add { pub use direct::{Direct, DirectKind}; }
+        in struct CallResult {
+            add { pub direct: Vec<Direct>, }
+        }
+    }
+    file "crates/semilla-verify/src/macros/compare.rs" {
+        add { direct: self.changed.direct(self.sides, calls), }
+    }
+    file "crates/semilla-verify/src/macros/view.rs" {
+        doc file "crates/semilla-verify/src/macros/view.rs"
+        add { DirectKind } after { Difference }
+        in fn call {
+            replace { format!("\n`{}` at {place}\n  differences: {}\n{examples}", call.name, counts.join(", ")) } => { format!("\n`{}` at {place}\n  direct changes: {}\n  differences: {}\n{examples}", call.name, Self::direct(call), counts.join(", ")) }
+        }
+        // The direct changes of a call: each statement with its kind, or `none`.
+        add fn direct
+    }
+}
+
+step "The app computes the origin of each token from the check of the library, keeps it in the oracle with the pairs, and gives the map also for a step that the command does not build." {
+    file "crates/semilla/src/app.rs" {
+        in impl { semilla_verify::BodyOracle for Guard<'_> } {
+            add fn tree_map
+        }
+        in fn check_set_with {
+            add { self.put_tree_pairs(set, &reader)?; }
+        }
+    }
+    file "crates/semilla/src/app_macros.rs" {
+        in fn expand_macros {
+            remove { let renames = … ; }
+            add { let map = match … ; }
+            replace { renames: &renames, } => { map: map.as_ref().map(|(pairs, origins)| semilla_verify::macros::TreeMap { pairs: pairs.as_slice(), origins: origins.as_ref(), }), }
+        }
+    }
+    file "crates/semilla/src/app_treeform.rs" {
+        add { use semilla_core::treeorigins::{TokenOrigin, TokenOrigins}; }
+        doc type Checked
+        add { Arc<TokenOrigins> } after { Arc<Vec<PairPlaces>> }
+        in fn put_tree_form {
+            replace { (mut form, pairs, _) } => { (mut form, pairs, ..) }
+        }
+        doc fn put_tree_pairs
+        in fn put_tree_pairs {
+            add { origins }
+        }
+        add { pub(crate) } before { fn tree_form … }
+        in fn tree_form {
+            add { let changed = self.repo.changed_files(&step.tree_before, &step.tree_after)?; }
+            add { Arc::new(TreeStep::origins(&verdict, &new, &changed)), }
+        }
+        // The origin of each token of each changed Rust file of the new tree, from the verdict of the library.
+        add fn origins
+    }
+    file "crates/semilla/src/oracle.rs" {
+        add { tree_origins: … }
+        in impl { BodyOracle for NormalOracle } {
+            add fn tree_map
+        }
+    }
+    file "crates/semilla/src/oracle_tree.rs" {
+        add { use semilla_core::treeorigins::TokenOrigins; }
+        doc fn put_tree_pairs
+        in fn put_tree_pairs {
+            add { , origins: Arc<TokenOrigins> }
+            // The lock goes into a new local, which takes the origins and the pairs.
+            move { self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner) } => { added } to let mut added
+            add { added.tree_origins.insert(key.clone(), origins); } before { self.added.lock() … ; }
+        }
+        add fn tree_origins_of
+    }
+}
+
+step "The tests follow the map in place of the renames, a new test pairs calls by token origins and names the direct changes, and the pipeline test counts fewer places." {
+    file "crates/semilla-verify/src/macros/tests.rs" {
+        add { use semilla_core::macros::MacroRecord; … use semilla_core::treeorigins::{TokenOrigin, TokenOrigins}; }
+        add { Direct, DirectKind } after { Difference }
+        add { TreeMap } after { Outcome }
+        doc fn inputs
+        in fn inputs {
+            rename renames => map
+            replace { &semilla_syntax::Renames } => { Option<TreeMap<'_>> }
+        }
+        in fn each_input_of_the_stored_compare_gives_other_input_bytes {
+            replace { semilla_syntax::Renames::default() } => { None }
+            remove { let renamed = … ; }
+            add { let pairs = … ; let origins = … ; let empty = … ; }
+            rewrite { &none } => { none }
+            replace { &renamed } => { Some(TreeMap { pairs: &[], origins: &empty }) }
+            add { inputs([&one, &one], [&old, &new], Some(TreeMap { pairs: &pairs, origins: &origins })) … inputs([&one, &one], [&old, &new], Some(TreeMap { pairs: &[], origins: &origins })) } after { inputs([&one, &one], [&old, &new], &renamed) }
+        }
+        in fn a_stored_outcome_reads_back_with_the_same_calls_and_the_same_virtual_crates {
+            add { direct: vec![Direct { statement: 2, kind: DirectKind::Definition("demo::make".into()), }], } after { ranges: [None, Some(("src/lib.rs".into(), 20, 30))] }
+        }
+        add { fn side_of … fn a_call_pairs_with_the_old_call_of_its_tokens_and_names_its_direct_changes }
+    }
+    file "crates/semilla/tests/pipeline96.rs" {
+        in fn the_compare_of_expanded_code_computes_each_item_range_one_time_and_a_stored_step_runs_no_compare {
+            replace { 62 } => { 58 }
+            replace { 60 } => { 56 }
+        }
+    }
+    file "docs/design.md" changed
+}
+
+step "The expected texts of the cases of the group macro118 have the direct changes of each macro call and the call pairs of the intent file." {
+    file "crates/semilla/tests/cases/macro118/argument_and_definition.case" changed
+    file "crates/semilla/tests/cases/macro118/assert_eq_argument.case" changed
+    file "crates/semilla/tests/cases/macro118/call_added_removed.case" changed
+    file "crates/semilla/tests/cases/macro118/derive_field_added.case" changed
+    file "crates/semilla/tests/cases/macro118/inner_macro_edit.case" changed
+    file "crates/semilla/tests/cases/macro118/line_moves.case" changed
+    file "crates/semilla/tests/cases/macro118/proc_derive_changed_crate.case" changed
+    file "crates/semilla/tests/cases/macro118/proc_derive_unchanged_crate.case" changed
+    file "crates/semilla/tests/cases/macro118/rules_arm_three_calls.case" changed
+}
+
+step "The expected texts of the cases of the group macro119 have the direct changes of each macro call and the call pairs of the intent file." {
+    file "crates/semilla/tests/cases/macro119/call_count_differs.case" changed
+    file "crates/semilla/tests/cases/macro119/call_key_rename.case" changed
+    file "crates/semilla/tests/cases/macro119/join_equal_lines.case" changed
+    file "crates/semilla/tests/cases/macro119/line_whole_output.case" changed
+    file "crates/semilla/tests/cases/macro119/other_crate_body.case" changed
+    file "crates/semilla/tests/cases/macro119/proc_derive_field_changed_crate.case" changed
+    file "crates/semilla/tests/cases/macro119/range_attribute_only.case" changed
+}
+
+step "New cases of the group macro147." {
+    add file "crates/semilla/tests/cases/macro147/call_in_renamed_code.case"
+    add file "crates/semilla/tests/cases/macro147/call_made_by_expansion.case"
+    add file "crates/semilla/tests/cases/macro147/call_moves_with_item.case"
+    add file "crates/semilla/tests/cases/macro147/derive_input_new_field.case"
+    add file "crates/semilla/tests/cases/macro147/new_and_removed_call.case"
+    add file "crates/semilla/tests/cases/macro147/proc_crate_bang_changes.case"
+    add file "crates/semilla/tests/cases/macro147/proc_crate_derive_changes.case"
+    add file "crates/semilla/tests/cases/macro147/rules_definition_two_calls.case"
+}

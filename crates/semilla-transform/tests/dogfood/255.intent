@@ -1,0 +1,110 @@
+step "An `add` with no anchor is false when one list has more sites of its tokens than new nodes of those tokens." {
+    file "crates/semilla-transform/src/addsite.rs" {
+        // Groups the sites by list and tokens, and counts the new nodes of each group.
+        add fn one_place_each
+        add fn site_list
+        add fn new_in_group
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        in fn add in impl { Eval<'_> } {
+            add { self.one_place_each(new, &found, ctx)?; }
+        }
+        add { pub(crate) } before { fn owner_scope … }
+    }
+}
+
+step "A scope names the impl block of a renamed type by its old header, and its new side gets the type renames." {
+    file "crates/semilla-transform/src/eval.rs" {
+        in impl { Eval<'a> } {
+            doc fn renamed
+            in fn renamed {
+                add { if name.kind == "impl" { … } }
+            }
+            add fn renamed_header
+            add fn old_header
+            add fn map_words
+            in fn new_name_hint {
+                add { if name.kind == "impl" { … } }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/into.rs" {
+        in fn new_in_path {
+            // A target scope by an old name gets the new name in the answer.
+            add { let hint = …; } after { let shown: Vec<String> = …; }
+            text "; one is needed" => "; one is needed{}"
+            add { hint.unwrap_or_default() } after { file.new_file }
+        }
+    }
+    file "docs/name-lists.md" changed
+}
+
+step "The scopes of the target of a `copy` end as the scopes of a statement end." {
+    file "crates/semilla-transform/src/intent.rs" {
+        in fn op in impl { Parser } {
+            replace { let (to, mut next) = $e; } => { let (to, next) = $e; }
+            replace { let mut within = Vec::new(); while self.is(next, "in") { … } } => { let (target, next) = …; }
+            rewrite { Op::Copy { $..a, within, $..b } } => { Op::Copy { $..a, within: target.within, $..b } }
+        }
+    }
+}
+
+step "The new `let` of a move to a local takes the plain comment that the new tree has above it." {
+    file "crates/semilla-transform/src/letx.rs" {
+        in fn move_to_let {
+            replace { let point = new_let.map_or(point, |$p| $b); } => { let (point, lead) = new_let.map_or((point, String::new()), |$p| { $b }); }
+            text "let {}{} = " => "{lead}let {}{} = "
+        }
+        doc fn let_under_comment
+        in fn let_under_comment {
+            replace { -> usize } => { -> (usize, String) }
+            move { new.lead_of(lo, lo + 1) } => { start } to let start
+            add { let lead = …; } after { let text = …; }
+            replace { Eval::under_kept_comment($a, $b, $c, text).0 } => { let (at, rest) = Eval::under_kept_comment($a, $b, $c, text.clone()); (at, if rest == text { lead } else { String::new() }) }
+        }
+    }
+    file "crates/semilla-transform/tests/dogfood/250.intent" changed
+}
+
+step "A file that differs only in a plain comment names the nearest statement that writes or carries code there." {
+    file "crates/semilla-transform/src/check.rs" {
+        add fn comment_byte
+        add fn nearest_statement
+        in fn file_line {
+            add { let nearest = …; } after { let copied = …; }
+            wrap { copied + &self.comment_sources(path, &FileDiff::extra_comments(result, new)) } => { … + &nearest }
+        }
+    }
+}
+
+step "A `move comment` also finds one run of `///` lines and moves it as a node." {
+    file "crates/semilla-transform/src/texts.rs" {
+        in fn move_comment {
+            add comment "// A doc is a comment of its item: the run of `///` lines that holds PART moves as a\n// plain comment does." before { let hits = …; }
+            replace { let hits = $e?; } => { let mut hits = $e.unwrap_or_default(); }
+            add { let docs = self.doc_hits(from, ctx); … if let ([_], [(k, (lo, hi))]) = (hits.as_slice(), docs.as_slice()) { … } } after { let hits = …; }
+            text "{} plain comments hold" => "{} plain comments or runs of doc lines hold"
+        }
+        add fn doc_hits
+        doc fn comment_hits
+    }
+}
+
+step "An `add` with no anchor whose result does not parse gets a hint about its place." {
+    file "crates/semilla-transform/src/files.rs" {
+        in fn apply in impl { Outcome } {
+            add { outcome.place_hints(entries); }
+        }
+        add fn place_hints
+        doc fn not_checked
+    }
+}
+
+step "New tests, the guide, and the README tell each rule of part 27." {
+    add file "crates/semilla-transform/src/tests_part27.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod tests_part27; }
+    }
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
