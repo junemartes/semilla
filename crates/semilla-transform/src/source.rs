@@ -133,7 +133,8 @@ impl Source {
         }
     }
 
-    /// The index of each `,` at the end of a list: before a close bracket, or as the last part
+    /// The index of each `,` at the end of a list: before a close bracket or the `|` that ends the
+    /// parameters of a closure, or as the last part
     /// of a `where` clause; and the `,` of a match arm whose body is a block (`_ => { … },`),
     /// which Rust does not need, as a `}` ends the arm. It counts in a macro input (a token tree) and in a tuple of one
     /// element, where it can change the meaning. One walk of the tree finds each one, and a
@@ -146,7 +147,9 @@ impl Source {
             let Some(parent) = token.parent() else {
                 return false;
             };
-            let close = matches!(next, ")" | "]" | "}" | ">");
+            // The `|` after the parameters of a closure closes its list too.
+            let closure = || parent.kind() == SyntaxKind::PARAM_LIST && parent.parent().is_some_and(|node| node.kind() == SyntaxKind::CLOSURE_EXPR);
+            let close = matches!(next, ")" | "]" | "}" | ">") || (next == "|" && closure());
             let last = || {
                 token
                     .siblings_with_tokens(semilla_syntax::rs::Direction::Next)

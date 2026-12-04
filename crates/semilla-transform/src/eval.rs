@@ -112,6 +112,29 @@ pub(crate) struct Eval<'a> {
     /// The `file` entries that name only new files: they run after each other entry, so the
     /// places that moves make are known.
     deferred: Vec<(Vec<String>, usize, Vec<Entry>)>,
+    /// The old code that a true `remove` takes away whole: the file, the byte range, and the
+    /// statement. It is no site and no use of a different statement (see `Gone`).
+    pub(crate) gone: Vec<Gone>,
+    /// The statements that carry old code to a new place (`move`, `copy`, `inline`): a move
+    /// takes its code out first, so code that a `remove` takes away stays a site of them and of
+    /// their inner statements.
+    carriers: BTreeSet<usize>,
+}
+
+/// Old code that a `remove` takes away whole. Each statement reads the old tree, and the code
+/// of a removed node is in no tree that a different statement makes: a site or a use of a
+/// statement for one site (and no use of `inline let`) inside it is no site when the statement
+/// has a site outside it, unless the statement is the `remove` itself, or a `move`, a `copy`,
+/// or an `inline` (or a statement inside one), which takes its code out first. A statement for
+/// each site keeps its sites there: their edits go with the removed code. A
+/// check finds the removed code with a first evaluation; it runs the second one, which leaves
+/// such sites out, only when a statement of the first one is false.
+#[derive(Clone, Debug)]
+pub(crate) struct Gone {
+    pub(crate) file: String,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) stmt: usize,
 }
 
 impl<'a> Eval<'a> {
@@ -130,7 +153,40 @@ impl<'a> Eval<'a> {
             wraps: Vec::new(),
             made: Vec::new(),
             deferred: Vec::new(),
+            gone: Vec::new(),
+            carriers: BTreeSet::new(),
         }
+    }
+
+    /// The code that each true `remove` of this evaluation takes away whole.
+    pub(crate) fn removed_code(&self) -> Vec<Gone> {
+        let removes: BTreeSet<usize> = self
+            .results
+            .iter()
+            .filter(|result| result.word == "remove" && matches!(result.outcome, Outcome::Sites(_)))
+            .map(|result| result.id)
+            .collect();
+        self.edits
+            .iter()
+            .filter(|edit| removes.contains(&edit.stmt) && edit.parts.is_empty())
+            .map(|edit| Gone {
+                file: edit.file.clone(),
+                start: edit.start,
+                end: edit.end,
+                stmt: edit.stmt,
+            })
+            .collect()
+    }
+
+    /// True if the old bytes `start..end` of `file` lie in code that a `remove` takes away,
+    /// and that `remove` is not the statement that runs now or a statement around it.
+    pub(crate) fn in_gone(&self, file: &str, (start, end): (usize, usize)) -> bool {
+        let carried = self.outer.iter().any(|id| self.carriers.contains(id));
+        !carried
+            && self
+                .gone
+                .iter()
+                .any(|gone| gone.file == file && gone.start <= start && end <= gone.end && !self.outer.contains(&gone.stmt))
     }
 
     /// The places of the top scope: each Rust file of the old tree that the new tree keeps
@@ -250,6 +306,9 @@ impl<'a> Eval<'a> {
         let scope_only = matches!(stmt.op, crate::intent::Op::MoveFile { .. });
         if !scope_only {
             self.outer.push(stmt.id);
+        }
+        if matches!(stmt.word.as_str(), "move" | "copy") || matches!(stmt.op, crate::intent::Op::Inline { .. }) {
+            self.carriers.insert(stmt.id);
         }
         let done = self.edits_of(stmt, ctx);
         if !scope_only {

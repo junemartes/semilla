@@ -2,8 +2,10 @@
 //!
 //! An element is a child of a list of the grammar (the items of a file, a module, an impl, a
 //! trait, an extern block; the statements and the tail of a block; the fields, the variants,
-//! the arms, the parameters, the generic parameters, the leaves of a `use` tree), or an
-//! attribute or a doc comment of an item. The parent of an element is the nearest element
+//! the arms, the parameters, the generic parameters, the leaves of a `use` tree, the fields of
+//! a struct pattern, the shorthand fields of a struct expression), or an attribute or a doc
+//! comment of an item. A field of a struct expression with a value (`a: f(x)`) is a part of
+//! the expression: an expression is no element. The parent of an element is the nearest element
 //! around it; the file is the root.
 
 use semilla_syntax::rs::{AstNode as _, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode};
@@ -25,6 +27,8 @@ const LISTS: &[SyntaxKind] = &[
     SyntaxKind::PARAM_LIST,
     SyntaxKind::GENERIC_PARAM_LIST,
     SyntaxKind::USE_TREE_LIST,
+    SyntaxKind::RECORD_PAT_FIELD_LIST,
+    SyntaxKind::RECORD_EXPR_FIELD_LIST,
 ];
 
 /// One element: its token range, its byte range with the comments that belong to it, its
@@ -82,7 +86,7 @@ impl Els {
     fn child(&mut self, src: &Source, (child, list, item): (&SyntaxElement, bool, bool), parent: Option<usize>) {
         let doc = child.as_token().is_some_and(|tok| crate::lex::Comment::is_doc(tok.text()));
         let attr = item && (matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT) || doc);
-        let element = (list && (child.as_node().is_some() || doc)) || attr;
+        let element = (list && (child.as_node().is_some_and(Els::no_value) || doc)) || attr;
         let (lo, hi) = src.tok_range(child);
         if element && hi > lo {
             let index = self.list.len();
@@ -107,6 +111,12 @@ impl Els {
         }
     }
 
+    /// True for each node except a field of a struct expression with a value (`a: f(x)`): a
+    /// shorthand field (`a`) names one field, and the rest `..base` ends the list.
+    fn no_value(node: &SyntaxNode) -> bool {
+        node.kind() != SyntaxKind::RECORD_EXPR_FIELD || !node.children_with_tokens().any(|child| child.kind() == SyntaxKind::COLON)
+    }
+
     pub(crate) fn label(src: &Source, child: &SyntaxElement, (lo, hi): (usize, usize)) -> String {
         let named = child.as_node().and_then(|node| ItemScope::of(src, node.clone()));
         if let Some(item) = named {
@@ -115,7 +125,7 @@ impl Els {
         let word = match child.kind() {
             SyntaxKind::ATTR => "attr",
             SyntaxKind::COMMENT | SyntaxKind::DOC_COMMENT => "doc",
-            SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD => "field",
+            SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD | SyntaxKind::RECORD_EXPR_FIELD | SyntaxKind::RECORD_PAT_FIELD => "field",
             SyntaxKind::VARIANT => "variant",
             SyntaxKind::MATCH_ARM => "arm",
             SyntaxKind::PARAM | SyntaxKind::SELF_PARAM => "param",

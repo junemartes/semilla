@@ -643,16 +643,28 @@ impl Parser {
     }
 
     /// The scopes after the target that starts at token `i` and ends before token `next`.
+    /// A chain of scopes `in A in B … {` that starts on a later line than the name is an `in`
+    /// entry, also when it has more than one scope.
     fn within(&self, mut target: ScopeName, (i, mut next): (usize, usize)) -> Parsed<ScopeName> {
         while self.is(next, "in") {
-            let (outer, end) = self.outer(next + 1)?;
-            if self.is(end, "{") && self.line(next) != self.line(i) {
+            if self.line(next) != self.line(i) && self.is(self.chain_end(next)?, "{") {
                 break;
             }
+            let (outer, end) = self.outer(next + 1)?;
             target.within.insert(0, outer);
             next = end;
         }
         Ok((target, next))
+    }
+
+    /// The token after the chain of scopes `in A in B …` that starts at token `start`, on the
+    /// line of `start`.
+    fn chain_end(&self, start: usize) -> Result<usize, String> {
+        let mut i = start;
+        while self.is(i, "in") && self.line(i) == self.line(start) {
+            i = self.outer(i + 1)?.1;
+        }
+        Ok(i)
     }
 
     /// An `in` entry: a target with the same chain of scopes as the target of a statement

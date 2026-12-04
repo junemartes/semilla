@@ -102,6 +102,8 @@ mod tests_part22;
 #[cfg(test)]
 mod tests_part23;
 #[cfg(test)]
+mod tests_part24;
+#[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
 mod tests_part5c;

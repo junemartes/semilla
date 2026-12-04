@@ -439,6 +439,25 @@ impl Source {
         list.is_some() && (comma(hi) || lo.checked_sub(1).is_some_and(comma) || arm())
     }
 
+    /// True if token `lo` is the name of an item (`fn run`, `struct S`) and the run `lo..hi`
+    /// holds a token of its parameters or of its fields.
+    pub(crate) fn declaration_head(&self, lo: usize, hi: usize) -> bool {
+        let NodeOrToken::Token(tok) = self.covering(lo, lo + 1) else {
+            return false;
+        };
+        let lists = [SyntaxKind::PARAM_LIST, SyntaxKind::RECORD_FIELD_LIST, SyntaxKind::TUPLE_FIELD_LIST];
+        tok.parent()
+            .filter(|node| node.kind() == SyntaxKind::NAME)
+            .and_then(|name| name.parent())
+            .filter(Source::is_item)
+            .is_some_and(|owner| {
+                owner
+                    .children()
+                    .filter(|child| lists.contains(&child.kind()))
+                    .any(|child| self.tok_range(&NodeOrToken::Node(child)).0 < hi)
+            })
+    }
+
     /// True if the tokens `lo..hi` are only attributes and doc comments (also in a token tree):
     /// a part of the element after them, never an element of a list of their own.
     pub(crate) fn attrs_only(&self, lo: usize, hi: usize) -> bool {

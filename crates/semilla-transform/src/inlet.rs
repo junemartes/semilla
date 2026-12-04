@@ -48,6 +48,13 @@ impl Eval<'_> {
         let uses: Vec<usize> = (hi..last)
             .filter(|at| toks[*at].text == name && !matches!(toks[at - 1].text.as_str(), "." | "::"))
             .collect();
+        // A use in code that a different statement removes is no use, when a use stays.
+        let live: Vec<usize> = uses
+            .iter()
+            .copied()
+            .filter(|at| !self.in_gone(&place.file, src.tokens.bytes(*at, at + 1)))
+            .collect();
+        let uses = if live.is_empty() { uses } else { live };
         let [at] = uses.as_slice() else {
             return Err(format!("`{name}` has {} uses after its `let`; one is needed", uses.len()));
         };

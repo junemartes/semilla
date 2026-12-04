@@ -47,7 +47,7 @@ step "Why the change is made." {                 // a step holds statements for 
     replace { OLD } => { NEW }                   // OLD fits exactly one site
     rewrite { $a.unwrap() } => { $a? }           // each site where OLD fits
     rewrite { g(1) } => { g(2) } except in fn c, in fn d   // each site, but not in these scopes
-    rewrite { h(); } => { }                      // an empty NEW removes each site
+    rewrite { h(); } => { }                      // an empty NEW removes each site (an element with its `,`)
     rewrite { fn $f:ident($..p) } => { fn ${f}_impl($..p) }   // a new name made from a hole
     move { OLD } to after { ANCHOR } { inner statements }
     move { pub struct Gauge<T> … } to file "src/b.rs" { inner }   // at the place of its code in the new tree
@@ -56,7 +56,7 @@ step "Why the change is made." {                 // a step holds statements for 
     move { let s = 0; for … } => { sum(v) } to fn sum in impl { S } after { fn a … } { inner }  // extract (also `in file "P"`)
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
-    move { E } => { a } to let a before { S } { inner }  // the reverse: each site of E becomes `a`; the `let` goes before S (default: before the statement of the sites); one site: `move { s($a) } => { s(a) } to let a`
+    move { E } => { a } to let a before { S } { inner }  // the reverse: each site of E becomes `a`; the `let` goes before S (default: where the new tree has it, as an `add`); one site: `move { s($a) } => { s(a) } to let a`
     rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it (not a local)
     text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end; "a.\n" => "b.\n" fits a line end
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
@@ -79,7 +79,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 - With no `file`, a statement applies in each Rust file of the new tree. `replace`, `remove`,
   `move`, `copy` fit one site; `rewrite`, `add`, `rename`, `text`, `comment` fit each site.
 - Nest `file` outside `in`. Each changed file needs a statement (not Rust: `changed`; a mode: `mode`).
-  A statement ends at its last part: an `in … {` on a later line than its target starts an entry.
+  A statement ends at its last part: an `in A in B … {` on a later line than its target starts an entry.
 
 ## The place of an added node
 
@@ -113,7 +113,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 - A site that starts after the attributes and docs of an item grows to the whole item; write
   its visibility (`pub(crate) fn a …`). A fit as an element and a fit as a node of one kind are two sites. A hole
   that occurs two times binds equal text: `g($x, $x)` fits `g(c, c)`, not `g(a, b)`.
-- A pattern that ends with `;` fits only whole statements or items. An end `…` is not empty; an end
+- A call `run($a)` fits no head `fn run(a: A)`. A pattern that ends with `;` fits only whole statements or items. An end `…` is not empty; an end
   `$..x` takes up to a list element end. A token fits a whole token only (not the `&` of `&&`). `a && …` fits the whole `&&` chain.
 - An end `,` of a list never counts, except in a macro input and in a tuple of one element.
 - In OLD, write `$$` for a `$` of a macro. In `add`, each `$` is text except `$..`.
@@ -138,7 +138,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
   edit of the old item (`add { #[inline] }`) inside the `copy` too. Inside a move or a copy,
   `doc fn X` names the node by its old or new name; a head `replace` must write the new name.
 - An edit in code that a different statement removes or replaces, outside its holes, goes with
-  that code (a note says so); if each site is such code, the statement is false ("no effect").
+  that code (a note says so); if each site is such code, the statement is false ("no effect"); code that a `remove` takes away is no site of a different statement.
 - In an extract, the head of the new item comes from the new tree and its body is the moved
   run; inner statements change it. In a scope that `add` makes (`add impl`), the run fills it.
 - A move whose code stays is false. `add file "P"` and a `move` into P conflict. Order never counts. A new file that a statement names (`in file "P"`, a target `… in file "P"`, `doc file "P"`) starts empty.

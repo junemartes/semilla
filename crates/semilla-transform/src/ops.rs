@@ -195,10 +195,23 @@ impl Eval<'_> {
         }
     }
 
+    /// The old sites of a statement for one site that lie outside the code that a different
+    /// statement removes (see `eval::Gone`), when there is such a site; else each site.
+    fn live(&self, found: Vec<Found>, ctx: &[Place], side: Side) -> Vec<Found> {
+        let gone = |f: &Found| {
+            let src = self.old_src(&ctx[f.place]);
+            self.in_gone(&ctx[f.place].file, src.tokens.bytes(f.site.lo, f.site.hi))
+        };
+        if side != Side::Old || found.iter().all(gone) {
+            return found;
+        }
+        found.into_iter().filter(|f| !gone(f)).collect()
+    }
+
     /// Exactly one site.
     pub(crate) fn one(&self, block: &Block, ctx: &[Place], how: (Side, Holes, Accept)) -> Result<(Pattern, Found), String> {
         let (pattern, found) = self.search(block, ctx, how)?;
-        let mut found = self.changed_visibilities(found, ctx, how.0);
+        let mut found = self.live(self.changed_visibilities(found, ctx, how.0), ctx, how.0);
         if found.len() == 1 {
             return Ok((pattern, found.remove(0)));
         }
@@ -240,7 +253,7 @@ impl Eval<'_> {
         let Some((first, (pattern, found))) = hit else {
             return Err(error.unwrap_or_default());
         };
-        let mut found = self.changed_visibilities(found, ctx, side);
+        let mut found = self.live(self.changed_visibilities(found, ctx, side), ctx, side);
         let file = |f: &Found| (&ctx[f.place].file, &ctx[f.place].new_file);
         let same = |a: &Found, b: &Found| file(a) == file(b) && a.site.lo < b.site.hi && b.site.lo < a.site.hi;
         let later = accepts.iter().skip_while(|accept| **accept != first).skip(1);
@@ -257,7 +270,7 @@ impl Eval<'_> {
             }
             all
         });
-        let all = self.changed_visibilities(all, ctx, side);
+        let all = self.live(self.changed_visibilities(all, ctx, side), ctx, side);
         if all.len() == 1 {
             return Ok((pattern, found.remove(0)));
         }
@@ -305,14 +318,15 @@ impl Eval<'_> {
 
     /// The place of one site of the old tree, for inner statements.
     pub(crate) fn site_place(&self, place: &Place, site: &Site) -> Place {
-        // A site that starts after the docs of its item holds them: an inner `doc` or `text`
-        // finds them. The plain comments directly above the site belong to its node, so an
-        // inner `comment` finds them too.
+        // A site that starts after the docs and the attributes of its item holds them: an inner
+        // `doc` or `text` finds them. The plain comments directly above the site belong to its
+        // node, so an inner `comment` finds them too.
         let src = self.old_src(place);
-        let scope = Scope::of_range(src, src.docs_above(site.lo), site.hi);
+        let lo = src.snap_start(site.lo, site.hi);
+        let scope = Scope::of_range(src, src.docs_above(lo), site.hi);
         Place {
             old: Scope {
-                outer: (src.lead(site.lo).min(scope.outer.0), scope.outer.1),
+                outer: (src.lead(lo).min(scope.outer.0), scope.outer.1),
                 ..scope
             },
             new: None,
@@ -336,11 +350,19 @@ impl Eval<'_> {
         });
         let keep = (!from_new && start < cut).then_some(Part::Old(start, cut));
         let comma = Eval::arm_comma(src, site.hi, &new_parts).then(|| Part::Text(",".to_string()));
+        // An empty NEW takes a whole list element away with one separator, as `remove` does: the
+        // `,` after it, or the `,` before the last element of a token tree.
+        let gone = elem && new_parts.iter().all(|part| matches!(part, Part::Text(text) if text.trim().is_empty()));
+        let ((start, end), _) = if gone {
+            Eval::elem_bytes(src, site, true)
+        } else {
+            ((start, src.tokens.toks[site.hi - 1].end), None)
+        };
         let parts = keep.into_iter().chain(new_parts).chain(comma).collect();
         Ok(Edit {
             file: place.file.clone(),
             start,
-            end: src.tokens.toks[site.hi - 1].end,
+            end,
             stmt: id,
             parts,
             order: None,

@@ -427,6 +427,13 @@ impl<'a> Matcher<'a> {
         .into_iter()
         .flatten()
         .any(|elem| matches!(elem, Elem::Run(name) if name.starts_with("..")));
+        // A pattern of an expression fits no declaration: a site that starts at the name of an
+        // item and holds its parameters or its fields is the head of a declaration, so a call
+        // (`run($a)`) fits no `fn run(a: A)` and a struct expression fits no struct. A type
+        // with generics (`Gauge<T>`) names its declaration and fits it.
+        if self.src.declaration_head(lo, hi) {
+            return None;
+        }
         let elem = || self.src.list_of(start, end).is_some();
         let whole = || elem() || (self.accept == Accept::Node && self.src.is_one_node(lo, hi));
         let shape = if open {
