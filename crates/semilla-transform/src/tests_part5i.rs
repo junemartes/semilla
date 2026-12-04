@@ -71,8 +71,9 @@ fn the_target_of_a_move_takes_a_file_scope() {
 const RUN_OLD: &str = "pub trait D {\n    fn s(&self, c: bool) -> u8;\n}\n\npub struct P;\npub struct K;\n\nimpl D for P {\n    fn s(&self, c: bool) -> u8 {\n        if c {\n            let a = 1 + 2;\n            let b = a * 3;\n            b + 1\n        } else {\n            0\n        }\n    }\n}\n";
 const RUN_NEW: &str = "pub trait D {\n    fn s(&self, c: bool) -> u8;\n}\n\npub struct P;\npub struct K;\n\nimpl D for P {\n    fn s(&self, c: bool) -> u8 {\n        if c {\n            K.s(c)\n        } else {\n            0\n        }\n    }\n}\n\nimpl D for K {\n    fn s(&self, _c: bool) -> u8 {\n        let a = 1 + 2;\n        let b = a * 3;\n        b + 1\n    }\n}\n";
 
-/// An extract into a function of a new impl: the impl is an `add`, and the run fills the body
-/// of the function in it. The target names its impl with `in`.
+/// An extract into a function of a new impl: the impl is an `add` (or text of the extract when
+/// it holds only the new function), and the run fills the body of the function in it. The
+/// target names its impl with `in`.
 #[test]
 fn a_run_goes_into_a_function_of_a_new_impl() {
     let case = |intent| Case {
@@ -81,8 +82,9 @@ fn a_run_goes_into_a_function_of_a_new_impl() {
         intent,
     };
     case("add impl { D for K }\nmove { let a = 1 + 2; … b + 1 } => { K.s(c) } to fn s in impl { D for K }").equal();
-    case("move { let a = 1 + 2; … b + 1 } => { K.s(c) } to fn s in impl { D for K }")
-        .not_equal("no statement adds impl { D for K }, which holds the new item: write `add impl { D for K }`");
+    // A new impl that holds only the new function and that no statement adds is text of the
+    // extract.
+    case("move { let a = 1 + 2; … b + 1 } => { K.s(c) } to fn s in impl { D for K }").equal();
     case("add impl { D for K }\nmove { let a = 1 + 2; … b + 1 } => { K.s(c) } to fn s").not_equal("FALSE");
     case("add impl { D for K }\nmove { let a = 1 + 2; … b + 1 } => { K.s(c) } to fn s in impl { D for P }").not_equal("FALSE");
     // A move of the run (with no call) also finds the run in the new function, and the call

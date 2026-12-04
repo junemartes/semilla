@@ -1368,3 +1368,117 @@ Worse, or lost:
   the coarse statement pairs equal names (`hash, key`; `again, ..`), and a finer form is
   accepted (`remove { again }`), so the mapping is granular only with them as elements. A field
   with a value (`a: f(x)`) stays a part of its expression.
+
+## Part 25
+
+### The origin of a token
+
+An accepted file gives the origin of each token of the new tree as public data
+(`origins.rs`, `originprops.rs`), so a caller pairs a macro call, an attribute, or any other
+node of the new tree with its old code without a matching of its own. A unit is a token, or a
+plain comment unit (a plain comment, or `//` comments on lines that follow each other; a doc
+comment is a token). The calls of a [`Verdict`] whose result equals the new tree:
+
+- `token_origin(FILE, BYTE)`: the unit of the new tree that holds the byte, with its
+  `TokenOrigin`: `Old { token, carrier, file_move }` (its old unit, how it gets there, and the
+  statement that gives its file a new path), `Made(N)` (statement N writes it), or `Free`.
+- `token_fate(FILE, BYTE)`: the unit of the old tree that holds the byte, with its `TokenFate`:
+  `New { token, carrier, file_move }`, `Removed(N)`, or `Free`.
+- `range_origin(FILE, (START, END))`: for a byte range of the new tree (a node that the caller
+  knows, for example a macro call with its input), the origin of each unit inside it, the one
+  old range (`old`), and the statements (`statements`).
+- `origin_properties()`: the three properties below, with the counts.
+
+The definitions, by case:
+
+- **A kept unit**: `Old` with the carrier `Kept`. A unit in a hole of an edit (a `replace`, a
+  `rewrite`, a `wrap` with `$x` or `…`) is kept: the statement changes the code around it.
+- **A unit that a statement moves, copies, or carries**: `Old` with `Moved(N)` (a `move`, an
+  extract, a hole of an edit that takes it to a different place, a text that a statement takes
+  to a different file) or `Copied(N)` (a `copy`). A copy adds new units: the old unit also
+  keeps its own image, so the fate of an old unit never names a copy.
+- **A unit that a statement writes**: `Made(N)`: the text of a `replace`, an `add`, a
+  `rename`, a `comment`, a `text`, the NEW text of an extract. It has no old place. A new
+  token that joins old text and written text (`${f}_impl`, or a `//` comment that joins a
+  written comment) is written; the old unit has the fate `Removed(N)` of that statement.
+- **A hole that a statement uses two times**: the first new unit (in the order of the files
+  and of the units) is the old unit; each later one is `Made(N)` of the statement whose edit
+  holds the old unit in a hole. So each old unit has at most one new unit that is no copy.
+- **A unit of a file that a file statement renames** (`file "A" => "B"`, `folder`): `Old`
+  with its unit in the old path and `file_move: Some(N)`.
+- **A unit of a new file**: `Made(N)` of its `add file`.
+- **A unit in the input of a macro call**: as each other unit: the input is tokens.
+- **A comment**: a plain comment unit is `Old` when the result keeps its text as one unit,
+  else `Made(N)`.
+- **A trailing `,`** (an end `,` of a list, which the compare does not count): when the result
+  has a trailing `,` before the same counted token, it has the origin of that `,`; else it is
+  `Free`. An old `,` that becomes a trailing `,` of the result that the new tree does not have
+  is `Free` too.
+- **A file that the check does not read** (its two texts are equal): each unit is `Old` and
+  `Kept` at the same bytes.
+
+The range: `old` is the one old range whose tokens are the tokens of the range in the same
+order, in one file, with no other counted old token between two of them (comments and a `Free`
+`,` do not count). It is `None` when a statement writes a token of the range. `statements` are
+the statements that write, move, or copy a unit of the range, and the statements that remove an
+old token between the first and the last old token of the range, or move it out of the range. A
+statement that only renames the file is not one of them.
+
+The three properties, which the tests check on each case of the crate, the dogfood test on each
+row, and the command `origins OLD NEW FILE` on any file (its last line is `origins: tokens N;
+old N; made N; one answer: yes|no; two ways agree: yes|no; node images agree: yes|no`, and for a
+failure the kind of the first failing unit or node):
+
+1. **One answer**: each unit of each new file that the check reads has an old place or a
+   statement (`Made(0)` is no answer).
+2. **Two ways agree**: each new unit with an old unit that is no copy is the image of that old
+   unit, and the reverse; each old unit with no image has a statement that removes it, or is a
+   `,` that is `Free`.
+3. **Node images agree**: the image of an old node holds an image of one of its tokens when it
+   has one in that file, or a statement writes each token of the image (an extract took the old
+   tokens away); a removed node names at least one statement, and each one removes, moves, or
+   holds in a hole a unit of it; an inlined function has a token image in the node that it goes
+   into; an added node names at least one statement, and each one writes, carries, or holds in a
+   hole a token of it; a copy holds a token that its `copy` repeats from its source; an extract
+   holds a token that its statement moves out of its source; a body with the origin of its owner
+   agrees with its owner.
+
+The properties found three defects of the image map. The rules that now hold:
+
+- **A node is named by its head**: the first token after its attributes and its docs. A doc
+  that moves to the next item made the old item the image of the next one.
+- **A body whose owner has no image** has as its image the smallest new body that holds each
+  image of its tokens, when the owner of that body is no image (a function that becomes a
+  closure keeps its body).
+- **A removed node with no removed token** names the statements that move its tokens away, else
+  the statements whose edits hold its tokens in a hole (code that goes into the input of a macro
+  call is no node there). An added node with no written token names the statements whose edits
+  hold its old tokens in a hole, and a body with no statement of its own has the origin of its
+  owner (the old code of a hole becomes the body of a new closure).
+
+The command `origin OLD NEW FILE PATH:LINE:COLUMN` prints the origin of the new unit and the
+fate of the old unit at one place, for a person who reads a pair.
+
+### An extract into a new impl block, and the statements of a new function
+
+- **An extract makes a new outer block that no statement adds** (`Eval::new_outer`). The
+  nearest item around the new item of an extract is new when the old file has no item of its
+  name, or when it holds no code but the new item and the new file has more items of its name
+  than the old file (a new `impl App` that holds only the new function, beside two other
+  `impl App` blocks). When no statement adds it, the extract writes it: its head and its tail
+  are text of the new tree around the run, at the place that the anchor names or at its place in
+  the new tree, and the place check reads the neighbors of the block. Before, the extract put
+  only the new function at the anchor, and the place check compared the place of the block with
+  the neighbors of the function inside it ("between the edge of the list and the edge of the
+  list"). A block that holds an old item too is no new block.
+- **`add impl { T }` names the one new block of its name** (`Eval::only_new`). When the new
+  scope has more items of the name than the old scope, the new items whose tokens equal no old
+  item of the name are the candidates; one candidate is the item. The run of an extract into it
+  fills its open body, as for an `impl` whose name is new.
+- **A statement that adds code to a function that an extract makes stands inside the extract**
+  (`move { RUN } => { CALL } to fn f { add { S } }`), with no anchor or with an anchor in the
+  new function. A `move` of a different run to a point in the new function (`to before { X }`)
+  now has the place of the moved code in the new tree as its order (its twin, else its node
+  after the edits of its inner statements), so the two insertions at one point go in the order
+  of the new tree. Before, the moved run had no order, and the two statements conflicted ("put
+  one statement inside the other").

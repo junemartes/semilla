@@ -11,7 +11,8 @@ use crate::eval::Eval;
 use crate::intent::{Anchor, Block, ScopeName};
 use crate::ops::{Found, Side};
 use crate::pattern::{Accept, Holes};
-use crate::scope::{ItemScope, Place};
+use crate::scope::{ItemScope, Place, Scope};
+use crate::source::Source;
 
 impl Eval<'_> {
     /// The sites of an `add` pattern in the new tree, with no site inside a new item.
@@ -214,5 +215,27 @@ impl Eval<'_> {
             .get(lo)
             .filter(|tok| hi > lo + 1 && matches!(tok.text.as_str(), "{" | "(" | "["))?;
         (alone || hi == lo + 2).then_some(open.end)
+    }
+}
+
+impl Eval<'_> {
+    /// Of the new items of a name, the ones whose tokens equal no old item of the name in the
+    /// scope, when the new side has more items of the name than the old side: `add impl { T }`
+    /// names the one new `impl T` block beside other `impl T` blocks.
+    pub(crate) fn only_new(&self, name: &ScopeName, ctx: &[Place], found: Vec<(usize, Scope)>) -> Vec<(usize, Scope)> {
+        let texts = |src: &Source, item: &Scope| src.tokens.toks[item.lo..item.hi].iter().map(|tok| tok.text.clone()).collect::<Vec<_>>();
+        let olds: Vec<Vec<String>> = ctx
+            .iter()
+            .flat_map(|place| {
+                let src = self.old_src(place);
+                Eval::items(src, &place.old, name).iter().map(|item| texts(src, item)).collect::<Vec<_>>()
+            })
+            .collect();
+        let fresh: Vec<(usize, Scope)> = found
+            .iter()
+            .filter(|(k, item)| self.new_src(&ctx[*k]).is_some_and(|src| !olds.contains(&texts(src, item))))
+            .copied()
+            .collect();
+        if found.len() > olds.len() && !fresh.is_empty() { fresh } else { found }
     }
 }

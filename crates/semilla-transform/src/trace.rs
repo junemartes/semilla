@@ -100,6 +100,24 @@ pub(crate) struct Map {
     pub(crate) file_stmts: BTreeMap<String, usize>,
     /// For each old Rust file: the old range, the statement, and the holes of each edit.
     pub(crate) edits: BTreeMap<String, Vec<Range>>,
+    /// For each new Rust file: the trailing commas of its result and the old text that a
+    /// written unit takes (see [`Free`]).
+    pub(crate) free: BTreeMap<String, Free>,
+}
+
+/// The values of a result that only the origins of the tokens read: the trailing commas (no
+/// tokens of the compare), and the old text inside a unit that a statement writes.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Free {
+    /// The old byte range (in the old file of the result), and the statement, of each old text
+    /// inside a unit of the result that has text of a statement: a hole next to written text
+    /// (`${f}_impl`), or a `//` comment that joins a written comment.
+    pub(crate) joined: Vec<(usize, usize, usize)>,
+    /// The source of each trailing `,` of the new file that the result also has before the
+    /// same counted token, by the index of the new token.
+    pub(crate) kept: BTreeMap<usize, Prov>,
+    /// The source of each trailing `,` of the result that the new file does not have.
+    pub(crate) dropped: Vec<Prov>,
 }
 
 /// The inputs of the map.
@@ -137,12 +155,15 @@ impl Build<'_> {
                 .iter()
                 .map(|(path, trace)| (path.clone(), trace.edits.clone()))
                 .collect(),
+            free: BTreeMap::new(),
         };
         let paths: Vec<String> = map.new.keys().cloned().collect();
         for path in paths {
-            let provs = self.provs(&map, &path);
-            map.toks.insert(path, provs);
+            let (provs, free) = self.provs(&map, &path);
+            map.toks.insert(path.clone(), provs);
+            map.free.insert(path, free);
         }
+        map.repeats_are_made();
         map.fill_images();
         let olds: Vec<String> = map.old.keys().cloned().collect();
         for path in olds {
@@ -171,15 +192,17 @@ impl Build<'_> {
         renamed.or_else(|| kept.then(|| path.to_string()))
     }
 
-    /// The source of each token and comment unit of a new file.
-    fn provs(&self, map: &Map, path: &str) -> (Vec<Prov>, Vec<Prov>) {
+    /// The source of each token and comment unit of a new file, and the source of each
+    /// trailing `,` that the result also has.
+    fn provs(&self, map: &Map, path: &str) -> (Sides<Prov>, Free) {
         let new = &map.new[path];
         let made = map.file_stmts.get(path).copied().unwrap_or(0);
         let all_made = || {
-            (
+            let sides = (
                 vec![Prov::Made(made); new.tokens.toks.len()],
                 vec![Prov::Made(made); new.tokens.comment_units().len()],
-            )
+            );
+            (sides, Free::default())
         };
         let (Some(text), Some(old)) = (self.outcome.files.texts.get(path), self.old_path(path)) else {
             return all_made();
@@ -198,7 +221,53 @@ impl Build<'_> {
             toks[*n] = resolve((tok.start, tok.end));
         });
         let units = result.tokens.comment_units().into_iter().map(resolve).collect();
-        (toks, units)
+        let resolve_tok = |r: usize| resolve((result.tokens.toks[r].start, result.tokens.toks[r].end));
+        let kept: BTreeMap<usize, usize> = kr
+            .iter()
+            .zip(&kn)
+            .filter_map(|(r, n)| Some((r.checked_sub(1)?, n.checked_sub(1)?)))
+            .filter(|(r, n)| FileDiff::trailing_comma(&result, *r) && FileDiff::trailing_comma(new, *n))
+            .collect();
+        let dropped = result
+            .end_commas
+            .iter()
+            .filter(|r| !kept.contains_key(r))
+            .map(|r| resolve_tok(*r))
+            .collect();
+        let ranges = result.tokens.toks.iter().map(|tok| (tok.start, tok.end));
+        let joined = ranges
+            .chain(result.tokens.comment_units())
+            .flat_map(|range| Build::joined(&trace.segs, range))
+            .collect();
+        let free = Free {
+            joined,
+            kept: kept.into_iter().map(|(r, n)| (n, resolve_tok(r))).collect(),
+            dropped,
+        };
+        ((toks, units), free)
+    }
+
+    /// The old byte ranges inside a byte range of a result that spans parts of its trace with
+    /// the text of a statement, with that statement.
+    fn joined(segs: &[Seg], (start, end): (usize, usize)) -> Vec<(usize, usize, usize)> {
+        let k = segs.partition_point(|seg| seg.at <= start).saturating_sub(1);
+        let inside: Vec<(usize, &Seg)> = (k..segs.len()).map(|j| (j, &segs[j])).take_while(|(_, seg)| seg.at < end).collect();
+        let stmt = inside.iter().find_map(|(_, seg)| match seg.src {
+            Src::Text(stmt) | Src::Import(stmt) => Some(stmt),
+            Src::Old(..) => None,
+        });
+        let Some(stmt) = stmt.filter(|_| inside.len() > 1) else {
+            return Vec::new();
+        };
+        inside
+            .iter()
+            .filter_map(|(j, seg)| {
+                let Src::Old(byte, _) = seg.src else { return None };
+                let next = segs[j + 1..].iter().find(|other| other.at > seg.at).map_or(usize::MAX, |other| other.at);
+                let (lo, hi) = (start.max(seg.at), end.min(next));
+                (lo < hi).then(|| (byte + lo - seg.at, byte + hi - seg.at, stmt))
+            })
+            .collect()
     }
 
     /// The source of a byte range of a result whose old file is `file` and trace is `segs`.
@@ -296,6 +365,49 @@ impl Map {
             index,
             carry,
         })
+    }
+
+    /// A statement that uses one hole two times writes the old text of the hole two times: the
+    /// first new unit (in the order of the files and of the units) is the old unit, and each
+    /// later one is text of the statement whose edit holds the old unit in a hole. So each old
+    /// unit has at most one new unit that is no copy.
+    fn repeats_are_made(&mut self) {
+        let mut seen = std::collections::BTreeSet::new();
+        let repeats: Vec<(String, bool, usize, usize)> = (self.toks.iter())
+            .flat_map(|(path, (toks, units))| {
+                let toks = toks.iter().enumerate().map(move |(i, prov)| (path, false, i, prov));
+                toks.chain(units.iter().enumerate().map(move |(i, prov)| (path, true, i, prov)))
+            })
+            .filter_map(|(path, comment, i, prov)| match prov {
+                Prov::Old { file, index, carry } if !matches!(carry, Carry::Copy(_)) && !seen.insert((file, *index, comment)) => {
+                    Some((path.clone(), comment, i, self.hole_owner(file, *index, comment)))
+                }
+                _ => None,
+            })
+            .collect();
+        for repeat in repeats {
+            self.set_made(repeat);
+        }
+    }
+
+    fn set_made(&mut self, (path, comment, i, stmt): (String, bool, usize, usize)) {
+        let Some((toks, units)) = self.toks.get_mut(&path) else {
+            return;
+        };
+        *(if comment { &mut units[i] } else { &mut toks[i] }) = Prov::Made(stmt);
+    }
+
+    /// The statement of the smallest edit that holds an old unit in a hole (0 when none does).
+    pub(crate) fn hole_owner(&self, file: &str, index: usize, comment: bool) -> usize {
+        let Some(src) = self.old.get(file) else { return 0 };
+        let (start, end) = if comment {
+            src.tokens.comment_units().get(index).copied().unwrap_or_default()
+        } else {
+            src.tokens.toks.get(index).map_or((0, 0), |tok| (tok.start, tok.end))
+        };
+        let holds = |edit: &&Range| edit.3.iter().any(|(lo, hi)| *lo <= start && end <= *hi);
+        let edits = self.edits.get(file).map_or(&[][..], Vec::as_slice);
+        edits.iter().filter(holds).min_by_key(|edit| edit.1 - edit.0).map_or(0, |edit| edit.2)
     }
 
     /// The image of each old token and comment unit, from the sources of the new ones. A

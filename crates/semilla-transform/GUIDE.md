@@ -140,9 +140,9 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 - An edit in code that a different statement removes or replaces, outside its holes, goes with
   that code (a note says so); if each site is such code, the statement is false ("no effect"); code that a `remove` takes away is no site of a different statement.
 - In an extract, the head of the new item comes from the new tree and its body is the moved
-  run; inner statements change it. In a scope that `add` makes (`add impl`), the run fills it.
-- A move whose code stays is false. `add file "P"` and a `move` into P conflict. Order never counts. A new file that a statement names (`in file "P"`, a target `… in file "P"`, `doc file "P"`) starts empty.
-  A file in a moved folder keeps its own statements: name it by its old path or its new path. A new statement in the body that an extract fills in a new impl: `add { S } after { OLD }`.
+  run; inner statements change it. In a scope that `add` makes (`add impl`), the run fills it. A
+  new `impl T` that holds only the new item is made by the extract, also beside other `impl T`.
+- A move whose code stays is false. `add file "P"` and a `move` into P conflict. Order never counts. A new file that a statement names (`in file "P"`, a target `… in file "P"`, `doc file "P"`) starts empty. A file in a moved folder keeps its own statements: name it by its old path or its new path. A new statement in the function that an extract makes: `add { S }` inside the extract (in an impl that `add impl` makes: `add { S } after { OLD }`).
 
 ## How to read `check`
 - `statement 6 … add: FALSE: the node of new line 40 is at a wrong place: …`; "no effect at": a site is gone.
