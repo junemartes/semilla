@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement};
+use semilla_core::treeimages::{NodeAt, NodeImages};
 use semilla_core::treejudge::{Judge, Lines, PairPlaces};
 use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_core::{ChangeSet, IntentFile, Step, StepReport};
@@ -22,9 +23,9 @@ use crate::oracle::NormalOracle;
 type FormKey = (String, String, String);
 
 /// A checked tree intent file: its form, the pairs that are not kept (the map of the judgment),
-/// each pair (the pairs of the bodies, R140-1), and the origin of each token of the new tree
-/// (R147-1).
-type Checked = (TreeForm, Vec<PairPlaces>, Arc<Vec<PairPlaces>>, Arc<TokenOrigins>);
+/// each pair (the pairs of the bodies, R140-1), the image map of the library (R148-1), and the
+/// origin of each token of the new tree (R147-1).
+type Checked = (TreeForm, Vec<PairPlaces>, Arc<Vec<PairPlaces>>, Arc<NodeImages>, Arc<TokenOrigins>);
 
 /// The checked tree intent files of this process, by their key.
 #[derive(Default)]
@@ -65,8 +66,13 @@ impl App {
             let Some(file) = &step.agent.tree_intent else {
                 return Ok(());
             };
-            let (_, _, all, origins) = self.tree_form(step, file)?;
-            oracle.put_tree_pairs((step.tree_before.clone(), step.tree_after.clone(), file.text.clone()), all, origins);
+            let (_, _, all, images, origins) = self.tree_form(step, file)?;
+            oracle.put_tree_pairs(
+                (step.tree_before.clone(), step.tree_after.clone(), file.text.clone()),
+                all,
+                images,
+                origins,
+            );
             Ok(())
         })
     }
@@ -110,6 +116,7 @@ impl App {
             form,
             TreeStep::with_copies(pairs.iter().filter_map(TreeStep::places).collect()),
             Arc::new(all),
+            Arc::new(TreeStep::images(verdict.node_map())),
             Arc::new(TreeStep::origins(&verdict, &new, &changed)),
         );
         self.tree_forms.0.insert(key, checked.clone());
@@ -261,6 +268,44 @@ impl TreeStep<'_> {
                 PairPlaces { places, bytes, copy, ..pair }
             })
             .collect()
+    }
+
+    /// [R148-1] The image map of the library: the functions, the closures, the constants, the
+    /// statics, and the modules of the two trees, each old one with its image.
+    fn images(map: Option<&semilla_transform::NodeMap>) -> NodeImages {
+        use semilla_transform::{Fate, Node, NodeKind};
+        let at = |node: &Node| {
+            let kind = match node.kind {
+                NodeKind::Fn => "fn",
+                NodeKind::Closure => "closure",
+                NodeKind::Const => "const",
+                NodeKind::Static => "static",
+                NodeKind::Module => "module",
+                NodeKind::Impl | NodeKind::Body => return None,
+            };
+            Some(NodeAt {
+                file: node.file.clone(),
+                bytes: node.bytes,
+                kind,
+            })
+        };
+        let Some(map) = map else {
+            return NodeImages::default();
+        };
+        NodeImages {
+            old: map
+                .old
+                .iter()
+                .filter_map(|(node, fate)| {
+                    let image = match fate {
+                        Fate::Image(image) => at(image),
+                        Fate::Removed(_) | Fate::Inlined { .. } => None,
+                    };
+                    Some((at(node)?, image))
+                })
+                .collect(),
+            new: map.new.iter().filter_map(|(node, _)| at(node)).collect(),
+        }
     }
 
     /// The statements and the places of a pair.

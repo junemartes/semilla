@@ -1,0 +1,94 @@
+note: R149-3: a macro defined in a file that the step keeps makes a closure that holds closures of the call input; the step moves the call down: the made closure pairs by the pair of its call, and the input closures by the image of their first tokens
+must_match: accepted: step 0
+must_match: map check: 0 compiled difference\(s\)
+must_not_match: no (new|old) body is its partner
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== both src/choose.rs
+macro_rules! choose {
+    ($v:expr; $($p:pat => $f:expr),+) => {
+        move |x: u32| match $v(x) {
+            $( $p => $f(x), )+
+        }
+    };
+}
+=== old src/lib.rs
+#[macro_use]
+mod choose;
+
+pub fn pick() -> impl Fn(u32) -> u32 {
+    choose! { |x: u32| x % 3; 0 => |a: u32| a + 1, 1 => |a: u32| a * 2, _ => |a: u32| a }
+}
+=== new src/lib.rs
+#[macro_use]
+mod choose;
+
+pub struct Zero;
+
+pub fn pick() -> impl Fn(u32) -> u32 {
+    choose! { |x: u32| x % 3; 0 => |a: u32| a + 1, 1 => |a: u32| a * 2, _ => |a: u32| a }
+}
+=== new .semilla/intent/step.intent
+step "A new type Zero." {
+    file "src/lib.rs" {
+        add struct Zero
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "A new type Zero."
+  [1] add struct Zero  (new 1)
+
+step "A new type Zero."
+  file "src/lib.rs"
+    [1] add struct Zero
+        + src/lib.rs:4 struct Zero
+        +    4  pub struct Zero;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "A new type Zero."
+    [1] add struct Zero  (new 1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+        public API: `shop::Zero` changes, and a different crate can use it (src/lib.rs:4)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "A new type Zero."
+   └─ ~ [1] add struct Zero   (no body: no pair of the statement is in a body or holds one)
+      └─ + added src/lib.rs:4-4 struct Zero
+

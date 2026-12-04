@@ -153,7 +153,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:28) → call `depot::Small::new` (src/lib.rs:41)
               − arrow entry (src/lib.rs:-10) → call `depot::check` (src/lib.rs:-11)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `<depot::Source as depot::Draw<depot::Small>>::sample::{constant#0}` (src/lib.rs:29): 
+        differs: `<depot::Source as depot::Draw<depot::Small>>::sample::{constant#0}` (src/lib.rs:29): added: no old body is its partner
         public API: `<depot::Source as depot::Draw<depot::Small>>::sample` changes, and a different crate can use it (in `<depot::Source as depot::Draw<depot::Small>>::sample`, `<depot::Source as depot::Draw<depot::Small>>::sample::{constant#0}`)
         expansion added `assert!(true)` (src/lib.rs:29): 1 line(s) of code
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
@@ -163,7 +163,7 @@ step 0  "the change"
               + call `depot::Large::new` (src/lib.rs:23)
               + arrow call `depot::Large::new` (src/lib.rs:23) → return (src/lib.rs:24) (return)
               + return (src/lib.rs:24)
-        differs: `<depot::Source as depot::Draw<depot::Large>>::sample::{constant#0}` (src/lib.rs:11): 
+        differs: `<depot::Source as depot::Draw<depot::Large>>::sample::{constant#0}` (src/lib.rs:11): added: no old body is its partner
         public API: `<depot::Source as depot::Draw<depot::Large>>` changes, and a different crate can use it (in `<depot::Source as depot::Draw<depot::Large>>::sample`, `<depot::Source as depot::Draw<depot::Large>>::sample::{constant#0}`)
         spotlight: cfg attribute (in `<depot::Source as depot::Draw<depot::Large>>::sample`, `<depot::Source as depot::Draw<depot::Large>>::sample::{constant#0}`)
         expansion added `assert!(true)` (src/lib.rs:11): 1 line(s) of code

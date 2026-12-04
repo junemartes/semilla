@@ -51,11 +51,12 @@ pub(crate) fn walk(record: &mut Value, visit: &mut impl FnMut(Kind, &str, &mut i
                     }
                 }
                 // [R139-2] The outermost macro call of a body from a macro expansion: the file,
-                // the line of its first token, and the line of its last token.
-                if let Some(Value::Array(call)) = span.get_mut("call") {
-                    let file = call.first().and_then(Value::as_str).unwrap_or_default().to_string();
-                    for at in 1..3 {
-                        changed |= number(call.get_mut(at), Kind::Line, &file, visit);
+                // the line of its first token, and the line of its last token. [R149-2] The
+                // same call by bytes: the file, the start, and the end. [R149-3] The place of the
+                // span before the expansion and the first input token, by bytes.
+                for (member, kind) in [("call", Kind::Line), ("cb", Kind::Byte), ("dp", Kind::Byte), ("ip", Kind::Byte)] {
+                    if let Some(Value::Array(place)) = span.get_mut(member) {
+                        changed |= place_in_file(place, kind, visit);
                     }
                 }
             }
@@ -104,6 +105,12 @@ fn files(object: &serde_json::Map<String, Value>) -> Vec<String> {
         .get("f")
         .and_then(Value::as_array)
         .map_or_default(|list| list.iter().map(|file| file.as_str().unwrap_or_default().to_string()).collect())
+}
+
+/// A place `[file, first, last]`: the two numbers move in their file.
+fn place_in_file(place: &mut [Value], kind: Kind, visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
+    let file = place.first().and_then(Value::as_str).unwrap_or_default().to_string();
+    (1..3).fold(false, |changed, at| number(place.get_mut(at), kind, &file, visit) | changed)
 }
 
 /// The range `[file, start, end]` at `at` of a list (the file is an index into `files`; `-1`:
@@ -405,7 +412,7 @@ mod tests {
         serde_json::json!({
             "name": "k::f",
             "text": "fn _() {closure@src/lib.rs:12:5: 12:9}",
-            "span": {"file": "src/lib.rs", "line_start": line(10), "line_end": line(20), "range": [at(100), at(200)], "call": ["src/lib.rs", line(10), line(11)]},
+            "span": {"file": "src/lib.rs", "line_start": line(10), "line_end": line(20), "range": [at(100), at(200)], "call": ["src/lib.rs", line(10), line(11)], "cb": ["src/lib.rs", at(101), at(110)], "dp": ["src/lib.rs", at(102), at(108)], "ip": ["src/lib.rs", at(104), at(105)]},
             "names": [{"word": "T", "line": 3, "count": 1}, {"word": "a", "line": line(11), "count": 1}],
             "el": {"n": 2, "f": ["src/lib.rs"], "r": [[0, 1, 0, at(120), at(125)], [1, 1, -1, 7, 8, 0, at(130), at(140)]], "s": [["k::f", 0, at(100), at(200)], ["k::T", 0, 0, 50]], "l": [[0], [1, 0, at(103), at(104), 0, at(106), at(109)]]},
             "g": {"p": [{"k": "entry", "r": [0, at(100), at(200)], "x": [format!("{{closure@src/lib.rs:{}:5: {}:9}}", line(12), line(12))]}], "f": ["src/lib.rs"]},

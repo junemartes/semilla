@@ -435,6 +435,29 @@ struct SpanInfo {
     /// the outermost macro call, if the call is in a file of the local crate. At n0 only.
     #[serde(skip_serializing_if = "Option::is_none")]
     call: Option<(String, usize, usize)>,
+    /// [R149-1] True when a part of the definition path of the body has no name from the source
+    /// and a number of the compiler (a closure, an anonymous constant). An impl part (its header)
+    /// and a constructor part (the path of its type) print no number, so they do not count. At
+    /// n0 only.
+    #[serde(rename = "np", skip_serializing_if = "std::ops::Not::not")]
+    numbered: bool,
+    /// [R149-2] The name of the body that holds the definition of this body (the parent of its
+    /// definition path, when that parent has a body: the function of a closure). At n0 only.
+    #[serde(rename = "ow", skip_serializing_if = "Option::is_none")]
+    owner: Option<String>,
+    /// [R149-2] For a body from a macro expansion: the file and the byte range of the outermost
+    /// macro call, in a file of the workspace as written. At n0 only.
+    #[serde(rename = "cb", skip_serializing_if = "Option::is_none")]
+    call_bytes: Option<(String, i64, i64)>,
+    /// [R149-3] For a body from a macro expansion: the place of its span before the expansion
+    /// (in the body of the macro definition, or in the input of a call), as the file and the
+    /// byte range. At n0 only.
+    #[serde(rename = "dp", skip_serializing_if = "Option::is_none")]
+    made_place: Option<(String, i64, i64)>,
+    /// [R149-3] For a body from a macro expansion: its first token from the input of a macro
+    /// call, as the file and the byte range. At n0 only.
+    #[serde(rename = "ip", skip_serializing_if = "Option::is_none")]
+    input_place: Option<(String, i64, i64)>,
 }
 
 /// [R93.3-1] The member of a pointer line (the key of a record of the store of Semilla).
@@ -1100,6 +1123,23 @@ fn body_call(body: &Body) -> Option<(String, usize, usize)> {
     .flatten()
 }
 
+/// [R149-2] The file and the byte range of the outermost macro call of a body from a macro
+/// expansion.
+fn body_call_bytes(body: &Body) -> Option<(String, i64, i64)> {
+    guarded(|| {
+        rustc_middle::ty::tls::with(|tcx| {
+            let span = rustc_public::rustc_internal::internal(tcx, body.span);
+            let mut files = Vec::new();
+            let (index, start, end) = span
+                .from_expansion()
+                .then(|| spans::range(tcx, span.source_callsite(), &mut files))
+                .flatten()?;
+            Some((files.get(usize::try_from(index).ok()?)?.clone(), start, end))
+        })
+    })
+    .flatten()
+}
+
 /// The record of a constant with no MIR body whose value comes from the build configuration.
 /// The text names the source and not the value.
 fn config_record(name: String, identity: String, span: rustc_public::ty::Span, level: Level, target: &str) -> BodyRecord {
@@ -1116,6 +1156,11 @@ fn config_record(name: String, identity: String, span: rustc_public::ty::Span, l
             line_end: lines.end_line,
             range: None,
             call: None,
+            numbered: false,
+            owner: None,
+            call_bytes: None,
+            made_place: None,
+            input_place: None,
         }
     });
     found.config = vec![identity];
@@ -1394,6 +1439,11 @@ fn places(body: &Body, level: Level, item: Option<rustc_public::DefId>) -> Place
             line_end: lines.end_line,
             range: if level == Level::N0 { spans::body_range(body.span) } else { None },
             call: if level == Level::N0 { body_call(body) } else { None },
+            numbered: level == Level::N0 && item.is_some_and(made::numbered),
+            owner: item.filter(|_| level == Level::N0).and_then(made::owner),
+            call_bytes: if level == Level::N0 { body_call_bytes(body) } else { None },
+            made_place: if level == Level::N0 { made::source_place(body.span) } else { None },
+            input_place: if level == Level::N0 { made::input_place(body) } else { None },
         }
     });
     let site = if level == Level::N0 {

@@ -1,5 +1,6 @@
 use super::*;
 use crate::namerec::{Record, RecordDef};
+use crate::treeimages::NodeImages;
 use crate::treejudge::Lines;
 
 /// A definition of a test record in `src/lib.rs`: the path, the kind, and the byte range of its
@@ -42,7 +43,15 @@ fn pair(old: (usize, usize), new: (usize, usize)) -> PairPlaces {
 
 fn renames(pairs: &[PairPlaces], old: Vec<RecordDef>, new: Vec<RecordDef>) -> Vec<(String, String)> {
     let (old, new) = (index(old), index(new));
-    TreeDefs { pairs, old: &old, new: &new }.renames().into_iter().collect()
+    TreeDefs {
+        pairs,
+        old: &old,
+        new: &new,
+        images: &NodeImages::default(),
+    }
+    .renames()
+    .into_iter()
+    .collect()
 }
 
 fn entry(from: &str, to: &str) -> (String, String) {
@@ -117,4 +126,24 @@ fn a_definition_with_no_pair_on_the_other_side_is_no_entry() {
         vec![def("shop::new", "function", (72, 75))],
     );
     assert!(got.is_empty(), "{got:?}");
+}
+
+#[test]
+fn two_renamed_definitions_of_one_pair_do_not_pair_by_their_order() {
+    // [R148-1] One pair holds two old functions and two new functions with other names: no rule
+    // gives one partner, so each old function is removed and each new one is added.
+    let pairs = [pair((0, 100), (0, 100))];
+    let got = renames(
+        &pairs,
+        vec![def("shop::a", "function", (10, 11)), def("shop::b", "function", (20, 21))],
+        vec![def("shop::c", "function", (10, 11)), def("shop::d", "function", (20, 21))],
+    );
+    assert!(got.is_empty(), "{got:?}");
+    // Control: with one old and one new function, the pair gives one definition (rule (c)).
+    let got = renames(
+        &pairs,
+        vec![def("shop::a", "function", (10, 11))],
+        vec![def("shop::c", "function", (10, 11))],
+    );
+    assert_eq!(got, [entry("shop::a", "shop::c")]);
 }

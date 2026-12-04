@@ -67,7 +67,13 @@ impl<F: Fn(&str) -> String> ReferenceScope<'_, F> {
                     .into_iter()
                     .map(move |callee| if old { (self.rename)(callee) } else { callee.to_string() })
             })
-            .flat_map(|callee| self.as_changed(callee, [&b.name, &(self.rename)(&a.name)]))
+            .flat_map(|callee| {
+                self.as_changed(
+                    callee,
+                    [&b.name, &(self.rename)(&a.name)],
+                    !a.indirect.is_empty() || !b.indirect.is_empty(),
+                )
+            })
             .collect();
         found.into_iter().collect()
     }
@@ -85,12 +91,14 @@ impl<F: Fn(&str) -> String> ReferenceScope<'_, F> {
     /// The changed bodies of one callee: the callee, and each impl method of the set whose trait
     /// method is the callee. The body itself (`own`, its new and its old name) is no impl method
     /// of its own call: a call of its own trait method through a type parameter is a recursion,
-    /// and it changes nothing that the other names do not change.
-    fn as_changed(&self, callee: String, own: [&String; 2]) -> Vec<String> {
+    /// and it changes nothing that the other names do not change. [R148-2] Only a body with a
+    /// call that the compiler does not resolve (`open`) reaches the impl methods: each other call
+    /// names its instance.
+    fn as_changed(&self, callee: String, own: [&String; 2], open: bool) -> Vec<String> {
         let methods = self
             .trait_methods
             .iter()
-            .filter(|(method, of)| **of == callee && self.changed.contains(*method) && !own.contains(method))
+            .filter(|(method, of)| open && **of == callee && self.changed.contains(*method) && !own.contains(method))
             .map(|(method, _)| method.clone())
             .collect::<Vec<_>>();
         let found = self.changed.contains(&callee).then_some(callee);

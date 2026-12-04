@@ -1,0 +1,149 @@
+note: R148-1: one statement replaces two functions with two functions of other names: no rule makes an old function and a new function one body, so the old ones are removed and the new ones are added (no pair by the order of the places)
+must_match: accepted: step 0
+must_not_match: differs: `shop::fold`.*MIR changes
+must_not_match: differs: `shop::scale`.*MIR changes
+must_match: 0 mismatch\(es\)
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn sum(v: &[u32]) -> u32 {
+    v.iter().sum()
+}
+
+pub fn max(v: &[u32]) -> u32 {
+    v.iter().copied().max().unwrap_or(0)
+}
+
+pub fn run(v: &[u32]) -> u32 {
+    v.len() as u32
+}
+=== new src/lib.rs
+pub fn fold(v: &[u32]) -> u32 {
+    v.iter().fold(0, |a, b| a ^ b)
+}
+
+pub fn scale(v: &[u32]) -> u32 {
+    v.first().copied().unwrap_or(1) * 3
+}
+
+pub fn run(v: &[u32]) -> u32 {
+    v.len() as u32
+}
+=== new .semilla/intent/step.intent
+step "Two new functions replace sum and max." {
+    replace { pub fn sum … pub fn max … } => { pub fn fold(v: &[u32]) -> u32 { v.iter().fold(0, |a, b| a ^ b) } pub fn scale(v: &[u32]) -> u32 { v.first().copied().unwrap_or(1) * 3 } }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 1 (2 to 2); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 12; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -4 +4, moved 0, copied 0
+flags: none
+
+contents:
+step "Two new functions replace sum and max."
+  [1] replace { pub fn sum … pub fn max … } => { pub fn fold(v: &[u32]) -> u32 { v.ite …  (changed -4 +4)
+
+step "Two new functions replace sum and max."
+  [1] replace { pub fn sum … pub fn max … } => { pub fn fold(v: &[u32]) -> u32 { v.iter().fold(0, |a, b| a
+      ^ b) } pub fn scale(v: &[u32]) -> u32 { v.first().copied().unwrap_or(1) * 3 } }
+      src/lib.rs:1-7 fn sum -> src/lib.rs:1-7 fn fold
+      -    1  pub fn sum(v: &[u32]) -> u32 {
+      -    2      v.iter().sum()
+      +    1  pub fn fold(v: &[u32]) -> u32 {
+      +    2      v.iter().fold(0, |a, b| a ^ b)
+           3  }
+           4  
+      -    5  pub fn max(v: &[u32]) -> u32 {
+      -    6      v.iter().copied().max().unwrap_or(0)
+      +    5  pub fn scale(v: &[u32]) -> u32 {
+      +    6      v.first().copied().unwrap_or(1) * 3
+           7  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -4 +4, moved 0, copied 0
+  flags: none
+  contents:
+  step "Two new functions replace sum and max."
+    [1] replace { pub fn sum … pub fn max … } => { pub fn fold(v: &[u32]) -> u32 { v.ite …  (changed -4 +4)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 5 bodies: 0 with equal compiled code, 5 with a compiled difference
+        differs: `shop::fold` (src/lib.rs:1): graph added: 4 points, 3 arrows
+              + entry (src/lib.rs:1)
+              + arrow entry (src/lib.rs:1) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:2)
+              + call `core::slice::<impl [u32]>::iter` (src/lib.rs:2)
+              + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::fold::<u32, shop::fold::{closure#0}>` (src/lib.rs:2) (return)
+              + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::fold::<u32, shop::fold::{closure#0}>` (src/lib.rs:2)
+              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::fold::<u32, shop::fold::{closure#0}>` (src/lib.rs:2) → return (src/lib.rs:3) (return)
+              + return (src/lib.rs:3)
+        differs: `shop::fold::{closure#0}` (src/lib.rs:2): added: no old body is its partner
+        differs: `shop::max` (src/lib.rs:5): graph removed: 6 points, 5 arrows
+              − entry (src/lib.rs:-5)
+              − arrow entry (src/lib.rs:-5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-6)
+              − call `core::slice::<impl [u32]>::iter` (src/lib.rs:-6)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-6) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:-6) (return)
+              − call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:-6)
+              − arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:-6) → call `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::max (trait default)` (src/lib.rs:-6) (return)
+              − call `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::max (trait default)` (src/lib.rs:-6)
+              − arrow call `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::max (trait default)` (src/lib.rs:-6) → call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:-6) (return)
+              − call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:-6)
+              − arrow call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:-6) → return (src/lib.rs:-7) (return)
+              − return (src/lib.rs:-7)
+        differs: `shop::scale` (src/lib.rs:5): graph added: 7 points, 6 arrows
+              + entry (src/lib.rs:5)
+              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::first` (src/lib.rs:6)
+              + call `core::slice::<impl [u32]>::first` (src/lib.rs:6)
+              + arrow call `core::slice::<impl [u32]>::first` (src/lib.rs:6) → call `core::option::Option::<&u32>::copied` (src/lib.rs:6) (return)
+              + call `core::option::Option::<&u32>::copied` (src/lib.rs:6)
+              + arrow call `core::option::Option::<&u32>::copied` (src/lib.rs:6) → call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:6) (return)
+              + call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:6)
+              + arrow call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:6) → check `overflow: v.first().copied().unwrap_or(1) * 3` (src/lib.rs:6) (return)
+              + check `overflow: v.first().copied().unwrap_or(1) * 3` (src/lib.rs:6)
+              + arrow check `overflow: v.first().copied().unwrap_or(1) * 3` (src/lib.rs:6) → return (src/lib.rs:7) (ok)
+              + arrow check `overflow: v.first().copied().unwrap_or(1) * 3` (src/lib.rs:6) → panic `overflow` (src/lib.rs:6) (fail)
+              + return (src/lib.rs:7)
+              + panic `overflow` (src/lib.rs:6)
+        differs: `shop::sum` (src/lib.rs:1): graph removed: 4 points, 3 arrows
+              − entry (src/lib.rs:-1)
+              − arrow entry (src/lib.rs:-1) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2)
+              − call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2) (return)
+              − call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2)
+              − arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2) → return (src/lib.rs:-3) (return)
+              − return (src/lib.rs:-3)
+        public API: `shop::fold` changes, and a different crate can use it (in `shop::fold`, `shop::fold::{closure#0}`)
+        public API: `shop::max` changes, and a different crate can use it (in `shop::max`)
+        public API: `shop::scale` changes, and a different crate can use it (in `shop::scale`)
+        public API: `shop::sum` changes, and a different crate can use it (in `shop::sum`)
+  map check: 5 compiled difference(s): 5 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "Two new functions replace sum and max."
+   └─ ~ [1] replace { pub fn sum … pub fn max … } => { pub fn fold(v: &[u32]) -> u32 { v.iter().fold(0, |a, b| a ^ b) } pub fn scale(v: &[u32]) -> u32 { v.first().copied().unwrap_or(1) * 3 } }   (5 bodies: 0 with equal compiled code, 5 with a compiled difference)
+      └─ ~ group src/lib.rs:1-3 fn sum, src/lib.rs:5-7 fn max -> src/lib.rs:1-3 fn fold, src/lib.rs:5-7 fn scale
+

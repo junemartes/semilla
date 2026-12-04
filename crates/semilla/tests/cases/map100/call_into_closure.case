@@ -89,7 +89,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:5) → call `h` [closure] (src/lib.rs:7)
               − arrow entry (src/lib.rs:-5) → call `depot::helper` (src/lib.rs:-7)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `depot::run::{closure#0}` (src/lib.rs:6): 
+        differs: `depot::run::{closure#0}` (src/lib.rs:6): different: the MIR text changes; the control flow graph keeps each point
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::run` (src/lib.rs:5): graph changes: +1 arrow, −2 arrows; moved out to `depot::run::{closure#0}`: 1 call; MIR changes
               moved call `depot::helper` (src/lib.rs:-7) to `depot::run::{closure#0}`

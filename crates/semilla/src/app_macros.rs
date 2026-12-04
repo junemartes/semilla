@@ -21,7 +21,7 @@ impl App {
         // [R147-1] The calls pair by the map of the tree intent file of the step.
         let map = match one.steps.first().and_then(|step| Some((step, step.agent.tree_intent.as_ref()?))) {
             Some((step, file)) => {
-                let (_, _, pairs, origins) = self.tree_form(step, file)?;
+                let (_, _, pairs, _, origins) = self.tree_form(step, file)?;
                 Some((pairs, origins))
             }
             None => None,

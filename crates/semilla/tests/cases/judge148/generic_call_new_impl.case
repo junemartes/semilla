@@ -1,0 +1,158 @@
+note: R148-2: a generic body calls a trait method on its type parameter; a new impl of the trait for a type that no instance uses is no callee of the generic body or of its caller
+must_match: accepted: step 0
+must_not_match: a changed callee: `shop::collect`
+must_not_match: differs: `shop::total`
+known_failure: must_not_match: a call on a type parameter keeps each impl of the trait as a candidate, because the records give no instance of a closure inside a generic body
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub trait Fill {
+    fn fill(&mut self, x: u32);
+}
+
+impl Fill for Vec<u32> {
+    fn fill(&mut self, x: u32) {
+        self.push(x);
+    }
+}
+
+#[derive(Default)]
+pub struct Shop {
+    pub sum: u32,
+}
+
+pub fn collect<F: Fill + Default>(n: u32) -> F {
+    let mut f = F::default();
+    f.fill(n);
+    f
+}
+
+pub(crate) fn total() -> Vec<u32> {
+    collect::<Vec<u32>>(3)
+}
+
+pub fn api() -> usize {
+    total().len()
+}
+=== new src/lib.rs
+pub trait Fill {
+    fn fill(&mut self, x: u32);
+}
+
+impl Fill for Vec<u32> {
+    fn fill(&mut self, x: u32) {
+        self.push(x);
+    }
+}
+
+#[derive(Default)]
+pub struct Shop {
+    pub sum: u32,
+}
+
+pub fn collect<F: Fill + Default>(n: u32) -> F {
+    let mut f = F::default();
+    f.fill(n);
+    f
+}
+
+fn total() -> Vec<u32> {
+    collect::<Vec<u32>>(3)
+}
+
+pub fn api() -> usize {
+    total().len()
+}
+
+impl Fill for Shop {
+    fn fill(&mut self, x: u32) {
+        self.sum += x;
+    }
+}
+=== new .semilla/intent/step.intent
+step "A shop can be filled, and total is private." {
+    add impl { Fill for Shop }
+    in fn total { remove { pub(crate) } }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 5, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 1, remove 1); lines: new 5, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "A shop can be filled, and total is private."
+  [1] add impl { Fill for Shop }  (new 5)
+  [2] remove { pub(crate) }  (changed -1 +1)
+
+step "A shop can be filled, and total is private."
+  [1] add impl { Fill for Shop }
+      + src/lib.rs:30-34 impl Fill for Shop
+      +   30  impl Fill for Shop {
+      +   31      fn fill(&mut self, x: u32) {
+      +   32          self.sum += x;
+      +   33      }
+      +   34  }
+  in fn total
+    [2] remove { pub(crate) }
+        src/lib.rs:22-24 -> 22-24 fn total
+        -   22  pub(crate) fn total() -> Vec<u32> {
+        +   22  fn total() -> Vec<u32> {
+            23      collect::<Vec<u32>>(3)
+            24  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 1, remove 1); lines: new 5, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "A shop can be filled, and total is private."
+    [1] add impl { Fill for Shop }  (new 5)
+    [2] remove { pub(crate) }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `<shop::Shop as shop::Fill>::fill` (src/lib.rs:31): graph added: 4 points, 3 arrows
+              + entry (src/lib.rs:31)
+              + arrow entry (src/lib.rs:31) → check `overflow: self.sum += x` (src/lib.rs:32)
+              + check `overflow: self.sum += x` (src/lib.rs:32)
+              + arrow check `overflow: self.sum += x` (src/lib.rs:32) → return (src/lib.rs:33) (ok)
+              + arrow check `overflow: self.sum += x` (src/lib.rs:32) → panic `overflow` (src/lib.rs:32) (fail)
+              + return (src/lib.rs:33)
+              + panic `overflow` (src/lib.rs:32)
+        public API: `<shop::Shop as shop::Fill>` changes, and a different crate can use it (in `<shop::Shop as shop::Fill>::fill`)
+    [2] no body: no pair of the statement is in a body or holds one
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::total` (src/lib.rs:22): possible cause [1] (the body names a changed definition); same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `shop::collect`; the way of a changed callee to a changed body: `shop::collect → <shop::Shop as shop::Fill>::fill`)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ change set
+└─ ~ step 0 "A shop can be filled, and total is private."
+   ├─ ~ [1] add impl { Fill for Shop }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  └─ + added src/lib.rs:30-34 impl Fill for Shop
+   └─ ~ [2] remove { pub(crate) }   (no body: no pair of the statement is in a body or holds one)
+      └─ ~ changed src/lib.rs:22-24 fn total -> src/lib.rs:22-24 fn total
+
