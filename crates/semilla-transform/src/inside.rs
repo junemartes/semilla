@@ -146,11 +146,7 @@ impl Finer<'_> {
         let one = |at: &At| std::slice::from_ref(at).to_vec();
         let news = new.iter().map(|n| match ins.iter().find(|inside| inside.new == *n) {
             Some(inside) if inside.wraps => format!("wrap {{ {} }} => {{ {} }}\n", self.pattern(&one(&inside.old), true), self.around(inside)),
-            Some(inside) => format!(
-                "replace {{ {} }} => {{ {} }}\n",
-                self.pattern(&one(&inside.old), true),
-                self.pattern(&one(&inside.new), false)
-            ),
+            Some(inside) => format!("replace {{ {} }} => {{ $e }}\n", self.kept_hole(inside)),
             None => {
                 let k = at_new(n).unwrap_or(0);
                 let before = ins.iter().rev().find(|inside| at_new(&inside.new).is_some_and(|j| j < k));
@@ -164,6 +160,25 @@ impl Finer<'_> {
             .filter(|o| !ins.iter().any(|inside| inside.old == **o))
             .map(|o| format!("remove {{ {} }}\n", self.pattern(&one(o), true)));
         news.chain(olds).collect()
+    }
+
+    /// The old element of a pair whose new element is a node of it, with the hole `$e` in
+    /// place of that node: the finer form keeps the node, it never writes it again.
+    fn kept_hole(&self, inside: &Inside) -> String {
+        let (file, o) = &inside.old;
+        let el = &self.pairs.old_els[file].list[*o];
+        let tokens = &self.pairs.map.old[file].tokens;
+        let head = Finer::show(tokens, (el.lo, inside.range.0), true);
+        let tail = Finer::show(tokens, (inside.range.1, el.hi), true);
+        // A space goes next to the hole where the old text of the element has one.
+        let gap = |at: usize| {
+            if at > el.lo && at < el.hi && tokens.toks[at - 1].end < tokens.toks[at].start {
+                " "
+            } else {
+                ""
+            }
+        };
+        format!("{head}{}$e{}{tail}", gap(inside.range.0), gap(inside.range.1))
     }
 
     /// The new element of a wrap with `…` in place of the old element inside it.

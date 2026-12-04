@@ -329,9 +329,9 @@ impl<'a> Eval<'a> {
     /// The items of a kind and a name in a scope of a source, in the order of the source.
     pub(crate) fn items(src: &Source, scope: &Scope, name: &ScopeName) -> Vec<Scope> {
         let wanted = ItemScope::normal_name(&name.kind, &name.name);
-        ItemScope::all(src)
+        ItemScope::all_of(src, &name.kind)
             .into_iter()
-            .filter(|item| item.kind == name.kind && ItemScope::normal_name(item.kind, &item.name) == wanted)
+            .filter(|item| item.kind == name.kind && item.named(&wanted))
             .filter(|item| scope.holds(item.range(src)))
             .map(|item| Scope::of_item(src, &item))
             .collect()
@@ -505,7 +505,7 @@ impl<'a> Eval<'a> {
             .iter()
             .flat_map(|place| {
                 let src = self.old_src(place);
-                ItemScope::all(src)
+                ItemScope::all_of(src, &name.kind)
                     .into_iter()
                     .filter(|item| item.kind == name.kind && place.old.holds(item.range(src)))
                     .map(move |item| {

@@ -11,11 +11,9 @@ spike-transform review    OLD_DIR NEW_DIR FILE     # your statements with their 
 
 ## Write only what changes
 
-A statement must not pair an element that did not change. `check` says `COARSE` when the old
-side and the new side of one statement have an element with equal tokens (a statement, a
-field, an arm, a parameter, an attribute), also inside a `replace fn x` or a `…` on the NEW
-side. It also shows when a file differs. It names the equal elements, and it shows a finer
-form only when its check accepts that form; else it names the kind of statement to write:
+A statement must not pair an element that did not change. `check` says `COARSE` when the old and the new side of one statement have an element with
+equal tokens (a statement, a field, an arm, a parameter, an attribute), also inside a `replace fn x` or a `…` on the NEW side, and also when a
+file differs. It names the equal elements, and it shows a finer form only when its check accepts that form; else it names the kind of statement to write:
 
 ```
     COARSE: it pairs 3 old element(s) (…) with 4 new element(s) (…), and 1 of them have equal tokens …:
@@ -26,6 +24,7 @@ form only when its check accepts that form; else it names the kind of statement 
 
 - Keep equal code with a hole, also at a new depth: `rewrite { { let g = $e; $..b } } => { let g = $e; $..b }`.
   One statement that becomes two (`a()` to `a()?; b()`) is coarse too: `wrap { a() } => { …?; }` and `add { b() } after { a() }`.
+  Say only the edit of one `let` or one arm in its scope: `in let known { remove { : T } }`, `in arm { None } { wrap … }`.
 - A swap, an item that leaves its file or goes into a new item, and an equal definition (an item
   with a name, an impl, a `mod m { … }`) that one statement removes and a different one adds are a
   `move`; a run that goes into a new block is a
@@ -43,8 +42,7 @@ step "Why the change is made." {                 // a step holds statements for 
     add { pub fn a … pub fn d }                  // a run of items: the last one by its first tokens (also `remove`)
     add { : Index<usize> } after { pub trait S } // a bound: write its `:` or `+`
     add comment "// Why." before { fn f … }      // a new comment above a node
-    remove fn old_name     remove { b: u8 }      // a removed node, with its docs, attributes, `,`
-    remove { let s = …; } keep comment          // the plain comment above it stays, above the next node
+    remove fn old_name   remove { b: u8 }   remove { let s = …; } keep comment   // a removed node with its docs, attributes, `,`; `keep comment`: the plain comment above it stays
     replace fn parse                             // the item is new code: read it in the new tree
     replace { OLD } => { NEW }                   // OLD fits exactly one site
     rewrite { $a.unwrap() } => { $a? }           // each site where OLD fits
@@ -66,6 +64,7 @@ step "Why the change is made." {                 // a step holds statements for 
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it
     move comment "part" to before { fn b … } { text "a" => "b" }   // the one plain comment or run of `///` lines that holds it (`in fn x { … }` chooses); inner `text`/`comment` change it (`comment "// x" => "/// x"`: it becomes a doc)
     file "src/a.rs", "src/b.rs" { … }   in fn get { … }   in fn f in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // these files only; a scope
+    in let known { … }   in let { (a, b) } { … }   in stmt { v.push(…) } { … }   in arm { Carry::None } { … }   // one `let` by its pattern, one statement by its first tokens, one arm
 }
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
 file "src/a.rs" => mod a { … }   mod a => file "src/a.rs" { … }   // a module file becomes `mod a { … }`, and back

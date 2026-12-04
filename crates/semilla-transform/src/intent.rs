@@ -303,6 +303,10 @@ const STARTS: &[&str] = &[
 pub(crate) const KINDS: &[&str] = &[
     "fn", "struct", "enum", "union", "trait", "mod", "const", "static", "type", "macro", "impl",
 ];
+/// The kinds of a scope below an item, only after `in`: a `let` statement by its pattern
+/// (`let known`, `let { (a, b) }`), a statement by its first tokens (`stmt { self.check(…) }`),
+/// and a match arm by its pattern (`arm { Carry::None }`).
+pub(crate) const LOCAL_KINDS: &[&str] = &["let", "stmt", "arm"];
 
 type Parsed<T> = Result<(T, usize), String>;
 
@@ -639,13 +643,33 @@ impl Parser {
         }
     }
 
-    /// One scope after an `in`: `file "P"` or a target.
+    /// One scope after an `in`: `file "P"`, a local scope, or a target.
     fn outer(&self, i: usize) -> Parsed<ScopeName> {
         if self.is(i, "file") {
             self.path(i + 1).map(|(path, end)| (ScopeName::plain("file", &path), end))
         } else {
-            self.target(i)
+            self.local_or_target(i)
         }
+    }
+
+    /// A local scope (`let NAME`, `let { PAT }`, `stmt { HEAD }`, `arm { PAT }`) or a target.
+    fn local_or_target(&self, i: usize) -> Parsed<ScopeName> {
+        let Some(kind) = self
+            .src
+            .tokens
+            .toks
+            .get(i)
+            .map(|tok| tok.text.as_str())
+            .filter(|kind| LOCAL_KINDS.contains(kind))
+        else {
+            return self.target(i);
+        };
+        let (name, end) = if kind == "let" && !self.is(i + 1, "{") {
+            self.name(i + 1)?
+        } else {
+            self.block(i + 1).map(|(block, end)| (block.text, end))?
+        };
+        Ok((ScopeName::plain(kind, &name), end))
     }
 
     /// The scopes after the target that starts at token `i` and ends before token `next`.
@@ -676,7 +700,7 @@ impl Parser {
     /// An `in` entry: a target with the same chain of scopes as the target of a statement
     /// (`in fn f in impl { T } { … }`), then its block.
     fn scope(&mut self, i: usize) -> Parsed<Entry> {
-        let (mut scope, mut next) = self.target(i)?;
+        let (mut scope, mut next) = self.local_or_target(i)?;
         while self.is(next, "in") {
             let (outer, end) = self.outer(next + 1)?;
             scope.within.insert(0, outer);
