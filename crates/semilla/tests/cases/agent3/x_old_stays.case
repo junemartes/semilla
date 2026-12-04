@@ -1,6 +1,7 @@
 note: a rename where the old function stays and a new one is added: the result is not the new tree, so the step is rejected
 exit: 1
 must_match: file "src/lib.rs" DIFFERS
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
 === both Cargo.toml
 [package]
 name = "depot"

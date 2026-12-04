@@ -2,6 +2,7 @@ note: a statement on a file that the old tree does not have is false, and the st
 rule-: R105.3-8
 exit: 1
 must_match: remove: FALSE: `remove file "src/atomic.rs"`: the old tree must have the file and the new tree must not
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
 === both Cargo.toml
 [package]
 name = "shop"

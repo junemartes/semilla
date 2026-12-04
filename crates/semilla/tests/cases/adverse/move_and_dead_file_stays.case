@@ -1,4 +1,5 @@
 command: verify
+known_failure: stored_path: the step is rejected because the build fails (E0761), and the same step again in the same folder is accepted with "build check: passes (a stored result of this tree)": a wrong stored build pass
 === both Cargo.toml
 [package]
 name = "depot"

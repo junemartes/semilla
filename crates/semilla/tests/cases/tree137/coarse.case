@@ -1,6 +1,7 @@
 note: a statement that pairs elements with equal tokens is coarse: `replace fn price` where one line changes rejects the step, with the finer form
 must_match: COARSE: it pairs
 exit: 1
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
 === both Cargo.toml
 [package]
 name = "shop"

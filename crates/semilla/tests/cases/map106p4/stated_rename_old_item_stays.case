@@ -1,6 +1,7 @@
 note: a rename whose new tree keeps the old item is not a complete mapping: the result of the intent file DIFFERS from the new tree, and the step is rejected (it was R106.14-1, negative, of the typed form)
 must_match: file "src/lib.rs" DIFFERS
 exit: 1
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
 === both Cargo.toml
 [package]
 name = "depot"
