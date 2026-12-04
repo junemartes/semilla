@@ -306,7 +306,8 @@ impl Eval<'_> {
             src.tokens.comments.iter().find(above).map_or(first, |comment| comment.start)
         });
         let keep = (!from_new && start < cut).then_some(Part::Old(start, cut));
-        let parts = keep.into_iter().chain(new_parts).collect();
+        let comma = Eval::arm_comma(src, site.hi, &new_parts).then(|| Part::Text(",".to_string()));
+        let parts = keep.into_iter().chain(new_parts).chain(comma).collect();
         Ok(Edit {
             file: place.file.clone(),
             start,
@@ -317,6 +318,18 @@ impl Eval<'_> {
             origin: None,
             claim: None,
         })
+    }
+
+    /// True if a site that ends at token `hi` ends a match arm whose body is a block, with no
+    /// `,` after it and a next arm, and its NEW text `parts` does not end with a `,`. A match
+    /// arm whose body is no block needs its `,`, and a `,` after a block body does not count, so
+    /// the edit writes one.
+    fn arm_comma(src: &crate::source::Source, hi: usize, parts: &[Part]) -> bool {
+        let next = src.tokens.toks.get(hi).map(|tok| tok.text.as_str());
+        let ends = parts
+            .last()
+            .is_some_and(|part| matches!(part, Part::Text(text) if text.trim_end().ends_with(',')));
+        src.ends_block_arm(hi - 1) && !matches!(next, None | Some("," | "}")) && !ends
     }
 
     /// The parts of a NEW text: its holes are the old text of their binding. A NEW text with a
@@ -357,24 +370,32 @@ impl Eval<'_> {
                 })
                 .collect()
         };
-        let (nsrc, found) = self.read_new(
-            place,
-            &Block {
-                text: text(false),
-                line: new.line,
-            },
-        )?;
+        let olds: Vec<&Part> = parts.iter().filter(|part| matches!(part, Part::Old(..))).collect();
+        let probe = Block {
+            text: text(true),
+            line: new.line,
+        };
+        // The text of a hole can change by an inner statement: when the text with the old code
+        // of each hole fits no site, the site is the one where the probe with a run for each
+        // hole fits.
+        let (nsrc, found) = self
+            .read_new(
+                place,
+                &Block {
+                    text: text(false),
+                    line: new.line,
+                },
+            )
+            .or_else(|error| {
+                if olds.is_empty() {
+                    Err(error)
+                } else {
+                    self.read_new(place, &probe).map_err(|_| error)
+                }
+            })?;
         let ((start, _), _) = Eval::elem_bytes(nsrc, &found, false);
         let end = nsrc.tokens.bytes(found.lo, found.hi).1;
-        let olds: Vec<&Part> = parts.iter().filter(|part| matches!(part, Part::Old(..))).collect();
-        let kept = self.kept_holes(
-            place,
-            &Block {
-                text: text(true),
-                line: new.line,
-            },
-            (&found, olds.len()),
-        );
+        let kept = self.kept_holes(place, &probe, (&found, olds.len()));
         Ok((Eval::with_holes((nsrc, start, end), &olds, &kept.unwrap_or_default()), true))
     }
 

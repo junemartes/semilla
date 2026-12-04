@@ -193,7 +193,7 @@ impl Eval<'_> {
         let hi = src.snap_end(lo, added.hi);
         let text = src.tokens.text[src.lead_of(lo, hi)..src.trail(hi, false)].to_string();
         // An attribute is a part of the element after it: it takes no separator of the list.
-        let comma = (src.in_comma_list(lo, hi) && !src.attrs_only(lo, hi)).then_some(src.tokens.toks[hi - 1].text == ",");
+        let comma = (src.in_comma_list(lo, hi) && !src.attrs_only(lo, hi)).then_some(src.own_comma(lo, hi));
         let taken = self.not_kept(place, src, (lo, hi))?;
         let mut partner = None;
         let (k, point) = match at {
@@ -387,8 +387,8 @@ impl Eval<'_> {
     /// The parts of an element of a comma list at a point of the old text: a `,` before it
     /// unless the old token before the point is a `,` or an open bracket, and a `,` after it
     /// unless the old token after the point is a `,` or a close bracket, or the element ends
-    /// with its own `,` (a match arm; it needs no `,` before it after an arm whose body is a
-    /// block). At the end of a list with an end `,`, the element gets a
+    /// with its own `,` or is a match arm whose body is a block (a match arm needs no `,`
+    /// before it after an arm whose body is a block). At the end of a list with an end `,`, the element gets a
     /// `,` after it, so the list keeps its end `,`. `comma` is `None` outside a comma list, else
     /// `Some(own)`.
     pub(crate) fn join(old: &Source, point: usize, comma: Option<bool>, part: Part) -> Vec<Part> {

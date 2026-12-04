@@ -76,8 +76,39 @@ pub(crate) struct Source {
     pub(crate) end_commas: std::collections::BTreeSet<usize>,
 }
 
+thread_local! {
+    /// The parsed sources of the large texts of one check, by text: the check parses one
+    /// large file many times (each round of the composition, the compare, the map).
+    static PARSED: std::cell::RefCell<std::collections::HashMap<String, Source>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 impl Source {
+    /// A text of this size or more is kept in the memo of the parsed sources.
+    const MEMO_SIZE: usize = 32 * 1024;
+    /// The memo holds at most this many sources: when it is full, it starts again empty.
+    const MEMO_COUNT: usize = 256;
+
+    /// The source of a text. A parse depends only on the text, so a large text that the check
+    /// parsed before gives a copy of that source.
     pub(crate) fn parse(text: &str) -> Source {
+        if text.len() < Source::MEMO_SIZE {
+            return Source::parse_text(text);
+        }
+        PARSED.with(|memo| {
+            if let Some(src) = memo.borrow().get(text) {
+                return src.clone();
+            }
+            let src = Source::parse_text(text);
+            let mut memo = memo.borrow_mut();
+            if memo.len() >= Source::MEMO_COUNT {
+                memo.clear();
+            }
+            memo.insert(text.to_string(), src.clone());
+            src
+        })
+    }
+
+    fn parse_text(text: &str) -> Source {
         let parse = ast::SourceFile::parse(text, Edition::Edition2021);
         let root = parse.syntax_node();
         let tokens = Tokens::lex(text, &root);
@@ -103,7 +134,8 @@ impl Source {
     }
 
     /// The index of each `,` at the end of a list: before a close bracket, or as the last part
-    /// of a `where` clause. It counts in a macro input (a token tree) and in a tuple of one
+    /// of a `where` clause; and the `,` of a match arm whose body is a block (`_ => { … },`),
+    /// which Rust does not need, as a `}` ends the arm. It counts in a macro input (a token tree) and in a tuple of one
     /// element, where it can change the meaning. One walk of the tree finds each one, and a
     /// `,` reads only its next siblings up to the first one that is not a space, so the count
     /// of the elements that it reads (the second value) is linear in the size of the text.
@@ -134,7 +166,12 @@ impl Source {
                     .is_none()
             };
             let tuple = || matches!(parent.kind(), SyntaxKind::TUPLE_EXPR | SyntaxKind::TUPLE_TYPE | SyntaxKind::TUPLE_PAT) && one();
-            at_end && parent.kind() != SyntaxKind::TOKEN_TREE && !tuple()
+            let block_arm = || {
+                <semilla_syntax::rs::ast::MatchArm as semilla_syntax::rs::AstNode>::cast(parent.clone())
+                    .and_then(|arm| arm.expr())
+                    .is_some_and(|expr| expr.is_block_like())
+            };
+            (at_end && parent.kind() != SyntaxKind::TOKEN_TREE && !tuple()) || block_arm()
         };
         let commas = root
             .descendants_with_tokens()
