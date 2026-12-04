@@ -1,0 +1,99 @@
+step "A rename with a kind leaves a local binding of the name and its uses: a new kind of name use, `NameUse::Local`, finds them by the scope of the binding." {
+    file "crates/semilla-transform/src/renames.rs" {
+        doc file "crates/semilla-transform/src/renames.rs"
+        add { SyntaxNode, SyntaxToken }
+        in enum NameUse {
+            add { Local }
+        }
+        add { NameUse::Local => false, } after { NameUse::Import => true, }
+        // The else branch of the chain gets a new branch for a local binding.
+        wrap { { NameUse::Plain } } => { if token.as_ref().is_some_and(NameUse::local) { NameUse::Local } else … }
+        // `local` finds a token at a place of a local name that a binding of its text has in its scope; `binds` walks the ancestors to the first item.
+        add { impl NameUse { … fn pattern_binds … } }
+    }
+    file "crates/semilla-transform/GUIDE.md" changed
+}
+
+step "A range of an edit that is as large as a hole of a different statement lies in that hole, so it is the inner of the two." {
+    file "crates/semilla-transform/src/edits.rs" {
+        doc fn home in impl { Compose<'_> }
+        // The rank of a hole goes from 0 to 1, the rank of a range that holds the edit from 1 to 0.
+        rewrite { ($a, 0, Home::Hole($j, $k)) } => { ($a, 1, Home::Hole($j, $k)) }
+        replace { ($a, 1, Home::Gone($j)) } => { ($a, 0, Home::Gone($j)) }
+    }
+}
+
+step "A match arm whose body is a block needs no `,`: the compare does not count it, an added or a moved arm takes none, and a replace that ends such an arm writes one." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        // True if an element needs no `,` after it: it ends with its own `,` or is an arm with a block body.
+        add fn own_comma
+    }
+    file "crates/semilla-transform/src/place.rs", "crates/semilla-transform/src/relocate.rs" {
+        rewrite { src.tokens.toks[hi - 1].text == "," } => { src.own_comma(lo, hi) }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        doc fn join
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn pair_edit {
+            add { let comma = Eval::arm_comma(src, site.hi, &new_parts).then(|| Part::Text(",".to_string())); } after { let keep = … ; }
+            rewrite { $a.chain(new_parts).collect() } => { $a.chain(new_parts).chain(comma).collect() }
+        }
+        // True if the site ends an arm with a block body before a next arm and the NEW text has no end `,`.
+        add fn arm_comma
+    }
+    file "crates/semilla-transform/src/source.rs" {
+        doc fn end_commas
+        in fn end_commas {
+            add { let block_arm = || { … }; } after { let tuple = … ; }
+            rewrite { $e && !tuple() } => { ($e && !tuple()) || block_arm() }
+        }
+    }
+}
+
+step "When the NEW text with a run fits no site because an inner statement changes a hole, the site is the one where the probe with a run for each hole fits." {
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn new_parts {
+            move { let olds: Vec<&Part> = … ; } to after { let text = |keep: bool| -> String { … }; }
+            add { let probe = Block { text: text(true), line: new.line, }; } after { let olds: Vec<&Part> = … ; }
+            rewrite { self.read_new(place, $b)? } => { self.read_new(place, $b).or_else(|error| { if olds.is_empty() { Err(error) } else { self.read_new(place, &probe).map_err(|_| error) } })? }
+            add comment "// The text of a hole can change by an inner statement: when the text with the old code\n// of each hole fits no site, the site is the one where the probe with a run for each\n// hole fits." before { let (nsrc, found) = … ; }
+            replace { &Block { text: text(true), line: new.line, } } => { &probe }
+        }
+    }
+}
+
+step "The check keeps the parsed source of each large text (32 KiB or more) in a memo of one thread, so it parses a large file only one time." {
+    file "crates/semilla-transform/src/source.rs" {
+        // A memo of the parsed large sources, by text.
+        add { thread_local! { … } }
+        add { const MEMO_SIZE … const MEMO_COUNT: usize = 256; } before { pub(crate) fn parse(text: &str) -> Source { … } }
+        doc fn parse in impl { Source }
+        // The old body of `parse` goes into `parse_text`; `parse` reads the memo first and parses a text that it does not hold.
+        move { let parse = ast::SourceFile::parse … Source { … } } => {
+            if text.len() < Source::MEMO_SIZE {
+                return Source::parse_text(text);
+            }
+            PARSED.with(|memo| {
+                if let Some(src) = memo.borrow().get(text) {
+                    return src.clone();
+                }
+                let src = Source::parse_text(text);
+                let mut memo = memo.borrow_mut();
+                if memo.len() >= Source::MEMO_COUNT {
+                    memo.clear();
+                }
+                memo.insert(text.to_string(), src.clone());
+                src
+            })
+        } to fn parse_text in impl { Source } after { pub(crate) fn parse(text: &str) -> Source { … } }
+    }
+}
+
+step "New tests of part 17, and a README section that records the change." {
+    add file "crates/semilla-transform/src/tests_part17.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add mod tests_part17
+    }
+    file "crates/semilla-transform/README.md" changed
+}
