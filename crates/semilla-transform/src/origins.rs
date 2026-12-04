@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::files::Files;
-use crate::pairs::Pairs;
+use crate::pairs::{At, Kind, Pairs};
 use crate::source::Source;
 use crate::trace::{Carry, Map, Prov};
 
@@ -105,6 +105,9 @@ pub(crate) struct OriginIndex {
     free_back: BTreeMap<(String, usize), (String, usize)>,
     /// Each old `,` that is a trailing `,` of a result that the new tree does not have.
     dropped: BTreeSet<(String, usize)>,
+    /// The statement of each old token that no statement carries, in an element whose pair is
+    /// "moved" (see `held_tokens`).
+    pub(crate) held: BTreeMap<(String, usize), usize>,
 }
 
 impl OriginIndex {
@@ -130,7 +133,43 @@ impl OriginIndex {
             units: (units(&pairs.map.old), units(&pairs.map.new)),
             free_back,
             dropped,
+            held: OriginIndex::held_tokens(pairs),
         }
+    }
+
+    /// A token that a pair "moved" takes to its new element is moved by a statement of that
+    /// pair, also when no statement carries its text: the code goes into new code (a hole of an
+    /// edit inside a new block), or a new item takes an old doc run that stays at its lines.
+    /// The statement is the one whose hole holds the old element, else the first one of the
+    /// pair. The smallest such element decides.
+    fn held_tokens(pairs: &Pairs) -> BTreeMap<(String, usize), usize> {
+        let mut moved: Vec<(usize, &At, &At, usize)> = pairs
+            .records
+            .iter()
+            // A unit that moves with its file keeps its tokens: the file statement is no carrier.
+            .filter(|record| record.kind == Kind::Moved && record.with_file.is_none())
+            .filter_map(|record| {
+                let ([o], [f]) = (record.old.as_slice(), record.new.as_slice()) else {
+                    return None;
+                };
+                let stmt = pairs.hole_stmt(o).or_else(|| record.stmts.first().copied())?;
+                let el = &pairs.old_els[&o.0].list[o.1];
+                Some((el.hi - el.lo, o, f, stmt))
+            })
+            .collect();
+        moved.sort_by_key(|(size, ..)| std::cmp::Reverse(*size));
+        let mut held = BTreeMap::new();
+        for (_, (ofile, o), (nfile, n), stmt) in moved {
+            let (el, new) = (&pairs.old_els[ofile].list[*o], &pairs.new_els[nfile].list[*n]);
+            let kept = |t: &usize| match &pairs.map.images[ofile].0[*t] {
+                Some((file, k)) => {
+                    file == nfile && new.lo <= *k && *k < new.hi && matches!(pairs.map.toks[file].0[*k], Prov::Old { carry: Carry::None, .. })
+                }
+                None => false,
+            };
+            held.extend((el.lo..el.hi).filter(kept).map(|t| ((ofile.clone(), t), stmt)));
+        }
+        held
     }
 }
 
@@ -185,6 +224,15 @@ impl<'a> Origins<'a> {
         }
     }
 
+    /// The carrier of old unit `unit` of `file` whose text `carry` carries: a token that a pair
+    /// "moved" takes to its new element is moved by the statement of that pair.
+    pub(crate) fn carrier(&self, file: &str, (comment, i): Unit, carry: Carry) -> Carrier {
+        let held = (!comment && carry == Carry::None)
+            .then(|| self.index.held.get(&(file.to_string(), i)))
+            .flatten();
+        held.map_or(Carrier::of(carry), |stmt| Carrier::Moved(*stmt))
+    }
+
     /// The new file and unit of an old unit, with the image of a trailing `,` that the result keeps.
     pub(crate) fn image(&self, file: &str, (comment, i): Unit) -> Option<(String, usize)> {
         let (toks, units) = &self.map().images[file];
@@ -205,7 +253,7 @@ impl<'a> Origins<'a> {
         match self.prov(file, unit) {
             Prov::Old { file: old, index, carry } => TokenOrigin::Old {
                 token: self.token(true, &old, (unit.0, index)),
-                carrier: Carrier::of(carry),
+                carrier: self.carrier(&old, (unit.0, index), carry),
                 file_move: self.file_move(&old, file),
             },
             Prov::Made(stmt) => TokenOrigin::Made(stmt),
@@ -217,7 +265,7 @@ impl<'a> Origins<'a> {
     pub(crate) fn fate(&self, file: &str, unit: Unit) -> TokenFate {
         if let Some((new, n)) = self.image(file, unit) {
             let carrier = match self.prov(&new, (unit.0, n)) {
-                Prov::Old { carry, .. } => Carrier::of(carry),
+                Prov::Old { carry, .. } => self.carrier(file, unit, carry),
                 Prov::Made(_) | Prov::Free => Carrier::Kept,
             };
             return TokenFate::New {

@@ -144,7 +144,31 @@ impl Origins<'_> {
                 .then_some(())
                 .ok_or_else(|| label(node))
         })?;
-        self.element_pairs_agree()
+        self.element_pairs_agree()?;
+        self.moved_pairs_agree()
+    }
+
+    /// A pair "moved" agrees with the origins of its tokens: each old token that it takes into
+    /// its new element (a token with an image of its own, not a trailing `,`) is moved or copied
+    /// by a statement, not kept.
+    fn moved_pairs_agree(&self) -> Result<(), String> {
+        let pairs = self.pairs;
+        pairs.records.iter().filter(|record| record.kind == Kind::Moved).try_for_each(|record| {
+            let ([(ofile, o)], [(nfile, n)]) = (record.old.as_slice(), record.new.as_slice()) else {
+                return Ok(());
+            };
+            let (el, new) = (&pairs.old_els[ofile].list[*o], &pairs.new_els[nfile].list[*n]);
+            let own = |t: &usize| matches!(&pairs.map.images[ofile].0[*t], Some((file, k)) if file == nfile && new.lo <= *k && *k < new.hi);
+            let agrees = |t: usize| match self.fate(ofile, (false, t)) {
+                TokenFate::New { carrier, file_move, .. } => carrier != Carrier::Kept || file_move.is_some(),
+                TokenFate::Removed(_) | TokenFate::Free => true,
+            };
+            (el.lo..el.hi)
+                .filter(own)
+                .all(agrees)
+                .then_some(())
+                .ok_or_else(|| format!("a moved pair of the kind {:?}", el.kind))
+        })
     }
 
     /// No pair is lost to a written token: when a move holds a whole old element in a hole, and a

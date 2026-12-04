@@ -47,6 +47,9 @@ pub(crate) struct Trees {
     pub(crate) removed_files: BTreeSet<String>,
     /// The FROM text and the TO text of each `comment "FROM" => "TO"`.
     pub(crate) comment_edits: BTreeSet<(String, String)>,
+    /// The name of each node that a `doc KIND NAME` statement names: such a statement states
+    /// the doc lines of that node, so an `add` does not take them.
+    pub(crate) doc_names: BTreeSet<String>,
 }
 
 /// One site of a statement: the file and the line.

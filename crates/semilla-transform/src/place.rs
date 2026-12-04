@@ -273,6 +273,10 @@ impl Eval<'_> {
             }
             _ => (point, text),
         };
+        let (point, text) = match at {
+            Some(Anchor::After(_)) => (point, text),
+            _ => self.under_kept_docs(&ctx[k], point, (src, lo, hi), text),
+        };
         // A visibility is a part of the item head: it goes after the docs and the attributes.
         let head = src.is_visibility(lo, hi) && matches!(at, Some(Anchor::Before(_)));
         let point = if head {
@@ -295,7 +299,7 @@ impl Eval<'_> {
     /// True if the old node that starts at the first token at or after byte `point` has a
     /// twin in the new tree: the owner of a comment above it stays, so the comment can become
     /// the comment of a new node. A removed owner takes its comment with it.
-    fn owner_stays(&self, place: &Place, point: usize) -> bool {
+    pub(crate) fn owner_stays(&self, place: &Place, point: usize) -> bool {
         let old = self.old_src(place);
         let at = old.tokens.index_at(point);
         let Some((new, scope)) = self.src(place, Side::New) else { return false };

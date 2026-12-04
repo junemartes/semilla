@@ -60,11 +60,11 @@ step "Why the change is made." {                 // a step holds statements for 
     move { E } => { a } to let a before { S } { inner }  // the reverse: each site of E becomes `a`; the `let` goes before S (default: where the new tree has it, as an `add`, with the plain comment above it); one site: `move { s($a) } => { s(a) } to let a`
     rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it (not a local)
     text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end; "a.\n" => "b.\n" fits a line end
+                                    // each string of the file is a Rust string: `\"` is a `"`, `\\` is a `\`; an answer prints it so
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it
-    move comment "part" to before { fn b … } { text "a" => "b" }   // the one plain comment or run of `///` lines that holds it; inner `text`/`comment` change it (`comment "// x" => "/// x"`: it becomes a doc)
-    file "src/a.rs", "src/b.rs" { … }            // the statements apply in these files only
-    in fn get { … }   in fn f in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // a scope
+    move comment "part" to before { fn b … } { text "a" => "b" }   // the one plain comment or run of `///` lines that holds it (`in fn x { … }` chooses); inner `text`/`comment` change it (`comment "// x" => "/// x"`: it becomes a doc)
+    file "src/a.rs", "src/b.rs" { … }   in fn get { … }   in fn f in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // these files only; a scope
 }
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
 file "src/a.rs" => mod a { … }   mod a => file "src/a.rs" { … }   // a module file becomes `mod a { … }`, and back
@@ -121,7 +121,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 ## Comments, docs, and attributes
 
 - The attributes, the doc comments, and the plain comments directly above a node belong to
-  it (`add { Busy }` takes them; an added node under the comment of an old node that stays takes that comment); so do a comment at the end of its line and its `,`. `remove`, `move`, `add`, and an anchor
+  it (`add { Busy }` takes them; an added node under the comment of an old node that stays takes that comment, and the old `///` run when its new doc starts with it and no `doc` names the old node); so do a comment at the end of its line and its `,`. `remove`, `move`, `add`, and an anchor
   take them; no other statement writes them. A plain comment above the first attribute is not its part.
 - An attribute is a node of its own (`add { #[must_use] }`, `remove { #[inline] }`), a part of the element after it (no `,`); added before a second attribute, it goes under the comment of it when the new tree has it so.
 - `replace` and `rewrite` keep the docs and comments above their site, up to the first comment

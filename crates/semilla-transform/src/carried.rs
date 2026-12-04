@@ -107,7 +107,14 @@ impl Pairs {
                 stmts.insert(stmt);
                 Kind::Moved
             }
-            Carry::None => Kind::Moved,
+            // No statement carries the text: a statement writes a new parent around it (an
+            // added item under the doc lines of an old item that stays).
+            Carry::None => {
+                if stmts.is_empty() {
+                    stmts = self.enclosing_stmt(&f);
+                }
+                Kind::Moved
+            }
         };
         self.pending_old().retain(|old| *old != o);
         let mut record = Record::of(kind, (vec![o.clone()], vec![f.clone()]), stmts);

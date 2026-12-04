@@ -270,7 +270,9 @@ fn a_move_comment_whose_text_two_docs_hold_names_the_count() {
     );
     let report = lib.report("move comment \"The note.\" to before { pub fn b() {} }");
     assert!(
-        report.contains("2 plain comments or runs of doc lines hold the text \"The note.\"; one is needed"),
+        report.contains(
+            "2 plain comments or runs of doc lines hold the text \"The note.\" at \"src/lib.rs\" line 1, \"src/lib.rs\" line 4; one is needed"
+        ),
         "{report}"
     );
 }
