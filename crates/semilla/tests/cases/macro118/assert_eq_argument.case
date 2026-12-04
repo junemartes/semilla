@@ -54,18 +54,15 @@ step "The check multiplies by 3."
       +    6  assert_eq!(f(x) * 3, 4);
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `assert_eq` at src/lib.rs:6
-  direct changes: none
-  differences: 1 from an edit
-  from an edit (1 of 1):
-    old: 2
-    new: 3
-    origins: new src/lib.rs:6: a copy of a changed range; old src/lib.rs:6: a copy of a changed range
-    chain: assert_eq! (crate `core`)
-    changed definitions: none
-    changed inputs: src/lib.rs:6
+  call: `assert_eq!`
+  direct changes: [1] the input of the call changes
+  expansion: changed
+  made items: 0 kept
+  changed definitions: none
+  texts: `semilla expand src/lib.rs:6`
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

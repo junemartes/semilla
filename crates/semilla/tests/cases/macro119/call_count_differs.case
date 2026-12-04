@@ -66,18 +66,15 @@ step "The list gets a third value."
       see [1]: src/lib.rs:8
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `pick` at src/lib.rs:8 (added)
-  direct changes: none
-  differences: 1 from an edit
-  from an edit (1 of 1):
-    old: (no node)
-    new: 5  +  10
-    origins: new src/lib.rs:8: a copy of a changed range
-    chain: pick! (src/lib.rs:1)
-    changed definitions: none
-    changed inputs: src/lib.rs:8
+  call: `pick!`
+  direct changes: [2] the input of the call changes
+  expansion: added
+  made items: 0 kept
+  changed definitions: none
+  texts: `semilla expand src/lib.rs:8`
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

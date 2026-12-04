@@ -47,13 +47,9 @@ impl Changed {
     /// (the call and each call that its expansion makes), and the input of the call.
     fn call_direct(&self, found: &Side<'_>, side: usize, call: &Call) -> Vec<Direct> {
         let record = &found.record;
-        let definitions: BTreeSet<usize> = (0..record.index.x.len())
-            .filter(|expansion| record.chain(*expansion).first() == Some(&call.top))
-            .filter_map(|expansion| record.expansion(expansion)?.d)
-            .collect();
-        let of_definitions = definitions
+        let of_definitions = found
+            .chain_definitions(call)
             .into_iter()
-            .filter_map(|index| record.index.d.get(index))
             .flat_map(|definition| match definition.k.as_str() {
                 "rules" => definition
                     .s

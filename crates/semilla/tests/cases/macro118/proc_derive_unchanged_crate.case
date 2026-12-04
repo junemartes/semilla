@@ -104,31 +104,23 @@ step "Rename the struct to `Label`."
       +    5  println!("{}", Label::name());
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 2 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `derive` at probe/src/main.rs:1
+  call: `#[derive]`
   direct changes: [1] the input of the call changes
-  differences: 4 follows
-  follows (1 of 4):
-    old: pub fn name () -> &'static  str   {
-                  "Tagged" 
-             }
-    new: (no node)
-    origins: none
-    chain: #[derive] (crate `core`); #[derive(pm::Named)] (pm/src/lib.rs:4)
-    changed definitions: none
-    changed inputs: probe/src/main.rs:1
+  expansion: changed
+  made items: 0 kept; new `impl Label`; removed `impl Tagged`
+  changed definitions: none
+  texts: `semilla expand probe/src/main.rs:1`
 
 `println` at probe/src/main.rs:5
-  direct changes: none
-  differences: 1 from an edit
-  from an edit (1 of 1):
-    old: Tagged ::name
-    new: Label ::name
-    origins: new probe/src/main.rs:5: a copy of a changed range; old probe/src/main.rs:5: a copy of a changed range
-    chain: println! (crate `std`)
-    changed definitions: none
-    changed inputs: probe/src/main.rs:5
+  call: `println!`
+  direct changes: [1] the input of the call changes
+  expansion: changed
+  made items: 0 kept
+  changed definitions: none
+  texts: `semilla expand probe/src/main.rs:5`
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

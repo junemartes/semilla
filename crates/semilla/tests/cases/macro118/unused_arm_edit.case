@@ -69,7 +69,7 @@ step "The second arm adds 0."
              8  }
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 0 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 0 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 Changed definitions:
   `pick` (src/lib.rs:1): the `macro_rules!` definition at src/lib.rs:1 changes

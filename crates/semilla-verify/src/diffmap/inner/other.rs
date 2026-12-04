@@ -4,10 +4,11 @@
 //! that holds it has a MIR change, the entry has no compare of its own (R123-2), unless each
 //! compiled difference of the body has a cause that is not this entry. The data: the MIR
 //! elements of each body of the item that differ, and the macro calls of the step with the
-//! differences of their expanded code. A difference has such a cause when its element is in
-//! the expansion of a macro call that moves, and each difference of that call is a number with
-//! no changed definition, no changed input, and no file that the expansion reads (R119-13: code
-//! that the compiler makes at a call can hold the place of the call). An element that the owner
+//! results of their expanded code. A difference has such a cause when its element is in the
+//! expansion of a macro call that only moves (R128-16: its expansion changes only in the tokens
+//! of the context that hold the place of the call, with an equal call text and no changed
+//! definition; R119-13: code that the compiler makes at a call can hold the place of the call).
+//! An element that the owner
 //! rule gives to an edit is no such cause: the rule takes an element by its place, and an
 //! attribute can change the code at each place of the body.
 
@@ -82,18 +83,8 @@ impl OtherCauses<'_> {
         })
     }
 
-    /// [R119-13] True for a call whose place changes and whose differences are numbers with no
-    /// changed definition, no changed input, and no file that the expansion reads.
+    /// [R119-13] True for a call that only moves, with no changed definition on its chain.
     fn moves(call: &CallResult) -> bool {
-        matches!(&call.places, [Some(old), Some(new)] if old != new)
-            && !call.differences.is_empty()
-            && call.differences.iter().all(|difference| {
-                difference.definitions.is_empty()
-                    && difference.inputs.is_empty()
-                    && difference.made_at.is_empty()
-                    && difference.reads.is_empty()
-                    && !difference.copies
-                    && difference.numbers_only()
-            })
+        call.moves && call.definitions.is_empty()
     }
 }

@@ -1,0 +1,161 @@
+note: R147-2, R147-3: a proc macro crate outside the workspace (a path dependency that the workspace excludes) gets a new version and new code; the derive call of the member has a changed expansion with no direct change of kind (b), because the crate is no member; its changed definition names the crate of the macro (its version or the lock file), a build input of the record
+must_match: changed definitions: `pm::Named`: the crate `pm` of the macro changes
+must_not_match: the code of the proc macro crate `pm` changes
+command: expand --macros --step 0
+command: verify
+=== both Cargo.toml
+[workspace]
+members = ["probe"]
+exclude = ["pm"]
+resolver = "2"
+=== old pm/Cargo.toml
+[package]
+name = "pm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+proc-macro = true
+=== new pm/Cargo.toml
+[package]
+name = "pm"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+proc-macro = true
+=== both probe/Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+pm = { path = "../pm" }
+=== old pm/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+
+#[proc_macro_derive(Named)]
+pub fn named(item: TokenStream) -> TokenStream {
+    let name = item
+        .into_iter()
+        .filter_map(|tree| match tree {
+            TokenTree::Ident(word) => Some(word.to_string()),
+            _ => None,
+        })
+        .skip_while(|word| word != "struct")
+        .nth(1)
+        .unwrap();
+    format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
+}
+=== new pm/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+
+#[proc_macro_derive(Named)]
+pub fn named(item: TokenStream) -> TokenStream {
+    let name = item
+        .into_iter()
+        .filter_map(|tree| match tree {
+            TokenTree::Ident(word) => Some(word.to_string()),
+            _ => None,
+        })
+        .skip_while(|word| word != "struct")
+        .nth(1)
+        .unwrap();
+    format!("impl {name} {{ pub fn name() -> &'static str {{ \"type {name}\" }} }}").parse().unwrap()
+}
+=== both probe/src/lib.rs
+#[derive(pm::Named)]
+pub struct Point {
+    pub x: i32,
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The name of a type starts with the word type, in version 0.2.0 of pm." {
+    file "pm/Cargo.toml" changed
+    file "pm/src/lib.rs" {
+        replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } => { "impl {name} {{ pub fn name() -> &'static str {{ \"type {name}\" }} }}" }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 2 statements (file changed 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The name of a type starts with the word type, in version 0.2.0 of pm."
+  [1] "pm/Cargo.toml" changed  (changed -1 +1)
+  [2] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } = …  (changed -1 +1)
+
+step "The name of a type starts with the word type, in version 0.2.0 of pm."
+  [1] "pm/Cargo.toml" changed
+      pm/Cargo.toml
+           1  [package]
+           2  name = "pm"
+      -    3  version = "0.1.0"
+      +    3  version = "0.2.0"
+           4  edition = "2021"
+           5  
+  file "pm/src/lib.rs"
+    [2] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } => { "impl {name} {{
+        pub fn name() -> &'static str {{ \"type {name}\" }} }}" }
+        pm/src/lib.rs:14 -> 14 fn named
+        -   14  format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
+        +   14  format!("impl {name} {{ pub fn name() -> &'static str {{ \"type {name}\" }} }}").parse().unwrap()
+=== command semilla expand --macros --step 0
+exit: 0
+Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
+
+`derive` at probe/src/lib.rs:1
+  call: `#[derive]`
+  direct changes: none
+  expansion: changed
+  made items: 1 kept
+  changed definitions: `pm::Named`: the crate `pm` of the macro changes (its version or the lock file)
+  texts: `semilla expand probe/src/lib.rs:1`
+
+Changed definitions:
+  `pm::Named` (pm/src/lib.rs:4): the crate `pm` of the macro changes (its version or the lock file)
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+! build code changed in step 0 (pm/Cargo.toml (a new host package: `pm 0.2.0`), pm/Cargo.toml (a removed host package: `pm 0.1.0`), pm/src/lib.rs). The check ran it in the sandbox. It can change each result from step 0 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 2 statements (file changed 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The name of a type starts with the word type, in version 0.2.0 of pm."
+    [1] "pm/Cargo.toml" changed  (changed -1 +1)
+    [2] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } = …  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+    [2] no body: no pair of the statement is in a body or holds one
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `probe::Point::name` (probe/src/lib.rs:1): possible cause [2] (a macro call of the item that defines it); same graph; no edit in the body; MIR changes
+    expansion changed `derive `pm::Named`` (probe/src/lib.rs:1): changed literal `"Point"` → `"type Point"` at `probe::Point::name/tail` [semantics]; no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements · build code changed from step 0
+
+~ change set
+└─ ~ step 0 "The name of a type starts with the word type, in version 0.2.0 of pm."
+   └─ ~ [2] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } => { "impl {name} {{ pub fn name() -> &'static str {{ \"type {name}\" }} }}" }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed pm/src/lib.rs:3-15 fn named -> pm/src/lib.rs:3-15 fn named
+      └─ ~ changed pm/src/lib.rs:14-14 expr `format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\"  …). …` -> pm/src/lib.rs:14-14 expr `format!("impl {name} {{ pub fn name() -> &'static str {{ \"type {nam …). …`
+

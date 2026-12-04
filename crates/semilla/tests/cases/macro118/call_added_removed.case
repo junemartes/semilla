@@ -72,29 +72,23 @@ step "Move the doubling from `one` to `two`."
       +   12  twice!(7)
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 2 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `twice` at src/lib.rs:12 (added)
+  call: `twice!`
   direct changes: [2] the input of the call changes
-  differences: 1 from an edit
-  from an edit (1 of 1):
-    old: (no node)
-    new: 7  *  2
-    origins: new src/lib.rs:12: a copy of a changed range
-    chain: twice! (src/lib.rs:1)
-    changed definitions: none
-    changed inputs: src/lib.rs:12
+  expansion: added
+  made items: 0 kept
+  changed definitions: none
+  texts: `semilla expand src/lib.rs:12`
 
 `twice` at src/lib.rs:8 (removed)
+  call: `twice!`
   direct changes: [1] the input of the call changes
-  differences: 1 from an edit
-  from an edit (1 of 1):
-    old: 1  *  2
-    new: (no node)
-    origins: old src/lib.rs:8: a copy of a changed range
-    chain: twice! (src/lib.rs:1)
-    changed definitions: none
-    changed inputs: src/lib.rs:8
+  expansion: removed
+  made items: 0 kept
+  changed definitions: none
+  texts: `semilla expand src/lib.rs:8`
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -56,7 +56,7 @@ step "The function `list` moves after `other`."
            7  }
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 0 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 0 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

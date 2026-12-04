@@ -1,10 +1,9 @@
 //! [R118-2] The compare of the expanded code of the two versions of a step (design 118).
 //!
 //! The driver records the expanded code of each macro call (design 117). This module reads the
-//! records of the two versions, pairs the calls by the pairs of pass A, compares the expanded
-//! code of each pair with the tree diff of pass A, and gives each difference its three data
-//! (the origins, the chain, the equality of each definition) and its class. It is data only: no
-//! result of a step reads it.
+//! records of the two versions, pairs the calls by the tree intent file of the step, and gives
+//! each pair of calls whose expansion changes its result from the records of the driver
+//! (R147-3, [`result`]): no node of an expansion is paired.
 //!
 //! [R147-1] The pair of two calls comes from the tree intent file of the step: a call of the new
 //! source pairs with the call of the old source whose tokens it has (the origin of each token from
@@ -13,15 +12,13 @@
 //! that a statement removes has no new partner, and a call in code that a statement moves,
 //! copies, or carries pairs with its old call. A call that an expansion makes belongs to the
 //! source call that makes it. A call with no place in a file of the tree (a pass of the compiler)
-//! has no tokens: two such calls of one kind and one macro name pair in the order of the record
-//! when the two sides have the same count of them. Each other call has no partner: its code is
-//! one difference (added or removed). No syntax diff of the two source trees runs.
+//! has no tokens: it belongs to the crate of its unit, and it pairs only when each of the two
+//! units has exactly one call of its kind and its macro name. Each other call has no partner:
+//! it is added or removed. No syntax diff of the two source trees runs.
 
 mod class;
-mod compare;
 mod direct;
-pub(crate) mod output;
-mod ranges;
+mod result;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -34,11 +31,10 @@ use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_syntax::Workspace;
 use semilla_syntax::tree::Pos;
 
-pub use class::{Class, Difference, Origin};
-pub(crate) use compare::Virtuals;
 pub use direct::{Direct, DirectKind};
+pub use result::MadeItems;
 
-use crate::expand::ExpansionUnit;
+use crate::expand::{Expansion, ExpansionUnit};
 
 /// The name of the phase of the compare in the timing of a run.
 pub(crate) const PHASE: &str = "the compare of the expanded code";
@@ -75,7 +71,8 @@ const KEY_PHASE: &str = "the key of a stored compare of the expanded code";
 impl Versions<'_> {
     /// [R127-7] The inputs of the compare, each one a list of bytes: for each pair of units of
     /// the two versions ([`Versions::unit_pairs`], in its order) the bytes of the two files of the
-    /// macro record of each unit (the index and the code; none: no bytes), then the stored form
+    /// macro record of each unit (the index and the code; none: no bytes) and the expansion
+    /// record of the unit (R147-3: the made items and the context of each call), then the stored form
     /// of each source tree, and the map of the tree intent file (the places of each pair, and the
     /// token origins). The compare reads no other data: the names of the units only pair them (a
     /// step with no build has no name of a configuration), and the program is a part of each key
@@ -85,7 +82,8 @@ impl Versions<'_> {
         let record = |unit: Option<&ExpansionUnit>| {
             let index = unit.and_then(|unit| unit.macros.clone());
             let code = index.as_ref().map(|index| index.with_extension("nodes"));
-            [file(index), file(code)]
+            let list = unit.map_or_default(|unit| serde_json::to_vec(&unit.list).unwrap_or_default());
+            [file(index), file(code), list]
         };
         self.unit_pairs()
             .into_values()
@@ -124,6 +122,9 @@ struct Call {
 struct Side<'a> {
     record: MacroRecord,
     tree: &'a Workspace,
+    /// [R147-3] The expansion record of the driver for the unit: the made items and the context
+    /// of each call.
+    list: &'a [Expansion],
     calls: Vec<Call>,
     /// [R127-1] The place index of each source file of the tree.
     files: BTreeMap<&'a str, FileIndex<'a>>,
@@ -171,11 +172,6 @@ impl<'a> FileIndex<'a> {
         (self.offset((item.line_start, item.col_start)), self.offset((item.line_end, item.col_end)))
     }
 
-    /// [`Lines::edit`] with the line starts of each file of the tree.
-    fn edit(index: &BTreeMap<&str, FileIndex<'_>>, tree: &Workspace, edit: &semilla_syntax::Edit, side: usize) -> Option<(String, (usize, usize))> {
-        Lines::edit_by(tree, edit, side, |item| Some(index.get(item.file.as_str())?.range(item)))
-    }
-
     /// The line (from 1) and the column (in characters, from 0) of a byte offset.
     fn pos(&self, offset: usize) -> Pos {
         let end = if self.text.get(..offset).is_some() { offset } else { self.text.len() };
@@ -205,8 +201,9 @@ impl<'a> FileIndex<'a> {
 /// The pairs of calls of two units: the index of the call on each side.
 type CallPairs = Vec<[Option<usize>; 2]>;
 
-/// The result of the compare of one macro call: its place and its differences.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+/// [R147-3] The result of a pair of macro calls whose expansion changes: its place, its direct
+/// changes, and the data of the records of the driver.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CallResult {
     /// The macro name of the call.
     pub name: String,
@@ -214,12 +211,22 @@ pub struct CallResult {
     pub kind: String,
     /// The place of the call in each version (`FILE:LINE`).
     pub places: [Option<String>; 2],
-    pub differences: Vec<Difference>,
     /// The file and the byte range of the call in each version: one call of the source has
     /// one range in each unit that builds it.
     pub(crate) ranges: [Option<(String, usize, usize)>; 2],
     /// [R147-2] The statements of the tree intent file that change the call directly.
     pub direct: Vec<Direct>,
+    /// [R147-3] The items that the call makes: new, removed, and kept.
+    pub items: MadeItems,
+    /// [R147-3] The sources of the changed tokens of the context of the call, when only such
+    /// tokens change (R65.1-4): "only the context of the call changes: the line of the call".
+    pub context: Option<String>,
+    /// [R128-16] The place of the call changes, and only the tokens of the context that hold the
+    /// place of the call change: only the position changes.
+    pub moves: bool,
+    /// [R147-3] Each definition of the chain of the call that is not equal in the two versions
+    /// (by its identity in the record), with its cause.
+    pub definitions: Vec<String>,
 }
 
 /// The source places of a tree: the byte offset and the line and column of a place.
@@ -235,33 +242,15 @@ impl Lines {
     pub(crate) fn item(tree: &Workspace, item: &semilla_syntax::Item) -> Option<(usize, usize)> {
         Some(FileIndex::new(tree.rust_files.get(&item.file)?).range(item))
     }
-
-    /// The file and the byte range of the node of an edit on one side: the node of its anchor,
-    /// or its item for an anchor with no path.
-    pub(crate) fn edit(tree: &Workspace, edit: &semilla_syntax::Edit, side: usize) -> Option<(String, (usize, usize))> {
-        Self::edit_by(tree, edit, side, |item| Self::item(tree, item))
-    }
-
-    /// [`Lines::edit`] with the byte range of an item from `item_range`.
-    fn edit_by(
-        tree: &Workspace,
-        edit: &semilla_syntax::Edit,
-        side: usize,
-        item_range: impl Fn(&semilla_syntax::Item) -> Option<(usize, usize)>,
-    ) -> Option<(String, (usize, usize))> {
-        let anchor = if side == 0 { edit.before.as_ref() } else { edit.after.as_ref() }?;
-        let item = tree.items.get(&anchor.item)?;
-        let range = if anchor.path.is_empty() {
-            item_range(item)?
-        } else {
-            semilla_syntax::resolve_node(tree, anchor)?.span
-        };
-        Some((item.file.clone(), range))
-    }
 }
 
 impl<'a> Side<'a> {
-    fn new(record: MacroRecord, tree: &'a Workspace) -> Side<'a> {
+    /// The side of a unit with a macro record. `None`: the unit has no record.
+    fn of(unit: &'a ExpansionUnit, tree: &'a Workspace) -> Option<Side<'a>> {
+        Some(Side::new(MacroRecord::read(unit.macros.as_deref()?)?, tree, &unit.list))
+    }
+
+    fn new(record: MacroRecord, tree: &'a Workspace, list: &'a [Expansion]) -> Side<'a> {
         let mut by_top: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         record
             .index
@@ -283,7 +272,13 @@ impl<'a> Side<'a> {
             })
             .collect();
         let files = FileIndex::of_tree(tree);
-        Side { record, tree, calls, files }
+        Side {
+            record,
+            tree,
+            list,
+            calls,
+            files,
+        }
     }
 
     /// The expansion of the call in the source of a region.
@@ -372,9 +367,11 @@ impl CallMap<'_> {
         }
     }
 
-    /// The pairs of the calls with no place: the calls of one kind and one macro name pair in the
-    /// order of the record when the two sides have the same count of them; else each one has no
-    /// partner.
+    /// [R147-1] The pairs of the calls with no place. Such a call belongs to its owner by the
+    /// record of the compiler: the record gives it no call site in a file of the tree and no
+    /// parent expansion, so its owner is the crate of the unit. It pairs with the call of the
+    /// same kind and the same macro name of the partner unit only when each unit has exactly one
+    /// such call; else it has no partner.
     fn placeless(sides: &[Side<'_>; 2]) -> CallPairs {
         let mut groups: BTreeMap<(String, String), [Vec<usize>; 2]> = BTreeMap::new();
         sides.iter().enumerate().for_each(|(side, found)| {
@@ -388,8 +385,8 @@ impl CallMap<'_> {
         groups
             .into_values()
             .flat_map(|[old, new]| {
-                if old.len() == new.len() {
-                    return old.into_iter().zip(new).map(|(one, other)| [Some(one), Some(other)]).collect::<Vec<_>>();
+                if let ([one], [other]) = (old.as_slice(), new.as_slice()) {
+                    return vec![[Some(*one), Some(*other)]];
                 }
                 old.into_iter()
                     .map(|one| [Some(one), None])
@@ -407,17 +404,14 @@ fn unit_key(unit: &ExpansionUnit) -> (String, String) {
     (unit.config.clone(), stem.to_string())
 }
 
-/// [R118-2] The outcome of the compare of a step: each call with a difference, and each
-/// definition that is not equal in the two versions.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+/// [R118-2] The outcome of the compare of a step: each pair of calls whose expansion changes,
+/// and each definition that is not equal in the two versions.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Outcome {
-    /// Each call with at least one difference, in the order of the units and of the source.
+    /// Each pair of calls whose expansion changes, in the order of the units and of the source.
     pub calls: Vec<CallResult>,
     /// Each changed definition: its path, its place, and where it changes.
     pub definitions: Vec<String>,
-    /// [R127-7] The virtual crates of each pair of units with a call pair on two sides, by the
-    /// index in [`class::At`].
-    pub(crate) virtuals: Vec<Virtuals>,
 }
 
 /// [R118-2] The compare of the expanded code of each macro call of a step.
@@ -428,30 +422,24 @@ pub fn compare(versions: &Versions<'_>) -> Outcome {
     let step = CallMap {
         origins: versions.map.map(|map| map.origins),
     };
-    let changed = class::Changed::new(versions.trees, versions.map.map_or(&[], |map| map.pairs));
+    let changed = class::Changed::new(
+        versions.trees,
+        versions.map.map_or(&[], |map| map.pairs),
+        versions.map.map(|map| map.origins),
+    );
     let pairs: Vec<[Side<'_>; 2]> = versions
         .unit_pairs()
         .into_values()
-        .filter_map(|[old, new]| {
-            let read = |unit: Option<&ExpansionUnit>| unit.and_then(|unit| unit.macros.as_deref()).and_then(MacroRecord::read);
-            Some([Side::new(read(old)?, versions.trees[0]), Side::new(read(new)?, versions.trees[1])])
-        })
+        .filter_map(|[old, new]| Some([Side::of(old?, versions.trees[0])?, Side::of(new?, versions.trees[1])?]))
         .collect();
-    let mut calls: Vec<CallResult> = Vec::new();
-    let mut virtuals: Vec<Virtuals> = Vec::new();
-    for sides in &pairs {
-        let (found, crates) = compare::Compare::new(sides, &changed).run(&step.pair_calls(sides), virtuals.len());
-        calls.extend(found);
-        virtuals.extend(crates);
-    }
-    calls.iter_mut().enumerate().for_each(|(index, call)| {
-        call.differences.iter_mut().for_each(|difference| difference.call = index);
-    });
+    let calls: Vec<CallResult> = pairs
+        .iter()
+        .flat_map(|sides| result::Results { sides, changed: &changed }.run(&step.pair_calls(sides)))
+        .collect();
     let definitions: std::collections::BTreeSet<String> = pairs.iter().flat_map(|sides| changed.definitions(sides)).collect();
     Outcome {
         calls,
         definitions: definitions.into_iter().collect(),
-        virtuals,
     }
 }
 

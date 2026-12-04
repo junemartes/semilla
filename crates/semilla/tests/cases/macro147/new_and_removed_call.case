@@ -62,35 +62,23 @@ step "The check moves from `low` to `high` with a new bound."
       +    6  assert!(x > 1);
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 2 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `assert` at src/lib.rs:6 (added)
-  direct changes: none
-  differences: 1 from an edit
-  from an edit (1 of 1):
-    old: (no node)
-    new: if  !(  x   >
-                          1  )   {
-                   ::core ::panicking ::panic  ( "assertion failed: x > 1" ) 
-             }
-    origins: new src/lib.rs:6: a copy of a changed range
-    chain: assert! (crate `core`)
-    changed definitions: none
-    changed inputs: src/lib.rs:6
+  call: `assert!`
+  direct changes: [2] the input of the call changes
+  expansion: added
+  made items: 0 kept
+  changed definitions: none
+  texts: `semilla expand src/lib.rs:6`
 
 `assert` at src/lib.rs:2 (removed)
+  call: `assert!`
   direct changes: none
-  differences: 1 from an edit
-  from an edit (1 of 1):
-    old: if  !(  x   <
-                          9  )   {
-                   ::core ::panicking ::panic  ( "assertion failed: x < 9" ) 
-             }
-    new: (no node)
-    origins: old src/lib.rs:2: a copy of a changed range
-    chain: assert! (crate `core`)
-    changed definitions: none
-    changed inputs: src/lib.rs:2
+  expansion: removed
+  made items: 0 kept
+  changed definitions: none
+  texts: `semilla expand src/lib.rs:2`
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

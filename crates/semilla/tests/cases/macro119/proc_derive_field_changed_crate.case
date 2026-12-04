@@ -1,5 +1,5 @@
 note: a struct under a derive of a proc macro crate of the workspace gets a field, and the proc macro crate also changes: the derive output has a changed definition on its chain
-must_match: open: a changed definition
+must_match: changed definitions: `pm::Count`: proc macro crate `pm`: the step changes `pm/src/lib\.rs`
 command: expand --macros --step 0
 command: verify
 === both Cargo.toml
@@ -136,45 +136,31 @@ step "The point gets the field `y`, and the count derive adds 0."
         +    9  println!("{} {}", Point::count(), p.x + p.y);
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 3 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 3 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `format` at pm/src/lib.rs:15
-  direct changes: none
-  differences: 1 follows
-  follows (1 of 1):
-    old: format_args!("impl {0} {{ pub fn count() -> usize {{ {1} }} }}",
-                                      name  ,
-                                      fields  )
-    new: format_args!("impl {0} {{ pub fn count() -> usize {{ {1} + 0 }} }}",
-                                      name  ,
-                                      fields  )
-    origins: none
-    chain: format! (crate `alloc`); $crate::__export::format_args! (crate `core`)
-    changed definitions: none
-    changed inputs: pm/src/lib.rs:15
+  call: `format!`
+  direct changes: [1] the input of the call changes
+  expansion: changed
+  made items: 0 kept
+  changed definitions: none
+  texts: `semilla expand pm/src/lib.rs:15`
 
 `derive` at probe/src/main.rs:1
+  call: `#[derive]`
   direct changes: [1] the code of the proc macro crate `pm` changes; [2] the input of the call changes
-  differences: 2 open: a changed definition
-  open: a changed definition (1 of 2):
-    old: 1
-    new: (no node)
-    origins: none
-    chain: #[derive] (crate `core`); #[derive(pm::Count)] (pm/src/lib.rs:4)
-    changed definitions: `pm::Count`: proc macro crate `pm`: the step changes `pm/src/lib.rs`
-    changed inputs: probe/src/main.rs:1
+  expansion: changed
+  made items: 1 kept
+  changed definitions: `pm::Count`: proc macro crate `pm`: the step changes `pm/src/lib.rs`
+  texts: `semilla expand probe/src/main.rs:1`
 
 `println` at probe/src/main.rs:9 (old: probe/src/main.rs:8)
-  direct changes: none
-  differences: 1 from an edit
-  from an edit (1 of 1):
-    old: p  .x
-    new: p  .x   +
-                               p  .y
-    origins: new probe/src/main.rs:9: a copy of a changed range; old probe/src/main.rs:8: a copy of a changed range
-    chain: println! (crate `std`)
-    changed definitions: none
-    changed inputs: probe/src/main.rs:8; probe/src/main.rs:9
+  call: `println!`
+  direct changes: [4] the input of the call changes
+  expansion: changed
+  made items: 0 kept
+  changed definitions: none
+  texts: `semilla expand probe/src/main.rs:9`
 
 Changed definitions:
   `pm::Count` (pm/src/lib.rs:4): proc macro crate `pm`: the step changes `pm/src/lib.rs`

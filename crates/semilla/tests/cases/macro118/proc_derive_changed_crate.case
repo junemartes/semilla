@@ -104,31 +104,23 @@ step "The derive adds a mark to the name."
         +   14  format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}").parse().unwrap()
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 2 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `format` at pm/src/lib.rs:14
-  direct changes: none
-  differences: 1 follows
-  follows (1 of 1):
-    old: format_args!("impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}",
-                                      name  )
-    new: format_args!("impl {0} {{ pub fn name() -> &\'static str {{ \"{0}!\" }} }}",
-                                      name  )
-    origins: none
-    chain: format! (crate `alloc`); $crate::__export::format_args! (crate `core`)
-    changed definitions: none
-    changed inputs: pm/src/lib.rs:14
+  call: `format!`
+  direct changes: [1] the input of the call changes
+  expansion: changed
+  made items: 0 kept
+  changed definitions: none
+  texts: `semilla expand pm/src/lib.rs:14`
 
 `derive` at probe/src/main.rs:1
+  call: `#[derive]`
   direct changes: [1] the code of the proc macro crate `pm` changes
-  differences: 1 open: a changed definition
-  open: a changed definition (1 of 1):
-    old: "Tagged"
-    new: "Tagged!"
-    origins: none
-    chain: #[derive] (crate `core`); #[derive(pm::Named)] (pm/src/lib.rs:4)
-    changed definitions: `pm::Named`: proc macro crate `pm`: the step changes `pm/src/lib.rs`
-    changed inputs: none
+  expansion: changed
+  made items: 1 kept
+  changed definitions: `pm::Named`: proc macro crate `pm`: the step changes `pm/src/lib.rs`
+  texts: `semilla expand probe/src/main.rs:1`
 
 Changed definitions:
   `pm::Named` (pm/src/lib.rs:4): proc macro crate `pm`: the step changes `pm/src/lib.rs`
