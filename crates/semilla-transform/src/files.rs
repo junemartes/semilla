@@ -126,6 +126,7 @@ impl Outcome {
             outcome.file_op(new, op);
         }
         outcome.not_checked(entries);
+        outcome.place_hints(entries);
         outcome.sources = (trees.old, trees.new);
         outcome
     }
@@ -220,6 +221,28 @@ impl Outcome {
     /// A result for each statement of the file that has none: its scope or its outer
     /// statement did not apply, so it is not checked. The results are in the order of the
     /// statement numbers.
+    /// The answer of an `add` with no anchor whose result does not parse names its place: the
+    /// node goes after the old partner of its neighbor in the new tree, and a neighbor that a
+    /// different statement changes has no partner, so the node can go to a wrong place.
+    fn place_hints(&mut self, entries: &[Entry]) {
+        let mut all = Vec::new();
+        Entry::stmts(entries, &mut all);
+        let loose: BTreeSet<usize> = all
+            .iter()
+            .filter(|stmt| matches!(stmt.op, Op::Add { at: None, .. }))
+            .map(|stmt| stmt.id)
+            .collect();
+        for result in self.stmts.iter_mut().filter(|result| loose.contains(&result.id)) {
+            if let StmtOutcome::Fail(reason) = &mut result.outcome
+                && reason.starts_with("its result does not parse")
+            {
+                reason.push_str(
+                    "; with no anchor, the node goes after the old partner of its neighbor in the new tree, and a neighbor that a different statement changes has none: the place can be wrong, so give it with `after { OLD }` or `before { OLD }`",
+                );
+            }
+        }
+    }
+
     fn not_checked(&mut self, entries: &[Entry]) {
         let mut all = Vec::new();
         Entry::stmts(entries, &mut all);

@@ -53,16 +53,16 @@ step "Why the change is made." {                 // a step holds statements for 
     move { OLD } to after { ANCHOR } { inner statements }
     move { pub struct Gauge<T> … } to file "src/b.rs" { inner }   // at the place of its code in the new tree
     move fn g to impl { B } in file "src/b.rs"   wrap { a(); } => { if c { … } }   // a target with scopes; into new code
-    copy fn new to new_with_hasher { inner statements }       // the old item stays
+    copy fn new to new_with_hasher { inner statements }       // the old item stays; `to x in impl { B } { inner }`: the inner statements change the copy
     move { let s = 0; for … } => { sum(v) } to fn sum in impl { S } after { fn a … } { inner }  // extract (also `in file "P"`)
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
-    move { E } => { a } to let a before { S } { inner }  // the reverse: each site of E becomes `a`; the `let` goes before S (default: where the new tree has it, as an `add`); one site: `move { s($a) } => { s(a) } to let a`
+    move { E } => { a } to let a before { S } { inner }  // the reverse: each site of E becomes `a`; the `let` goes before S (default: where the new tree has it, as an `add`, with the plain comment above it); one site: `move { s($a) } => { s(a) } to let a`
     rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it (not a local)
     text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end; "a.\n" => "b.\n" fits a line end
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it
-    move comment "part" to before { fn b … } { text "a" => "b" }   // the one plain comment that holds it; inner `text`/`comment` change it (`comment "// x" => "/// x"`: it becomes a doc)
+    move comment "part" to before { fn b … } { text "a" => "b" }   // the one plain comment or run of `///` lines that holds it; inner `text`/`comment` change it (`comment "// x" => "/// x"`: it becomes a doc)
     file "src/a.rs", "src/b.rs" { … }            // the statements apply in these files only
     in fn get { … }   in fn f in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // a scope
 }
@@ -73,9 +73,9 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 ```
 
 - A target, and an item of `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
-  after its name: `fn s in impl { D for K } in file "src/b.rs"` (a target scope can be new).
+  after its name: `fn s in impl { D for K } in file "src/b.rs"` (a target scope names the new tree).
 - A scope and a `doc` name an old item by its old name (`in old fn new` says it when a statement
-  adds a new `fn new`); its new side is the item of its `rename fn new => x`.
+  adds a new `fn new`); its new side is the item of its `rename fn new => x` (an impl: `impl B` after `rename struct A => B`).
   `in file "P"` keeps the item at the top level of P when P has twins of the name.
 - With no `file`, a statement applies in each Rust file of the new tree. `replace`, `remove`,
   `move`, `copy` fit one site; `rewrite`, `add`, `rename`, `text`, `comment` fit each site.
@@ -90,7 +90,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 - With no anchor, the node goes where the new tree has it: after the old partner of its
   neighbor (the item of the same name, or the one equal node in the parent item), and the
   result must have it between its neighbors of the new tree.
-- A visibility is named by its item or field: `add { pub } before { mod a; }`, `add { pub } before { f: u8 }`, `in mod a { remove { pub } }`. A variant that gets fields is `replace { V } => { V(u8) }`. A changed or twin neighbor does not fix the place of an `add` (also in code that a move fills): give `after { OLD }` (of equal new nodes, the one next to the anchor). A run
+- A visibility is named by its item or field: `add { pub } before { mod a; }`, `add { pub } before { f: u8 }`, `in mod a { remove { pub } }`. A variant that gets fields is `replace { V } => { V(u8) }`. A changed or twin neighbor does not fix the place of an `add` (also in code that a move fills): give `after { OLD }` (of equal new nodes, the one next to the anchor). With no anchor, `add { _ }` is false when its list has more such nodes than new ones. A run
   that moves into a fn takes a changed neighbor by index. A new neighbor needs a true statement.
 - `add fn level` is false when the old tree has `fn level` and no statement renames or moves it.
 - A site inside an item that a statement adds whole is no site of an `add`. In a new file that
@@ -128,7 +128,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
   of OLD. A `replace` whose NEW is read from the new tree (`…`) takes the new comments; its holes
   stay old code. A comment above a `wrap` site stays above the new node unless OLD or the new tree has it inside;
   an anchor on wrapped code names the place outside the new block (new code inside it goes in the NEW of the `wrap`).
-- A plain comment counts by its text and by its place. A run of `//` lines is one comment; a `//` inside `{ }` runs to the line end: put the `}` of `{ /// doc` on the next line.
+- A plain comment counts by its text and by its place. A line of a `text` TO after "\n" is the comment line as written (`"\n//!   x"`); with no marker, the marker and a space go first. A run of `//` lines is one comment; a `//` inside `{ }` runs to the line end: put the `}` of `{ /// doc` on the next line.
 
 ## Composition
 

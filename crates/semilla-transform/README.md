@@ -1539,3 +1539,45 @@ fate of the old unit at one place, for a person who reads a pair.
   puts a comment back at its old line (a statement moves away from under it) keeps it. Before,
   the moved pair counted the comment line as removed, and with a `move comment` that carries
   the comment as a hole, the view did not print it: the line was missing.
+
+## Part 27
+
+### Wrong answers of writers of real changes
+
+- **An `add` with no anchor needs one place where its node is new** (`addsite.rs`,
+  `one_place_each`). The sites of the pattern that lie in one list of the new tree with equal
+  tokens form a group. The new nodes of the group are the nodes of those tokens in the new scope
+  of the owner item, less the nodes of those tokens in its old scope. When a group has more
+  sites than new nodes, the statement is false, and the answer says to name the place with
+  `after { OLD }` or `before { OLD }`. Old `let (a, b, _) = f();`, new `let (a, b, _, _) = f();`:
+  `add { _ }` fits the two `_`, and one is new. Before, the check said "true at lines 6, 6",
+  added two nodes, and the file differed with no statement named. An `add` still fits each site
+  in different lists (`g(1, 0); g(2, 0);`), and two equal nodes that are both new.
+- **The scope of the impl block of a renamed type** (`eval.rs`). A scope names an old item by its
+  old name; an impl block is named by its old header. Its new side is the header with the type
+  renames of the file (a `rename` of a struct, enum, union, trait, or type alias, or a `rename`
+  with no kind) on each name token. So after `rename struct StepDiff => CallMap`, each statement
+  in `in impl { StepDiff<'_> }` sees `impl CallMap<'_>` on the new side (`add fn`, `copy`, `doc`).
+  `in impl { CallMap<'_> }` is not found, and the answer names the old header. A target scope
+  names the new tree; a target scope by an old name gets an answer with the new name.
+- **The scopes of the target of a `copy`** end as the scopes of a statement end: a chain `in A
+  in B` on the line of the statement belongs to the target, and the block after it is the inner
+  block. So `copy fn a in impl { X } to b in impl { Y } { inner }` changes the copy. Before, the
+  last scope with its block was an `in` entry of its own, and its statements did not find it.
+- **The new `let` of `move { E } => { USE } to let NAME`** is an added node: it takes the plain
+  comment that the new tree has above it, as an `add` does. When that comment is the comment of
+  the old statement at its place, the `let` goes under it and writes none.
+- **A file that differs only in a plain comment** names the statement nearest to the place in the
+  result that writes, moves, or copies text ("the nearest statement that writes or carries code
+  there: statement N").
+- **A doc that moves to a different item:** `move comment "PART" to ANCHOR { inner }` finds the one
+  plain comment or the one run of `///` lines (on adjacent lines) that holds PART. A run of doc
+  lines is a node of its item, so it moves as `move { /// … }` moves it, and the pairs say
+  "moved". Not built: with an inner `text`, the doc token is written by that statement, so the
+  pairs say "removed" and "added" (also for `move { /// … } { text … }`).
+- **An `add` with no anchor whose result does not parse** gets a second part of its answer: the
+  node goes after the old partner of its neighbor in the new tree, and a neighbor that a
+  different statement changes has none, so the place can be wrong.
+- **A line of the new text of a `text` statement** after `"\n"` is the comment line as written:
+  `"\n//!   diff"` gives `//!   diff`. With no marker, the marker of the run and one space go
+  first (`"\n  diff"` gives `//!   diff` too).

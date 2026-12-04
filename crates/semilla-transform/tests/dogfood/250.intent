@@ -57,7 +57,6 @@ step "The text of an added visibility starts at its first token, so the docs abo
             move { src.lead_of(lo, hi) } => { start } to let start before { let text = src.tokens.text[…].to_string(); } {
                 wrap { src.lead_of(lo, hi) } => { if src.is_visibility(lo, hi) { src.tokens.toks[lo].start } else { … } }
             }
-            add comment "// A visibility is a part of the head of its owner: the docs and the comments above the\n// owner stay with the owner, so the text of the visibility starts at its first token." before { let text = src.tokens.text[…].to_string(); }
         }
     }
 }

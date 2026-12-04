@@ -169,6 +169,24 @@ impl FileDiff {
         })
     }
 
+    /// The result byte where the first plain comment differs, when the tokens are equal: the
+    /// extra comment of the result, or else the token of the result before which the new tree
+    /// has the comment.
+    fn comment_byte(result: &str, new: &str) -> Option<usize> {
+        let (result, new) = (Source::parse(result), Source::parse(new));
+        if FileDiff::tokens(&result, &new).is_some() {
+            return None;
+        }
+        let (a, b) = (FileDiff::units(&result), FileDiff::units(&new));
+        let (at, extra) = FileDiff::first_unit(&a, &b)?;
+        if let (true, Some(unit)) = (extra, a.get(at)) {
+            return Some(unit.3.0);
+        }
+        let place = b.get(at)?.0;
+        let counted = FileDiff::counted(&result);
+        Some(counted.get(place).map_or(result.tokens.text.len(), |i| result.tokens.toks[*i].start))
+    }
+
     /// The comment units of a result that the new tree does not have when the tokens are
     /// equal: the first extra unit, and each other unit of the result with an equal text.
     fn extra_comments(result: &str, new: &str) -> Vec<Unit> {
@@ -291,13 +309,39 @@ impl Report<'_> {
             let sources = match (result, new) {
                 (Some(result), Some(new)) if FileDiff::is_rust(path) => {
                     let copied = FileDiff::first_byte(result, new).map_or_else(String::new, |at| self.copy_sources(path, at));
-                    copied + &self.comment_sources(path, &FileDiff::extra_comments(result, new))
+                    let nearest = FileDiff::comment_byte(result, new).map_or_else(String::new, |at| self.nearest_statement(path, at));
+                    copied + &self.comment_sources(path, &FileDiff::extra_comments(result, new)) + &nearest
                 }
                 _ => String::new(),
             };
             let _ = writeln!(out, "file \"{path}\" DIFFERS: {diff}{sources}");
         }
         diff.is_some()
+    }
+
+    /// The statement nearest to result byte `at` that writes, moves, or copies text there: a
+    /// plain comment that differs while the tokens are equal belongs to the code next to it.
+    fn nearest_statement(&self, path: &str, at: usize) -> String {
+        let Some(trace) = self.trace(path) else {
+            return String::new();
+        };
+        let ends = trace.segs.iter().skip(1).map(|seg| seg.at).chain(std::iter::once(usize::MAX));
+        let nearest = trace
+            .segs
+            .iter()
+            .zip(ends)
+            .filter_map(|(seg, end)| {
+                let stmt = match seg.src {
+                    Src::Text(stmt) | Src::Import(stmt) | Src::Old(_, Carry::Move(stmt) | Carry::Copy(stmt)) => stmt,
+                    Src::Old(_, Carry::None) => return None,
+                };
+                let far = if at < seg.at { seg.at - at } else { at.saturating_sub(end) };
+                Some((far, stmt))
+            })
+            .min();
+        nearest.map_or_else(String::new, |(_, stmt)| {
+            format!(" (the nearest statement that writes or carries code there: statement {stmt})")
+        })
     }
 
     /// The statements that put an extra comment of a result file there, and those that put

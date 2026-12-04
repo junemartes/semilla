@@ -44,6 +44,77 @@ impl Eval<'_> {
         }
     }
 
+    /// An error when an `add` with no anchor has more sites in one list of the new tree than
+    /// that list has new elements of their tokens. The sites of one group have equal tokens;
+    /// the new elements are the nodes of those tokens in the new scope of the owner item, less
+    /// the nodes of those tokens in its old scope. So of `(a, _, _)` from `(a, _)`, each `_` is a
+    /// site, and only one is new: the statement names its place with an anchor.
+    pub(crate) fn one_place_each(&self, new: &Block, found: &[Found], ctx: &[Place]) -> Result<(), String> {
+        let mut groups: std::collections::BTreeMap<(usize, usize, Vec<String>), Vec<&Found>> = std::collections::BTreeMap::new();
+        for f in found {
+            if let Some((list, texts)) = self.site_list(&ctx[f.place], f) {
+                groups.entry((f.place, list, texts)).or_default().push(f);
+            }
+        }
+        groups
+            .into_iter()
+            .filter(|(_, sites)| sites.len() > 1)
+            .try_for_each(|((k, _, texts), sites)| self.new_in_group(new, (&ctx[k], &texts), &sites))
+    }
+
+    /// The first token of the new list that holds a site as a whole element, and the token
+    /// texts of the site.
+    fn site_list(&self, place: &Place, found: &Found) -> Option<(usize, Vec<String>)> {
+        let (new, _) = self.src(place, Side::New)?;
+        let lo = new.snap_start(found.site.lo, found.site.hi);
+        let hi = new.snap_end(lo, found.site.hi);
+        let list = new.list_of(lo, hi)?;
+        let start = new.tok_range(&semilla_syntax::rs::NodeOrToken::Node(list)).0;
+        Some((start, new.tokens.toks[lo..hi].iter().map(|tok| tok.text.clone()).collect()))
+    }
+
+    /// The check of `one_place_each` for one group of sites of equal tokens in one list.
+    fn new_in_group(&self, new: &Block, (place, texts): (&Place, &[String]), sites: &[&Found]) -> Result<(), String> {
+        let Some((src, scope)) = self.src(place, Side::New) else { return Ok(()) };
+        let lo = src.snap_start(sites[0].site.lo, sites[0].site.hi);
+        let hi = src.snap_end(lo, sites[0].site.hi);
+        let Some(list) = src.list_of(lo, hi) else { return Ok(()) };
+        let Some(kind) = list
+            .children()
+            .find(|child| src.tok_range(&semilla_syntax::rs::NodeOrToken::Node(child.clone())) == (lo, hi))
+            .map(|child| child.kind())
+        else {
+            return Ok(());
+        };
+        let new_scope = list
+            .ancestors()
+            .find_map(|node| ItemScope::of(src, node).map(|item| item.range(src)))
+            .unwrap_or((scope.lo, scope.hi));
+        let old = self.old_src(place);
+        let old_scope = self.owner_scope(place, src, &list);
+        let count = |from: &Source, (a, b): (usize, usize)| {
+            from.nodes_in(a, b.min(from.tokens.toks.len()))
+                .filter(|(x, y, k)| {
+                    *k == kind
+                        && from.tokens.toks[*x..*y]
+                            .iter()
+                            .map(|tok| tok.text.as_str())
+                            .eq(texts.iter().map(String::as_str))
+                })
+                .count()
+        };
+        let added = count(src, new_scope).saturating_sub(count(old, (old_scope.lo, old_scope.hi)));
+        if sites.len() <= added {
+            return Ok(());
+        }
+        Err(format!(
+            "the pattern of line {} fits {} elements of one list at new line {}, and only {added} of them is new: the other ones equal an old element that stays. With no anchor, an `add` needs one place where its node is new; name the place with `after {{ OLD }}` or `before {{ OLD }}`",
+            new.line,
+            sites.len(),
+            src.tokens.line(src.tokens.toks[lo].start)
+        ))
+    }
+
     /// True if the site is a visibility that the old twin of its item has too.
     fn old_visibility(&self, place: &Place, found: &Found) -> bool {
         self.src(place, Side::New).is_some_and(|(new, _)| {

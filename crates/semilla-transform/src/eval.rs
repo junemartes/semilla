@@ -390,7 +390,15 @@ impl<'a> Eval<'a> {
 
     /// The name that a `rename` with the kind of the item gives to an old item: `rename fn
     /// new => with_seed`. A plain rename can be the rename of a local name in one scope.
+    /// The name of an impl block is its header: its new name is the header with the renames of
+    /// the types (a `rename` of a struct, enum, union, trait, or type alias, or a `rename` with
+    /// no kind) on each name token, so `in impl { A<'_> }` after `rename struct A => B` has the
+    /// new side `impl B<'_>`.
     pub(crate) fn renamed(&self, name: &ScopeName) -> Option<ScopeName> {
+        if name.kind == "impl" {
+            let to = self.renamed_header(&name.name);
+            return (to != name.name).then(|| ScopeName { name: to, ..name.clone() });
+        }
         let old = name.name.trim();
         self.trees
             .item_renames
@@ -402,8 +410,60 @@ impl<'a> Eval<'a> {
             })
     }
 
+    /// An impl header with the type renames of `renamed` on each name token.
+    fn renamed_header(&self, header: &str) -> String {
+        const TYPES: [&str; 5] = ["struct", "enum", "union", "trait", "type"];
+        Eval::map_words(header, |word| {
+            self.trees
+                .item_renames
+                .iter()
+                .find(|(kind, from, _)| from == word && kind.as_deref().is_none_or(|kind| TYPES.contains(&kind)))
+                .map(|(_, _, to)| to.clone())
+        })
+    }
+
+    /// An impl header with the type renames of `renamed` the other way: the old header of a new
+    /// header, when a rename gives one of its name tokens.
+    fn old_header(&self, header: &str) -> Option<String> {
+        let old = Eval::map_words(header, |word| {
+            self.trees
+                .item_renames
+                .iter()
+                .find(|(_, _, to)| to == word)
+                .map(|(_, from, _)| from.clone())
+        });
+        (old != header && self.renamed_header(&old) == header).then_some(old)
+    }
+
+    /// A text with each name token (not a lifetime) that `to` maps written as its image.
+    fn map_words(text: &str, to: impl Fn(&str) -> Option<String>) -> String {
+        let mut out = String::new();
+        let mut word = String::new();
+        for c in text.chars().chain(std::iter::once(' ')) {
+            if c.is_alphanumeric() || c == '_' {
+                word.push(c);
+                continue;
+            }
+            let image = (!word.is_empty() && !out.ends_with('\'')).then(|| to(&word)).flatten();
+            out.push_str(image.as_deref().unwrap_or(&word));
+            word.clear();
+            out.push(c);
+        }
+        out.pop();
+        out
+    }
+
     /// A hint for a name that a `rename` gives: a scope names the old item by its old name.
     pub(crate) fn new_name_hint(&self, name: &ScopeName) -> String {
+        if name.kind == "impl" {
+            return self.old_header(&name.name).map_or_else(String::new, |old| {
+                format!(
+                    "; `{}` is the header after a `rename` of a type: a scope names the old impl block by its old header, `impl {{ {} }}`",
+                    name.name.trim(),
+                    old.trim()
+                )
+            });
+        }
         let shown = name.name.trim();
         self.trees
             .item_renames

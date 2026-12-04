@@ -65,7 +65,9 @@ impl Eval<'_> {
         // The new `let` is a node of the new tree: it goes where an `add` of it goes, under the
         // plain comment that the new tree keeps above it, in the order of the new tree.
         let new_let = self.new_let(&place, mv.name);
-        let point = new_let.map_or(point, |(new, lo, hi)| self.let_under_comment(&place, point, (new, lo, hi)));
+        let (point, lead) = new_let.map_or((point, String::new()), |(new, lo, hi)| {
+            self.let_under_comment(&place, point, (new, lo, hi))
+        });
         let line_start = src.tokens.text[..point].rfind('\n').map_or(0, |at| at + 1);
         let indent: String = src.tokens.text[line_start..point].chars().filter(|c| c.is_whitespace()).collect();
         // A hole with the name of the new local is the moved expression: the rest of the
@@ -77,7 +79,7 @@ impl Eval<'_> {
             .find(|bind| bind.name == mv.name)
             .map_or((first.site.lo, first.site.hi), |bind| (bind.lo, bind.hi));
         let value = src.tokens.bytes(lo, hi);
-        let head = format!("let {}{} = ", if mv.mutable { "mut " } else { "" }, mv.name);
+        let head = format!("{lead}let {}{} = ", if mv.mutable { "mut " } else { "" }, mv.name);
         let parts = vec![Part::Text(head), Part::Old(value.0, value.1), Part::Text(format!(";\n{indent}"))];
         let order = new_let.map(|(_, lo, _)| Edit::node_order(lo));
         let mut insert = Eval::insert(&place, point, (parts, order, None), id);
@@ -119,12 +121,17 @@ impl Eval<'_> {
         Some((new, *lo, *hi))
     }
 
-    /// The point of a new `let` at old byte `point`: after the plain comments above the old
-    /// statement there when the new tree has the same comments above the new `let`.
-    fn let_under_comment(&self, place: &Place, point: usize, (new, lo, hi): (&Source, usize, usize)) -> usize {
+    /// The point of a new `let` at old byte `point`, and the text of the comments that go in
+    /// above it. The new `let` is an added node: when the new tree has the plain comments of the
+    /// old statement at `point` above it, it goes under them and writes none; else it writes
+    /// the comments that the new tree has above it, as an `add` of it does.
+    fn let_under_comment(&self, place: &Place, point: usize, (new, lo, hi): (&Source, usize, usize)) -> (usize, String) {
         let old = self.old_src(place);
-        let text = new.tokens.text[new.lead_of(lo, lo + 1)..new.tokens.toks[hi - 1].end].to_string();
-        Eval::under_kept_comment((old, &self.trees.comment_edits), point, (new, lo, hi), text).0
+        let start = new.lead_of(lo, lo + 1);
+        let text = new.tokens.text[start..new.tokens.toks[hi - 1].end].to_string();
+        let lead = new.tokens.text[start..new.tokens.toks[lo].start].to_string();
+        let (at, rest) = Eval::under_kept_comment((old, &self.trees.comment_edits), point, (new, lo, hi), text.clone());
+        (at, if rest == text { lead } else { String::new() })
     }
 
     /// The byte before the plain comments above the statement of the innermost block that
