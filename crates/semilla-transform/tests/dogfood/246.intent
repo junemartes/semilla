@@ -1,0 +1,196 @@
+step "An accepted file gives the origin of each token of the new tree as public data." {
+    add file "crates/semilla-transform/src/origins.rs"
+    add file "crates/semilla-transform/src/originprops.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod originprops; mod origins; }
+        add { pub use originprops::OriginProperties; pub use origins::{Carrier, RangeOrigin, Token, TokenFate, TokenOrigin}; }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        // The text of a file by its relative path.
+        add fn text
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        replace { file_moves: BTreeMap<String, usize> } => { pub(crate) file_moves: BTreeMap<String, usize> }
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        add { use crate::originprops::OriginProperties; use crate::origins::{OriginIndex, Origins, RangeOrigin, Token, TokenFate, TokenOrigin}; }
+        add { origin_index: OnceCell<OriginIndex> }
+        add { origin_index: OnceCell::new() }
+        // The public calls: token_origin, token_fate, range_origin, origin_properties.
+        add { pub fn token_origin … fn origins(&self) }
+    }
+}
+
+step "The command line prints the origin properties and the origin of one place." {
+    file "crates/semilla-transform/src/main.rs" {
+        doc file "crates/semilla-transform/src/main.rs"
+        add { Carrier }
+        add { Token, TokenFate, TokenOrigin }
+        add { place: Option<(String, usize, usize)> }
+        add { struct Places<'a> … }
+        text "check|result|pairs|review|nodes|lines OLD_DIR NEW_DIR FILE | spike-transform inventory" => "check|result|pairs|review|nodes|lines|origins OLD_DIR NEW_DIR FILE | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory"
+        add { | "origins" } after { | "lines" }
+        add { [name, old, new, intent, place] if name == "origin" => … }
+        add { place: None }
+        add { "origins" => Ok(Command::origins(&mapping.check())) }
+        add { "origin" => Ok(self.origin(&mapping.check(), &Places { old: &old, new: &new })) }
+        in impl { Command } {
+            add fn origins
+            add fn origin
+        }
+        add impl { Places<'_> }
+    }
+}
+
+step "The image map names a node by its head, the first token after its attributes and its docs." {
+    file "crates/semilla-transform/src/imagemap.rs" {
+        doc file "crates/semilla-transform/src/imagemap.rs"
+        add { pub(crate) head: usize }
+        text "by file and first token." => "by file."
+        add { head: src.tokens.index_at(Side::head_byte(&syntax)) }
+        add fn head_byte
+        in fn at in impl { Side } {
+            replace { found.toks.0 } => { found.head }
+        }
+        doc fn at
+    }
+    file "crates/semilla-transform/src/imagefate.rs" {
+        rewrite { provs.first() } => { provs.get(found.head - found.toks.0) }
+        in fn head in impl { Fates<'a> } {
+            replace { found.toks.0 } => { found.head }
+        }
+        doc fn head
+        doc fn claim
+        doc fn extracted
+    }
+}
+
+step "The image map gives a body with no owner image a free body, and names the statements of a removed or an added node with no own token." {
+    file "crates/semilla-transform/src/imagefate.rs" {
+        doc file "crates/semilla-transform/src/imagefate.rs"
+        replace { use std::collections::BTreeMap; } => { use std::collections::{BTreeMap, BTreeSet}; }
+        add { Map } after { Carry }
+        in fn node_map in impl { Pairs } {
+            add { let claimed = … ; }
+            replace { &owners } => { (&owners, &claimed) }
+        }
+        in fn origin in impl { Pairs } {
+            rewrite { $o.filter(|origin| matches!(origin, Origin::Extracted { .. })) } => { $o }
+            add { let extract = owner.clone().filter(|origin| matches!(origin, Origin::Extracted { .. })); } after { let owner = (found.node.kind == NodeKind::Body) … ; }
+            move { owner.or(copy).or_else(|| Pairs::extracted(found, provs, old)).unwrap_or_else(|| Pairs::added(found, provs, (new, image))) } => { match (origin, owner) { (Origin::Added(stmts), Some(owner)) if stmts.is_empty() && !matches!(owner, Origin::Image(_)) => owner, (origin, _) => origin, } } to let origin {
+                replace { owner } => { extract }
+                replace { (new, image) } => { (new, image, &self.map) }
+            }
+        }
+        doc fn origin
+        in fn added in impl { Pairs } {
+            add { map } after { image }
+            add { &Map } after { &impl Fn(&Node) -> bool }
+            // When no statement writes a token, the statements whose edits hold its old tokens in a hole.
+            add { if stmts.is_empty() { … } }
+        }
+        doc fn added
+        in fn body_fate in impl { Fates<'a> } {
+            replace { owners: &BTreeMap<Node, Fate> } => { (owners, claimed): (&BTreeMap<Node, Fate>, &BTreeSet<&Node>) }
+            rewrite { _ => $e } => { _ => self.free_body(found, claimed).unwrap_or_else(|| $e) }
+        }
+        doc fn body_fate
+        // The smallest new body that holds each image of the tokens of a body whose owner has no image.
+        add fn free_body
+        in fn removed in impl { Fates<'a> } {
+            move { &found.node.file } => { file } to let file
+            move { found.toks.0..found.toks.1 } => { range.clone() } to let range
+            move { self.pairs.map.deleters[$f].0[$r].iter().flatten().copied() } => { deleters } to let deleters
+            // When no statement removes a token: the statements that move the tokens away.
+            add { if stmts.is_empty() { let images … } }
+            // Else the statements whose edits hold the tokens in a hole.
+            add { if stmts.is_empty() { stmts = range … } }
+        }
+        doc fn removed
+    }
+}
+
+step "The map of tokens records the trailing commas and the old text in written units, and a repeated hole becomes text of its statement." {
+    file "crates/semilla-transform/src/trace.rs" {
+        add { pub(crate) free: BTreeMap<String, Free> }
+        add { pub(crate) struct Free … }
+        add { free: BTreeMap::new() }
+        in fn map in impl { Build<'_> } {
+            rewrite { let provs = $e; } => { let (provs, free) = $e; }
+            rewrite { $m.insert(path, provs) } => { $m.insert(path.clone(), provs) }
+            add { map.free.insert(path, free); } after { map.toks.insert(path, provs); }
+            add { map.repeats_are_made(); }
+        }
+        in fn provs in impl { Build<'_> } {
+            replace { (Vec<Prov>, Vec<Prov>) } => { (Sides<Prov>, Free) }
+            move { ( vec![Prov::Made(made); new.tokens.toks.len()], vec![Prov::Made(made); new.tokens.comment_units().len()], ) } => { (sides, Free::default()) } to let sides
+            add { let resolve_tok … let free = Free { … }; }
+            wrap { (toks, units) } => { (…, free) }
+        }
+        doc fn provs
+        add fn joined
+        // A repeated hole: each later new unit is text of the statement that holds the old unit in a hole.
+        add { fn repeats_are_made … pub(crate) fn hole_owner }
+    }
+}
+
+step "An extract into a new impl block that no statement adds writes the block, and a moved run gets its order in the new tree." {
+    file "crates/semilla-transform/src/extract.rs" {
+        in fn extract in impl { Eval<'_> } {
+            add { let made = … ; }
+            rewrite { ($a, $b, (item.lo, item.hi)) } => { ($a, $b, made) }
+            rewrite { $r.lead(item.lo) } => { $r.lead(made.0) }
+            rewrite { $r.trail(item.hi, $b) } => { $r.trail(made.1, $b) }
+            rewrite { Edit::node_order(item.lo) } => { Edit::node_order(made.0) }
+        }
+        in fn new_scope in impl { Eval<'_> } {
+            move { crate::scope::ItemScope::all(new) … .min_by_key(|outer| { … }) } => { Eval::nearest_outer(new, item) } to fn nearest_outer in impl { Eval<'_> } after { fn new_scope … }
+            inline let around
+            move { Eval::items(self.old_src(file), &Scope::file(self.old_src(file)), &name).is_empty() } => { (none_old || self.new_outer(file, item).is_some()) } to let none_old
+        }
+        doc fn new_scope
+        // The range of a new outer item that holds only the new item, beside other items of its name.
+        add fn new_outer
+    }
+    file "crates/semilla-transform/src/addsite.rs" {
+        add { Scope } after { Place }
+        add { use crate::source::Source; }
+        // `only_new`: of the new items of a name, the ones whose tokens equal no old item.
+        add impl { Eval<'_> }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        add { let found = if found.len() > 1 { self.only_new(name, ctx, found) } else { found }; }
+    }
+    file "crates/semilla-transform/src/relocate.rs" {
+        add { let order = twin.as_ref() … ; }
+        add { let inner = || … insert.order = insert.order.or(order); }
+    }
+}
+
+step "New tests check each case of the origins, and the case runner and the dogfood test check the three properties." {
+    add file "crates/semilla-transform/src/tests_part25.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part25; }
+    }
+    file "crates/semilla-transform/src/tests.rs" {
+        add { crate::tests_part25::Traced { … } .origins_agree(); }
+    }
+    file "crates/semilla-transform/src/tests_part5i.rs" {
+        doc fn a_run_goes_into_a_function_of_a_new_impl
+        rewrite { $c.not_equal("no statement adds impl { D for K }, which holds the new item: write `add impl { D for K }`") } => { $c.equal() }
+        add comment "// A new impl that holds only the new function and that no statement adds is text of the\n// extract." before { case("move { let a = 1 + 2; … b + 1 } => { K.s(c) } to fn s in impl { D for K }") … ; }
+    }
+    file "crates/semilla-transform/tests/dogfood.rs" {
+        doc file "crates/semilla-transform/tests/dogfood.rs"
+        in fn compare in impl { Check<'_> } {
+            rewrite { $e.map_or($a, $f) } => { $e.map_or($a, $f)?; }
+            // Then the three origin properties must hold.
+            add { let origins = verdict … holds.then_some(()).ok_or_else(|| format!("an origin property fails: {origins}")) } after { pairs.iter().find(|pair| Check::unnamed(pair)) … }
+        }
+    }
+}
+
+step "The README and the guide describe the origins and the extract into a new impl block." {
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+}

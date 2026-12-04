@@ -1,0 +1,170 @@
+step "A new module treedefs makes the name map of the definitions of a tree step." {
+    file "crates/semilla-core/src/lib.rs" {
+        add { pub mod treedefs; }
+    }
+}
+add file "crates/semilla-core/src/treedefs.rs"
+add file "crates/semilla-core/src/treedefs_tests.rs"
+
+step "The rule that pairs the old and new bodies of one pair becomes the generic type Partners, which the bodies and the definitions use." {
+    file "crates/semilla-core/src/treebodies.rs" {
+        in fn renames in impl { TreeBodies<'_> } {
+            replace { TreeBodies::partners($b, $o) } => {
+                Partners { old: $b, new: $o }
+                    .by(|(_, name)| *name)
+                    .into_iter()
+                    .map(|((_, from), to)| (*from, to.map(|(_, to)| *to)))
+            }
+        }
+        // The old fn partners paired names only; Partners::by pairs any elements by a key.
+        remove fn partners in impl { TreeBodies<'_> }
+        // The new partner of each old element: the next new one with the same key, else the next free one.
+        add { pub(crate) struct Partners … impl<'s, T> Partners<'s, T> }
+    }
+}
+
+step "The oracle adds the name map of the definitions to the rename map of each compare of a tree step." {
+    file "crates/semilla/src/oracle.rs" {
+        add { tree_defs: BTreeMap<TreeKey, std::sync::Arc<BTreeMap<String, String>>> }
+        in fn compare_n0 in impl { NormalOracle } {
+            wrap { sides.tree_renames(&pairs) } => {
+                {
+                    let mut map = (*self.tree_def_renames(step, &pairs)).clone();
+                    map.extend(…);
+                    map
+                }
+            }
+        }
+    }
+    file "crates/semilla/src/oracle_tree.rs" {
+        add { use semilla_core::namerec::NameIndex; }
+        add { use semilla_core::treedefs::TreeDefs; }
+        add { use semilla_verify::{BodyOracle as _, NameState}; }
+        in fn tree_body_renames in impl { NormalOracle } {
+            add { let defs = self.tree_def_renames(step, &pairs); }
+            replace { || $m.collect() } => {
+                || {
+                    defs.iter()
+                        .map(|(from, to)| (from.clone(), to.clone()))
+                        .chain($m)
+                        .collect()
+                }
+            }
+        }
+        // The name map of the definitions from the name records of the two trees, cached by the step.
+        add fn tree_def_renames
+    }
+}
+
+step "A rename keeps the canonical form of a MIR text: a list that the driver sorts by name is sorted again, and the discriminant table is sorted by value." {
+    file "crates/semilla-normal/src/lib.rs" {
+        add { mod sorted; }
+    }
+    file "crates/semilla-normal/src/paths.rs" {
+        in fn apply_cow in impl { Replacer } {
+            add comment "// [R145-1] A new name can change the order of a list that the driver sorts by name." before { std::borrow::Cow::Owned(out) }
+            wrap { std::borrow::Cow::Owned(out) } => {
+                match self.mode {
+                    Mode::Rename => std::borrow::Cow::Owned(crate::sorted::Sorted { text: &out }.again()),
+                    Mode::Functions => …,
+                }
+            }
+        }
+    }
+    file "crates/semilla-mir/src/print.rs" {
+        doc fn discriminant_table
+        in fn discriminant_table {
+            replace { table.sort_by(|a, b| a.1.cmp(&b.1)); } => { table.sort_unstable(); }
+        }
+    }
+}
+add file "crates/semilla-normal/src/sorted.rs"
+
+step "The digest of the declaration of a type reads the type of each field with no name." {
+    file "crates/semilla-mir/src/consts.rs" {
+        in fn note_adts {
+            replace { format!("{}: {}", field.name, $..t) } => { $..t.to_string() }
+            add comment "// The type of each field in the order of the declaration, with no name: the
+                    // bytes of a value do not depend on the names, and the name map of a step
+                    // cannot read a name in a digest." before { let fields: Vec<String> = … }
+        }
+    }
+}
+
+step "The rename map of a graph also reads the label of each arrow." {
+    file "crates/semilla-normal/src/graph.rs" {
+        doc fn renamed
+        in fn renamed {
+            replace { !graph.p.iter().any($..a) } => { !graph.p.iter().any($..a) && !graph.a.iter().any(|(_, _, label)| named(label)) }
+            add { let arrows: Vec<(u32, u32, String)> = … if arrows != graph.a { … } }
+        }
+        in mod tests {
+            add fn the_rename_map_reads_the_label_of_an_arrow
+        }
+    }
+}
+
+step "The design text gets section 145, and an ignored end-to-end test gets the reason that is still open." {
+    file "docs/design.md" changed
+    file "crates/semilla/tests/e2e.rs" {
+        text "a field rename gives a compiled difference: the compare of a tree step has no name map of the rename" => "step 1: the reader of a field whose place in the layout changes has an equal MIR text under the name map, so R143-12 gives it the class indirect with the layout as its cause; the test asks for `differs`"
+    }
+}
+
+step "The expected texts of the cases of the group agent2 follow the name map of the step." {
+    file "crates/semilla/tests/cases/agent2/ren_both_one_other.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_no_fact.case" changed
+}
+
+step "The expected texts of the cases of the group agent3 follow the name map of the step." {
+    file "crates/semilla/tests/cases/agent3/x_field.case" changed
+}
+
+step "The expected texts of the cases of the group comments follow the name map of the step." {
+    file "crates/semilla/tests/cases/comments/rename_with_changed_docs.case" changed
+}
+
+step "The expected texts of the cases of the group compiled follow the name map of the step." {
+    file "crates/semilla/tests/cases/compiled/expand_one_owner_line.case" changed
+    file "crates/semilla/tests/cases/compiled/renamed_type.case" changed
+}
+
+step "The expected texts of the cases of the group ident122 follow the name map of the step." {
+    file "crates/semilla/tests/cases/ident122/renamed_path_module.case" changed
+    file "crates/semilla/tests/cases/ident122/renamed_path_only.case" changed
+}
+
+step "The expected texts of the cases of the group macro119 follow the name map of the step." {
+    file "crates/semilla/tests/cases/macro119/proc_derive_rename_stated.case" changed
+    file "crates/semilla/tests/cases/macro119/rename_in_assert.case" changed
+}
+
+step "The expected texts of the cases of the group map106 follow the name map of the step." {
+    file "crates/semilla/tests/cases/map106/relation_owns_its_fields.case" changed
+}
+
+step "The expected texts of the cases of the group store91 follow the name map of the step." {
+    file "crates/semilla/tests/cases/store91/next_renamed_name.case" changed
+}
+
+step "New cases of the group judge145." {
+    add file "crates/semilla/tests/cases/judge145/const_rename_new_value_control.case"
+    add file "crates/semilla/tests/cases/judge145/edit_in_module_control.case"
+    add file "crates/semilla/tests/cases/judge145/field_and_method_one_name_control.case"
+    add file "crates/semilla/tests/cases/judge145/field_in_constant.case"
+    add file "crates/semilla/tests/cases/judge145/field_swap_control.case"
+    add file "crates/semilla/tests/cases/judge145/field_type_change_control.case"
+    add file "crates/semilla/tests/cases/judge145/fn_swap_names_control.case"
+    add file "crates/semilla/tests/cases/judge145/module_move_keeps_name.case"
+    add file "crates/semilla/tests/cases/judge145/module_move_rename.case"
+    add file "crates/semilla/tests/cases/judge145/module_readd.case"
+    add file "crates/semilla/tests/cases/judge145/remove_and_add_type_control.case"
+    add file "crates/semilla/tests/cases/judge145/rename_and_edit_control.case"
+    add file "crates/semilla/tests/cases/judge145/rename_field.case"
+    add file "crates/semilla/tests/cases/judge145/rename_fn_control.case"
+    add file "crates/semilla/tests/cases/judge145/rename_type.case"
+    add file "crates/semilla/tests/cases/judge145/rename_variant.case"
+    add file "crates/semilla/tests/cases/judge145/static_rename_new_value_control.case"
+    add file "crates/semilla/tests/cases/judge145/type_replaced_control.case"
+    add file "crates/semilla/tests/cases/judge145/variant_added_control.case"
+}
