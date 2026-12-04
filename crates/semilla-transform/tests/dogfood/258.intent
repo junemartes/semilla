@@ -1,0 +1,308 @@
+step "The node compare of two expansions goes: its three files and the node parts of the class module are removed." {
+    remove file "crates/semilla-verify/src/macros/compare.rs"
+    remove file "crates/semilla-verify/src/macros/ranges.rs"
+    remove file "crates/semilla-verify/src/macros/output.rs"
+    file "crates/semilla-verify/src/macros.rs" {
+        remove { mod compare; }
+        remove { pub(crate) mod output; }
+        remove { mod ranges; }
+        remove { pub use class::{Class, Difference, Origin}; }
+        remove { pub(crate) use compare::Virtuals; }
+        remove fn edit in impl { FileIndex<'a> }
+        remove fn edit in impl { Lines }
+        remove fn edit_by in impl { Lines }
+        in struct Outcome { remove { pub(crate) virtuals: Vec<Virtuals>, } }
+        in fn compare { remove { virtuals } }
+    }
+    file "crates/semilla-verify/src/macros/class.rs" {
+        doc file "crates/semilla-verify/src/macros/class.rs"
+        replace { use semilla_core::macros::{Definition, MacroRecord}; } => { use semilla_core::macros::Definition; }
+        remove { use super::compare::Virtual; }
+        remove type NodeSet
+        remove enum Class
+        remove impl { Class }
+        remove struct Origin
+        remove struct Difference
+        remove struct Source
+        remove struct At
+        remove struct Context
+        remove impl { Context<'_, '_> }
+        remove impl { Difference }
+        move { fn definition_place … } to after { pub(super) fn definitions … }
+        rewrite { Difference::definition_place } => { Self::definition_place }
+    }
+    file "crates/semilla-verify/src/macros/view.rs" {
+        remove { use std::collections::BTreeMap; }
+        rewrite { use super::{$a, Class, Difference, $b, $c}; } => { use super::{$a, $b, $c}; }
+    }
+}
+
+step "A new module gives one result for each pair of macro calls from the records of the driver, with no node of an expansion." {
+    // result.rs: the made items, the context of the call, the flag "only moves", and the changed definitions of the chain of a pair of calls.
+    // The struct Compare of compare.rs and its impl move into result.rs as Results; its fns run and result change.
+    file "crates/semilla-verify/src/macros/result.rs" {
+        doc file "crates/semilla-verify/src/macros/result.rs"
+        add { use std::collections::BTreeSet; }
+        add { use super::class::Changed; }
+        add { use super::{Call, CallPairs, CallResult, Side}; }
+        add { use crate::expand::Expansion; }
+        add struct MadeItems
+        add impl { MadeItems }
+        // plain_code and listed: the plain code of a call, and the entries of the expansion record inside its range.
+        add impl { Results<'_, '_> }
+        add impl { Side<'_> }
+    }
+    file "crates/semilla-verify/src/macros/compare.rs" {
+        move { pub(super) struct Compare<'s, 'a> … } to file "crates/semilla-verify/src/macros/result.rs" {
+            rename Compare => Results
+            doc struct Results
+            rewrite { $f: &'s $t } => { pub(super) $f: &'s $t }
+        }
+    }
+    move fn run in impl { Compare<'s, 'a> } in file "crates/semilla-verify/src/macros/compare.rs" to impl { Results<'_, '_> } in file "crates/semilla-verify/src/macros/result.rs" {
+        doc fn run
+        remove { unit: usize }
+        replace { (Vec<CallResult>, Option<Virtuals>) } => { Vec<CallResult> }
+        // run: the result of each pair of calls whose expansion changes.
+        replace { { let changed: Vec<usize> = …; … (results, crates) } } => { { pairs.iter().filter(…).map(…).collect() } }
+    }
+    move fn differs in impl { Compare<'s, 'a> } in file "crates/semilla-verify/src/macros/compare.rs" to impl { Results<'_, '_> } in file "crates/semilla-verify/src/macros/result.rs"
+    move fn result in impl { Compare<'s, 'a> } in file "crates/semilla-verify/src/macros/compare.rs" to impl { Results<'_, '_> } in file "crates/semilla-verify/src/macros/result.rs" {
+        doc fn result
+        remove { files: &[Virtual; 2] }
+        remove { nodes: Vec<([NodeSet; 2], Option<At>)> }
+        replace { let (name, kind) = (0..2).find_map(|$s| { … }).unwrap_or_default(); } => { let (kind, name) = (0..2).find_map(|$s| Some(self.sides[$s].name(calls[$s]?))).unwrap_or_default(); }
+        add { let listed = …; … let new_place = …; } after { let places = …; }
+        move { self.changed.direct(self.sides, calls) } => { direct } to let direct
+        replace { direct: self.changed.direct(self.sides, calls) } => { direct }
+        add { let definitions = …; … let moves = …; } before { CallResult { … } }
+        remove { let differences = …; }
+        remove { let ranges = …; }
+        replace { differences, ranges } => { ranges: [0, 1].map(|side| calls[side].and_then(|call| call.place.clone())) }
+        add { items: MadeItems::new(&listed), … definitions } after { direct: self.changed.direct(self.sides, calls) }
+    }
+    // numbers_only moves from Difference to Results: it compares the plain code of two calls in the record, not two parsed texts.
+    move fn numbers_only in impl { Difference } in file "crates/semilla-verify/src/macros/class.rs" to impl { Results<'_, '_> } in file "crates/semilla-verify/src/macros/result.rs" {
+        doc fn numbers_only
+        remove { pub(crate) }
+        add { calls: [&Call; 2] }
+        replace { { use semilla_syntax::rs::{self, AstNode, Edition, SyntaxElement, SyntaxKind}; … } } => { { let [old, new] = …; … } }
+    }
+    file "crates/semilla-verify/src/macros.rs" {
+        doc file "crates/semilla-verify/src/macros.rs"
+        add { mod result; }
+        add { pub use result::MadeItems; }
+        replace { use crate::expand::ExpansionUnit; } => { use crate::expand::{Expansion, ExpansionUnit}; }
+        doc fn inputs in impl { Versions<'_> }
+        in fn inputs in impl { Versions<'_> } {
+            add { let list = …; }
+            replace { [file(index), file(code)] } => { [file(index), file(code), list] }
+        }
+        in struct Side { add { list: &'a [Expansion] } }
+        // Side::of reads the macro record of a unit and makes its side.
+        add fn of
+        in fn new in impl { Side<'a> } {
+            add { list: &'a [Expansion] }
+            add { list }
+        }
+        doc struct CallResult
+        replace { #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)] } => { #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)] }
+        in struct CallResult {
+            remove { pub differences: Vec<Difference>, }
+            add { pub items: MadeItems, … pub definitions: Vec<String>, }
+        }
+        doc struct Outcome
+        replace { #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)] } => { #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)] }
+        text "Each call with at least one difference" => "Each pair of calls whose expansion changes"
+        in fn compare {
+            replace { { let read = …; Some(…) } } => { Some([Side::of(old?, versions.trees[0])?, Side::of(new?, versions.trees[1])?]) }
+            replace { let mut calls: Vec<CallResult> = Vec::new(); … calls.iter_mut().enumerate().for_each(…); } => { let calls: Vec<CallResult> = pairs.iter().flat_map(|sides| result::Results { sides, changed: &changed }.run(&step.pair_calls(sides))).collect(); }
+        }
+    }
+    file "crates/semilla-verify/src/macros/class.rs" {
+        move { fn definitions(context: &Context<'_, '_>, chains: &[Vec<usize>; 2]) -> Vec<String> { … } } to after { fn definition_place … } {
+            text "Each definition of the chains that is not equal in the two versions, with its cause." => "[R147-3] Each definition of the chain of a pair of calls that is not equal in the two\n/// versions, with its cause: the definitions of each expansion that the call makes (the call\n/// and each call inside its expansion), by their def paths."
+            replace { fn definitions(context: &Context<'_, '_>, chains: &[Vec<usize>; 2]) -> Vec<String> } => { pub(super) fn chain_definitions(&self, sides: &[Side<'_>; 2], calls: [Option<&Call>; 2]) -> Vec<String> }
+            remove { let definition = …; }
+            replace { [0, 1].into_iter().flat_map(|$s| chains[$s]…).map(|found| found.p.as_str()).collect() } => { [0, 1].into_iter().filter_map(|$s| Some((&sides[$s], calls[$s]?))).flat_map(|(found, call)| found.chain_definitions(call)).map(|definition| definition.p.as_str()).collect() }
+            rewrite { context.sides } => { sides }
+            replace { Self::place(context, 1, found) } => { Self::definition_place(&sides[1], found) }
+            replace { context.changed.definition_change } => { self.definition_change }
+        }
+        rewrite { use super::{$a, $b}; } => { use super::{Call, $a, $b}; }
+        // Side::chain_definitions: the definitions of each expansion that a call makes.
+        add impl { Side<'_> } after { impl Changed { … pub(super) fn definitions … } }
+    }
+    file "crates/semilla-verify/src/macros/direct.rs" {
+        // The chain definitions of a call move to Side::chain_definitions in class.rs.
+        move { let definitions: BTreeSet<usize> = …; } => { } to fn chain_definitions in impl { Side<'_> } in file "crates/semilla-verify/src/macros/class.rs" {
+            rename definitions => indexes
+            add { let record = &self.record; } before { let definitions: BTreeSet<usize> = …; }
+            add { indexes.into_iter().filter_map(|index| record.index.d.get(index)).collect() } after { let definitions: BTreeSet<usize> = …; }
+        }
+        replace { definitions.into_iter().filter_map(|index| record.index.d.get(index)) } => { found.chain_definitions(call).into_iter() }
+    }
+}
+
+step "A moved call is a call of the new result whose flag says that only its position changes, with no changed definition." {
+    file "crates/semilla-verify/src/diffmap/inner/other.rs" {
+        doc file "crates/semilla-verify/src/diffmap/inner/other.rs"
+        doc fn moves
+        replace { matches!(&call.places, …) && … } => { call.moves && call.definitions.is_empty() }
+    }
+    file "crates/semilla-verify/src/moves.rs" {
+        doc fn of_step
+        inline let moves
+        replace { |call: &&crate::macros::CallResult| { … } } => { |call| call.moves && call.definitions.is_empty() }
+    }
+}
+
+step "The lines of expanded code under the entries of a step with no intent file go (R119-10)." {
+    file "crates/semilla-core/src/report.rs" {
+        remove { pub expanded_open: Vec<String>, }
+        remove { pub expanded_counts: ExpandedCounts, }
+        remove struct ExpandedCounts
+        remove impl { ExpandedCounts }
+        remove { out.extend(self.expanded_open.iter().map(…)); }
+    }
+    file "crates/semilla-core/src/explain.rs" {
+        text "no proposal: {remaining} ({}){}" => "no proposal: {remaining} ({})"
+        remove { step.expanded_counts.count_part(), }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        remove { macros::output::apply(input, &mut plain); }
+        remove { macros::output::apply(input, &mut outcome); }
+    }
+}
+
+step "The changed ranges of the new side get each token that a statement writes." {
+    file "crates/semilla-verify/src/macros/class.rs" {
+        replace { use semilla_syntax::{Edit, Workspace}; } => { use semilla_core::treeorigins::{TokenOrigin, TokenOrigins}; use semilla_syntax::Workspace; }
+        in fn new in impl { Changed } {
+            add { origins: Option<&TokenOrigins> }
+            add { origins.into_iter() … ; }
+        }
+        doc fn new in impl { Changed }
+    }
+    file "crates/semilla-verify/src/macros.rs" {
+        in fn compare {
+            add { versions.map.map(|map| map.origins) } after { versions.map.map_or(&[], |map| map.pairs) }
+        }
+    }
+}
+
+step "A call with no place pairs only when each unit has exactly one call of its kind and name." {
+    file "crates/semilla-verify/src/macros.rs" {
+        doc fn placeless
+        in fn placeless {
+            replace { old.len() == new.len() } => { let ([one], [other]) = (old.as_slice(), new.as_slice()) }
+            replace { return old.into_iter().zip(new).map(…).collect::<Vec<_>>(); } => { return vec![[Some(*one), Some(*other)]]; }
+        }
+    }
+}
+
+step "The text of `semilla expand --macros` shows the result of each pair of calls." {
+    file "crates/semilla-verify/src/macros/view.rs" {
+        doc file "crates/semilla-verify/src/macros/view.rs"
+        text "design 118: data only; no result of the step reads it" => "design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired"
+        in fn call {
+            replace { let place = match &call.places { … }; } => { let (place, expansion) = match &call.places { … }; }
+            replace { let mut by_class: … ; … format!(…) } => { let form = … ; … out }
+        }
+        remove fn example
+        // items: the count of the kept made items, and each new and each removed one.
+        add fn items
+    }
+}
+
+step "The tests follow the new result." {
+    // The fn trees of the tests takes the body of Virtuals::parse: two library roots in a new temporary folder.
+    file "crates/semilla-verify/src/macros/compare.rs" {
+        move { use std::sync::atomic::{AtomicUsize, Ordering}; } to file "crates/semilla-verify/src/macros/tests.rs"
+        move { static NEXT: AtomicUsize = …; … Some([load("old", &texts[0])?, load("new", &texts[1])?]) } to fn trees in file "crates/semilla-verify/src/macros/tests.rs" {
+            replace { crate::expand::Scratch } => { Scratch }
+            replace { let load = |side: &str, text: &str| -> Option<Workspace> { $..body }; Some([load("old", &texts[0])?, load("new", &texts[1])?]) } => { [("old", old), ("new", new)].map(|(side, text)| { $..body }) }
+            rewrite { $e.ok()? } => { $e.unwrap() }
+            replace { Workspace::load_with_metadata(&dir, &metadata).ok() } => { Workspace::load_with_metadata(&dir, &metadata).expect("the text parses") }
+            text "expanded" => "demo"
+        }
+    }
+    in fn trees in file "crates/semilla-verify/src/macros/tests.rs" { remove { Virtuals::parse(…).expect(…) } }
+    file "crates/semilla-verify/src/macros/tests.rs" {
+        doc file "crates/semilla-verify/src/macros/tests.rs"
+        remove { use super::class::{At, Source}; }
+        remove { use super::compare::{Made, Names}; }
+        rewrite { use super::{$a, Class, Difference, $b, $c, Origin, $d, $e, $f, Virtuals}; } => { use super::{$a, $b, $c, MadeItems, $d, $e, $f}; }
+        in fn each_input_of_the_stored_compare_gives_other_input_bytes {
+            add { let listed = …; }
+            add { inputs([&one, &listed], [&old, &new], none) }
+        }
+        rename fn a_stored_outcome_reads_back_with_the_same_calls_and_the_same_virtual_crates => a_stored_outcome_reads_back_with_the_same_calls
+        in fn a_stored_outcome_reads_back_with_the_same_calls_and_the_same_virtual_crates {
+            remove { let texts = …; … let difference = Difference { … }; }
+            replace { places: [Some("src/lib.rs:3".into()), Some("src/lib.rs:3".into())] } => { places: [Some("src/lib.rs:4".into()), Some("src/lib.rs:5".into())] }
+            remove { differences: vec![difference] }
+            replace { ranges: [None, Some(("src/lib.rs".into(), 20, 30))] } => { ranges: [Some(("src/lib.rs".into(), 30, 40)), Some(("src/lib.rs".into(), 31, 41))] }
+            add { items: … definitions: vec![…] }
+            remove { virtuals: vec![virtuals] }
+            replace { assert_eq!(format!("{:?}", read.calls), format!("{:?}", outcome.calls)); assert_eq!(read.definitions, outcome.definitions); } => { assert_eq!(read, outcome); }
+        }
+        doc fn side_of
+        in fn side_of {
+            replace { format!("{{\"k\":\"{kind}\",\"n\":\"{name}\",\"d\":0,\"c\":[0,{start},{end}]}}") } => { { let site = …; format!(…) } }
+            add { &[] }
+        }
+        in fn a_call_pairs_with_the_old_call_of_its_tokens_and_names_its_direct_changes {
+            replace { pair(2, false, (c_new.0 + 3, c_new.0 + 4)) } => { pair(2, false, (c_new.0, a_new.1)) }
+            add comment "// The pair of statement 2 holds two calls: the token that it writes in the first\n// call names it." before { pair(2, false, (c_new.0 + 3, c_new.0 + 4)) }
+            add { Some(&origins) } after { &[pair(2, false, …), …] }
+        }
+        add fn a_call_with_no_place_pairs_only_when_its_crate_has_one_call_of_its_kind_and_name_on_each_side
+    }
+    file "crates/semilla/tests/pipeline96.rs" {
+        text "not one time for each call." => "not one time for each call.\n// [R147-3] The compare parses no text of an expansion: the counts have no line index and no\n// item range of a virtual crate."
+        replace { 58 } => { 30 }
+        replace { 56 } => { 24 }
+        replace { 16 } => { 0 }
+        text "no item range. The key of the stored compare reads the line index of each file." => "no item range. [R147-3] No reader of a stored outcome puts lines of expanded code under the\n// entries, so no line index comes after the read."
+    }
+    file "docs/design.md" changed
+}
+
+step "The expected texts of the cases of the group macro118 have one result for each pair of macro calls, with no node of an expansion." {
+    file "crates/semilla/tests/cases/macro118/argument_and_definition.case" changed
+    file "crates/semilla/tests/cases/macro118/assert_eq_argument.case" changed
+    file "crates/semilla/tests/cases/macro118/call_added_removed.case" changed
+    file "crates/semilla/tests/cases/macro118/derive_field_added.case" changed
+    file "crates/semilla/tests/cases/macro118/inner_macro_edit.case" changed
+    file "crates/semilla/tests/cases/macro118/line_moves.case" changed
+    file "crates/semilla/tests/cases/macro118/proc_derive_changed_crate.case" changed
+    file "crates/semilla/tests/cases/macro118/proc_derive_unchanged_crate.case" changed
+    file "crates/semilla/tests/cases/macro118/rules_arm_three_calls.case" changed
+    file "crates/semilla/tests/cases/macro118/unused_arm_edit.case" changed
+}
+
+step "The expected texts of the cases of the group macro119 have one result for each pair of macro calls, with no node of an expansion." {
+    file "crates/semilla/tests/cases/macro119/call_count_differs.case" changed
+    file "crates/semilla/tests/cases/macro119/call_key_rename.case" changed
+    file "crates/semilla/tests/cases/macro119/join_equal_lines.case" changed
+    file "crates/semilla/tests/cases/macro119/line_whole_output.case" changed
+    file "crates/semilla/tests/cases/macro119/other_crate_body.case" changed
+    file "crates/semilla/tests/cases/macro119/proc_derive_field_changed_crate.case" changed
+    file "crates/semilla/tests/cases/macro119/range_attribute_only.case" changed
+}
+
+step "The expected texts of the cases of the group macro147 have one result for each pair of macro calls, with no node of an expansion." {
+    file "crates/semilla/tests/cases/macro147/call_in_renamed_code.case" changed
+    file "crates/semilla/tests/cases/macro147/call_made_by_expansion.case" changed
+    file "crates/semilla/tests/cases/macro147/call_moves_with_item.case" changed
+    file "crates/semilla/tests/cases/macro147/derive_input_new_field.case" changed
+    file "crates/semilla/tests/cases/macro147/new_and_removed_call.case" changed
+    file "crates/semilla/tests/cases/macro147/proc_crate_bang_changes.case" changed
+    file "crates/semilla/tests/cases/macro147/proc_crate_derive_changes.case" changed
+    file "crates/semilla/tests/cases/macro147/rules_definition_two_calls.case" changed
+}
+
+step "New cases of the group macro147." {
+    add file "crates/semilla/tests/cases/macro147/proc_outside_version_changes.case"
+}
