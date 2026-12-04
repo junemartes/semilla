@@ -1,0 +1,255 @@
+step "Move the spike spikes/transform to crates/semilla-transform; the files that do not change keep their text." {
+    // The tool has no rename form for a file that is not Rust: a remove and an add with equal bytes.
+    remove file "spikes/transform/GUIDE.md"
+    add file "crates/semilla-transform/GUIDE.md"
+    remove file "spikes/transform/README.md"
+    add file "crates/semilla-transform/README.md"
+    file "spikes/transform/src/addsite.rs" => "crates/semilla-transform/src/addsite.rs" { }
+    file "spikes/transform/src/carried.rs" => "crates/semilla-transform/src/carried.rs" { }
+    file "spikes/transform/src/check.rs" => "crates/semilla-transform/src/check.rs" { }
+    file "spikes/transform/src/coarse.rs" => "crates/semilla-transform/src/coarse.rs" { }
+    file "spikes/transform/src/docs.rs" => "crates/semilla-transform/src/docs.rs" { }
+    file "spikes/transform/src/edits.rs" => "crates/semilla-transform/src/edits.rs" { }
+    file "spikes/transform/src/elems.rs" => "crates/semilla-transform/src/elems.rs" { }
+    file "spikes/transform/src/eval.rs" => "crates/semilla-transform/src/eval.rs" { }
+    file "spikes/transform/src/extract.rs" => "crates/semilla-transform/src/extract.rs" { }
+    file "spikes/transform/src/inlet.rs" => "crates/semilla-transform/src/inlet.rs" { }
+    file "spikes/transform/src/intent.rs" => "crates/semilla-transform/src/intent.rs" { }
+    file "spikes/transform/src/into.rs" => "crates/semilla-transform/src/into.rs" { }
+    file "spikes/transform/src/inventory.rs" => "crates/semilla-transform/src/inventory.rs" { }
+    file "spikes/transform/src/lex.rs" => "crates/semilla-transform/src/lex.rs" { }
+    file "spikes/transform/src/neighbors.rs" => "crates/semilla-transform/src/neighbors.rs" { }
+    file "spikes/transform/src/nodes.rs" => "crates/semilla-transform/src/nodes.rs" { }
+    file "spikes/transform/src/ops.rs" => "crates/semilla-transform/src/ops.rs" { }
+    file "spikes/transform/src/pairs.rs" => "crates/semilla-transform/src/pairs.rs" { }
+    file "spikes/transform/src/pairtext.rs" => "crates/semilla-transform/src/pairtext.rs" { }
+    file "spikes/transform/src/pattern.rs" => "crates/semilla-transform/src/pattern.rs" { }
+    file "spikes/transform/src/place.rs" => "crates/semilla-transform/src/place.rs" { }
+    file "spikes/transform/src/relocate.rs" => "crates/semilla-transform/src/relocate.rs" { }
+    file "spikes/transform/src/renames.rs" => "crates/semilla-transform/src/renames.rs" { }
+    file "spikes/transform/src/review.rs" => "crates/semilla-transform/src/review.rs" { }
+    file "spikes/transform/src/scope.rs" => "crates/semilla-transform/src/scope.rs" { }
+    file "spikes/transform/src/source.rs" => "crates/semilla-transform/src/source.rs" { }
+    file "spikes/transform/src/tests_attr.rs" => "crates/semilla-transform/src/tests_attr.rs" { }
+    file "spikes/transform/src/tests_cover.rs" => "crates/semilla-transform/src/tests_cover.rs" { }
+    file "spikes/transform/src/tests_docs.rs" => "crates/semilla-transform/src/tests_docs.rs" { }
+    file "spikes/transform/src/tests_forms.rs" => "crates/semilla-transform/src/tests_forms.rs" { }
+    file "spikes/transform/src/tests_map.rs" => "crates/semilla-transform/src/tests_map.rs" { }
+    file "spikes/transform/src/tests_more.rs" => "crates/semilla-transform/src/tests_more.rs" { }
+    file "spikes/transform/src/tests_mutants.rs" => "crates/semilla-transform/src/tests_mutants.rs" { }
+    file "spikes/transform/src/tests_order.rs" => "crates/semilla-transform/src/tests_order.rs" { }
+    file "spikes/transform/src/tests_pairs.rs" => "crates/semilla-transform/src/tests_pairs.rs" { }
+    file "spikes/transform/src/tests_part5b.rs" => "crates/semilla-transform/src/tests_part5b.rs" { }
+    file "spikes/transform/src/tests_part5c.rs" => "crates/semilla-transform/src/tests_part5c.rs" { }
+    file "spikes/transform/src/tests_part5d.rs" => "crates/semilla-transform/src/tests_part5d.rs" { }
+    file "spikes/transform/src/tests_part5e.rs" => "crates/semilla-transform/src/tests_part5e.rs" { }
+    file "spikes/transform/src/tests_part5f.rs" => "crates/semilla-transform/src/tests_part5f.rs" { }
+    file "spikes/transform/src/tests_part5g.rs" => "crates/semilla-transform/src/tests_part5g.rs" { }
+    file "spikes/transform/src/tests_part5h.rs" => "crates/semilla-transform/src/tests_part5h.rs" { }
+    file "spikes/transform/src/tests_part5i.rs" => "crates/semilla-transform/src/tests_part5i.rs" { }
+    file "spikes/transform/src/tests_part5j.rs" => "crates/semilla-transform/src/tests_part5j.rs" { }
+    file "spikes/transform/src/tests_part5k.rs" => "crates/semilla-transform/src/tests_part5k.rs" { }
+    file "spikes/transform/src/tests_part5l.rs" => "crates/semilla-transform/src/tests_part5l.rs" { }
+    file "spikes/transform/src/tests_part5m.rs" => "crates/semilla-transform/src/tests_part5m.rs" { }
+    file "spikes/transform/src/tests_part5n.rs" => "crates/semilla-transform/src/tests_part5n.rs" { }
+    file "spikes/transform/src/tests_part7.rs" => "crates/semilla-transform/src/tests_part7.rs" { }
+    file "spikes/transform/src/tests_place.rs" => "crates/semilla-transform/src/tests_place.rs" { }
+    file "spikes/transform/src/tests_relations.rs" => "crates/semilla-transform/src/tests_relations.rs" { }
+    file "spikes/transform/src/tests_review.rs" => "crates/semilla-transform/src/tests_review.rs" { }
+    file "spikes/transform/src/tests_review2.rs" => "crates/semilla-transform/src/tests_review2.rs" { }
+    file "spikes/transform/src/tests_review3.rs" => "crates/semilla-transform/src/tests_review3.rs" { }
+    file "spikes/transform/src/tests.rs" => "crates/semilla-transform/src/tests.rs" { }
+    file "spikes/transform/src/texts.rs" => "crates/semilla-transform/src/texts.rs" { }
+    file "spikes/transform/src/trace.rs" => "crates/semilla-transform/src/trace.rs" { }
+    file "spikes/transform/src/viewflags.rs" => "crates/semilla-transform/src/viewflags.rs" { }
+    file "spikes/transform/src/viewfold.rs" => "crates/semilla-transform/src/viewfold.rs" { }
+    file "spikes/transform/src/viewlines.rs" => "crates/semilla-transform/src/viewlines.rs" { }
+    file "spikes/transform/src/viewmove.rs" => "crates/semilla-transform/src/viewmove.rs" { }
+    file "spikes/transform/src/viewplan.rs" => "crates/semilla-transform/src/viewplan.rs" { }
+    file "spikes/transform/src/viewtable.rs" => "crates/semilla-transform/src/viewtable.rs" { }
+    file "spikes/transform/src/viewtext.rs" => "crates/semilla-transform/src/viewtext.rs" { }
+    file "spikes/transform/src/viewunit.rs" => "crates/semilla-transform/src/viewunit.rs" { }
+}
+
+step "The moved crate is the library semilla-transform with the binary spike-transform, and the workspace and the crate semilla use it." {
+    // The package gets the name semilla-transform; the path of semilla-syntax changes.
+    remove file "spikes/transform/Cargo.toml"
+    add file "crates/semilla-transform/Cargo.toml"
+    file "Cargo.toml" changed
+    file "crates/semilla/Cargo.toml" changed
+    file "Cargo.lock" changed
+}
+
+step "Make Files public for other crates: a public load, and the new constructor from_texts that makes the files from texts by path." {
+    file "spikes/transform/src/files.rs" => "crates/semilla-transform/src/files.rs" {
+        rewrite { pub(crate) struct Files } => { pub struct Files }
+        rewrite { pub(crate) fn load } => { pub fn load }
+        doc fn load
+        add fn from_texts
+    }
+}
+
+step "The module list goes from the binary to the new library root lib.rs, with the new modules mapping and tests_mapping; lib.rs exports Files, Mapping, Verdict, Inventoried, and the text GUIDE." {
+    file "spikes/transform/src/main.rs" => "crates/semilla-transform/src/main.rs" {
+        move { mod addsite; … mod lex; } to file "crates/semilla-transform/src/lib.rs"
+        move { mod neighbors; … mod source; } to file "crates/semilla-transform/src/lib.rs"
+        move { #[cfg(test)] mod tests; … mod tests_map; } to file "crates/semilla-transform/src/lib.rs"
+        move { #[cfg(test)] mod tests_more; … mod tests_review3; } to file "crates/semilla-transform/src/lib.rs"
+        move { mod texts; … mod viewunit; } to file "crates/semilla-transform/src/lib.rs"
+    }
+    doc file "crates/semilla-transform/src/lib.rs"
+    in file "crates/semilla-transform/src/lib.rs" {
+        add { mod mapping; }
+        add { #[cfg(test)] mod tests_mapping; }
+        add { pub use files::Files; … pub const GUIDE }
+    }
+}
+
+step "The new module mapping is the public interface of the check: Mapping (the two trees and the intent text) gives a Verdict, the result files, and the inventory as data." {
+    doc file "crates/semilla-transform/src/mapping.rs"
+    in file "crates/semilla-transform/src/mapping.rs" {
+        add { use std::collections::BTreeMap; }
+        add struct Mapping
+        add struct Verdict
+        add struct Inventoried
+        add impl { Mapping<'a> }
+        add impl { Verdict<'_> }
+    }
+    add file "crates/semilla-transform/src/tests_mapping.rs"
+}
+
+step "The binary spike-transform uses only the public interface Mapping and Verdict." {
+    file "spikes/transform/src/main.rs" => "crates/semilla-transform/src/main.rs" {
+        move { use crate::coarse::Checker; … use crate::review::Review; } to file "crates/semilla-transform/src/mapping.rs" {
+            replace { use crate::coarse::Checker; } => { use crate::coarse::{Checked, Checker}; }
+        }
+        add { use semilla_transform::{Files, Mapping, Verdict}; }
+        rewrite { let checker = Checker { $..f }; } => { let mapping = Mapping { $..f }; }
+        rewrite { (&checker) } => { (&mapping.check()) }
+        rewrite { let outcome = Outcome::apply(&old, &new, &Parser::parse(&text)); } => { }
+        rewrite { outcome.files.texts.iter().filter($f).for_each($g); } => { mapping.result().iter().for_each($g); }
+        replace { let (text, count) = Inventory { … }.text(); } => { let inventory = mapping.inventory(side); }
+        replace { print!("{text}"); } => { print!("{}", inventory.text); }
+        replace { Ok(count == 0) } => { Ok(inventory.count == 0) }
+        rewrite { checker: &Checker } => { verdict: &Verdict }
+        rewrite { let report = checker.run(); } => { }
+        rewrite { report.text } => { verdict.report() }
+        rewrite { report.accepted } => { verdict.accepted() }
+        in fn check {
+            replace { if let Some(pairs) = &report.pairs { … } } => { if let Some(measure) = verdict.measure() { print!("{measure}"); } }
+        }
+        text "only for an accepted file" => "only for a file whose result equals the new tree"
+        in fn after_check {
+            add { let shown = if self.name == "pairs" { … } else { verdict.review() }; } before { let Some(pairs) = &report.pairs else { … }; }
+            replace { let Some(pairs) = &report.pairs else { $..b }; } => { let Some(shown) = shown else { $..b }; }
+            replace { if self.name == "pairs" { … } else { … } } => { print!("{shown}"); }
+        }
+    }
+}
+
+step "semilla intent doc --tree prints the guide of the tree intent file; IntentAction::doc picks the text." {
+    in file "crates/semilla/src/main.rs" {
+        in enum IntentAction {
+            replace { Doc } => { Doc {
+                /// [R137-4] Print the guide of the tree intent file (`.semilla/intent/step.intent`, a
+                /// list of transformations of the old syntax tree, design 137).
+                #[arg(long)]
+                tree: bool,
+            } }
+        }
+        // The text of `semilla intent doc`: the tree guide with `--tree`, else the method form.
+        add impl { IntentAction }
+        replace { if matches!(cli.command, Command::Intent { action: IntentAction::Doc }) { $..b } } => { if let Command::Intent { action: IntentAction::Doc { tree } } = &cli.command { $..b } }
+        rewrite { semilla_intent::methods::documentation() } => { IntentAction::doc(*tree) }
+    }
+    in file "crates/semilla/src/commands.rs" {
+        rewrite { action: IntentAction::Doc } => { action: IntentAction::Doc { tree } }
+        rewrite { semilla_intent::methods::documentation() } => { crate::IntentAction::doc(tree) }
+    }
+}
+
+step "The group of a stored step and the note about a moved HEAD go to impl App, so that the step of a tree intent file can use them." {
+    in file "crates/semilla/src/onestep_accept.rs" {
+        add { StepRequest }
+        rewrite { struct StoredGroup } => { pub(super) struct StoredGroup }
+        in struct StoredGroup {
+            rewrite { $f: String } => { pub(super) ${f}: String }
+        }
+        add impl { App }
+        in impl { StepRun<'_> } { in fn store_group {
+            move { session.last_claim = self.highest + self.claim_count; app.save_session(&session)?; } to after { let mut session = app.load_session()?; }
+            move { let title = … ; } to before { let found = … ; } {
+                rewrite { self.request } => { request }
+            }
+            move { let found = … Ok(StoredGroup { … }) } => { app.store_group(self.request, self.index, step_kind) } to fn store_group in impl { App } in file "crates/semilla/src/onestep_accept.rs" {
+                rewrite { self.index } => { index }
+                rewrite { app.group_set } => { self.group_set }
+                // The tool takes no `add` in an extract into a new impl (the add is the whole impl): a rewrite with a hole adds the new statement.
+                rewrite { let found = $f; } => { let session = self.load_session()?; let found = $f; }
+            }
+        } }
+        doc fn store_group in impl { StepRun<'_> }
+        move fn put_head_note in impl { StepRun<'_> } to impl { App } in file "crates/semilla/src/onestep_accept.rs" {
+            rewrite { fn put_head_note } => { pub(super) fn put_head_note }
+            rewrite { app: &App } => { index: usize }
+            rewrite { self.index } => { index }
+            rewrite { app. } => { self. }
+        }
+        replace { self.put_head_note(app, &mut text, &group.base_tree); } => { app.put_head_note(self.index, &mut text, &group.base_tree); }
+    }
+}
+
+step "A step with a tree intent file takes its own path in the new module onestep_tree; the stored facts of the agent hold the tree intent file." {
+    in file "crates/semilla/src/onestep.rs" {
+        add { #[path = "onestep_tree.rs"] mod tree; }
+    }
+    // The step of a tree intent file: the check of the file, and the store of the step.
+    add file "crates/semilla/src/onestep_tree.rs"
+    in file "crates/semilla/src/onestep_run.rs" {
+        rewrite { struct StepTrees } => { pub(super) struct StepTrees }
+        in struct StepTrees {
+            rewrite { $f: Session } => { pub(super) ${f}: Session }
+            rewrite { $f: String } => { pub(super) ${f}: String }
+            replace { closed: Option<String> } => { pub(super) closed: Option<String> }
+        }
+        rewrite { fn step_trees } => { pub(super) fn step_trees }
+        in fn step_once_with {
+            add { if let Some(file) = self.tree_intent(request)? { return self.tree_step(request, file); } }
+        }
+    }
+    in file "crates/semilla-core/src/claim.rs" {
+        add { pub tree_intent: Option<IntentFile> }
+        in fn is_empty {
+            replace { self.intent.is_empty() } => { self.intent.is_empty() && self.tree_intent.is_none() }
+        }
+    }
+}
+
+step "The case runner runs a case with a tree intent file: two runs, the next step, and the commands; the new cases tree137 use it." {
+    in file "crates/semilla/tests/cases.rs" {
+        in fn normal {
+            add comment "// [R137-6] A step with a tree intent file has no compiled build: its build\n// check that fails has its own time." before { _ => line.to_string() }
+            wrap { line.to_string() } => { match line.strip_prefix("  ✗ build check: fails (").and_then(|rest| rest.split_once(" s): ")) { Some((time, rest)) if time.parse::<f64>().is_ok() => format!("  ✗ build check: fails (<TIME>): {rest}"), _ => … } }
+        }
+        add const TREE_INTENT
+        add fn tree_case
+        in fn check {
+            add { if case.new.contains_key(TREE_INTENT) { return tree_case(&mut work, case, (&first, &step), text); } }
+        }
+    }
+    add file "crates/semilla/tests/cases/tree137/accepted.case"
+    add file "crates/semilla/tests/cases/tree137/both_files.case"
+    add file "crates/semilla/tests/cases/tree137/build_fails.case"
+    add file "crates/semilla/tests/cases/tree137/coarse.case"
+    add file "crates/semilla/tests/cases/tree137/false_statement.case"
+    add file "crates/semilla/tests/cases/tree137/granular.case"
+    add file "crates/semilla/tests/cases/tree137/not_complete.case"
+    add file "crates/semilla/tests/cases/tree137/second_step.case"
+    add file "crates/semilla/tests/cases/tree137/syntax_error.case"
+}
+
+step "The docs describe design 137 and the new crate." {
+    file "docs/agent-guide.md" changed
+    file "docs/design.md" changed
+    file "docs/name-lists.md" changed
+}

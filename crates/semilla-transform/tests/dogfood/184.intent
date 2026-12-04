@@ -1,0 +1,125 @@
+step "Each pair that is not kept names its statements; a moved node that an inner statement changes is one pair." {
+    // named.rs gives each pair that is not kept its statements and finds the image of an old element.
+    add file "crates/semilla-transform/src/named.rs"
+    file "crates/semilla-transform/src/lib.rs" { add mod named }
+    file "crates/semilla-transform/src/carried.rs" { replace { fn source_of } => { pub(crate) fn source_of } }
+    file "crates/semilla-transform/src/pairs.rs" {
+        add { pairs.name_statements(); }
+        text "its statements pair one by one)." => "its statements pair one by one). A new child that starts\nwith the text of a statement is the moved node when it is the image of its source\n(`named.rs`): an inner statement writes its first token."
+        add { let image = || self.is_image(&(nfile.clone(), *n)); }
+        replace { !made && !inside(file, ofile, op, *index, true) } => { !inside(file, ofile, op, *index, true) && (!made || image()) }
+        replace { fn stmts_of } => { pub(crate) fn stmts_of }
+        replace { fn carrier } => { pub(crate) fn carrier }
+    }
+    file "crates/semilla-transform/src/tests_review.rs" { replace const PB_VIEW }
+}
+
+step "A pair that differs only by a `,` at the end of a list is kept." {
+    file "crates/semilla-transform/src/pairs.rs" {
+        doc fn equal
+        add fn equal_counted
+        in fn same { replace { self.equal(o, f) } => { self.equal_counted(o, f) } }
+    }
+}
+
+step "A `…` inside a string literal or a comment of a pattern is text, not a run." {
+    file "crates/semilla-transform/src/intent.rs" {
+        replace { let text = tokens.text[tokens.toks[i].end..tokens.toks[end - 1].start].replace('…', " $.. "); }
+        => {
+            let (from, to) = (tokens.toks[i].end, tokens.toks[end - 1].start);
+            // A `…` is a run only as a token of its own: inside a literal or a comment it is text.
+            let (text, last) = tokens.toks[i + 1..end - 1]
+                .iter()
+                .filter(|tok| tok.text == "…")
+                .fold((String::new(), from), |(mut text, last), tok| {
+                    text.push_str(&tokens.text[last..tok.start]);
+                    text.push_str(" $.. ");
+                    (text, tok.end)
+                });
+            let text = text + &tokens.text[last..to];
+        }
+    }
+}
+
+step "An `add` inside the range that an extract leaves open for a move does not overlap the extract." {
+    file "crates/semilla-transform/src/neighbors.rs" {
+        add { pub(crate) open: Vec<(usize, usize)>, }
+        doc fn overlaps
+        in fn overlaps {
+            add { let open = |a: &Origin, b: &Origin| a.open.iter().any(|(lo, hi)| *lo <= b.lo && b.hi <= *hi); } before { self.file == other.file && … }
+            replace { other.lo < self.hi } => { other.lo < self.hi && !open(self, other) && !open(other, self) }
+        }
+    }
+    file "crates/semilla-transform/src/place.rs" { add { open: Vec::new(), } }
+    file "crates/semilla-transform/src/into.rs" {
+        add { if let Some(origin) = self.edits[i].origin.as_mut() { origin.open.extend(slots.iter().map(|slot| (slot.lo, slot.hi))); } }
+    }
+}
+
+step "A run pattern over list elements starts at its first element, also after the attributes of that element." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        doc fn snap_start
+        in fn snap_start {
+            inline let prefix_is_trivia
+            replace { { start } else { lo } } => { { return start; } }
+            add { let first = … ; first … } after { if start < lo … }
+            move { node.children_with_tokens().filter(…).all(…) } => { self.prefix_is_trivia(&node, lo) } to fn prefix_is_trivia in impl { Source } after { pub(crate) fn snap_start … }
+        }
+    }
+}
+
+step "A `text` statement needs no comment marker: a line break of TO starts a new comment line of the same kind." {
+    file "crates/semilla-transform/src/texts.rs" {
+        replace { |at| (at, $..r) } => { |(at, gap)| (at, $..r) }
+        in fn text { replace { to.clone() } => { Eval::broken(to, &gap) } }
+        doc fn text_hits
+        in fn text_hits {
+            replace { -> Vec<usize> } => { -> Vec<(usize, String)> }
+            add { let text = &src.tokens.text; } after { let plain = … ; }
+            add { let gap = Eval::line_gap(text, lo); } before { src.tokens.text[lo..hi] … }
+            replace { src.tokens.text[lo..hi] } => { text[lo..hi] }
+            replace { lo + at } => { (lo + at, gap.clone()) }
+        }
+        add fn broken
+        add fn line_gap
+        replace { to.replace('\n', gap) } => { Eval::broken(to, gap) }
+    }
+    file "crates/semilla-transform/src/tests_part5c.rs" {
+        replace { "text \"A.\" => \"A.\\n///\\n/// B.\"" } => { "text \"A.\" => \"A.\\n\\nB.\"" }
+    }
+}
+
+step "The check reads only the files that it needs; `check-all-files` reads each file, and the tests compare the two checks." {
+    // narrow.rs selects the equal files whose text holds a key of the intent file.
+    add file "crates/semilla-transform/src/narrow.rs"
+    // tests_named.rs checks that each pair names a statement and that the narrowed check gives the same result.
+    add file "crates/semilla-transform/src/tests_named.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add mod narrow
+        add mod tests_named
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        add { use crate::narrow::Narrow; }
+        copy fn check to check_all_files { doc fn check_all_files }
+        in fn check {
+            add { let (old, new) = Narrow { old: self.old, new: self.new, text: self.text, } .files(); } before { let checked = Checker … ; }
+            replace { old: self.old, new: self.new, } => { old: &old, new: &new, }
+        }
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        replace { "check" | "inventory" } => { "check" | "check-all-files" | "inventory" }
+        add { "check-all-files" => Ok(Command::check(&mapping.check_all_files())), }
+    }
+    file "crates/semilla-transform/src/tests.rs", "crates/semilla-transform/src/tests_map.rs" {
+        add { crate::tests_named::Named { checked: &checked }.each_pair_names_a_statement(); }
+        add { crate::tests_named::Narrowed { … }.same_result(); }
+    }
+    file "docs/name-lists.md" changed
+}
+
+step "The guide, the README, and new tests describe part 9." {
+    add file "crates/semilla-transform/src/tests_part9.rs"
+    file "crates/semilla-transform/src/lib.rs" { add mod tests_part9 }
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
