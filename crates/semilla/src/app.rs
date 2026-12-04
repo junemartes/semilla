@@ -1502,20 +1502,11 @@ impl App {
             return Ok(problems);
         }
         let Ok(head) = self.repo.commit_tree("HEAD") else { return Ok(problems) };
-        // A difference in formatting only is not an edit (the rule of `tag`).
-        let same = |app: &mut Self, tree: &str| -> Result<bool> {
-            if tree == set.head_tree {
-                return Ok(true);
-            }
-            let (last, other) = (app.workspace(&set.head_tree)?, app.workspace(tree)?);
-            Ok(semilla_syntax::diff_other_maps(&last, &other, &semilla_syntax::Renames::default())
-                .0
-                .is_empty())
-        };
+        // A difference in formatting only is not an edit (the rule of `tag`, R146-1).
         let work = self.repo.write_tree()?;
         if head == set.base_tree {
             // No commit of the work yet: the working tree must be the tree of the last step.
-            if session.open.is_none() && !same(self, &work)? {
+            if session.open.is_none() && self.tree_difference(&set.head_tree, &work)?.is_some() {
                 problems.push(format!(
                     "the working tree has an edit after the last step. The edit has no step. {}.",
                     session.step_fix()
@@ -1541,12 +1532,12 @@ impl App {
                 )),
             }
         }
-        if !same(self, &head)? {
-            if work != head && same(self, &work)? {
+        if let Some(difference) = self.tree_difference(&set.head_tree, &head)? {
+            if work != head && self.tree_difference(&set.head_tree, &work)?.is_none() {
                 // The steps are complete in the working tree. The commit is older than a step.
                 problems.push(self.missing_in_commit(&head, &set.head_tree));
             } else {
-                problems.push(format!("the last step ends at tree {}, but commit HEAD has tree {head}: an edit after the last step has no step. {}, then `git commit --amend --no-edit`, then `semilla tag`.", set.head_tree, session.step_fix()));
+                problems.push(format!("the last step ends at tree {}, but commit HEAD has tree {head}: an edit after the last step has no step. {}, then `git commit --amend --no-edit`, then `semilla tag`. {difference}", set.head_tree, session.step_fix()));
             }
         }
         Ok(problems)
@@ -2140,21 +2131,26 @@ impl App {
     }
 
     /// The base check of the final verification: the change set starts at the last commit (before
-    /// the commit of the work), or at the parent of `HEAD` (after it).
-    fn base_problem(&self, set: &ChangeSet) -> Option<String> {
-        let head = self.repo.commit_tree("HEAD").ok()?;
-        let expected = if head == set.head_tree && !set.steps.is_empty() {
-            self.repo.commit_tree("HEAD^").ok()?
+    /// the commit of the work), or at the parent of `HEAD` (after it). `HEAD` is the commit of
+    /// the work when it is not the base and its tree differs from the tree of the last step only
+    /// in its formatting (R146-1).
+    fn base_problem(&self, set: &ChangeSet) -> Result<Option<String>> {
+        let Ok(head) = self.repo.commit_tree("HEAD") else { return Ok(None) };
+        let after =
+            !set.steps.is_empty() && (head == set.head_tree || (head != set.base_tree && self.tree_difference(&set.head_tree, &head)?.is_none()));
+        let expected = if after {
+            let Ok(parent) = self.repo.commit_tree("HEAD^") else { return Ok(None) };
+            parent
         } else {
             head
         };
-        (expected != set.base_tree).then(|| {
+        Ok((expected != set.base_tree).then(|| {
             format!(
                 "the change set starts at tree {}, but the commit before the work has tree {expected}; the changes between them have no claim{}",
                 set.base_tree,
                 self.squash_route(&set.base_tree)
             )
-        })
+        }))
     }
 
     /// The commit (of the last 200 commits of `HEAD`) whose tree is the base tree of the change
@@ -2223,7 +2219,7 @@ impl App {
 
     pub(crate) fn check(&mut self, only_step: Option<usize>, require_groups: bool) -> Result<CheckResult> {
         let mut set = self.current_changeset()?;
-        let base_problem = if require_groups { self.base_problem(&set) } else { None };
+        let base_problem = if require_groups { self.base_problem(&set)? } else { None };
         // The build code state comes from the full change set: the base of the change set is the
         // trusted tree, not the tree before one step.
         let code = self.build_code(&set)?;
@@ -2303,16 +2299,6 @@ impl App {
         if !set.steps.is_empty() {
             let last = set.steps.last().map_or_default(|step| step.tree_after.clone());
             let (head_tree, work_tree) = (self.repo.commit_tree("HEAD").unwrap_or_default(), self.repo.write_tree()?);
-            // A difference in formatting only is not an edit (the rule of `tag`).
-            let mut same = |tree: &str| -> Result<bool> {
-                if tree == last {
-                    return Ok(true);
-                }
-                let (one, other) = (self.workspace(&last)?, self.workspace(tree)?);
-                Ok(semilla_syntax::diff_other_maps(&one, &other, &semilla_syntax::Renames::default())
-                    .0
-                    .is_empty())
-            };
             if base.is_none() {
                 add_problem(
                     &mut result,
@@ -2321,11 +2307,14 @@ impl App {
                         short(&set.base_tree)
                     ),
                 );
-            } else if !same(&head_tree)? && !same(&work_tree)? {
+            } else if let Some(difference) = self.tree_difference(&last, &head_tree)?
+                && self.tree_difference(&last, &work_tree)?.is_some()
+            {
+                // A difference in formatting only is not an edit (the rule of `tag`, R146-1).
                 add_problem(
                     &mut result,
                     format!(
-                        "the session does not agree with git: its last step ends at tree {}, but HEAD has tree {} and the working files are different too. An edit has no step, or the session is not the session of this work",
+                        "the session does not agree with git: its last step ends at tree {}, but HEAD has tree {} and the working files are different too. An edit has no step, or the session is not the session of this work. {difference}",
                         short(&last),
                         short(&head_tree)
                     ),

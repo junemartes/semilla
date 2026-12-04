@@ -17276,3 +17276,29 @@ intent file.
   The compare of the expanded code runs a virtual step (`syntax_only`) through this path: the
   syntax diff, the fact list and its categories, the identity plan, the renames, and the
   sites. A next part decides which part of the virtual step stays before it cuts the rest.
+
+## 146. Equal trees of a session by the check of the library
+
+Date: 2026-12-04.
+
+**The defect.** `tag`, `status`, and `verify` compared the tree of the last step of a session with the tree of `HEAD` or of the working tree by the syntax diff of Semilla. That is a second match of two source trees, and its answer named no difference.
+
+### 146.1 The rule
+
+1. [R146-1] **Two trees of a session differ only in their formatting when the check of the library accepts the empty mapping.** `App::tree_difference` checks `Mapping { old, new, text: "" }`. The old tree is the tree of the last step. The new tree is the tree of `HEAD` or of the working tree. The result `EQUAL` means "equal". This is the rule of each step:
+   - spaces, indentation, line breaks, and an end `,` do not count;
+   - a comment, a doc text, a changed token, a changed order of items, a file that is not Rust, and a file mode are a difference.
+
+   A new order of `use` items is a difference on purpose: it is an edit, and a step states it with a `move`.
+
+   When the trees differ, the message adds the sentence `The first difference to the tree of the last step: file "P" DIFFERS: …` with the first such line of the check. In that line, "the result" is the tree of the last step. The callers: `tag_problems`, `verify`, and `base_problem` in `app.rs`; `check_tagged` and `check_head` in `app_tag.rs`. No caller runs the syntax diff of Semilla.
+
+   `base_problem` (the final check of `tag`) takes `HEAD` as the commit of the work when its tree is not the base and differs from the tree of the last step only in its formatting. Before, it compared the tree ids, so `tag` rejected a commit that only `cargo fmt` changed after the last step.
+
+### 146.2 The tests
+
+`crates/semilla/tests/session146.rs`: a step, then a commit with one more edit, then `status` and `tag`. Equal: only indentation and line breaks; an added end `,`. A difference, with the line in the message: a changed comment (also in `verify`); a new order of two `use` items; a changed file that is not Rust; a changed token.
+
+### 146.3 Limits
+
+- The `status` message for an edit in the working tree with no commit ("the working tree has an edit after the last step. …") does not name the difference: the next line of the output is the result line, and the message keeps its text.
