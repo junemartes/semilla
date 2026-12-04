@@ -1,0 +1,363 @@
+step "Remove the replay and its plan: the command, the MCP tools, the session fields, and each check of a replay in progress." {
+    file "crates/semilla/src/app.rs" {
+        in struct Session {
+            remove { pub last_claim: usize … pub fast_steps }
+            doc field tagged
+        }
+        rewrite { $a || session.replay.is_some() } => { $a }
+        in fn check in impl { App } {
+            remove { let session = self.load_session()?; }
+            rewrite { let mut base_problem = $e; } => { let base_problem = $e; }
+            remove { session.commit.as_deref() }
+            remove { if require_groups && session.replay.is_some() { … } }
+        }
+        in fn base_problem {
+            remove { commit: Option<&str> }
+            rewrite { match commit { Some(commit) => $x, None if $c => $a, None => $b, } } => { if $c { $a } else { $b } }
+        }
+        in fn step_end_with {
+            // The `if` that adds the line of the replay goes; the `let` of the text then has one use.
+            rewrite { let mut text = $e; if let Some(remaining) = self.replay_remaining(&session)? { $..b } Ok(text) } => { Ok($e) }
+        }
+    }
+    file "crates/semilla/src/app.rs", "crates/semilla/src/app_status.rs" {
+        rewrite { (Some($t), None, None) } => { (Some($t), None) }
+        rewrite { ($a, $b, &session.replay) } => { ($a, $b) }
+    }
+    file "crates/semilla/src/app_status.rs" {
+        rewrite { $a && session.replay.is_none() } => { $a }
+    }
+    file "crates/semilla/src/app_tag.rs" {
+        in struct TagRun { remove { replay: bool } }
+        in fn tag { remove { if run.replay { … } } }
+        in fn tag_run {
+            remove { replay: replay.is_some() }
+            remove { replay }
+        }
+    }
+    file "crates/semilla/src/onestep.rs" {
+        in fn undo { remove { session.fast_steps.retain(|index, _| *index < step.index); } }
+    }
+    file "crates/semilla/src/onestep_run.rs" {
+        in fn step_session { remove { if session.replay.is_some() { … } } }
+    }
+    file "crates/semilla/src/git.rs" {
+        remove fn switch_worktree
+        remove fn hunks
+        remove struct Hunk
+        remove impl { Hunk }
+        remove fn parse_hunks
+        remove fn apply_hunks
+        remove fn hunks_apply_one_at_a_time
+        remove fn insert_at_the_start_and_new_file
+    }
+    file "crates/semilla/tests/e2e.rs" {
+        in fn mcp_calls_env { remove { "replay_apply" } }
+    }
+    remove file "crates/semilla/src/replay.rs"
+    remove file "crates/semilla/src/plan.rs"
+    remove file "crates/semilla/src/plan_apply.rs"
+    remove file "crates/semilla/src/plan_draft.rs"
+    remove file "crates/semilla/src/plan_take.rs"
+}
+
+step "Remove the old step protocol, the claims, the claim template gate, the pair refusal, and the groups commands." {
+    file "crates/semilla/src/app.rs" {
+        rewrite { semilla_core::{Anchor, $..a, Subgroup} } => { semilla_core::{$..a} }
+        remove { pub(crate) use semilla_core::ops::optional_args; }
+        remove fn check_templates
+        remove fn step_begin
+        remove fn claim
+        remove fn reason
+        remove fn unclaim
+        remove fn step_edit
+        remove fn step_drop
+        remove fn subgroups_saved
+        remove fn step_reopen
+        remove fn step_end
+        remove fn anchor_up
+        remove fn check_step_of
+        remove fn pair_refuse
+        remove fn subgroups_suggest
+        remove fn subgroups_set
+    }
+    file "crates/semilla/src/app_summary.rs" {
+        remove { if pair.refusal.is_none() && pair.reviewer.is_none() { … } }
+    }
+    file "crates/semilla/src/oracle.rs" {
+        remove fn check_templates
+    }
+    file "crates/semilla/src/onestep.rs" {
+        remove const CLAIMS
+        remove const STORED_CLAIMS
+        remove fn retired_claim
+        text "a step of the old protocol is open; remove it with `semilla old-step drop`" => "the session has an open step: an earlier `semilla step` did not end"
+    }
+    file "crates/semilla/src/onestep_run.rs" {
+        text "a step of the old protocol is open (the hidden command `old-step`, for the replay); end it with `semilla old-step end`, or remove it with `semilla old-step drop`" => "the session has an open step: an earlier `semilla step` did not end; remove the file `.semilla/session.json` to start the change set again"
+    }
+    remove file "crates/semilla/src/gate.rs"
+}
+
+step "Remove the tag after the commit: `semilla tag` takes one commit and checks the change set of the session." {
+    file "crates/semilla/src/main.rs", "crates/semilla/src/mcp.rs" {
+        text ", or a range `A..B`." => "."
+    }
+    file "crates/semilla/src/git.rs" {
+        remove fn parents
+        remove fn empty_tree
+        remove fn subject
+    }
+    file "crates/semilla/src/buildcheck.rs" {
+        in enum Outcome {
+            doc variant Fails
+            rewrite { Fails { $t, record: BuildCheck } } => { Fails { $t } }
+        }
+        remove fn first_errors
+        in fn build_check {
+            remove { let record = BuildCheck::Fails { … }; }
+            rewrite { Outcome::Fails { $t, record } } => { Outcome::Fails { $t } }
+        }
+    }
+    file "crates/semilla/src/app.rs" {
+        in impl { OpenItems } { remove fn add }
+    }
+    file "crates/semilla/src/commands_result.rs" {
+        in fn result_command {
+            rewrite { Command::Tag { $c, again, .. } } => { Command::Tag { $c, .. } }
+            remove { let options = aftertag::TagOptions { again }; }
+            replace { let (text, complete) = self.tag_command(commit.as_deref(), &options)?; } => { let text = self.tag(commit.as_deref().unwrap_or("HEAD"))?; }
+            remove { if !complete { … } }
+        }
+    }
+    remove file "crates/semilla/src/aftertag.rs"
+    remove file "crates/semilla/src/aftertag_commit.rs"
+    remove file "crates/semilla/src/aftertag_tag.rs"
+}
+
+step "Remove the typed statements: `fact`, `remaining`, `intent check`, `intent explain`, the step options of a typed statement, and their checks." {
+    file "crates/semilla/src/app.rs" {
+        remove { mod remaining; }
+        remove { mod intentcheck; }
+        remove const FALSE_LINE
+        remove fn false_line
+        remove fn remaining_json
+        remove fn intent_explain
+        remove fn intent_reads
+        remove fn read_intent_files
+        remove fn store_printed
+        in struct App { remove { pub(crate) deferred: Option<ChangeSet> } }
+        in fn open { remove { deferred: None } }
+        remove fn finish_deferred
+        remove fn store_session_result
+    }
+    file "crates/semilla/src/onestep.rs" {
+        remove { mod fact; }
+        remove fn remaining_end
+        in struct StepRequest { remove { pub removed: Option<&'static str> } }
+        remove impl { StepRequest }
+        remove fn fact_keys
+        remove fn missing_reasons
+        remove struct FactOptions
+    }
+    file "crates/semilla/src/onestep_run.rs" {
+        in fn step_once_with { remove { if let Some(option) = request.removed { … } } }
+    }
+    file "crates/semilla/src/onestep_tree.rs" {
+        text " or `--intent`" => ""
+    }
+    file "crates/semilla/src/intentcrate.rs" {
+        remove { use std::time::{Duration, Instant}; }
+        in struct Check {
+            remove { pub heads: Vec<(String, Vec<semilla_intent::heads::Head>)> }
+            remove { pub cold: bool … pub second: Option<(Duration, bool)> }
+        }
+        remove fn errors in impl { Check }
+        remove fn check_fast
+        remove fn check
+        in struct Pair { remove { build: Duration … second: Option<(Duration, bool)> } }
+        in fn shared_pair {
+            remove { let started = Instant::now(); }
+            rewrite { pair($a, $b, $c, started) } => { pair($a, $b, $c) }
+        }
+        in fn check_shared {
+            rewrite { finish($a, $b, heads, $..r) } => { finish($a, $b, &heads, $..r) }
+        }
+        in fn finish {
+            rewrite { heads: Vec<$t> } => { heads: &[$t] }
+            rewrite { &heads } => { heads }
+            remove { let build = made.build; }
+            rewrite { Check { $c, heads, $f, cold: $x, build: $y, took: $z, second: $w, $a, } } => { Check { $c, $f, $a } }
+        }
+        in fn pair {
+            doc fn pair
+            remove { started: Instant }
+            remove { let build_time = started.elapsed(); }
+            remove { let checking = Instant::now(); }
+            remove { let mut second = None; }
+            remove { let started = Instant::now(); }
+            rewrite { let ($l, built) = found?; } => { let ($l, _) = found?; }
+            remove { second = Some((started.elapsed(), built)); }
+            remove { build: build_time … second }
+        }
+    }
+    remove file "crates/semilla/src/onestep_fact.rs"
+    remove file "crates/semilla/src/app_remaining.rs"
+    remove file "crates/semilla/src/app_intentcheck.rs"
+}
+
+step "Remove the commands of the removed parts from the command line, from the command groups, and from the MCP server; `intent doc` prints the tree guide." {
+    file "crates/semilla/src/main.rs" {
+        remove { mod aftertag; }
+        remove { mod gate; }
+        remove { mod plan; }
+        remove { mod replay; }
+        text "edit the code, then `semilla step" => "edit the code, write the tree intent file `.semilla/intent/step.intent`, then `semilla step"
+        text "\\nThe commands of the old protocol are hidden. Only a replay by hand uses them (see `README.md`)." => ""
+        in enum Command {
+            remove { Replay … Pair }
+            doc variant Step
+            remove { claims: Vec<String> … tree: bool }
+            remove { fast: bool … early_map: bool }
+            remove { Fact … Remaining }
+            doc variant Intent
+            remove { OldStep … Check }
+            remove { SuggestClaims … Subgroups }
+            doc variant Expand
+            doc field place
+            remove { Show }
+            doc variant Tag
+            rewrite { Tag { $a, $b, $c, $x $y $z again: bool } } => { Tag { $a, $b, $c } }
+            remove { Ops { name: Option<String> } }
+        }
+        in enum IntentAction {
+            remove { Check { … } }
+            doc variant Doc
+            replace { Doc { … } } => { Doc }
+            remove { Explain { … } }
+        }
+        remove enum PairAction
+        remove enum ReplayAction
+        remove enum StepAction
+        remove fn phase1_ok
+        remove impl { IntentAction }
+        rewrite { | Command::Fact { .. } } => { }
+        rewrite { | Command::Remaining { .. } } => { }
+        rewrite { | Command::OldStep { .. } } => { }
+        rewrite { | Command::Check { .. } } => { }
+        rewrite { | Command::Replay { .. } } => { }
+        rewrite { | Command::Intent { .. } } => { }
+        in fn removed_option {
+            remove { Command::Replay { … } | Command::OldStep { … } => (false, *no_check) }
+        }
+        in fn run {
+            comment "[R105.2-1] The documentation of the method form needs no repository." => "// [R137-4] The guide of the tree intent file needs no repository."
+            replace { IntentAction::Doc { tree } } => { IntentAction::Doc }
+            replace { IntentAction::doc(*tree) } => { semilla_transform::GUIDE }
+            comment "[R107.1-3] `remaining` checks the stored step" => ""
+        }
+    }
+    file "crates/semilla/src/commands.rs" {
+        remove { use std::path::PathBuf; }
+        remove { use semilla_core::{GroupKind, Subgroup}; }
+        remove { IntentAction … StepAction }
+        remove { phase1_ok … plan }
+        in fn run_command {
+            remove { let command = match self.replay_command(command)? { … }; }
+            remove { let command = match self.claim_command(command)? { … }; }
+        }
+        remove fn replay_command
+        remove fn claim_command
+        remove fn subgroups_command
+        remove fn op_text
+        in fn step_command {
+            doc fn step_command
+            remove { claims … early_map }
+            remove { removed: … }
+            remove { Command::Fact … Command::Remaining }
+            remove { Command::OldStep { action: StepAction::Begin { intent }, } … Command::OldStep { action: StepAction::Drop } }
+        }
+        in fn step_with_clean {
+            comment "[R96.9-1] The output first, then the store write of the result of the change set." => "// The output first, then the clean of the cache."
+            remove { self.finish_deferred()?; }
+        }
+        in fn tool_command {
+            doc fn tool_command
+            remove { Command::SuggestClaims => { … } }
+            remove { Command::Intent { action: IntentAction::Doc { tree }, } … Command::Intent { action: IntentAction::Check { files, step, json }, } }
+            remove { Command::Ops { name: None } … Command::Ops { name: Some(name) } }
+            comment "`semilla mcp` runs before the app opens" => "// `semilla mcp` and `semilla intent doc` run before the app opens, and the groups\n// before this one run each other command."
+        }
+    }
+    file "crates/semilla/src/commands_result.rs" {
+        doc file "crates/semilla/src/commands_result.rs"
+        remove { aftertag }
+        doc fn result_command
+        remove { Command::Show => println!("{}", self.check(None, false)?.tree.render()), }
+    }
+    file "crates/semilla/src/mcp.rs" {
+        doc file "crates/semilla/src/mcp.rs"
+        in fn tools {
+            rewrite { "description": $d:tt, "inputSchema": {"type": "object", "properties": {$..p, "group": {"type": "string"}, "claims": $..q}, "required": ["intent"]} } => { "description": "Check and store one step (design 137, 144). \"Before\" is the end of the last step (or HEAD for the first step); \"after\" is the working tree. The step reads the tree intent file `.semilla/intent/step.intent`: a list of transformations of the old syntax tree that maps each changed node (`semilla intent doc` prints its guide). The step is stored only when the check of the file gives `EQUAL` and the build check passes; a rejected step stores nothing, and the text gives the cause and the call to make again. A step with no tree intent file is rejected with the list of the changed nodes. The judgment of each statement by the compiled code is in the tool `results` with `verbose`.", "inputSchema": {"type": "object", "properties": {$..p, "group": {"type": "string"}}, "required": ["intent"]} }
+            remove { {"name": "remaining", … } }
+            remove { {"name": "fact", … } }
+            rewrite { "description": $d:tt, "inputSchema": {"type": "object", "properties": {$..p, "commit": $c:tt, "again": {"type": "boolean"}}} } => { "description": "After `git commit`: the final check of the change set of the session, the result, and the git note on the commit (default HEAD). It stores nothing when the final check rejects the change set. It changes no file and not the session; it writes only the git note.", "inputSchema": {"type": "object", "properties": {$..p, "commit": $c}} }
+            remove { {"name": "ops", … } }
+            // The tool `pair_refuse` and the six replay tools go; the `verify` entry keeps its `,`.
+            rewrite { {"name": "verify", $..v}, {"name": "pair_refuse", $..a}, {"name": "replay_begin", $..b}, {"name": "replay_status", $..c}, {"name": "replay_plan", $..d}, {"name": "replay_apply", $..e}, {"name": "replay_end", $..f}, {"name": "replay_abort", $..g} } => { {"name": "verify", $..v}, }
+        }
+        doc fn removed_argument
+        remove fn strings
+        remove fn step in impl { ToolCall<'_> }
+        in fn prepare { rewrite { | "replay_apply" } => { } }
+        in fn dispatch {
+            remove { "ops" => { … } }
+            remove { "fact" … "remaining" }
+            remove { "pair_refuse" … "replay_abort" }
+            replace { { let options = crate::aftertag::TagOptions { again: self.flag("again") }; … } } => { app.tag(self.text("commit").unwrap_or("HEAD")) }
+        }
+        in fn step_tool {
+            remove { let given = … ; }
+            remove { removed: … }
+            remove { app.finish_deferred()?; }
+        }
+        remove fn fact_tool
+        remove fn remaining_tool
+    }
+}
+
+step "Update the texts and the tests for the removed commands and options." {
+    file "README.md" changed
+    file "docs/agent-guide.md" changed
+    file "docs/design.md" changed
+    file "docs/name-lists.md" changed
+    file "crates/semilla/tests/cases/tree137/both_files.case" changed
+    file "crates/semilla/tests/cases.rs" {
+        in fn all in impl { Run } {
+            doc fn all
+            remove { let early = … ; }
+            rewrite { match early { Some($p) => $a, None => $b, } } => { $b }
+        }
+        in fn semilla in impl { Work } { remove { "intent" } }
+    }
+    file "crates/semilla/tests/casetree/mod.rs" {
+        text "|remaining|remaining --full|remaining --json" => ""
+    }
+    file "crates/semilla/tests/reject144.rs" {
+        rename fn a_removed_option_is_one_error_line_also_with_an_intent_file => a_removed_option_is_an_unknown_argument_also_with_an_intent_file
+        in fn a_removed_option_is_one_error_line_also_with_an_intent_file {
+            move { repo.write(".semilla/intent/step.intent", MAPPED); } to after { repo.write("src/lib.rs", NEW); }
+            replace { 4 } => { 5 }
+            add { &["--tree"] } after { &["--early-map"] }
+            replace { assert_eq!(error.trim_end(), …); } => { assert!(error.contains(&format!("unexpected argument '{}'", option[0])), "{error}"); }
+            remove { let (_, error) = repo.run(&["step", "the change", "--tree"], 2); }
+            remove { assert!(error.contains("`--tree`: the option is removed"), "{error}"); }
+        }
+        in fn the_mcp_tool_step_gives_the_same_reject {
+            comment "An empty list of a removed argument gives no option." => "// The tool reads no argument of a typed statement: `same` changes nothing."
+            replace { [] } => { ["rename a b"] }
+            remove { let (error, text) = mcp.step(&serde_json::json!({"intent": "the change", "same": ["rename a b"]})); }
+            remove { assert!(error && text.contains("`same`: the option is removed"), "{text}"); }
+        }
+    }
+}
