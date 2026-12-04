@@ -133,6 +133,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/addsite.rs` | `fn open_list "{"` | language | the open brackets of Rust (`{`, `(`, `[`), where an added node goes into an empty list |
 | `crates/semilla-transform/src/files.rs` | `fn item_head "#"` | language | the tokens of Rust before the kind of an item (attributes, visibility, qualifiers); the kind and the name of an added item come after them |
 | `crates/semilla-transform/src/intent.rs` | `const KINDS` | language | the item kinds of Rust that a target of the tree intent file names (`fn`, `struct`, `enum`, …; the grammar of design 137) |
+| `crates/semilla-transform/src/modfile.rs` | `fn paths "lib.rs"` | language | the file names of Rust whose child modules are files in their own folder (`lib.rs`, `main.rs`, `mod.rs`); the module file of `mod a;` in any other file is under a folder with the stem of that file |
 | `crates/semilla-transform/src/narrow.rs` | `const KIND_WORDS` | language | the item kinds of Rust whose name follows the kind word directly in the code (`fn x`, `struct X`); a file with such an item holds the two words |
 | `crates/semilla-transform/src/narrow.rs` | `const NAME_WORDS` | language | the words of the tree intent file before a name that the code holds at any place (`static`, `macro`, `variant`, `field`, `let`, `rename`) |
 | `crates/semilla-transform/src/narrow.rs` | `const PATTERN_WORDS` | language | the words of the tree intent file before a pattern on the tree (a site, an anchor, an impl header) |

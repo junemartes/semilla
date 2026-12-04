@@ -33,7 +33,7 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 2 (own tokens 1); groups 0; added 2; removed 0; moved 0; copied 0
+  measure: changed one to one 2 (own tokens 1); groups 0; added 1; removed 0; moved 1; copied 0
   changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
@@ -86,5 +86,5 @@ result: accepted · 1 step · 1 statement
       ├─ ~ changed src/lib.rs:1-5 fn fee -> src/lib.rs:1-5 fn fee
       ├─ ~ changed src/lib.rs:3-3 stmt `let y = b * 2 …` -> src/lib.rs:3-3 stmt `let y = if b > …`
       ├─ + added src/lib.rs:3-3 expr `b`
-      └─ + added src/lib.rs:3-3 expr `b * 2`
+      └─ → moved src/lib.rs:3-3 expr `b * 2` -> src/lib.rs:3-3 expr `b * 2`
 

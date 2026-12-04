@@ -43,6 +43,8 @@ pub(crate) struct Trees {
     pub(crate) folders: Vec<(String, String, usize)>,
     /// The files that `remove file` names: a folder move does not move them.
     pub(crate) removed_files: BTreeSet<String>,
+    /// The FROM text and the TO text of each `comment "FROM" => "TO"`.
+    pub(crate) comment_edits: BTreeSet<(String, String)>,
 }
 
 /// One site of a statement: the file and the line.

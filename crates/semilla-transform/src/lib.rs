@@ -15,6 +15,7 @@ mod eval;
 mod extract;
 mod filemoves;
 mod files;
+mod held;
 mod imagefate;
 mod imagemap;
 mod inlet;
@@ -23,6 +24,7 @@ mod into;
 mod inventory;
 mod lex;
 mod mapping;
+mod modfile;
 mod named;
 mod narrow;
 mod neighbors;
@@ -87,6 +89,8 @@ mod tests_part17;
 #[cfg(test)]
 mod tests_part18;
 #[cfg(test)]
+mod tests_part19;
+#[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
 mod tests_part5c;
@@ -128,6 +132,7 @@ mod tests_review2;
 mod tests_review3;
 mod texts;
 mod trace;
+mod viewcarry;
 mod viewcover;
 mod viewflags;
 mod viewfold;

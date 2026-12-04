@@ -107,7 +107,7 @@ impl Els {
         }
     }
 
-    fn label(src: &Source, child: &SyntaxElement, (lo, hi): (usize, usize)) -> String {
+    pub(crate) fn label(src: &Source, child: &SyntaxElement, (lo, hi): (usize, usize)) -> String {
         let named = child.as_node().and_then(|node| ItemScope::of(src, node.clone()));
         if let Some(item) = named {
             return format!("{} {}", item.kind, item.name);

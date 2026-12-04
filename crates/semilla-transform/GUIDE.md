@@ -6,8 +6,7 @@ what happened to it. An added or a removed node is only named. You need only the
 ```
 spike-transform inventory OLD_DIR NEW_DIR [FILE]   # what is not mapped yet
 spike-transform check     OLD_DIR NEW_DIR FILE     # exit 0 only when the mapping is complete and true
-spike-transform result    OLD_DIR NEW_DIR FILE     # the text that the tool makes from the old tree
-spike-transform pairs     OLD_DIR NEW_DIR FILE     # the pairs of the elements, and the measure
+spike-transform result|pairs OLD_DIR NEW_DIR FILE  # the text that the tool makes; the pairs and the measure
 spike-transform review    OLD_DIR NEW_DIR FILE     # your statements with their `//` comments and the lines they edit
 ```
 
@@ -67,6 +66,7 @@ step "Why the change is made." {                 // a step holds statements for 
     in fn get { … }   in fn f in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // a scope
 }
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
+file "src/a.rs" => mod a { … }   mod a => file "src/a.rs" { … }   // a module file becomes `mod a { … }`, and back
 file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b"   // not Rust; each file under a/
 ```
 

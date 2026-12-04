@@ -125,6 +125,7 @@ impl Pairs {
         pairs.moved_items();
         pairs.moved_inside();
         pairs.moved_chains();
+        pairs.held_nodes();
         pairs.name_statements();
         let mut records = std::mem::take(&mut pairs.records);
         records.sort_by_cached_key(|record| pairs.order(record));
@@ -290,10 +291,20 @@ impl Pairs {
     /// The statement of the smallest edit with a hole that holds old element `o`.
     pub(crate) fn hole_stmt(&self, (file, o): &At) -> Option<usize> {
         let el = &self.old_els[file].list[*o];
+        self.hole_stmt_in(file, (el.start, el.end))
+    }
+
+    /// The statement of the smallest edit with a hole that holds an old byte.
+    fn hole_stmt_at(&self, file: &str, byte: usize) -> Option<usize> {
+        self.hole_stmt_in(file, (byte, byte + 1))
+    }
+
+    /// The statement of the smallest edit with a hole that holds an old byte range.
+    fn hole_stmt_in(&self, file: &str, (start, end): (usize, usize)) -> Option<usize> {
         let edits = self.map.edits.get(file).map_or(&[][..], Vec::as_slice);
         edits
             .iter()
-            .filter(|(_, _, _, holes)| holes.iter().any(|(lo, hi)| *lo <= el.start && el.end <= *hi))
+            .filter(|(_, _, _, holes)| holes.iter().any(|(lo, hi)| *lo <= start && end <= *hi))
             .min_by_key(|(start, end, _, _)| end - start)
             .map(|(_, _, stmt, _)| *stmt)
     }
@@ -657,20 +668,32 @@ impl Pairs {
 
     /// The statement of a new element whose tokens no statement makes or carries: old code
     /// that a statement puts into new code of its own (`…` in the NEW of a `wrap`, `$x` of a
-    /// `replace`) is a part of that statement, the nearest parent element that the statement
-    /// writes. Empty when no parent has a token of a statement.
+    /// `replace`) is a part of that statement. It is the statement of the smallest edit whose
+    /// hole holds the first old token of the element; else each statement that writes a token
+    /// of the nearest parent element with a written token. The order of the statements never
+    /// counts. Empty when no parent has a token of a statement.
     fn enclosing_stmt(&self, (file, n): &At) -> BTreeSet<usize> {
         let els = &self.new_els[file];
-        let made = |i: usize| {
-            self.map.toks[file].0[els.list[i].lo..els.list[i].hi].iter().find_map(|prov| match prov {
-                Prov::Made(stmt) if *stmt != 0 => Some(*stmt),
-                _ => None,
-            })
+        let el = &els.list[*n];
+        let hole = self.map.toks[file].0[el.lo..el.hi].iter().find_map(|prov| match prov {
+            Prov::Old { file, index, .. } => self.hole_stmt_at(file, self.map.old[file].tokens.toks[*index].start),
+            _ => None,
+        });
+        if let Some(stmt) = hole {
+            return [stmt].into();
+        }
+        let made = |i: &usize| -> BTreeSet<usize> {
+            (self.map.toks[file].0[els.list[*i].lo..els.list[*i].hi].iter())
+                .filter_map(|prov| match prov {
+                    Prov::Made(stmt) if *stmt != 0 => Some(*stmt),
+                    _ => None,
+                })
+                .collect()
         };
-        std::iter::successors(els.list[*n].parent, |k| els.list[*k].parent)
-            .find_map(made)
-            .into_iter()
-            .collect()
+        std::iter::successors(el.parent, |k| els.list[*k].parent)
+            .map(|i| made(&i))
+            .find(|stmts| !stmts.is_empty())
+            .unwrap_or_default()
     }
 
     /// The first statement that makes a token of new element `n`, else the statement that

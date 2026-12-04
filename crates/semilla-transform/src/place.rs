@@ -6,13 +6,15 @@
 //! of the scope when its list is the whole scope. A partner is the item of the same kind and name,
 //! or else the one node of the same kind with equal tokens in the scope.
 
+use std::collections::BTreeSet;
+
 use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode};
 
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval};
 use crate::intent::{Anchor, Block, ScopeName};
 use crate::neighbors::{Claim, Origin, Want};
-use crate::ops::Side;
+use crate::ops::{Found, Side};
 use crate::pattern::{Holes, Pattern};
 use crate::scope::{ItemScope, Place, Scope};
 use crate::source::Source;
@@ -219,7 +221,9 @@ impl Eval<'_> {
         let old = self.old_src(&ctx[k]);
         let (point, text) = match at {
             Some(Anchor::After(_)) => (point, text),
-            _ if self.owner_stays(&ctx[k], point) => Eval::under_kept_comment(old, point, (src, lo, hi), text),
+            _ if self.owner_stays(&ctx[k], point) && !self.comment_goes(old, point) => {
+                Eval::under_kept_comment((old, &self.trees.comment_edits), point, (src, lo, hi), text)
+            }
             _ => (point, text),
         };
         // A visibility is a part of the item head: it goes after the docs and the attributes.
@@ -252,6 +256,19 @@ impl Eval<'_> {
         outer.is_some_and(|(end, kind)| Eval::twin((old, (at, end, kind)), new, &scope).is_some())
     }
 
+    /// True if a `comment "FROM" => ""` removes a comment above the old node at byte `point`:
+    /// that comment goes, so it is not the comment of an added node there, and the added node
+    /// takes its own comment from the new tree. A comment that a `comment` statement changes
+    /// stays, with its new text (see `under_kept_comment`).
+    fn comment_goes(&self, old: &Source, point: usize) -> bool {
+        let next = old.tokens.toks.get(old.tokens.index_at(point)).map_or(point, |tok| tok.start);
+        let lead = &old.tokens.text[point..next];
+        self.trees
+            .comment_edits
+            .iter()
+            .any(|(from, to)| to.is_empty() && lead.contains(from.as_str()))
+    }
+
     /// An added node whose plain comments above it in the new tree are the plain comments
     /// above the old node at its place: the comments stay where they are, and the node goes
     /// under them, with no copy of them. A comment above a node belongs to that node on its
@@ -259,13 +276,24 @@ impl Eval<'_> {
     /// `add` says that. (They are one comment, not two, unless the new tree also has the
     /// comment above the next node.) An attribute goes under such a comment only before an
     /// attribute that follows a different attribute: a comment above the first attribute is
-    /// the comment of its item.
-    fn under_kept_comment(old: &Source, point: usize, (new, lo, hi): (&Source, usize, usize), text: String) -> (usize, String) {
+    /// the comment of its item. A `comment "FROM" => "TO"` that holds FROM in the old comment
+    /// gives it the text TO (`edits`).
+    fn under_kept_comment(
+        (old, edits): (&Source, &BTreeSet<(String, String)>),
+        point: usize,
+        (new, lo, hi): (&Source, usize, usize),
+        text: String,
+    ) -> (usize, String) {
         let start = new.tokens.toks[lo].start;
         let lead_len = start - new.lead_of(lo, lo + 1);
         let next = old.tokens.toks.get(old.tokens.index_at(point)).map_or(point, |tok| tok.start);
         let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let (new_lead, old_lead) = (words(&text[..lead_len.min(text.len())]), words(&old.tokens.text[point..next]));
+        let lead = &old.tokens.text[point..next];
+        let edited = edits
+            .iter()
+            .find(|(from, _)| lead.contains(from.as_str()))
+            .map_or(lead, |(_, to)| to.as_str());
+        let (new_lead, old_lead) = (words(&text[..lead_len.min(text.len())]), words(edited));
         // Only an attribute before an attribute that follows a different attribute: a comment
         // between two attributes of one item (a comment above the first attribute is the item's).
         let at = old.tokens.index_at(point);
@@ -305,6 +333,48 @@ impl Eval<'_> {
 
     /// The old source and the first token after the docs and the attributes of the old twin
     /// of the item whose head holds token `lo` of the new tree.
+    /// The sites of an old pattern with no visibility that stays: a visibility of the old tree
+    /// whose item has a new twin with an equal visibility is no site of a `remove` or a
+    /// `replace`, as an equal visibility of the new tree is no site of an `add`. So the three
+    /// edits of a visibility name only a visibility that changes. When each site stays, the
+    /// sites are kept, so the answer names them.
+    pub(crate) fn changed_visibilities(&self, found: Vec<Found>, ctx: &[Place], side: Side) -> Vec<Found> {
+        if side != Side::Old {
+            return found;
+        }
+        let stays = |f: &Found| {
+            let old = self.old_src(&ctx[f.place]);
+            old.is_visibility(f.site.lo, f.site.hi) && self.new_visibility_equal(&ctx[f.place], (f.site.lo, f.site.hi))
+        };
+        let changed: Vec<Found> = found.iter().filter(|f| !stays(f)).cloned().collect();
+        if changed.is_empty() { found } else { changed }
+    }
+
+    /// True if the item of an old visibility has one new twin whose visibility has equal tokens.
+    fn new_visibility_equal(&self, place: &Place, (lo, hi): (usize, usize)) -> bool {
+        let old = self.old_src(place);
+        let Some((new, scope)) = self.src(place, Side::New) else { return false };
+        let NodeOrToken::Token(tok) = old.covering(lo, lo + 1) else {
+            return false;
+        };
+        let Some(node) = std::iter::successors(tok.parent(), SyntaxNode::parent).find(|node| ItemScope::of(old, node.clone()).is_some()) else {
+            return false;
+        };
+        let (a, b) = old.tok_range(&NodeOrToken::Node(node.clone()));
+        let Some((x, _)) = Eval::twin((old, (a, b, node.kind())), new, &scope) else {
+            return false;
+        };
+        let at = new.past_attrs(x);
+        let end = at + (hi - lo);
+        let texts = |src: &Source, a: usize, b: usize| {
+            src.tokens
+                .toks
+                .get(a..b)
+                .map(|toks| toks.iter().map(|tok| tok.text.clone()).collect::<Vec<_>>())
+        };
+        new.is_visibility(at, end) && texts(new, at, end) == texts(old, lo, hi)
+    }
+
     fn old_head(&self, place: &Place, new: &Source, lo: usize) -> Result<(&Source, usize), String> {
         let old = self.old_src(place);
         let NodeOrToken::Token(tok) = new.covering(lo, lo + 1) else {
