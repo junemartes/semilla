@@ -1667,3 +1667,52 @@ fate of the old unit at one place, for a person who reads a pair.
   works (`use a::B;` and `use a::{C, B};` share the leaf `B`, and the `replace` of the item is
   coarse), but the finer form `add { C } before { B }` needs an anchor that fits only a `use`
   leaf and braces that the count of leaves makes; with no such form the writer has only a hole.
+
+## Part 30
+
+### A scope for one statement and one arm
+
+- **A local scope** (`intent.rs`, `scope.rs`): after `in`, the kinds `let`, `stmt`, and `arm`
+  name a place below an item. `in let NAME` (or `in let { PAT }`) is the `let` statement whose
+  pattern is PAT (with or without `mut`); `in stmt { HEAD }` is the statement (a `let` or an
+  expression statement) whose tokens start with HEAD (a `…` ends HEAD); `in arm { PAT }` is the
+  match arm whose pattern is PAT (a `…` ends PAT). Each statement kind works inside it, as in
+  `in fn`. The new side of the k-th old node is the k-th new node of that name in the new side
+  of the place. So `in fn f { in let known { remove { : BTreeSet<usize> } } }` removes the type
+  of one `let` when a second `let` of the function has the same type, and `in arm { Carry::None }
+  { wrap { Kind::Moved } => { { if … { … } … } } }` wraps the body of one arm.
+
+
+### A finer form keeps the part that stays
+
+- **A proposal never writes code that the old tree has at that place** (`inside.rs`,
+  `kept_hole`). For an old element that leaves a node of itself (the new element is that node),
+  the finer form keeps the node with the hole `$e`: for `replace { v.normalized() } => {
+  v.data.sort(); v }` it proposes `replace { $e.normalized() } => { $e }` (not `=> { v }`) and
+  `add { v.data.sort(); } before { v.normalized() }`. For the reverse (a new element around an
+  old node) the form stays `wrap`.
+
+### Measured, not built in this part
+
+- **A changed element that writes an equal child again** (group 1 point 2). The rule that was
+  tried: in a changed element, the walk pairs the child nodes of an old node and of a new node
+  of one kind by equal tokens; between two equal pairs, a gap of one old child and one new child
+  of one kind is walked in the same way; a gap where the count of the children that a statement
+  S edits differs on the two sides (S adds or removes a child) makes each equal child that S
+  writes again COARSE. A child that holds an element is no child of the walk. It finds both
+  real cases (`replace { known: BTreeSet<usize> } => { known }`, and `rewrite { Carry::None =>
+  $e } => { Carry::None => { … $e } }`) and does not find `replace { a + 1 } => { a + 2 }`.
+  The count of closed files that it makes COARSE, by slot alone: the pattern of a `let` 3, of an
+  arm 1, a different pattern 1, a type 4, an operand 0, a condition 0, an argument 7, a
+  different value 6; all slots 17. With the first six slots: 9 closed files, 1 open file (a
+  field type under a new `pub(crate)`), and 10 of 45 dogfood rows (let patterns, or-pattern
+  alternatives under a new alternative, tuple-pattern parts, field types under a new `pub`).
+  Without the gap condition (each equal child that a statement writes again): 13 closed files
+  for the pattern of a `let` alone. The rule is not built: the finer forms of the dogfood rows
+  were not written in this part.
+- **The part that stays is in a hole** (point 3): the same rule for a node that stays in a hole
+  of S while S adds new elements next to it (`rewrite { $x.normalized() } => { $x.data.sort();
+  $x }`). The pairs give the old element and the first new element that holds a kept token
+  ("changed"), and the other new elements "added" by S; the coarse unit is the changed pair
+  with the added elements of S in the same list, when one new element is a node of the old one.
+  Not built with point 2.

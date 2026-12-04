@@ -118,6 +118,8 @@ mod tests_part28;
 #[cfg(test)]
 mod tests_part29;
 #[cfg(test)]
+mod tests_part30;
+#[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
 mod tests_part5c;

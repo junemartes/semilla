@@ -114,6 +114,60 @@ impl ItemScope {
         Some(ItemScope { kind, name, node })
     }
 
+    /// Each item of a kind in the tree of a source: the local scopes of a local kind, else
+    /// each item (the caller keeps the items of the kind).
+    pub(crate) fn all_of(src: &Source, kind: &str) -> Vec<ItemScope> {
+        match crate::intent::LOCAL_KINDS.iter().find(|local| **local == kind) {
+            Some(local) => ItemScope::locals(src, local),
+            None => ItemScope::all(src),
+        }
+    }
+
+    /// Each local scope of a kind of [`crate::intent::LOCAL_KINDS`] in the tree of a source. The
+    /// name of a `let` and of an arm is the text of its pattern; the name of a statement (a
+    /// `let` or an expression statement) is its whole text.
+    pub(crate) fn locals(src: &Source, kind: &'static str) -> Vec<ItemScope> {
+        let show = |node: &SyntaxNode| {
+            let range = node.text_range();
+            let (lo, hi) = src.tokens.range_of(range.start().into(), range.end().into());
+            src.tokens.show(lo, hi)
+        };
+        let head = |node: &SyntaxNode| match kind {
+            "let" => ast::LetStmt::cast(node.clone())
+                .and_then(|stmt| stmt.pat())
+                .map(|pat| pat.syntax().clone()),
+            "arm" => ast::MatchArm::cast(node.clone())
+                .and_then(|arm| arm.pat())
+                .map(|pat| pat.syntax().clone()),
+            _ => ast::Stmt::cast(node.clone())
+                .filter(|stmt| !matches!(stmt, ast::Stmt::Item(_)))
+                .map(|_| node.clone()),
+        };
+        src.root
+            .descendants()
+            .filter_map(|node| {
+                let name = show(&head(&node)?);
+                Some(ItemScope { kind, name, node })
+            })
+            .collect()
+    }
+
+    /// True if `wanted` (in the form of [`ItemScope::normal_name`]) names this item. A local
+    /// scope also takes its first tokens up to a run `$..`, a statement takes its first tokens,
+    /// and a `let` takes its pattern with no `mut`.
+    pub(crate) fn named(&self, wanted: &str) -> bool {
+        let name = ItemScope::normal_name(self.kind, &self.name);
+        if !crate::intent::LOCAL_KINDS.contains(&self.kind) {
+            return name == wanted;
+        }
+        let bare = name.strip_prefix("mut ").unwrap_or(&name);
+        match wanted.split_once('$') {
+            Some((head, _)) => name.starts_with(head) || bare.starts_with(head),
+            None if self.kind == "stmt" => name == wanted || name.starts_with(&format!("{wanted} ")),
+            None => name == wanted || bare == wanted,
+        }
+    }
+
     fn header(src: &Source, item: &ast::Impl) -> String {
         let tokens = &src.tokens;
         let range = |node: Option<SyntaxNode>| node.map(|node| node.text_range());
@@ -154,6 +208,8 @@ impl ItemScope {
     pub(crate) fn label(&self) -> String {
         if self.kind == "impl" {
             format!("in impl {{{}}}", self.name)
+        } else if self.kind != "let" && crate::intent::LOCAL_KINDS.contains(&self.kind) || self.name.contains(' ') {
+            format!("in {} {{ {} }}", self.kind, self.name)
         } else {
             format!("in {} {}", self.kind, self.name)
         }
@@ -162,7 +218,7 @@ impl ItemScope {
     /// The text of a name of the intent file in the form of [`ItemScope::name`]: an impl
     /// header is lexed and joined by one space.
     pub(crate) fn normal_name(kind: &str, name: &str) -> String {
-        if kind == "impl" {
+        if kind == "impl" || crate::intent::LOCAL_KINDS.contains(&kind) {
             Source::parse(name).tokens.show_all()
         } else {
             name.trim().to_string()
