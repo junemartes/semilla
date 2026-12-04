@@ -36,6 +36,8 @@ pub(crate) struct Checked {
     /// The pairs of the files whose result equals the new file, when a file differs or a
     /// statement is false: the coarse statements show also then.
     pub(crate) part: Option<Pairs>,
+    /// The Rust files whose result differs from the new file: `part` leaves them out.
+    pub(crate) left_out: Vec<String>,
     pub(crate) entries: Vec<Entry>,
     /// The count of the full applies of an intent file that the check ran.
     pub(crate) applies: usize,
@@ -115,7 +117,8 @@ impl Checker<'_> {
         } else {
             self.equal_files(&outcome)
         };
-        let text = if equal { text } else { Checker::not_run(text, &new, &outcome) };
+        let left_out = Checker::left_out(&new, &outcome);
+        let text = if equal { text } else { Checker::not_run(text, &left_out) };
         let map = Build {
             old: &old,
             new: &new,
@@ -130,6 +133,7 @@ impl Checker<'_> {
             accepted: equal,
             pairs,
             part,
+            left_out,
             entries,
             applies: 1,
         };
@@ -140,13 +144,7 @@ impl Checker<'_> {
     /// leaves out: the coarse rule reads the token map of a result that equals the new file,
     /// so a file that differs (a false statement gives no edit) gets its coarse answers only
     /// in a run where it is equal.
-    fn not_run(text: String, kept: &Files, outcome: &Outcome) -> String {
-        let left: Vec<&String> = outcome
-            .files
-            .texts
-            .keys()
-            .filter(|path| crate::check::FileDiff::is_rust(path) && !kept.texts.contains_key(*path))
-            .collect();
+    fn not_run(text: String, left: &[String]) -> String {
         if left.is_empty() {
             return text;
         }
@@ -161,6 +159,17 @@ impl Checker<'_> {
             Some(at) => format!("{}\n{}{}", &text[..at], lines, &text[at + 1..]),
             None => text + &lines,
         }
+    }
+
+    /// The Rust files of the result that the files `kept` leave out.
+    fn left_out(kept: &Files, outcome: &Outcome) -> Vec<String> {
+        outcome
+            .files
+            .texts
+            .keys()
+            .filter(|path| crate::check::FileDiff::is_rust(path) && !kept.texts.contains_key(*path))
+            .cloned()
+            .collect()
     }
 
     /// The old files and the new files with no file whose result differs from the new file.

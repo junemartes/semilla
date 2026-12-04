@@ -84,6 +84,8 @@ pub(crate) struct View<'a> {
     pub(crate) signed: Vec<(char, Spot)>,
     /// The statement whose unit the view writes.
     pub(crate) at_stmt: Option<usize>,
+    /// The changed lines (see `viewcover.rs`): a diff of the view never keeps one.
+    pub(crate) changed_lines: BTreeSet<crate::viewcover::SideLine>,
 }
 
 impl Counts {
@@ -169,6 +171,7 @@ impl Review<'_> {
             sees: BTreeMap::new(),
             signed: Vec::new(),
             at_stmt: None,
+            changed_lines: crate::viewcover::Cover { review: self }.changed_lines(),
         };
         self.entries.iter().for_each(|entry| view.entry(entry, 0));
         view
@@ -259,10 +262,12 @@ impl View<'_> {
         self.counts.removed = removed;
     }
 
-    /// The place and the lines of one removed node.
+    /// The place and the lines of one removed node, with each line that the view shows already
+    /// left out.
     fn removed_node(&mut self, at: &(String, usize), indent: usize) {
         let _ = writeln!(self.out, "{}- {}", " ".repeat(indent), self.place(std::slice::from_ref(at), true));
         let lines = self.full(at, true);
+        let lines = self.once(lines);
         self.write(&lines, indent);
     }
 

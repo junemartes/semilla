@@ -107,7 +107,7 @@ fn code_that_a_wrap_takes_into_a_new_block_of_one_function_keeps_its_inner_nodes
 }
 
 /// The last line of the property of the view lines of an accepted file.
-fn view_lines(old: &str, new: &str, text: &str) -> String {
+pub(crate) fn view_lines(old: &str, new: &str, text: &str) -> String {
     let trees = Trees::of(old, new);
     let verdict = trees.mapping(text).check();
     assert!(verdict.accepted(), "{}", verdict.report());

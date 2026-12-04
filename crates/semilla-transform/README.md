@@ -1274,3 +1274,43 @@ Worse, or lost:
 - **`add KIND NAME` in a scope of several files** adds the one new item of the name in each
   file of the scope that has one (an `add` applies at each site); a file with two such items
   needs a narrower scope. With an anchor, the anchor names the one place.
+
+## Part 23
+
+- **A diff of the view never keeps a changed line** (`viewcover.rs`, `viewunit.rs`). A line is
+  changed when the smallest voter that holds it whole changes it. Two lines with equal texts
+  are one line of a diff of the view only when neither is changed. Before, the diff of a
+  function and the diff of a group inside it aligned equal texts (`"{out}"`, `);`) in two ways,
+  so the group changed a line that the function diff kept, and the view printed it 0 times.
+  An old line and a new line whose tokens a statement removes and writes each stay lines that
+  can align by their texts inside one unit: a rule that never aligns them was tried, and it
+  moved the ties of a different real file to a new missing line.
+- **A removed node prints only the lines that the view does not show already** (`review.rs`).
+  The code of a `remove` that no unit shows (an inner `remove` of a removed function) leaves out
+  each line that the function printed: a line prints one time.
+- **A plain comment above old code that moves joins that run** (`viewfold.rs`): in a new or a
+  removed node, the comment line goes into the note "… N lines, moved to …" with the code under
+  it, and is not a removed or an added line.
+- **A changed line of the text diff** (`textdiff.rs`). An extra line of the command `lines` is a
+  line that the view prints with a sign and that is no line of the text diff of its file: an old
+  file with its new path, and an added or a removed file whole. The text diff is one longest
+  common run of the lines (equal bytes) when the product of the line counts is at most 4,000,000;
+  above it, the equal start and end, and then the parts between the lines that occur one time
+  on each side, in the longest chain of their order. A line of a comment, a new indent, and a
+  line whose tokens move to a different line are lines of the text diff. The extra lines that
+  stay on the dogfood trees are lines that the text diff aligns with an equal text of a
+  different node (a `);` of a removed assert and a `);` of a new assert, the `}` of a removed
+  function): the view follows the statements there, and that is right.
+- **`pairs` and `review` for one part of a change** (`main.rs`, `mapping.rs`). When a Rust file
+  differs, the commands print the check, then the pairs or the view of each file whose result
+  equals the new file, with a line that names the files left out. The library gives them as
+  `part_pairs_text` and `part_review`.
+- **`inventory` compares tokens** (`inventory.rs`): a part compares by its tokens with no end `,`
+  (the spaces do not count), and a unit with no end `,` of a list. A unit whose parts are equal
+  names its first token that differs (a parameter, an attribute, a string), and the plain
+  comments only when the tokens are equal.
+- **Not built in this part:** the coarse rule inside one statement on a file that differs. It
+  can run: a statement and its own image (the text that it writes in the result) are enough, so
+  the map of the result file can stand for the new file. It needs a second build of the pairs
+  on the result files. A moved and changed statement inside a new node whose old lines a
+  different pair holds still prints 0 times in one real file.

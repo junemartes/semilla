@@ -16,8 +16,13 @@
 //! - The view prints each old line that is changed exactly one time with `-` and each new line
 //!   that is changed exactly one time with `+`, or counts it one time in a note of new or removed
 //!   code above a limit or of a table of literals. A missing line is a changed line that the
-//!   view does not print or count exactly one time; an extra line is a line that the view prints
-//!   with a sign and that is no changed line.
+//!   view does not print or count exactly one time.
+//! - A diff of the view never keeps a changed line: two lines with equal texts are one line of
+//!   a diff only when neither is changed, so each diff that holds a changed line prints it, also
+//!   when a larger diff aligns equal texts in a different way than the smallest voter.
+//! - An extra line is a line that the view prints with a sign and that is no line of the text
+//!   diff of its file (see `textdiff.rs`: a line of a comment and a line whose tokens only move to
+//!   a different line are lines of the text diff).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -27,6 +32,7 @@ use crate::pairlist::{Frame, Pair, Place};
 use crate::pairs::Kind as PairKind;
 use crate::review::Review;
 use crate::shown::Shown as _;
+use crate::textdiff::TextDiff;
 use crate::viewplan::Plan;
 
 /// A line of one side: true for the old side, the file, and the number from 1.
@@ -40,7 +46,7 @@ pub struct ViewLines {
     pub new: usize,
     /// The changed lines that the view does not print or count exactly one time.
     pub missing: Vec<SideLine>,
-    /// The lines that the view prints with a sign and that are not changed.
+    /// The lines that the view prints with a sign and that are no line of the text diff.
     pub extra: Vec<SideLine>,
     /// The changed lines that the view prints or counts more than one time (also missing).
     pub twice: Vec<SideLine>,
@@ -149,21 +155,37 @@ impl<'a> Texts<'a> {
 }
 
 impl Cover<'_> {
-    /// The property of the view lines.
-    pub(crate) fn lines(&self) -> ViewLines {
-        let review = self.review;
+    /// The changed lines: each line that the smallest voter that holds it whole changes.
+    /// A diff of the view never keeps such a line, so each diff that holds it prints it.
+    pub(crate) fn changed_lines(&self) -> BTreeSet<SideLine> {
+        let pairs = self.list();
+        let texts = Texts::of(self.review, &pairs);
+        self.wanted(&self.ballots(&pairs, &texts), &texts)
+    }
+
+    fn list(&self) -> Vec<Pair> {
         let frame = Frame {
-            entries: review.entries,
-            text: review.text,
+            entries: self.review.entries,
+            text: self.review.text,
         };
-        let pairs = review.pairs.list(&frame);
-        let texts = Texts::of(review, &pairs);
-        let ballots = self.ballots(&pairs, &texts);
-        let wanted: BTreeSet<SideLine> = ballots
+        self.review.pairs.list(&frame)
+    }
+
+    fn wanted(&self, ballots: &BTreeMap<SideLine, Vec<Vote>>, texts: &Texts) -> BTreeSet<SideLine> {
+        ballots
             .iter()
             .filter(|(line, votes)| !texts.blank(line) && Cover::changed(votes, self.review.pairs.no_tokens(line.0, &line.1, line.2)))
             .map(|(line, _)| line.clone())
-            .collect();
+            .collect()
+    }
+
+    /// The property of the view lines.
+    pub(crate) fn lines(&self) -> ViewLines {
+        let review = self.review;
+        let pairs = self.list();
+        let texts = Texts::of(review, &pairs);
+        let ballots = self.ballots(&pairs, &texts);
+        let wanted = self.wanted(&ballots, &texts);
         let printed = review
             .signed()
             .into_iter()
@@ -201,9 +223,10 @@ impl Cover<'_> {
             format!("printed {} times; voters: {}", printed.get(line).copied().unwrap_or(0), kinds.join(", "))
         });
         let twice = wanted.iter().filter(|line| printed.get(*line).is_some_and(|n| *n > 1)).cloned().collect();
+        let diffed = self.diffed(&pairs);
         let extra = printed
             .keys()
-            .filter(|line| files.contains(&line.1) && !wanted.contains(*line) && !texts.blank(line))
+            .filter(|line| files.contains(&line.1) && !diffed.contains(*line) && !texts.blank(line))
             .cloned()
             .collect();
         ViewLines {
@@ -214,6 +237,39 @@ impl Cover<'_> {
             twice,
             first,
         }
+    }
+
+    /// The lines of the text diff of each file of the pairs (see `textdiff.rs`): an old file
+    /// with its new path, a removed file and an added file whole.
+    fn diffed<'a>(&'a self, pairs: &[Pair]) -> BTreeSet<SideLine> {
+        let (old, new) = (&self.review.old.texts, &self.review.new.texts);
+        let renames = &self.review.pairs.renames;
+        let to_new = |path: &String| renames.get(path).unwrap_or(path).clone();
+        let olds: BTreeSet<&String> = pairs.iter().flat_map(|pair| &pair.old).map(|place| &place.file).collect();
+        let news: BTreeSet<&String> = pairs.iter().flat_map(|pair| &pair.new).map(|place| &place.file).collect();
+        let partner = |path: &String| old.keys().find(|o| to_new(o) == *path && (o == &path || renames.contains_key(*o)));
+        let pairs_of = olds
+            .iter()
+            .map(|o| (Some((*o).clone()), new.contains_key(&to_new(o)).then(|| to_new(o))))
+            .chain(news.iter().map(|n| (partner(n).cloned(), Some((*n).clone()))));
+        pairs_of
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .flat_map(|(o, n)| {
+                let text = |side: &'a BTreeMap<String, String>, path: &Option<String>| -> &'a str {
+                    path.as_ref().and_then(|p| side.get(p)).map_or("", String::as_str)
+                };
+                let diff = TextDiff::of(text(old, &o), text(new, &n));
+                let lines = |flags: Vec<bool>, path: Option<String>, is_old: bool| {
+                    flags
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(_, changed)| *changed)
+                        .filter_map(move |(k, _)| Some((is_old, path.clone()?, k + 1)))
+                };
+                lines(diff.old, o, true).chain(lines(diff.new, n, false)).collect::<Vec<_>>()
+            })
+            .collect()
     }
 
     /// The votes of the pairs on each line of the two trees.

@@ -127,7 +127,9 @@ impl Command {
         lines.complete()
     }
 
-    /// `pairs` and `review`: only for a file whose result equals the new tree; else the check.
+    /// `pairs` and `review`: for each file whose result equals the new file. When a file
+    /// differs, the check, then the pairs or the view of the equal files, with the files that
+    /// it leaves out.
     fn after_check(&self, verdict: &Verdict) -> bool {
         let shown = if self.name == "pairs" {
             verdict.pairs_text().zip(verdict.measure()).map(|(pairs, measure)| pairs + &measure)
@@ -136,6 +138,20 @@ impl Command {
         };
         let Some(shown) = shown else {
             print!("{}", verdict.report());
+            let part = if self.name == "pairs" {
+                verdict.part_pairs_text()
+            } else {
+                verdict.part_review()
+            };
+            if let Some((text, left)) = part {
+                let names: Vec<String> = left.iter().map(|path| format!("\"{path}\"")).collect();
+                println!(
+                    "the {} of the files whose result equals the new file; left out: {}",
+                    self.name,
+                    names.join(", ")
+                );
+                print!("{text}");
+            }
             return false;
         };
         if !verdict.accepted() {

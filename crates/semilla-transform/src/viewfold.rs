@@ -144,15 +144,33 @@ impl View<'_> {
                 [first, ..] => (*first).clone(),
             }
         };
-        // A line with no token joins the run of the line before it.
-        let lined: Vec<Lined> = span
-            .into_iter()
-            .scan(Class::Own, |last, (line, text)| {
-                let class = class_of(line);
-                if class != Class::Blank {
-                    *last = class;
+        // A plain comment line belongs to the code after it: above old code that moves, it joins
+        // that run. Else a line with no token joins the run of the line before it.
+        let raw: Vec<(usize, String, Class)> = span.into_iter().map(|(line, text)| (line, text.clone(), class_of(line))).collect();
+        let next: Vec<Option<Class>> = raw
+            .iter()
+            .rev()
+            .scan(None, |after: &mut Option<Class>, (_, _, class)| {
+                if *class != Class::Blank {
+                    *after = Some(class.clone());
                 }
-                Some((line, text, last.clone()))
+                Some(after.clone())
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let lined: Vec<Lined> = raw
+            .into_iter()
+            .zip(next)
+            .scan(Class::Own, |last, ((line, text, class), next)| {
+                let class = match (class, next) {
+                    (Class::Blank, Some(next @ Class::Carried(..))) if !text.trim().is_empty() => next,
+                    (Class::Blank, _) => last.clone(),
+                    (class, _) => class,
+                };
+                *last = class.clone();
+                Some((line, text, class))
             })
             .collect();
         let sign = if old { '-' } else { '+' };

@@ -86,6 +86,8 @@ pub(crate) struct Pairs {
     /// For each line of one side (`true`: old): the smallest unit whose side holds it whole,
     /// and true when a statement removes or writes each of its tokens (see `pairlines.rs`).
     pub(crate) own_lines: BTreeMap<(bool, String, usize), (usize, bool)>,
+    /// The new path of each old file that a statement moves.
+    pub(crate) renames: BTreeMap<String, String>,
 }
 
 /// A pair of parents: the old file and parent, the new file and parent.
@@ -106,6 +108,7 @@ impl Pairs {
             pending: (Vec::new(), Vec::new()),
             file_moves: file_moves.clone(),
             own_lines: BTreeMap::new(),
+            renames: renames.clone(),
         };
         let olds: Vec<String> = pairs.old_els.keys().cloned().collect();
         let news: Vec<String> = pairs.new_els.keys().cloned().collect();

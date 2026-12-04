@@ -129,7 +129,12 @@ impl View<'_> {
             new: (&b, new.first().map_or(1, |line| line.0)),
             files: (&ofile, &nfile),
         }
-        .hunks_by(|ol, nl| pairs.same_line((&ofile, ol), (&nfile, nl)));
+        .hunks_by(|ol, nl| {
+            let changed = &self.changed_lines;
+            pairs.same_line((&ofile, ol), (&nfile, nl))
+                && !changed.contains(&(true, ofile.clone(), ol))
+                && !changed.contains(&(false, nfile.clone(), nl))
+        });
         // The lines of a moved unit that a different place holds print with that unit, and an
         // empty line between such units is layout.
         let carried_in = |sign: char, spot: &Spot, text: &str| {
@@ -147,7 +152,7 @@ impl View<'_> {
 
     /// The lines of a diff with each changed line that the view shows already left out: an old
     /// line goes, a new line stays as a kept line, so each changed line shows one time.
-    fn once(&self, hunks: Vec<Line>) -> Vec<Line> {
+    pub(crate) fn once(&self, hunks: Vec<Line>) -> Vec<Line> {
         let shown: BTreeSet<(char, &Spot)> = self.signed.iter().map(|(sign, spot)| (*sign, spot)).collect();
         hunks
             .into_iter()

@@ -29,7 +29,7 @@ form only when its check accepts that form; else it names the kind of statement 
   with a name, an impl, a `mod m { … }`) that one statement removes and a different one adds are a
   `move`; a run that goes into a new block is a
   `wrap` (also one statement: a `replace` that writes it again is coarse); the body of a removed fn at its call is an `inline`. An equal `///` line is layout.
-  Equal statements, `mod NAME;`, and macro calls under two statements are a note ("possibly moved"): say `move` where the code moved. A file that differs gets no coarse check.
+  Equal statements, `mod NAME;`, and macro calls under two statements are a note ("possibly moved"): say `move` where the code moved. A file that differs gets no coarse check; `pairs` and `review` show each other file.
 
 ## The statements
 
