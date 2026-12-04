@@ -18,17 +18,21 @@ impl App {
     pub(crate) fn expand_macros(&mut self, step: Option<usize>, commit: Option<&str>) -> Result<String> {
         let (one, _) = self.named_step(step, commit)?;
         let (units, trees) = self.expansion_sides(&one.base_tree, &one.head_tree)?;
-        // [R119-2] The renames of pass A: the outcome of the check of the step.
-        let renames = self
-            .check_set(&one, false)?
-            .outcomes
-            .into_iter()
-            .next()
-            .map_or_default(|outcome| outcome.renames);
+        // [R147-1] The calls pair by the map of the tree intent file of the step.
+        let map = match one.steps.first().and_then(|step| Some((step, step.agent.tree_intent.as_ref()?))) {
+            Some((step, file)) => {
+                let (_, _, pairs, origins) = self.tree_form(step, file)?;
+                Some((pairs, origins))
+            }
+            None => None,
+        };
         let versions = semilla_verify::macros::Versions {
             units: [&units[0], &units[1]],
             trees: [&trees[0], &trees[1]],
-            renames: &renames,
+            map: map.as_ref().map(|(pairs, origins)| semilla_verify::macros::TreeMap {
+                pairs: pairs.as_slice(),
+                origins: origins.as_ref(),
+            }),
         };
         // [R127-7] The outcome of the check of the step is in the store by the digest of its inputs.
         let store = crate::recstore::PhaseDb::of(&self.repo.cache_dir(), &one.base_tree, &one.head_tree);

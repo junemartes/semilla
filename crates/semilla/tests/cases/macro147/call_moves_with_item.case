@@ -1,0 +1,87 @@
+note: control: a function with a macro call moves after the next function; the call pairs with its old call and its expansion is equal, so no call has a difference of expanded code
+must_match: Macro calls with a difference of expanded code: 0
+command: expand --macros --step 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn list() -> Vec<u32> {
+    vec![1, 2]
+}
+
+pub fn other() -> u32 {
+    3
+}
+=== new src/lib.rs
+pub fn other() -> u32 {
+    3
+}
+
+pub fn list() -> Vec<u32> {
+    vec![1, 2]
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The function `list` moves after `other`." {
+    move { pub fn list() -> Vec<u32> { … } } to after { pub fn other() -> u32 { … } }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 1; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 3, copied 0
+flags: none
+
+contents:
+step "The function `list` moves after `other`."
+  [1] move { pub fn list() -> Vec<u32> { … } } to after { pub fn other() -> u32 { … }  …  (moved 3)
+
+step "The function `list` moves after `other`."
+  [1] move { pub fn list() -> Vec<u32> { … } } to after { pub fn other() -> u32 { … } }
+      moved src/lib.rs:1-3 fn list -> src/lib.rs:5-7 fn list
+           5  pub fn list() -> Vec<u32> {
+           6      vec![1, 2]
+           7  }
+=== command semilla expand --macros --step 0
+exit: 0
+Macro calls with a difference of expanded code: 0 (design 118: data only; no result of the step reads it)
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 3, copied 0
+  flags: none
+  contents:
+  step "The function `list` moves after `other`."
+    [1] move { pub fn list() -> Vec<u32> { … } } to after { pub fn other() -> u32 { … }  …  (moved 3)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `probe::list` (src/lib.rs:5): equivalent (proved by equal MIR)
+        public API: `probe::list` changes, and a different crate can use it (in `probe::list`)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "The function `list` moves after `other`."
+   └─ ~ [1] move { pub fn list() -> Vec<u32> { … } } to after { pub fn other() -> u32 { … } }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      └─ → moved src/lib.rs:1-3 fn list -> src/lib.rs:5-7 fn list
+

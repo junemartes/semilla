@@ -17,6 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::macros::{Definition, MacroRecord};
+use semilla_core::treejudge::PairPlaces;
 use semilla_syntax::{Edit, Workspace};
 
 use super::compare::Virtual;
@@ -119,24 +120,39 @@ pub(crate) struct At {
     pub(crate) edit: Edit,
 }
 
-/// The source ranges that pass A gives as changed, and the changed files, of a step.
+/// The changed byte ranges of each file of one side, each with the statements of its pair.
+pub(super) type Ranges = BTreeMap<String, Vec<((usize, usize), Vec<usize>)>>;
+
+/// [R147-2] The source ranges that a statement of the tree intent file changes, and the changed
+/// files, of a step.
 pub(super) struct Changed {
-    ranges: [BTreeMap<String, Vec<(usize, usize)>>; 2],
+    /// The changed byte ranges of each file of each side, each with its statements.
+    pub(super) ranges: [Ranges; 2],
     files: BTreeSet<String>,
-    crates: [BTreeMap<String, semilla_syntax::CrateInfo>; 2],
+    pub(super) crates: [BTreeMap<String, semilla_syntax::CrateInfo>; 2],
 }
 
 impl Changed {
-    pub(super) fn new(trees: [&Workspace; 2], edits: &[Edit]) -> Changed {
-        let ranges = [0, 1].map(|side| {
-            let mut out: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
-            edits
-                .iter()
-                .filter(|edit| edit.view != semilla_core::View::File)
-                .filter_map(|edit| super::ranges::Part { trees, edit, side }.ranges())
-                .for_each(|(file, ranges)| out.entry(file).or_default().extend(ranges));
-            out
-        });
+    /// [R147-2] The changed ranges of each side are the places of the pairs of the tree intent
+    /// file that a statement of code writes, removes, or carries (the pairs that only hold a
+    /// changed pair, the kept pairs, and the pairs of a comment statement do not count).
+    pub(super) fn new(trees: [&Workspace; 2], pairs: &[PairPlaces]) -> Changed {
+        let mut ranges: [Ranges; 2] = Default::default();
+        pairs
+            .iter()
+            .filter(|pair| pair.code)
+            .flat_map(|pair| {
+                pair.places
+                    .iter()
+                    .zip(&pair.bytes)
+                    .map(move |(place, bytes)| (place, bytes, &pair.statements))
+            })
+            .for_each(|(place, bytes, statements)| {
+                ranges[usize::from(!place.old)]
+                    .entry(place.file.clone())
+                    .or_default()
+                    .push((*bytes, statements.clone()));
+            });
         let files = trees[0]
             .files
             .iter()
@@ -148,11 +164,11 @@ impl Changed {
         Changed { ranges, files, crates }
     }
 
-    /// True if a source range of a side overlaps a changed node of pass A.
+    /// True if a source range of a side overlaps a changed range.
     fn overlaps(&self, side: usize, file: &str, (start, end): (usize, usize)) -> bool {
         self.ranges[side]
             .get(file)
-            .is_some_and(|ranges| ranges.iter().any(|(from, to)| *from < end.max(start + 1) && start < *to))
+            .is_some_and(|ranges| ranges.iter().any(|((from, to), _)| *from < end.max(start + 1) && start < *to))
     }
 
     /// The cause of a change of a member crate: a changed file of its package or of a member

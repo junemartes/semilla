@@ -100,6 +100,7 @@ exit: 0
 Macro calls with a difference of expanded code: 5 (design 118: data only; no result of the step reads it)
 
 `unit` at src/lib.rs:8
+  direct changes: [1] the definition of the macro `unit` changes
   differences: 1 open: a changed definition
   open: a changed definition (1 of 1):
     old: 1
@@ -110,6 +111,7 @@ Macro calls with a difference of expanded code: 5 (design 118: data only; no res
     changed inputs: none
 
 `unit` at src/lib.rs:12
+  direct changes: [1] the definition of the macro `unit` changes
   differences: 1 open: a changed definition
   open: a changed definition (1 of 1):
     old: 1
@@ -120,6 +122,7 @@ Macro calls with a difference of expanded code: 5 (design 118: data only; no res
     changed inputs: none
 
 `unit` at src/lib.rs:16
+  direct changes: [1] the definition of the macro `unit` changes
   differences: 1 open: a changed definition
   open: a changed definition (1 of 1):
     old: 1
@@ -130,6 +133,7 @@ Macro calls with a difference of expanded code: 5 (design 118: data only; no res
     changed inputs: none
 
 `unit` at src/lib.rs:20
+  direct changes: [1] the definition of the macro `unit` changes
   differences: 1 open: a changed definition
   open: a changed definition (1 of 1):
     old: 1
@@ -140,6 +144,7 @@ Macro calls with a difference of expanded code: 5 (design 118: data only; no res
     changed inputs: none
 
 `unit` at src/lib.rs:24
+  direct changes: [1] the definition of the macro `unit` changes
   differences: 1 open: a changed definition
   open: a changed definition (1 of 1):
     old: 1

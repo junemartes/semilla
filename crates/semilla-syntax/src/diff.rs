@@ -526,13 +526,24 @@ pub const MATCH_RUNS: &str = "the syntax match of Semilla";
 /// counts one run of the syntax match of Semilla.
 pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (Vec<Edit>, BodyMaps) {
     semilla_core::timing::count(MATCH_RUNS, "runs", 1);
-    diff_other_maps(before, after, renames)
+    diff_any_maps(before, after, renames)
 }
 
-/// [R143-11] The edits and the statement maps of two trees that are not the two source trees of a
-/// step: the expanded code of the macro calls of the two sides, or two trees of a session check.
-/// Such a compare is no match of the step, so it does not count a run of the syntax match.
-pub fn diff_other_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (Vec<Edit>, BodyMaps) {
+/// [R147-1] The name of the count of the runs of the syntax match of expanded code in the timing
+/// lines.
+pub const EXPANDED_RUNS: &str = "the syntax match of expanded code";
+
+/// [R143-11] [R147-1] The edits and the statement maps of two trees of expanded code: the
+/// virtual crates of the expansions of the macro calls of the two sides. Such a compare is no
+/// match of two source trees, so it counts a run of its own. Two source trees (of a step, or of a
+/// session check) use [`diff_maps`], which counts a run of the syntax match of Semilla.
+pub fn diff_expanded_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (Vec<Edit>, BodyMaps) {
+    semilla_core::timing::count(EXPANDED_RUNS, "runs", 1);
+    diff_any_maps(before, after, renames)
+}
+
+/// The edits and the statement maps of two trees, with no count.
+fn diff_any_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (Vec<Edit>, BodyMaps) {
     let mut maps = BodyMaps::default();
     let mut edits = Vec::new();
     let mut matched_after = BTreeSet::new();

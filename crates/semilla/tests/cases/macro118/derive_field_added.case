@@ -54,6 +54,7 @@ exit: 0
 Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
 
 `derive` at src/lib.rs:1
+  direct changes: [1] the input of the call changes
   differences: 3 from an edit, 1 follows
   from an edit (1 of 3):
     old: Point  {

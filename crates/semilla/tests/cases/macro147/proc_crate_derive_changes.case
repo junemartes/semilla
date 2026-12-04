@@ -1,0 +1,175 @@
+note: R147-2 (b): the code of a derive of a proc macro crate of the workspace changes; the derive call has a changed expansion with the proc macro crate as its direct change; the function-like call of the same crate has an equal expansion and no line
+must_match: the code of the proc macro crate `pm` changes
+must_not_match: `answer` at
+command: expand --macros --step 0
+command: verify
+=== both Cargo.toml
+[workspace]
+members = ["probe", "pm"]
+resolver = "2"
+=== both pm/Cargo.toml
+[package]
+name = "pm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+proc-macro = true
+=== both probe/Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+pm = { path = "../pm" }
+=== old pm/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+
+#[proc_macro_derive(Named)]
+pub fn named(item: TokenStream) -> TokenStream {
+    let name = item
+        .into_iter()
+        .filter_map(|tree| match tree {
+            TokenTree::Ident(word) => Some(word.to_string()),
+            _ => None,
+        })
+        .skip_while(|word| word != "struct")
+        .nth(1)
+        .unwrap();
+    format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
+}
+
+#[proc_macro]
+pub fn answer(_item: TokenStream) -> TokenStream {
+    "42".parse().unwrap()
+}
+=== new pm/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+
+#[proc_macro_derive(Named)]
+pub fn named(item: TokenStream) -> TokenStream {
+    let name = item
+        .into_iter()
+        .filter_map(|tree| match tree {
+            TokenTree::Ident(word) => Some(word.to_string()),
+            _ => None,
+        })
+        .skip_while(|word| word != "struct")
+        .nth(1)
+        .unwrap();
+    format!("impl {name} {{ pub fn name() -> &'static str {{ \"type {name}\" }} }}").parse().unwrap()
+}
+
+#[proc_macro]
+pub fn answer(_item: TokenStream) -> TokenStream {
+    "42".parse().unwrap()
+}
+=== both probe/src/lib.rs
+#[derive(pm::Named)]
+pub struct Point {
+    pub x: i32,
+}
+
+pub fn answer() -> u32 {
+    pm::answer!()
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The name of a type starts with the word type." {
+    file "pm/src/lib.rs" {
+        replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } => { "impl {name} {{ pub fn name() -> &'static str {{ \"type {name}\" }} }}" }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The name of a type starts with the word type."
+  [1] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } = …  (changed -1 +1)
+
+step "The name of a type starts with the word type."
+  file "pm/src/lib.rs"
+    [1] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } => { "impl {name} {{
+        pub fn name() -> &'static str {{ \"type {name}\" }} }}" }
+        pm/src/lib.rs:14 -> 14 fn named
+        -   14  format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
+        +   14  format!("impl {name} {{ pub fn name() -> &'static str {{ \"type {name}\" }} }}").parse().unwrap()
+=== command semilla expand --macros --step 0
+exit: 0
+Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
+
+`format` at pm/src/lib.rs:14
+  direct changes: none
+  differences: 1 follows
+  follows (1 of 1):
+    old: format_args!("impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}",
+                                      name  )
+    new: format_args!("impl {0} {{ pub fn name() -> &\'static str {{ \"type {0}\" }} }}",
+                                      name  )
+    origins: none
+    chain: format! (crate `alloc`); $crate::__export::format_args! (crate `core`)
+    changed definitions: none
+    changed inputs: pm/src/lib.rs:14
+
+`derive` at probe/src/lib.rs:1
+  direct changes: [1] the code of the proc macro crate `pm` changes
+  differences: 1 open: a changed definition
+  open: a changed definition (1 of 1):
+    old: "Point"
+    new: "type Point"
+    origins: none
+    chain: #[derive] (crate `core`); #[derive(pm::Named)] (pm/src/lib.rs:4)
+    changed definitions: `pm::Named`: proc macro crate `pm`: the step changes `pm/src/lib.rs`
+    changed inputs: none
+
+Changed definitions:
+  `pm::Named` (pm/src/lib.rs:4): proc macro crate `pm`: the step changes `pm/src/lib.rs`
+  `pm::answer` (pm/src/lib.rs:18): proc macro crate `pm`: the step changes `pm/src/lib.rs`
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+! build code changed in step 0 (pm/src/lib.rs). The check ran it in the sandbox. It can change each result from step 0 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The name of a type starts with the word type."
+    [1] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } = …  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `pm::named` (pm/src/lib.rs:4): same structure: 1 changed `construct` point; MIR changes
+              ~ construct `{name}` (pm/src/lib.rs:-14, pm/src/lib.rs:14): callees −`core::fmt::Arguments::<'_>::new::<54, 1>` +`core::fmt::Arguments::<'_>::new::<59, 1>`
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed `format!("impl {name} {{ pub fn name() -> &'static str {{ \"type {name}\" }} }}")` (pm/src/lib.rs:14): changed literal `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}"` → `"impl {0} {{ pub fn name() -> &\'static str {{ \"type {0}\" }} }}"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]
+  map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `probe::Point::name` (probe/src/lib.rs:1): no pair of the intent file holds a cause that the dependence data names
+    expansion changed `derive `pm::Named`` (probe/src/lib.rs:1): changed literal `"Point"` → `"type Point"` at `probe::Point::name/tail` [semantics]; no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement · build code changed from step 0
+
+~ change set
+└─ ~ step 0 "The name of a type starts with the word type."
+   └─ ~ [1] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } => { "impl {name} {{ pub fn name() -> &'static str {{ \"type {name}\" }} }}" }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed pm/src/lib.rs:3-15 fn named -> pm/src/lib.rs:3-15 fn named
+      └─ ~ changed pm/src/lib.rs:14-14 expr `format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\"  …). …` -> pm/src/lib.rs:14-14 expr `format!("impl {name} {{ pub fn name() -> &'static str {{ \"type {nam …). …`
+

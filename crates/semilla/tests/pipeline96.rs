@@ -252,8 +252,8 @@ fn the_compare_of_expanded_code_computes_each_item_range_one_time_and_a_stored_s
     // of each item of each side come one time for each unit, not one time for each call.
     assert_eq!(count(&err, "the compare of the expanded code", "times"), 1, "{err}");
     assert_eq!(count(&err, STORED, "computed"), 1, "{err}");
-    assert_eq!(count(&err, PLACES, "line indexes"), 62, "{err}");
-    assert_eq!(count(&err, PLACES, "item ranges"), 60, "{err}");
+    assert_eq!(count(&err, PLACES, "line indexes"), 58, "{err}");
+    assert_eq!(count(&err, PLACES, "item ranges"), 56, "{err}");
     // R127-7: the same step again reads the outcome of the compare from the store: no compare and
     // no item range. The key of the stored compare reads the line index of each file.
     let (code, _, _) = semilla(&repo, &["undo"]);

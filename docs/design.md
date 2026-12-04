@@ -17399,3 +17399,35 @@ Date: 2026-12-04.
 ### 146.3 Limits
 
 - The `status` message for an edit in the working tree with no commit ("the working tree has an edit after the last step. …") does not name the difference: the next line of the output is the result line, and the message keeps its text.
+
+## 147. Macros part 1: the pair of a macro call and its direct changes from the tree intent file
+
+Date: 2026-12-04.
+
+**The decision of the user.** The syntax tree diff of a step is fully checked. Code that a macro makes is an indirect change: Semilla detects the direct change of a macro (a statement in its definition, in the code of its proc macro crate, or in the input of a call), and the compiler lists the consequences. Semilla matches no expanded code and makes no cause by a guess.
+
+**The defect.** The compare of the expanded code (design 118, 119) paired the macro calls of the two versions by the node pairs of `diff_other_maps` on the two SOURCE trees of a step, then by a longest common list of call texts. That is a syntax match of Semilla on the two source trees, and it did not count as one (R143-11).
+
+### 147.1 The definitions as built
+
+1. [R147-1] **The pair of a macro call comes from the tree intent file.**
+   - The check of the library gives the origin of each token of the new tree (`Verdict::range_origin` over each changed Rust file of the new tree). The app keeps it as data (`semilla_core::treeorigins::TokenOrigins`: an old token by its file and bytes, or the statement that writes the token) with the pairs of the file, and gives it to the oracle (`BodyOracle::tree_origins`). A comment and a trailing `,` that the compare does not count are no token of a call. A file that the check does not read keeps each token at the same bytes.
+   - A call of the new source pairs with the one old call whose place holds each old token of the call, when these tokens are in the order of the old file. A call whose tokens a statement writes has no old partner; an old call that no new call takes has no new partner. A call in moved, copied, or carried code pairs with its old call (a copy and its source pair with the same old call). A call that an expansion makes belongs to the source call that makes it (the first expansion of its chain).
+   - A call with no place in a file of the tree (a pass of the compiler) has no tokens: such calls of one kind and one macro name pair in the order of the record when the two sides have the same count.
+   - The changed source ranges of the compare are the places of the pairs of the file that a statement of code writes, removes, or carries (`PairPlaces::code`).
+   - No function of `semilla-syntax` that matches two trees runs on the two source trees of a step without a count: `diff_maps` counts a run of the syntax match of Semilla; the compare of two trees of expanded code (`diff_expanded_maps`, the virtual crates of the expansions) counts its own runs under "the syntax match of expanded code". The runner check `no_syntax_match` reads the first count.
+2. [R147-2] **A direct change of a macro call is a statement of the tree intent file** (`macros::Direct`), with its kind from the macro record of the compiler and the crates of cargo, with no rule on a name:
+   - (a) a statement with a pair in the definition of a macro of the chain of the call (a definition of the kind `rules`, at its place): "the definition of the macro `PATH` changes";
+   - (b) a statement with a pair in a file of a proc macro crate of the workspace that the chain of the call runs (a definition of the kind `proc` whose crate is a member), or of a member that it depends on: "the code of the proc macro crate `C` changes";
+   - (c) a statement with a pair in the input of the call: the range of the call, and for an attribute or a derive the item that holds the call site: "the input of the call changes".
+   - A pair is in a range when it overlaps the range and does not hold more than the range: a statement that moves a module carries a definition and does not change it.
+   - `semilla expand --macros` prints the direct changes of each call with a difference (`direct changes: [N] …`, or `none`).
+
+### 147.2 The cases
+
+The group `macro147/` (each with `expand --macros --step 0` and `verify`; most are controls): `rules_definition_two_calls` (a), `proc_crate_derive_changes` and `proc_crate_bang_changes` (b, each with a control call of the same crate), `derive_input_new_field` (c), `call_made_by_expansion` (an inner call belongs to its outer call), `new_and_removed_call`, and the controls `call_moves_with_item` and `call_in_renamed_code` (equal expansions: no call with a difference).
+
+### 147.3 Limits and the next parts
+
+- Not built: the result of a pair of calls with no node of the expansion (definition 3), the made bodies as indirect differences with the direct changes as their causes (definition 4), the note under the statement (definition 5), and the removal of the node compare (`macros/compare.rs`, `ranges.rs`, `output.rs`, the node parts of `class.rs`) and of the virtual step of `expand::compare` (definition 6). Until then, the node compare of two expansions runs on two virtual crates (counted as the syntax match of expanded code).
+- A proc macro crate from outside the workspace whose version changes in the lock file has no statement of the tree intent file: its direct change is a build input (definition 4).

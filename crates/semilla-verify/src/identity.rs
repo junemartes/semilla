@@ -736,7 +736,7 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
         // [R143-11] The check of the virtual crate of an expansion compare matches expanded code.
         let no_map = semilla_syntax::Renames::default();
         followed_names(&if input.step.syntax_only {
-            semilla_syntax::diff_other_maps(input.before, input.after, &no_map).0
+            semilla_syntax::diff_expanded_maps(input.before, input.after, &no_map).0
         } else {
             semilla_syntax::diff(input.before, input.after, &no_map)
         })

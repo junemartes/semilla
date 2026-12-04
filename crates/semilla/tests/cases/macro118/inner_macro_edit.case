@@ -79,6 +79,7 @@ exit: 0
 Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
 
 `outer` at src/lib.rs:14
+  direct changes: [1] the definition of the macro `inner` changes
   differences: 1 open: a changed definition
   open: a changed definition (1 of 1):
     old: 1

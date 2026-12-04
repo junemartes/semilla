@@ -75,9 +75,21 @@ step "The first arm adds 20 and the first call passes 5."
       +   11  pick!(5) + pick!(2) + pick!(3, 4)
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 3 (design 118: data only; no result of the step reads it)
+
+`pick` at src/lib.rs:11 (added)
+  direct changes: [1] the definition of the macro `pick` changes
+  differences: 1 from an edit
+  from an edit (1 of 1):
+    old: (no node)
+    new: 5  +  20
+    origins: new src/lib.rs:11: a copy of a changed range
+    chain: pick! (src/lib.rs:1)
+    changed definitions: `pick`: the `macro_rules!` definition at src/lib.rs:1 changes
+    changed inputs: src/lib.rs:11
 
 `pick` at src/lib.rs:11
+  direct changes: [1] the definition of the macro `pick` changes
   differences: 1 open: a changed definition
   open: a changed definition (1 of 1):
     old: 10
@@ -85,21 +97,15 @@ Macro calls with a difference of expanded code: 2 (design 118: data only; no res
     origins: none
     chain: pick! (src/lib.rs:1)
     changed definitions: `pick`: the `macro_rules!` definition at src/lib.rs:1 changes
-    changed inputs: none
-
-`pick` at src/lib.rs:11
-  differences: 1 from an edit, 1 open: a changed definition
-  from an edit (1 of 1):
-    old: 1
-    new: 5
-    origins: new src/lib.rs:11: a copy of a changed range; old src/lib.rs:11: a copy of a changed range
-    chain: pick! (src/lib.rs:1)
-    changed definitions: `pick`: the `macro_rules!` definition at src/lib.rs:1 changes
     changed inputs: src/lib.rs:11
-  open: a changed definition (1 of 1):
-    old: 10
-    new: 20
-    origins: none
+
+`pick` at src/lib.rs:11 (removed)
+  direct changes: [1] the definition of the macro `pick` changes
+  differences: 1 from an edit
+  from an edit (1 of 1):
+    old: 1  +  10
+    new: (no node)
+    origins: old src/lib.rs:11: a copy of a changed range
     chain: pick! (src/lib.rs:1)
     changed definitions: `pick`: the `macro_rules!` definition at src/lib.rs:1 changes
     changed inputs: src/lib.rs:11
