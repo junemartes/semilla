@@ -17261,3 +17261,18 @@ intent file.
   compiled code of each pair of the file, the causes and the map check, the equal-MIR check
   and the solver for the equivalence of two bodies, the compare of the expanded code and the
   identity plan that it runs, and the reviewer commands.
+
+### 144.6 Removal part 7: the product paths to a step with no tree intent file
+
+- **The next step of `expand`.** `semilla expand` on the working tree (`--step N` with N =
+  the count of the stored steps, `--macros`, or no stored step) checks the working tree as a
+  tree step with the tree intent file of the working tree. With no file, or with a file that
+  the check does not accept, the command gives the text of the reject of `semilla step`, and
+  it runs no build check.
+- **A stored step with no file.** Each check of a stored step (`verify`, `status`, `review`,
+  `tag`, `load`) gives one error line for a step with no tree intent file. Only a store of an
+  earlier version of Semilla holds such a step.
+- **What stays.** The verifier path of a step with no tree intent file and its unit tests.
+  The compare of the expanded code runs a virtual step (`syntax_only`) through this path: the
+  syntax diff, the fact list and its categories, the identity plan, the renames, and the
+  sites. A next part decides which part of the virtual step stays before it cuts the rest.

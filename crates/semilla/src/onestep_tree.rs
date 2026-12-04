@@ -53,7 +53,7 @@ struct TreeStep<'r> {
 impl App {
     /// The tree intent file of the step, or `None` when the repository has no file. A tree
     /// intent file next to a typed intent file is an error.
-    pub(super) fn tree_intent(&self) -> Result<Option<IntentFile>> {
+    pub(crate) fn tree_intent(&self) -> Result<Option<IntentFile>> {
         let path = self.repo.root.join(TREE_INTENT);
         if !path.is_file() {
             return Ok(None);
@@ -75,13 +75,6 @@ impl App {
     /// inventory of the library), and the guide of the file.
     pub(super) fn no_tree_intent(&mut self, request: &StepRequest) -> Result<(String, bool)> {
         let (trees, before) = self.step_trees(request)?;
-        let (old, new) = (self.tree_files(&before)?, self.tree_files(&trees.tree)?);
-        let inventory = semilla_transform::Mapping {
-            old: &old,
-            new: &new,
-            text: "",
-        }
-        .inventory("old");
         let mut text = String::new();
         put_line(
             &mut text,
@@ -91,6 +84,21 @@ impl App {
                 quoted(&request.intent)
             ),
         );
+        text.push_str(&self.no_file_text(&before, &trees.tree)?);
+        Ok((text, false))
+    }
+
+    /// The text of a step with no tree intent file, after the head line: the file that the step
+    /// needs, each changed node that no statement maps, and the guide of the file.
+    fn no_file_text(&self, before: &str, after: &str) -> Result<String> {
+        let (old, new) = (self.tree_files(before)?, self.tree_files(after)?);
+        let inventory = semilla_transform::Mapping {
+            old: &old,
+            new: &new,
+            text: "",
+        }
+        .inventory("old");
+        let mut text = String::new();
         put_line(
             &mut text,
             &format!("the step needs a tree intent file `{TREE_INTENT}`: a list of transformations of the old syntax tree"),
@@ -98,7 +106,28 @@ impl App {
         put_line(&mut text, "not mapped:");
         inventory.text.lines().for_each(|line| put_line(&mut text, &format!("  {line}")));
         put_line(&mut text, "the guide of the file: `semilla intent doc`");
-        Ok((text, false))
+        Ok(text)
+    }
+
+    /// The tree intent file of the next step of the working tree (`semilla expand` on the
+    /// working tree). The file must be one that the check of `semilla step` accepts; else the
+    /// error has the text of the reject of `semilla step`. The command runs no build check.
+    pub(crate) fn next_step_intent(&self, index: usize, before: &str, after: &str) -> Result<IntentFile> {
+        let head = format!("rejected: step {index} of the working tree is not a step that `semilla step` stores");
+        let Some(file) = self.tree_intent()? else {
+            bail!("{head}\n{}", self.no_file_text(before, after)?);
+        };
+        let check = self.check_tree_file(&file, before, after)?;
+        if !check.errors.is_empty() {
+            bail!("the intent file has errors:\n{}", check.errors.join("\n"));
+        }
+        if !check.accepted {
+            bail!(
+                "{head}\n{}\nnot stored: the check of the intent file does not give `EQUAL`; correct the intent file or the code",
+                check.text
+            );
+        }
+        Ok(file)
     }
 
     /// [R85.2-2] A feature of the list of the step that no tree of the step has is an error of
@@ -167,36 +196,7 @@ impl App {
 impl TreeStep<'_> {
     /// The check of the intent file on the tree before the step and the working tree.
     fn check(&self, app: &App) -> Result<TreeCheck> {
-        let (old, new) = (app.tree_files(&self.before)?, app.tree_files(&self.trees.tree)?);
-        let mapping = semilla_transform::Mapping {
-            old: &old,
-            new: &new,
-            text: &self.file.text,
-        };
-        let verdict = mapping.check();
-        let answers = verdict.answers();
-        let errors: Vec<String> = answers
-            .iter()
-            .filter_map(|answer| answer.strip_prefix("ERROR "))
-            .map(|error| format!("  {TREE_INTENT}: {error}"))
-            .collect();
-        let mut text = format!("  intent file `{TREE_INTENT}` (a list of transformations of the old syntax tree):\n");
-        put_line(&mut text, &format!("  {}", verdict.result_line()));
-        let measure = verdict.measure().unwrap_or_default();
-        measure.lines().for_each(|line| put_line(&mut text, &format!("  {line}")));
-        answers
-            .iter()
-            .flat_map(|answer| answer.lines())
-            .for_each(|line| put_line(&mut text, &format!("  {line}")));
-        put_line(&mut text, &format!("  {NOT_CONNECTED}"));
-        if let Some(review) = verdict.review() {
-            let _ = write!(text, "\nreview view:\n{review}");
-        }
-        Ok(TreeCheck {
-            accepted: verdict.accepted(),
-            errors,
-            text,
-        })
+        app.check_tree_file(&self.file, &self.before, &self.trees.tree)
     }
 
     /// The build check of the working tree, as for a typed step.
@@ -309,6 +309,42 @@ impl TreeStep<'_> {
         });
         app.save_session(&restore)?;
         Ok((text, false))
+    }
+}
+
+impl App {
+    /// The check of a tree intent file on the tree before the step and the tree after it.
+    fn check_tree_file(&self, file: &IntentFile, before: &str, after: &str) -> Result<TreeCheck> {
+        let (old, new) = (self.tree_files(before)?, self.tree_files(after)?);
+        let mapping = semilla_transform::Mapping {
+            old: &old,
+            new: &new,
+            text: &file.text,
+        };
+        let verdict = mapping.check();
+        let answers = verdict.answers();
+        let errors: Vec<String> = answers
+            .iter()
+            .filter_map(|answer| answer.strip_prefix("ERROR "))
+            .map(|error| format!("  {TREE_INTENT}: {error}"))
+            .collect();
+        let mut text = format!("  intent file `{TREE_INTENT}` (a list of transformations of the old syntax tree):\n");
+        put_line(&mut text, &format!("  {}", verdict.result_line()));
+        let measure = verdict.measure().unwrap_or_default();
+        measure.lines().for_each(|line| put_line(&mut text, &format!("  {line}")));
+        answers
+            .iter()
+            .flat_map(|answer| answer.lines())
+            .for_each(|line| put_line(&mut text, &format!("  {line}")));
+        put_line(&mut text, &format!("  {NOT_CONNECTED}"));
+        if let Some(review) = verdict.review() {
+            let _ = write!(text, "\nreview view:\n{review}");
+        }
+        Ok(TreeCheck {
+            accepted: verdict.accepted(),
+            errors,
+            text,
+        })
     }
 }
 
