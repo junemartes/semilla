@@ -330,13 +330,38 @@ impl Pairs {
         let parent = np.and_then(|p| self.carry(&(nfile.clone(), p))).filter(|carry| *carry != Carry::None);
         let kept = |(file, tok): &&(String, usize)| matches!(self.map.toks[file].0[*tok], Prov::Old { carry, .. } if carry == Carry::None || Some(carry) == parent);
         let some_kept = images.iter().any(kept);
-        let head_gone = self.map.images[ofile].0[el.lo].is_none();
+        let head_gone = self.head_gone((ofile, o));
         images
             .into_iter()
             .filter(|image| !(some_kept || head_gone) || kept(image))
             .filter(|(file, _)| file == nfile)
             .filter_map(|(_, tok)| self.new_els[nfile].child_at(*tok, np))
             .collect()
+    }
+
+    /// True if the head of old element `o` (its first token) has no image and no move holds the
+    /// whole element in a hole. A token that an inner statement of a move writes does not
+    /// remove the pair: the image is the new node that holds the images of the tokens that stay.
+    fn head_gone(&self, (file, o): (&String, usize)) -> bool {
+        self.map.images[file].0[self.old_els[file].list[o].lo].is_none() && !self.moved_whole(&(file.clone(), o))
+    }
+
+    /// True if a move that carries a token of old element `o` holds the whole element in a hole.
+    pub(crate) fn moved_whole(&self, (file, o): &At) -> bool {
+        let el = &self.old_els[file].list[*o];
+        let movers: BTreeSet<usize> = self.map.images[file].0[el.lo..el.hi]
+            .iter()
+            .flatten()
+            .filter_map(|(nfile, tok)| match self.map.toks[nfile].0[*tok] {
+                Prov::Old {
+                    carry: Carry::Move(stmt), ..
+                } => Some(stmt),
+                _ => None,
+            })
+            .collect();
+        let whole =
+            |(_, _, stmt, holes): &crate::trace::Range| movers.contains(stmt) && holes.iter().any(|(lo, hi)| *lo <= el.start && el.end <= *hi);
+        self.map.edits.get(file).is_some_and(|edits| edits.iter().any(whole))
     }
 
     /// A unit of linked children: a pair, or a group.

@@ -43,19 +43,19 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 2 (own tokens 0); groups 0; added 0; removed 2; moved 0; copied 0
+  measure: changed one to one 1 (own tokens 0); groups 0; added 0; removed 2; moved 0; copied 0
   changed lines by unit: removed 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 3 statements (move 1, remove 2); lines: new 0, removed 4, changed -0 +1, moved 0, copied 0
+review: 1 files; 3 statements (move 1, remove 2); lines: new 0, removed 4, changed -0 +0, moved 0, copied 0
 flags: none
 
 contents:
 step "Log only the tax value, not the price."
   [1] remove { log(x); }  (removed 2)
   [2] remove { log(tax); }  (removed 2)
-  [3] move comment "Log the price for the audit." to before { let tax = x / 10; }  (changed -0 +1)
+  [3] move comment "Log the price for the audit." to before { let tax = x / 10; }  (no own lines)
 
 step "Log only the tax value, not the price."
   [1] remove { log(x); }
@@ -67,9 +67,6 @@ step "Log only the tax value, not the price."
       -    6  // Log the tax.
       -    7  log(tax);
   [3] move comment "Log the price for the audit." to before { let tax = x / 10; }
-      src/lib.rs:5 -> 3-4 fn price
-      +    3  // Log the price for the audit.
-           4  let tax = x / 10;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -78,13 +75,13 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 3 statements (move 1, remove 2); lines: new 0, removed 4, changed -0 +1, moved 0, copied 0
+  review: 1 files; 3 statements (move 1, remove 2); lines: new 0, removed 4, changed -0 +0, moved 0, copied 0
   flags: none
   contents:
   step "Log only the tax value, not the price."
     [1] remove { log(x); }  (removed 2)
     [2] remove { log(tax); }  (removed 2)
-    [3] move comment "Log the price for the audit." to before { let tax = x / 10; }  (changed -0 +1)
+    [3] move comment "Log the price for the audit." to before { let tax = x / 10; }  (no own lines)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
@@ -105,15 +102,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:2) → check `overflow: x + tax` (src/lib.rs:5)
               − arrow entry (src/lib.rs:-2) → call `shop::log` (src/lib.rs:-4)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `shop::price` (src/lib.rs:2): graph changes: −2 calls, +1 arrow, −3 arrows; MIR changes
-              − call `shop::log` (src/lib.rs:-4)
-              − arrow call `shop::log` (src/lib.rs:-4) → call `shop::log` (src/lib.rs:-7) (return)
-              − call `shop::log` (src/lib.rs:-7)
-              − arrow call `shop::log` (src/lib.rs:-7) → check `overflow: x + tax` (src/lib.rs:-8) (return)
-              + arrow entry (src/lib.rs:2) → check `overflow: x + tax` (src/lib.rs:5)
-              − arrow entry (src/lib.rs:-2) → call `shop::log` (src/lib.rs:-4)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [3] no code: no pair of the statement is in Rust code
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
@@ -124,9 +113,7 @@ result: accepted · 1 step · 3 statements
    ├─ ~ [1] remove { log(x); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:2-9 fn price -> src/lib.rs:2-6 fn price
    │  └─ − removed src/lib.rs:4-4 stmt `log(x);`
-   ├─ ~ [2] remove { log(tax); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
-   │  ├─ ~ changed src/lib.rs:2-9 fn price -> src/lib.rs:2-6 fn price
-   │  └─ − removed src/lib.rs:7-7 stmt `log(tax);`
-   └─ ~ [3] move comment "Log the price for the audit." to before { let tax = x / 10; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
-      └─ ~ changed src/lib.rs:5-5 stmt `let tax = x / 10 …` -> src/lib.rs:4-4 stmt `let tax = x / 10 …`
+   └─ ~ [2] remove { log(tax); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:2-9 fn price -> src/lib.rs:2-6 fn price
+      └─ − removed src/lib.rs:7-7 stmt `log(tax);`
 

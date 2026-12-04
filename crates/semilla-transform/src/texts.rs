@@ -4,10 +4,10 @@
 use crate::check::FileDiff;
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval, FileOp, SiteLine};
-use crate::intent::{Anchor, Block, ScopeName};
+use crate::intent::{Anchor, Block, Entry, ScopeName};
 use crate::lex::Class;
 use crate::ops::Found;
-use crate::scope::Place;
+use crate::scope::{Place, Scope};
 use crate::shown::Shown as _;
 
 /// The place index and the byte range of each plain comment that a statement names.
@@ -257,26 +257,85 @@ impl Eval<'_> {
         Ok((edits, sites))
     }
 
-    /// `move comment "PART" to ANCHOR`: the one plain comment that holds PART leaves its
-    /// place, and its whole text goes to the anchor as with `add comment`.
-    pub(crate) fn move_comment(&mut self, id: usize, (from, at, line): (&String, &Anchor, usize), ctx: &[Place]) -> Result<Done, String> {
+    /// `move comment "PART" to ANCHOR { inner }`: the one plain comment that holds PART leaves
+    /// its place, and goes to the anchor as with `add comment`. The moved comment is a hole of
+    /// the old text: the inner `text` and `comment` statements change it there, so its new text
+    /// is the old text with their edits.
+    pub(crate) fn move_comment(
+        &mut self,
+        id: usize,
+        (from, at, line): (&String, &Anchor, usize),
+        inner: &[Entry],
+        ctx: &[Place],
+    ) -> Result<Done, String> {
         let hits = self.comment_hits(from, ctx)?;
         let [(k, (lo, hi))] = hits.as_slice() else {
             return Err(format!("{} plain comments hold the text \"{}\"; one is needed", hits.len(), from.line()));
         };
-        let place = &ctx[*k];
-        let text = self.old_src(place).tokens.text[*lo..*hi].to_string();
+        let place = ctx[*k].clone();
+        let (lo, hi) = (*lo, *hi);
+        let first = self.edits.len();
+        if !inner.is_empty() {
+            let comment = Place {
+                old: Scope {
+                    outer: (lo, hi),
+                    ..place.old
+                },
+                new: None,
+                ..place.clone()
+            };
+            self.entries(inner, &[comment]);
+        }
+        let old = &self.old_src(&place).tokens.text;
+        let mut changes: Vec<&Edit> = self.edits[first..]
+            .iter()
+            .filter(|edit| edit.file == place.file && lo <= edit.start && edit.end <= hi)
+            .collect();
+        changes.sort_by_key(|edit| edit.start);
+        let mut text = String::new();
+        let mut at_byte = lo;
+        for edit in changes {
+            text.push_str(&old[at_byte..edit.start]);
+            text.extend(edit.parts.iter().filter_map(|part| match part {
+                Part::Text(text) => Some(text.as_str()),
+                _ => None,
+            }));
+            at_byte = edit.end;
+        }
+        text.push_str(&old[at_byte..hi]);
         let new = Block {
             text: format!("{text}\n"),
             line,
         };
         let (mut edits, mut sites) = self.add(id, &new, Some(at), ctx)?;
+        // The moved text is the old comment with the edits of the inner statements.
+        for edit in &mut edits {
+            edit.parts = std::mem::take(&mut edit.parts)
+                .into_iter()
+                .flat_map(|part| Eval::hole_of(part, &text, (lo, hi)))
+                .collect();
+        }
         edits.push(Edit {
-            parts: vec![Part::Text(String::new())],
-            ..Eval::cut(place, (*lo, *hi), id)
+            parts: Vec::new(),
+            ..Eval::cut(&place, (lo, hi), id)
         });
-        sites.insert(0, (place.file.clone(), self.old_src(place).tokens.line(*lo)));
+        sites.insert(0, (place.file.clone(), self.old_src(&place).tokens.line(lo)));
         Ok((edits, sites))
+    }
+
+    /// A text part that holds the text of a moved comment, as the old range of the comment
+    /// between the text before it and the text after it.
+    fn hole_of(part: Part, text: &str, (lo, hi): (usize, usize)) -> Vec<Part> {
+        match part {
+            Part::Text(whole) => match whole.split_once(text) {
+                Some((before, after)) => [Part::Text(before.to_string()), Part::Old(lo, hi), Part::Text(after.to_string())]
+                    .into_iter()
+                    .filter(|part| !matches!(part, Part::Text(text) if text.is_empty()))
+                    .collect(),
+                None => vec![Part::Text(whole)],
+            },
+            other => vec![other],
+        }
     }
 
     /// The place index and the byte range of each plain comment of the scope that holds `from`.
