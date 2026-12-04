@@ -24,6 +24,7 @@ mod into;
 mod inventory;
 mod lex;
 mod mapping;
+mod modes;
 mod modfile;
 mod named;
 mod narrow;
@@ -40,6 +41,7 @@ mod relocate;
 mod renames;
 mod review;
 mod scope;
+mod shown;
 mod source;
 mod splitrun;
 #[cfg(test)]
@@ -90,6 +92,8 @@ mod tests_part17;
 mod tests_part18;
 #[cfg(test)]
 mod tests_part19;
+#[cfg(test)]
+mod tests_part20;
 #[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]

@@ -37,6 +37,8 @@ pub(crate) struct Trees {
     /// The paths of each file of the old tree and of the new tree.
     pub(crate) old_files: BTreeSet<String>,
     pub(crate) new_files: BTreeSet<String>,
+    /// The mode of each file of the old tree and of the new tree that is no plain file.
+    pub(crate) modes: (BTreeMap<String, crate::modes::Mode>, BTreeMap<String, crate::modes::Mode>),
     /// The statement of each old file that a `file "A" => "B"` or a `folder` statement moves.
     pub(crate) file_moves: BTreeMap<String, usize>,
     /// The old folder, the new folder, and the statement of each `folder` statement.
@@ -76,6 +78,8 @@ pub(crate) enum FileOp {
     Remove(String),
     /// A changed file that is not Rust: the result has its new bytes.
     Change(String),
+    /// A file whose mode changes: the result has its new mode.
+    Mode(String),
 }
 
 /// The edits and the sites of a true statement.

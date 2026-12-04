@@ -193,7 +193,7 @@ impl Source {
     /// attributes and doc comments of its first element starts at that element. Each other
     /// site keeps its start.
     pub(crate) fn snap_start(&self, lo: usize, hi: usize) -> usize {
-        if let Some(start) = self.element_start(lo, hi) {
+        if let Some(start) = self.element_start(lo, hi).or_else(|| self.tree_element_start(lo, hi)) {
             return start;
         }
         let NodeOrToken::Node(node) = self.covering(lo, hi) else {
@@ -232,6 +232,37 @@ impl Source {
             .find(|up| up.parent().is_some_and(|parent| Source::is_list(&parent)))
             .map(|up| self.tok_range(&NodeOrToken::Node(up)).0)
             .filter(|start| *start < lo)
+    }
+
+    /// The start of the run of outer attributes and outer doc comments directly before the site
+    /// `lo..hi` in a macro input, when the site is the rest of an element: it does not start with
+    /// an attribute or a doc comment, and a `,`, a `;`, or the end of its group comes after it. In
+    /// a macro input, as in a list of nodes, the attributes and the docs before an element belong
+    /// to it. `None` when no such run comes before the site.
+    fn tree_element_start(&self, lo: usize, hi: usize) -> Option<usize> {
+        let toks = &self.tokens.toks;
+        let ends = |i: usize, texts: &[&str]| toks.get(i).is_none_or(|tok| texts.contains(&tok.text.as_str()));
+        let rest = ends(hi, &[",", ";", ")", "]", "}"]) || (hi > lo && ends(hi - 1, &[",", ";"]));
+        if !rest || self.attr_end(lo).is_some() || lo == 0 || !self.in_macro_input(lo) {
+            return None;
+        }
+        let start = std::iter::successors(Some(lo), |at| self.attr_before(*at)).last()?;
+        (start < lo).then_some(start)
+    }
+
+    /// The first token of the outer attribute or the outer doc comment that ends just before
+    /// token `at`.
+    fn attr_before(&self, at: usize) -> Option<usize> {
+        let toks = &self.tokens.toks;
+        let k = at.checked_sub(1)?;
+        let doc = toks[k].class == Class::Doc && !toks[k].text.starts_with("//!") && !toks[k].text.starts_with("/*!");
+        if doc {
+            return Some(k);
+        }
+        let open = (toks[k].text == "]")
+            .then(|| (0..k).rev().find(|i| self.tokens.tree_end[*i] == at))
+            .flatten()?;
+        open.checked_sub(1).filter(|hash| toks[open].text == "[" && toks[*hash].text == "#")
     }
 
     /// True if each child of `node` before token `lo` is an attribute, a doc comment, or trivia.

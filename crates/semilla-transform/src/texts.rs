@@ -8,6 +8,7 @@ use crate::intent::{Anchor, Block, ScopeName};
 use crate::lex::Class;
 use crate::ops::Found;
 use crate::scope::Place;
+use crate::shown::Shown as _;
 
 /// The place index and the byte range of each plain comment that a statement names.
 type CommentHits = Vec<(usize, (usize, usize))>;
@@ -32,7 +33,8 @@ impl Eval<'_> {
         hits.sort_unstable();
         if hits.is_empty() {
             return Err(format!(
-                "no comment, doc comment, or string literal in the scope holds the text \"{from}\""
+                "no comment, doc comment, or string literal in the scope holds the text \"{}\"",
+                from.line()
             ));
         }
         let edits = hits
@@ -260,7 +262,7 @@ impl Eval<'_> {
     pub(crate) fn move_comment(&mut self, id: usize, (from, at, line): (&String, &Anchor, usize), ctx: &[Place]) -> Result<Done, String> {
         let hits = self.comment_hits(from, ctx)?;
         let [(k, (lo, hi))] = hits.as_slice() else {
-            return Err(format!("{} plain comments hold the text \"{from}\"; one is needed", hits.len()));
+            return Err(format!("{} plain comments hold the text \"{}\"; one is needed", hits.len(), from.line()));
         };
         let place = &ctx[*k];
         let text = self.old_src(place).tokens.text[*lo..*hi].to_string();
@@ -293,7 +295,7 @@ impl Eval<'_> {
             })
             .collect();
         if hits.is_empty() {
-            return Err(format!("no plain comment with the text \"{from}\" in the scope"));
+            return Err(format!("no plain comment with the text \"{}\" in the scope", from.line()));
         }
         Ok(hits)
     }

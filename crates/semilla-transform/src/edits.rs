@@ -7,7 +7,8 @@
 //!   that range: the outer statement gives the text there.
 //! - Each other overlap is a conflict, and so are two insertions at one point unless both
 //!   take their order from the new tree. A statement in a conflict is false.
-//! - A statement whose edit gives a result that does not parse at that edit is false.
+//! - A statement whose edit gives a result that does not parse at that edit is false, when the
+//!   intent file has no error (an error leaves out a statement, so the result is not complete).
 //!
 //! A false statement gives no edit, and the rules depend only on the byte ranges of the old
 //! text, so the order of the statements does not change the result.

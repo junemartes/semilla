@@ -56,7 +56,8 @@ impl Pairs {
             self.carried_one(d);
             return;
         }
-        let same = self.equal(&o, &f) && self.made_stmts(&f).is_empty();
+        // A comment unit that a statement removes or makes is a change of the carried node.
+        let same = self.equal(&o, &f) && self.made_stmts(&f).is_empty() && !self.units_changed(&o, &f);
         let carry = self.carry(&f).unwrap_or(Carry::None);
         let mut stmts = self.made_stmts(&f);
         let kind = match carry {

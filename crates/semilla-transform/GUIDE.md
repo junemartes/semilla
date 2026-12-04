@@ -68,6 +68,7 @@ step "Why the change is made." {                 // a step holds statements for 
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
 file "src/a.rs" => mod a { … }   mod a => file "src/a.rs" { … }   // a module file becomes `mod a { … }`, and back
 file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b"   // not Rust; each file under a/
+file "run.sh" mode   // the mode changes: the executable bit, a file that becomes a link, a new link target
 ```
 
 - A target, and an item of `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
@@ -77,8 +78,8 @@ file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b
   `in file "P"` keeps the item at the top level of P when P has twins of the name.
 - With no `file`, a statement applies in each Rust file of the new tree. `replace`, `remove`,
   `move`, `copy` fit one site; `rewrite`, `add`, `rename`, `text`, `comment` fit each site.
-- Nest `file` outside `in`. Each changed file needs a statement (not Rust: `changed`). A statement
-  ends at its last part: an `in … {` on a later line than its target starts an entry.
+- Nest `file` outside `in`. Each changed file needs a statement (not Rust: `changed`; a mode: `mode`).
+  A statement ends at its last part: an `in … {` on a later line than its target starts an entry.
 
 ## The place of an added node
 
@@ -141,8 +142,7 @@ file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b
 - In an extract, the head of the new item comes from the new tree and its body is the moved
   run; inner statements change it. In a scope that `add` makes (`add impl`), the run fills it.
 - A move whose code stays is false. `add file "P"` and a `move` into P conflict. Order never counts. A new file that a statement names (`in file "P"`, a target `… in file "P"`, `doc file "P"`) starts empty.
-  A file in a moved folder keeps its own statements: name it by its old path or its new path.
-- A new statement in the body that an extract fills in a new impl: `add { S } after { OLD }`.
+  A file in a moved folder keeps its own statements: name it by its old path or its new path. A new statement in the body that an extract fills in a new impl: `add { S } after { OLD }`.
 
 ## How to read `check`
 - `statement 6 … add: FALSE: the node of new line 40 is at a wrong place: …`; "no effect at": a site is gone.

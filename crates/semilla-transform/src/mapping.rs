@@ -15,6 +15,7 @@ use crate::pairlines::{PairLine, PairLines};
 use crate::pairlist::{Frame, Pair, Statement};
 use crate::pairtext::PairText;
 use crate::review::Review;
+use crate::shown::Shown as _;
 use crate::viewcover::ViewLines;
 
 /// The old tree, the new tree, and the text of an intent file.
@@ -100,7 +101,7 @@ impl<'a> Mapping<'a> {
             side,
         }
         .text();
-        Inventoried { text, count }
+        Inventoried { text: text.block(), count }
     }
 
     fn apply(&self) -> Outcome {
@@ -164,7 +165,7 @@ impl Verdict<'_> {
     /// The measure of the mapping, when the result equals the new tree.
     #[must_use]
     pub fn measure(&self) -> Option<String> {
-        self.checked.pairs.as_ref().map(|pairs| pairs.measure().text())
+        self.checked.pairs.as_ref().map(|pairs| pairs.measure().text().block())
     }
 
     /// The pairs of the list elements of the two trees, when the result equals the new tree:
@@ -207,13 +208,13 @@ impl Verdict<'_> {
     /// is printed from the list of [`Verdict::pairs`].
     #[must_use]
     pub fn pairs_text(&self) -> Option<String> {
-        self.pairs().map(|pairs| PairText::of(&pairs))
+        self.pairs().map(|pairs| PairText::of(&pairs).block())
     }
 
     /// The review view, when the result equals the new tree.
     #[must_use]
     pub fn review(&self) -> Option<String> {
-        self.view().map(|review| review.text())
+        self.view().map(|review| review.text().block())
     }
 
     /// The property of the review view, when the result equals the new tree: the view prints
@@ -228,7 +229,7 @@ impl Verdict<'_> {
     /// counts of its own lines), with no code.
     #[must_use]
     pub fn frame(&self) -> Option<String> {
-        self.view().map(|review| review.frame())
+        self.view().map(|review| review.frame().block())
     }
 
     /// The image map of the files that the check reads, when the result equals the new tree:

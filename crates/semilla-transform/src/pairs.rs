@@ -126,6 +126,7 @@ impl Pairs {
         pairs.moved_inside();
         pairs.moved_chains();
         pairs.held_nodes();
+        pairs.held_images();
         pairs.name_statements();
         let mut records = std::mem::take(&mut pairs.records);
         records.sort_by_cached_key(|record| pairs.order(record));
@@ -611,7 +612,7 @@ impl Pairs {
     }
 
     /// True if a comment unit in the range of either side is made or removed.
-    fn units_changed(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
+    pub(crate) fn units_changed(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
         let (a, b) = (&self.old_els[ofile].list[*o], &self.new_els[nfile].list[*n]);
         let old_units = self.map.old[ofile].tokens.comment_units();
         let new_units = self.map.new[nfile].tokens.comment_units();

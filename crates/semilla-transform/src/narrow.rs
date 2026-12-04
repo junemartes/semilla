@@ -55,18 +55,12 @@ impl Narrow<'_> {
         let paths: BTreeSet<String> = src.tokens.toks.iter().filter_map(|tok| Narrow::string(&tok.text)).collect();
         let read = |path: &String| {
             let (old, new) = (self.old.texts.get(path), self.new.texts.get(path));
-            old != new || paths.contains(path) || (FileDiff::is_rust(path) && old.is_some_and(|text| Narrow::holds_a_key(text, &keys)))
+            old != new
+                || self.old.mode_differs(self.new, path)
+                || paths.contains(path)
+                || (FileDiff::is_rust(path) && old.is_some_and(|text| Narrow::holds_a_key(text, &keys)))
         };
-        let keep = |files: &Files| {
-            Files::from_texts(
-                files
-                    .texts
-                    .iter()
-                    .filter(|(path, _)| read(path))
-                    .map(|(p, t)| (p.clone(), t.clone()))
-                    .collect(),
-            )
-        };
+        let keep = |files: &Files| files.kept(read);
         (keep(self.old), keep(self.new))
     }
 

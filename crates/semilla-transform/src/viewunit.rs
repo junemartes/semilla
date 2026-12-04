@@ -238,7 +238,7 @@ impl View<'_> {
     /// The diff of a file that is not Rust that a statement names.
     pub(crate) fn not_rust(&mut self, stmt: &Stmt, indent: usize) {
         let (path, to) = match &stmt.op {
-            Op::ChangeFile(path) | Op::RemoveFile(path) | Op::AddFile { path, .. } => (path, path),
+            Op::ChangeFile(path) | Op::ModeFile(path) | Op::RemoveFile(path) | Op::AddFile { path, .. } => (path, path),
             Op::MoveFile { from, to, changed: true, .. } => (from, to),
             _ => return,
         };
