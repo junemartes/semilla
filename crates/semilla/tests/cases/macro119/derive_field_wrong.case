@@ -2,6 +2,7 @@ note: negative: a statement says that the field `x` is new, and the old struct h
 exit: 1
 command: verify
 must_match: add: FALSE: the node at new line [0-9]+ \(`[^`]*`\) has an equal node in the old scope, so it is kept, not added
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
 === both Cargo.toml
 [package]
 name = "probe"

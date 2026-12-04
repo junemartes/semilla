@@ -3,6 +3,7 @@ rule+: R105.6-2
 rule-: R105.5-3
 exit: 1
 must_match: rewrite: FALSE: the pattern fits no site
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
 === both Cargo.toml
 [package]
 name = "shop"

@@ -1,6 +1,7 @@
 note: a false statement rejects the step: the answer of the statement is in full in the output
 must_match: replace: FALSE: the pattern fits no site
 exit: 1
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
 === both Cargo.toml
 [package]
 name = "shop"

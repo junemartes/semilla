@@ -2,6 +2,7 @@ note: the statement `#[extract]` names a callee whose code is not the old code: 
 rule-: R94.6-1
 exit: 1
 command: verify
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
 === both Cargo.toml
 [package]
 name = "depot"

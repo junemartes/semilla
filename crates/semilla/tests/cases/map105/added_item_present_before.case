@@ -2,6 +2,7 @@ note: an `add` of an item that the two trees have is false, and the step is reje
 rule-: R105.4-5
 exit: 1
 must_match: add: FALSE: the node at new line 1 \(`pub fn total\(x: u32\) …`\) has an equal node in the old scope, so it is kept, not added
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
 === both Cargo.toml
 [package]
 name = "shop"

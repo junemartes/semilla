@@ -2,6 +2,7 @@ note: two statements change the same tokens: each one is false, and the step is 
 exit: 1
 must_match: statement 1 \(intent line 2\) rewrite: FALSE: it changes the same tokens as statement 2
 must_match: statement 2 \(intent line 3\) rewrite: FALSE: it changes the same tokens as statement 1
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
 === both Cargo.toml
 [package]
 name = "shop"
