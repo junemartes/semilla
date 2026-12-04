@@ -1233,3 +1233,44 @@ Worse, or lost:
   also when an inner statement of the move writes the error. The import keeps no ranges of the
   edits inside it; a try that gave them to the parse check left the outer statement false too
   and was not kept.
+
+## Part 22
+
+- **New code before a hole ends at the image of the hole.** A NEW text with a run `…` is read
+  from the new tree (part 14). Where the text with the old code of each hole fits, that fit
+  gives the new range of each hole: the old code of the hole lies between two marks (runs
+  that bind no token and record their place, `pattern::MARK`), so a run `…` directly before
+  or after a hole takes the new code up to the image of the hole. So `replace { let again =
+  |r| { $..undo }; … } => { let cases = …; for c in cases { … $..undo } }` keeps the two old
+  statements of the hole after the new code of the loop body. Only when the text with the old
+  code fits no site (an inner statement changes the hole) does the probe with a run for each
+  hole decide; two runs next to each other there stay ambiguous (not built).
+- **A parse error in moved code blames the statement whose text makes it.** The text that a
+  move or an extract exports keeps the range and the statement of each edit inside it
+  (`Blame`). A parse error inside an imported text is the error of the smallest such edit that
+  holds it (an inner `replace` of the move), not of the statement that takes the text in (`add
+  impl { T }`). When that statement is false already, the text is from a round before, and the
+  next round judges the new text. An error outside each inner edit stays with the edit that
+  holds it, as before.
+- **An added node under the end comment of the element before.** A plain comment at the end of
+  the line of an old element that stays (it has a twin in the new tree), with the text of the
+  plain comment above an added node in the new tree, is that comment: the token after it is the
+  added node in the result and in the new tree. The `add` takes no copy of it, so the comment is
+  in the result one time. When the element before goes away, it takes its comment, and the
+  `add` takes its own; when the new tree has the comment two times, the `add` takes its copy.
+- **A run at the end of a pattern fits a whole chain of an operator.** A pattern that starts or
+  ends with `…` fits only a whole node; an operand of a binary expression with the same
+  operator as its own (`a && b` in `a && b && c`) is a part of a chain, not a whole node. So
+  `replace { a.contains("x") && … }` fits the whole chain. A pattern with no run names a part
+  of a chain as before (`a.contains("x") && b`).
+- **The anchor decides the site of an `add`.** Of the new sites of an `add` pattern, the anchor
+  names the one whose neighbor on its side has the key of the anchor; the neighbors of a site
+  that ends before the `;` of its statement (`let y = …`) are the neighbors of that statement.
+- **A hole with the name of the new local** names one site of `move { EXPR } => { USE } to let
+  NAME`: `move { self.scoped($to) } => { self.scoped(to) } to let to` moves the code of `$to`
+  into the new `let`, and USE takes the place of the whole site, as the code around a hole of a
+  `replace` names its site. A move whose old place gets new text (USE) is no move "with no
+  effect", also when the `let` goes directly before it.
+- **`add KIND NAME` in a scope of several files** adds the one new item of the name in each
+  file of the scope that has one (an `add` applies at each site); a file with two such items
+  needs a narrower scope. With an anchor, the anchor names the one place.

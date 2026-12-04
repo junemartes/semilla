@@ -6,7 +6,7 @@ use std::path::Path;
 use std::collections::BTreeSet;
 
 use crate::check::FileDiff;
-use crate::edits::{Compose, Composed, Edit, Placed};
+use crate::edits::{Blame, Compose, Composed, Edit, Placed};
 use crate::eval::{Eval, FileOp, Outcome as StmtOutcome, StmtResult, Trees};
 use crate::intent::{Entry, KINDS, Moved, Op, ScopeName, Stmt};
 use crate::scope::ItemScope;
@@ -139,9 +139,9 @@ impl Outcome {
             places: false,
             complete: self.errors.is_empty(),
         };
-        let (state, _) = moves.settle(&(fails, BTreeMap::new(), BTreeMap::new()), 8);
+        let (state, _) = moves.settle(&(fails, BTreeMap::new(), BTreeMap::new(), BTreeMap::new()), 8);
         let rounds = Rounds { places: true, ..moves };
-        let ((fails, _, _), done) = rounds.settle(&state, 8);
+        let ((fails, _, _, _), done) = rounds.settle(&state, 8);
         let effect = done.iter().flat_map(|(_, composed)| &composed.effect).fold(
             BTreeMap::new(),
             |mut sum: BTreeMap<usize, (usize, usize)>, (stmt, (all, gone))| {
@@ -287,7 +287,12 @@ impl Outcome {
 }
 
 /// The false statements and the texts that move between files.
-type State = (BTreeMap<usize, String>, BTreeMap<usize, String>, BTreeMap<usize, Vec<Placed>>);
+type State = (
+    BTreeMap<usize, String>,
+    BTreeMap<usize, String>,
+    BTreeMap<usize, Vec<Placed>>,
+    BTreeMap<usize, Vec<Blame>>,
+);
 
 /// The rounds of the composition of all files.
 struct Rounds<'a> {
@@ -305,12 +310,15 @@ impl Rounds<'_> {
     /// Composes rounds until the state does not change, at most `left` more rounds.
     fn settle(&self, state: &State, left: usize) -> (State, Vec<(String, Composed)>) {
         let done = self.round(state);
-        let next = done.iter().fold(state.clone(), |(mut fails, mut imports, mut placed), (_, composed)| {
-            fails.extend(composed.fails.clone());
-            imports.extend(composed.exports.clone());
-            placed.extend(composed.placed.clone());
-            (fails, imports, placed)
-        });
+        let next = done
+            .iter()
+            .fold(state.clone(), |(mut fails, mut imports, mut placed, mut blames), (_, composed)| {
+                fails.extend(composed.fails.clone());
+                imports.extend(composed.exports.clone());
+                placed.extend(composed.placed.clone());
+                blames.extend(composed.blames.clone());
+                (fails, imports, placed, blames)
+            });
         if next == *state || left == 0 {
             (next, done)
         } else {
@@ -325,7 +333,7 @@ impl Rounds<'_> {
             .collect()
     }
 
-    fn compose(&self, path: &str, edits: &[Edit], (fails, imports, placed): &State) -> Composed {
+    fn compose(&self, path: &str, edits: &[Edit], (fails, imports, placed, blames): &State) -> Composed {
         let old = &self.trees.old[path];
         let new_path = self.trees.renames.get(path).map_or(path, String::as_str);
         let new_parses = self.complete && self.trees.new.get(new_path).is_some_and(|src| src.errors.is_empty());
@@ -334,6 +342,7 @@ impl Rounds<'_> {
             new_parses,
             imports,
             placed,
+            blames,
             parents: self.parents,
             places: self.places,
         }

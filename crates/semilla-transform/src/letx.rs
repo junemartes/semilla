@@ -8,6 +8,9 @@
 //!   (`before { STMT }`, `after { STMT }`). It is written with the indent of that statement.
 //! - EXPR of the first site is the value of the new `let`: a hole of the old text, so the old
 //!   expression pairs with its image in the new `let`, and inner statements change it.
+//! - A hole of EXPR with the name of the new local (`move { s($to) } => { s(to) } to let to`) is
+//!   the moved expression: the code around it names the site, as the code around a hole of a
+//!   `replace` does, and USE takes the place of the whole site.
 //! - The form states a move. It does not judge the behavior: an expression with a side effect
 //!   that moves before a different call is a move all the same.
 
@@ -53,14 +56,22 @@ impl Eval<'_> {
             Some(anchor) => self.anchor_point(anchor, std::slice::from_ref(&place))?.1,
             None => Eval::let_point(src, &found).ok_or_else(|| {
                 format!(
-                    "the sites of the expression of line {} have no block that holds each of them; move each site with its own statement",
-                    mv.old.line
+                    "the sites of the expression of line {} have no block that holds each of them; move each site with its own statement, or name one site by the code around it with a hole `${}` for the moved expression",
+                    mv.old.line, mv.name
                 )
             })?,
         };
         let line_start = src.tokens.text[..point].rfind('\n').map_or(0, |at| at + 1);
         let indent: String = src.tokens.text[line_start..point].chars().filter(|c| c.is_whitespace()).collect();
-        let value = src.tokens.bytes(first.site.lo, first.site.hi);
+        // A hole with the name of the new local is the moved expression: the rest of the
+        // pattern names its site by the code around it.
+        let (lo, hi) = first
+            .site
+            .binds
+            .iter()
+            .find(|bind| bind.name == mv.name)
+            .map_or((first.site.lo, first.site.hi), |bind| (bind.lo, bind.hi));
+        let value = src.tokens.bytes(lo, hi);
         let head = format!("let {}{} = ", if mv.mutable { "mut " } else { "" }, mv.name);
         let parts = vec![Part::Text(head), Part::Old(value.0, value.1), Part::Text(format!(";\n{indent}"))];
         let mut edits = vec![Eval::insert(&place, point, (parts, None, None), id)];

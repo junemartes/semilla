@@ -89,6 +89,8 @@ pub(crate) struct Composed {
     pub(crate) exports: BTreeMap<usize, String>,
     /// The added nodes in the text that each statement exports (see `Placed`).
     pub(crate) placed: BTreeMap<usize, Vec<Placed>>,
+    /// The edits in the text that each statement exports (see `Blame`).
+    pub(crate) blames: BTreeMap<usize, Vec<Blame>>,
     /// Where each byte of the result comes from.
     pub(crate) trace: Trace,
 }
@@ -104,6 +106,14 @@ type Span = (usize, usize, usize, usize);
 /// statement, and its origin in the new tree. The file that imports the text checks its place.
 pub(crate) type Placed = (usize, usize, usize, Origin);
 
+/// An edit inside a text that a statement exports: its byte range in that text and its
+/// statement. A parse error in the import of that text blames the statement of the smallest
+/// such edit that holds it.
+pub(crate) type Blame = (usize, usize, usize);
+
+/// The text that a statement exports, its trace, its added nodes, and its edits.
+type Exported = (String, Vec<Seg>, Vec<Placed>, Vec<Blame>);
+
 /// A rendered text and the result range of each edit in it.
 type Rendered = (String, Vec<Span>, Vec<Seg>);
 
@@ -116,6 +126,8 @@ pub(crate) struct Compose<'a> {
     pub(crate) imports: &'a BTreeMap<usize, String>,
     /// The added nodes in the text of each import.
     pub(crate) placed: &'a BTreeMap<usize, Vec<Placed>>,
+    /// The edits in the text of each import.
+    pub(crate) blames: &'a BTreeMap<usize, Vec<Blame>>,
     /// The outer statement of each inner statement: an edit of a false statement, or of an
     /// inner statement of a false statement, does not apply.
     pub(crate) parents: &'a BTreeMap<usize, usize>,
@@ -162,7 +174,11 @@ impl Compose<'_> {
             .iter()
             .flat_map(|edit| &edit.parts)
             .any(|part| matches!(part, Part::Import(stmt) if !self.imports.contains_key(stmt) && !self.dead(*stmt, &composed.fails)));
-        let mut broken = if waiting { BTreeMap::new() } else { self.broken(&text, &spans) };
+        let mut broken = if waiting {
+            BTreeMap::new()
+        } else {
+            self.broken((&text, &spans, &segs), &composed.fails)
+        };
         if broken.is_empty() && self.places {
             broken = self.misplaced(&edits, (&text, &spans, &segs), &composed.fails);
         }
@@ -175,11 +191,12 @@ impl Compose<'_> {
             effect
         });
         let exports = self.exports(&edits, &homes);
-        composed.exports = exports.iter().map(|(stmt, (text, _, _))| (*stmt, text.clone())).collect();
-        composed.placed = exports.iter().map(|(stmt, (_, _, placed))| (*stmt, placed.clone())).collect();
+        composed.exports = exports.iter().map(|(stmt, (text, _, _, _))| (*stmt, text.clone())).collect();
+        composed.placed = exports.iter().map(|(stmt, (_, _, placed, _))| (*stmt, placed.clone())).collect();
+        composed.blames = exports.iter().map(|(stmt, (_, _, _, blames))| (*stmt, blames.clone())).collect();
         composed.trace = Trace {
             segs,
-            exports: exports.into_iter().map(|(stmt, (_, segs, _))| (stmt, segs)).collect(),
+            exports: exports.into_iter().map(|(stmt, (_, segs, _, _))| (stmt, segs)).collect(),
             edits: Compose::ranges(&edits, &homes),
         };
         (!broken.is_empty()).then_some(broken)
@@ -223,6 +240,12 @@ impl Compose<'_> {
         matches!(edit.parts.as_slice(), [Part::Export(..)]) || (edit.start == edit.end && edit.parts.iter().any(|part| matches!(part, Part::Old(..))))
     }
 
+    /// True if an edit takes old text away and writes no text in its place: the cut of a move.
+    /// An edit that writes text at the old place (the use of a new local) is no cut.
+    fn cut(edit: &Edit) -> bool {
+        edit.start < edit.end && !edit.parts.iter().any(|part| matches!(part, Part::Text(text) if !text.trim().is_empty()))
+    }
+
     /// True if the new tree has the node of an insertion in its own old file.
     fn stays(edit: &Edit) -> bool {
         edit.origin.as_ref().is_some_and(|origin| origin.file == edit.file)
@@ -255,8 +278,8 @@ impl Compose<'_> {
         inserts
             .filter_map(|i| {
                 let insert = edits[i];
-                let delete = (0..edits.len())
-                    .find(|j| *j != i && homes[*j] == Home::Top && edits[*j].stmt == insert.stmt && edits[*j].start < edits[*j].end)?;
+                let delete =
+                    (0..edits.len()).find(|j| *j != i && homes[*j] == Home::Top && edits[*j].stmt == insert.stmt && Compose::cut(edits[*j]))?;
                 let (start, end) = (edits[delete].start, edits[delete].end);
                 (blank(insert.start, start) || blank(end, insert.start)).then(|| {
                     let shown = insert
@@ -331,8 +354,8 @@ impl Compose<'_> {
         }
     }
 
-    /// The rendered text and the trace of each export part.
-    fn exports(&self, edits: &[&Edit], homes: &[Home]) -> BTreeMap<usize, (String, Vec<Seg>, Vec<Placed>)> {
+    /// The rendered text, the trace, the added nodes, and the edits of each export part.
+    fn exports(&self, edits: &[&Edit], homes: &[Home]) -> BTreeMap<usize, Exported> {
         let parts = edits
             .iter()
             .enumerate()
@@ -346,7 +369,8 @@ impl Compose<'_> {
                         .filter(|(_, _, _, j)| edits[*j].start == edits[*j].end)
                         .filter_map(|(a, b, stmt, j)| edits[*j].origin.clone().map(|origin| (*a, *b, *stmt, origin)))
                         .collect();
-                    Some((edits[i].stmt, (text, segs, placed)))
+                    let blames = spans.iter().map(|(a, b, stmt, _)| (*a, *b, *stmt)).collect();
+                    Some((edits[i].stmt, (text, segs, placed, blames)))
                 }
                 _ => None,
             })
@@ -768,8 +792,11 @@ impl Compose<'_> {
     /// The statements whose edit holds a parse error of the result, when the new file parses.
     /// The smallest edit that holds the error is false (else the smallest that starts there);
     /// the message names each other statement whose edit meets at that place (it holds the
-    /// error, or starts there up to spaces).
-    fn broken(&self, text: &str, spans: &[Span]) -> BTreeMap<usize, String> {
+    /// error, or starts there up to spaces). An error in the text of an import blames the
+    /// smallest edit of that text that holds it, when there is one: the statement whose text
+    /// makes the error, not the statement that takes the text in. When that statement is false
+    /// already, the import is from a round before, and the next round judges the new text.
+    fn broken(&self, (text, spans, segs): (&str, &[Span], &[Seg]), fails: &BTreeMap<usize, String>) -> BTreeMap<usize, String> {
         if !self.new_parses {
             return BTreeMap::new();
         }
@@ -778,6 +805,14 @@ impl Compose<'_> {
         errors
             .filter_map(|((line, message), offset)| {
                 let reach = |end: usize| end + text[end..].len() - text[end..].trim_start().len();
+                let shown = text
+                    .lines()
+                    .nth(line.saturating_sub(1))
+                    .map_or_else(String::new, |at| crate::lex::Tokens::cut(at.trim()));
+                let what = format!("its result does not parse at result line {line}: {message}; the result line is `{shown}`");
+                if let Some(stmt) = self.imported(segs, *offset) {
+                    return (!self.dead(stmt, fails)).then_some((stmt, what));
+                }
                 let next = reach(*offset);
                 let holds = |(start, end, _, _): &&Span| *start <= *offset && *offset <= reach(*end);
                 let meets: Vec<&Span> = spans.iter().filter(|span| holds(span) || reach(span.0) == next).collect();
@@ -787,10 +822,6 @@ impl Compose<'_> {
                     .filter(|span| holds(span))
                     .min_by_key(size)
                     .or_else(|| meets.iter().min_by_key(size))?;
-                let shown = text
-                    .lines()
-                    .nth(line.saturating_sub(1))
-                    .map_or_else(String::new, |at| crate::lex::Tokens::cut(at.trim()));
                 let others: BTreeSet<String> = meets
                     .iter()
                     .filter(|other| other.2 != span.2)
@@ -801,11 +832,24 @@ impl Compose<'_> {
                 } else {
                     format!("; the edits of {} meet there too", others.into_iter().collect::<Vec<_>>().join(", "))
                 };
-                Some((
-                    span.2,
-                    format!("its result does not parse at result line {line}: {message}; the result line is `{shown}`{with}"),
-                ))
+                Some((span.2, format!("{what}{with}")))
             })
             .collect()
+    }
+
+    /// The statement of the smallest edit inside an imported text that holds the result byte
+    /// `offset`, up to the spaces after it.
+    fn imported(&self, segs: &[Seg], offset: usize) -> Option<usize> {
+        let at = segs.partition_point(|seg| seg.at <= offset).checked_sub(1)?;
+        let Src::Import(stmt) = segs[at].src else { return None };
+        let inside = offset - segs[at].at;
+        let text = self.imports.get(&stmt)?;
+        let reach = |end: usize| end + text.get(end..).map_or(0, |rest| rest.len() - rest.trim_start().len());
+        self.blames
+            .get(&stmt)?
+            .iter()
+            .filter(|(start, end, _)| *start <= inside && inside <= reach(*end))
+            .min_by_key(|(start, end, _)| end - start)
+            .map(|(_, _, owner)| *owner)
     }
 }

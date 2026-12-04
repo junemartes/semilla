@@ -100,7 +100,33 @@ impl Eval<'_> {
         Some(Edit::comment_order(new.tokens.index_at(unit.1)))
     }
 
+    /// The edits of `add KIND NAME`: an `add` applies at each site, and the site of a named item
+    /// is the one item of the name in a file. So a scope of several files (`file "A", "B"`) adds
+    /// the one new item of the name in each file that has one; a file with two such items needs
+    /// a narrower scope. With an anchor, the anchor names the one place.
     pub(crate) fn add_item(&mut self, id: usize, (name, at): (&ScopeName, Option<&Anchor>), ctx: &[Place]) -> Result<Done, String> {
+        let files: std::collections::BTreeSet<&String> = ctx.iter().map(|place| &place.new_file).collect();
+        // An anchor names one place, also in a different file.
+        if files.len() < 2 || at.is_some() {
+            return self.add_item_in(id, (name, at), ctx);
+        }
+        let parts: Vec<Vec<Place>> = files
+            .into_iter()
+            .map(|file| ctx.iter().filter(|place| place.new_file == *file).cloned().collect())
+            .filter(|part: &Vec<Place>| !self.new_items_in(name, part).is_empty())
+            .collect();
+        if parts.is_empty() {
+            return self.add_item_in(id, (name, at), ctx);
+        }
+        parts.iter().try_fold((Vec::new(), Vec::new()), |(mut edits, mut lines), part| {
+            let (more, sites) = self.add_item_in(id, (name, at), part)?;
+            edits.extend(more);
+            lines.extend(sites);
+            Ok((edits, lines))
+        })
+    }
+
+    fn add_item_in(&mut self, id: usize, (name, at): (&ScopeName, Option<&Anchor>), ctx: &[Place]) -> Result<Done, String> {
         let (k, item) = self.new_item(name, ctx)?;
         let added = Added {
             place: k,
@@ -112,6 +138,20 @@ impl Eval<'_> {
 
     /// The one item of a name in the new side of a scope, when the old side has none.
     pub(crate) fn new_item(&self, name: &ScopeName, ctx: &[Place]) -> Result<(usize, Scope), String> {
+        let found = self.new_items_in(name, ctx);
+        let [(k, item)] = found.as_slice() else {
+            return Err(format!(
+                "the new tree has {} items `{} {}` in the scope; one is needed",
+                found.len(),
+                name.kind,
+                name.name.trim()
+            ));
+        };
+        Ok((*k, *item))
+    }
+
+    /// The items of a name in the new side of a scope, each one time.
+    fn new_items_in(&self, name: &ScopeName, ctx: &[Place]) -> Vec<(usize, Scope)> {
         let mut found: Vec<(usize, Scope)> = ctx
             .iter()
             .enumerate()
@@ -126,15 +166,7 @@ impl Eval<'_> {
         // An item of the new tree counts once: the first place that holds it wins.
         let mut seen = std::collections::BTreeSet::new();
         found.retain(|(k, item)| seen.insert((ctx[*k].new_file.clone(), item.lo, item.hi)));
-        let [(k, item)] = found.as_slice() else {
-            return Err(format!(
-                "the new tree has {} items `{} {}` in the scope; one is needed",
-                found.len(),
-                name.kind,
-                name.name.trim()
-            ));
-        };
-        Ok((*k, *item))
+        found
     }
 
     /// An error when the old scope has an item of a name: a copy cannot take an old name.
@@ -222,8 +254,10 @@ impl Eval<'_> {
             _ => Eval::partner_claim(partner),
         };
         let old = self.old_src(&ctx[k]);
-        let (point, text) = match at {
-            Some(Anchor::After(_)) => (point, text),
+        let end_comment = at.is_none().then(|| self.under_end_comment(&ctx[k], point, (src, lo), &text)).flatten();
+        let (point, text) = match (at, end_comment) {
+            (Some(Anchor::After(_)), _) => (point, text),
+            (_, Some(rest)) => (point, rest),
             _ if self.owner_stays(&ctx[k], point) && !self.comment_goes(old, point) => {
                 Eval::under_kept_comment((old, &self.trees.comment_edits), point, (src, lo, hi), text)
             }
@@ -257,6 +291,35 @@ impl Eval<'_> {
         let Some((new, scope)) = self.src(place, Side::New) else { return false };
         let outer = old.nodes_at(at).iter().max_by_key(|(end, _)| *end).copied();
         outer.is_some_and(|(end, kind)| Eval::twin((old, (at, end, kind)), new, &scope).is_some())
+    }
+
+    /// The text of an added node with no copy of its plain comments above it, when they are the
+    /// comment at the end of the line of the old element before the node, and that element
+    /// stays (it has a twin in the new tree). The comment then stays where it is, and in the new
+    /// tree it is the comment above the added node: the token after it is the added node in the
+    /// two texts, so it is one comment, not two. The new tree must not have that comment after
+    /// the element before too. `None` when the rule does not apply.
+    fn under_end_comment(&self, place: &Place, point: usize, (new, lo): (&Source, usize), text: &str) -> Option<String> {
+        let old = self.old_src(place);
+        let prev = old.tokens.toks.iter().rposition(|tok| tok.end <= point)?;
+        let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let lead_len = new.tokens.toks[lo].start - new.lead_of(lo, lo + 1);
+        let new_lead = words(text.get(..lead_len)?);
+        let end = words(&old.tokens.text[old.tokens.toks[prev].end..point]);
+        let plain = new_lead.starts_with("//") || new_lead.starts_with("/*");
+        let before = lo
+            .checked_sub(1)
+            .map_or("", |b| &new.tokens.text[new.tokens.toks[b].end..new.lead_of(lo, lo + 1)]);
+        if !plain || end != new_lead || words(before).contains(&new_lead) {
+            return None;
+        }
+        let (new_scope, scope) = self.src(place, Side::New)?;
+        let owner = old.covering(prev, prev + 1).ancestors().find_map(|node| {
+            let (a, b) = old.tok_range(&semilla_syntax::rs::NodeOrToken::Node(node.clone()));
+            (b == prev + 1 && old.list_of(a, b).is_some()).then_some((a, b, node.kind()))
+        })?;
+        Eval::twin((old, owner), new_scope, &scope)?;
+        Some(text[lead_len..].to_string())
     }
 
     /// True if a `comment "FROM" => ""` removes a comment above the old node at byte `point`:

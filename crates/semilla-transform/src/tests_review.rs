@@ -429,9 +429,9 @@ step "Each `unwrap` gets a message with the name of its function."
       -    2  a.checked_sub(1).unwrap()
       +    2  a.checked_sub(1).expect("hidden")
       and 3 more places:
-        src/inner.rs:6 fn low  wrote `a.checked_div(2).expect("low")`
-        src/lib.rs:4 fn area  wrote `w.checked_mul(h).expect("area")`
-        src/lib.rs:9 fn side  wrote `a.checked_add(1).expect("side")`
+        src/inner.rs:6 fn low  took `a.checked_div(2)`  wrote `.expect("low")`
+        src/lib.rs:4 fn area  took `w.checked_mul(h)`  wrote `.expect("area")`
+        src/lib.rs:9 fn side  took `a.checked_add(1)`  wrote `.expect("side")`
 
 step "side is also built for the tests; two crate-private helpers are new; a test goes away."
   file "src/lib.rs"

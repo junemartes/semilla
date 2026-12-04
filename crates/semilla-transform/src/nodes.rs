@@ -100,6 +100,25 @@ impl Source {
         hi > lo && self.tok_range(&self.covering(lo, hi)) == (lo, hi)
     }
 
+    /// True if the token range `lo..hi` is an operand of a binary expression with the same
+    /// operator as its own (`a && b` in `a && b && c`): it is a part of a chain, not a whole
+    /// node of it.
+    pub(crate) fn chain_part(&self, lo: usize, hi: usize) -> bool {
+        let op = |node: &SyntaxNode| {
+            (node.kind() == SyntaxKind::BIN_EXPR)
+                .then(|| {
+                    node.children_with_tokens()
+                        .find_map(|child| child.into_token().filter(|tok| !tok.kind().is_trivia()))
+                })
+                .flatten()
+                .map(|tok| tok.text().to_string())
+        };
+        let element = self.covering(lo, hi);
+        std::iter::successors(element.into_node(), SyntaxNode::parent)
+            .take_while(|node| self.tok_range(&NodeOrToken::Node(node.clone())) == (lo, hi))
+            .any(|node| op(&node).is_some_and(|own| node.parent().and_then(|parent| op(&parent)) == Some(own)))
+    }
+
     /// The list node whose whole elements the run `lo..hi` is, if any.
     pub(crate) fn list_of(&self, lo: usize, hi: usize) -> Option<SyntaxNode> {
         let element = self.run_parent(lo, hi)?;
