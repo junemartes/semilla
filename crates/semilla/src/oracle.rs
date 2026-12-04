@@ -135,6 +135,8 @@ pub(crate) struct Added {
     /// [R145-1] The name map of the definitions of each tree step from the records of the
     /// compiler, by the two trees and the text of the file.
     tree_defs: BTreeMap<TreeKey, std::sync::Arc<BTreeMap<String, String>>>,
+    /// [R148-1] The image map of the library of each tree step, by the same key.
+    tree_images: BTreeMap<TreeKey, std::sync::Arc<semilla_core::treeimages::NodeImages>>,
 }
 
 /// The key of a record set: the two trees of a step, and the configuration.
@@ -1460,8 +1462,10 @@ impl NormalOracle {
         // [R140-1] The pairs of a tree intent file pair the bodies of its step.
         let renames = match self.tree_pairs_of(step) {
             Some(pairs) => {
-                let mut map = (*self.tree_def_renames(step, &pairs)).clone();
-                map.extend(sides.tree_renames(&pairs));
+                let defs = self.tree_def_renames(step, &pairs);
+                let images = self.tree_images_of(step);
+                let mut map = (*defs).clone();
+                map.extend(sides.tree_renames(&pairs, &images, &defs));
                 map
             }
             None => self.moved_closures(step, features, renames, added, &sides),

@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use semilla_core::Step;
 use semilla_core::namerec::NameIndex;
-use semilla_core::treebodies::TreeBodies;
+use semilla_core::treebodies::{Body, TreeBodies};
 use semilla_core::treedefs::TreeDefs;
+use semilla_core::treeimages::NodeImages;
 use semilla_core::treejudge::{Lines, PairPlaces};
 
 use semilla_verify::{BodyOracle as _, NameState};
@@ -18,13 +19,24 @@ use super::{NormalOracle, Sides};
 pub(crate) type TreeKey = (String, String, String);
 
 impl NormalOracle {
-    /// Keeps the pairs of the checked tree intent file of a step for each compare of the step.
-    pub(crate) fn put_tree_pairs(&self, key: TreeKey, pairs: Arc<Vec<PairPlaces>>) {
-        self.added
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .tree_pairs
-            .insert(key, pairs);
+    /// Keeps the pairs and the image map of the checked tree intent file of a step for each
+    /// compare of the step.
+    pub(crate) fn put_tree_pairs(&self, key: TreeKey, pairs: Arc<Vec<PairPlaces>>, images: Arc<NodeImages>) {
+        let mut added = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        added.tree_pairs.insert(key.clone(), pairs);
+        added.tree_images.insert(key, images);
+    }
+
+    /// [R148-1] The image map of the library of a tree step; empty for a step with no tree
+    /// intent file.
+    pub(super) fn tree_images_of(&self, step: &Step) -> Arc<NodeImages> {
+        let key = step
+            .agent
+            .tree_intent
+            .as_ref()
+            .map(|file| (step.tree_before.clone(), step.tree_after.clone(), file.text.clone()));
+        let added = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        key.and_then(|key| added.tree_images.get(&key).cloned()).unwrap_or_default()
     }
 
     /// [R140-1] The rename map of the bodies of a tree step: the maps of the checked
@@ -32,12 +44,13 @@ impl NormalOracle {
     pub(super) fn tree_body_renames(&self, step: &Step) -> Option<BTreeMap<String, String>> {
         let pairs = self.tree_pairs_of(step)?;
         let checked = self.checked(step).ok()?;
+        let defs = self.tree_def_renames(step, &pairs);
+        let images = self.tree_images_of(step);
         let maps: Vec<BTreeMap<String, String>> = checked
             .iter()
             .filter_map(|config| self.sides(step, config).ok())
-            .map(|sides| sides.tree_renames(&pairs))
+            .map(|sides| sides.tree_renames(&pairs, &images, &defs))
             .collect();
-        let defs = self.tree_def_renames(step, &pairs);
         (!maps.is_empty()).then(|| {
             defs.iter()
                 .map(|(from, to)| (from.clone(), to.clone()))
@@ -59,7 +72,18 @@ impl NormalOracle {
         if let Some(known) = key.as_ref().and_then(|key| added().tree_defs.get(key).cloned()) {
             return known;
         }
-        let renames = |old: &NameIndex, new: &NameIndex| Arc::new(TreeDefs { pairs, old, new }.renames());
+        let images = self.tree_images_of(step);
+        let renames = |old: &NameIndex, new: &NameIndex| {
+            Arc::new(
+                TreeDefs {
+                    pairs,
+                    old,
+                    new,
+                    images: &images,
+                }
+                .renames(),
+            )
+        };
         match self.names(step) {
             NameState::Records([old, new]) => {
                 let made = renames(&old, &new);
@@ -86,17 +110,30 @@ impl NormalOracle {
     }
 }
 
+/// The places, the byte ranges, and the crate of the records of one body, while they are read.
+type Collected = (BTreeSet<Lines>, BTreeSet<(String, (usize, usize))>, Body);
+
 impl Sides {
-    /// [R140-1] The rename map of the bodies of the two sides by the pairs.
-    pub(super) fn tree_renames(&self, pairs: &[PairPlaces]) -> BTreeMap<String, String> {
+    /// [R140-1] [R148-1] The rename map of the bodies of the two sides by the pairs, the image
+    /// map, and the name map of the definitions.
+    pub(super) fn tree_renames(&self, pairs: &[PairPlaces], images: &NodeImages, defs: &BTreeMap<String, String>) -> BTreeMap<String, String> {
         let (old, new) = (Sides::item_places(&self.before, true), Sides::item_places(&self.after, false));
-        TreeBodies { pairs, old: &old, new: &new }.renames()
+        let defs: Vec<(String, String)> = defs.iter().map(|(from, to)| (from.clone(), to.clone())).collect();
+        TreeBodies {
+            pairs,
+            old: &old,
+            new: &new,
+            images,
+            rename: |name: &str| semilla_normal::paths::rename(name, &defs),
+        }
+        .renames()
     }
 
-    /// The place of the item of each body of one side: the lines of its macro call when a macro
-    /// makes it, else the lines of the span of its definition.
-    fn item_places(levels: &semilla_normal::Levels, old: bool) -> BTreeMap<String, Vec<Lines>> {
-        let mut places: BTreeMap<String, BTreeSet<Lines>> = BTreeMap::new();
+    /// The place of the item of each body of one side (the lines of its macro call when a macro
+    /// makes it, else the lines of the span of its definition), the byte range of its body, its
+    /// crate, and whether it is a value.
+    fn item_places(levels: &semilla_normal::Levels, old: bool) -> BTreeMap<String, Body> {
+        let mut bodies: BTreeMap<String, Collected> = BTreeMap::new();
         levels
             .get("n0")
             .into_iter()
@@ -104,8 +141,25 @@ impl Sides {
             .filter_map(|record| Some((record, record.span.as_ref()?)))
             .for_each(|(record, span)| {
                 let (file, first, last) = span.call.clone().unwrap_or_else(|| (span.file.clone(), span.line_start, span.line_end));
-                places.entry(record.name.clone()).or_default().insert(Lines { old, file, first, last });
+                let entry = bodies.entry(record.name.clone()).or_default();
+                entry.0.insert(Lines { old, file, first, last });
+                if let (None, Some(range)) = (&span.call, span.range) {
+                    entry.1.insert((span.file.clone(), range));
+                }
+                let krate = record.target.split('.').next().filter(|krate| !krate.is_empty());
+                entry.2.krate = krate.or_else(|| record.name.split("::").next()).unwrap_or_default().to_string();
+                entry.2.value |= record.value;
             });
-        places.into_iter().map(|(name, lines)| (name, lines.into_iter().collect())).collect()
+        bodies
+            .into_iter()
+            .map(|(name, (places, ranges, body))| {
+                let body = Body {
+                    places: places.into_iter().collect(),
+                    ranges: ranges.into_iter().collect(),
+                    ..body
+                };
+                (name, body)
+            })
+            .collect()
     }
 }

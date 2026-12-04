@@ -1,4 +1,5 @@
 use super::*;
+use crate::treeimages::NodeImages;
 
 fn lines(old: bool, first: usize, last: usize) -> Lines {
     Lines {
@@ -18,15 +19,36 @@ fn pair(old: (usize, usize), new: (usize, usize)) -> PairPlaces {
     }
 }
 
-fn bodies(list: &[(&str, (usize, usize))], old: bool) -> BTreeMap<String, Vec<Lines>> {
+/// The bodies of one side: a name that starts with `VALUE ` is a constant; the crate is the first
+/// segment of the name, or the part before `|`.
+fn bodies(list: &[(&str, (usize, usize))], old: bool) -> BTreeMap<String, Body> {
     list.iter()
-        .map(|(name, (first, last))| ((*name).to_string(), vec![lines(old, *first, *last)]))
+        .map(|(name, (first, last))| {
+            let (value, name) = name.strip_prefix("VALUE ").map_or((false, *name), |name| (true, name));
+            let (krate, name) = name.split_once('|').unwrap_or((name.split("::").next().unwrap_or_default(), name));
+            let body = Body {
+                places: vec![lines(old, *first, *last)],
+                krate: krate.to_string(),
+                value,
+                ..Body::default()
+            };
+            (name.to_string(), body)
+        })
         .collect()
 }
 
 fn renames(pairs: &[PairPlaces], old: &[(&str, (usize, usize))], new: &[(&str, (usize, usize))]) -> Vec<(String, String)> {
     let (old, new) = (bodies(old, true), bodies(new, false));
-    TreeBodies { pairs, old: &old, new: &new }.renames().into_iter().collect()
+    TreeBodies {
+        pairs,
+        old: &old,
+        new: &new,
+        images: &NodeImages::default(),
+        rename: str::to_string,
+    }
+    .renames()
+    .into_iter()
+    .collect()
 }
 
 #[test]
@@ -80,15 +102,103 @@ fn a_copy_is_an_added_body_and_its_source_keeps_its_pair() {
 }
 
 #[test]
-fn the_bodies_of_one_macro_call_pair_by_name_first_then_in_order() {
-    // One pair (a macro call) holds three old bodies and three new bodies.
+fn the_bodies_of_one_macro_call_pair_by_identity_and_never_by_their_order() {
+    // [R148-1] One pair (a macro call) holds three old bodies and three new bodies: `a` and `c`
+    // keep their identity; `b` and `d` have no rule that makes them one body, so `b` is removed
+    // and `d` is added.
     let pairs = [pair((1, 1), (1, 1))];
     let got = renames(
         &pairs,
         &[("m::a", (1, 1)), ("m::b", (1, 1)), ("m::c", (1, 1))],
         &[("m::a", (1, 1)), ("m::c", (1, 1)), ("m::d", (1, 1))],
     );
+    assert_eq!(got, Vec::<(String, String)>::new());
+    // Control: a pair that holds one old and one new body of the kind gives one body (rule (c)).
+    let got = renames(
+        &pairs,
+        &[("m::b", (1, 1)), ("VALUE m::K", (1, 1))],
+        &[("m::d", (1, 1)), ("VALUE m::K", (1, 1))],
+    );
     assert_eq!(got, [("m::b".to_string(), "m::d".to_string())]);
+}
+
+#[test]
+fn an_impl_item_keeps_its_identity_when_its_impl_moves_into_a_constant_block() {
+    // [R148-1] A macro call holds two constants of an impl and one function of a trait impl; the
+    // new side puts the impls into `const _` (a new constant body `m::_`). A constant never
+    // pairs with a function, and the module path before the impl is no part of the identity.
+    let pairs = [pair((1, 1), (1, 1))];
+    let got = renames(
+        &pairs,
+        &[("VALUE m::G::A", (1, 1)), ("VALUE m::G::B", (1, 1)), ("m|<m::G as m::N>::all", (1, 1))],
+        &[
+            ("VALUE m::_::<impl m::G>::A", (1, 1)),
+            ("VALUE m::_::<impl m::G>::B", (1, 1)),
+            ("VALUE m::_", (1, 1)),
+            ("m::_::<impl m::N for m::G>::all", (1, 1)),
+        ],
+    );
+    let want = [
+        ("<m::G as m::N>::all", "m::_::<impl m::N for m::G>::all"),
+        ("m::G::A", "m::_::<impl m::G>::A"),
+        ("m::G::B", "m::_::<impl m::G>::B"),
+    ];
+    assert_eq!(got, want.map(|(a, b)| (a.to_string(), b.to_string())));
+}
+
+#[test]
+fn a_body_of_a_crate_that_did_not_compile_the_old_code_is_added() {
+    // [R148-1] The code of the test target `a` moves into a file that the target `common` also
+    // compiles: one old body, two new bodies of one name in two crates.
+    let pairs = [pair((1, 9), (1, 9))];
+    let got = renames(
+        &pairs,
+        &[("a|a::make", (2, 4))],
+        &[("a|a::common::make", (2, 4)), ("common|common::make", (2, 4))],
+    );
+    assert_eq!(got, [("a::make".to_string(), "a::common::make".to_string())]);
+}
+
+#[test]
+fn the_image_map_pairs_a_body_that_no_name_gives() {
+    // [R148-1] (b) Two old functions and two new functions in one pair, with new names: the
+    // image map of the library gives each old node its new node.
+    use crate::treeimages::NodeAt;
+    let node = |bytes: (usize, usize)| NodeAt {
+        file: "src/lib.rs".into(),
+        bytes,
+        kind: "fn",
+    };
+    let images = NodeImages {
+        old: vec![(node((0, 10)), Some(node((20, 30)))), (node((10, 20)), Some(node((0, 10))))],
+        new: vec![node((0, 10)), node((20, 30))],
+    };
+    let ranged = |list: &[(&str, (usize, usize))], old: bool| {
+        let mut made = bodies(&list.iter().map(|(name, _)| (*name, (1, 9))).collect::<Vec<_>>(), old);
+        for (name, range) in list {
+            if let Some(body) = made.get_mut(*name) {
+                body.ranges = vec![("src/lib.rs".into(), *range)];
+            }
+        }
+        made
+    };
+    let (old, new) = (
+        ranged(&[("m::a", (2, 10)), ("m::b", (12, 20))], true),
+        ranged(&[("m::c", (2, 10)), ("m::d", (22, 30))], false),
+    );
+    let pairs = [pair((1, 9), (1, 9))];
+    let tree = TreeBodies {
+        pairs: &pairs,
+        old: &old,
+        new: &new,
+        images: &images,
+        rename: str::to_string,
+    };
+    let got: Vec<(String, String)> = tree.renames().into_iter().collect();
+    assert_eq!(got, [("m::a".to_string(), "m::d".to_string()), ("m::b".to_string(), "m::c".to_string())]);
+    // Control: with no image map, no rule pairs them.
+    let empty = NodeImages::default();
+    assert!(TreeBodies { images: &empty, ..tree }.renames().is_empty());
 }
 
 #[test]

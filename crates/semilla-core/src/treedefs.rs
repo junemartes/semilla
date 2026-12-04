@@ -5,9 +5,12 @@
 //!
 //! - the pair of a definition on one side is the smallest pair whose place on that side holds the
 //!   name of the definition (the record of the compiler gives the place of the name);
-//! - the old definitions and the new definitions of one pair, of one crate and of one kind, are
-//!   one definition when they have the same path; of the others, a definition pairs with the next
-//!   one of the same name, else with the next one with no partner, in the order of their places;
+//! - [R148-1] an old definition and a new definition of one pair, of one crate and of one kind,
+//!   are one definition (a) when they have the same path, or the same name and no other
+//!   definition of the group has that name, else (b) when the image map of the library gives the
+//!   node of the old definition (a function, a constant, a static, a module) the node of the new
+//!   one, else (c) when the group holds exactly one old and one new definition; each other old
+//!   definition is removed and each other new one is added (no pair by the order of the places);
 //! - a definition whose path changes gives the entry `OLD → NEW` of the map.
 //!
 //! The compare reads each old path as its new path, also as the start of a longer path (a method
@@ -17,14 +20,15 @@
 use std::collections::BTreeMap;
 
 use crate::namerec::{Def, NameIndex};
-use crate::treebodies::Partners;
+use crate::treeimages::{ImageIndex, NodeImages};
 use crate::treejudge::PairPlaces;
 
-/// The definitions of the two trees and the pairs of the mapping.
+/// The definitions of the two trees, the pairs of the mapping, and the image map of the library.
 pub struct TreeDefs<'a> {
     pub pairs: &'a [PairPlaces],
     pub old: &'a NameIndex,
     pub new: &'a NameIndex,
+    pub images: &'a NodeImages,
 }
 
 /// The definitions of one side by their pair, their crate, and their kind, each list in the
@@ -39,21 +43,65 @@ impl TreeDefs<'_> {
     #[must_use]
     pub fn renames(&self) -> BTreeMap<String, String> {
         let (old, new) = (self.by_group(self.old, true), self.by_group(self.new, false));
+        let index = self.images.index();
         old.iter()
             .flat_map(|(key, defs)| {
                 let others = new.get(key).map_or(&[][..], Vec::as_slice);
-                let kept = |def: &&&Def, side: &[&Def]| side.iter().any(|other| other.path == def.path);
-                let (defs, others): (Vec<&Def>, Vec<&Def>) = (
-                    defs.iter().filter(|def| !kept(def, others)).copied().collect(),
-                    others.iter().filter(|other| !kept(other, defs)).copied().collect(),
-                );
-                Partners { old: &defs, new: &others }
-                    .by(|def| def.name.clone())
+                TreeDefs::partners(&index, defs, others)
                     .into_iter()
-                    .filter_map(|(from, to)| Some((TreeDefs::text(from), TreeDefs::text(to?))))
+                    .filter(|(from, to)| from.path != to.path)
+                    .map(|(from, to)| (TreeDefs::text(from), TreeDefs::text(to)))
                     .collect::<Vec<_>>()
             })
             .collect()
+    }
+
+    /// The partners of the definitions of one group by the rules (a), (b), (c).
+    fn partners<'d>(index: &ImageIndex<'_>, defs: &[&'d Def], others: &[&'d Def]) -> Vec<(&'d Def, &'d Def)> {
+        let same_path = |a: &Def, b: &Def| a.path == b.path;
+        let one_name = |a: &Def, b: &Def| {
+            a.name == b.name
+                && defs.iter().filter(|def| def.name == a.name).count() == 1
+                && others.iter().filter(|other| other.name == a.name).count() == 1
+        };
+        let image = |a: &Def, b: &Def| {
+            let kinds: &[&str] = match a.kind.rsplit(' ').next().unwrap_or_default() {
+                "function" => &["fn"],
+                "constant" => &["const"],
+                "static" => &["static"],
+                "module" => &["module"],
+                _ => &[],
+            };
+            match ((a.file.as_deref(), a.span), (b.file.as_deref(), b.span)) {
+                ((Some(file), Some(bytes)), (Some(other), Some(span))) => {
+                    let image = index.image(file, bytes, kinds);
+                    image.is_some() && image == index.node_of(false, other, span, kinds)
+                }
+                _ => false,
+            }
+        };
+        let only = |_: &Def, _: &Def| defs.len() == 1 && others.len() == 1;
+        let mut joined: Vec<(&Def, &Def)> = Vec::new();
+        TreeDefs::join_by(&mut joined, defs, others, same_path);
+        TreeDefs::join_by(&mut joined, defs, others, one_name);
+        TreeDefs::join_by(&mut joined, defs, others, image);
+        TreeDefs::join_by(&mut joined, defs, others, only);
+        joined
+    }
+
+    /// Joins each old definition with no partner to the one new definition with no partner that
+    /// the rule gives it, when the rule gives exactly one.
+    fn join_by<'d>(joined: &mut Vec<(&'d Def, &'d Def)>, defs: &[&'d Def], others: &[&'d Def], rule: impl Fn(&Def, &Def) -> bool) {
+        for def in defs {
+            if joined.iter().any(|(from, _)| std::ptr::eq(*from, *def)) {
+                continue;
+            }
+            let free = |other: &&&Def| !joined.iter().any(|(_, to)| std::ptr::eq(*to, **other));
+            let found: Vec<&&Def> = others.iter().filter(free).filter(|other| rule(def, other)).collect();
+            if let [to] = found.as_slice() {
+                joined.push((def, to));
+            }
+        }
     }
 
     /// The path of a definition as a MIR text names it: a field is `TYPE.NAME`.

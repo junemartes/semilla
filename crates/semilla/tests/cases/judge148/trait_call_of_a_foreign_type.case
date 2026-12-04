@@ -1,0 +1,218 @@
+note: R148-2: `u64::from(x)` and `for i in 0..n` call trait methods whose instances the compiler gives outside the workspace: a changed impl of the same trait methods in the workspace is no callee of `total` and `count`
+must_match: accepted: step 0
+must_not_match: differs: `shop::total`
+must_not_match: differs: `shop::count`
+must_match: indirect: `shop::direct`.*a changed callee: `<shop::Gauge as core::convert::From<u32>>::from`
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Gauge {
+    pub level: u64,
+}
+
+impl From<u32> for Gauge {
+    fn from(x: u32) -> Self {
+        Gauge { level: x as u64 + 1 }
+    }
+}
+
+pub struct Ticks {
+    pub left: u32,
+}
+
+impl Iterator for Ticks {
+    type Item = u32;
+    fn next(&mut self) -> Option<u32> {
+        self.left = self.left.checked_sub(1)?;
+        Some(self.left)
+    }
+}
+
+pub(crate) fn total(x: u32) -> u64 {
+    u64::from(x) * 2
+}
+
+pub(crate) fn count(n: u32) -> u32 {
+    let mut s = 0;
+    for i in 0..n {
+        s += i;
+    }
+    s
+}
+
+pub(crate) fn direct(x: u32) -> u64 {
+    Gauge::from(x).level
+}
+
+pub fn api(x: u32) -> u64 {
+    total(x) + count(x) as u64 + direct(x) + Ticks { left: x }.count() as u64
+}
+=== new src/lib.rs
+pub struct Gauge {
+    pub level: u64,
+}
+
+impl From<u32> for Gauge {
+    fn from(x: u32) -> Self {
+        Gauge { level: x as u64 + 2 }
+    }
+}
+
+pub struct Ticks {
+    pub left: u32,
+}
+
+impl Iterator for Ticks {
+    type Item = u32;
+    fn next(&mut self) -> Option<u32> {
+        self.left = self.left.checked_sub(2)?;
+        Some(self.left)
+    }
+}
+
+fn total(x: u32) -> u64 {
+    u64::from(x) * 2
+}
+
+fn count(n: u32) -> u32 {
+    let mut s = 0;
+    for i in 0..n {
+        s += i;
+    }
+    s
+}
+
+fn direct(x: u32) -> u64 {
+    Gauge::from(x).level
+}
+
+pub fn api(x: u32) -> u64 {
+    total(x) + count(x) as u64 + direct(x) + Ticks { left: x }.count() as u64
+}
+=== new .semilla/intent/step.intent
+step "A gauge adds two, the ticks go down by two, and three helpers are private." {
+    in impl { From<u32> for Gauge } { replace { x as u64 + 1 } => { x as u64 + 2 } }
+    in impl { Iterator for Ticks } { replace { checked_sub(1) } => { checked_sub(2) } }
+    in fn total { remove { pub(crate) } }
+    in fn count { remove { pub(crate) } }
+    in fn direct { remove { pub(crate) } }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 9 (own tokens 5); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 7; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 5 statements (remove 3, replace 2); lines: new 0, removed 0, changed -5 +5, moved 0, copied 0
+flags: none
+
+contents:
+step "A gauge adds two, the ticks go down by two, and three helpers are private."
+  [1] replace { x as u64 + 1 } => { x as u64 + 2 }  (changed -1 +1)
+  [2] replace { checked_sub(1) } => { checked_sub(2) }  (changed -1 +1)
+  [3] remove { pub(crate) }  (changed -1 +1)
+  [4] remove { pub(crate) }  (changed -1 +1)
+  [5] remove { pub(crate) }  (changed -1 +1)
+
+step "A gauge adds two, the ticks go down by two, and three helpers are private."
+  in impl {  From<u32> for Gauge  }
+    [1] replace { x as u64 + 1 } => { x as u64 + 2 }
+        src/lib.rs:7 -> 7 impl From<u32> for Gauge > fn from
+        -    7  Gauge { level: x as u64 + 1 }
+        +    7  Gauge { level: x as u64 + 2 }
+  in impl {  Iterator for Ticks  }
+    [2] replace { checked_sub(1) } => { checked_sub(2) }
+        src/lib.rs:18 -> 18 impl Iterator for Ticks > fn next
+        -   18  self.left = self.left.checked_sub(1)?;
+        +   18  self.left = self.left.checked_sub(2)?;
+  in fn total
+    [3] remove { pub(crate) }
+        src/lib.rs:23-25 -> 23-25 fn total
+        -   23  pub(crate) fn total(x: u32) -> u64 {
+        +   23  fn total(x: u32) -> u64 {
+            24      u64::from(x) * 2
+            25  }
+  in fn count
+    [4] remove { pub(crate) }
+        src/lib.rs:27-33 -> 27-33 fn count
+        -   27  pub(crate) fn count(n: u32) -> u32 {
+        +   27  fn count(n: u32) -> u32 {
+            28      let mut s = 0;
+            29      for i in 0..n {
+  in fn direct
+    [5] remove { pub(crate) }
+        src/lib.rs:35-37 -> 35-37 fn direct
+        -   35  pub(crate) fn direct(x: u32) -> u64 {
+        +   35  fn direct(x: u32) -> u64 {
+            36      Gauge::from(x).level
+            37  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 5 statements (remove 3, replace 2); lines: new 0, removed 0, changed -5 +5, moved 0, copied 0
+  flags: none
+  contents:
+  step "A gauge adds two, the ticks go down by two, and three helpers are private."
+    [1] replace { x as u64 + 1 } => { x as u64 + 2 }  (changed -1 +1)
+    [2] replace { checked_sub(1) } => { checked_sub(2) }  (changed -1 +1)
+    [3] remove { pub(crate) }  (changed -1 +1)
+    [4] remove { pub(crate) }  (changed -1 +1)
+    [5] remove { pub(crate) }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `<shop::Gauge as core::convert::From<u32>>::from` (src/lib.rs:6): same structure: 1 changed check; MIR changes
+              ~ check `overflow: x as u64 + 1` → `overflow: x as u64 + 2` (src/lib.rs:-7, src/lib.rs:7)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `<shop::Gauge as core::convert::From<u32>>::from` changes, and a different crate can use it (in `<shop::Gauge as core::convert::From<u32>>::from`)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `<shop::Ticks as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:17): same structure: 1 changed `try` point; MIR changes
+              ~ try `self.left.checked_sub(1)?` → `self.left.checked_sub(2)?` (src/lib.rs:-18, src/lib.rs:18)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `<shop::Ticks as core::iter::traits::iterator::Iterator>::next` changes, and a different crate can use it (in `<shop::Ticks as core::iter::traits::iterator::Iterator>::next`)
+    [3] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::total` (src/lib.rs:23): equivalent (proved by equal MIR)
+    [4] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::count` (src/lib.rs:27): equivalent (proved by equal MIR)
+    [5] no body: no pair of the statement is in a body or holds one
+  map check: 3 compiled difference(s): 2 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::direct` (src/lib.rs:35): possible cause [1] (the body names a changed definition); same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `<shop::Gauge as core::convert::From<u32>>::from`)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 5 statements
+
+~ change set
+└─ ~ step 0 "A gauge adds two, the ticks go down by two, and three helpers are private."
+   ├─ ~ [1] replace { x as u64 + 1 } => { x as u64 + 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-9 impl From<u32> for Gauge -> src/lib.rs:5-9 impl From<u32> for Gauge
+   │  ├─ ~ changed src/lib.rs:6-8 fn from -> src/lib.rs:6-8 fn from
+   │  └─ ~ changed src/lib.rs:7-7 expr `Gauge { level: x as …` -> src/lib.rs:7-7 expr `Gauge { level: x as …`
+   ├─ ~ [2] replace { checked_sub(1) } => { checked_sub(2) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:15-21 impl Iterator for Ticks -> src/lib.rs:15-21 impl Iterator for Ticks
+   │  ├─ ~ changed src/lib.rs:17-20 fn next -> src/lib.rs:17-20 fn next
+   │  └─ ~ changed src/lib.rs:18-18 stmt `self.left = self. …` -> src/lib.rs:18-18 stmt `self.left = self. …`
+   ├─ ~ [3] remove { pub(crate) }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  └─ ~ changed src/lib.rs:23-25 fn total -> src/lib.rs:23-25 fn total
+   ├─ ~ [4] remove { pub(crate) }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  └─ ~ changed src/lib.rs:27-33 fn count -> src/lib.rs:27-33 fn count
+   └─ ~ [5] remove { pub(crate) }   (no body: no pair of the statement is in a body or holds one)
+      └─ ~ changed src/lib.rs:35-37 fn direct -> src/lib.rs:35-37 fn direct
+

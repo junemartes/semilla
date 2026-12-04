@@ -17399,3 +17399,38 @@ Date: 2026-12-04.
 ### 146.3 Limits
 
 - The `status` message for an edit in the working tree with no commit ("the working tree has an edit after the last step. …") does not name the difference: the next line of the output is the result line, and the message keeps its text.
+
+## 148. Judgment part 2: the partner of a body by its identity and its image, and the call target of the compiler
+
+Date: 2026-12-04.
+
+**The defects.** Two rules paired items by position. The bodies of one pair of the intent file paired "in the order of their places", and the definitions of one pair with different names paired "with the next one with no partner". A pair by position is a guess of Semilla. With several bodies at one place (the items that one macro call makes, a file that two crates compile), the pairs shifted: a constant paired with a function, and a body of a new crate paired with an old body. Also, a call of a trait method was a call of each impl of that trait method in the workspace, also when the compiler resolves the call to an instance outside the workspace or when the call is on a type parameter.
+
+### 148.1 The rules
+
+1. [R148-1] **The partner of a body or of a definition.** Inside one pair of the intent file, an old item and a new item of one crate and one kind are one item:
+   - (a) when they have one identity after the name map of the definitions: the path, with an impl item in the form of the compiler for an impl at the root of its crate (`m::_::<impl S>::f` is `S::f`, and `m::<impl T for S>::f` is `<S as T>::f`), so the module path before an impl is no part of it; for a definition, the same path, or the same name when no other definition of the group has that name;
+   - (b) else when the image map of the library (`Verdict::node_map`) gives the node of the old item the node of the new item; the node of an item is the smallest node of its kind (a function, a closure, a constant, a static, a module) that holds the byte range of its record;
+   - (c) else when the pair holds exactly one old item and one new item of that crate and kind.
+
+   Each other old item is removed, and each other new item is added. The crate of a body is the crate of its target in the record of the driver, so a body of a crate that did not compile the old code is added. The kind of a body is a function, a closure, a constant block, or a value (a constant or a static), so a constant never pairs with a function. The rule (a) and (c) apply inside one pair; the rule (b) is a fact of the library and needs no shared pair. The image map goes with the pairs from the check of the intent file to the compare (`semilla_core::treeimages`).
+2. [R148-2] **A call names the instance that the compiler gives.** The driver records the local instance of each call of a trait method with known types in `callees`, and the callee of each instance of a generic body in `inst`. A body with no call that the compiler does not resolve (the list `indirect` of the driver is empty) names only these: its call of a trait method (`u64::from(x)`, `Iterator::next` on a range) reaches no impl of the workspace. A body with such a call (a trait method on a type parameter, a trait object, a function pointer) keeps each impl method of the trait as a candidate, in the reverse walk of the changed bodies and in the check of the referenced definitions (R128-1). The driver records no instance of a closure inside a generic body, so a call on a type parameter cannot name its instance yet: that part of the definition is not built.
+3. [R148-3] **A reader of a renamed field whose layout place changes** has an equal MIR text under the name map, so it is indirect (R143-12). The end-to-end test `a_field_rename_of_a_type_with_a_constant_in_memory_is_proved` asks for the indirect line with the statements of the field among its causes.
+
+### 148.2 The cases
+
+`crates/semilla/tests/cases/judge148/` (16 cases, each first run on the start tree):
+
+- R148-1, positive (the start tree pairs by position): `shared_file_move` (code of a test target moves into a file that a second test target compiles: the old bodies paired with the bodies of the crate `common`; now each old body pairs with the body of its own crate, and the bodies of `common` are added), `macro_items_const_block` and `macro_items_one_type` (a `wrap` puts the impls of a macro call into `const _`: a constant paired with a function and with the new `const _` body; now each item pairs by its self type, trait, and name), `two_functions_replaced_in_one_pair` (two functions with other names: `sum` paired with `fold`; now removed and added).
+- R148-1, controls: `shared_file_move_one_crate_control`, `macro_items_one_impl_control`, `one_function_replaced_control`, `kept_and_new_function_control`, `renamed_function_with_closure_control`, `constant_and_function_in_one_pair_control`, `closure_body_edit_control`.
+- R148-2, positive: `trait_call_of_a_foreign_type` (`u64::from(x)` and `for i in 0..n` got a changed impl of the workspace as their callee), `generic_call_new_impl` (a new impl of a trait is a callee of a generic body that calls the trait method on its type parameter; `known_failure`, see 148.3). Controls: `trait_call_impl_same_control`, `generic_call_real_impl_control`, `dyn_call_changed_impl_control`.
+- Unit tests: `treebodies_tests.rs` (identity, crate, kind, image map, no pair by order), `treedefs_tests.rs` (no pair by order), `reach_tests.rs` (a body whose calls the compiler resolves reaches no other impl).
+
+### 148.3 Limits and what is left
+
+- In `macro_items_const_block` and `macro_items_one_type`, the caller `shop::total` of the paired trait impl method keeps one mismatch (`known_failure`); its source is not found.
+- A call on a type parameter keeps each impl of the trait as a candidate (`generic_call_new_impl`, `known_failure`): the instance of a closure inside a generic body is not in the records (`reach128/local_closure_control` needs the candidates to reach `report`).
+- In `shared_file_move`, the test harness `main` of the new target `common` has no place in the records: a mismatch, on the start tree too.
+- The bodies of a move with equal compiled code are not printed as `equal` under the move (a gap of the reader).
+- The end-to-end test `constants_and_generic_parameters_follow_the_names` is ignored: in its step 1, the old and the new `size` are one body by the image map, so the caller `use_size` (explicit generic arguments, an equal MIR text) has no compiled difference. Before, a guess of the pairs made `size` a removed and an added body, and that gave the caller its difference. The rule for the sites of a changed order of generic parameters is left (definition 6 of the brief); a first try (a generic body whose instances resolve a call to another callee joins the start set of the reverse walk) did not give the caller a difference and is not in this change.
+- Not built in this part: the derived `PartialEq::eq` of an enum with a renamed variant (`judge145/rename_variant`, `known_failure`; a probable source: the order of the canonical blocks follows the order of the named switch arms, which a rename changes); the cause of a call whose target changes by a `use` line or by a reused name; the sites of a changed order of generic parameters; the line "public API … changes" by the paths and the signatures of the two records.

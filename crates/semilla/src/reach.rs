@@ -173,6 +173,9 @@ struct Graph {
     callees: BTreeMap<String, BTreeSet<String>>,
     /// An impl method → its trait method.
     trait_of: BTreeMap<String, String>,
+    /// [R148-2] The bodies with a call that the compiler does not resolve (a trait method on a
+    /// type parameter, a trait object, a function pointer): the list `indirect` of the driver.
+    unresolved: BTreeSet<String>,
 }
 
 impl Graph {
@@ -184,12 +187,16 @@ impl Graph {
             callers: BTreeMap::new(),
             callees: BTreeMap::new(),
             trait_of: BTreeMap::new(),
+            unresolved: BTreeSet::new(),
         };
         for (index, side) in sides.iter().enumerate() {
             let map = |name: &str| if index == 0 { rename.apply(name) } else { name.to_string() };
             for (name, list) in &side.records {
                 for record in list {
                     let caller = sources.node(&map(name), record);
+                    if !record.indirect.is_empty() {
+                        graph.unresolved.insert(caller.clone());
+                    }
                     // [R128-1] A call into another crate of the workspace has a record of the
                     // side; a call with no record is no body of the workspace.
                     let calls = super::refs::calls(record)
@@ -228,15 +235,24 @@ impl Graph {
     }
 
     /// The direct callers of a body: the callers of its name, and for an impl method the
-    /// callers of its trait method (a call through a type parameter or `dyn`).
+    /// callers of its trait method with a call that the compiler does not resolve (a call
+    /// through a type parameter or `dyn`). [R148-2] A caller whose calls the compiler resolves
+    /// names the instance of each call: its trait method calls reach no other impl.
     fn callers_of(&self, name: &str) -> BTreeSet<String> {
         let mut out = self.callers.get(name).cloned().unwrap_or_default();
         if let Some(method) = self.trait_of.get(name) {
-            out.extend(self.callers.get(method).cloned().unwrap_or_default());
+            let open = |callers: &BTreeSet<String>| {
+                callers
+                    .iter()
+                    .filter(|caller| self.unresolved.contains(*caller))
+                    .cloned()
+                    .collect::<Vec<_>>()
+            };
+            out.extend(self.callers.get(method).map_or_else(Vec::new, open));
             // A trait method of two source bodies: the callers of each one.
             let prefix = format!("{method}{SOURCE}");
             for (_, callers) in self.callers.range(prefix.clone()..).take_while(|(callee, _)| callee.starts_with(&prefix)) {
-                out.extend(callers.iter().cloned());
+                out.extend(open(callers));
             }
         }
         out.remove(name);
