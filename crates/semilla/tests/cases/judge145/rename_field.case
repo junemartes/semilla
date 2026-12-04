@@ -49,7 +49,7 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 8 (own tokens 4); groups 0; added 0; removed 0; moved 0; copied 0
+  measure: changed one to one 9 (own tokens 4); groups 0; added 0; removed 0; moved 0; copied 0
   changed lines by unit: one to one 8; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
@@ -105,6 +105,7 @@ result: accepted · 1 step · 1 statement
       ├─ ~ changed src/lib.rs:6-8 fn new -> src/lib.rs:6-8 fn new
       ├─ ~ changed src/lib.rs:6-6 param `level: u32` -> src/lib.rs:6-6 param `depth: u32`
       ├─ ~ changed src/lib.rs:7-7 expr `Gauge { level }` -> src/lib.rs:7-7 expr `Gauge { depth }`
+      ├─ ~ changed src/lib.rs:7-7 field `level` -> src/lib.rs:7-7 field `depth`
       ├─ ~ changed src/lib.rs:11-13 fn total -> src/lib.rs:11-13 fn total
       └─ ~ changed src/lib.rs:12-12 expr `g.level + 1` -> src/lib.rs:12-12 expr `g.depth + 1`
 
