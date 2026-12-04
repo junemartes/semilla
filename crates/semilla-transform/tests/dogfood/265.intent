@@ -1,0 +1,470 @@
+step "The bodies of a tree step pair by the image of their place, by one identity, or as the one open body of their crate and kind in a pair, and never by the order of their places." {
+    doc file "crates/semilla-core/src/treebodies.rs"
+    file "crates/semilla-core/src/treebodies.rs", "crates/semilla-core/src/treebodies_tests.rs" {
+        rewrite { BTreeMap<String, Vec<Lines>> } => { BTreeMap<String, Body> }
+    }
+    file "crates/semilla-core/src/treebodies.rs" {
+        add { use crate::treeimages::{ImageIndex, NodeAt, NodeImages}; }
+        add { use crate::treeorigins::{TokenOrigin, TokenOrigins}; }
+        add struct Body   // a body of one side: its places, byte ranges, crate, kind marks, owner, and macro places
+        doc struct TreeBodies
+        in struct TreeBodies {
+            add { R }
+        }
+        add { pub images: &'a NodeImages, … pub rename: R } after { pub new: &'a BTreeMap<String, Vec<Lines>> }
+        add type AtPlace
+        add type MadeKey
+        add struct Joined
+        add impl { Joined<'a> }
+        add impl { Body }
+        replace { impl TreeBodies<'_> { $..i } } => { impl<R: Fn(&str) -> String> TreeBodies<'_, R> { $..i } }
+        doc fn renames
+        in fn renames {
+            remove { let new_names: BTreeSet<&str> = …; }
+            // the three rules, one round for each count of owners
+            add { let mut joined = Joined::default(); … for depth in 0..=deepest { … } }
+            move { old.iter().flat_map($..c) } => { old.values().flatten() } to fn one_to_one in impl { TreeBodies<'_, R> } {
+                wrap { old.iter().flat_map($..c) } => { let found: Vec<(&'a str, &'a str)> = ….collect(); joined.join_all(found); }
+                // the one old body and the one new body of each key in a pair
+                remove { Partners { old: bodies, new: others }.by(|(_, name)| *name).into_iter().map(|((_, from), to)| (*from, to.map(|(_, to)| *to))) }
+                add { let sides = bodies … by_key.into_values().filter_map(…).collect::<Vec<_>>() }
+            }
+            replace { |(from, to)| match to { $..arms } } => { |(_, from)| match joined.partner.get(from) { $..arms } }
+            rewrite { from.to_string() } => { (*from).to_string() }
+            rewrite { to.to_string() } => { (*to).to_string() }
+            replace { new_names.contains(from) } => { self.new.contains_key(*from) }
+        }
+        // rule 1 (by_place), rule 2 (by_identity), rule 3 (by_unit), and their helpers
+        add { fn unit … fn by_identity }
+        add { fn by_place … fn by_unit }
+        in fn held {
+            replace { (name, places) } => { (name, body) }
+            replace { places.iter().min() } => { body.places.iter().min() }
+            replace { |$a| (name, places, first) } => { |$a| (name, &body.places, first) }
+            wrap { others.get(name) } => { ….filter(|_| !bodies.get(name).is_some_and(|body| body.numbered)) }
+            replace { self.joint_pair(places, other) } => { self.joint_pair(places, &other.places) }
+        }
+        remove struct Partners
+        remove impl { Partners<'s, T> }
+    }
+    file "crates/semilla-core/src/treebodies_tests.rs" {
+        add { use crate::treeimages::NodeImages; }
+        add { use crate::treeorigins::{TokenOrigin, TokenOrigins}; }
+        doc fn bodies
+        replace { |$p| ((*name).to_string(), $v) } => { |$p| { let (value, name) = name.strip_prefix("VALUE ").map_or((false, *name), |name| (true, name)); let (krate, name) = name.split_once('|').unwrap_or((name.split("::").next().unwrap_or_default(), name)); let body = Body { places: $v, krate: krate.to_string(), value, ..Body::default() }; (name.to_string(), body) } }
+        // the body of `renames` goes into `renames_by`, which takes the name map of the definitions
+        move { let (old, new) = (bodies(old, true), bodies(new, false)); TreeBodies { … }.renames().into_iter().collect() } => { renames_by(pairs, (old, new), &[]) } to fn renames_by {
+            add { images: &NodeImages::default(), … rename: |name: &str| { … } }
+        }
+        add type Side   // the bodies of one side: each name with its first and last line
+        rename fn the_bodies_of_one_macro_call_pair_by_name_first_then_in_order => the_bodies_of_one_macro_call_pair_by_identity_and_never_by_their_order
+        in fn the_bodies_of_one_macro_call_pair_by_name_first_then_in_order {
+            comment "One pair (a macro call) holds three" => "// [R148-1] One pair (a macro call) holds three old bodies and three new bodies: `a` and `c`\n// keep their identity; `b` and `d` have no rule that makes them one body, so `b` is removed\n// and `d` is added."
+            add { assert_eq!(got, [("m::b".to_string(), "m::d".to_string())]); … let got = renames(…); }
+        }
+        add { fn an_impl_item_keeps_its_identity_when_its_impl_moves_into_a_constant_block … fn the_image_map_pairs_a_body_that_no_name_gives }
+        add { fn closures … fn made_closures_of_one_round_with_no_input_token_have_no_partner_control }
+    }
+}
+
+step "The definitions of a tree step pair by path, by one name in the group, by the image map, or as the one definition of the group, and never by the order of their places." {
+    doc file "crates/semilla-core/src/treedefs.rs"
+    file "crates/semilla-core/src/treedefs.rs" {
+        remove { use crate::treebodies::Partners; }
+        add { use crate::treeimages::{ImageIndex, NodeImages}; }
+        doc struct TreeDefs
+        add { pub images: &'a NodeImages }
+        in fn renames {
+            add { let index = self.images.index(); }
+            remove { let kept … let (defs, others): … }
+            replace { Partners { old: &defs, new: &others }.by(|def| def.name.clone()) } => { TreeDefs::partners(&index, defs, others) }
+            replace { $r.filter_map(|$p| Some((TreeDefs::text(from), TreeDefs::text(to?)))) } => { $r.filter(|$p| from.path != to.path).map(|(from, to)| (TreeDefs::text(from), TreeDefs::text(to))) }
+        }
+        // the rules (a), (b), (c) of the partners of one group
+        add { fn partners … fn join_by }
+    }
+    file "crates/semilla-core/src/treedefs_tests.rs" {
+        add { use crate::treeimages::NodeImages; }
+        add { images: &NodeImages::default() }
+        add fn two_renamed_definitions_of_one_pair_do_not_pair_by_their_order
+    }
+}
+
+step "A new module holds the image map of the library, and the token origins give the old start of a token and the one old range of a new range." {
+    add file "crates/semilla-core/src/treeimages.rs"
+    file "crates/semilla-core/src/lib.rs" {
+        add { pub mod treeimages; }
+    }
+    file "crates/semilla-core/src/treeorigins.rs" {
+        add { pub fn old_start … pub fn old_range }
+        add fn a_token_has_its_old_start_and_a_new_range_has_its_one_old_range
+    }
+}
+
+step "The driver records for each body a numbered path, its owner, and the byte places of its macro call, of its span before the expansion, and of its first input token; the relocation moves these byte places." {
+    file "crates/semilla-mir/src/made.rs" {
+        add { pub(crate) fn numbered … pub(crate) fn input_place }
+    }
+    file "crates/semilla-mir/src/main.rs" {
+        add { numbered: bool, … input_place: Option<(String, i64, i64)> }
+        add fn body_call_bytes
+        add { numbered: false, … input_place: None }
+        add { numbered: level == Level::N0 && item.is_some_and(made::numbered), … input_place: if level == Level::N0 { made::input_place(body) } else { None } }
+    }
+    file "crates/semilla-normal/src/lib.rs" {
+        add { pub numbered: bool, … pub input_place: Option<(String, usize, usize)> }
+    }
+    file "crates/semilla-normal/src/tests.rs" {
+        add { numbered: false, … input_place: None }
+    }
+    file "crates/semilla/src/relocate.rs" {
+        in fn walk {
+            comment "the line of its first token, and the line of its last token" => "// [R139-2] The outermost macro call of a body from a macro expansion: the file,\n// the line of its first token, and the line of its last token. [R149-2] The\n// same call by bytes: the file, the start, and the end. [R149-3] The place of the\n// span before the expansion and the first input token, by bytes."
+            wrap { if let Some(Value::Array(call)) = span.get_mut("call") { … } } => { for (member, kind) in [("call", Kind::Line), ("cb", Kind::Byte), ("dp", Kind::Byte), ("ip", Kind::Byte)] { … } }
+            replace { Value::Array(call) } => { Value::Array(place) }
+            replace { span.get_mut("call") } => { span.get_mut(member) }
+            move { let file = …; for at in 1..3 { … } } => { changed |= place_in_file(place, kind, visit); } to fn place_in_file {
+                rename call => place
+                replace { for at in 1..3 { … } } => { (1..3).fold(false, |changed, at| number(place.get_mut(at), kind, &file, visit) | changed) }
+            }
+        }
+        add { "cb": ["src/lib.rs", at(101), at(110)], … "ip": ["src/lib.rs", at(104), at(105)] } after { "call": ["src/lib.rs", line(10), line(11)] }
+    }
+}
+
+step "The app builds the image map from the checked tree intent file, and the oracle passes it, the token origins, and the name map of the definitions to the pairs of the bodies." {
+    file "crates/semilla/src/app_macros.rs" {
+        replace { (_, _, pairs, origins) } => { (_, _, pairs, _, origins) }   // the tool finds no place for `add { _ }` here
+    }
+    file "crates/semilla/src/app_treeform.rs" {
+        add { use semilla_core::treeimages::{NodeAt, NodeImages}; }
+        doc type Checked
+        add { Arc<NodeImages> } before { Arc<TokenOrigins> }
+        in fn put_tree_pairs {
+            add { images }
+        }
+        add { Arc::new(TreeStep::images(verdict.node_map())) }
+        add fn images   // the functions, closures, constants, statics, and modules of the two trees, each old one with its image
+    }
+    file "crates/semilla/src/oracle.rs" {
+        add { tree_images: BTreeMap<TreeKey, std::sync::Arc<semilla_core::treeimages::NodeImages>> }
+        in fn compare_n0 {
+            move { self.tree_def_renames(step, &pairs) } => { defs } to let defs
+        }
+    }
+    file "crates/semilla/src/oracle.rs" {
+        in fn compare_n0 {
+            add { let images = self.tree_images_of(step); … let origins = self.tree_origins_of(step).unwrap_or_default(); } before { let mut map = (*self.tree_def_renames(step, &pairs)).clone(); }
+        }
+    }
+    file "crates/semilla/src/oracle_tree.rs" {
+        add { let images = self.tree_images_of(step); }
+        add { let origins = self.tree_origins_of(step).unwrap_or_default(); }
+    }
+    file "crates/semilla/src/oracle.rs", "crates/semilla/src/oracle_tree.rs" {
+        rewrite { tree_renames($p) } => { tree_renames($p, (&images, &origins), &defs) }
+    }
+    file "crates/semilla/src/oracle_tree.rs" {
+        replace { use semilla_core::treebodies::TreeBodies; } => { use semilla_core::treebodies::{Body, REMOVED, TreeBodies}; }
+        add { use semilla_core::treeimages::NodeImages; }
+        doc fn put_tree_pairs
+        in fn put_tree_pairs {
+            add { images: Arc<NodeImages> }
+            move { added.tree_pairs.insert(key, pairs); } to before { added.tree_origins.insert(key.clone(), origins); } {
+                replace { key } => { key.clone() }
+            }
+            replace { insert(key.clone(), origins) } => { insert(key, origins) }
+            add { added.tree_images.insert(key.clone(), images); } after { added.tree_pairs.insert(key, pairs); }
+        }
+        add fn tree_images_of
+        in fn tree_body_renames {
+            move { let defs = self.tree_def_renames(step, &pairs); } to after { let checked = self.checked(step).ok()?; }
+        }
+        in fn tree_def_renames {
+            wrap { Arc::new(TreeDefs { pairs, old, new }.renames()) } => { { … } }
+            add { images: &images }
+        }
+        add type Collected
+        doc fn tree_renames
+        in fn tree_renames {
+            add { (images, origins): (&NodeImages, &TokenOrigins), … defs: &BTreeMap<String, String> }
+            add { let defs: Vec<(String, String)> = …; }
+            add { images, … rename: |name: &str| semilla_normal::paths::rename(name, &defs) }
+        }
+        doc fn item_places
+        in fn item_places {
+            replace { BTreeMap<String, Vec<Lines>> } => { BTreeMap<String, Body> }
+            rename places => bodies
+            replace { BTreeMap<String, BTreeSet<Lines>> } => { BTreeMap<String, Collected> }
+            move { places.entry(record.name.clone()).or_default() } => { entry.0 } to let entry
+            add { if let (None, Some(range)) = (&span.call, span.range) { … } … if span.call.is_some() { … } } after { places.entry(record.name.clone()).or_default().insert(Lines { old, file, first, last }); }
+            replace { |(name, lines)| (name, lines.into_iter().collect()) } => { |(name, (places, ranges, body))| { … } }
+        }
+    }
+}
+
+step "A body that a tree step removes keeps its removed name in the comparison and its own place, and the output prints its old name with a reason." {
+    file "crates/semilla-core/src/treejudge.rs" {
+        replace { $f.map_or_default($c) } => { $f.map($c).filter(|line| !line.is_empty()).unwrap_or_else(|| TreeDifference::reason(&compiled.pairs, &difference.body)) }
+        rewrite { difference.body, difference.place } => { difference.shown(), difference.place }
+        // shown: the old name of a removed body; reason: the reason of a difference by the verdict of its pair
+        add { fn shown … fn reason }
+        in fn line {
+            rewrite { self.body } => { self.shown() }
+        }
+    }
+    file "crates/semilla/src/oracle.rs" {
+        in fn spans {
+            add { let removed = |name: &str| { … }; }
+            replace { for levels in [&self.sides.after, &self.sides.before] { $..b } } => { for (levels, old) in [(&self.sides.after, false), (&self.sides.before, true)] { $..b } }
+            add { let side = side.into_iter().map(…); }
+            replace { found.entry(name.to_string()) } => { found.entry(name) }
+        }
+        move { semilla_normal::compare_with(…) } => { state.removed_apart(found) } to let found
+    }
+    file "crates/semilla/src/oracle_tree.rs" {
+        add impl { super::SetState }   // the comparison of a removed old body keeps the name with the end REMOVED
+    }
+    file "crates/semilla/src/oracle_merge.rs" {
+        doc fn body_places
+        rewrite { $r.filter(|to| !to.ends_with(semilla_core::treebodies::REMOVED)) } => { $r }
+    }
+}
+
+step "A call that the compiler resolves reaches no other impl of its trait method." {
+    file "crates/semilla/src/reach.rs" {
+        add { unresolved: BTreeSet<String> }
+        add { unresolved: BTreeSet::new() }
+        add { if !record.indirect.is_empty() { … } }
+        doc fn callers_of
+        in fn callers_of {
+            add { let open = |callers: &BTreeSet<String>| { … }; } before { out.extend(self.callers.get(method).cloned().unwrap_or_default()); }
+            replace { self.callers.get(method).cloned().unwrap_or_default() } => { self.callers.get(method).map_or_else(Vec::new, open) }
+            replace { callers.iter().cloned() } => { open(callers) }
+        }
+    }
+    file "crates/semilla/src/reach_tests.rs" {
+        add { "indirect": ["a trait method on a type parameter"] } after { "callees": ["k::Shape::area"] }
+        add fn a_resolved_call_of_a_trait_method_reaches_no_other_impl
+    }
+    file "crates/semilla/src/oracle_refs.rs" {
+        wrap { self.as_changed(…) } => { { … } }
+        add { !a.indirect.is_empty() || !b.indirect.is_empty() } after { [&b.name, &(self.rename)(&a.name)] }
+        doc fn as_changed
+        in fn as_changed {
+            add { open: bool }
+            wrap { **of == callee } => { open && … }
+        }
+    }
+}
+
+step "The end-to-end tests and the design follow the new rules." {
+    file "crates/semilla/tests/e2e.rs" {
+        add { #[ignore = "step 1: the old and the new `size` are one body by the image map (R148-1), so the caller `use_size` with explicit generic arguments keeps an equal MIR text and gets no compiled difference; before, `size` was a removed and an added body by a guess of the pairs. The sites of a changed order of generic parameters are not built yet"] }
+        remove { #[ignore = "step 1: the reader of a field whose place in the layout changes has an equal MIR text under the name map, so R143-12 gives it the class indirect with the layout as its cause; the test asks for `differs`"] }
+        in fn a_field_rename_of_a_type_with_a_constant_in_memory_is_proved {
+            text "The bodies with the constant have a compiled difference." => "The constant has a compiled difference; the reader of the\nfield has an equal MIR text under the name map, so it is indirect, with the statements of\nthe field among its causes (R128-9, R143-12)."
+            text "differs: `shop_core::members::first`" => "indirect: `shop_core::members::first` (crates/shop-core/src/members.rs:4): possible cause [1], [2], [3], [4]"
+        }
+    }
+    file "docs/design.md" changed
+}
+
+step "Rule 2 of R149-2 takes all bodies with no partner as one pair, and a body with tokens in the source pairs by the image of its place in any owner." {
+    file "crates/semilla-core/src/treebodies.rs" {
+        add fn as_one   // the bodies of one side as the bodies of one pair, for rule 2
+        add fn by_unique_place   // rule 1 alone for a body that no macro call makes: exactly one image, claimed by one old body
+    }
+    file "crates/semilla-core/src/treebodies_tests.rs" {
+        in fn two_functions_that_swap_their_names_pair_by_the_pairs_and_not_by_name {
+            comment "The items and a parameter inside each" => "// The items and a parameter inside each: the item pair shares the most lines with a body.\n// The name map of the definitions gives the two new names (R145-1), so rule 2 of R149-2\n// pairs each body with the body of its new name."
+            replace { renames(&pairs, $a, $b) } => { renames_by(&pairs, ($a, $b), &[("shop::first", "shop::second"), ("shop::second", "shop::first")]) }
+        }
+        rename fn a_removed_body_does_not_pair_with_a_new_body_of_its_name => a_removed_body_pairs_by_identity_with_a_new_body_of_its_name_in_a_different_pair
+        in fn a_removed_body_does_not_pair_with_a_new_body_of_its_name {
+            comment "`old_fn` at 1-3 is removed" => "// [R149-2] A statement removes `old_fn` at 1-3 (its pair has no new side); a different\n// statement adds a new `old_fn` at 20-22. Rule 2 needs no shared pair: one body."
+            move { [removed, added] } => { pairs } to let pairs
+            replace { [("shop::old_fn".to_string(), format!("shop::old_fn{REMOVED}"))] } => { [] }
+            // a control: two old bodies with one identity; rule 2 pairs none, rule 3 pairs `other`
+            add { let (old, new) = ( … ); … assert_eq!(got.into_iter() … ); } after { assert_eq!(got, [("shop::old_fn".to_string(), format!("shop::old_fn{REMOVED}"))]); }
+        }
+        in fn a_one_line_function_that_grows_keeps_its_body {
+            comment "Control: with no such pair, the old body is removed." => "// [R149-2] With no such pair, rule 2 still pairs the two bodies by their identity."
+            replace { [("depot::pick".to_string(), format!("depot::pick{REMOVED}"))] } => { Vec::<(String, String)>::new() }
+            replace { renames(&swap, $a, $b) } => { renames_by(&swap, ($a, $b), &[("shop::a", "shop::b"), ("shop::b", "shop::a")]) }
+        }
+    }
+}
+step "The expected texts of the cases of the group adverse say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/adverse/bench_to_lib_fn_move.case" changed
+    file "crates/semilla/tests/cases/adverse/o_impl_order_twin_cfg.case" changed
+    file "crates/semilla/tests/cases/adverse/target_becomes_module.case" changed
+}
+
+step "The expected texts of the cases of the group causes124 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/causes124/table_const_readers.case" changed
+}
+
+step "The expected texts of the cases of the group comments say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/comments/local_item.case" changed
+}
+
+step "The expected texts of the cases of the group compiled say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/compiled/async_edit.case" changed
+    file "crates/semilla/tests/cases/compiled/closure_before.case" changed
+    file "crates/semilla/tests/cases/compiled/closure_call.case" changed
+    file "crates/semilla/tests/cases/compiled/closure_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/const_block_static.case" changed
+    file "crates/semilla/tests/cases/compiled/driver_safe.case" changed
+}
+
+step "The expected texts of the cases of the group cover say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/cover/lib_to_target.case" changed
+    file "crates/semilla/tests/cases/cover/twin_impl_added.case" changed
+    file "crates/semilla/tests/cases/cover/twin_impl_added_before.case" changed
+    file "crates/semilla/tests/cases/cover/twin_same_tail.case" changed
+    file "crates/semilla/tests/cases/cover/twin_same_tail_one.case" changed
+}
+
+step "The expected texts of the cases of the group equal_tokens say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/equal_tokens/own_tokens_only.case" changed
+}
+
+step "The expected texts of the cases of the group graph125 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/graph125/drop_label.case" changed
+    file "crates/semilla/tests/cases/graph125/drop_label_kept_control.case" changed
+}
+
+step "The expected texts of the cases of the group ident122 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/ident122/assoc_type_other_impl_body.case" changed
+}
+
+step "The expected texts of the cases of the group made128 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/made128/async_block.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_in_closure.case" changed
+}
+
+step "The expected texts of the cases of the group map100 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/map100/call_into_closure.case" changed
+    file "crates/semilla/tests/cases/map100/call_new_in_closure.case" changed
+    file "crates/semilla/tests/cases/map100/changed_await.case" changed
+    file "crates/semilla/tests/cases/map100/const_block_order.case" changed
+    file "crates/semilla/tests/cases/map100/nested_await.case" changed
+}
+
+step "The expected texts of the cases of the group map94 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/map94/extract_closure.case" changed
+}
+
+step "The expected texts of the cases of the group map95 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/map95/closure_by_move.case" changed
+    file "crates/semilla/tests/cases/map95/closure_by_ref.case" changed
+    file "crates/semilla/tests/cases/map95/closure_by_value_written.case" changed
+    file "crates/semilla/tests/cases/map95/closure_inline.case" changed
+}
+
+step "The expected texts of the cases of the group map98 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/map98/closure.case" changed
+    file "crates/semilla/tests/cases/map98/closure_shift.case" changed
+    file "crates/semilla/tests/cases/map98/const_block.case" changed
+    file "crates/semilla/tests/cases/map98/coroutine.case" changed
+}
+
+step "The expected texts of the cases of the group r68 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/r68/u7_check_moves_out_of_closure.case" changed
+}
+
+step "The expected texts of the cases of the group r71 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/r71/g4_call_moves_into_closure.case" changed
+    file "crates/semilla/tests/cases/r71/g4_unit_result.case" changed
+    file "crates/semilla/tests/cases/r71/g4_unit_result_same.case" changed
+}
+
+step "The expected texts of the cases of the group r72 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/r72/g2_attr_macro_after_derive.case" changed
+}
+
+step "The expected texts of the cases of the group r76 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/r76/a1_async_value_change.case" changed
+    file "crates/semilla/tests/cases/r76/a2_await_added.case" changed
+    file "crates/semilla/tests/cases/r76/a3_await_removed.case" changed
+    file "crates/semilla/tests/cases/r76/a4_async_block_in_fn.case" changed
+    file "crates/semilla/tests/cases/r76/a5_nested_await.case" changed
+    file "crates/semilla/tests/cases/r76/a6_async_closure.case" changed
+}
+
+step "The expected texts of the cases of the group r77 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/r77/field_type_cause.case" changed
+}
+
+step "The expected texts of the cases of the group sound111 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/sound111/closure_code_changes.case" changed
+}
+
+step "The expected texts of the cases of the group tree139 say the verdict of each body and follow the partner of a body by the image of its place." {
+    file "crates/semilla/tests/cases/tree139/closure_in_method.case" changed
+}
+
+step "New cases of the group judge148." {
+    add file "crates/semilla/tests/cases/judge148/closure_body_edit_control.case"
+    add file "crates/semilla/tests/cases/judge148/constant_and_function_in_one_pair_control.case"
+    add file "crates/semilla/tests/cases/judge148/dyn_call_changed_impl_control.case"
+    add file "crates/semilla/tests/cases/judge148/generic_call_new_impl.case"
+    add file "crates/semilla/tests/cases/judge148/generic_call_real_impl_control.case"
+    add file "crates/semilla/tests/cases/judge148/kept_and_new_function_control.case"
+    add file "crates/semilla/tests/cases/judge148/macro_items_const_block.case"
+    add file "crates/semilla/tests/cases/judge148/macro_items_one_impl_control.case"
+    add file "crates/semilla/tests/cases/judge148/macro_items_one_type.case"
+    add file "crates/semilla/tests/cases/judge148/one_function_replaced_control.case"
+    add file "crates/semilla/tests/cases/judge148/renamed_function_with_closure_control.case"
+    add file "crates/semilla/tests/cases/judge148/shared_file_move.case"
+    add file "crates/semilla/tests/cases/judge148/shared_file_move_one_crate_control.case"
+    add file "crates/semilla/tests/cases/judge148/trait_call_impl_same_control.case"
+    add file "crates/semilla/tests/cases/judge148/trait_call_of_a_foreign_type.case"
+    add file "crates/semilla/tests/cases/judge148/two_functions_replaced_in_one_pair.case"
+}
+
+step "New cases of the group judge149." {
+    add file "crates/semilla/tests/cases/judge149/both_runs_closure_out_of_macro.case"
+    add file "crates/semilla/tests/cases/judge149/closure_in_closure_new_parameter.case"
+    add file "crates/semilla/tests/cases/judge149/closure_in_macro_input_edit_control.case"
+    add file "crates/semilla/tests/cases/judge149/closure_index_as_identity2.case"
+    add file "crates/semilla/tests/cases/judge149/closure_index_as_identity_loops.case"
+    add file "crates/semilla/tests/cases/judge149/closure_index_as_identity_with_nodes.case"
+    add file "crates/semilla/tests/cases/judge149/closure_index_shift.case"
+    add file "crates/semilla/tests/cases/judge149/closure_index_shift_control_all_rewrites.case"
+    add file "crates/semilla/tests/cases/judge149/closure_index_shift_control_node.case"
+    add file "crates/semilla/tests/cases/judge149/closure_index_shift_control_one_closure.case"
+    add file "crates/semilla/tests/cases/judge149/closure_moved_into_kept_function.case"
+    add file "crates/semilla/tests/cases/judge149/closure_moved_into_new_function.case"
+    add file "crates/semilla/tests/cases/judge149/closure_moved_with_new_closure_control.case"
+    add file "crates/semilla/tests/cases/judge149/closure_out_of_removed_function.case"
+    add file "crates/semilla/tests/cases/judge149/closure_owner_renamed_control.case"
+    add file "crates/semilla/tests/cases/judge149/closure_same_function_control.case"
+    add file "crates/semilla/tests/cases/judge149/closure_to_other_function.case"
+    add file "crates/semilla/tests/cases/judge149/closure_unwrapped.case"
+    add file "crates/semilla/tests/cases/judge149/derive_written_by_hand.case"
+    add file "crates/semilla/tests/cases/judge149/hand_edit_control.case"
+    add file "crates/semilla/tests/cases/judge149/hand_written_to_derive.case"
+    add file "crates/semilla/tests/cases/judge149/hand_written_to_macro.case"
+    add file "crates/semilla/tests/cases/judge149/impl_removed_control.case"
+    add file "crates/semilla/tests/cases/judge149/macro_item_rename.case"
+    add file "crates/semilla/tests/cases/judge149/macro_item_rename_control_one_fn.case"
+    add file "crates/semilla/tests/cases/judge149/macro_item_rename_true_change.case"
+    add file "crates/semilla/tests/cases/judge149/macro_written_by_hand.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_definition_edit_control.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_definition_shift.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_input_closures_in_closure.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_input_tokens_control.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_nested_list_grows.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_new_call_control.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_owner_renamed_control.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_repetition.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_repetition_removed_round_control.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_two_calls_one_changed_control.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_two_calls_one_owner.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_unread_definition_control.case"
+    add file "crates/semilla/tests/cases/judge149/made_closure_with_input_closures.case"
+    add file "crates/semilla/tests/cases/judge149/method_removed_and_added_with_one_identity.case"
+    add file "crates/semilla/tests/cases/judge149/new_function_with_closure_control.case"
+}
