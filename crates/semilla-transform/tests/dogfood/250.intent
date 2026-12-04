@@ -1,0 +1,186 @@
+step "A move that holds a whole old element in a hole keeps its pair, and a new origin property checks it." {
+    file "crates/semilla-transform/src/pairs.rs" {
+        in fn targets in impl { Pairs } {
+            // The old test of the head goes into fn head_gone, which also asks fn moved_whole.
+            move { self.map.images[ofile].0[el.lo].is_none() } => { self.head_gone((ofile, o)) } to fn head_gone in impl { Pairs } {
+                rename ofile => file
+                replace { el.lo } => { self.old_els[file].list[o].lo }
+                replace { $a.is_none() } => { $a.is_none() && !self.moved_whole(&(file.clone(), o)) }
+            }
+        }
+        // True if a move that carries a token of the element holds the whole element in a hole.
+        add fn moved_whole
+    }
+    file "crates/semilla-transform/src/originprops.rs" {
+        text "   origins of its tokens." => "   origins of its tokens, and no element pair is lost to a token that a statement writes."
+        add { use std::collections::BTreeSet; }
+        add { use crate::pairs::{At, Kind}; }
+        in fn node_images in impl { Origins<'_> } {
+            rewrite { nodes.new.iter().try_for_each($..a) } => { nodes.new.iter().try_for_each($..a)?; self.element_pairs_agree() }
+        }
+        // Fails when a moved whole element that a unit removes lands in a new element that a unit adds.
+        add fn element_pairs_agree
+    }
+}
+
+step "A visibility is a part of the head of its owner, an item or a field: the new module visowner finds the owner and its twin." {
+    // The new type Owner: the item or the field whose head holds a visibility, and its twin in the other tree.
+    add file "crates/semilla-transform/src/visowner.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod visowner; }
+    }
+    file "crates/semilla-transform/src/addsite.rs" {
+        add { use crate::visowner::Owner; }
+        doc fn head_of_anchor in impl { Eval<'_> }
+        in fn head_of_anchor in impl { Eval<'_> } {
+            remove { let item = …; }
+            replace { item.is_some_and(|item| { let (lo, hi) = item.range(old); Eval::twin((old, (lo, hi, item.node.kind())), new, &scope).is_some_and($c) }) } => { Owner::at_head(old, tok).and_then(|owner| owner.twin(old, new, &scope)).is_some_and($c) }
+        }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        remove { SyntaxNode }
+        add { use crate::visowner::Owner; }
+        in fn new_visibility_equal in impl { Eval<'_> } {
+            remove { let Some(node) = …; }
+            remove { let (a, b) = old.tok_range(…); }
+            replace { Eval::twin((old, (a, b, node.kind())), new, &scope) } => { Owner::of(old, tok.parent()).and_then(|owner| owner.twin(old, new, &scope)) }
+        }
+        in fn old_head in impl { Eval<'_> } {
+            replace { std::iter::successors(tok.parent(), SyntaxNode::parent).find(…).and_then(|node| { let (a, b) = …; if scope == Some((a, b)) $ret Eval::twin((new, (a, b, node.kind())), old, &place.old) }) } => { Owner::of(new, tok.parent()).and_then(|owner| { if scope == Some(owner.range(new)) $ret owner.twin(new, old, &place.old) }) }
+        }
+    }
+}
+
+step "The text of an added visibility starts at its first token, so the docs above the owner stay with the owner." {
+    file "crates/semilla-transform/src/place.rs" {
+        in fn add_found in impl { Eval<'_> } {
+            move { src.lead_of(lo, hi) } => { start } to let start before { let text = src.tokens.text[…].to_string(); } {
+                wrap { src.lead_of(lo, hi) } => { if src.is_visibility(lo, hi) { src.tokens.toks[lo].start } else { … } }
+            }
+            add comment "// A visibility is a part of the head of its owner: the docs and the comments above the\n// owner stay with the owner, so the text of the visibility starts at its first token." before { let text = src.tokens.text[…].to_string(); }
+        }
+    }
+}
+
+step "The new form `remove { OLD } keep comment` removes a node and keeps the plain comment above it." {
+    file "crates/semilla-transform/src/intent.rs" {
+        in enum Op {
+            replace { Remove(Block) } => { Remove { old: Block, keep_comment: bool } }
+            doc variant Remove
+        }
+        in fn op in impl { Parser } {
+            // The parser reads `keep comment` after the block.
+            replace { self.block(i).map(|(old, end)| (Op::Remove(old), end)) } => { { let (old, end) = self.block(i)?; … } }
+        }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn edits_of in impl { Eval<'_> } {
+            replace { Op::Remove(old) } => { Op::Remove { old, keep_comment } }
+            replace { self.remove(id, old, ctx) } => { self.remove(id, (old, *keep_comment), ctx) }
+        }
+        doc fn remove in impl { Eval<'_> }
+        in fn remove in impl { Eval<'_> } {
+            replace { old: &Block } => { (old, keep_comment): (&Block, bool) }
+            move { self.old_src(place) } => { src } to let src { }
+            replace { ((start, end), _) } => { ((cut, end), _) }
+            // With `keep comment`, the cut starts at the first token of the node, after the comment.
+            add { let first = … let start = if keep_comment { … } else { cut }; }
+        }
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        replace { Op::Remove(_) } => { Op::Remove { .. } }
+    }
+}
+
+step "`move comment` takes inner `text` and `comment` statements that change the moved comment." {
+    file "crates/semilla-transform/src/intent.rs" {
+        in enum Op {
+            add { inner: Vec<Entry> } after { line: usize, }
+        }
+        in fn inner in impl { Op } {
+            add { | Op::MoveComment { inner, .. } } after { Op::ModuleToFile { inner, .. } }
+        }
+        in fn move_op in impl { Parser } {
+            add { let (inner, end) = if self.is(end, "{") … ; }
+            add { inner } after { line }
+        }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn edits_of in impl { Eval<'_> } {
+            add { inner } after { line }
+            add { inner } after { (from, at, *line) }
+        }
+    }
+    file "crates/semilla-transform/src/texts.rs" {
+        add { Entry } after { Block }
+        replace { use crate::scope::Place; } => { use crate::scope::{Place, Scope}; }
+        doc fn move_comment in impl { Eval<'_> }
+        in fn move_comment in impl { Eval<'_> } {
+            add { inner: &[Entry] } after { (from, at, line): (&String, &Anchor, usize) }
+            replace { &ctx[*k] } => { ctx[*k].clone() }
+            // The inner statements run on the old comment; the new text is the old text with their edits.
+            add { let (lo, hi) = (*lo, *hi); … if !inner.is_empty() { … } } after { let place = &ctx[*k]; }
+            replace { let text = self.old_src(place).tokens.text[*lo..*hi].to_string(); } => { let old = … text.push_str(&old[at_byte..hi]); }
+            add { for edit in &mut edits { … } }
+            rewrite { *lo } => { lo }
+            rewrite { *hi } => { hi }
+            rewrite { $s.old_src(place) } => { $s.old_src(&place) }
+            replace { Eval::cut(place, $r, id) } => { Eval::cut(&place, $r, id) }
+            replace { vec![Part::Text(String::new())] } => { Vec::new() }
+        }
+        // The text part that holds the moved comment becomes the old range of the comment.
+        add fn hole_of
+    }
+}
+
+step "The review view keeps a comment line that is no line of the text diff of its file." {
+    file "crates/semilla-transform/src/viewcover.rs" {
+        text "is kept. A line with no text" => "is kept. A line with no token that is no line of the text\n//! diff of its file is kept. A line with no text"
+        in fn changed_lines in impl { Cover<'_> } {
+            add { let diffed = self.diffed(&pairs); }
+        }
+        rewrite { self.wanted($b, &texts) } => { self.wanted($b, (&texts, &diffed)) }
+        add fn text_diff_lines
+        doc fn wanted in impl { Cover<'_> }
+        in fn wanted in impl { Cover<'_> } {
+            replace { texts: &Texts } => { (texts, diffed): (&Texts, &BTreeSet<SideLine>) }
+            replace { !texts.blank(line) && Cover::changed(votes, self.review.pairs.no_tokens(line.0, &line.1, line.2)) } => { { let no_tokens = self.review.pairs.no_tokens(line.0, &line.1, line.2); !texts.blank(line) && (!no_tokens || diffed.contains(*line)) && Cover::changed(votes, no_tokens) } }
+        }
+        in fn lines in impl { Cover<'_> } {
+            move { let diffed = self.diffed(&pairs); } to after { let ballots = self.ballots(&pairs, &texts); }
+        }
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        add { pub(crate) diffed: BTreeSet<crate::viewcover::SideLine> }
+        in fn written in impl { Review<'_> } {
+            add { diffed: crate::viewcover::Cover { review: self }.text_diff_lines() }
+        }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        in fn diff in impl { View<'_> } {
+            // True for a line with no token that is no line of the text diff: the view prints no sign on it.
+            add { let kept = … ; }
+            rewrite { carried_in($..a) } => { carried_in($..a) || kept(*sign, spot) }
+        }
+    }
+}
+
+step "New tests check the pair of a moved node, the visibility of a field, and a comment that moves and changes." {
+    add file "crates/semilla-transform/src/tests_part26.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part26; }
+    }
+}
+
+step "The expected text of the case removed_statement changes." {
+    file "crates/semilla/tests/cases/comments/removed_statement.case" changed
+}
+
+step "The expected text of the case statement_moved_comment_stays changes." {
+    file "crates/semilla/tests/cases/comments/statement_moved_comment_stays.case" changed
+}
+
+step "The guide and the README tell the new forms and rules of part 26." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
