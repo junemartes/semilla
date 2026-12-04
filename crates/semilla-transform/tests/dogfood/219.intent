@@ -1,0 +1,165 @@
+step "Escape the control characters of each text of the trees and of the intent file in an output, and give each path one canonical form." {
+    add file "crates/semilla-transform/src/shown.rs"   // the trait `Shown`: `line` escapes each control character, `block` keeps line breaks and tabs
+    add { use crate::shown::Shown as _; }
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod shown; }
+    }
+    file "crates/semilla-transform/src/coarse.rs" {
+        replace { checked.text = text; } => { checked.text = text.block(); }
+        replace { Checked { text, $..r } } => { Checked { text: text.block(), $..r } }
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        replace { Inventoried { text, $..r } } => { Inventoried { text: text.block(), $..r } }
+        replace { pairs.measure().text() } => { pairs.measure().text().block() }
+        replace { PairText::of(&pairs) } => { PairText::of(&pairs).block() }
+        rewrite { review.$f() } => { review.$f().block() }
+    }
+    file "crates/semilla-transform/src/viewcover.rs" {
+        move { let mut out = String::new(); … out } => { self.plain().block() } to fn plain in impl { ViewLines } after { pub fn text … } { }
+    }
+    file "crates/semilla-transform/src/texts.rs" {
+        replace { "no comment, doc comment, or string literal in the scope holds the text \"{from}\"" } => { "no comment, doc comment, or string literal in the scope holds the text \"{}\"", from.line() }
+        replace { "{} plain comments hold the text \"{from}\"; one is needed", hits.len() } => { "{} plain comments hold the text \"{}\"; one is needed", hits.len(), from.line() }
+        replace { "no plain comment with the text \"{from}\" in the scope" } => { "no plain comment with the text \"{}\" in the scope", from.line() }
+    }
+    file "crates/semilla-transform/src/intent.rs" {
+        add fn path
+        add { let text = text.line(); }
+        rewrite { self.string($i).map } => { self.path($i).map }
+        rewrite { self.string($a) } => { self.path($a) } except in fn entry, in fn op, in fn move_op, in fn doc_target, in fn outer
+        in fn op {
+            replace { "folder" => { let (from, next) = self.string(i)?; let (to, end) = self.string(self.arrow(next)?)?; $..r } } => { "folder" => { let (from, next) = self.path(i)?; let (to, end) = self.path(self.arrow(next)?)?; $..r } }
+        }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in fn from_texts {
+            replace { Files { texts } } => { Files { texts: texts.into_iter().map(|(path, text)| (path.line(), text)).collect(), modes: BTreeMap::new() } }
+        }
+        in fn visit {
+            replace { let relative = $e.replace('\\', "/"); } => { let relative = $e.replace('\\', "/").line(); }
+            add comment "// A path is in its canonical form: the form of a one-line place of an output, which an\n// intent file writes with the escapes of a string." before { let relative = … }
+        }
+    }
+    file "crates/semilla/tests/cases/adverse/binary_file.case" changed   // the view prints a NUL byte as `\0`
+}
+
+step "Read the mode of each file, carry it in the result tree, and state a change of it with `file \"P\" mode`." {
+    file "crates/semilla-transform/src/modes.rs" {
+        doc file "crates/semilla-transform/src/modes.rs"
+        add { use std::collections::BTreeMap; … impl Mode }   // the type `Mode`: an executable file, or a link with its target; `Mode::of` reads it from the disk
+        add impl { Files }   // the mode methods of `Files`: compare, name, take, and move the mode of a file; `kept` gets its body from narrow.rs
+        add impl { Eval<'_> }   // `mode_file`: the statement `file "P" mode`, false when the mode does not change
+    }
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod modes; }
+    }
+    add { pub(crate) modes: … }
+    file "crates/semilla-transform/src/eval.rs" {
+        add { Mode(String) }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in fn visit {
+            add { if let Some(mode) = crate::modes::Mode::of(path)? { … } }
+        }
+        replace { FileOp::Add(path) if $c => { $s:stmt } } => { FileOp::Add(path) if $c => { $s self.files.take_mode(new, path); } }
+        add { self.files.modes.remove(path); }
+        add { FileOp::Mode(path) => self.files.take_mode(new, path), }
+        add { self.files.rename_modes(renames); }
+        add { modes: (old.modes.clone(), new.modes.clone()) }
+    }
+    file "crates/semilla-transform/src/coarse.rs" {
+        add { modes: BTreeMap::new() }
+    }
+    file "crates/semilla-transform/src/intent.rs" {
+        add { ModeFile(String) }
+        in fn file {
+            replace { if self.is(next, "changed") $b } => { if self.is(next, "changed") || self.is(next, "mode") $b }
+            add { let changed = self.is(next, "changed"); } before { let [path] = paths.as_slice() else { … }; }
+            replace { return Err("`file \"PATH\" changed` takes one file".to_string()); } => { return Err(format!("`file \"PATH\" {}` takes one file", if changed { "changed" } else { "mode" })); }
+            replace { let op = Op::ChangeFile(path.clone()); let word = "file changed".to_string(); } => { let (op, word) = if changed { (Op::ChangeFile(path.clone()), "file changed".to_string()) } else { (Op::ModeFile(path.clone()), "file mode".to_string()) }; }
+        }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        add { Op::ModeFile(path) => self.mode_file(path), }
+    }
+    file "crates/semilla-transform/src/check.rs" {
+        replace { FileDiff::of(path, result, new) } => { FileDiff::of(path, result, new).or_else(|| self.outcome.files.mode_diff(self.new, path)) }
+    }
+    file "crates/semilla-transform/src/narrow.rs" {
+        replace { old != new || paths.contains(path) } => { old != new || self.old.mode_differs(self.new, path) || paths.contains(path) }
+        // The filter of the files goes into a method of `Files` that keeps the modes too.
+        move { { Files::from_texts(…) } } => { files.kept(read) } to fn kept in impl { Files } in file "crates/semilla-transform/src/modes.rs" {
+            replace { files.texts } => { self.texts }
+            replace { read(path) } => { keep(path) }
+            replace { { $e } } => { let mut files = $e; files.modes = …; files }   // the kept files take their modes too
+        }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        replace { Op::ChangeFile(path) | Op::RemoveFile(path) } => { Op::ChangeFile(path) | Op::ModeFile(path) | Op::RemoveFile(path) }
+    }
+    file "crates/semilla-transform/GUIDE.md" changed   // the form `file "P" mode`
+}
+
+step "Give the docs and the attributes before an element in a macro input to that element." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        in fn snap_start {
+            replace { self.element_start(lo, hi) } => { self.element_start(lo, hi).or_else(|| self.tree_element_start(lo, hi)) }
+        }
+        add { fn tree_element_start … fn attr_before }   // the start of the run of outer attributes and docs before a site in a macro input
+    }
+}
+
+step "Make a result that does not parse blame no statement when the intent file has an error, and say that the result is not complete." {
+    file "crates/semilla-transform/src/check.rs" {
+        add { if differ > 0 && !self.outcome.errors.is_empty() { … } }
+    }
+    file "crates/semilla-transform/src/edits.rs" {
+        doc file "crates/semilla-transform/src/edits.rs"
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        add { complete: self.errors.is_empty() }
+        add { complete: bool }
+        replace { let new_parses = $e; } => { let new_parses = self.complete && $e; }
+    }
+}
+
+step "Give the scope of an inner statement the plain comments above its site, and make a carried node with a changed comment unit `changed`." {
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn site_place {
+            comment "finds them." => "// A site that starts after the docs of its item holds them: an inner `doc` or `text`\n// finds them. The plain comments directly above the site belong to its node, so an\n// inner `comment` finds them too."
+            add { let scope = Scope::of_range(src, src.docs_above(site.lo), site.hi); }
+            replace { old: $e } => { old: Scope { outer: (src.lead(site.lo).min(scope.outer.0), scope.outer.1), ..scope } }
+        }
+    }
+    file "crates/semilla-transform/src/carried.rs" {
+        replace { let same = self.equal(&o, &f) && self.made_stmts(&f).is_empty(); } => { let same = self.equal(&o, &f) && self.made_stmts(&f).is_empty() && !self.units_changed(&o, &f); }
+        add comment "// A comment unit that a statement removes or makes is a change of the carried node." before { let same = self.equal(&o, &f) && self.made_stmts(&f).is_empty(); }
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        add { pub(crate) } before { fn units_changed … }
+    }
+}
+
+step "Pair an old element whose tokens all appear in order in one new node that no statement carries as moved, not removed." {
+    file "crates/semilla-transform/src/held.rs" {
+        doc file "crates/semilla-transform/src/held.rs"
+        replace { self.held_element(&file, range) } => { self.held_element(&file, range, true) }
+        add { pub(crate) fn held_images … fn image_range }   // each removed unit whose old element is held in new code becomes a moved pair
+        doc fn held_element
+        add { old: bool }
+        wrap { self.old_els.get(file)? } => { if old { … } else { self.new_els.get(file)? } }
+        wrap { &self.map.old[file] } => { if old { … } else { &self.map.new[file] } }
+        wrap { &mut self.old_els.get_mut(file)?.list } => { if old { … } else { &mut self.new_els.get_mut(file)?.list } }
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        add { pairs.held_images(); }
+    }
+}
+
+step "Add the tests of part 20 and the README section of part 20." {
+    add file "crates/semilla-transform/src/tests_part20.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part20; }
+    }
+    file "crates/semilla-transform/README.md" changed
+}
