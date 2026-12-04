@@ -26,7 +26,8 @@ pub(super) fn body_ranges(prepared: &PreparedSets) -> BTreeMap<(String, (String,
 /// [R139-1] [R139-2] The places of each body by its name, from the N0 records of the two trees:
 /// the lines of the span of its definition on each side, and, for a body from a macro expansion,
 /// the lines of the outermost macro call. An old body has the name that the rename map of the
-/// compare gives it (a removed body keeps its old name), as its result has.
+/// compare gives it (a body that a tree step removes has its old name with the end of R149-4),
+/// as its result has.
 pub(super) fn body_places(prepared: &PreparedSets) -> BTreeMap<String, Vec<Lines>> {
     let mut places: BTreeMap<String, BTreeSet<Lines>> = BTreeMap::new();
     let sides = prepared
@@ -37,10 +38,7 @@ pub(super) fn body_places(prepared: &PreparedSets) -> BTreeMap<String, Vec<Lines
         .filter_map(|(renames, record)| Some((renames, record, record.span.as_ref()?)))
         .for_each(|(renames, record, span)| {
             let old = renames.is_some();
-            let name = renames
-                .and_then(|renames| renames.get(&record.name))
-                .filter(|to| !to.ends_with(semilla_core::treebodies::REMOVED))
-                .unwrap_or(&record.name);
+            let name = renames.and_then(|renames| renames.get(&record.name)).unwrap_or(&record.name);
             let lines = |(file, first, last): (&str, usize, usize)| Lines {
                 old,
                 file: file.to_string(),
@@ -63,11 +61,7 @@ pub(super) fn body_names(prepared: &PreparedSets) -> BTreeMap<String, Vec<String
     for (state, _) in prepared {
         let moved: Vec<(&String, &String)> = state.renames.iter().filter(|(old, new)| old != new).collect();
         for record in state.sides.before.get("n0").into_iter().flatten() {
-            let name = state
-                .renames
-                .get(&record.name)
-                .filter(|to| !to.ends_with(semilla_core::treebodies::REMOVED))
-                .unwrap_or(&record.name);
+            let name = state.renames.get(&record.name).unwrap_or(&record.name);
             let entries = moved
                 .iter()
                 .filter(|(old, _)| PathText(&record.text).names(old))

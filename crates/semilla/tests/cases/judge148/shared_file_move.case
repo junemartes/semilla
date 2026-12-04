@@ -1,0 +1,226 @@
+note: R148-1: helper code of a test target moves into a file that a second test target also compiles: each old body pairs with the new body of its own crate by its identity after the name map; the bodies of the crate `common` are added
+must_match: accepted: step 0
+must_not_match: differs: `a::common::Word
+must_not_match: differs: `a::common::make`
+must_match: differs: `common::Word::step` \(tests/common.rs:12\): graph added
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== both src/lib.rs
+pub fn base() -> u8 {
+    1
+}
+=== old tests/a.rs
+use shop::base;
+
+struct Word {
+    n: u8,
+}
+
+impl Word {
+    fn new(n: u8) -> Word {
+        Word { n }
+    }
+
+    fn step(&mut self) -> Option<u8> {
+        self.n = self.n.checked_add(base())?;
+        Some(self.n)
+    }
+
+    fn pair(&mut self) -> Option<(u8, u8)> {
+        self.step().map(|a| (a, a / 2))
+    }
+}
+
+fn make(n: u8) -> u8 {
+    Word::new(n).pair().map(|p| p.0).unwrap_or(0)
+}
+
+#[test]
+fn check() {
+    assert_eq!(make(1), 2);
+}
+=== new tests/a.rs
+mod common;
+
+use common::make;
+
+#[test]
+fn check() {
+    assert_eq!(make(1), 2);
+}
+=== new tests/common.rs
+use shop::base;
+
+struct Word {
+    n: u8,
+}
+
+impl Word {
+    fn new(n: u8) -> Word {
+        Word { n }
+    }
+
+    fn step(&mut self) -> Option<u8> {
+        self.n = self.n.checked_add(base())?;
+        Some(self.n)
+    }
+
+    fn pair(&mut self) -> Option<(u8, u8)> {
+        self.step().map(|a| (a, a / 2))
+    }
+}
+
+pub fn make(n: u8) -> u8 {
+    Word::new(n).pair().map(|p| p.0).unwrap_or(0)
+}
+=== new .semilla/intent/step.intent
+step "The helper code of the test moves to tests/common.rs, and make is public there." {
+    file "tests/a.rs" {
+        add { mod common; use common::make; } before { #[test] fn check() … }
+        move { use shop::base; … fn make … } to file "tests/common.rs" at end {
+            replace { fn make } => { pub fn make }
+        }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 2; removed 0; moved 4; copied 0
+  changed lines by unit: added 2, moved 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 3 statements (add 1, move 1, replace 1); lines: new 2, removed 0, changed -1 +1, moved 21, copied 0
+flags: none
+
+contents:
+step "The helper code of the test moves to tests/common.rs, and make is public there."
+  [1] add { mod common; use common::make; } before { #[test] fn check() … }  (new 2)
+  [2] move { use shop::base; … fn make … } to file "tests/common.rs" at end  (changed -1 +1, moved 21)
+    [3] replace { fn make } => { pub fn make }  (see [2])
+
+step "The helper code of the test moves to tests/common.rs, and make is public there."
+  file "tests/a.rs"
+    [1] add { mod common; use common::make; } before { #[test] fn check() … }
+        + tests/a.rs:1 mod common
+        +    1  mod common;
+        +    3  use common::make;
+    [2] move { use shop::base; … fn make … } to file "tests/common.rs" at end {
+        moved tests/a.rs:1 item `use shop::base;` -> tests/common.rs:1 item `use shop::base;`
+             1  use shop::base;
+        moved tests/a.rs:3-5 struct Word -> tests/common.rs:3-5 struct Word
+             3  struct Word {
+             4      n: u8,
+             5  }
+        moved tests/a.rs:7-20 impl Word -> tests/common.rs:7-20 impl Word
+        by [2], [3]
+        moved tests/a.rs:22-24 fn make -> tests/common.rs:22-24 fn make
+        -   22  fn make(n: u8) -> u8 {
+        +   22  pub fn make(n: u8) -> u8 {
+            23      Word::new(n).pair().map(|p| p.0).unwrap_or(0)
+            24  }
+        [3] replace { fn make } => { pub fn make }
+            see [2]: tests/common.rs:22-24
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 3 statements (add 1, move 1, replace 1); lines: new 2, removed 0, changed -1 +1, moved 21, copied 0
+  flags: none
+  contents:
+  step "The helper code of the test moves to tests/common.rs, and make is public there."
+    [1] add { mod common; use common::make; } before { #[test] fn check() … }  (new 2)
+    [2] move { use shop::base; … fn make … } to file "tests/common.rs" at end  (changed -1 +1, moved 21)
+      [3] replace { fn make } => { pub fn make }  (see [2])
+  remaining diff: 0 hunk(s), 0 of 49 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 7 bodies: 1 with equal compiled code, 6 with a compiled difference
+        equal: `a::common::make` (tests/common.rs:22): equivalent (proved by equal MIR)
+        differs: `common::Word::new` (tests/common.rs:8): graph added: 2 points, 1 arrow
+              + entry (tests/common.rs:8)
+              + arrow entry (tests/common.rs:8) → return (tests/common.rs:10)
+              + return (tests/common.rs:10)
+        differs: `common::Word::pair` (tests/common.rs:17): graph added: 4 points, 3 arrows
+              + entry (tests/common.rs:17)
+              + arrow entry (tests/common.rs:17) → call `common::Word::step` (tests/common.rs:18)
+              + call `common::Word::step` (tests/common.rs:18)
+              + arrow call `common::Word::step` (tests/common.rs:18) → call `core::option::Option::<u8>::map::<(u8, u8), common::Word::pair::{closure#0}>` (tests/common.rs:18) (return)
+              + call `core::option::Option::<u8>::map::<(u8, u8), common::Word::pair::{closure#0}>` (tests/common.rs:18)
+              + arrow call `core::option::Option::<u8>::map::<(u8, u8), common::Word::pair::{closure#0}>` (tests/common.rs:18) → return (tests/common.rs:19) (return)
+              + return (tests/common.rs:19)
+        differs: `common::Word::pair::{closure#0}` (tests/common.rs:18): added: no old body is its partner
+        differs: `common::Word::step` (tests/common.rs:12): graph added: 5 points, 5 arrows
+              + entry (tests/common.rs:12)
+              + arrow entry (tests/common.rs:12) → call `shop::base` (tests/common.rs:13)
+              + call `shop::base` (tests/common.rs:13)
+              + arrow call `shop::base` (tests/common.rs:13) → call `core::num::<impl u8>::checked_add` (tests/common.rs:13) (return)
+              + call `core::num::<impl u8>::checked_add` (tests/common.rs:13)
+              + arrow call `core::num::<impl u8>::checked_add` (tests/common.rs:13) → try `self.n.checked_add(base())?` (tests/common.rs:13) (return)
+              + try `self.n.checked_add(base())?` (tests/common.rs:13); callees `<core::option::Option<u8> as core::ops::try_trait::FromResidual<core::option::Option<!>>>::from_residual`, `<core::option::Option<u8> as core::ops::try_trait::Try>::branch`
+              + arrow try `self.n.checked_add(base())?` (tests/common.rs:13) → return (tests/common.rs:15) (continue)
+              + arrow try `self.n.checked_add(base())?` (tests/common.rs:13) → return (tests/common.rs:15) (exit)
+              + return (tests/common.rs:15)
+        differs: `common::make` (tests/common.rs:22): graph added: 6 points, 5 arrows
+              + entry (tests/common.rs:22)
+              + arrow entry (tests/common.rs:22) → call `common::Word::new` (tests/common.rs:23)
+              + call `common::Word::new` (tests/common.rs:23)
+              + arrow call `common::Word::new` (tests/common.rs:23) → call `common::Word::pair` (tests/common.rs:23) (return)
+              + call `common::Word::pair` (tests/common.rs:23)
+              + arrow call `common::Word::pair` (tests/common.rs:23) → call `core::option::Option::<(u8, u8)>::map::<u8, common::make::{closure#0}>` (tests/common.rs:23) (return)
+              + call `core::option::Option::<(u8, u8)>::map::<u8, common::make::{closure#0}>` (tests/common.rs:23)
+              + arrow call `core::option::Option::<(u8, u8)>::map::<u8, common::make::{closure#0}>` (tests/common.rs:23) → call `core::option::Option::<u8>::unwrap_or` (tests/common.rs:23) (return)
+              + call `core::option::Option::<u8>::unwrap_or` (tests/common.rs:23)
+              + arrow call `core::option::Option::<u8>::unwrap_or` (tests/common.rs:23) → return (tests/common.rs:24) (return)
+              + return (tests/common.rs:24)
+        differs: `common::make::{closure#0}` (tests/common.rs:23): added: no old body is its partner
+    [3] 3 bodies: 1 with equal compiled code, 2 with a compiled difference
+        equal: `a::common::make` (tests/common.rs:22): equivalent (proved by equal MIR)
+        differs: `common::make` (tests/common.rs:22): graph added: 6 points, 5 arrows
+              + entry (tests/common.rs:22)
+              + arrow entry (tests/common.rs:22) → call `common::Word::new` (tests/common.rs:23)
+              + call `common::Word::new` (tests/common.rs:23)
+              + arrow call `common::Word::new` (tests/common.rs:23) → call `common::Word::pair` (tests/common.rs:23) (return)
+              + call `common::Word::pair` (tests/common.rs:23)
+              + arrow call `common::Word::pair` (tests/common.rs:23) → call `core::option::Option::<(u8, u8)>::map::<u8, common::make::{closure#0}>` (tests/common.rs:23) (return)
+              + call `core::option::Option::<(u8, u8)>::map::<u8, common::make::{closure#0}>` (tests/common.rs:23)
+              + arrow call `core::option::Option::<(u8, u8)>::map::<u8, common::make::{closure#0}>` (tests/common.rs:23) → call `core::option::Option::<u8>::unwrap_or` (tests/common.rs:23) (return)
+              + call `core::option::Option::<u8>::unwrap_or` (tests/common.rs:23)
+              + arrow call `core::option::Option::<u8>::unwrap_or` (tests/common.rs:23) → return (tests/common.rs:24) (return)
+              + return (tests/common.rs:24)
+        differs: `common::make::{closure#0}` (tests/common.rs:23): added: no old body is its partner
+  map check: 7 compiled difference(s): 6 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `common::{test-harness-main}` (no place): the records of the driver give no place for the body
+    expansion changed `#[test]` (tests/a.rs:5): only the context of the call changes: a value that the macro makes at the call (`#[test]`); no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 3 statements
+
+~ change set
+└─ ~ step 0 "The helper code of the test moves to tests/common.rs, and make is public there."
+   ├─ ~ [1] add { mod common; use common::make; } before { #[test] fn check() … }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ + added tests/a.rs:1-1 mod common
+   │  └─ + added tests/a.rs:3-3 item `use common::make;`
+   ├─ ~ [2] move { use shop::base; … fn make … } to file "tests/common.rs" at end {   (7 bodies: 1 with equal compiled code, 6 with a compiled difference)
+   │  ├─ → moved tests/a.rs:1-1 item `use shop::base;` -> tests/common.rs:1-1 item `use shop::base;`
+   │  ├─ → moved tests/a.rs:3-5 struct Word -> tests/common.rs:3-5 struct Word
+   │  ├─ → moved tests/a.rs:7-20 impl Word -> tests/common.rs:7-20 impl Word
+   │  └─ → moved tests/a.rs:22-24 fn make -> tests/common.rs:22-24 fn make
+   └─ ~ [3] replace { fn make } => { pub fn make }   (3 bodies: 1 with equal compiled code, 2 with a compiled difference)
+      └─ → moved tests/a.rs:22-24 fn make -> tests/common.rs:22-24 fn make
+

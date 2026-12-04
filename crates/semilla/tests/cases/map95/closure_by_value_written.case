@@ -74,7 +74,7 @@ step 0  "the change"
         differs: `depot::total` (src/lib.rs:1): same structure: 1 changed call target; MIR changes
               ~ call `core::num::<impl u32>::wrapping_mul` → `part` [closure] (src/lib.rs:-3, src/lib.rs:4)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `depot::total::{closure#0}` (src/lib.rs:2): 
+        differs: `depot::total::{closure#0}` (src/lib.rs:2): added: no old body is its partner
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::total` (src/lib.rs:1): same structure: 1 changed call target; MIR changes
               ~ call `core::num::<impl u32>::wrapping_mul` → `part` [closure] (src/lib.rs:-3, src/lib.rs:4)

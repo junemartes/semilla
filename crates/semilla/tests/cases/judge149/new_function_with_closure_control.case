@@ -1,0 +1,108 @@
+note: R149-1 R149-2 control: a new function has a closure with the number 0, like the closure of a different old function: the number is no identity, and the new closure is added
+must_match: accepted: step 0
+must_not_match: removed by the intent file
+must_not_match: shop::other::\{closure#0\}.*differs
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn total(xs: &[i32]) -> usize {
+    let n = xs.iter().filter(|x| **x > 0).count();
+    assert!(xs.iter().all(|x| *x < 100));
+    n
+}
+
+pub fn other(xs: &[i32]) -> usize {
+    xs.iter().filter(|x| **x > 1).count()
+}
+=== new src/lib.rs
+pub fn total(xs: &[i32]) -> usize {
+    let n = xs.iter().filter(|x| **x > 0).count();
+    assert!(xs.iter().all(|x| *x < 100));
+    n
+}
+
+pub fn first(xs: &[i32]) -> usize {
+    xs.iter().filter(|x| **x > 2).count()
+}
+
+pub fn other(xs: &[i32]) -> usize {
+    xs.iter().filter(|x| **x > 1).count()
+}
+=== new .semilla/intent/step.intent
+step "A new function counts the values above 2." {
+    file "src/lib.rs" {
+        add { pub fn first(xs: &[i32]) -> usize { xs.iter().filter(|x| **x > 2).count() } } before { pub fn other … }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "A new function counts the values above 2."
+  [1] add { pub fn first(xs: &[i32]) -> usize { xs.iter().filter(|x| **x > 2).count()  …  (new 3)
+
+step "A new function counts the values above 2."
+  file "src/lib.rs"
+    [1] add { pub fn first(xs: &[i32]) -> usize { xs.iter().filter(|x| **x > 2).count() } } before { pub fn
+        other … }
+        + src/lib.rs:7-9 fn first
+        +    7  pub fn first(xs: &[i32]) -> usize {
+        +    8      xs.iter().filter(|x| **x > 2).count()
+        +    9  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "A new function counts the values above 2."
+    [1] add { pub fn first(xs: &[i32]) -> usize { xs.iter().filter(|x| **x > 2).count()  …  (new 3)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::first` (src/lib.rs:7): graph added: 5 points, 4 arrows
+              + entry (src/lib.rs:7)
+              + arrow entry (src/lib.rs:7) → call `core::slice::<impl [i32]>::iter` (src/lib.rs:8)
+              + call `core::slice::<impl [i32]>::iter` (src/lib.rs:8)
+              + arrow call `core::slice::<impl [i32]>::iter` (src/lib.rs:8) → call `<core::slice::iter::Iter<'_, i32> as core::iter::traits::iterator::Iterator>::filter::<shop::first::{closure#0}> (trait default)` (src/lib.rs:8) (return)
+              + call `<core::slice::iter::Iter<'_, i32> as core::iter::traits::iterator::Iterator>::filter::<shop::first::{closure#0}> (trait default)` (src/lib.rs:8)
+              + arrow call `<core::slice::iter::Iter<'_, i32> as core::iter::traits::iterator::Iterator>::filter::<shop::first::{closure#0}> (trait default)` (src/lib.rs:8) → call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, i32>, shop::first::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:8) (return)
+              + call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, i32>, shop::first::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:8)
+              + arrow call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, i32>, shop::first::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:8) → return (src/lib.rs:9) (return)
+              + return (src/lib.rs:9)
+        differs: `shop::first::{closure#0}` (src/lib.rs:8): added: no old body is its partner
+        public API: `shop::first` changes, and a different crate can use it (in `shop::first`, `shop::first::{closure#0}`)
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "A new function counts the values above 2."
+   └─ ~ [1] add { pub fn first(xs: &[i32]) -> usize { xs.iter().filter(|x| **x > 2).count() } } before { pub fn other … }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      └─ + added src/lib.rs:7-9 fn first
+

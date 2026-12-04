@@ -137,6 +137,8 @@ pub(crate) struct Added {
     /// [R145-1] The name map of the definitions of each tree step from the records of the
     /// compiler, by the two trees and the text of the file.
     tree_defs: BTreeMap<TreeKey, std::sync::Arc<BTreeMap<String, String>>>,
+    /// [R148-1] The image map of the library of each tree step, by the same key.
+    tree_images: BTreeMap<TreeKey, std::sync::Arc<semilla_core::treeimages::NodeImages>>,
 }
 
 /// The key of a record set: the two trees of a step, and the configuration.
@@ -1462,8 +1464,11 @@ impl NormalOracle {
         // [R140-1] The pairs of a tree intent file pair the bodies of its step.
         let renames = match self.tree_pairs_of(step) {
             Some(pairs) => {
-                let mut map = (*self.tree_def_renames(step, &pairs)).clone();
-                map.extend(sides.tree_renames(&pairs));
+                let defs = self.tree_def_renames(step, &pairs);
+                let images = self.tree_images_of(step);
+                let origins = self.tree_origins_of(step).unwrap_or_default();
+                let mut map = (*defs).clone();
+                map.extend(sides.tree_renames(&pairs, (&images, &origins), &defs));
                 map
             }
             None => self.moved_closures(step, features, renames, added, &sides),
@@ -1738,15 +1743,26 @@ impl SetState {
     /// on the order of the record files (R61.16-2).
     fn spans(&self, spans: &mut BTreeMap<String, (String, usize)>) {
         let mut found: BTreeMap<String, (String, usize)> = BTreeMap::new();
-        for levels in [&self.sides.after, &self.sides.before] {
+        // [R149-4] An old body that a tree step removes has the place of its own record.
+        let removed = |name: &str| {
+            self.renames
+                .get(name)
+                .filter(|to| to.ends_with(semilla_core::treebodies::REMOVED))
+                .cloned()
+        };
+        for (levels, old) in [(&self.sides.after, false), (&self.sides.before, true)] {
             let side = first_places(levels.values().flatten().filter_map(|record| {
                 record
                     .span
                     .as_ref()
                     .map(|span| (record.name.as_str(), (span.file.clone(), span.line_start)))
             }));
+            let side = side.into_iter().map(|(name, place)| match removed(name).filter(|_| old) {
+                Some(to) => (to, place),
+                None => (name.to_string(), place),
+            });
             for (name, place) in side {
-                found.entry(name.to_string()).or_insert(place);
+                found.entry(name).or_insert(place);
             }
         }
         if let (Some(old), Some(new)) = (self.sides.before.get("n0"), self.sides.after.get("n0")) {
@@ -2759,14 +2775,15 @@ impl BodyOracle for NormalOracle {
             let started = std::time::Instant::now();
             let compare = |state: &mut SetState| {
                 let started = std::time::Instant::now();
-                state.comparisons = std::sync::Arc::new(semilla_normal::compare_with(
+                let found = semilla_normal::compare_with(
                     &state.sides.before,
                     &state.sides.after,
                     &state.renames,
                     added,
                     &state.before_marks,
                     &state.after_marks,
-                ));
+                );
+                state.comparisons = std::sync::Arc::new(state.removed_apart(found));
                 N0_TIME.add(started);
             };
             if open.len() == 1 {

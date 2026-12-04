@@ -1,0 +1,165 @@
+note: R149-2: a statement moves a closure into a different function that the old tree has: the place of the closure is unique, so the image of its node gives its partner in any owner; the two functions differ
+must_match: accepted: step 0
+must_match: map check: 2 compiled difference\(s\)
+must_not_match: removed by the intent file
+must_not_match: no (new|old) body is its partner
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn total(xs: &[u32]) -> usize {
+    let keep = |x: &&u32| **x > 1;
+    xs.iter().filter(keep).count()
+}
+
+pub fn count(xs: &[u32]) -> usize {
+    xs.len()
+}
+=== new src/lib.rs
+pub fn total(xs: &[u32]) -> usize {
+    count(xs)
+}
+
+pub fn count(xs: &[u32]) -> usize {
+    let keep = |x: &&u32| **x > 1;
+    xs.iter().filter(keep).count()
+}
+=== new .semilla/intent/step.intent
+step "The count moves to the function count." {
+    file "src/lib.rs" {
+        in fn total {
+            move { let keep = |x: &&u32| **x > 1; xs.iter().filter(keep).count() } to fn count
+            add { count(xs) }
+        }
+        in fn count {
+            remove { xs.len() }
+        }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 1; removed 1; moved 2; copied 0
+  changed lines by unit: added 1, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (add 1, move 1, remove 1); lines: new 1, removed 1, changed -0 +0, moved 2, copied 0
+flags: none
+
+contents:
+step "The count moves to the function count."
+  [1] move { let keep = |x: &&u32| **x > 1; xs.iter().filter(keep).count() } to fn cou …  (moved 2)
+  [2] add { count(xs) }  (new 1)
+  [3] remove { xs.len() }  (removed 1)
+
+step "The count moves to the function count."
+  file "src/lib.rs"
+    in fn total
+      [1] move { let keep = |x: &&u32| **x > 1; xs.iter().filter(keep).count() } to fn count
+          moved src/lib.rs:2 fn total -> src/lib.rs:6 fn count
+               6  let keep = |x: &&u32| **x > 1;
+               7  xs.iter().filter(keep).count()
+      [2] add { count(xs) }
+          + src/lib.rs:2 fn total
+          +    2  count(xs)
+    in fn count
+      [3] remove { xs.len() }
+          - src/lib.rs:7 fn count
+          -    7  xs.len()
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (add 1, move 1, remove 1); lines: new 1, removed 1, changed -0 +0, moved 2, copied 0
+  flags: none
+  contents:
+  step "The count moves to the function count."
+    [1] move { let keep = |x: &&u32| **x > 1; xs.iter().filter(keep).count() } to fn cou …  (moved 2)
+    [2] add { count(xs) }  (new 1)
+    [3] remove { xs.len() }  (removed 1)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 3 bodies: 1 with equal compiled code, 2 with a compiled difference
+        equal: `shop::count::{closure#0}` (src/lib.rs:6): equal MIR text at n0
+        differs: `shop::count` (src/lib.rs:5): graph changes: +3 calls, −1 call, +4 arrows, −2 arrows; MIR changes
+              + call `core::slice::<impl [u32]>::iter` (src/lib.rs:7)
+              + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:7) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:7) (return)
+              + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:7)
+              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:7) → call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:7) (return)
+              + call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:7)
+              + arrow call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:7) → return (src/lib.rs:8) (return)
+              − call `core::slice::<impl [u32]>::len` (src/lib.rs:-7)
+              − arrow call `core::slice::<impl [u32]>::len` (src/lib.rs:-7) → return (src/lib.rs:-8) (return)
+              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:7)
+              − arrow entry (src/lib.rs:-6) → call `core::slice::<impl [u32]>::len` (src/lib.rs:-7)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::total` (src/lib.rs:1): graph changes: +1 call, −3 calls, +2 arrows, −4 arrows; MIR changes
+              + call `shop::count` (src/lib.rs:2)
+              + arrow call `shop::count` (src/lib.rs:2) → return (src/lib.rs:3) (return)
+              − call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:-3) (return)
+              − call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:-3)
+              − arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:-3) → call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:-3) (return)
+              − call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:-3)
+              − arrow call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:-3) → return (src/lib.rs:-4) (return)
+              + arrow entry (src/lib.rs:1) → call `shop::count` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::total` (src/lib.rs:1): graph changes: +1 call, −3 calls, +2 arrows, −4 arrows; MIR changes
+              + call `shop::count` (src/lib.rs:2)
+              + arrow call `shop::count` (src/lib.rs:2) → return (src/lib.rs:3) (return)
+              − call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:-3) (return)
+              − call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:-3)
+              − arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:-3) → call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:-3) (return)
+              − call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:-3)
+              − arrow call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:-3) → return (src/lib.rs:-4) (return)
+              + arrow entry (src/lib.rs:1) → call `shop::count` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-3)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::count` (src/lib.rs:5): graph changes: +3 calls, −1 call, +4 arrows, −2 arrows; MIR changes
+              + call `core::slice::<impl [u32]>::iter` (src/lib.rs:7)
+              + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:7) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:7) (return)
+              + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:7)
+              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::filter::<shop::count::{closure#0}> (trait default)` (src/lib.rs:7) → call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:7) (return)
+              + call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:7)
+              + arrow call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, u32>, shop::count::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:7) → return (src/lib.rs:8) (return)
+              − call `core::slice::<impl [u32]>::len` (src/lib.rs:-7)
+              − arrow call `core::slice::<impl [u32]>::len` (src/lib.rs:-7) → return (src/lib.rs:-8) (return)
+              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:7)
+              − arrow entry (src/lib.rs:-6) → call `core::slice::<impl [u32]>::len` (src/lib.rs:-7)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 3 statements
+
+~ change set
+└─ ~ step 0 "The count moves to the function count."
+   ├─ ~ [1] move { let keep = |x: &&u32| **x > 1; xs.iter().filter(keep).count() } to fn count   (3 bodies: 1 with equal compiled code, 2 with a compiled difference)
+   │  ├─ → moved src/lib.rs:2-2 stmt `let keep = |x: …` -> src/lib.rs:6-6 stmt `let keep = |x: …`
+   │  └─ → moved src/lib.rs:3-3 expr `xs.iter(). …` -> src/lib.rs:7-7 expr `xs.iter(). …`
+   ├─ ~ [2] add { count(xs) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-3 fn total
+   │  └─ + added src/lib.rs:2-2 expr `count(xs)`
+   └─ ~ [3] remove { xs.len() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-8 fn count -> src/lib.rs:5-8 fn count
+      └─ − removed src/lib.rs:7-7 expr `xs.len()`
+

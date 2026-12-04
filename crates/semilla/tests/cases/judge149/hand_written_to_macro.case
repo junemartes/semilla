@@ -1,0 +1,125 @@
+note: R149-2: the reverse direction: a statement removes the impl by hand and statements add a macro and its call: rule 2 pairs the two methods
+must_match: accepted: step 0
+must_match: map check: 0 compiled difference\(s\)
+must_not_match: removed by the intent file
+must_not_match: no (new|old) body is its partner
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Shop(pub u64);
+
+impl From<u8> for Shop {
+    fn from(n: u8) -> Self {
+        Shop(n as u64)
+    }
+}
+=== new src/lib.rs
+pub struct Shop(pub u64);
+
+macro_rules! from_small {
+    ($t:ty) => {
+        impl From<$t> for Shop {
+            fn from(n: $t) -> Self {
+                Shop(n as u64)
+            }
+        }
+    };
+}
+
+from_small!(u8);
+=== new .semilla/intent/step.intent
+step "A macro writes the From impl." {
+    file "src/lib.rs" {
+        remove impl { From<u8> for Shop }
+        add macro from_small
+        add { from_small!(u8); }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 2; removed 1; moved 0; copied 0
+  changed lines by unit: added 10, removed 5; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (add 2, remove 1); lines: new 10, removed 5, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "A macro writes the From impl."
+  [1] remove impl { From<u8> for Shop }  (removed 5)
+  [2] add macro from_small  (new 9)
+  [3] add { from_small!(u8); }  (new 1)
+
+step "A macro writes the From impl."
+  file "src/lib.rs"
+    [1] remove impl { From<u8> for Shop }
+        - src/lib.rs:3-7 impl From<u8> for Shop
+        -    3  impl From<u8> for Shop {
+        -    4      fn from(n: u8) -> Self {
+        -    5          Shop(n as u64)
+        -    6      }
+        -    7  }
+    [2] add macro from_small
+        + src/lib.rs:3-11 macro from_small
+        +    3  macro_rules! from_small {
+        +    4      ($t:ty) => {
+        +    5          impl From<$t> for Shop {
+        +    6              fn from(n: $t) -> Self {
+        +    7                  Shop(n as u64)
+        +    8              }
+        +    9          }
+        +   10      };
+        +   11  }
+    [3] add { from_small!(u8); }
+        + src/lib.rs:13 item `from_small!(u8);`
+        +   13  from_small!(u8);
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (add 2, remove 1); lines: new 10, removed 5, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "A macro writes the From impl."
+    [1] remove impl { From<u8> for Shop }  (removed 5)
+    [2] add macro from_small  (new 9)
+    [3] add { from_small!(u8); }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+        public API: `<shop::Shop as core::convert::From<u8>>` changes, and a different crate can use it (in `<shop::Shop as core::convert::From<u8>>::from`)
+    [2] no body: no pair of the statement is in a body or holds one
+    [3] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `<shop::Shop as core::convert::From<u8>>::from` (src/lib.rs:6): equal MIR text at n0
+        expansion added `from_small!(u8)` (src/lib.rs:13): makes `impl From<u8> for Shop`
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 3 statements
+
+~ change set
+└─ ~ step 0 "A macro writes the From impl."
+   ├─ ~ [1] remove impl { From<u8> for Shop }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ − removed src/lib.rs:3-7 impl From<u8> for Shop
+   ├─ ~ [2] add macro from_small   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/lib.rs:3-11 macro from_small
+   └─ ~ [3] add { from_small!(u8); }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      └─ + added src/lib.rs:13-13 item `from_small!(u8);`
+

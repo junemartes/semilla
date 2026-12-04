@@ -375,6 +375,28 @@ pub struct SpanInfo {
     /// the outermost macro call (only at N0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<(String, usize, usize)>,
+    /// [R149-1] True when a part of the definition path of the body has no name from the source
+    /// and a number of the compiler (a closure, an anonymous constant; only at N0). Such a path
+    /// is no identity.
+    #[serde(rename = "np", default, skip_serializing_if = "std::ops::Not::not")]
+    pub numbered: bool,
+    /// [R149-2] The name of the body that holds the definition of this body (the function of a
+    /// closure; only at N0).
+    #[serde(rename = "ow", default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// [R149-2] For a body from a macro expansion: the file and the byte range of the outermost
+    /// macro call (only at N0).
+    #[serde(rename = "cb", default, skip_serializing_if = "Option::is_none")]
+    pub call_bytes: Option<(String, usize, usize)>,
+    /// [R149-3] For a body from a macro expansion: the place of its span before the expansion
+    /// (in the body of the macro definition, or in the input of a call), as the file and the
+    /// byte range (only at N0).
+    #[serde(rename = "dp", default, skip_serializing_if = "Option::is_none")]
+    pub made_place: Option<(String, usize, usize)>,
+    /// [R149-3] For a body from a macro expansion: its first token from the input of a macro
+    /// call, as the file and the byte range (only at N0).
+    #[serde(rename = "ip", default, skip_serializing_if = "Option::is_none")]
+    pub input_place: Option<(String, usize, usize)>,
 }
 
 /// The records of one version, by level name (`n0`, `n2`, `n3`).

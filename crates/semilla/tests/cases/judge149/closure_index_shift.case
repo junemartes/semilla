@@ -1,0 +1,109 @@
+note: R149-1 R149-2 positive: a closure moves out of a macro input; the compiler gives the closures that do not change other numbers: each closure pairs by the image of its first token, so each pair is equal
+must_match: accepted: step 0
+must_not_match: removed by the intent file
+must_match: map check: 0 compiled difference\(s\)
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn total(xs: &[i32]) -> usize {
+    let mut n = 0;
+    for _ in 0..2 {
+        n += xs.iter().filter(|x| **x > 0).count();
+        assert!(xs.iter().all(|x| *x < 100));
+    }
+    assert_eq!(xs.iter().map(|x| x * 2).sum::<i32>(), 4);
+    assert_eq!(xs.iter().map(|x| x * 3).sum::<i32>(), 6);
+    n
+}
+=== new src/lib.rs
+pub fn total(xs: &[i32]) -> usize {
+    let mut n = 0;
+    for _ in 0..2 {
+        n += xs.iter().filter(|x| **x > 0).count();
+        assert!(xs.iter().all(|x| *x < 100));
+    }
+    let s = xs.iter().map(|x| x * 2).sum::<i32>();
+    assert_eq!(s, 4);
+    let s = xs.iter().map(|x| x * 3).sum::<i32>();
+    assert_eq!(s, 6);
+    n
+}
+=== new .semilla/intent/step.intent
+step "Each sum goes into a local before the check." {
+    file "src/lib.rs" {
+        in fn total {
+            rewrite { assert_eq!($..a.sum::<i32>(), $b); } => { let s = $..a.sum::<i32>(); assert_eq!(s, $b); }
+        }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 2 (1 to 2, 1 to 2); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +4, moved 0, copied 0
+flags: none
+
+contents:
+step "Each sum goes into a local before the check."
+  [1] rewrite { assert_eq!($..a.sum::<i32>(), $b); } => { let s = $..a.sum::<i32>(); a …  (changed -2 +4)
+
+step "Each sum goes into a local before the check."
+  file "src/lib.rs"
+    in fn total
+      [1] rewrite { assert_eq!($..a.sum::<i32>(), $b); } => { let s = $..a.sum::<i32>(); assert_eq!(s, $b); }
+          src/lib.rs:7 -> 7-8 fn total
+          -    7  assert_eq!(xs.iter().map(|x| x * 2).sum::<i32>(), 4);
+          +    7  let s = xs.iter().map(|x| x * 2).sum::<i32>();
+          +    8  assert_eq!(s, 4);
+          src/lib.rs:8 -> 9-10 fn total
+          -    8  assert_eq!(xs.iter().map(|x| x * 3).sum::<i32>(), 6);
+          +    9  let s = xs.iter().map(|x| x * 3).sum::<i32>();
+          +   10  assert_eq!(s, 6);
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +4, moved 0, copied 0
+  flags: none
+  contents:
+  step "Each sum goes into a local before the check."
+    [1] rewrite { assert_eq!($..a.sum::<i32>(), $b); } => { let s = $..a.sum::<i32>(); a …  (changed -2 +4)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 3 bodies: 3 with equal compiled code, 0 with a compiled difference
+        equal: `shop::total` (src/lib.rs:1): equivalent (proved by equal MIR)
+        equal: `shop::total::{closure#1}` (src/lib.rs:7): equal MIR text at n0
+        equal: `shop::total::{closure#2}` (src/lib.rs:9): equal MIR text at n0
+        expansion changed `assert_eq!(s, 4)` (src/lib.rs:8): changed expression `xs.iter().map(|x| x * 2).sum::<i32>()` → `s` at `expansion/S0/body/S0/scrutinee/elems[0]/operand` [semantics]
+        expansion changed `assert_eq!(s, 6)` (src/lib.rs:10): changed expression `xs.iter().map(|x| x * 3).sum::<i32>()` → `s` at `expansion/S0/body/S0/scrutinee/elems[0]/operand` [semantics]
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "Each sum goes into a local before the check."
+   └─ ~ [1] rewrite { assert_eq!($..a.sum::<i32>(), $b); } => { let s = $..a.sum::<i32>(); assert_eq!(s, $b); }   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-10 fn total -> src/lib.rs:1-12 fn total
+      ├─ ~ group src/lib.rs:7-7 stmt `assert_eq!(xs.iter …` -> src/lib.rs:7-7 stmt `let s = xs.iter …`, src/lib.rs:8-8 stmt `assert_eq!(s, 4 …`
+      └─ ~ group src/lib.rs:8-8 stmt `assert_eq!(xs.iter …` -> src/lib.rs:9-9 stmt `let s = xs.iter …`, src/lib.rs:10-10 stmt `assert_eq!(s, 6 …`
+

@@ -273,7 +273,7 @@ step 0  "the change"
     [6] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `shop::later` (src/lib.rs:69): same graph; MIR changes (the same MIR text; a changed callee: `shop::later::{closure#0}`)
             equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::later::{closure#0}`; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::later::{closure#0}` (src/lib.rs:69): 
+        differs: `shop::later::{closure#0}` (src/lib.rs:69): different: the MIR text changes; the control flow graph keeps each point
     [7] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::run_later` (src/lib.rs:73): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms

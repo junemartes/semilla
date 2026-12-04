@@ -300,6 +300,11 @@ fn records_round_trip_as_json_lines() {
         line_end: 3,
         range: None,
         call: None,
+        numbered: false,
+        owner: None,
+        call_bytes: None,
+        made_place: None,
+        input_place: None,
     });
     let text = format!(
         "{}\n\n{}\n",
@@ -1113,6 +1118,11 @@ fn at_file(mut record: BodyRecord, file: &str) -> BodyRecord {
         line_end: 3,
         range: None,
         call: None,
+        numbered: false,
+        owner: None,
+        call_bytes: None,
+        made_place: None,
+        input_place: None,
     });
     record
 }

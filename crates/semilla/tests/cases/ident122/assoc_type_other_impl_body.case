@@ -127,7 +127,7 @@ step 0  "the change"
         differs: `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): same structure: 1 changed call target; no edit in the body; MIR changes
               ~ call `core::option::Option::<&k::B>::map::<(usize, u16), <k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}>` → `core::option::Option::<&k::B>::map::<(usize, u32), <k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}>` (src/lib.rs:-13, src/lib.rs:13)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}` (src/lib.rs:13): 
+        differs: `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}` (src/lib.rs:13): different: the MIR text changes; the control flow graph keeps each point
         public API: `<k::A as core::iter::traits::iterator::Iterator>::Item` changes, and a different crate can use it (src/lib.rs:9)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<k::C as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:23): same structure: 1 changed check; MIR changes

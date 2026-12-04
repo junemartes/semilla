@@ -327,7 +327,11 @@ impl Judge<'_> {
         let differences: Vec<TreeDifference> = differences
             .into_iter()
             .map(|difference| TreeDifference {
-                line: flow.get(difference.body.as_str()).map_or_default(|body| body.line.clone()),
+                line: flow
+                    .get(difference.body.as_str())
+                    .map(|body| body.line.clone())
+                    .filter(|line| !line.is_empty())
+                    .unwrap_or_else(|| TreeDifference::reason(&compiled.pairs, &difference.body)),
                 ..difference
             })
             .collect();
@@ -361,7 +365,7 @@ impl Judge<'_> {
                         let details = flow.get(difference.body.as_str()).map_or(&[][..], |body| body.details.as_slice());
                         // The first detail line repeats the head of the graph line.
                         let more = details.iter().filter(|detail| !difference.line.starts_with(detail.as_str()));
-                        std::iter::once(format!("`{}` ({}): {}", difference.body, difference.place, difference.line))
+                        std::iter::once(format!("`{}` ({}): {}", difference.shown(), difference.place, difference.line))
                             .chain(more.map(|detail| format!("    {detail}")))
                             .collect::<Vec<String>>()
                             .join("\n")
@@ -606,13 +610,31 @@ impl StatementJudgment {
 }
 
 impl TreeDifference {
+    /// [R149-4] The name of the body in the output: a body that a tree step removes has its old
+    /// name.
+    fn shown(&self) -> &str {
+        self.body.strip_suffix(crate::treebodies::REMOVED).unwrap_or(&self.body)
+    }
+
+    /// [R149-4] The reason of a difference with no line in the graph report, by the verdict of
+    /// its pair: a removed body, an added body, or the difference of a pair.
+    fn reason(pairs: &[crate::causes::BodyPair], body: &str) -> String {
+        match pairs.iter().find(|pair| pair.name == body) {
+            Some(pair) if pair.verdict == "removed" => "removed: no new body is its partner".to_string(),
+            Some(pair) if pair.verdict == "added" => "added: no old body is its partner".to_string(),
+            Some(pair) if pair.graph.is_empty() => format!("{}: the MIR text changes; the control flow graph keeps each point", pair.verdict),
+            Some(pair) => format!("{}: the control flow graph changes", pair.verdict),
+            None => "the compiled code differs; the compare gives no pair of the body".to_string(),
+        }
+    }
+
     /// The line of a difference that is not in a statement.
     fn line(&self) -> String {
         let statements: Vec<String> = self.statements.iter().map(|number| format!("[{number}]")).collect();
         match self.class {
             CauseClass::Indirect => format!(
                 "  indirect: `{}` ({}): possible cause {} ({}){}",
-                self.body,
+                self.shown(),
                 self.place,
                 statements.join(", "),
                 self.by,
@@ -622,8 +644,8 @@ impl TreeDifference {
                     format!("; {}", self.line)
                 }
             ),
-            CauseClass::Build => format!("  no cause in the source: `{}` ({}): {}", self.body, self.place, self.by),
-            CauseClass::Direct | CauseClass::Unknown => format!("  ! map check mismatch: `{}` ({}): {}", self.body, self.place, self.by),
+            CauseClass::Build => format!("  no cause in the source: `{}` ({}): {}", self.shown(), self.place, self.by),
+            CauseClass::Direct | CauseClass::Unknown => format!("  ! map check mismatch: `{}` ({}): {}", self.shown(), self.place, self.by),
         }
     }
 }

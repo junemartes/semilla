@@ -68,34 +68,29 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `shop::grow` (src/lib.rs:1): graph changes: +3 calls, 2 changed call targets, +4 arrows, −1 arrow; MIR changes
-              + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#0}> (trait default)` (src/lib.rs:2)
-              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#0}> (trait default)` (src/lib.rs:2) → call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2) (return)
-              + call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2)
-              + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:3) (return)
+        differs: `shop::grow` (src/lib.rs:1): graph changes: +3 calls, +4 arrows, −1 arrow; MIR changes
               + call `core::slice::<impl [u32]>::iter` (src/lib.rs:3)
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:3) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#1}> (trait default)` (src/lib.rs:3) (return)
-              ~ call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#0}::{removed by the intent file}> (trait default)` → `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#1}> (trait default)` (src/lib.rs:-2, src/lib.rs:3)
-              ~ call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#0}::{removed by the intent file}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` → `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2, src/lib.rs:3)
-              + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#0}> (trait default)` (src/lib.rs:2) (return)
-              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#0}::{removed by the intent file}> (trait default)` (src/lib.rs:-2) (return)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::grow::{closure#0}` (src/lib.rs:2): 
-    [2] 3 bodies: 0 with equal compiled code, 3 with a compiled difference
-        differs: `shop::grow` (src/lib.rs:1): graph changes: +3 calls, 2 changed call targets, +4 arrows, −1 arrow; MIR changes
-              + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#0}> (trait default)` (src/lib.rs:2)
-              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#0}> (trait default)` (src/lib.rs:2) → call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2) (return)
-              + call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2)
+              + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#1}> (trait default)` (src/lib.rs:3)
+              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#1}> (trait default)` (src/lib.rs:3) → call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:3) (return)
+              + call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:3)
+              + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:3) → return (src/lib.rs:4) (return)
               + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:3) (return)
+              − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2) → return (src/lib.rs:-3) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::grow::{closure#0}` (src/lib.rs:2): added: no old body is its partner
+    [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::grow` (src/lib.rs:1): graph changes: +3 calls, +4 arrows, −1 arrow; MIR changes
               + call `core::slice::<impl [u32]>::iter` (src/lib.rs:3)
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:3) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#1}> (trait default)` (src/lib.rs:3) (return)
-              ~ call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#0}::{removed by the intent file}> (trait default)` → `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#1}> (trait default)` (src/lib.rs:-2, src/lib.rs:3)
-              ~ call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#0}::{removed by the intent file}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` → `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2, src/lib.rs:3)
-              + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#0}> (trait default)` (src/lib.rs:2) (return)
-              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#0}::{removed by the intent file}> (trait default)` (src/lib.rs:-2) (return)
+              + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#1}> (trait default)` (src/lib.rs:3)
+              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::grow::{closure#1}> (trait default)` (src/lib.rs:3) → call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:3) (return)
+              + call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:3)
+              + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:3) → return (src/lib.rs:4) (return)
+              + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:3) (return)
+              − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::grow::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2) → return (src/lib.rs:-3) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::grow::{closure#0}` (src/lib.rs:2): 
-        differs: `shop::grow::{closure#1}` (src/lib.rs:3): 
+        differs: `shop::grow::{closure#1}` (src/lib.rs:3): different: the MIR text changes; the control flow graph keeps each point
   map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
@@ -106,7 +101,7 @@ result: accepted · 1 step · 2 statements
    ├─ ~ [1] add { let k: u32 = v.iter().map(|x| x.wrapping_mul(3)).sum(); } before { v.iter().map(|x| x.wrapping_add(1)).sum() }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:1-3 fn grow -> src/lib.rs:1-4 fn grow
    │  └─ + added src/lib.rs:2-2 stmt `let k: u32 = v …`
-   └─ ~ [2] replace { x.wrapping_add(1) } => { if *x > k { 0 } else { x.wrapping_add(k) } }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
+   └─ ~ [2] replace { x.wrapping_add(1) } => { if *x > k { 0 } else { x.wrapping_add(k) } }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
       ├─ ~ changed src/lib.rs:1-3 fn grow -> src/lib.rs:1-4 fn grow
       ├─ ~ changed src/lib.rs:2-2 expr `v.iter(). …` -> src/lib.rs:3-3 expr `v.iter(). …`
       ├─ + added src/lib.rs:3-3 expr `0`
