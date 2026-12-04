@@ -100,6 +100,8 @@ mod tests_part21;
 #[cfg(test)]
 mod tests_part22;
 #[cfg(test)]
+mod tests_part23;
+#[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
 mod tests_part5c;
@@ -139,6 +141,7 @@ mod tests_review;
 mod tests_review2;
 #[cfg(test)]
 mod tests_review3;
+mod textdiff;
 mod texts;
 mod trace;
 mod viewcarry;

@@ -68,12 +68,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 2 files; 5 statements (doc 1, move 3, replace 1); lines: new 3, removed 6, changed -0 +0, moved 10, copied 0
+review: 2 files; 5 statements (doc 1, move 3, replace 1); lines: new 3, removed 5, changed -0 +0, moved 11, copied 0
 flags: none
 
 contents:
 step "Move the inline module to its own file."
-  [1] move { use std::cmp::max; } to file "src/list.rs"  (removed 6, moved 10)
+  [1] move { use std::cmp::max; } to file "src/list.rs"  (removed 5, moved 11)
   [2] move { pub fn first … } to file "src/list.rs"  (see [1])
   [3] move { pub fn larger … } to file "src/list.rs"  (see [1])
   [4] replace { pub mod list { … } } => { pub mod list; }  (new 1)
@@ -87,8 +87,7 @@ step "Move the inline module to its own file."
       -    4      //! Tools for lists.
       -    5      //! A second line.
       -    6  
-      -    7      // A plain comment.
-             … 10 lines, moved to src/list.rs:5-14 …
+             … 11 lines, moved to src/list.rs:5-14 …
       -   18  }
   [2] move { pub fn first … } to file "src/list.rs"
       see [1]: src/lib.rs:3-18
@@ -110,11 +109,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 2 files; 5 statements (doc 1, move 3, replace 1); lines: new 3, removed 6, changed -0 +0, moved 10, copied 0
+  review: 2 files; 5 statements (doc 1, move 3, replace 1); lines: new 3, removed 5, changed -0 +0, moved 11, copied 0
   flags: none
   contents:
   step "Move the inline module to its own file."
-    [1] move { use std::cmp::max; } to file "src/list.rs"  (removed 6, moved 10)
+    [1] move { use std::cmp::max; } to file "src/list.rs"  (removed 5, moved 11)
     [2] move { pub fn first … } to file "src/list.rs"  (see [1])
     [3] move { pub fn larger … } to file "src/list.rs"  (see [1])
     [4] replace { pub mod list { … } } => { pub mod list; }  (new 1)

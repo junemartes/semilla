@@ -277,12 +277,33 @@ impl Verdict<'_> {
     }
 
     fn view(&self) -> Option<Review<'_>> {
-        self.checked.pairs.as_ref().map(|pairs| Review {
+        self.checked.pairs.as_ref().map(|pairs| self.view_of(pairs))
+    }
+
+    fn view_of<'b>(&'b self, pairs: &'b crate::pairs::Pairs) -> Review<'b> {
+        Review {
             pairs,
             entries: &self.checked.entries,
             text: self.mapping.text,
             old: self.mapping.old,
             new: self.mapping.new,
-        })
+        }
+    }
+
+    /// When a Rust file differs from the new file: the pairs text and the measure of the files
+    /// whose result equals the new file, and the Rust files that it leaves out.
+    #[must_use]
+    pub fn part_pairs_text(&self) -> Option<(String, &[String])> {
+        let pairs = self.checked.part.as_ref()?;
+        let text = PairText::of(&pairs.list(&self.frame_of())).block() + &pairs.measure().text().block();
+        Some((text, &self.checked.left_out))
+    }
+
+    /// When a Rust file differs from the new file: the review view of the files whose result
+    /// equals the new file, and the Rust files that it leaves out.
+    #[must_use]
+    pub fn part_review(&self) -> Option<(String, &[String])> {
+        let pairs = self.checked.part.as_ref()?;
+        Some((self.view_of(pairs).text().block(), &self.checked.left_out))
     }
 }

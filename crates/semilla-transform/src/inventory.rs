@@ -98,6 +98,9 @@ pub(crate) struct Inventory<'a> {
     pub(crate) side: &'a str,
 }
 
+/// A part of a unit: the key that compares it, its line, and its text.
+type Part = (String, usize, String);
+
 /// A pair of sources of one file.
 struct Pair<'a> {
     a: &'a Source,
@@ -184,6 +187,12 @@ impl Pair<'_> {
         format!("new lines {}-{}", self.b.tokens.line(start), self.b.tokens.line(end))
     }
 
+    /// True if token `i` is the end `,` of a list: the compare of the check does not count it.
+    fn end_comma(src: &Source, i: usize) -> bool {
+        let toks = &src.tokens.toks;
+        toks[i].text == "," && toks.get(i + 1).is_some_and(|next| matches!(next.text.as_str(), ")" | "]" | "}"))
+    }
+
     fn texts(src: &Source, (lo, hi): (usize, usize), skip: &[Unit]) -> Vec<String> {
         let keep = |i: &usize| !skip.iter().any(|unit| (unit.lo..unit.hi).contains(i));
         let (start, end) = src.tokens.bytes(lo, hi);
@@ -199,7 +208,12 @@ impl Pair<'_> {
                         .any(|unit| src.tokens.index_at(comment.start) >= unit.lo && src.tokens.index_at(comment.start) < unit.hi)
             })
             .map(|comment| comment.text.clone());
-        (lo..hi).filter(keep).map(|i| src.tokens.toks[i].text.clone()).chain(comments).collect()
+        (lo..hi)
+            .filter(keep)
+            .filter(|i| !Pair::end_comma(src, *i))
+            .map(|i| src.tokens.toks[i].text.clone())
+            .chain(comments)
+            .collect()
     }
 
     fn unit(&self, a: &Unit, b: &Unit, out: &mut String) {
@@ -239,39 +253,79 @@ impl Pair<'_> {
             &a.label,
             &format!("{}; {}", self.lines_a(a.lo, a.hi), self.lines_b(b.lo, b.hi)),
         );
-        let show = |src: &Source, (lo, hi): (usize, usize)| (src.tokens.pretty(lo, hi), src.tokens.line(src.tokens.bytes(lo, hi).0));
+        // A part compares by its tokens, with no end `,`: the spaces and the separator of a
+        // list do not count, as in the compare of the check.
+        let show = |src: &Source, (lo, hi): (usize, usize)| {
+            let end = if src.tokens.toks[hi - 1].text == "," { hi - 1 } else { hi };
+            let key: Vec<&str> = src.tokens.toks[lo..end].iter().map(|tok| tok.text.as_str()).collect();
+            (key.join("\u{0}"), src.tokens.line(src.tokens.bytes(lo, hi).0), src.tokens.pretty(lo, hi))
+        };
         let parts_a: Vec<_> = a.parts.iter().map(|part| show(self.a, *part)).collect();
         let parts_b: Vec<_> = b.parts.iter().map(|part| show(self.b, *part)).collect();
-        Pair::missing(&parts_a, &parts_b).for_each(|(text, line)| {
+        Pair::missing(&parts_a, &parts_b).for_each(|(_, line, text)| {
             let _ = writeln!(out, "    part not in new ({} line {line}): {{ {} }}", self.side, Pair::cut(text));
         });
-        Pair::missing(&parts_b, &parts_a).for_each(|(text, line)| {
+        Pair::missing(&parts_b, &parts_a).for_each(|(_, line, text)| {
             let _ = writeln!(out, "    part not mapped (new line {line}): {{ {} }}", Pair::cut(text));
         });
-        let same_tokens = Pair::missing(&parts_a, &parts_b).next().is_none() && Pair::missing(&parts_b, &parts_a).next().is_none();
-        if same_tokens {
+        let same_parts = Pair::missing(&parts_a, &parts_b).next().is_none() && Pair::missing(&parts_b, &parts_a).next().is_none();
+        if same_parts {
+            self.first_difference(a, b, out);
+        }
+    }
+
+    /// The first token that differs between two units with equal parts (a parameter, an
+    /// attribute, a string, a doc), else the first plain comment that differs.
+    fn first_difference(&self, a: &Unit, b: &Unit, out: &mut String) {
+        let (ta, tb) = (Pair::texts(self.a, (a.lo, a.hi), &[]), Pair::texts(self.b, (b.lo, b.hi), &[]));
+        let tokens = |src: &Source, unit: &Unit| -> Vec<(usize, String)> {
+            let toks = &src.tokens.toks;
+            (unit.lo..unit.hi)
+                .filter(|i| !Pair::end_comma(src, *i))
+                .map(|i| (src.tokens.line(toks[i].start), toks[i].text.clone()))
+                .collect()
+        };
+        let (ka, kb) = (tokens(self.a, a), tokens(self.b, b));
+        let at = ka.iter().zip(&kb).position(|(x, y)| x.1 != y.1).unwrap_or(ka.len().min(kb.len()));
+        if at < ka.len().max(kb.len()) {
+            let show = |side: &[(usize, String)], name: &str| {
+                side.get(at).map_or_else(
+                    || "the end".to_string(),
+                    |(line, text)| format!("`{}` ({name} line {line})", Pair::cut(text)),
+                )
+            };
+            let _ = writeln!(
+                out,
+                "    the first token that differs: {} has {}; new has {}",
+                self.side,
+                show(&ka, self.side),
+                show(&kb, "new")
+            );
+            return;
+        }
+        if ta != tb {
             self.comment_note(a, b, out);
         }
     }
 
     /// The first plain comment that differs between two units with equal tokens.
     fn comment_note(&self, a: &Unit, b: &Unit, out: &mut String) {
-        let comments = |src: &Source, (lo, hi): (usize, usize)| -> Vec<(String, usize)> {
+        let comments = |src: &Source, (lo, hi): (usize, usize)| -> Vec<Part> {
             let (start, end) = src.tokens.bytes(lo, hi);
             src.tokens
                 .comments
                 .iter()
                 .filter(|comment| comment.start >= start && comment.end <= end)
-                .map(|comment| (comment.text.clone(), src.tokens.line(comment.start)))
+                .map(|comment| (comment.text.clone(), src.tokens.line(comment.start), comment.text.clone()))
                 .collect()
         };
         let (ca, cb) = (comments(self.a, (a.lo, a.hi)), comments(self.b, (b.lo, b.hi)));
         let first_a = Pair::missing(&ca, &cb).next();
         let first_b = Pair::missing(&cb, &ca).next();
-        let show = |found: Option<&(String, usize)>, side: &str| {
+        let show = |found: Option<&Part>, side: &str| {
             found.map_or_else(
                 || "none".to_string(),
-                |(text, line)| format!("`{}` ({side} line {line})", Pair::cut(text)),
+                |(text, line, _)| format!("`{}` ({side} line {line})", Pair::cut(text)),
             )
         };
         let _ = writeln!(
@@ -283,13 +337,13 @@ impl Pair<'_> {
         );
     }
 
-    /// The parts of `from` with no equal part in `to`, counted as a multiset.
-    fn missing<'p>(from: &'p [(String, usize)], to: &'p [(String, usize)]) -> impl Iterator<Item = &'p (String, usize)> {
+    /// The parts of `from` with no part of an equal key in `to`, counted as a multiset.
+    fn missing<'p>(from: &'p [Part], to: &'p [Part]) -> impl Iterator<Item = &'p Part> {
         from.iter()
             .enumerate()
-            .filter(move |(k, (text, _))| {
-                let rank = from[..*k].iter().filter(|(other, _)| other == text).count();
-                to.iter().filter(|(other, _)| other == text).count() <= rank
+            .filter(move |(k, (key, _, _))| {
+                let rank = from[..*k].iter().filter(|(other, _, _)| other == key).count();
+                to.iter().filter(|(other, _, _)| other == key).count() <= rank
             })
             .map(|(_, part)| part)
     }
