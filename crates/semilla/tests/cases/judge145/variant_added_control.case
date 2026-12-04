@@ -1,0 +1,112 @@
+note: control of R145-1: a new variant with no rename: the name map has no entry, and the bodies that match the enum differ
+must_match: accepted: step 0
+must_match: differs: `shop::code`
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub enum Fault {
+    Empty,
+    Full(u32),
+}
+
+pub fn code(f: &Fault) -> u32 {
+    match f {
+        Fault::Empty => 0,
+        Fault::Full(n) => *n,
+    }
+}
+=== new src/lib.rs
+pub enum Fault {
+    Empty,
+    Gone,
+    Full(u32),
+}
+
+pub fn code(f: &Fault) -> u32 {
+    match f {
+        Fault::Empty => 0,
+        Fault::Gone => 1,
+        Fault::Full(n) => *n,
+    }
+}
+=== new .semilla/intent/step.intent
+step "A fault Gone." {
+    add { Gone, } after { Empty, }
+    add { Fault::Gone => 1, } after { Fault::Empty => 0, }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 2; removed 0; moved 0; copied 0
+  changed lines by unit: added 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 2); lines: new 1, removed 0, changed -0 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "A fault Gone."
+  [1] add { Gone, } after { Empty, }  (changed -0 +1)
+  [2] add { Fault::Gone => 1, } after { Fault::Empty => 0, }  (new 1)
+
+step "A fault Gone."
+  [1] add { Gone, } after { Empty, }
+      src/lib.rs:1-4 -> 1-5 enum Fault
+           1  pub enum Fault {
+           2      Empty,
+      +    3      Gone,
+           4      Full(u32),
+           5  }
+  [2] add { Fault::Gone => 1, } after { Fault::Empty => 0, }
+      + src/lib.rs:10 fn code
+      +   10  Fault::Gone => 1,
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 2); lines: new 1, removed 0, changed -0 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "A fault Gone."
+    [1] add { Gone, } after { Empty, }  (changed -0 +1)
+    [2] add { Fault::Gone => 1, } after { Fault::Empty => 0, }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+        public API: `shop::Fault::Gone` changes, and a different crate can use it (src/lib.rs:3)
+        public API: `shop::Fault` changes, and a different crate can use it (in `shop::Fault::Full`)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::code` (src/lib.rs:7): graph changes: +1 arrow; MIR changes
+              + arrow branch `f` (src/lib.rs:8) → return (src/lib.rs:13) (shop::Fault::Gone)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ change set
+└─ ~ step 0 "A fault Gone."
+   ├─ ~ [1] add { Gone, } after { Empty, }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-4 enum Fault -> src/lib.rs:1-5 enum Fault
+   │  └─ + added src/lib.rs:3-3 variant `Gone`
+   └─ ~ [2] add { Fault::Gone => 1, } after { Fault::Empty => 0, }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-11 fn code -> src/lib.rs:7-13 fn code
+      ├─ ~ changed src/lib.rs:7-10 expr `match f { Fault:: …` -> src/lib.rs:8-12 expr `match f { Fault:: …`
+      └─ + added src/lib.rs:10-10 arm `Fault::Gone => …`
+

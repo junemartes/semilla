@@ -1,0 +1,124 @@
+note: R145-1: a parent module goes away, and its child module file becomes a module of the crate root: the type of the file is one item on the two sides, and its user has equal compiled code
+must_match: accepted: step 0
+must_match: map check: 0 compiled difference\(s\)
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+mod kit;
+
+use crate::kit::proxy::Proxy;
+
+pub fn wrap(level: &u32) -> u32 {
+    let proxy = Proxy { level };
+    *proxy.level + 1
+}
+=== old src/kit/mod.rs
+pub mod proxy;
+=== old src/kit/proxy.rs
+pub struct Proxy<'a> {
+    pub level: &'a u32,
+}
+=== new src/lib.rs
+mod proxy;
+
+use crate::proxy::Proxy;
+
+pub fn wrap(level: &u32) -> u32 {
+    let proxy = Proxy { level };
+    *proxy.level + 1
+}
+=== new src/proxy.rs
+pub struct Proxy<'a> {
+    pub level: &'a u32,
+}
+=== new .semilla/intent/step.intent
+step "Move `Proxy` to the module `proxy` of the crate root, and remove the module `kit`." {
+    file "src/lib.rs" {
+        replace { mod kit; } => { mod proxy; }
+        replace { crate::kit::proxy::Proxy } => { crate::proxy::Proxy }
+    }
+    remove file "src/kit/mod.rs"
+    file "src/kit/proxy.rs" => "src/proxy.rs" { }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 2); groups 0; added 0; removed 1; moved 0; copied 0
+  changed lines by unit: one to one 4, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  1 units move only with their file
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 4 statements (file move 1, remove 1, replace 2); lines: new 0, removed 1, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Move `Proxy` to the module `proxy` of the crate root, and remove the module `kit`."
+  [1] replace { mod kit; } => { mod proxy; }  (changed -1 +1)
+  [2] replace { crate::kit::proxy::Proxy } => { crate::proxy::Proxy }  (changed -1 +1)
+  [3] remove file "src/kit/mod.rs"  (removed 1)
+  [4] file "src/kit/proxy.rs" => "src/proxy.rs" { }  (no own lines)
+
+step "Move `Proxy` to the module `proxy` of the crate root, and remove the module `kit`."
+  file "src/lib.rs"
+    [1] replace { mod kit; } => { mod proxy; }
+        src/lib.rs:1 mod kit -> src/lib.rs:1 mod proxy
+        -    1  mod kit;
+        +    1  mod proxy;
+    [2] replace { crate::kit::proxy::Proxy } => { crate::proxy::Proxy }
+        src/lib.rs:3 item `use crate::kit: …` -> src/lib.rs:3 item `use crate::proxy: …`
+        -    3  use crate::kit::proxy::Proxy;
+        +    3  use crate::proxy::Proxy;
+  [3] remove file "src/kit/mod.rs"
+      - src/kit/mod.rs:1 mod proxy
+      -    1  pub mod proxy;
+  [4] file "src/kit/proxy.rs" => "src/proxy.rs" { }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 4 statements (file move 1, remove 1, replace 2); lines: new 0, removed 1, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Move `Proxy` to the module `proxy` of the crate root, and remove the module `kit`."
+    [1] replace { mod kit; } => { mod proxy; }  (changed -1 +1)
+    [2] replace { crate::kit::proxy::Proxy } => { crate::proxy::Proxy }  (changed -1 +1)
+    [3] remove file "src/kit/mod.rs"  (removed 1)
+    [4] file "src/kit/proxy.rs" => "src/proxy.rs" { }  (no own lines)
+  remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] no body: no pair of the statement is in a body or holds one
+    [3] no body: no pair of the statement is in a body or holds one
+    [4] no body: no pair of the statement is in a body or holds one
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 4 statements
+
+~ change set
+└─ ~ step 0 "Move `Proxy` to the module `proxy` of the crate root, and remove the module `kit`."
+   ├─ ~ [1] replace { mod kit; } => { mod proxy; }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/lib.rs:1-1 mod kit -> src/lib.rs:1-1 mod proxy
+   ├─ ~ [2] replace { crate::kit::proxy::Proxy } => { crate::proxy::Proxy }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/lib.rs:3-3 item `use crate::kit: …` -> src/lib.rs:3-3 item `use crate::proxy: …`
+   ├─ ~ [3] remove file "src/kit/mod.rs"   (no body: no pair of the statement is in a body or holds one)
+   │  └─ − removed src/kit/mod.rs:1-1 mod proxy
+   └─ ~ [4] file "src/kit/proxy.rs" => "src/proxy.rs" { }   (no body: no pair of the statement is in a body or holds one)
+      └─ → moved src/kit/proxy.rs:1-3 struct Proxy -> src/proxy.rs:1-3 struct Proxy
+

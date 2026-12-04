@@ -133,11 +133,9 @@ step 1  "the change"
   remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-    [2] no body: no pair of the statement is in a body or holds one
-  map check: 3 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 3 mismatch(es)
-    ! map check mismatch: `shop::tools::helper` (src/util.rs:1): no edit in the body, and the dependence data names no entry and no build input
-    ! map check mismatch: `shop::total` (src/lib.rs:4): no edit in the body, and the dependence data names no entry and no build input
-    ! map check mismatch: `shop::util::helper` (src/util.rs:1): no edit in the body, and the dependence data names no entry and no build input
+    [2] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::total` (src/lib.rs:4): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 2 steps · 3 statements
@@ -151,7 +149,7 @@ result: accepted · 2 steps · 3 statements
    ├─ ~ [1] add { #[path = "util.rs"] } before { mod util; }   (no body: no pair of the statement is in a body or holds one)
    │  ├─ ~ changed src/lib.rs:1-1 mod util -> src/lib.rs:1-2 mod tools
    │  └─ + added src/lib.rs:1-1 attr `#[path = "util.rs"]`
-   └─ ~ [2] rename util => tools   (no body: no pair of the statement is in a body or holds one)
+   └─ ~ [2] rename util => tools   (1 body: 1 with equal compiled code, 0 with a compiled difference)
       ├─ ~ changed src/lib.rs:1-1 mod util -> src/lib.rs:1-2 mod tools
       ├─ ~ changed src/lib.rs:3-5 fn total -> src/lib.rs:4-6 fn total
       └─ ~ changed src/lib.rs:4-4 expr `util::helper(a …` -> src/lib.rs:5-5 expr `tools::helper(a …`

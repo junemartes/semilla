@@ -1,0 +1,99 @@
+note: control of R145-1: a constant gets a new name and a new value: the name map reads the old name as the new name, and the reader of the constant still differs
+must_match: accepted: step 0
+must_match: (differs|indirect): `shop::total`
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub const LIMIT: u32 = 3;
+
+pub fn total(x: u32) -> u32 {
+    x + LIMIT
+}
+=== new src/lib.rs
+pub const MAX: u32 = 4;
+
+pub fn total(x: u32) -> u32 {
+    x + MAX
+}
+=== new .semilla/intent/step.intent
+step "The constant LIMIT gets the name MAX and the value 4." {
+    rename LIMIT => MAX
+    replace { 3 } => { 4 }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The constant LIMIT gets the name MAX and the value 4."
+  [1] rename LIMIT => MAX  (changed -2 +2)
+  [2] replace { 3 } => { 4 }  (see [1])
+
+step "The constant LIMIT gets the name MAX and the value 4."
+  [1] rename LIMIT => MAX
+      by [1], [2]
+      src/lib.rs:1 const LIMIT -> src/lib.rs:1 const MAX
+      -    1  pub const LIMIT: u32 = 3;
+      +    1  pub const MAX: u32 = 4;
+      src/lib.rs:4 -> 4 fn total
+      -    4  x + LIMIT
+      +    4  x + MAX
+  [2] replace { 3 } => { 4 }
+      see [1]: src/lib.rs:1
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The constant LIMIT gets the name MAX and the value 4."
+    [1] rename LIMIT => MAX  (changed -2 +2)
+    [2] replace { 3 } => { 4 }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::total` (src/lib.rs:3): same structure: 1 changed check; MIR changes
+              ~ check `overflow: x + LIMIT` → `overflow: x + MAX` (src/lib.rs:-4, src/lib.rs:4)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::LIMIT` changes, and a different crate can use it (old src/lib.rs:1)
+        public API: `shop::MAX` changes, and a different crate can use it (src/lib.rs:1)
+    [2] no body: no pair of the statement is in a body or holds one
+        public API: `shop::LIMIT` changes, and a different crate can use it (old src/lib.rs:1)
+        public API: `shop::MAX` changes, and a different crate can use it (src/lib.rs:1)
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ change set
+└─ ~ step 0 "The constant LIMIT gets the name MAX and the value 4."
+   ├─ ~ [1] rename LIMIT => MAX   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-1 const LIMIT -> src/lib.rs:1-1 const MAX
+   │  ├─ ~ changed src/lib.rs:3-5 fn total -> src/lib.rs:3-5 fn total
+   │  └─ ~ changed src/lib.rs:4-4 expr `x + LIMIT` -> src/lib.rs:4-4 expr `x + MAX`
+   └─ ~ [2] replace { 3 } => { 4 }   (no body: no pair of the statement is in a body or holds one)
+      └─ ~ changed src/lib.rs:1-1 const LIMIT -> src/lib.rs:1-1 const MAX
+

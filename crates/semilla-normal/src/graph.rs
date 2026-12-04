@@ -156,8 +156,8 @@ pub fn deserialize_shared<'de, D: serde::Deserializer<'de>>(deserializer: D) -> 
     Ok(Option::<RecordGraph>::deserialize(deserializer)?.map(std::sync::Arc::new))
 }
 
-/// The graph with the rename map on the text of each call (a renamed callee is the same
-/// callee).
+/// The graph with the rename map on the text of each call and on the label of each arrow (a
+/// renamed callee is the same callee).
 pub fn renamed(graph: &std::sync::Arc<RecordGraph>, renames: &[(String, String)]) -> std::sync::Arc<RecordGraph> {
     if renames.is_empty() {
         return graph.clone();
@@ -168,6 +168,7 @@ pub fn renamed(graph: &std::sync::Arc<RecordGraph>, renames: &[(String, String)]
         .p
         .iter()
         .any(|point| (matches!(point.k.as_str(), "call" | "panic") && point.m.is_none() && named(&point.t)) || point.x.iter().any(|text| named(text)))
+        && !graph.a.iter().any(|(_, _, label)| named(label))
     {
         return graph.clone();
     }
@@ -187,12 +188,28 @@ pub fn renamed(graph: &std::sync::Arc<RecordGraph>, renames: &[(String, String)]
             out.get_or_insert_with(|| (**graph).clone()).p[index].x = callees;
         }
     }
+    // [R145-1] The label of an arrow names a variant path: the name map reads it too.
+    let arrows: Vec<(u32, u32, String)> = graph.a.iter().map(|(from, to, label)| (*from, *to, replacer.apply(label))).collect();
+    if arrows != graph.a {
+        out.get_or_insert_with(|| (**graph).clone()).a = arrows;
+    }
     out.map_or_else(|| graph.clone(), std::sync::Arc::new)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // [R145-1] The label of an arrow names a variant: the rename map reads it.
+    #[test]
+    fn the_rename_map_reads_the_label_of_an_arrow() {
+        let graph = std::sync::Arc::new(RecordGraph {
+            a: vec![(0, 1, "k::E::Empty".into()), (0, 2, "k::E::Full".into())],
+            ..RecordGraph::default()
+        });
+        let renamed = renamed(&graph, &[("k::E::Empty".into(), "k::E::NoItem".into())]);
+        assert_eq!(renamed.a, vec![(0, 1, "k::E::NoItem".to_string()), (0, 2, "k::E::Full".to_string())]);
+    }
 
     fn point(kind: &str, text: &str, at: i64) -> RecordPoint {
         RecordPoint {

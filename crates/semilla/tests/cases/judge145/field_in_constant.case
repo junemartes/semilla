@@ -1,0 +1,91 @@
+note: R145-1: a field gets a new name, and a constant in memory has the type: the layout of the constant names the field, and the name map applies to it, so the constant and its readers have equal compiled code
+must_match: accepted: step 0
+must_match: map check: 0 compiled difference\(s\)
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Pair { pub a: u64, pub b: u64 }
+pub const P: Pair = Pair { a: 1, b: 2 };
+pub fn origin() -> &'static Pair { &P }
+pub fn first() -> u64 { origin().a }
+=== new src/lib.rs
+pub struct Pair { pub left: u64, pub b: u64 }
+pub const P: Pair = Pair { left: 1, b: 2 };
+pub fn origin() -> &'static Pair { &P }
+pub fn first() -> u64 { origin().left }
+=== new .semilla/intent/step.intent
+step "The field a gets the name left." {
+    rename a => left
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 5 (own tokens 3); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "The field a gets the name left."
+  [1] rename a => left  (changed -3 +3)
+
+step "The field a gets the name left."
+  [1] rename a => left
+      src/lib.rs:1 -> 1 struct Pair
+      -    1  pub struct Pair { pub a: u64, pub b: u64 }
+      +    1  pub struct Pair { pub left: u64, pub b: u64 }
+      src/lib.rs:2 -> 2 const P
+      -    2  pub const P: Pair = Pair { a: 1, b: 2 };
+      +    2  pub const P: Pair = Pair { left: 1, b: 2 };
+      src/lib.rs:4 -> 4 fn first
+      -    4  pub fn first() -> u64 { origin().a }
+      +    4  pub fn first() -> u64 { origin().left }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+  flags: none
+  contents:
+  step "The field a gets the name left."
+    [1] rename a => left  (changed -3 +3)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 2 with equal compiled code, 0 with a compiled difference
+        equal: `shop::P` (src/lib.rs:2): equivalent (proved by equal MIR)
+        equal: `shop::first` (src/lib.rs:4): equivalent (proved by equal MIR)
+        public API: `shop::P` changes, and a different crate can use it (in `shop::P`)
+        public API: `shop::Pair::a` changes, and a different crate can use it (old src/lib.rs:1)
+        public API: `shop::Pair::left` changes, and a different crate can use it (src/lib.rs:1)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "The field a gets the name left."
+   └─ ~ [1] rename a => left   (2 bodies: 2 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-1 struct Pair -> src/lib.rs:1-1 struct Pair
+      ├─ ~ changed src/lib.rs:1-1 field `pub a: u64` -> src/lib.rs:1-1 field `pub left: u64`
+      ├─ ~ changed src/lib.rs:2-2 const P -> src/lib.rs:2-2 const P
+      ├─ ~ changed src/lib.rs:4-4 fn first -> src/lib.rs:4-4 fn first
+      └─ ~ changed src/lib.rs:4-4 expr `origin().a` -> src/lib.rs:4-4 expr `origin().left`
+

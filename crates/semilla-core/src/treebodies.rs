@@ -48,31 +48,14 @@ impl TreeBodies<'_> {
         old.iter()
             .flat_map(|(pair, bodies)| {
                 let others = new.get(pair).map_or(&[][..], Vec::as_slice);
-                TreeBodies::partners(bodies, others)
+                Partners { old: bodies, new: others }
+                    .by(|(_, name)| *name)
+                    .into_iter()
+                    .map(|((_, from), to)| (*from, to.map(|(_, to)| *to)))
             })
             .filter_map(|(from, to)| match to {
                 Some(to) => (from != to).then(|| (from.to_string(), to.to_string())),
                 None => new_names.contains(from).then(|| (from.to_string(), format!("{from}{REMOVED}"))),
-            })
-            .collect()
-    }
-
-    /// The new body of each old body of one pair: the body with the same name, else the body
-    /// at the same position in the order of the places of the bodies with no such partner.
-    fn partners<'b>(old: &[(&Lines, &'b str)], new: &[(&Lines, &'b str)]) -> Vec<(&'b str, Option<&'b str>)> {
-        let names = |side: &[(&Lines, &'b str)]| -> BTreeSet<&'b str> { side.iter().map(|(_, name)| *name).collect() };
-        let (in_old, in_new) = (names(old), names(new));
-        let rest = |side: &[(&Lines, &'b str)], other: &BTreeSet<&'b str>| -> Vec<&'b str> {
-            side.iter().map(|(_, name)| *name).filter(|name| !other.contains(name)).collect()
-        };
-        let mut free = rest(new, &in_old).into_iter();
-        old.iter()
-            .map(|(_, name)| {
-                if in_new.contains(name) {
-                    (*name, Some(*name))
-                } else {
-                    (*name, free.next())
-                }
             })
             .collect()
     }
@@ -148,6 +131,36 @@ impl TreeBodies<'_> {
             .filter(|((shared, _, _, _), _)| *shared > 0)
             .max()
             .map(|(_, std::cmp::Reverse(index))| index)
+    }
+}
+
+/// The elements of one pair on its two sides, each list in the order of the places.
+pub(crate) struct Partners<'s, T> {
+    pub(crate) old: &'s [T],
+    pub(crate) new: &'s [T],
+}
+
+impl<'s, T> Partners<'s, T> {
+    /// The new partner of each old element: the next new element with the same key, else the
+    /// next new element that no old element takes by its key, in the order of the lists.
+    pub(crate) fn by<K: Ord>(&self, key: impl Fn(&T) -> K) -> Vec<(&'s T, Option<&'s T>)> {
+        let mut by_key: BTreeMap<K, std::collections::VecDeque<usize>> = BTreeMap::new();
+        self.new
+            .iter()
+            .enumerate()
+            .for_each(|(at, element)| by_key.entry(key(element)).or_default().push_back(at));
+        let same: Vec<Option<usize>> = self
+            .old
+            .iter()
+            .map(|element| by_key.get_mut(&key(element)).and_then(std::collections::VecDeque::pop_front))
+            .collect();
+        let taken: BTreeSet<usize> = same.iter().flatten().copied().collect();
+        let mut free = (0..self.new.len()).filter(|at| !taken.contains(at));
+        self.old
+            .iter()
+            .zip(same)
+            .map(|(element, at)| (element, at.or_else(|| free.next()).map(|at| &self.new[at])))
+            .collect()
     }
 }
 

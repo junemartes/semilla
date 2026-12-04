@@ -184,13 +184,15 @@ fn opaque_locals(body: &Body) -> std::collections::HashSet<Local> {
     found
 }
 
-/// The discriminant value of each variant of an enum, with the variant path, sorted by path.
+/// The discriminant value of each variant of an enum, with the variant path, sorted by value.
+/// The values of an enum are different, so the order does not depend on the names: a new name
+/// of a variant that the name map of a step reads keeps the order of the table.
 pub(crate) fn discriminant_table(def: AdtDef) -> Vec<(u128, String)> {
     let mut table: Vec<(u128, String)> = def
         .variants_iter()
         .map(|variant| (def.discriminant_for_variant(variant.idx()).val, variant_path(def, variant.idx())))
         .collect();
-    table.sort_by(|a, b| a.1.cmp(&b.1));
+    table.sort_unstable();
     table
 }
 

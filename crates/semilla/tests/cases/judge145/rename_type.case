@@ -1,0 +1,137 @@
+note: R145-1: a type gets a new name: the bodies that name it have equal compiled code under the name map of the rename
+must_match: accepted: step 0
+must_match: map check: 0 compiled difference\(s\)
+must_not_match: differs: `shop::total`
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+#[derive(Clone, Copy)]
+pub struct Gauge {
+    pub level: u32,
+}
+
+impl Gauge {
+    pub fn new(level: u32) -> Gauge {
+        Gauge { level }
+    }
+}
+
+pub fn pick<T: Copy>(t: T) -> T {
+    t
+}
+
+pub fn total(g: &Gauge) -> u32 {
+    g.level + 1
+}
+
+pub fn start() -> u32 {
+    total(&pick(Gauge::new(3)))
+}
+=== new src/lib.rs
+#[derive(Clone, Copy)]
+pub struct Meter {
+    pub level: u32,
+}
+
+impl Meter {
+    pub fn new(level: u32) -> Meter {
+        Meter { level }
+    }
+}
+
+pub fn pick<T: Copy>(t: T) -> T {
+    t
+}
+
+pub fn total(g: &Meter) -> u32 {
+    g.level + 1
+}
+
+pub fn start() -> u32 {
+    total(&pick(Meter::new(3)))
+}
+=== new .semilla/intent/step.intent
+step "The type Gauge gets the name Meter." {
+    rename Gauge => Meter
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 8 (own tokens 6); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 12; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -6 +6, moved 0, copied 0
+flags: none
+
+contents:
+step "The type Gauge gets the name Meter."
+  [1] rename Gauge => Meter  (changed -6 +6)
+
+step "The type Gauge gets the name Meter."
+  [1] rename Gauge => Meter
+      src/lib.rs:1-4 struct Gauge -> src/lib.rs:1-4 struct Meter
+           1  #[derive(Clone, Copy)]
+      -    2  pub struct Gauge {
+      +    2  pub struct Meter {
+           3      pub level: u32,
+           4  }
+      and 3 more places:
+        src/lib.rs:6-10 impl Gauge  wrote `Meter`, `Meter`, `Meter`
+        src/lib.rs:16 fn total  wrote `Meter`
+        src/lib.rs:21 fn start  wrote `Meter`
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -6 +6, moved 0, copied 0
+  flags: none
+  contents:
+  step "The type Gauge gets the name Meter."
+    [1] rename Gauge => Meter  (changed -6 +6)
+  remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 3 bodies: 3 with equal compiled code, 0 with a compiled difference
+        equal: `shop::Meter::new` (src/lib.rs:7): equivalent (proved by equal MIR)
+        equal: `shop::start` (src/lib.rs:20): equivalent (proved by equal MIR)
+        equal: `shop::total` (src/lib.rs:16): equal MIR text at n1 after rename-map
+        public API: `shop::Gauge::new` changes, and a different crate can use it (in `shop::Meter::new`)
+        public API: `shop::Gauge` changes, and a different crate can use it (in `<shop::Meter as core::clone::Clone>::clone`)
+        public API: `shop::Meter::new` changes, and a different crate can use it (in `shop::Meter::new`)
+        public API: `shop::Meter` changes, and a different crate can use it (in `<shop::Meter as core::clone::Clone>::clone`)
+        public API: `shop::total` changes, and a different crate can use it (in `shop::total`)
+        expansion changed `derive `Clone`` (src/lib.rs:1): trait impl `<Gauge as ::core::clone::Clone>` removed with: `fn clone` (the public API can change: a different crate can use the item) [removed]; trait impl `<Gauge as ::core::clone::TrivialClone>` removed (the public API can change: a different crate can use the item) [removed]; trait impl `<Meter as ::core::clone::Clone>` added with: `fn clone` (the public API can change: a different crate can use the item) [added]; trait impl `<Meter as ::core::clone::TrivialClone>` added (the public API can change: a different crate can use the item) [added]
+        expansion changed `derive `Copy`` (src/lib.rs:1): trait impl `<Gauge as ::core::marker::Copy>` removed (the public API can change: a different crate can use the item) [removed]; trait impl `<Meter as ::core::marker::Copy>` added (the public API can change: a different crate can use the item) [added]
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "The type Gauge gets the name Meter."
+   └─ ~ [1] rename Gauge => Meter   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 struct Gauge -> src/lib.rs:1-4 struct Meter
+      ├─ ~ changed src/lib.rs:6-10 impl Gauge -> src/lib.rs:6-10 impl Meter
+      ├─ ~ changed src/lib.rs:7-9 fn new -> src/lib.rs:7-9 fn new
+      ├─ ~ changed src/lib.rs:8-8 expr `Gauge { level }` -> src/lib.rs:8-8 expr `Meter { level }`
+      ├─ ~ changed src/lib.rs:16-18 fn total -> src/lib.rs:16-18 fn total
+      ├─ ~ changed src/lib.rs:16-16 param `g: &Gauge` -> src/lib.rs:16-16 param `g: &Meter`
+      ├─ ~ changed src/lib.rs:20-22 fn start -> src/lib.rs:20-22 fn start
+      └─ ~ changed src/lib.rs:21-21 expr `total(&pick(Gauge …` -> src/lib.rs:21-21 expr `total(&pick(Meter …`
+
