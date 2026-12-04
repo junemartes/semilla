@@ -1,0 +1,24 @@
+step "The test of the dogfood set: for each row of the list, it takes the two trees from the git history and runs the check." {
+    add file "crates/semilla-transform/tests/dogfood.rs"
+}
+
+step "The data of the set: the list of the rows, the accepted intent files of seven pull requests, the generator for a change of only case files, and the README." {
+    add file "crates/semilla-transform/tests/dogfood/167.intent"
+    add file "crates/semilla-transform/tests/dogfood/177.intent"
+    add file "crates/semilla-transform/tests/dogfood/184.intent"
+    add file "crates/semilla-transform/tests/dogfood/192.intent"
+    add file "crates/semilla-transform/tests/dogfood/193.intent"
+    add file "crates/semilla-transform/tests/dogfood/194.intent"
+    add file "crates/semilla-transform/tests/dogfood/195.intent"
+    add file "crates/semilla-transform/tests/dogfood/README.md"
+    add file "crates/semilla-transform/tests/dogfood/cases-intent.sh"
+    add file "crates/semilla-transform/tests/dogfood/list.tsv"
+}
+
+step "A script adds a row to the set and runs its test." {
+    add file "scripts/dogfood-add.sh"
+}
+
+step "The CI test job checks out the full history and requires the dogfood set." {
+    file ".github/workflows/tests.yml" changed
+}

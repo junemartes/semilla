@@ -1,0 +1,278 @@
+step "63 case(s) of the group `compiled` get a tree intent file." {
+    file "crates/semilla/tests/cases/compiled/assert_added.case" changed
+    file "crates/semilla/tests/cases/compiled/async_edit.case" changed
+    file "crates/semilla/tests/cases/compiled/body_added.case" changed
+    file "crates/semilla/tests/cases/compiled/body_removed.case" changed
+    file "crates/semilla/tests/cases/compiled/call_target.case" changed
+    file "crates/semilla/tests/cases/compiled/callee_no_edit.case" changed
+    file "crates/semilla/tests/cases/compiled/changed_condition.case" changed
+    file "crates/semilla/tests/cases/compiled/closure_before.case" changed
+    file "crates/semilla/tests/cases/compiled/closure_call.case" changed
+    file "crates/semilla/tests/cases/compiled/closure_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/closure_swap.case" changed
+    file "crates/semilla/tests/cases/compiled/closures_kept.case" changed
+    file "crates/semilla/tests/cases/compiled/const_assoc_value.case" changed
+    file "crates/semilla/tests/cases/compiled/const_block_static.case" changed
+    file "crates/semilla/tests/cases/compiled/const_block_static_vis.case" changed
+    file "crates/semilla/tests/cases/compiled/const_branch.case" changed
+    file "crates/semilla/tests/cases/compiled/const_cannot_compare.case" changed
+    file "crates/semilla/tests/cases/compiled/const_generic_reader.case" changed
+    file "crates/semilla/tests/cases/compiled/const_value_reader.case" changed
+    file "crates/semilla/tests/cases/compiled/early_exit.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_call_order.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_cancel.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_const_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_const_item.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_demorgan_bug.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_extract_fn_bug.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_extract_var.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_extract_var_bug.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_float.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_quote.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_wrapping.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_attr_one_owner.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_env.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_module_path.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_proc_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_proc_span.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_read_text.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_derive_field.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_extract_var.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_fold.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_hygiene.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_impl_items.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_input_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_macro_made_call.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_made_nested.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_move_stmt.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_call.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_false_number.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_false_text.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_only_line.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_nested_chain.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_one_owner_line.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_operator.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_impl_unchanged_file.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_nested_test.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_new_bench.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_other_package.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_proc_else_block.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_reads_file.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_rename_local.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_renamed_metavar.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_std_record.case" changed
+    file "crates/semilla/tests/cases/compiled/expect_format.case" changed
+}
+
+step "15 case(s) of the group `map100` get a tree intent file." {
+    file "crates/semilla/tests/cases/map100/call_into_closure.case" changed
+    file "crates/semilla/tests/cases/map100/call_new_in_closure.case" changed
+    file "crates/semilla/tests/cases/map100/calls_new_order.case" changed
+    file "crates/semilla/tests/cases/map100/changed_await.case" changed
+    file "crates/semilla/tests/cases/map100/const_block_order.case" changed
+    file "crates/semilla/tests/cases/map100/constant_no_macro.case" changed
+    file "crates/semilla/tests/cases/map100/extract_with_edit.case" changed
+    file "crates/semilla/tests/cases/map100/macro_definition.case" changed
+    file "crates/semilla/tests/cases/map100/nested_await.case" changed
+    file "crates/semilla/tests/cases/map100/new_callee_same_place.case" changed
+    file "crates/semilla/tests/cases/map100/new_drop.case" changed
+    file "crates/semilla/tests/cases/map100/no_drop_glue.case" changed
+    file "crates/semilla/tests/cases/map100/removed_and_added_calls.case" changed
+    file "crates/semilla/tests/cases/map100/removed_drop.case" changed
+    file "crates/semilla/tests/cases/map100/swap_across_anchor.case" changed
+}
+
+step "15 case(s) of the group `map101` are removed." {
+    remove file "crates/semilla/tests/cases/map101/accepts_less.case"
+    remove file "crates/semilla/tests/cases/map101/accepts_more.case"
+    remove file "crates/semilla/tests/cases/map101/arm_with_more_edit.case"
+    remove file "crates/semilla/tests/cases/map101/call_other_bound.case"
+    remove file "crates/semilla/tests/cases/map101/call_through_bound.case"
+    remove file "crates/semilla/tests/cases/map101/changed_case.case"
+    remove file "crates/semilla/tests/cases/map101/if_err_to_call.case"
+    remove file "crates/semilla/tests/cases/map101/match_to_call.case"
+    remove file "crates/semilla/tests/cases/map101/new_case.case"
+    remove file "crates/semilla/tests/cases/map101/new_let_block.case"
+    remove file "crates/semilla/tests/cases/map101/result_in_place.case"
+    remove file "crates/semilla/tests/cases/map101/site_and_other_edit.case"
+    remove file "crates/semilla/tests/cases/map101/template_type_hole.case"
+    remove file "crates/semilla/tests/cases/map101/template_type_hole_refused.case"
+    remove file "crates/semilla/tests/cases/map101/text_form_arrow.case"
+}
+
+step "2 case(s) of the group `map102` get a tree intent file." {
+    file "crates/semilla/tests/cases/map102/macro_call_scope.case" changed
+    file "crates/semilla/tests/cases/map102/use_line_changes_target.case" changed
+}
+
+step "15 case(s) of the group `map102` are removed." {
+    remove file "crates/semilla/tests/cases/map102/branch_becomes_call.case"
+    remove file "crates/semilla/tests/cases/map102/changed_condition_kept_shape.case"
+    remove file "crates/semilla/tests/cases/map102/constant_autocompleted.case"
+    remove file "crates/semilla/tests/cases/map102/data_shape_field.case"
+    remove file "crates/semilla/tests/cases/map102/data_shape_signature.case"
+    remove file "crates/semilla/tests/cases/map102/module_sentence_narrower_wins.case"
+    remove file "crates/semilla/tests/cases/map102/move_across_methods.case"
+    remove file "crates/semilla/tests/cases/map102/move_other_text.case"
+    remove file "crates/semilla/tests/cases/map102/new_call_remaining.case"
+    remove file "crates/semilla/tests/cases/map102/new_call_with_pair.case"
+    remove file "crates/semilla/tests/cases/map102/sentence_explains_no_line.case"
+    remove file "crates/semilla/tests/cases/map102/signature_callers_follow.case"
+    remove file "crates/semilla/tests/cases/map102/tie_candidates.case"
+    remove file "crates/semilla/tests/cases/map102/tie_decided.case"
+    remove file "crates/semilla/tests/cases/map102/use_line_follows.case"
+}
+
+step "21 case(s) of the group `map103` are removed." {
+    remove file "crates/semilla/tests/cases/map103/conversion_two_params.case"
+    remove file "crates/semilla/tests/cases/map103/derived_field_rename.case"
+    remove file "crates/semilla/tests/cases/map103/derived_tie.case"
+    remove file "crates/semilla/tests/cases/map103/derived_tuple.case"
+    remove file "crates/semilla/tests/cases/map103/field_table_kinds.case"
+    remove file "crates/semilla/tests/cases/map103/follows_and_more.case"
+    remove file "crates/semilla/tests/cases/map103/generic_hole.case"
+    remove file "crates/semilla/tests/cases/map103/nested_field.case"
+    remove file "crates/semilla/tests/cases/map103/no_hole.case"
+    remove file "crates/semilla/tests/cases/map103/not_an_aggregate.case"
+    remove file "crates/semilla/tests/cases/map103/reexport_statement.case"
+    remove file "crates/semilla/tests/cases/map103/renamed_field.case"
+    remove file "crates/semilla/tests/cases/map103/same_last_name.case"
+    remove file "crates/semilla/tests/cases/map103/scope_lifetime.case"
+    remove file "crates/semilla/tests/cases/map103/scope_other_body.case"
+    remove file "crates/semilla/tests/cases/map103/signature_more.case"
+    remove file "crates/semilla/tests/cases/map103/site_types.case"
+    remove file "crates/semilla/tests/cases/map103/tuple_to_struct.case"
+    remove file "crates/semilla/tests/cases/map103/unit_result_core_module.case"
+    remove file "crates/semilla/tests/cases/map103/use_alias.case"
+    remove file "crates/semilla/tests/cases/map103/variant_gets_field.case"
+}
+
+step "4 case(s) of the group `map104` get a tree intent file." {
+    file "crates/semilla/tests/cases/map104/move_new_gate.case" changed
+    file "crates/semilla/tests/cases/map104/move_same_gate.case" changed
+    file "crates/semilla/tests/cases/map104/pair_generic_owner.case" changed
+    file "crates/semilla/tests/cases/map104/pair_with_body_edit.case" changed
+}
+
+step "17 case(s) of the group `map104` are removed." {
+    remove file "crates/semilla/tests/cases/map104/block_between_methods.case"
+    remove file "crates/semilla/tests/cases/map104/call_follows_param.case"
+    remove file "crates/semilla/tests/cases/map104/check_to_callers.case"
+    remove file "crates/semilla/tests/cases/map104/impl_moved.case"
+    remove file "crates/semilla/tests/cases/map104/impl_moved_two.case"
+    remove file "crates/semilla/tests/cases/map104/map_statement_false.case"
+    remove file "crates/semilla/tests/cases/map104/map_track_caller.case"
+    remove file "crates/semilla/tests/cases/map104/merge_two.case"
+    remove file "crates/semilla/tests/cases/map104/move_new_gate_stated.case"
+    remove file "crates/semilla/tests/cases/map104/move_two_candidates.case"
+    remove file "crates/semilla/tests/cases/map104/rename_and_move.case"
+    remove file "crates/semilla/tests/cases/map104/rename_and_move_other_kind.case"
+    remove file "crates/semilla/tests/cases/map104/rename_move_derived.case"
+    remove file "crates/semilla/tests/cases/map104/rename_move_tie.case"
+    remove file "crates/semilla/tests/cases/map104/rename_move_tie_unequal.case"
+    remove file "crates/semilla/tests/cases/map104/split_changed_element.case"
+    remove file "crates/semilla/tests/cases/map104/split_two.case"
+}
+
+step "1 case(s) of the group `map106p3` get a tree intent file." {
+    file "crates/semilla/tests/cases/map106p3/spotlight_not_reject.case" changed
+}
+
+step "11 case(s) of the group `map106p3` are removed." {
+    remove file "crates/semilla/tests/cases/map106p3/false_statement_counts.case"
+    remove file "crates/semilla/tests/cases/map106p3/guarantee_syntax_only.case"
+    remove file "crates/semilla/tests/cases/map106p3/proposal_attribute_form.case"
+    remove file "crates/semilla/tests/cases/map106p3/proposal_confirmed.case"
+    remove file "crates/semilla/tests/cases/map106p3/proposal_printed.case"
+    remove file "crates/semilla/tests/cases/map106p3/scope_function_not_type.case"
+    remove file "crates/semilla/tests/cases/map106p3/scope_trait_default.case"
+    remove file "crates/semilla/tests/cases/map106p3/scope_type_impl_other_module.case"
+    remove file "crates/semilla/tests/cases/map106p3/sentence_on_guarantee.case"
+    remove file "crates/semilla/tests/cases/map106p3/spotlight_reason_method.case"
+    remove file "crates/semilla/tests/cases/map106p3/statement_no_reason.case"
+}
+
+step "12 case(s) of the group `map106p4` get a tree intent file." {
+    file "crates/semilla/tests/cases/map106p4/causes_build_input_only.case" changed
+    file "crates/semilla/tests/cases/map106p4/causes_hidden_and_indirect.case" changed
+    file "crates/semilla/tests/cases/map106p4/map_check_no_mismatch.case" changed
+    file "crates/semilla/tests/cases/map106p4/map_check_wrong_partner.case" changed
+    file "crates/semilla/tests/cases/map106p4/own_elements_no_label.case" changed
+    file "crates/semilla/tests/cases/map106p4/pass_a_entry_from_compiled_code.case" changed
+    file "crates/semilla/tests/cases/map106p4/pass_a_same_entries.case" changed
+    file "crates/semilla/tests/cases/map106p4/shared_element_two_entries.case" changed
+    file "crates/semilla/tests/cases/map106p4/stated_rename_old_item_stays.case" changed
+    file "crates/semilla/tests/cases/map106p4/stated_rename_pair_of_pass_a.case" changed
+    file "crates/semilla/tests/cases/map106p4/sugar_equal_code.case" changed
+    file "crates/semilla/tests/cases/map106p4/two_kinds_one_entry.case" changed
+}
+
+step "17 case(s) of the group `map106p4` are removed." {
+    remove file "crates/semilla/tests/cases/map106p4/derived_extract_two_entries.case"
+    remove file "crates/semilla/tests/cases/map106p4/different_edits_no_derived_label.case"
+    remove file "crates/semilla/tests/cases/map106p4/joined_private_no_api_note.case"
+    remove file "crates/semilla/tests/cases/map106p4/moved_real_edit_no_site.case"
+    remove file "crates/semilla/tests/cases/map106p4/moved_site_by_syntax.case"
+    remove file "crates/semilla/tests/cases/map106p4/pair_no_syntax_fit.case"
+    remove file "crates/semilla/tests/cases/map106p4/pair_sites_by_syntax.case"
+    remove file "crates/semilla/tests/cases/map106p4/refused_first_node.case"
+    remove file "crates/semilla/tests/cases/map106p4/refused_second_node.case"
+    remove file "crates/semilla/tests/cases/map106p4/relation_false_matcher_pairs.case"
+    remove file "crates/semilla/tests/cases/map106p4/relation_waits_keeps_members.case"
+    remove file "crates/semilla/tests/cases/map106p4/statement_by_item_tree.case"
+    remove file "crates/semilla/tests/cases/map106p4/statement_cfg_waits.case"
+    remove file "crates/semilla/tests/cases/map106p4/tie_decided_no_remaining.case"
+    remove file "crates/semilla/tests/cases/map106p4/tie_same_remaining.case"
+    remove file "crates/semilla/tests/cases/map106p4/type_pair_by_syntax.case"
+    remove file "crates/semilla/tests/cases/map106p4/type_pair_does_more.case"
+}
+
+step "2 case(s) of the group `map107` get a tree intent file." {
+    file "crates/semilla/tests/cases/map107/compiled_test_module.case" changed
+    file "crates/semilla/tests/cases/map107/unread_file.case" changed
+}
+
+step "8 case(s) of the group `map107` are removed." {
+    remove file "crates/semilla/tests/cases/map107/binding_temporary.case"
+    remove file "crates/semilla/tests/cases/map107/count_line.case"
+    remove file "crates/semilla/tests/cases/map107/feature_forms.case"
+    remove file "crates/semilla/tests/cases/map107/feature_forms_not_built.case"
+    remove file "crates/semilla/tests/cases/map107/hint_attribute_form.case"
+    remove file "crates/semilla/tests/cases/map107/hint_method_form.case"
+    remove file "crates/semilla/tests/cases/map107/statement_numbers.case"
+    remove file "crates/semilla/tests/cases/map107/string_constant.case"
+}
+
+step "14 case(s) of the group `map90` get a tree intent file." {
+    file "crates/semilla/tests/cases/map90/added_type_and_macro.case" changed
+    file "crates/semilla/tests/cases/map90/edit_add_statement.case" changed
+    file "crates/semilla/tests/cases/map90/edit_condition.case" changed
+    file "crates/semilla/tests/cases/map90/edit_literal.case" changed
+    file "crates/semilla/tests/cases/map90/edit_literal_negative.case" changed
+    file "crates/semilla/tests/cases/map90/edit_match_arm.case" changed
+    file "crates/semilla/tests/cases/map90/edit_remove_statement.case" changed
+    file "crates/semilla/tests/cases/map90/edit_signature.case" changed
+    file "crates/semilla/tests/cases/map90/refactor_fn_rename.case" changed
+    file "crates/semilla/tests/cases/map90/refactor_layout.case" changed
+    file "crates/semilla/tests/cases/map90/refactor_local_rename.case" changed
+    file "crates/semilla/tests/cases/map90/refactor_move_item.case" changed
+    file "crates/semilla/tests/cases/map90/refactor_sugar.case" changed
+    file "crates/semilla/tests/cases/map90/syntax_docs.case" changed
+}
+
+step "9 case(s) of the group `map92` get a tree intent file." {
+    file "crates/semilla/tests/cases/map92/added_macro_call_and_pub_use.case" changed
+    file "crates/semilla/tests/cases/map92/api_line_of_a_rename.case" changed
+    file "crates/semilla/tests/cases/map92/changed_tuple_variant.case" changed
+    file "crates/semilla/tests/cases/map92/compiled_code_no_edit.case" changed
+    file "crates/semilla/tests/cases/map92/one_change_two_nodes.case" changed
+    file "crates/semilla/tests/cases/map92/pair_fails_check.case" changed
+    file "crates/semilla/tests/cases/map92/pair_passes_check.case" changed
+    file "crates/semilla/tests/cases/map92/two_changes_two_entries.case" changed
+    file "crates/semilla/tests/cases/map92/use_line_two_kinds.case" changed
+}
+
+step "2 case(s) of the group `map92` are removed." {
+    remove file "crates/semilla/tests/cases/map92/tie_no_anchor.case"
+    remove file "crates/semilla/tests/cases/map92/tie_with_anchor.case"
+}
