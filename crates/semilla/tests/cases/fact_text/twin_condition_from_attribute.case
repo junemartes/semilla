@@ -1,8 +1,7 @@
 note: A new `cfg` twin. Its docs name a different `cfg`, and a statement of its body has a `cfg` attribute. The condition of the twin comes from the attribute of the item.
 rule+: R57.2-6
 rule-: R57.2-6
-must_match: a twin of `depot::Slab::name` under `cfg\(not\(unix\)\)`\) with the body: `\{ #\[cfg\(debug_assertions\)\] \{ return "debug"; \} "two" \}`
-must_not_match: under `cfg\(test\)
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -34,35 +33,86 @@ impl Slab {
         "two"
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The name has a second definition for a target that is not unix." {
+    add { #[cfg(unix)] }
+    add { #[cfg(not(unix))] pub fn name … } after { pub fn name … }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
+  ! build check: not built: the check did not build the changed code under `#[cfg(not(unix))]` at src/lib.rs:11 (changed lines: src/lib.rs:10, src/lib.rs:12, src/lib.rs:13, src/lib.rs:14, src/lib.rs:15): the target of the check (`x86_64-unknown-linux-gnu`) makes the condition false
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped
-  real edits:
-  item `depot::Slab::name#1`:
-  ◆ f2 add (Semilla; R123-3, no checked configuration compiles): added `depot::Slab::name#1` (a twin of `depot::Slab::name` under `cfg(not(unix))`) with the body: `{ #[cfg(debug_assertions)] { return "debug"; } "two" }` [added · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Slab::name#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(not(unix))]` at src/lib.rs:11; not on this target), so Semilla did not compare the edit; to confirm it: `s.added("depot::Slab::name#1", "");`
-      note: no compare: no checked configuration compiles `depot::Slab::name#1`
-      ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Slab::name#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(not(unix))]` at src/lib.rs:11; not on this target), so Semilla did not compare the edit; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  syntax only:
-  item `depot::Slab::name`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::Slab::name`: added `#[cfg(unix)]` [attribute · code equal]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.new_construct("depot::Slab::name", "attributes of 'depot::Slab::name': added '#[cfg(unix)]'", "");`
-      ! spotlight: a changed `cfg` attribute (`cfg`); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  cover: each of the 10 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: cfg attribute: depot::Slab::name
-  ! spotlight: cfg attribute: depot::Slab::name#1 (the code has a `cfg` attribute that the compiler did not evaluate in the checked configuration)
-  ! spotlight: inactive code: depot::Slab::name#1 (no checked configuration compiles `depot::Slab::name#1`)
-  note: twins: `depot::Slab::name` of the old tree and `depot::Slab::name#0` of the new tree are one pair (a pair by equal tokens); the facts name the pair `depot::Slab::name`
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 2; removed 0; moved 0; copied 0
+  changed lines by unit: added 9; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 10 proposed by Semilla (2 statements)
-=== positions
-◆ f2 add (Semilla; R123-3, no checked configuration compiles): added `depot::Slab::name#1` (a twin of `depot::Slab::name` under `cfg(not(unix))`) with the body: `{ #[cfg(debug_assertions)] { return "debug"; } "two" }` [added · no compare]
-    lines: src/lib.rs:8-16
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::Slab::name`: added `#[cfg(unix)]` [attribute · code equal]
-    lines: src/lib.rs:4
+review view:
+review: 1 files; 2 statements (add 2); lines: new 9, removed 0, changed -0 +0, moved 0, copied 0
+flags:
+  [1] a `cfg` condition is added: #[cfg(unix)] on src/lib.rs impl Slab > fn name
+
+contents:
+step "The name has a second definition for a target that is not unix."
+  [1] add { #[cfg(unix)] }  (new 1)
+  [2] add { #[cfg(not(unix))] pub fn name … } after { pub fn name … }  (new 8)
+
+step "The name has a second definition for a target that is not unix."
+  [1] add { #[cfg(unix)] }
+      + src/lib.rs:4 impl Slab > fn name
+      +    4  #[cfg(unix)]
+      ! a `cfg` condition is added: #[cfg(unix)] on src/lib.rs impl Slab > fn name
+  [2] add { #[cfg(not(unix))] pub fn name … } after { pub fn name … }
+      + src/lib.rs:9-16 impl Slab > fn name
+      +    9  #[doc = "Not under #[cfg(test)]."]
+      +   10  #[inline]
+      +   11  #[cfg(not(unix))]
+      +   12  pub fn name(&self) -> &'static str {
+      +   13      #[cfg(debug_assertions)]
+      +   14      { return "debug"; }
+      +   15      "two"
+      +   16  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! `cfg` conditions that Semilla did not check: `debug_assertions` (`--release` checks the other state), `not(unix)` (not on this target), `unix` (not on this target)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 2); lines: new 9, removed 0, changed -0 +0, moved 0, copied 0
+  flags:
+    [1] a `cfg` condition is added: #[cfg(unix)] on src/lib.rs impl Slab > fn name
+  contents:
+  step "The name has a second definition for a target that is not unix."
+    [1] add { #[cfg(unix)] }  (new 1)
+    [2] add { #[cfg(not(unix))] pub fn name … } after { pub fn name … }  (new 8)
+  remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::Slab::name` (src/lib.rs:5): equal MIR text at n0
+        spotlight: a changed `cfg` attribute (`cfg`) (src/lib.rs:4-4)
+        spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Slab::name#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(not(unix))]` at src/lib.rs:11; not on this target), so Semilla did not compare the edit (src/lib.rs:8-16)
+    [2] no body: no pair of the statement is in a body or holds one
+        spotlight: a changed `cfg` attribute (`cfg`) (src/lib.rs:4-4)
+        spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Slab::name#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(not(unix))]` at src/lib.rs:11; not on this target), so Semilla did not compare the edit (src/lib.rs:8-16)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+  ! spotlight (step 0): cfg attribute: depot::Slab::name
+  ! spotlight (step 0): cfg attribute: depot::Slab::name#1 (the code has a `cfg` attribute that the compiler did not evaluate in the checked configuration)
+  ! spotlight (step 0): inactive code: depot::Slab::name#1 (no checked configuration compiles `depot::Slab::name#1`)
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   └─ ~ struct Slab   (2 other)
+      ├─ ~ fn name
+      └─ + fn name#1
+

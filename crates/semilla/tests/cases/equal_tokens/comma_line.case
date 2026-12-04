@@ -1,5 +1,6 @@
 note: B1 of the brief: a line that only gets a comma in a macro input has equal tokens in the pairs of the tree: it joins the fact of its item
 rule+: R59.2-2
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -39,34 +40,88 @@ pub fn rules() -> Vec<Rule> {
         },
     ]
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The second rule gets the level five." {
+    in fn rules {
+        replace { level: 2 } => { level: 2, }
+        replace { level: 4 } => { level: 5, }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::rules` (src/lib.rs:5): the full compare: `#[same(depot::rules)] fn rules_same() {}`; a difference: `#[change(depot::rules)] fn rules_change() -> bool { … }` or `#[different(depot::rules)] fn rules_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::rules`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `depot::rules/tail/args[1]/fields[level]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed panic call (`vec![ Rule { name: 1, level: 2 }, Rule { name: 3, level: 4 }, ]` → `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]`, implicit))
-      to confirm it: `s.rewritten_in(after::depot::rules, || vec![ Rule { name: 1, level: 2 }, Rule { name: 3, level: 4 }, ], || vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ], "");`
-      affected bodies: depot::rules
-      graph: same structure: 1 changed panic call (`vec![ Rule { name: 1, level: 2 }, Rule { name: 3, level: 4 }, ]` → `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]`, implicit)
-      control flow: ~ panic `vec![ Rule { name: 1, level: 2 }, Rule { name: 3, level: 4 }, ]` → `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]` (src/lib.rs:-6, src/lib.rs:6)
-      equivalence: MIR changes
-      expansion: `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]` at `depot::rules/tail` (src/lib.rs:6): expansion changed: changed literal `4` → `5` at `expansion/args[0]/args[1]/elems[1]/fields[level]` [semantics]
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::rules (src/lib.rs:5): same structure: 1 changed panic call; MIR changes
-  expansions: 1 changed
-    `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]` at `depot::rules/tail` (src/lib.rs:6): expansion changed: `macro vec` (crate alloc): changed literal `4` → `5` at `expansion/args[0]/args[1]/elems[1]/fields[level]` [semantics]; the input of the call changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The second rule gets the level five."
+  [1] replace { level: 2 } => { level: 2, }  (changed -2 +2)
+  [2] replace { level: 4 } => { level: 5, }  (see [1])
+
+step "The second rule gets the level five."
+  in fn rules
+    [1] replace { level: 2 } => { level: 2, }
+        by [1], [2]
+        src/lib.rs:6-15 -> 6-15 fn rules
+             7      Rule {
+             8          name: 1,
+        -    9          level: 2
+        +    9          level: 2,
+            10      },
+            11      Rule {
+            12          name: 3,
+        -   13          level: 4
+        +   13          level: 5,
+            14      },
+            15  ]
+    [2] replace { level: 4 } => { level: 5, }
+        see [1]: src/lib.rs:6-15
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The second rule gets the level five."
+    [1] replace { level: 2 } => { level: 2, }  (changed -2 +2)
+    [2] replace { level: 4 } => { level: 5, }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::rules` (src/lib.rs:5): same structure: 1 changed panic call; MIR changes
+              ~ panic `vec![ Rule { name: 1, level: 2 }, Rule { name: 3, level: 4 }, ]` → `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]` (src/lib.rs:-6, src/lib.rs:6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]`` (src/lib.rs:6): changed literal `4` → `5` at `expansion/args[0]/args[1]/elems[1]/fields[level]` [semantics]
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::rules` (src/lib.rs:5): same structure: 1 changed panic call; MIR changes
+              ~ panic `vec![ Rule { name: 1, level: 2 }, Rule { name: 3, level: 4 }, ]` → `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]` (src/lib.rs:-6, src/lib.rs:6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]`` (src/lib.rs:6): changed literal `4` → `5` at `expansion/args[0]/args[1]/elems[1]/fields[level]` [semantics]
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `depot::rules/tail/args[1]/fields[level]` [semantics · code different]
-    lines: src/lib.rs:9, src/lib.rs:13, src/lib.rs:-9, src/lib.rs:-13
+result: accepted · 1 step · 2 statements
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn rules   (1 other)
+      └─ ~ tail: vec ! [Rule { name : 1 , level : 2 , } , Rule { n…   (1 other)
+         └─ ~ args[1]: Rule { name : 3 , level : 5 }   (1 other)
+            └─ ~ fields[level]: 5   ⟦4⟧→⟦5⟧
+
