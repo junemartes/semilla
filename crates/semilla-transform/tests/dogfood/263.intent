@@ -1,0 +1,91 @@
+step "A new rule finds one old element that becomes two or more new elements, where one holds the other whole." {
+    // The rule, the coarse answer, and the finer form of such a unit.
+    add file "crates/semilla-transform/src/inside.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod inside; }
+    }
+}
+
+step "A coarse unit keeps its inside pairs, and the unit of one statement finds them when it has no equal elements." {
+    file "crates/semilla-transform/src/pairs.rs" {
+        add { pub(crate) inside: Vec<crate::inside::Inside> }
+        in fn stmt_unit {
+            add { let inside = …; } before { if !equal.is_empty() { … } }
+            wrap { !equal.is_empty() } => { … || !inside.is_empty() }
+            wrap { all == equal.len() } => { !equal.is_empty() && … }
+            add { inside }
+        }
+    }
+}
+
+step "The coarse answer gives a finer form for an inside unit, so the helpers of the finer form become visible in the crate." {
+    file "crates/semilla-transform/src/coarse.rs" {
+        add { pub(crate) } before { type Spans … }
+        add { pub(crate) } before { struct Budget … }
+        add { pub(crate) } before { fn take … }
+        add { pub(crate) } before { fn accepts_edits … }
+        add { pub(crate) } before { struct Finer … }
+        add { pub(crate) } before { pairs: &'a Pairs }
+        add { pub(crate) } before { coarse: &'a Coarse }
+        add { pub(crate) } before { fn show … }
+        add { pub(crate) } before { fn pattern … }
+        add { pub(crate) } before { fn scope … }
+        add { pub(crate) } before { fn indent … }
+        in fn message {
+            add { if coarse.equal.is_empty() { … } } before { let mut text = …; }
+        }
+        in fn gap {
+            add { let ins … if !ins.is_empty() { … } } before { match … }
+        }
+    }
+}
+
+step "A unit with equal elements takes the place of an inside unit of the same statement." {
+    file "crates/semilla-transform/src/carried.rs" {
+        in fn moved_inside {
+            replace { known: BTreeSet<usize> } => { known }
+            add comment "// A unit with equal elements says more than a unit of one element inside another\n// (`inside.rs`): it takes the place of such a unit of the same statement." before { let known … }
+            move { self.coarse.iter().map(|coarse| coarse.stmt).collect() } => { self.equal_stmts() } to fn equal_stmts in impl { Pairs } after { fn made_stmts … } {
+                wrap { self.coarse.iter() } => { ….filter(|coarse| !coarse.equal.is_empty()) }
+            }
+            add { inside: Vec::new() }
+            add { let equal = … self.coarse.retain(…); } after { self.coarse.extend(found); }
+        }
+    }
+}
+
+step "The tests use the finer forms, and a new test file tests the rule." {
+    add file "crates/semilla-transform/src/tests_part29.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part29; }
+    }
+    file "crates/semilla-transform/src/tests_pairs.rs" {
+        in fn pairs_name_each_element_down_to_the_statement {
+            text "replace { $k:stmt b } => { $k let c = b; c }" => "wrap { b } => { let c = …; }\\n add { c } after { b }"
+            text "group 1 to 2 src/lib.rs:6 fn depot > expr `b` -> src/lib.rs:6-7 stmt `let c = b;` … expr `c` by 2" => "changed src/lib.rs:6 fn depot > expr `b` -> src/lib.rs:6 fn depot > stmt `let c = b;` by 2"
+            add { assert!(text.contains("  added - -> src/lib.rs:7 fn depot > expr `c` by 3"), "{text}"); } before { assert!(measure.contains(…), "{measure}"); }
+            text "changed one to one 2 (own tokens 1); groups 1 (1 to 2)" => "changed one to one 3 (own tokens 2); groups 0"
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5l.rs" {
+        in fn a_moved_method_that_grows_takes_its_own_place_in_the_new_tree {
+            text "replace { 2 } => { let two = 2; two }" => "wrap { 2 } => { let two = …; } add { two } after { 2 }"
+        }
+    }
+    file "crates/semilla/tests/e2e.rs" {
+        in fn a_proof_holds_in_each_checked_configuration {
+            text "replace { a * 2 } => { let b = a * 2; b }" => "move { a * 2 } => { b } to let b"
+        }
+    }
+    file "crates/semilla/tests/cases/macro119/test_body_moves.case" changed
+}
+
+step "The dogfood intent files keep the old node with a hole where they wrote it again." {
+    file "crates/semilla-transform/tests/dogfood/184.intent" changed
+    file "crates/semilla-transform/tests/dogfood/200.intent" changed
+}
+
+step "The guide and the README describe the new rule." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
