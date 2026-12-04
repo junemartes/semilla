@@ -1,0 +1,133 @@
+step "Old code that a statement puts into its own new code is the old node at a new place: a moved pair, not an added one." {
+    // held.rs: an added unit whose tokens are one old node, in order, that no statement carries, becomes a moved pair.
+    add file "crates/semilla-transform/src/held.rs"
+    in file "crates/semilla-transform/src/lib.rs" { add { mod held; } }
+    in file "crates/semilla-transform/src/elems.rs" { add { pub(crate) } before { fn label … } }
+    in file "crates/semilla-transform/src/pairs.rs" { add { pairs.held_nodes(); } }
+    file "crates/semilla/tests/cases/cover/unsafe_unwrap.case" changed
+    file "crates/semilla/tests/cases/map98/closure_shift.case" changed
+    file "crates/semilla/tests/cases/map98/two_edits.case" changed
+    file "crates/semilla-transform/README.md" changed
+}
+
+step "The statement of a unit that no statement makes is the statement of the smallest edit whose hole holds its first old token." {
+    in file "crates/semilla-transform/src/pairs.rs" {
+        move { let edits = … ; edits … .map(…) } => { self.hole_stmt_in(file, (el.start, el.end)) } to fn hole_stmt_in in impl { Pairs } {
+            replace { *lo <= el.start && el.end <= *hi } => { *lo <= start && end <= *hi }
+        }
+        add fn hole_stmt_at
+        in fn enclosing_stmt {
+            doc fn enclosing_stmt
+            add { let el = &els.list[*n]; }
+            add { let hole = … ; }
+            add { if let Some(stmt) = hole { … } }
+            replace { |i: usize| $b:block } => { |i: &usize| -> BTreeSet<usize> $b }
+            rewrite { els.list[i] } => { els.list[*i] }
+            replace { $r.iter().find_map($f) } => { ($r.iter()).filter_map($f).collect() }
+            replace { els.list[*n].parent } => { el.parent }
+            replace { $s.find_map(made).into_iter().collect() } => { $s.map(|i| made(&i)).find(|stmts| !stmts.is_empty()).unwrap_or_default() }
+        }
+    }
+}
+
+step "A module file can become an inline module, and back: the format gets the two forms, and the view prints the carried units." {
+    // modfile.rs: `file "P" => mod NAME { inner }` and `mod NAME => file "P" { inner }`.
+    add file "crates/semilla-transform/src/modfile.rs"
+    // viewcarry.rs: the moved units of a changed pair whose other side is in a different file.
+    add file "crates/semilla-transform/src/viewcarry.rs"
+    in file "crates/semilla-transform/src/lib.rs" {
+        add { mod modfile; }
+        add { mod viewcarry; }
+    }
+    in file "crates/semilla-transform/src/intent.rs" {
+        in enum Op {
+            add { FileToModule { … } }
+            add { ModuleToFile { … } }
+        }
+        in fn inner {
+            wrap { Op::MoveFile { inner, .. } } => { … | Op::FileToModule { inner, .. } | Op::ModuleToFile { inner, .. } }
+        }
+        in fn entry { add { "mod" if self.arrow(i + 2).is_ok() => self.module_to_file(i) } }
+        in fn move_file { add { if self.is(after, "mod") { … } } }
+        add fn module_to_file
+        add fn numbered
+    }
+    in file "crates/semilla-transform/src/files.rs" {
+        add { Op::FileToModule { file, inner, .. } => { … } }
+        add { Op::ModuleToFile { file, inner, .. } => { … } }
+    }
+    in file "crates/semilla-transform/src/ops.rs" {
+        add { Op::FileToModule { file, module, inner } => self.file_to_module(id, (file, module), inner) }
+        add { Op::ModuleToFile { module, file, inner } => self.module_to_file(id, (module, file), inner) }
+    }
+    in file "crates/semilla-transform/src/viewunit.rs" {
+        in fn unit {
+            add { let children = self.carried_children(record); }
+            add { self.carried_units(&children, stmt, indent); }
+        }
+        in fn diff {
+            add { let carried = self.child_lines(&self.carried_children(record)); }
+            // The lines of a carried unit print with that unit; drop them from the diff of the pair.
+            add { let carried_in = … ; let hunks = … ; }
+        }
+    }
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "docs/name-lists.md" changed
+}
+
+step "A comment that a `comment \"FROM\" => \"\"` removes is not the comment of an added node." {
+    in file "crates/semilla-transform/src/eval.rs" { add { pub(crate) comment_edits: … } }
+    in file "crates/semilla-transform/src/files.rs" {
+        add { comment_edits: BTreeSet::new() }
+        add { Op::Comment { from, to } => { … } }
+    }
+    in file "crates/semilla-transform/src/place.rs" {
+        add { use std::collections::BTreeSet; }
+        in fn add_found {
+            wrap { self.owner_stays(&ctx[k], point) } => { … && !self.comment_goes(old, point) }
+            replace { Eval::under_kept_comment(old, $..r) } => { { Eval::under_kept_comment((old, &self.trees.comment_edits), $..r) } }
+        }
+        // comment_goes: true if a `comment "FROM" => ""` removes the comment above the old node.
+        add fn comment_goes
+        in fn under_kept_comment {
+            doc fn under_kept_comment
+            replace { old: &Source } => { (old, edits): (&Source, &BTreeSet<(String, String)>) }
+            add { let lead = &old.tokens.text[point..next]; }
+            add { let edited = … ; }
+            replace { words(&old.tokens.text[point..next]) } => { words(edited) }
+        }
+    }
+    in file "crates/semilla-transform/src/tests_part18.rs" {
+        in fn an_added_node_takes_the_comment_of_the_old_node_at_its_place {
+            comment "The comment is one comment" => "// A statement that removes the old comment: the added node takes its own comment."
+            replace { $t.not_equal("DIFFERS") } => { $t.equal() }
+        }
+    }
+}
+
+step "A visibility of the old tree that stays is no site of a `remove` or a `replace`." {
+    in file "crates/semilla-transform/src/place.rs" {
+        replace { crate::ops::Side } => { crate::ops::{Found, Side} }
+        // changed_visibilities: the sites of an old pattern with no visibility that stays.
+        add fn changed_visibilities
+        add fn new_visibility_equal
+        doc fn old_head
+    }
+    in file "crates/semilla-transform/src/ops.rs" {
+        rewrite { (pattern, mut found) } => { (pattern, found) }
+        add { let mut found = self.changed_visibilities(found, ctx, how.0); }
+        add { let mut found = self.changed_visibilities(found, ctx, side); }
+        add { let all = self.changed_visibilities(all, ctx, side); }
+    }
+    in file "crates/semilla-transform/src/tests_part18.rs" {
+        in fn a_visibility_is_named_by_its_item {
+            comment "Control: with no scope" => "// With no scope, the `pub` of `fn g` stays, so it is no site."
+            replace { $t.not_equal("fits 2 sites") } => { $t.equal() }
+        }
+    }
+}
+
+step "New tests of part 19." {
+    add file "crates/semilla-transform/src/tests_part19.rs"
+    in file "crates/semilla-transform/src/lib.rs" { add { #[cfg(test)] mod tests_part19; } }
+}

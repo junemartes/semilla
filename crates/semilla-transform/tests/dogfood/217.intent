@@ -1,0 +1,8 @@
+step "Two parked cases go back into the case set, each one with a tree intent file and a new expected text." {
+    file "crates/semilla/tests/parked/cover/file_to_inline.case" => "crates/semilla/tests/cases/cover/file_to_inline.case" changed
+    file "crates/semilla/tests/parked/comments/use_line_one_tree.case" => "crates/semilla/tests/cases/comments/use_line_one_tree.case" changed
+}
+
+step "The list of the parked cases loses the two cases." {
+    file "crates/semilla/tests/parked/README.md" changed
+}
