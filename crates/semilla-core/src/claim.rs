@@ -87,30 +87,9 @@ pub struct Step {
     pub configurations: Option<Vec<String>>,
 }
 
-/// The facts of the agent for one step (design 54): the texts of the options `--same` and
-/// `--change`, in the order of the command.
+/// The input of the agent for one step: the tree intent file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentFacts {
-    /// Each `--same` text: `rename OLD NEW`, `move FROM TO`, or `rewrite FROM => TO`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub same: Vec<String>,
-    /// Each `--change` text: `ITEM[,ITEM]=TEXT`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub change: Vec<String>,
-    /// Each `--intent FILE` (design 67, part D): the path and the text of the file. The step
-    /// note keeps the text, so a later check reads the same claims.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub intent: Vec<IntentFile>,
-    /// The bodies that the claims of the intent files read at the last check, with the hash of
-    /// each body (design 67, part D): `CLAIM_ID before::PATH HASH`. A claim whose bodies
-    /// changed is stale.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub intent_reads: Vec<String>,
-    /// [R104.3-4] The pair refusals of the change set (`semilla pair refuse`) when the step is
-    /// checked: a refused pair is no pair that Semilla derives. Empty in a stored step with no
-    /// refusal.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub refusals: Vec<PairRefusal>,
     /// [R137-1] The tree intent file of the step (design 137): the path and the text of a
     /// list of transformations of the old syntax tree. A step with it has no other fact of
     /// the agent. A stored step with no field has no tree intent file.
@@ -128,27 +107,13 @@ pub struct IntentFile {
 impl AgentFacts {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.same.is_empty() && self.change.is_empty() && self.intent.is_empty() && self.tree_intent.is_none()
+        self.tree_intent.is_none()
     }
 
-    /// [R104.3-4] True if the serde form has no field: no fact and no refusal (a refusal is an
-    /// input of the check, so the key of a stored result has it).
+    /// True if the serde form has no field.
     #[must_use]
     pub fn is_unset(&self) -> bool {
-        self.is_empty() && self.refusals.is_empty()
-    }
-
-    /// The options of a command that gives these facts: `--same 'TEXT'`, `--change 'TEXT'`, and
-    /// `--intent 'FILE'`.
-    #[must_use]
-    pub fn options(&self) -> Vec<String> {
-        let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
-        self.same
-            .iter()
-            .map(|text| format!("--same {}", quote(text)))
-            .chain(self.change.iter().map(|text| format!("--change {}", quote(text))))
-            .chain(self.intent.iter().map(|file| format!("--intent {}", quote(&file.path))))
-            .collect()
+        self.is_empty()
     }
 }
 

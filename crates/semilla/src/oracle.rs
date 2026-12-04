@@ -13,17 +13,11 @@ use crate::git::Repo;
 #[path = "reach.rs"]
 pub(crate) mod reach;
 
-#[path = "intent.rs"]
-mod intent;
-
 #[path = "suggest.rs"]
 pub(crate) mod suggest;
 
 #[path = "oracle_predict.rs"]
 mod predict;
-
-#[path = "oracle_pair.rs"]
-mod pair;
 
 #[path = "oracle_refs.rs"]
 pub(crate) mod refs;
@@ -36,9 +30,6 @@ mod instances;
 
 #[path = "oracle_merge.rs"]
 mod merge;
-
-#[path = "oracle_forms.rs"]
-mod forms;
 
 #[path = "oracle_tree.rs"]
 mod tree;
@@ -104,9 +95,6 @@ pub(crate) fn missing_module_note(repo: &Repo, error: &str, tree: &str) -> Optio
 /// The expansions of each list of folder keys.
 type ExpansionMemo = BTreeMap<Vec<Option<crate::recstore::FolderKey>>, Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>>>;
 
-/// The walks of each pair of trees.
-type ReachMemo = BTreeMap<(String, String), std::sync::Arc<Vec<(String, reach::ConfigReach)>>>;
-
 /// The memo of the configurations of each pair of trees.
 type ConfigMemo = Vec<((String, String), Vec<Features>, Vec<Configuration>, StepConfigs)>;
 
@@ -136,12 +124,6 @@ pub(crate) struct Added {
     /// The variant trees of the equivalence check of one fact (design 61, part D): each has the
     /// build code of the base, because the two trees of its step have it.
     variants: std::collections::BTreeSet<String>,
-    /// The walk of the reverse call graph of each configuration of a step (design 61.10, part
-    /// A), by the two trees of the step.
-    reached: ReachMemo,
-    /// [R79.2-1] The compile of the intent crate of a step, by the two trees and the texts of the
-    /// intent files: the AST pass and the check of the claims read one compile.
-    intent_checks: BTreeMap<(String, String, u64), std::sync::Arc<std::result::Result<crate::intentcrate::Check, String>>>,
     /// [R86.1-1] The expansions of a step, by the key of each folder that they come from (the
     /// folder and the time of its `.complete` file, in the order of the checked configurations
     /// and of the trees). A folder that a build makes again gives a new key.
@@ -1092,12 +1074,6 @@ impl NormalOracle {
                 .collect();
             store.set_mark(&cache, crate::recstore::BODIES_FILE, &list)?;
         }
-        // [R78.1-2] The intent crate (design 78) compiles against the metadata of the N0 build.
-        // The build of the other tree in the same folder writes a file with the same name, so
-        // the metadata of each member goes into the cache.
-        if level == "n0" {
-            semilla_normal::intent::save_libraries(&cache, &built)?;
-        }
         if !built.other.is_empty() {
             store.set_mark(
                 &cache,
@@ -1362,12 +1338,8 @@ impl NormalOracle {
     /// [R96.1-1] The task of the builds of a step (design 96). It starts with the check of the
     /// step, and it runs while the check loads and compares the two syntax trees. It runs the
     /// builds of the step (`checked`, the same work and the same memo as the check), then it
-    /// reads the records of each checked configuration, then it makes the pair of the intent
-    /// check (R96.4-1) when the step has intent files and the two trees have the build of
-    /// `dev`: the AST pass of such a step reads the compile of its intent files (R79.2-1). A
-    /// step with no intent file makes the pair only in its gate, when the gate has templates,
-    /// so that no build runs that the step does not read. A failure ends the task: the check
-    /// asks again and gets the error.
+    /// reads the records of each checked configuration. A failure ends the task: the check asks
+    /// again and gets the error.
     pub(crate) fn start_step(&self, step: &Step) {
         semilla_core::tasks::delay("the builds of a step");
         let checked = std::thread::scope(|scope| {
@@ -1384,51 +1356,12 @@ impl NormalOracle {
             checked
         });
         let Ok(checked) = checked else { return };
-        // [R107.1-1] The pair of the intent check builds on the configuration of the intent crate.
-        let chosen = crate::intentcrate::intent_configuration(self, step);
-        let built = |tree: &str| {
-            crate::git::is_empty_tree(tree)
-                || self
-                    .cache_folder(tree, "n0", &chosen)
-                    .is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache))
-        };
-        let intent = !step.agent.intent.is_empty() && built(&step.tree_before) && built(&step.tree_after);
-        std::thread::scope(|scope| {
-            // [R99.4-2] The pair of the intent check reads the builds, not the records: it starts
-            // when the builds end, while the records of the step are read (design 99). The
-            // compile of the intent files reads the pair and the intent files only: it starts
-            // when the pair ends, and the AST pass and the check of the claims read its memo
-            // (R79.2-1).
-            if intent {
-                scope.spawn(|| {
-                    semilla_core::tasks::delay("the pair of the intent check");
-                    let pair = {
-                        let _span = semilla_core::tasks::span("the pair of the intent check");
-                        crate::intentcrate::shared_pair(self, step)
-                    };
-                    if pair.is_ok() {
-                        semilla_core::tasks::delay("the early compile of the intent files");
-                        let _span = semilla_core::tasks::span("the early compile of the intent files");
-                        let sources: Vec<semilla_normal::intent::Source> = step
-                            .agent
-                            .intent
-                            .iter()
-                            .map(|file| semilla_normal::intent::Source {
-                                path: file.path.clone(),
-                                text: file.text.clone(),
-                            })
-                            .collect();
-                        let _ = self.intent_compile(step, &sources);
-                    }
-                });
-            }
-            let missing: Vec<Configuration> = checked.iter().filter(|config| !self.has_sides(step, config)).cloned().collect();
-            if !missing.is_empty() && missing.len() <= MOST_SIDES {
-                semilla_core::tasks::delay("read the records of a step");
-                let _span = semilla_core::tasks::span("read the records of a step");
-                self.read_each_side(step, &missing);
-            }
-        });
+        let missing: Vec<Configuration> = checked.iter().filter(|config| !self.has_sides(step, config)).cloned().collect();
+        if !missing.is_empty() && missing.len() <= MOST_SIDES {
+            semilla_core::tasks::delay("read the records of a step");
+            let _span = semilla_core::tasks::span("read the records of a step");
+            self.read_each_side(step, &missing);
+        }
     }
 
     /// [R99.1-1] Reads the records of the tree before the step in each configuration of the
@@ -2190,8 +2123,8 @@ fn mir_diff(diff: semilla_normal::elements::ElementDiff) -> semilla_verify::MirD
         own: diff.own.into_iter().map(|(side, own)| (side, symbol(own))).collect(),
         transforms,
         reorder,
-        table: intent::mir_table(diff.table),
-        graph_tables: diff.graph_tables.into_iter().filter_map(|table| intent::mir_table(Some(table))).collect(),
+        table: mir_table(diff.table),
+        graph_tables: diff.graph_tables.into_iter().filter_map(|table| mir_table(Some(table))).collect(),
     }
 }
 
@@ -2389,15 +2322,6 @@ fn variant_order(queries: &[semilla_verify::equiv::Query], rank: &impl Fn(&str) 
     keys
 }
 
-/// [R77.2-1] The safety time limit of one solver query of the equivalence check (design 61, C8):
-/// the result of a query comes from its limit in solver steps.
-pub(crate) const EQUIV_TIMEOUT: std::time::Duration = semilla_smt::budget::SAFETY_QUERY;
-/// [R77.2-2] The budget in solver steps of the walk that the claims of a step use (design 61.10),
-/// or `SEMILLA_EQUIV_BUDGET=STEPS` (for a test of the budget). [R84.1-1] The equal-MIR check of a
-/// body with no claim has no budget: it starts no solver.
-pub(crate) const EQUIV_STEPS: u64 = 200_000_000;
-/// [R77.2-2] The budget of one body check in solver steps (R66.9-2 in solver steps).
-pub(crate) const BODY_STEPS: u64 = 60_000_000;
 /// [R77.2-2] The most builds of a variant (a tree with one edit of a fact) for each step, in the
 /// order of R66.11-3. The case set uses at most 8 in a step.
 pub(crate) const VARIANT_BUILDS: usize = 8;
@@ -2413,20 +2337,6 @@ fn variant_builds() -> usize {
 /// [R77.2-3] The safety time limit of the equivalence check of one step (the body checks, the
 /// walk, and the builds of the variants). It never decides a result on a usual machine.
 pub(crate) const SAFETY_STEP: std::time::Duration = std::time::Duration::from_mins(20);
-
-/// The budget of the equivalence check of a step in solver steps.
-pub(crate) fn equiv_steps() -> u64 {
-    std::env::var("SEMILLA_EQUIV_BUDGET")
-        .ok()
-        .and_then(|text| text.trim().parse::<u64>().ok())
-        .unwrap_or(EQUIV_STEPS)
-}
-
-/// [R77.2-2] The budget of one body check: [`BODY_STEPS`], never more than the budget of the step,
-/// with the safety time limit of the step.
-pub(crate) fn body_budget(step: u64, safety: std::time::Instant) -> semilla_smt::budget::Budget {
-    semilla_smt::budget::Budget::with_safety(BODY_STEPS.min(step), Some(safety))
-}
 
 /// The N0 records of one side of a configuration, for the equivalence check: by name.
 pub(crate) struct EquivSide<'a> {
@@ -2492,94 +2402,6 @@ impl<'a> EquivSide<'a> {
             .all(|record| file(record) == file(first) && record.text == first.text && record.q == first.q)
             .then_some(*first)
     }
-
-    /// The records of a name, one for each source body and text (R61.14-1): a lib and its test
-    /// build with one text give one record.
-    pub(crate) fn bodies(&self, name: &str) -> Vec<&'a semilla_normal::BodyRecord> {
-        let mut out: Vec<&semilla_normal::BodyRecord> = Vec::new();
-        for record in self.records.get(name).into_iter().flatten() {
-            let file = record.span.as_ref().map(|span| &span.file);
-            if !out
-                .iter()
-                .any(|known| known.span.as_ref().map(|span| &span.file) == file && known.text == record.text && known.q == record.q)
-            {
-                out.push(record);
-            }
-        }
-        out
-    }
-}
-
-/// The forms of the callees of a record (`qx`), each one read one time.
-type StdForms = std::sync::Arc<Vec<(String, std::sync::Arc<semilla_smt::mir::Ir>)>>;
-
-/// The forms of each text key.
-type FormMemo = std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(usize, u64, u64), std::sync::Arc<semilla_smt::mir::Ir>>>>;
-
-/// The forms that the process read, by the key of their text (design 66, part D). The body
-/// checks of a step read the same texts again and again (each callee record of each check), and
-/// a read of a large text costs more than its key. The key is the length and two hashes of the
-/// text (128 bits): two texts with one key are equal texts.
-static FORMS: FormMemo = std::sync::LazyLock::new(Default::default);
-/// The forms of the standard library of each text key.
-type StdFormMemo = std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(usize, u64, u64), StdForms>>>;
-
-static STD_FORMS: StdFormMemo = std::sync::LazyLock::new(Default::default);
-
-/// The key of a text for the caches of the forms.
-fn text_key(text: &str) -> (usize, u64, u64) {
-    use std::hash::{Hash, Hasher};
-    let mut first = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut first);
-    let mut second = std::collections::hash_map::DefaultHasher::new();
-    0x9e37_79b9_7f4a_7c15u64.hash(&mut second);
-    text.hash(&mut second);
-    (text.len(), first.finish(), second.finish())
-}
-
-/// The form of a record (`q`), if the record has one.
-pub(crate) fn record_form(record: &semilla_normal::BodyRecord) -> Option<std::sync::Arc<semilla_smt::mir::Ir>> {
-    let text = record.q.as_ref()?;
-    let key = text_key(text);
-    if let Some(found) = FORMS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
-        return Some(found.clone());
-    }
-    let form = std::sync::Arc::new(serde_json::from_str(text).unwrap_or_else(|error| semilla_smt::mir::Ir {
-        u: Some(format!("the form cannot be read: {error}")),
-        ..Default::default()
-    }));
-    FORMS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, form.clone());
-    Some(form)
-}
-
-/// The forms of the callees of one record (`qx`), read one time for each text.
-fn record_std_forms(text: &str) -> StdForms {
-    let key = text_key(text);
-    if let Some(found) = STD_FORMS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
-        return found.clone();
-    }
-    let list: Vec<(String, std::sync::Arc<semilla_smt::mir::Ir>)> = match serde_json::from_str::<BTreeMap<String, semilla_smt::mir::Ir>>(text) {
-        Ok(map) => map.into_iter().map(|(text, form)| (text, std::sync::Arc::new(form))).collect(),
-        Err(_) => Vec::new(),
-    };
-    let found = std::sync::Arc::new(list);
-    STD_FORMS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(key, found.clone());
-    found
-}
-
-/// The forms of the small callees of the standard library of a record (`qx`).
-pub(crate) fn std_forms(records: &[&semilla_normal::BodyRecord]) -> BTreeMap<String, std::sync::Arc<semilla_smt::mir::Ir>> {
-    let mut found = BTreeMap::new();
-    for record in records {
-        let Some(text) = record.qx.as_deref() else { continue };
-        for (text, form) in record_std_forms(text).iter() {
-            found.entry(text.clone()).or_insert_with(|| form.clone());
-        }
-    }
-    found
 }
 
 /// The changed bodies of a pair of record sets: a different text, or a body of one side only
@@ -2661,167 +2483,6 @@ fn equal_mir(
     })
 }
 
-/// The settings of the check of two records: the solver, the two sides, the rename map of the
-/// step (used only with `with_renames`), the set of the changed bodies that the check inlines,
-/// `equal_proof` (an equal MIR text at N0 is a proof, only for a body with no changed callee),
-/// and the budget.
-#[derive(Clone, Copy)]
-pub(crate) struct PairCheck<'a> {
-    pub(crate) solver: &'a semilla_smt::Solver,
-    pub(crate) old: &'a EquivSide<'a>,
-    pub(crate) new: &'a EquivSide<'a>,
-    pub(crate) renames: &'a [(String, String)],
-    pub(crate) with_renames: bool,
-    pub(crate) changed: &'a std::sync::Arc<std::collections::BTreeSet<String>>,
-    pub(crate) equal_proof: bool,
-    pub(crate) budget: Option<semilla_smt::budget::Budget>,
-}
-
-impl PairCheck<'_> {
-    /// Checks two records with each body of `changed` inlined.
-    pub(crate) fn check(self, a: &semilla_normal::BodyRecord, b: &semilla_normal::BodyRecord) -> semilla_verify::equiv::Answer {
-        use semilla_verify::equiv::{Answer, Verdict};
-        let PairCheck {
-            solver,
-            old,
-            new,
-            renames,
-            with_renames,
-            changed,
-            equal_proof,
-            budget,
-        } = self;
-        let rename = if with_renames {
-            forms::Rename::Paths(renames)
-        } else {
-            forms::Rename::Same
-        };
-        // An equal text is a proof only if each definition that the two texts name by reference
-        // is equal (R128-1): the callees that the caller checks, and the drop glue and the
-        // constant values (design 64, part D, R64.5-2) that this check reads.
-        let refs = refs::ReferenceScope {
-            changed: &std::collections::BTreeSet::new(),
-            trait_methods: &BTreeMap::new(),
-            rename: &|text: &str| rename.text(text),
-        };
-        if equal_proof && rename.text(&a.text) == b.text && refs.changed_of(a, b).is_empty() {
-            return pair::answer(Verdict::Equivalent("equal MIR".into()));
-        }
-        // [R66.10-5] The budget stops only the costly part: the compare of two equal MIR texts
-        // above needs no solver, so it gives its proof also past the budget (R77.2-2: a budget of
-        // 0 solver steps).
-        if let Some(cause) = budget.as_ref().and_then(pair::budget_stop) {
-            return pair::answer(Verdict::NotChecked(cause.into()));
-        }
-        let form_started = std::time::Instant::now();
-        let forms = (record_form(a), record_form(b));
-        FORM_TIME.add(form_started);
-        let (Some(form_a), Some(form_b)) = forms else {
-            return pair::answer(Verdict::NotDecided("a record has no form (an old record)".into()));
-        };
-        let changed_names: Vec<String> = changed.iter().cloned().collect();
-        // The forms of the standard library and of the instances: of the body and of each
-        // changed body that the check can inline (each changed callee, to the inline depth).
-        let std_started = std::time::Instant::now();
-        let std_a = pair::with_changed(old, a);
-        let std_b = pair::with_changed(new, b);
-        STD_FORM_TIME.add(std_started);
-        let workspace_a = forms::TreeForms {
-            side: old,
-            target: &a.target,
-            unit: &a.unit,
-            rename,
-        };
-        let workspace_b = forms::TreeForms {
-            side: new,
-            target: &b.target,
-            unit: &b.unit,
-            rename: forms::Rename::Same,
-        };
-        let is_changed = forms::ChangedSet(changed);
-        let step = semilla_smt::mir::Step {
-            changed: &is_changed,
-            changed_names: &changed_names,
-        };
-        let side_a = semilla_smt::mir::Side {
-            ir: form_a,
-            workspace: &workspace_a,
-            std: &std_a,
-        };
-        let side_b = semilla_smt::mir::Side {
-            ir: form_b,
-            workspace: &workspace_b,
-            std: &std_b,
-        };
-        let solve_started = std::time::Instant::now();
-        let checked = semilla_smt::mir::check_bodies_until(solver, &side_a, &side_b, &step, budget);
-        SOLVE_TIME.add(solve_started);
-        // A body check over 1 s (design 66, part D): one line with `SEMILLA_TIMING`.
-        pair::note_slow_check(&b.name, solve_started, &checked);
-        let verdict = pair::verdict_of(checked.verdict, a, b);
-        Answer {
-            verdict,
-            inlined: checked.inlined,
-            queries: checked.queries,
-            millis: checked.millis,
-            local: None,
-        }
-    }
-}
-
-impl NormalOracle {
-    /// The walk of each checked configuration of a step, one time for the step (design 61.10,
-    /// part A), in the time `limit`.
-    fn reach_all(&self, step: &Step, renames: &BTreeMap<String, String>, limit: u64) -> Option<std::sync::Arc<Vec<(String, reach::ConfigReach)>>> {
-        let key = (step.tree_before.clone(), step.tree_after.clone());
-        if let Some(found) = self
-            .added
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .reached
-            .get(&key)
-            .cloned()
-        {
-            return Some(found);
-        }
-        let solver = semilla_smt::Solver::find_for(&crate::store::tool_dirs(&self.repo.root), Some(&self.repo.root))
-            .ok()?
-            .with_timeout(EQUIV_TIMEOUT);
-        let checked = self.checked(step).ok()?;
-        let renames: Vec<(String, String)> = renames.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
-        let safety = std::time::Instant::now() + SAFETY_STEP;
-        let mut spent = 0u64;
-        let mut out = Vec::new();
-        for config in &checked {
-            let Ok(sides) = self.sides(step, config) else { continue };
-            let empty = semilla_normal::Records::default();
-            let old = EquivSide::new(sides.before.get("n0").unwrap_or(&empty));
-            let new = EquivSide::new(sides.after.get("n0").unwrap_or(&empty));
-            out.push((
-                config.name(),
-                Self::reach_config(
-                    &solver,
-                    &old,
-                    &new,
-                    &renames,
-                    reach::ReachLimits {
-                        spent: &mut spent,
-                        limit,
-                        safety,
-                    },
-                ),
-            ));
-        }
-        let found = std::sync::Arc::new(out);
-        self.added
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .reached
-            .insert(key, found.clone());
-        Some(found)
-    }
-}
-
 impl BodyOracle for NormalOracle {
     type Store = crate::recstore::PhaseDb;
 
@@ -2868,67 +2529,6 @@ impl BodyOracle for NormalOracle {
             }
         }
         all
-    }
-
-    fn intent(
-        &self,
-        step: &Step,
-        renames: &BTreeMap<String, String>,
-        queries: &[semilla_verify::intent::Query],
-    ) -> Option<Vec<semilla_verify::intent::Answer>> {
-        self.intent_claims(step, renames, queries)
-    }
-
-    fn intent_anchors(&self, step: &Step) -> Option<std::result::Result<semilla_verify::astmap::CompiledClaims, String>> {
-        if step.agent.intent.is_empty() {
-            return None;
-        }
-        let sources: Vec<semilla_normal::intent::Source> = step
-            .agent
-            .intent
-            .iter()
-            .map(|file| semilla_normal::intent::Source {
-                path: file.path.clone(),
-                text: file.text.clone(),
-            })
-            .collect();
-        let check = self.intent_compile(step, &sources);
-        Some(match check.as_ref() {
-            Ok(check) => intent::compiled_claims(check, &sources),
-            Err(cause) => Err(cause.clone()),
-        })
-    }
-
-    fn intent_messages(&self, step: &Step) -> Vec<(String, usize, String)> {
-        if step.agent.intent.is_empty() {
-            return Vec::new();
-        }
-        let sources: Vec<semilla_normal::intent::Source> = step
-            .agent
-            .intent
-            .iter()
-            .map(|file| semilla_normal::intent::Source {
-                path: file.path.clone(),
-                text: file.text.clone(),
-            })
-            .collect();
-        let compiled = self.intent_compile(step, &sources);
-        let Ok(check) = compiled.as_ref() else { return Vec::new() };
-        let mut out: Vec<(String, usize, String)> = check
-            .compiled
-            .diagnostics
-            .iter()
-            .filter(|d| d.level == "error")
-            .map(|d| (d.file.clone().unwrap_or_default(), d.line, d.rendered.clone()))
-            .collect();
-        for finding in check.findings.iter().filter(|finding| finding.error) {
-            let text = sources
-                .iter()
-                .find(|source| source.path == finding.file)
-                .map_or("", |source| source.text.as_str());
-            out.push((finding.file.clone(), finding.line, crate::intentcrate::render_finding(finding, text)));
-        }
-        out
     }
 
     fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> Result<Vec<BodyComparison>> {
@@ -3648,6 +3248,27 @@ pub(crate) fn solver_path(repo: &Repo) -> Option<std::path::PathBuf> {
     semilla_smt::Solver::locate_for(&crate::store::tool_dirs(&repo.root), Some(&repo.root))
 }
 
+/// [R97.2-1] The element table of a body pair in the form of the verifier (design 97).
+fn mir_table(table: Option<std::sync::Arc<semilla_normal::elements::Table>>) -> Option<std::sync::Arc<semilla_verify::MirTable>> {
+    let table = table?;
+    let place = |place: &semilla_normal::elements::Place| (place.file.clone(), place.start, place.end);
+    let ranges = |list: &[(Option<semilla_normal::elements::Place>, Option<semilla_normal::elements::Place>)]| {
+        list.iter()
+            .map(|(tokens, call)| (tokens.as_ref().map(place), call.as_ref().map(place)))
+            .collect()
+    };
+    let decls = |list: &[(i64, Option<semilla_normal::elements::Place>)]| list.iter().map(|(kind, at)| (*kind, at.as_ref().map(place))).collect();
+    Some(std::sync::Arc::new(semilla_verify::MirTable {
+        texts: table.texts.clone(),
+        ranges: [ranges(&table.ranges[0]), ranges(&table.ranges[1])],
+        pairs: table.pairs.clone(),
+        locals: table.locals.clone(),
+        decls: [decls(&table.decls[0]), decls(&table.decls[1])],
+        same: table.same.clone(),
+        moved: table.moved.clone(),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     // [R96.2-1] A unit task starts only for the record files that a message of a finished unit
@@ -3906,33 +3527,6 @@ mod tests {
             .map(|(_, _, files)| files["src/lib.rs"].clone())
             .collect();
         assert_eq!(order, vec!["b", "a"]);
-    }
-
-    // Batch 10q, part D (R66.5-1): the process reads each form text one time. Two records with
-    // one text of `q` (or of `qx`) give one parsed form (the same `Arc`); a record with another
-    // text gives its own form. The forms are equal to a new read of the text.
-    // rule+ R66.5-1
-    // rule- R66.5-1
-    #[test]
-    fn a_form_text_is_read_one_time_and_another_text_gives_its_own_form() {
-        let record = |q: &str, qx: &str| {
-            serde_json::from_value::<semilla_normal::BodyRecord>(
-                serde_json::json!({ "name": "probe::f", "level": "n0", "text": "t", "q": q, "qx": qx }),
-            )
-            .unwrap()
-        };
-        let form = r#"{"a":1,"l":[0,0],"t":[{"Int":[32,false]}],"b":[{"t":{"k":"Ret"}}]}"#;
-        let other = r#"{"a":2,"l":[0,0,0],"t":[{"Int":[32,false]}],"b":[{"t":{"k":"Ret"}}]}"#;
-        let std = format!("{{\"core::f\":{form}}}");
-        let (a, b, c) = (record(form, &std), record(form, &std), record(other, "{}"));
-        let (fa, fb, fc) = (record_form(&a).unwrap(), record_form(&b).unwrap(), record_form(&c).unwrap());
-        assert!(std::sync::Arc::ptr_eq(&fa, &fb));
-        assert!(!std::sync::Arc::ptr_eq(&fa, &fc));
-        assert_eq!((fa.a, fc.a), (1, 2));
-        let (sa, sb) = (std_forms(&[&a]), std_forms(&[&b]));
-        assert!(std::sync::Arc::ptr_eq(&sa["core::f"], &sb["core::f"]));
-        assert!(std_forms(&[&c]).is_empty());
-        assert_eq!(sa["core::f"].b.len(), serde_json::from_str::<semilla_smt::mir::Ir>(form).unwrap().b.len());
     }
 
     // Batch 10o, part E (R61.16-1, `by_name` of `merge_prepared`): one body name has records

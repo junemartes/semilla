@@ -57,11 +57,6 @@ impl<'a> FactLines<'a> {
         if let Some(template) = fact.template.as_ref().filter(|text| !text.is_empty()) {
             lines.push(format!("      {template}"));
         }
-        // [R101.6-1] The case table of a statement `#[rewrite]` (design 101).
-        // [R107.5-3] A constant string shows as its string (a text of the output only).
-        for case in &fact.cases {
-            lines.push(format!("      {}", crate::cases::string_constants(case)));
-        }
         let raws: Vec<String> = lines.clone();
         let fact_command = full_text_command(&fact.id, shared.index);
         let state = FactLines {

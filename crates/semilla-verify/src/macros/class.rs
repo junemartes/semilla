@@ -112,7 +112,7 @@ pub(crate) struct Source {
 
 /// [R119-5] A difference of expanded code as an edit of the diff of the two virtual crates:
 /// [R127-7] the index of the virtual crates of its pair of units in the outcome
-/// ([`super::Outcome::crates`]), and the edit.
+/// ([`super::Outcome::virtuals`]), and the edit.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct At {
     pub(crate) unit: usize,

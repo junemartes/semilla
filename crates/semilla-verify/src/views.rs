@@ -983,25 +983,9 @@ pub fn agent_lines(step: &StepReport, limit: Option<usize>, below: &impl Fn(usiz
         lines.extend(fact.lines().iter().map(|line| format!("      {line}")));
         lines.extend(below(index));
     }
-    // Design 67, part D: the claims of the intent files.
-    lines.extend(crate::intent::lines(&step.intent_claims));
-    // [R77.1-2] The section "semantic changes" (design 77).
-    lines.extend(crate::intent::semantic_lines(step, limit.map(|most| most * 2)));
-    // [R90.5-3] The coverage line of the map, then (R90.6-1) the request of each node that is
-    // not mapped (a step with no intent file: the section of the claims has none), then the
-    // gap list.
+    // The coverage line, then the gap list.
     let mut gap = step.gap_lines(limit).into_iter();
     lines.extend(gap.next());
-    if step.intent_claims.is_empty()
-        && limit.is_some()
-        && let Some(map) = &step.ast
-    {
-        lines.extend(
-            crate::astmap::lines(map, limit, step.step)
-                .into_iter()
-                .map(|line| line.replacen("    ", "  ", 1)),
-        );
-    }
     lines.extend(gap);
     if let Some(command) = step.gap_command(limit) {
         lines.push(format!("  {command}"));

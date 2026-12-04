@@ -221,7 +221,7 @@ impl OwnCompare<'_> {
         if fact.category != Category::Import {
             return None;
         }
-        let reader = crate::remaining::changed_reader(fact, outcome)?;
+        let reader = changed_reader(fact, outcome)?;
         let calls = self.calls(&Places { body: reader, line: item });
         Some((
             Compare::NoCompare,
@@ -319,4 +319,20 @@ impl OwnCompare<'_> {
             pairs.join(", ")
         )
     }
+}
+
+/// [R111.2-2] The first reader of a changed `use` line (a body that the check of the entry names
+/// with the words "reached from") whose compiled code differs, or `None`.
+fn changed_reader<'a>(fact: &Fact, outcome: &'a crate::StepOutcome) -> Option<&'a str> {
+    if fact.category != Category::Import {
+        return None;
+    }
+    let (_, reached) = fact.check.split_once("reached from ")?;
+    let names: Vec<&str> = reached.split('`').skip(1).step_by(2).collect();
+    outcome
+        .bodies
+        .iter()
+        .filter(|body| !matches!(body.status, crate::BodyStatus::Equal { .. }))
+        .map(|body| body.name.as_str())
+        .find(|body| names.contains(body))
 }

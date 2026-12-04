@@ -20,12 +20,11 @@ fn entry(id: &str, compare: semilla_core::Compare, through: &[&str]) -> Fact {
 }
 
 /// The data of one check of the causes of `depot::use_a`: the entries, the edits and the
-/// items of each entry, the pairs of types, and the items that the body uses.
+/// items of each entry, and the items that the body uses.
 #[derive(Default)]
 struct Check {
     facts: Vec<Fact>,
     changed: Vec<Changed>,
-    pairs: Vec<crate::typepair::Checked>,
     uses: [BTreeSet<String>; 2],
     /// [R124-1] The entries whose edits are each a plain comment.
     comments: BTreeSet<String>,
@@ -49,7 +48,6 @@ impl Check {
             index: crate::checks::BodyIndex::new(&[], &workspace, &workspace),
             changed,
             places: crate::links::Places::new([&workspace, &workspace]),
-            pairs: &self.pairs,
             sides: [&workspace, &workspace],
             comments: self.comments.clone(),
             verdicts: &self.verdicts,
@@ -67,10 +65,9 @@ impl Check {
     }
 }
 
-/// The edits of an entry, and the items that it changes on the old side and on the new side.
-fn changed(edits: [usize; 1], old: Option<&str>, new: Option<&str>) -> Changed {
+/// The items that an entry changes on the old side and on the new side.
+fn changed(old: Option<&str>, new: Option<&str>) -> Changed {
     Changed {
-        edits: edits.into_iter().collect(),
         items: [old, new].map(|item| item.map(str::to_string).into_iter().collect()),
         fields: fields::FieldChange::default(),
         comment: false,
@@ -117,9 +114,9 @@ fn a_symbol_of_a_changed_element_names_the_entry_that_changes_its_item_on_the_sa
             entry("f3", Compare::NoCode, &[]),
         ],
         changed: vec![
-            changed([1], Some("depot::Old::a"), Some("depot::New::a")),
-            changed([2], None, Some("depot::Other")),
-            changed([3], Some("depot::Old::a"), None),
+            changed(Some("depot::Old::a"), Some("depot::New::a")),
+            changed(None, Some("depot::Other")),
+            changed(Some("depot::Old::a"), None),
         ],
         uses: [["depot::Old::a".to_string()].into(), BTreeSet::new()],
         ..Check::default()
@@ -136,37 +133,6 @@ fn a_symbol_of_a_changed_element_names_the_entry_that_changes_its_item_on_the_sa
         check.run(),
         (vec!["f1".to_string(), "f2".to_string()], vec!["an affected body of the entry"])
     );
-}
-
-#[test]
-fn a_body_of_a_pair_of_types_names_its_declarations_and_its_own_nodes() {
-    use semilla_core::Compare;
-    // Edit 1 declares the pair; edits 2 and 3 are nodes that follow it. The node of edit 3 is
-    // in a different body.
-    let mut check = Check {
-        facts: vec![
-            entry("f1", Compare::CodeDifferent, &[]),
-            entry("f2", Compare::CodeDifferent, &[]),
-            entry("f3", Compare::CodeDifferent, &[]),
-        ],
-        changed: vec![changed([1], None, None), changed([2], None, None), changed([3], None, None)],
-        pairs: vec![crate::typepair::Checked {
-            edits: vec![1, 2, 3],
-            follows: vec![2, 3],
-            bodies: vec!["depot::use_a".into(), "depot::use_b".into()],
-            ..crate::typepair::Checked::default()
-        }],
-        ..Check::default()
-    };
-    check.facts[0].affected.clear();
-    check.facts[2].affected = vec!["depot::use_b".into()];
-    assert_eq!(
-        check.run(),
-        (vec!["f1".to_string(), "f2".to_string()], vec!["the body uses a type of a pair of types"])
-    );
-    // Negative: a body that the pair does not have gets no entry of the pair.
-    check.pairs[0].bodies = vec!["depot::use_b".into()];
-    assert_eq!(check.run(), (vec!["f2".to_string()], vec!["an affected body of the entry"]));
 }
 
 #[test]
@@ -243,16 +209,16 @@ fn an_added_or_a_removed_member_is_a_cause_only_of_a_body_that_names_the_member(
     use semilla_core::Compare;
     // The three entries remove three methods of one `impl`; each links the body through the
     // `impl`. The body calls only `area`.
-    let member = |edit: usize, item: &str| Changed {
+    let member = |item: &str| Changed {
         members: true,
-        ..changed([edit], Some(item), None)
+        ..changed(Some(item), None)
     };
     let mut check = Check {
         facts: vec![
             entry("f1", Compare::CodeDifferent, &["<depot::Sq as depot::Shape>"]),
             entry("f2", Compare::CodeDifferent, &["<depot::Sq as depot::Shape>"]),
         ],
-        changed: vec![member(0, "depot::<Sq as Shape>::area"), member(1, "depot::<Sq as Shape>::half")],
+        changed: vec![member("depot::<Sq as Shape>::area"), member("depot::<Sq as Shape>::half")],
         uses: [
             ["depot::<Sq as Shape>", "depot::<Sq as Shape>::area"]
                 .into_iter()

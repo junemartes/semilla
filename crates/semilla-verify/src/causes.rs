@@ -45,8 +45,6 @@ struct Causes<'a> {
     changed: Vec<Changed>,
     /// [R120.2-1] The items of the two sides by their places, for the symbols of a body.
     places: crate::links::Places<'a>,
-    /// [R120.2-2] The pairs of types of the step.
-    pairs: &'a [crate::typepair::Checked],
     /// The two sides of the step.
     sides: [&'a semilla_syntax::Workspace; 2],
     /// [R124-1] The ids of the entries whose edits are each a plain comment.
@@ -68,7 +66,6 @@ const ONLY_PLACE: &str = "only the position changes: each changed element comes 
 /// not change the function for its callers (rule 2).
 #[derive(Clone, Debug, Default)]
 struct Changed {
-    edits: BTreeSet<usize>,
     items: [BTreeSet<String>; 2],
     /// [R120.8-1] The fields that the entry changes.
     fields: fields::FieldChange,
@@ -138,7 +135,6 @@ impl Changed {
                     .is_some_and(|edit| edit.kind == semilla_syntax::EditKind::Comment)
             });
         Changed {
-            edits,
             items,
             fields,
             comment,
@@ -296,25 +292,6 @@ impl Causes<'_> {
         evaluated || (typed && changed.fields.reach(&key.fields))
     }
 
-    /// [R120.2-2] The entries of each pair of types whose bodies have the body (a node of the body
-    /// follows the pair, or its code is equal under the map): an entry with a declaration of the
-    /// pair, and an entry that lists the body. A node that follows the pair in a different body
-    /// is an edit of that body only.
-    fn of_pairs(&self, key: &Key) -> Vec<String> {
-        self.pairs
-            .iter()
-            .filter(|pair| key.listed(pair.bodies.iter()))
-            .flat_map(|pair| {
-                self.facts.iter().zip(&self.changed).filter(move |(fact, changed)| {
-                    let declares = changed.edits.iter().any(|edit| pair.edits.contains(edit) && !pair.follows.contains(edit));
-                    let follows = changed.edits.iter().any(|edit| pair.follows.contains(edit)) && key.listed(fact.affected.iter());
-                    cause(fact) && (declares || follows)
-                })
-            })
-            .map(|(fact, _)| fact.id.clone())
-            .collect()
-    }
-
     /// The entries with an edit in the body: the causes of a direct difference.
     fn own_entries(&self, key: &Key) -> Vec<String> {
         self.facts
@@ -372,7 +349,6 @@ impl Causes<'_> {
                 .collect(),
             "the body names a changed symbol",
         );
-        found.add(self.of_pairs(key), "the body uses a type of a pair of types");
         let mut add = |ids: Vec<String>, words: &'static str| found.add(ids, words);
         let ids = |list: Vec<String>| -> Vec<String> {
             list.into_iter()
@@ -725,7 +701,6 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         index: crate::checks::BodyIndex::new(&outcome.bodies, input.after, input.before),
         changed,
         places: crate::links::Places::new([input.before, input.after]),
-        pairs: &outcome.transforms.types,
         sides: [input.before, input.after],
         comments,
         verdicts: &outcome.verdicts,

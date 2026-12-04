@@ -53,13 +53,11 @@ use crate::solver::{Answer, Solver};
 
 mod call;
 mod calls;
-pub mod claim;
 mod decide;
 mod inputs;
 mod lookup;
 mod loops;
 mod model;
-pub mod property;
 mod seq;
 mod terminator;
 mod text;
@@ -774,9 +772,6 @@ struct Decls {
     /// [R75.1-1] The message at run time of each kind of a check that a run met (`overflow add`
     /// → "attempt to add with overflow"), from the compiler.
     kinds: BTreeMap<String, String>,
-    /// [R82.2-3] Each write through `&mut` in a claim run whose place has a type that the check
-    /// does not model: the text of the call and of the type.
-    unmodeled: Vec<String>,
 }
 
 /// A closure body that a run met (design 66, part A): the side, the key, the name of the body,
@@ -867,32 +862,11 @@ struct EffectSet {
     places: Vec<(V, Ty)>,
 }
 
-/// [R82.3-1] One call of a version that a claim makes (in its body, its closures, or its own
-/// helpers), in the order of the path: the data of the suggested test of a false claim.
-#[derive(Clone, Debug)]
-struct TraceCall {
-    /// The callee (`before::shop::Counter::bump`).
-    name: String,
-    /// Each argument: its value, its type, and the value of its target for a reference.
-    args: Vec<(V, Option<Ty>, Option<V>)>,
-    /// The destination of the result in the claim, and its type.
-    dest: Loc,
-    dest_ty: Option<Ty>,
-    /// The result, when the call returns.
-    result: Option<V>,
-    /// The value behind each `&mut` argument after the call: the position and the value.
-    after: Vec<(usize, V)>,
-    /// The frame of an inlined call: the call is complete at its return.
-    frame: Option<usize>,
-}
-
 /// The outcome of one path.
 #[derive(Clone, Debug)]
 struct PathOut {
     pc: T,
     effects: Vec<Effect>,
-    /// [R82.3-1] The calls of a version that the claim made on the path, in order.
-    trace: Vec<TraceCall>,
     /// The calls with an order (`State::calls`): the callee and a key of its inputs.
     calls: Vec<(String, String)>,
     exit: Exit,
@@ -988,8 +962,6 @@ struct State {
     serial: usize,
     /// [R82.2-1] The value of each `effects(|| e)` of the path: its symbol and its effects.
     sets: Vec<(String, EffectSet)>,
-    /// [R82.3-1] The calls of a version that the claim made on the path, in order.
-    trace: Vec<TraceCall>,
 }
 
 struct Run<'a, 'b, L: Lookup> {
@@ -1448,7 +1420,6 @@ impl<L: Lookup> Run<'_, '_, L> {
                         self.outs.push(PathOut {
                             pc,
                             effects: state.effects.clone(),
-                            trace: state.trace.clone(),
                             calls: state.calls.clone(),
                             exit: Exit::Cut,
                             after: Vec::new(),
@@ -1726,14 +1697,6 @@ impl<L: Lookup> Run<'_, '_, L> {
 
     /// A reference to a place.
     fn reference(state: &State, place: &IrPlace) -> Result<V, Stop> {
-        // [R78.4-6] In a claim run: a reborrow `&*x` of an opaque value (a `&str`
-        // constant, the message of `panics_with`) is the same opaque value.
-        if CLAIM_RUN.with(std::cell::Cell::get)
-            && matches!(place.p.as_slice(), [IrProj::D])
-            && let Ok(V::Opq(term)) = Self::loc(state, &IrPlace { l: place.l, p: Vec::new() }).and_then(|loc| state.read(&loc))
-        {
-            return Ok(V::Opq(term));
-        }
         Ok(V::Ptr(Self::loc(state, place)?))
     }
 
@@ -1851,7 +1814,6 @@ impl<L: Lookup> Run<'_, '_, L> {
         self.outs.push(PathOut {
             pc,
             effects: state.effects.clone(),
-            trace: state.trace.clone(),
             calls: state.calls.clone(),
             exit: Exit::Abort,
             after,
@@ -1901,7 +1863,6 @@ impl<L: Lookup> Run<'_, '_, L> {
         self.outs.push(PathOut {
             pc,
             effects: state.effects.clone(),
-            trace: state.trace.clone(),
             calls: state.calls.clone(),
             exit,
             after,
@@ -2150,7 +2111,6 @@ impl<L: Lookup> Run<'_, '_, L> {
         }
         let dest_ty = Self::place_ty(state, dest);
         let dest_loc = Self::loc(state, dest)?;
-        Self::trace_call(state, callee, args, &values, &dest_loc, dest_ty.as_ref());
         if callee.a
             && let Some(target) = target
         {
@@ -2180,10 +2140,9 @@ impl<L: Lookup> Run<'_, '_, L> {
             return self.prelude_call(state, &name, args, &values, &dest_loc, target);
         }
         // An operation of the sequence model (design 64, part C). [R80.1-6] `==` and `!=` of two
-        // `Vec`s have the model in a check of the intent files only: the equivalence check of a
-        // step keeps the call as before (its results stay).
+        // `Vec`s keep the call.
         if let Some(model) = &callee.s
-            && (!matches!(model.as_str(), "vec_eq" | "vec_ne") || INTENT_MODEL.with(std::cell::Cell::get))
+            && !matches!(model.as_str(), "vec_eq" | "vec_ne")
         {
             let op = SeqOp {
                 model,
@@ -2232,74 +2191,6 @@ impl<L: Lookup> Run<'_, '_, L> {
             unwind,
         };
         self.workspace_call(state, site)
-    }
-
-    /// [R82.3-1] Puts a call of a version that a claim makes into the trace of the path: a call
-    /// in a claim run whose callee has the prefix of a version, outside each inlined body of a
-    /// tree (the claim body, its closures, and its own helpers).
-    fn trace_call(state: &mut State, callee: &IrCallee, args: &[IrOp], values: &[V], dest: &Loc, dest_ty: Option<&Ty>) {
-        if !CLAIM_RUN.with(std::cell::Cell::get) || callee.m.is_some() {
-            return;
-        }
-        let version = |name: &str| name.starts_with(BEFORE_PREFIX) || name.starts_with(AFTER_PREFIX);
-        let Some(name) = callee.w.as_deref().filter(|name| version(name)) else {
-            return;
-        };
-        if state.frames.iter().any(|frame| version(&frame.name)) {
-            return;
-        }
-        let mut list = Vec::new();
-        for (arg, value) in args.iter().zip(values) {
-            let ty = match arg {
-                IrOp::C(place) | IrOp::M(place) => Self::place_ty(state, place),
-                IrOp::K(_) | IrOp::R(_) => None,
-            };
-            let target = match value {
-                V::Ptr(loc) => state.read(loc).ok(),
-                _ => None,
-            };
-            list.push((value.clone(), ty, target));
-        }
-        state.trace.push(TraceCall {
-            name: name.to_string(),
-            args: list,
-            dest: dest.clone(),
-            dest_ty: dest_ty.cloned(),
-            result: None,
-            after: Vec::new(),
-            frame: None,
-        });
-    }
-
-    /// [R82.3-1] After the call step of a traced call: an inlined call (a new frame) is complete
-    /// at the return of its frame; another call is complete now.
-    fn trace_done(state: &mut State, depth: usize, traced: usize) {
-        if state.trace.len() <= traced || state.trace[traced].result.is_some() || state.trace[traced].frame.is_some() {
-            return;
-        }
-        if state.frames.len() > depth {
-            state.trace[traced].frame = state.frames.last().map(|frame| frame.id);
-            return;
-        }
-        let dest = state.trace[traced].dest.clone();
-        if let Ok(value) = state.read(&dest) {
-            Self::trace_complete(state, traced, value);
-        }
-    }
-
-    /// [R82.3-1] The result of a traced call and the value behind each `&mut` argument after it.
-    fn trace_complete(state: &mut State, at: usize, result: V) {
-        let mut after = Vec::new();
-        for (position, (value, ty, _)) in state.trace[at].args.iter().enumerate() {
-            if let (V::Ptr(loc), Some(IrTy::Ref(true, _))) = (value, ty.as_ref().and_then(|ty| ty.get()))
-                && let Ok(found) = state.read(loc)
-            {
-                after.push((position, found));
-            }
-        }
-        let entry = &mut state.trace[at];
-        entry.result = Some(result);
-        entry.after = after;
     }
 
     /// A call through a function pointer whose value is a closure of the workspace that the run
@@ -3656,7 +3547,6 @@ fn outcomes_differ(a: &Outcome, a_effects: &[Effect], b: &Outcome, b_effects: &[
     let path = |outcome: &Outcome, effects: &[Effect]| PathOut {
         pc: t("true"),
         effects: effects.to_vec(),
-        trace: Vec::new(),
         calls: Vec::new(),
         exit: exit(outcome),
         after: Vec::new(),
@@ -3665,18 +3555,9 @@ fn outcomes_differ(a: &Outcome, a_effects: &[Effect], b: &Outcome, b_effects: &[
     outcome_differs(&path(a, a_effects), &path(b, b_effects))
 }
 
-/// The condition that two sequences are equal. In a check of the intent files it also states
-/// the equality of their lengths: the formula means the same (two equal sequences have one
-/// length), and Z3 needs the part (the link `seq.len` = `bv2nat` of the length makes a query of
-/// two equal sequences slow: 11 s against 0.05 s, 60 s against 0.1 s in the queries of design
-/// 82). The equivalence check of a step keeps its formula, so a step with no intent file keeps
-/// its queries.
+/// The condition that two sequences are equal.
 fn seq_eq(x: &Sq, y: &Sq) -> T {
-    if INTENT_MODEL.with(std::cell::Cell::get) {
-        and(&[eq_t(&x.s, &y.s), eq_t(&x.n, &y.n)])
-    } else {
-        eq_t(&x.s, &y.s)
-    }
+    eq_t(&x.s, &y.s)
 }
 
 /// [R82.2-1] The condition that two lists of effects on the world differ (the rule of
@@ -3685,26 +3566,12 @@ fn effects_differ(a: &[Effect], b: &[Effect]) -> T {
     let path = |effects: &[Effect]| PathOut {
         pc: t("true"),
         effects: effects.to_vec(),
-        trace: Vec::new(),
         calls: Vec::new(),
         exit: Exit::Return(V::Unit),
         after: Vec::new(),
         cut: None,
     };
     outcome_differs(&path(a), &path(b))
-}
-
-/// [R82.2-3] True if a type has a part that the check does not model (an opaque type).
-fn has_opaque(ty: &Ty, depth: usize) -> bool {
-    if depth > 6 {
-        return false;
-    }
-    match ty.get() {
-        Some(IrTy::Opaque { .. }) => true,
-        Some(IrTy::Tuple(items)) => items.iter().any(|item| has_opaque(&ty.at(*item), depth + 1)),
-        Some(IrTy::Adt { v, .. }) => v.iter().flatten().any(|item| has_opaque(&ty.at(*item), depth + 1)),
-        _ => false,
-    }
 }
 
 /// [R82.2-1] The effects of a value of `effects(|| e)` on a path.
@@ -3759,10 +3626,6 @@ fn outcome_differs(a: &PathOut, b: &PathOut) -> T {
             if k1 != k2 {
                 return t("true");
             }
-            // `except = [panic_message]` of a claim (R67.3-7): the kind decides.
-            if claim::IGNORE_PANIC_ARGS.with(std::cell::Cell::get) {
-                return or(&parts);
-            }
             if a1.len() != a2.len() {
                 return t("true");
             }
@@ -3805,7 +3668,6 @@ fn start_state<L: Lookup>(side: &Side<L>, inputs: &[V], slots: &[V], types: &[Op
         visits: Vec::new(),
         serial: 0,
         sets: Vec::new(),
-        trace: Vec::new(),
     };
     let base = state.slots.len();
     for ty in &ir.l {
@@ -4285,33 +4147,6 @@ fn free_parts(decls: &mut Decls, old: bool, name: &str, shown: &str, deep: &[V],
         },
         value,
     })
-}
-
-/// [R74.2-1] Runs `f` with free behavior for the calls of one body on one side.
-fn with_free<R>(old: bool, name: &str, f: impl FnOnce() -> R) -> R {
-    let outer = FREE.with(|cell| cell.replace(vec![(old, name.to_string())]));
-    let found = f();
-    FREE.with(|cell| cell.replace(outer));
-    found
-}
-
-thread_local! {
-    /// [R80.1-6] True while the engine checks a claim of an intent file (a claim MIR, a relation,
-    /// the check of R80.1-4): the model of a claim body.
-    pub(crate) static INTENT_MODEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// [R80.1-6] Runs `f` with the model of a claim body.
-pub(crate) fn with_intent_model<R>(f: impl FnOnce() -> R) -> R {
-    let outer = INTENT_MODEL.with(|cell| cell.replace(true));
-    let found = f();
-    INTENT_MODEL.with(|cell| cell.set(outer));
-    found
-}
-
-thread_local! {
-    /// [R78.4-6] True while the engine runs a claim MIR (`property.rs`).
-    pub(crate) static CLAIM_RUN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// True if the budget of the body check of this thread (in solver steps, R77.2-1) is used, or

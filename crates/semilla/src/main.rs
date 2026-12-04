@@ -21,7 +21,6 @@ mod buildcode;
 mod commands;
 mod configs;
 mod git;
-mod intentcrate;
 mod live;
 mod mcp;
 mod num;

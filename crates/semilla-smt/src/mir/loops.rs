@@ -56,7 +56,6 @@ impl LoopStates<'_> {
             visits: vec![(0, head)],
             serial: 1_000_000,
             sets: Vec::new(),
-            trace: Vec::new(),
         };
         state.frames.push(Frame {
             ir: side.ir.clone(),

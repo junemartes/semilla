@@ -107,16 +107,6 @@ impl Summary<'_> {
                 }
             }
         }
-        // [R77.3-1] The claims of the intent files count too, by their result words (an `intent!`
-        // text is not a claim).
-        for claim in self
-            .checked
-            .iter()
-            .flat_map(|s| &s.intent_claims)
-            .filter(|claim| claim.kind != "intent" && !semilla_verify::intent::is_hint(&claim.kind))
-        {
-            counts.add(claim.result.word());
-        }
         let mut results = counts.0;
         let order = [
             "verified",

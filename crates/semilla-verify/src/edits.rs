@@ -19,6 +19,14 @@ use semilla_syntax::{Edit, EditKind, Workspace};
 use crate::ExprOracle;
 use crate::checks::Context;
 
+/// [R79.1-1] True for an edit of a node of a syntax tree. A file edit (a file that the loader
+/// does not parse: a file that is not Rust, a binary file, a build script, a new mode) has no
+/// node of a tree: it keeps its fact.
+#[must_use]
+pub fn is_node(edit: &Edit) -> bool {
+    !matches!(edit.kind, EditKind::FileAdded | EditKind::FileRemoved | EditKind::FileChanged)
+}
+
 mod derive;
 
 /// The words of an op for the fact text.

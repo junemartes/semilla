@@ -29,9 +29,8 @@ use semilla_core::macros::{MacroRecord, Region};
 use semilla_syntax::Workspace;
 use semilla_syntax::tree::Pos;
 
-pub(crate) use class::Source;
 pub use class::{Class, Difference, Origin};
-pub(crate) use compare::{Crates, Made, Names, Virtuals};
+pub(crate) use compare::Virtuals;
 
 use crate::expand::ExpansionUnit;
 
@@ -496,31 +495,5 @@ impl Outcome {
             store.put(crate::PhaseKind::Macros, &key, payload);
         }
         outcome
-    }
-
-    /// [R127-7] The two virtual crates of a difference: parsed from their texts at the first
-    /// read of a stored outcome.
-    pub(crate) fn crates(&self, at: &class::At) -> Option<&Crates> {
-        self.virtuals.get(at.unit)?.crates()
-    }
-
-    /// [R119-5] Each difference of expanded code with a node that comes from a changed source
-    /// range of the edit `edit` of pass A (a copy of a changed token of a call, or a node of a
-    /// changed token of a macro definition), with its call.
-    pub(crate) fn of_edit(&self, trees: [&Workspace; 2], edit: &semilla_syntax::Edit) -> Vec<(&CallResult, &Difference)> {
-        let ranges = [0, 1].map(|side| ranges::Part { trees, edit, side }.ranges());
-        let touches = |source: &Source| {
-            ranges[source.side].as_ref().is_some_and(|(file, list)| {
-                *file == source.file
-                    && list
-                        .iter()
-                        .any(|(from, to)| *from < source.range.1.max(source.range.0 + 1) && source.range.0 < *to)
-            })
-        };
-        self.calls
-            .iter()
-            .flat_map(|call| call.differences.iter().map(move |difference| (call, difference)))
-            .filter(|(_, difference)| difference.sources.iter().any(touches))
-            .collect()
     }
 }

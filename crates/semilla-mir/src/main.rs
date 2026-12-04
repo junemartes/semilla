@@ -63,7 +63,6 @@ mod ir;
 mod made;
 mod names;
 mod normalize;
-mod open;
 mod origin;
 mod parts;
 mod pretty;
@@ -472,9 +471,7 @@ fn command_mode(args: &[String]) -> ExitCode {
         eprintln!("usage: semilla-mir-driver --level <n0|n2|n3|ex> -- <rustc arguments>");
         return ExitCode::from(2);
     };
-    // [R78.2-1] Only a command of Semilla for the intent crate sets the open folders. The
-    // wrapper mode (the compile of a tree) never reads the variable.
-    run_compiler(level, rustc_args, Output::Stdout, open::folders_from_env())
+    run_compiler(level, rustc_args, Output::Stdout)
 }
 
 fn wrapper_mode(args: &[String]) -> ExitCode {
@@ -484,31 +481,13 @@ fn wrapper_mode(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let rustc_args = &args[2..];
-    // [R78.1-2] The second check build of the old tree for the intent crate: each member whose
-    // crate hash differs from the new tree gets one more `-C metadata` value, so rustc gives it
-    // a new crate identity. Each other crate compiles as normal.
-    if let Ok(metadata) = std::env::var("SEMILLA_INTENT_METADATA") {
-        let names = std::env::var("SEMILLA_INTENT_RENAME").unwrap_or_default();
-        let crate_name = rustc_args
-            .iter()
-            .position(|arg| arg == "--crate-name")
-            .and_then(|at| rustc_args.get(at + 1))
-            .cloned()
-            .unwrap_or_default();
-        let mut args = rustc_args.to_vec();
-        if !is_probe(rustc_args) && names.split(',').any(|name| !name.is_empty() && name == crate_name) {
-            args.push("-C".into());
-            args.push(format!("metadata={metadata}"));
-        }
-        return pass_through(real_rustc, &args);
-    }
     let level = std::env::var("SEMILLA_MIR_LEVEL").ok().and_then(|text| Level::parse(&text));
     let out = std::env::var_os("SEMILLA_MIR_OUT").map(PathBuf::from);
     match (level, out) {
         (Some(level), Some(out)) if !is_probe(rustc_args) && !is_build_script(rustc_args) => {
             let name = output_file_name(rustc_args);
             let file = out.join(&name);
-            let (code, times) = run_compiler_timed(level, rustc_args, Output::File(file), None);
+            let (code, times) = run_compiler_timed(level, rustc_args, Output::File(file));
             // [R91.5-1] The timing line of the driver for this crate, only if Semilla asks for
             // it. The line changes no record and no output of the build.
             if let (Some(path), Some(times)) = (std::env::var_os("SEMILLA_DRIVER_TIMING"), times) {
@@ -626,13 +605,13 @@ fn write_timing_line(path: &Path, name: &str, times: &DriverTimes) {
     }
 }
 
-fn run_compiler(level: Level, rustc_args: &[String], output: Output, open: Option<Vec<PathBuf>>) -> ExitCode {
-    run_compiler_timed(level, rustc_args, output, open).0
+fn run_compiler(level: Level, rustc_args: &[String], output: Output) -> ExitCode {
+    run_compiler_timed(level, rustc_args, output).0
 }
 
 /// [`run_compiler`] with the parts of its time, if the compile reached the driver after the
 /// analysis.
-fn run_compiler_timed(level: Level, rustc_args: &[String], output: Output, open: Option<Vec<PathBuf>>) -> (ExitCode, Option<DriverTimes>) {
+fn run_compiler_timed(level: Level, rustc_args: &[String], output: Output) -> (ExitCode, Option<DriverTimes>) {
     let mut full_args = vec!["rustc".to_string()];
     full_args.extend(rustc_args.iter().cloned());
     full_args.extend(level.rustc_flags().iter().map(std::string::ToString::to_string));
@@ -643,7 +622,6 @@ fn run_compiler_timed(level: Level, rustc_args: &[String], output: Output, open:
     let mut callbacks = Callbacks {
         level,
         output,
-        open,
         error: None,
         made: None,
         expansions: None,
@@ -683,8 +661,6 @@ fn run_compiler_timed(level: Level, rustc_args: &[String], output: Output, open:
 struct Callbacks {
     level: Level,
     output: Output,
-    /// The open folders of the intent compile (design 78.2). `None`: each other compile.
-    open: Option<Vec<PathBuf>>,
     error: Option<String>,
     /// The items after the macro expansion (batch 6b, part 2). `None`: the driver cannot list
     /// them.
@@ -700,12 +676,17 @@ struct Callbacks {
     interface: Option<String>,
 }
 
+/// [R111.8-1] Runs `work` with the print of each path of an item of a different crate as its
+/// definition path (the crate that defines the item and its path there), not as the visible
+/// path through a re-export of the crate that reads it. So one definition has one name in each
+/// record of a tree: `core::cmp::min` with `std` and with `#![no_std]`.
+fn by_definition<T>(work: impl FnOnce() -> T) -> T {
+    rustc_middle::ty::print::with_no_visible_paths!(work())
+}
+
 impl rustc_driver::Callbacks for Callbacks {
     fn config(&mut self, config: &mut interface::Config) {
         config::install(config);
-        if let Some(folders) = self.open.take() {
-            open::install(config, folders);
-        }
         let tracked: Vec<(String, Option<String>)> = TRACKED_ENV.iter().map(|name| (name.to_string(), std::env::var(name).ok())).collect();
         config.track_state = Some(Box::new(move |sess| {
             let mut env = sess.env_depinfo.lock();
@@ -717,14 +698,14 @@ impl rustc_driver::Callbacks for Callbacks {
 
     fn after_expansion(&mut self, _compiler: &interface::Compiler, tcx: TyCtxt<'_>) -> Compilation {
         let started = std::time::Instant::now();
-        let result = open::by_definition(|| self.after_expansion_work(tcx));
+        let result = by_definition(|| self.after_expansion_work(tcx));
         self.driver += started.elapsed();
         result
     }
 
     fn after_analysis(&mut self, _compiler: &interface::Compiler, tcx: TyCtxt<'_>) -> Compilation {
         let started = std::time::Instant::now();
-        let result = open::by_definition(|| self.after_analysis_work(tcx));
+        let result = by_definition(|| self.after_analysis_work(tcx));
         self.analysis = Some((started, std::time::Instant::now()));
         result
     }
@@ -732,10 +713,6 @@ impl rustc_driver::Callbacks for Callbacks {
 
 impl Callbacks {
     fn after_expansion_work(&mut self, tcx: TyCtxt<'_>) -> Compilation {
-        // [R78.2-1] The intent compile: the open ADT data comes first.
-        open::open_adts(tcx);
-        // [R78.1-3] The definitions of the scope paths, also when the type check finds errors.
-        open::print_links(tcx);
         // The list is large, and Semilla reads it only from the N0 records.
         if self.level == Level::N0 {
             self.made = parts::timed(parts::Part::Unit, || {

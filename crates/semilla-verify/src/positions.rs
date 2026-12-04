@@ -10,8 +10,15 @@ use semilla_syntax::tree::Pos;
 use semilla_syntax::{Edit, EditKind, Item, ItemKind, Node, NodePair, Refactor, Renames, Workspace};
 
 use crate::linediff::{self, GitHunk, Texts};
-use crate::remaining::EditLines;
 use crate::{StepInput, StepOutcome};
+
+/// [R102.2-1] The changed lines of each edit, and of each fact of the positions pass with its
+/// edits (see `StepOutcome::edit_lines`).
+#[derive(Clone, Debug, Default)]
+pub struct EditLines {
+    pub lines: BTreeMap<usize, Vec<Position>>,
+    pub facts: Vec<(Vec<usize>, Vec<Position>)>,
+}
 
 mod facts;
 mod open;

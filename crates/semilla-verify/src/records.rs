@@ -173,36 +173,6 @@ pub(crate) fn test_code(workspace: &Workspace, path: &str) -> Result<bool, Missi
     })
 }
 
-/// [R114-8] True if each unit that compiles `file` is a test build, or a unit of a test, a
-/// bench, or an example target: the root file of each unit (the unit record) is the root file
-/// of a target of that kind (cargo). The cause when the tree has no record or no unit compiles
-/// the file.
-pub(crate) fn test_target_file(workspace: &Workspace, file: &str) -> Result<bool, Missing> {
-    let names = workspace.names.get().ok_or(Missing::NoRecord)?;
-    let units = names
-        .file_units(file)
-        .ok_or_else(|| Missing::Unseen("the compiler did not see the code: no checked unit builds it".into()))?;
-    let kinds: Vec<&str> = names
-        .roots(file)
-        .into_iter()
-        .flatten()
-        .filter_map(|root| workspace.targets.iter().find(|target| target.file == *root))
-        .map(|target| target.kind.as_str())
-        .collect();
-    Ok(!units.outside_test || (!kinds.is_empty() && kinds.iter().all(|kind| matches!(*kind, "test" | "bench" | "example"))))
-}
-
-/// [R114-8] True for code of a test, a bench, or an example: test code by the compiler
-/// (R114-1), or an item of a file that only units of test, bench, and example targets compile.
-/// With no record, false: the answer waits for the build.
-pub(crate) fn test_target_code(workspace: &Workspace, path: &str) -> bool {
-    test_code(workspace, path) == Ok(true)
-        || workspace
-            .items
-            .get(path)
-            .is_some_and(|item| test_target_file(workspace, &item.file) == Ok(true))
-}
-
 /// [R114-2] The kinds of the units that build the place of an item with no definition of its
 /// own (a `use` line, a macro call): the innermost definition around it, or the file tables of
 /// the units. The cause when no unit builds it.
@@ -475,49 +445,6 @@ pub(crate) fn meanings(workspace: &Workspace, file: &str, start: usize, end: usi
 pub(crate) mod testing {
     use semilla_core::namerec::{NameIndex, Record, RecordCfg, RecordDef};
     use semilla_syntax::{ItemKind, Workspace};
-
-    /// The words of a text with their byte ranges.
-    pub(crate) fn words(text: &str) -> Vec<(usize, usize, String)> {
-        let bytes = text.as_bytes();
-        let mut out = Vec::new();
-        let mut at = 0;
-        while at < bytes.len() {
-            if bytes[at] == b'_' || bytes[at].is_ascii_alphabetic() {
-                let start = at;
-                while at < bytes.len() && (bytes[at] == b'_' || bytes[at].is_ascii_alphanumeric()) {
-                    at += 1;
-                }
-                out.push((start, at, text[start..at].to_string()));
-            } else {
-                at += 1;
-            }
-        }
-        out
-    }
-
-    /// [R116-3] The paths of a name record that a test wants the compiler to give for a text:
-    /// each word of `locals` names a local (a binding or a use), in the file of index 0.
-    pub(crate) fn local_paths(text: &str, locals: &[&str]) -> Vec<[i64; 4]> {
-        words(text)
-            .into_iter()
-            .filter(|(_, _, word)| locals.contains(&word.as_str()))
-            .map(|(start, end, _)| [0, crate::num::count_i64(start), crate::num::count_i64(end), -1])
-            .collect()
-    }
-
-    /// [R116-3] The front end record of the item tree of `ws` (`give_front`) and the name record
-    /// that a test wants the compiler to give for `src/lib.rs`: each word of `locals` names a
-    /// local. The workspace gets the two indexes.
-    pub(crate) fn give_locals(ws: &Workspace, locals: &[&str]) {
-        give_front(ws, &[]);
-        let text = ws.rust_files.get("src/lib.rs").cloned().unwrap_or_default();
-        let record = Record {
-            f: vec!["src/lib.rs".into()],
-            p: local_paths(&text, locals),
-            ..Record::default()
-        };
-        ws.names.set(Some(std::sync::Arc::new(NameIndex::new([("demo.lib.aaaa", &record)]))));
-    }
 
     /// One definition of a test record.
     #[derive(Default)]

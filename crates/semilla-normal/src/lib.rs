@@ -25,7 +25,6 @@ pub mod elements;
 pub mod graph;
 pub mod hash;
 pub mod index;
-pub mod intent;
 pub mod lazy;
 mod num;
 mod pairs;

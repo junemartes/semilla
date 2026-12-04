@@ -1,46 +1,23 @@
-//! The walk of the reverse call graph from the changed bodies of a step (design 61.10, part A).
+//! The reverse call graph from the changed bodies of a step (design 61.10, part A).
 //!
 //! "Equivalent" is a statement about the program, not about the text of one body. A body whose
-//! own MIR is equal can change its result through a callee that the step changes. So the walk
+//! own MIR is equal can change its result through a callee that the step changes. So the closure
 //! starts at each body that the step changes (the start set) and follows the reverse call graph
 //! of the two trees: a direct call, a call of a generic instance, a trait method call that can
 //! resolve to a changed impl (also through `dyn`), a closure and the body that makes it. The
-//! walk stops at the workspace border: the records have only the bodies of the workspace.
+//! closure stops at the workspace border: the records have only the bodies of the workspace.
 //!
-//! Each reached caller gets one check in each configuration, with each changed callee inlined
-//! (the check of `semilla-smt`, `mir.rs`): `different through X`, `equivalent (proved after
-//! inlining X)`, or `reached through X, not decided (…)`. A caller that is not equivalent is a
-//! changed body for its own callers; an equivalent caller stops the walk on that path.
-//!
-//! The soundness rule: the check treats a callee as an effect (the same call with the same
-//! arguments gives the same result) only if the callee and each body that it can reach are
-//! unchanged, or proved equivalent. So each body of the full reverse closure of the start set
-//! that the walk did not prove equivalent (also a body past a limit) is in the set of the
-//! bodies that each check must inline (`must_inline`). A callee of that set with no form, too
-//! deep, or recursive gives "not decided".
+//! The equal-MIR check of a body is a proof only if no callee is in the closure (R84.1-2).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use semilla_verify::equiv::Verdict;
-
-use super::{EquivSide, NormalOracle};
-
-#[path = "reach_walk.rs"]
-mod walk;
+use super::EquivSide;
 
 #[cfg(test)]
 #[path = "reach_tests.rs"]
 mod tests;
 
-/// The depth limit of the walk: a caller further from the start set gets no check.
-pub(crate) const MAX_DEPTH: usize = 4;
-/// The most checked bodies of one configuration.
-pub(crate) const MAX_BODIES: usize = 64;
-/// [R77.2-2] The budget of the walk of one step in solver steps (each configuration, in their
-/// order). The checks of one round run in parallel; the costs of the rounds before decide if a
-/// round starts, so the result does not depend on the threads.
-pub(crate) const WALK_STEPS: u64 = 60_000_000;
 /// The most bodies of the reverse closure (a guard for a very large workspace).
 const MAX_CLOSURE: usize = 20_000;
 
@@ -53,13 +30,6 @@ pub(crate) struct ConfigReach {
     /// The trait method of each impl method of the start set and of the closure: a call of the
     /// trait method through a type parameter or `dyn` can resolve to it.
     pub trait_methods: BTreeMap<String, String>,
-    /// The reached bodies with a result, in the order of the walk.
-    pub bodies: Vec<(String, Vec<String>, Vec<String>, Verdict)>,
-    /// The limits that stopped the walk.
-    pub stops: Vec<String>,
-    /// For each body of the start set: the reached bodies that are not equivalent, through a
-    /// chain of such bodies.
-    pub from: BTreeMap<String, BTreeSet<String>>,
     /// [R128-4] For each body of the closure that is not in the start set: the callee through
     /// which the reverse walk reached it first (one step to the start set), by the names of the
     /// two bodies.
@@ -195,11 +165,6 @@ fn name_of(node: &str) -> &str {
     node.split(SOURCE).next().unwrap_or(node)
 }
 
-/// The file of a node of a source body.
-fn node_file(node: &str) -> Option<&str> {
-    node.split_once(SOURCE).map(|(_, file)| file)
-}
-
 /// The names of the bodies of one side, in the namespace of the new tree.
 struct Graph {
     /// callee → callers.
@@ -276,23 +241,6 @@ impl Graph {
         }
         out.remove(name);
         out
-    }
-
-    /// The callees of a body that are in a set: a name of the set, or the trait method of an
-    /// impl method of the set.
-    fn callees_in(&self, name: &str, set: &BTreeSet<String>) -> Vec<String> {
-        let mut out = BTreeSet::new();
-        for callee in self.callees.get(name).into_iter().flatten() {
-            if set.contains(callee) {
-                out.insert(callee.clone());
-            }
-            for (method, of) in &self.trait_of {
-                if of == name_of(callee) && set.contains(method) {
-                    out.insert(method.clone());
-                }
-            }
-        }
-        out.into_iter().collect()
     }
 }
 
@@ -446,174 +394,5 @@ pub(super) fn closure_config(old: &EquivSide, new: &EquivSide, renames: &[(Strin
         must_inline: Arc::new(names),
         trait_methods: graph.trait_of.clone(),
         toward,
-        ..ConfigReach::default()
-    }
-}
-
-/// The limits of the walks of a step: the time that the walks used, the time limit, and the
-/// safety time limit.
-pub(super) struct ReachLimits<'a> {
-    pub spent: &'a mut u64,
-    pub limit: u64,
-    pub safety: std::time::Instant,
-}
-
-impl NormalOracle {
-    /// The walk of one configuration (design 61.10, part A). The nodes of the walk are the
-    /// source bodies (R61.16-1): a name with records in two files is a node for each file, so a
-    /// change of one of them reaches only the callers of that one.
-    pub(super) fn reach_config(
-        solver: &semilla_smt::Solver,
-        old: &EquivSide,
-        new: &EquivSide,
-        renames: &[(String, String)],
-        limits: ReachLimits<'_>,
-    ) -> ConfigReach {
-        let ReachLimits { spent, limit, safety } = limits;
-        let rename = Rename { renames };
-        let sources = Sources::new([old, new], rename);
-        let start = start_nodes(&start_set(old, new, renames, rename), old, new, renames, rename, &sources);
-        let graph = Graph::new([old, new], rename, &sources);
-        // The full reverse closure, with the depth and the first parent of each body.
-        let (depth, parent) = walk::reverse_closure(&start, &graph);
-        let closure: Vec<String> = depth.keys().filter(|name| !start.contains(*name)).cloned().collect();
-        // Each body of the closure is in the set to inline until the walk proves it equivalent.
-        // The set has nodes; the check reads the names of the nodes, also the old names. A name
-        // stays in the set while one of its nodes is in it.
-        let mut must: BTreeSet<String> = start.iter().cloned().collect();
-        must.extend(closure.iter().cloned());
-        let mut out = ConfigReach {
-            trait_methods: graph.trait_of.clone(),
-            ..ConfigReach::default()
-        };
-        // The order of the checks: a body after its callees in the closure; in a cycle, the
-        // body nearest to the start set first.
-        let mut walk = walk::Walk::new(closure.iter().cloned().collect(), must);
-        while !walk.pending.is_empty() {
-            let ready = walk.ready(&graph, &depth);
-            // The checks of one round run in parallel; each sees the set of the round before.
-            let snapshot: Arc<BTreeSet<String>> = Arc::new(walk::names_of(&walk.must, renames));
-            let jobs = walk.jobs(&ready, &graph, &depth, (*spent, limit, safety));
-            let round = Round {
-                solver,
-                old,
-                new,
-                renames,
-                must: &snapshot,
-                sources: &sources,
-                budget: crate::oracle::body_budget(limit, safety),
-            };
-            let results = round.checks(&jobs);
-            *spent = spent.saturating_add(results.iter().map(|(_, cost)| *cost).sum());
-            if std::env::var_os("SEMILLA_TIMING").is_some() {
-                eprintln!("[timing] a round of the walk: {} checks, {} solver steps in all", results.len(), spent);
-            }
-            walk.record(jobs, results, &parent, &mut out);
-        }
-        walk.push_stops(limit, &mut out.stops);
-        // The bodies that each changed body reaches: a chain of reached bodies that are not
-        // equivalent.
-        walk::reached_from(&start, &graph, &walk.open, &mut out);
-        out.must_inline = Arc::new(walk::names_of(&walk.must, renames));
-        out
-    }
-}
-
-/// The inputs of the checks of one round of the walk: the two sides, the set to inline, and the
-/// budget of each check.
-#[derive(Clone, Copy)]
-struct Round<'a> {
-    solver: &'a semilla_smt::Solver,
-    old: &'a EquivSide<'a>,
-    new: &'a EquivSide<'a>,
-    renames: &'a [(String, String)],
-    must: &'a Arc<BTreeSet<String>>,
-    sources: &'a Sources,
-    budget: semilla_smt::budget::Budget,
-}
-
-impl Round<'_> {
-    /// The checks of one round of the walk, in up to 8 threads: each caller with each body of
-    /// `must` inlined, and no proof by an equal MIR text.
-    fn checks(&self, jobs: &[(String, Vec<String>)]) -> Vec<(Verdict, u64)> {
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let results: std::sync::Mutex<Vec<(usize, (Verdict, u64))>> = std::sync::Mutex::new(Vec::new());
-        let threads = std::thread::available_parallelism()
-            .map_or(4, std::num::NonZero::get)
-            .clamp(1, 8)
-            .min(jobs.len());
-        std::thread::scope(|scope| {
-            for _ in 0..threads {
-                scope.spawn(|| {
-                    loop {
-                        let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let Some((name, _)) = jobs.get(at) else { break };
-                        let before = semilla_smt::budget::used();
-                        let verdict = self.one(name);
-                        let cost = semilla_smt::budget::used() - before;
-                        results
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .push((at, (verdict, cost)));
-                    }
-                });
-            }
-        });
-        let mut results = results.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
-        results.sort_by_key(|(at, _)| *at);
-        results.into_iter().map(|(_, verdict)| verdict).collect()
-    }
-
-    /// The check of one reached caller. A name with more than one source body (two packages
-    /// with a target of one kind and one name, R61.14-1) has a check for each: the name is
-    /// equivalent only if each one is, and a difference of one is the result.
-    fn one(&self, node: &str) -> Verdict {
-        let Round {
-            solver,
-            old,
-            new,
-            renames,
-            must,
-            sources,
-            budget,
-        } = *self;
-        // A node of a source body (R61.16-1): only the records of its file.
-        let name = name_of(node);
-        let bodies: Vec<&semilla_normal::BodyRecord> = new
-            .bodies(name)
-            .into_iter()
-            .filter(|record| node_file(node).is_none_or(|file| sources.file(record) == file))
-            .collect();
-        if bodies.is_empty() {
-            return Verdict::NotDecided("the new tree has no record of the body".into());
-        }
-        let mut result: Option<Verdict> = None;
-        for b in bodies {
-            let verdict = match old.find(&rename_back(name, renames), &b.target, &b.unit) {
-                None => Verdict::NotDecided("the old tree has no record of the body".into()),
-                Some(a) => {
-                    let pair = super::PairCheck {
-                        solver,
-                        old,
-                        new,
-                        renames,
-                        with_renames: true,
-                        changed: must,
-                        equal_proof: false,
-                        budget: Some(budget),
-                    };
-                    pair.check(a, b).verdict
-                }
-            };
-            let rank = |verdict: &Verdict| match verdict {
-                Verdict::Different { .. } => 2,
-                Verdict::NotDecided(_) | Verdict::NotChecked(_) | Verdict::MirChanges(_) => 1,
-                Verdict::Equivalent(_) => 0,
-            };
-            if result.as_ref().is_none_or(|known| rank(&verdict) > rank(known)) {
-                result = Some(verdict);
-            }
-        }
-        result.unwrap_or_else(|| Verdict::NotDecided("no check".into()))
     }
 }
