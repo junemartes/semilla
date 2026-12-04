@@ -1,5 +1,6 @@
 //! [R144-1] `semilla step` with a diff and no tree intent file `.semilla/intent/step.intent` is
-//! rejected, and nothing is stored. The answer names the changed files and nodes that no
+//! rejected, and nothing is stored. `semilla expand` on the working tree checks the next step as
+//! a tree step, and gives the reject when the file is missing or not accepted. The answer names the changed files and nodes that no
 //! statement maps, and the guide of the file. An option of a typed statement is removed: the
 //! step names it in one line.
 
@@ -251,4 +252,68 @@ fn the_step_with_an_intent_file_after_a_reject_is_accepted_as_the_first_step() {
         text.starts_with("accepted: step 0 \"the change\" stored in group G1 \"the change\"\n") && text.contains("result: EQUAL"),
         "{text}"
     );
+}
+
+#[test]
+fn expand_on_the_working_tree_with_no_intent_file_gives_the_reject_of_the_step() {
+    let repo = Repo::new();
+    repo.write("src/lib.rs", NEW);
+    let (text, error) = repo.run(&["expand", "--step", "0"], 2);
+    assert!(text.is_empty(), "{text}");
+    assert!(
+        error.contains("rejected: step 0 of the working tree is not a step that `semilla step` stores\n")
+            && error.contains("the step needs a tree intent file `.semilla/intent/step.intent`")
+            && error.contains("not mapped:")
+            && error.contains("src/lib.rs")
+            && error.contains("the guide of the file: `semilla intent doc`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn expand_on_the_working_tree_with_an_intent_file_that_the_check_does_not_accept_gives_the_reject() {
+    let repo = Repo::new();
+    repo.write("src/lib.rs", NEW);
+    repo.write(".semilla/intent/step.intent", FALSE);
+    let (text, error) = repo.run(&["expand", "--macros"], 2);
+    assert!(text.is_empty(), "{text}");
+    assert!(
+        error.contains("rejected: step 0 of the working tree is not a step that `semilla step` stores\n")
+            && error.contains("not stored: the check of the intent file does not give `EQUAL`")
+            && !error.contains("not mapped:"),
+        "{error}"
+    );
+}
+
+#[test]
+fn expand_on_the_working_tree_with_an_accepted_intent_file_checks_the_tree_step() {
+    let repo = Repo::new();
+    repo.write("src/lib.rs", NEW);
+    repo.write(".semilla/intent/step.intent", MAPPED);
+    let (text, _) = repo.run(&["expand", "--step", "0"], 0);
+    assert!(
+        text.starts_with("note: this machine has no record of the output of step 0")
+            && text.contains("\nstep 0  \"expand\"\n  intent file `.semilla/intent/step.intent`")
+            && text.contains("result: EQUAL: 1 statements, 0 false"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_stored_step_with_no_intent_file_is_an_error_of_each_check() {
+    let repo = Repo::new();
+    repo.write("src/lib.rs", NEW);
+    repo.write(".semilla/intent/step.intent", MAPPED);
+    repo.run(&["step", "the change"], 0);
+    // A store of an earlier version of Semilla: the stored step has no tree intent file.
+    let path = repo.path.join(".semilla/session.json");
+    let mut session: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    session["changeset"]["steps"][0].as_object_mut().unwrap().remove("agent");
+    std::fs::write(&path, session.to_string()).unwrap();
+    let line = "step 0 \"the change\" has no tree intent file `.semilla/intent/step.intent`: an earlier version of Semilla stored it, and Semilla checks only a step with a tree intent file";
+    for args in [&["verify"][..], &["status", "--wait"][..]] {
+        let output = repo.command().args(args).output().unwrap();
+        let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        assert!(!output.status.success() && text.contains(line), "semilla {args:?}\n{text}");
+    }
 }

@@ -1906,8 +1906,9 @@ impl App {
     ///   with its number, or with no `--step` while the working tree is its tree after; the
     ///   record stays until the next `semilla step`;
     /// - a stored step of the session, also of a change set that `semilla tag` closed;
-    /// - the next step: the working tree against the end of the last stored step. With no
-    ///   `--step`, the last stored step if the working tree has no change since it.
+    /// - the next step: the working tree against the end of the last stored step, with the tree
+    ///   intent file of the working tree; the file must be one that `semilla step` accepts. With
+    ///   no `--step`, the last stored step if the working tree has no change since it.
     pub(crate) fn named_step(&self, step: Option<usize>, commit: Option<&str>) -> Result<(ChangeSet, Option<String>)> {
         if let Some(rev) = commit {
             let (_, set) = self.commit_changeset(rev)?;
@@ -1952,6 +1953,8 @@ impl App {
                     set.steps.len()
                 );
             }
+            // The next step is a tree step, as `semilla step` stores it.
+            let file = self.next_step_intent(set.steps.len(), &before, &tree)?;
             let step = Step {
                 index: set.steps.len(),
                 intent: "expand".into(),
@@ -1961,7 +1964,7 @@ impl App {
                 reasons: BTreeMap::default(),
                 syntax_only: false,
                 build_check: None,
-                agent: semilla_core::AgentFacts::default(),
+                agent: semilla_core::AgentFacts { tree_intent: Some(file) },
                 tags: Vec::new(),
                 configurations: Some(self.request_list()),
             };
@@ -2395,7 +2398,16 @@ impl App {
     }
 
     /// Checks a change set, or one step of it, with the build code state of the full change set.
+    /// Semilla checks only a step with a tree intent file: a stored step with no file (a store of
+    /// an earlier version of Semilla) is an error.
     fn check_set_with(&mut self, set: &ChangeSet, require_groups: bool, code: &BuildCode) -> Result<CheckResult> {
+        if let Some(step) = set.steps.iter().find(|step| step.agent.tree_intent.is_none()) {
+            bail!(
+                "step {} {} has no tree intent file `.semilla/intent/step.intent`: an earlier version of Semilla stored it, and Semilla checks only a step with a tree intent file",
+                step.index,
+                semilla_core::text::quoted(&step.intent)
+            );
+        }
         // [R85.3-2] The list of the option of a reviewer command replaces the list of each step.
         let option_list = crate::configs::overrides(set).unwrap_or_default();
         let set = &crate::configs::listed(set);
