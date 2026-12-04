@@ -3534,11 +3534,11 @@ fn no_proof_uses_the_value_of_a_macro_that_the_tree_does_not_decide() {
     write(repo, "crates/shop-core/src/values.rs", &after);
     no_proof_uses_the_value_of_a_macro_that_the_tree_does_not_decide_intent(
         repo,
-        "rewrite { if $c { a + 1 } else { a } } => { a + 1 }\nrewrite { match $v { $..arms } } => { a + 1 }\nreplace { if OFF { a } else { a + 1 } } => { a + 1 }",
+        "rewrite { if $c { a + 1 } else { a } } => { a + 1 }\nrewrite { match $v { $..arms } } => { a + 1 }\nreplace { if OFF { a } else { $kept } } => { $kept }",
     );
     // The variable of the command does not reach the build: the result is the same.
     let output = semilla_env(repo, &["step", "fold"], &[("SEMILLA_T_X", "1")]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     let out = run(repo, &["status", "--verbose", "--wait", "600"], 0);
     for name in &names {
         let path = format!("`shop_core::values::{name}`");
