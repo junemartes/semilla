@@ -67,15 +67,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 0 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +0, moved 0, copied 0
+review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "A comment says the start value."
-  [1] add comment "// start at zero" before { let mut n = 0; }  (no own lines)
+  [1] add comment "// start at zero" before { let mut n = 0; }  (changed -0 +1)
 
 step "A comment says the start value."
   [1] add comment "// start at zero" before { let mut n = 0; }
+      src/lib.rs:7 -> 7-8 fn total
+      +    7  // start at zero
+           8  let mut n = 0;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -84,11 +87,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 0 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +0, moved 0, copied 0
+  review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
   flags: none
   contents:
   step "A comment says the start value."
-    [1] add comment "// start at zero" before { let mut n = 0; }  (no own lines)
+    [1] add comment "// start at zero" before { let mut n = 0; }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference

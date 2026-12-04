@@ -51,7 +51,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   result: COARSE: 3 statements, 0 false, 1 coarse; 0 errors of the intent file; 0 files differ
   measure: changed one to one 5 (own tokens 2); groups 1 (4 to 4); added 0; removed 0; moved 0; copied 0
   changed lines by unit: group 8, one to one 6; tokens outside a unit that is not kept: 0; coarse units 1 (unique alignment 1)
-  2 small elements are removed and added with equal tokens; say `move` where the code moved
   statement 2 (intent line 3) replace: true at "src/lib.rs" line 5
       COARSE: it pairs 4 old element(s) (src/lib.rs:5-8 param `base: u32` … expr `base + tax + fee`) with 4 new element(s) (src/lib.rs:5-8 param `base: u32` … expr `base + tax + fee`), and 3 of them have equal tokens on the two sides:
           keep: old line 5 = new line 5: `base: u32`

@@ -37,14 +37,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +2, moved 0, copied 0
+review: 1 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
 flags:
   [1] a `cfg` condition is added: #[cfg(all())] on src/lib.rs const TOP
 
 contents:
 step "TOP gets a cfg attribute and a smaller type."
   [1] add { #[cfg(all())] }  (new 1)
-  [2] replace { u32 } => { u16 }  (changed -1 +2)
+  [2] replace { u32 } => { u16 }  (changed -1 +1)
 
 step "TOP gets a cfg attribute and a smaller type."
   [1] add { #[cfg(all())] }
@@ -55,7 +55,7 @@ step "TOP gets a cfg attribute and a smaller type."
       by [1], [2]
       src/lib.rs:1 -> 1-2 const TOP
       -    1  pub const TOP: u32 = 9;
-      +    1  #[cfg(all())]
+           1  #[cfg(all())]
       +    2  pub const TOP: u16 = 9;
 === command semilla verify
 exit: 0
@@ -66,13 +66,13 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +2, moved 0, copied 0
+  review: 1 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
   flags:
     [1] a `cfg` condition is added: #[cfg(all())] on src/lib.rs const TOP
   contents:
   step "TOP gets a cfg attribute and a smaller type."
     [1] add { #[cfg(all())] }  (new 1)
-    [2] replace { u32 } => { u16 }  (changed -1 +2)
+    [2] replace { u32 } => { u16 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

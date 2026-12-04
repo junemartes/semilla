@@ -84,47 +84,62 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (add 1, replace 1); lines: new 24, removed 0, changed -1 +1, moved 0, copied 0
+review: 1 files; 2 statements (add 1, replace 1); lines: new 0, removed 0, changed -1 +33, moved 0, copied 0
 flags: none
 
 contents:
 step "Five tests of the arithmetic of `two`."
-  [1] replace { use super::two; } => { use super::*; }  (changed -1 +1)
-  [2] add { fn sum_is_four … fn rest_is_zero }  (new 24)
+  [1] replace { use super::two; } => { use super::*; }  (changed -1 +33)
+  [2] add { fn sum_is_four … fn rest_is_zero }  (see [1])
 
 step "Five tests of the arithmetic of `two`."
   [1] replace { use super::two; } => { use super::*; }
-      src/lib.rs:7 -> 7 mod tests
-      -    7  use super::two;
-      +    7  use super::*;
+      by [1], [2]
+      src/lib.rs:5-13 -> 5-45 mod tests
+           5  #[cfg(test)]
+           6  mod tests {
+      -    7      use super::two;
+      +    7      use super::*;
+           8  
+           9      #[test]
+             …
+          11          assert_eq!(two(), 2);
+          12      }
+      +   13  
+      +   14      // The sum of two calls.
+      +   15      #[test]
+      +   16      fn sum_is_four() {
+      +   17          assert_eq!(two() + two(), 4);
+      +   18      }
+      +   19  
+      +   20      // The product of two calls.
+      +   21  
+      +   22      #[test]
+      +   23      fn product_is_four() {
+      +   24          assert_eq!(two() * two(), 4);
+      +   25      }
+      +   26  
+      +   27      /// The difference of two calls.
+      +   28      #[test]
+      +   29      fn difference_is_zero() {
+      +   30          assert_eq!(two() - two(), 0);
+      +   31          assert_eq!(two(), two());
+      +   32      }
+      +   33  
+      +   34      #[test]
+      +   35      fn quotient_is_one() {
+      +   36          assert_eq!(two() / two(), 1);
+      +   37      }
+      +   38  
+      +   39  
+      +   40      // The rest of a division.
+      +   41      #[test]
+      +   42      fn rest_is_zero() {
+      +   43          assert_eq!(two() % two(), 0);
+      +   44      }
+          45  }
   [2] add { fn sum_is_four … fn rest_is_zero }
-      + src/lib.rs:14-18 mod tests > fn sum_is_four
-      +   14  // The sum of two calls.
-      +   15  #[test]
-      +   16  fn sum_is_four() {
-      +   17      assert_eq!(two() + two(), 4);
-      +   18  }
-      + src/lib.rs:22-25 mod tests > fn product_is_four
-      +   22  #[test]
-      +   23  fn product_is_four() {
-      +   24      assert_eq!(two() * two(), 4);
-      +   25  }
-      +   27  /// The difference of two calls.
-      +   28  #[test]
-      +   29  fn difference_is_zero() {
-      +   30      assert_eq!(two() - two(), 0);
-      +   31      assert_eq!(two(), two());
-      +   32  }
-      +   34  #[test]
-      +   35  fn quotient_is_one() {
-      +   36      assert_eq!(two() / two(), 1);
-      +   37  }
-      + src/lib.rs:40-44 mod tests > fn rest_is_zero
-      +   40  // The rest of a division.
-      +   41  #[test]
-      +   42  fn rest_is_zero() {
-      +   43      assert_eq!(two() % two(), 0);
-      +   44  }
+      see [1]: src/lib.rs:5-45
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -133,12 +148,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (add 1, replace 1); lines: new 24, removed 0, changed -1 +1, moved 0, copied 0
+  review: 1 files; 2 statements (add 1, replace 1); lines: new 0, removed 0, changed -1 +33, moved 0, copied 0
   flags: none
   contents:
   step "Five tests of the arithmetic of `two`."
-    [1] replace { use super::two; } => { use super::*; }  (changed -1 +1)
-    [2] add { fn sum_is_four … fn rest_is_zero }  (new 24)
+    [1] replace { use super::two; } => { use super::*; }  (changed -1 +33)
+    [2] add { fn sum_is_four … fn rest_is_zero }  (see [1])
   remaining diff: 0 hunk(s), 0 of 34 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

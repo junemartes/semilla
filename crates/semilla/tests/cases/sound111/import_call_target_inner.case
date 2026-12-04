@@ -58,18 +58,18 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 5 (own tokens 1); groups 1 (1 to 1); added 2; removed 1; moved 1; copied 0
+  measure: changed one to one 5 (own tokens 1); groups 1 (1 to 1); added 2; removed 1; moved 2; copied 0
   changed lines by unit: added 3, group 2, one to one 2, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 6 statements (add 2, move 1, remove 1, replace 2); lines: new 4, removed 1, changed -1 +1, moved 0, copied 0
+review: 1 files; 6 statements (add 2, move 1, remove 1, replace 2); lines: new 3, removed 1, changed -2 +2, moved 1, copied 0
 flags: none
 
 contents:
 step "Move pick to a new trait Pick as a default method that gives 7; the caller imports Pick."
   [1] remove { fn pick(&self) -> u32; }  (removed 1)
-  [2] add trait Pick  (new 3)
+  [2] add trait Pick  (new 2, changed -1 +1, moved 1)
   [3] move fn pick in impl { Slice for [u32] } to trait Pick  (see [2])
     [4] replace { self[0] } => { 7 }  (see [2])
   [5] add impl { Pick for [u32] }  (new 1)
@@ -84,9 +84,12 @@ step "Move pick to a new trait Pick as a default method that gives 7; the caller
         by [2], [3], [4]
         + src/lib.rs:4-8 mod seq > trait Pick
         +    4  pub trait Pick {
-               … 1 line, moved from src/lib.rs:6-6 …
+               … changed on the way, from src/lib.rs:6-8 mod seq > impl Slice for [u32] > fn pick …
+             5      fn pick(&self) -> u32 {
+        -    7          self[0]
         +    6          7
-               … 1 line, moved from src/lib.rs:8-8 …
+             7      }
+               … kept inside: 1 moved with it (param `&self`), 1 line …
         +    8  }
     [3] move fn pick in impl { Slice for [u32] } to trait Pick {
         see [2]: src/lib.rs:4-8
@@ -107,12 +110,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 6 statements (add 2, move 1, remove 1, replace 2); lines: new 4, removed 1, changed -1 +1, moved 0, copied 0
+  review: 1 files; 6 statements (add 2, move 1, remove 1, replace 2); lines: new 3, removed 1, changed -2 +2, moved 1, copied 0
   flags: none
   contents:
   step "Move pick to a new trait Pick as a default method that gives 7; the caller imports Pick."
     [1] remove { fn pick(&self) -> u32; }  (removed 1)
-    [2] add trait Pick  (new 3)
+    [2] add trait Pick  (new 2, changed -1 +1, moved 1)
     [3] move fn pick in impl { Slice for [u32] } to trait Pick  (see [2])
       [4] replace { self[0] } => { 7 }  (see [2])
     [5] add impl { Pick for [u32] }  (new 1)

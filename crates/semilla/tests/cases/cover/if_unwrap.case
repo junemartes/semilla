@@ -69,13 +69,8 @@ step "Count the values also when the list is not live."
   [1] replace { if live { $..b } } => { $..b }
       - src/lib.rs:11-16 fn total
       -   11  if live {
-             … 4 lines, kept at src/lib.rs:11-14 …
+             … 4 lines, moved to src/lib.rs:11-14 …
       -   16  }
-      moved src/lib.rs:12-14 fn total -> src/lib.rs:11-13 fn total
-          11  for x in v {
-          12      n += x;
-          13  }
-          14  n += 1;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

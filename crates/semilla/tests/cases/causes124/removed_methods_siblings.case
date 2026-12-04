@@ -104,12 +104,12 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 2 (own tokens 0); groups 0; added 1; removed 3; moved 3; copied 0
+  measure: changed one to one 2 (own tokens 0); groups 0; added 1; removed 3; moved 9; copied 0
   changed lines by unit: added 2, moved 6, removed 9; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 6 statements (add 1, move 1, remove 3, rewrite 1); lines: new 5, removed 9, changed -0 +0, moved 0, copied 0
+review: 1 files; 6 statements (add 1, move 1, remove 3, rewrite 1); lines: new 2, removed 9, changed -3 +3, moved 6, copied 0
 flags: none
 
 contents:
@@ -117,7 +117,7 @@ step "Remove the default methods of Shape, and make the methods of Sq inherent a
   [1] remove { fn area(&self) -> u32 { self.side() * self.side() } }  (removed 3)
   [2] remove { fn round(&self) -> u32 { self.side() * 4 } }  (removed 3)
   [3] remove { fn half(&self) -> u32 { self.side() / 2 } }  (removed 3)
-  [4] add impl { Sq }  (new 5)
+  [4] add impl { Sq }  (new 2, changed -3 +3, moved 6)
   [5] move { fn area(&self) … fn half(&self) … } to impl { Sq }  (see [4])
     [6] rewrite { fn $f:ident } => { pub fn $f }  (see [4])
 
@@ -141,12 +141,24 @@ step "Remove the default methods of Shape, and make the methods of Sq inherent a
       by [4], [5], [6]
       + src/lib.rs:13-23 impl Sq
       +   13  impl Sq {
+             … changed on the way, from src/lib.rs:20-22 impl Shape for Sq > fn area …
+      -   20      fn area(&self) -> u32 {
       +   14      pub fn area(&self) -> u32 {
-             … 2 lines, moved from src/lib.rs:21-22; now inside a new function at src/lib.rs:14 …
+          15          self.0 * self.0
+          16      }
+             … kept inside: 2 moved with it (param `&self`, expr `self.0 * self. …`), 2 lines …
+             … changed on the way, from src/lib.rs:23-25 impl Shape for Sq > fn round …
+      -   23      fn round(&self) -> u32 {
       +   17      pub fn round(&self) -> u32 {
-             … 2 lines, moved from src/lib.rs:24-25; now inside a new function at src/lib.rs:17 …
+          18          self.0 * 4
+          19      }
+             … kept inside: 2 moved with it (param `&self`, expr `self.0 * 4`), 2 lines …
+             … changed on the way, from src/lib.rs:26-28 impl Shape for Sq > fn half …
+      -   26      fn half(&self) -> u32 {
       +   20      pub fn half(&self) -> u32 {
-             … 2 lines, moved from src/lib.rs:27-28; now inside a new function at src/lib.rs:20 …
+          21          self.0 / 2
+          22      }
+             … kept inside: 2 moved with it (param `&self`, expr `self.0 / 2`), 2 lines …
       +   23  }
   in impl {  Shape for Sq  }
     [5] move { fn area(&self) … fn half(&self) … } to impl { Sq } {
@@ -161,14 +173,14 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 6 statements (add 1, move 1, remove 3, rewrite 1); lines: new 5, removed 9, changed -0 +0, moved 0, copied 0
+  review: 1 files; 6 statements (add 1, move 1, remove 3, rewrite 1); lines: new 2, removed 9, changed -3 +3, moved 6, copied 0
   flags: none
   contents:
   step "Remove the default methods of Shape, and make the methods of Sq inherent and public."
     [1] remove { fn area(&self) -> u32 { self.side() * self.side() } }  (removed 3)
     [2] remove { fn round(&self) -> u32 { self.side() * 4 } }  (removed 3)
     [3] remove { fn half(&self) -> u32 { self.side() / 2 } }  (removed 3)
-    [4] add impl { Sq }  (new 5)
+    [4] add impl { Sq }  (new 2, changed -3 +3, moved 6)
     [5] move { fn area(&self) … fn half(&self) … } to impl { Sq }  (see [4])
       [6] rewrite { fn $f:ident } => { pub fn $f }  (see [4])
   remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no statement (an accepted tree intent file states each changed line)

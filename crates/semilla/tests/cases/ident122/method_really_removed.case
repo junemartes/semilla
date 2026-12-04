@@ -99,14 +99,6 @@ step "Move the square root of Big to a module and remove the cube root."
           11  }
       [3] remove fn cbrt
           see [2]: src/big.rs:14-20
-          - src/big.rs:14-20 impl Big > fn cbrt
-          -   14  pub fn cbrt(&self) -> u64 {
-          -   15      let mut r = 0;
-          -   16      while (r + 1) * (r + 1) * (r + 1) <= self.v {
-          -   17          r += 1;
-          -   18      }
-          -   19      r
-          -   20  }
   file "src/big/roots.rs"
     [4] add { use super::Big; }
         + src/big/roots.rs:1 item `use super::Big;`
