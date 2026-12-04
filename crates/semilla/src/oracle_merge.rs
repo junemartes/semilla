@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use semilla_core::causes::CallPlace;
 use semilla_core::treejudge::Lines;
 use semilla_verify::{BodyComparison, BodyStatus};
 
@@ -25,11 +26,12 @@ pub(super) fn body_ranges(prepared: &PreparedSets) -> BTreeMap<(String, (String,
 
 /// [R139-1] [R139-2] The places of each body by its name, from the N0 records of the two trees:
 /// the lines of the span of its definition on each side, and, for a body from a macro expansion,
-/// the lines of the outermost macro call. An old body has the name that the rename map of the
+/// the lines of the outermost macro call. [R147-4] The second value has the file and the byte
+/// range of that call on each side. An old body has the name that the rename map of the
 /// compare gives it (a body that a tree step removes has its old name with the end of R149-4),
 /// as its result has.
-pub(super) fn body_places(prepared: &PreparedSets) -> BTreeMap<String, Vec<Lines>> {
-    let mut places: BTreeMap<String, BTreeSet<Lines>> = BTreeMap::new();
+pub(super) fn body_places(prepared: &PreparedSets) -> BTreeMap<String, (Vec<Lines>, Vec<CallPlace>)> {
+    let mut places: BTreeMap<String, (BTreeSet<Lines>, BTreeSet<CallPlace>)> = BTreeMap::new();
     let sides = prepared
         .iter()
         .flat_map(|(state, _)| [(Some(&state.renames), &state.sides.before), (None, &state.sides.after)]);
@@ -47,9 +49,17 @@ pub(super) fn body_places(prepared: &PreparedSets) -> BTreeMap<String, Vec<Lines
             };
             let own = lines((&span.file, span.line_start, span.line_end));
             let call = span.call.as_ref().map(|(file, first, last)| lines((file, *first, *last)));
-            places.entry(name.clone()).or_default().extend(std::iter::once(own).chain(call));
+            let entry = places.entry(name.clone()).or_default();
+            entry.0.extend(std::iter::once(own).chain(call));
+            // [R147-4] The outermost macro call of a body that a macro makes.
+            entry
+                .1
+                .extend(span.call_bytes.as_ref().map(|(file, start, end)| (old, file.clone(), (*start, *end))));
         });
-    places.into_iter().map(|(name, lines)| (name, lines.into_iter().collect())).collect()
+    places
+        .into_iter()
+        .map(|(name, (lines, calls))| (name, (lines.into_iter().collect(), calls.into_iter().collect())))
+        .collect()
 }
 
 /// [R141-1] The pairs of the definitions that each old body names, by the name of the body after
@@ -182,8 +192,9 @@ pub(super) struct Merged {
     /// The control flow graphs of each body, for each configuration (design 60).
     graphs: BTreeMap<BodyKey, Vec<semilla_verify::flow::GraphPair>>,
     ranges: BTreeMap<(String, (String, usize)), (usize, usize)>,
-    /// [R139-1] The places of each body by its name (see [`body_places`]).
-    places: BTreeMap<String, Vec<Lines>>,
+    /// [R139-1] [R147-4] The places and the macro calls of each body by its name (see
+    /// [`body_places`]).
+    places: BTreeMap<String, (Vec<Lines>, Vec<CallPlace>)>,
     /// [R141-1] The pairs of the definitions that each body names (see [`body_names`]).
     pub(super) names: BTreeMap<String, Vec<String>>,
     /// The keys of a name of `two_files` with no source file: no span (see `KeyOf::key`).
@@ -191,7 +202,7 @@ pub(super) struct Merged {
 }
 
 impl Merged {
-    pub(super) fn new(ranges: BTreeMap<(String, (String, usize)), (usize, usize)>, places: BTreeMap<String, Vec<Lines>>) -> Merged {
+    pub(super) fn new(ranges: BTreeMap<(String, (String, usize)), (usize, usize)>, places: BTreeMap<String, (Vec<Lines>, Vec<CallPlace>)>) -> Merged {
         Merged {
             ranges,
             places,
@@ -334,10 +345,11 @@ impl Merged {
                 let (name, place) = key;
                 let span = place.or_else(|| self.spans.get(&name).filter(|_| by_name).cloned());
                 let range = span.as_ref().and_then(|span| self.ranges.get(&(name.clone(), span.clone())).copied());
-                let places = self.places.get(&name).cloned().unwrap_or_default();
+                let (places, calls) = self.places.get(&name).cloned().unwrap_or_default();
                 BodyComparison {
                     names: self.names.get(&name).cloned().unwrap_or_default(),
                     places,
+                    calls,
                     graphs,
                     span,
                     status,

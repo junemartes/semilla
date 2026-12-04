@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use super::{CallResult, DirectKind, Outcome};
+use super::{CallResult, Outcome};
 
 impl Outcome {
     /// The text of the outcome.
@@ -38,12 +38,7 @@ impl Outcome {
             [Some(old), None] => (format!("{old} (removed)"), "removed"),
             [None, None] => ("no place in the source".to_string(), "changed"),
         };
-        let form = match call.kind.as_str() {
-            "bang" => format!("{}!", call.name),
-            "derive" => format!("#[derive({})]", call.name),
-            "attr" => format!("#[{}]", call.name),
-            kind => format!("{kind} {}", call.name),
-        };
+        let form = call.form();
         let mut out = format!(
             "\n`{}` at {place}\n  call: `{form}`\n  direct changes: {}\n  expansion: {expansion}\n  made items: {}\n",
             call.name,
@@ -73,14 +68,7 @@ impl Outcome {
         let lines: Vec<String> = call
             .direct
             .iter()
-            .map(|direct| {
-                let what = match &direct.kind {
-                    DirectKind::Definition(path) => format!("the definition of the macro `{path}` changes"),
-                    DirectKind::ProcCrate(name) => format!("the code of the proc macro crate `{name}` changes"),
-                    DirectKind::Input => "the input of the call changes".to_string(),
-                };
-                format!("[{}] {what}", direct.statement)
-            })
+            .map(|direct| format!("[{}] {}", direct.statement, direct.kind.words()))
             .collect();
         if lines.is_empty() { "none".to_string() } else { lines.join("; ") }
     }

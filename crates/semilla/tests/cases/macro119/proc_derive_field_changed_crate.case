@@ -187,17 +187,10 @@ step 0  "the change"
         differs: `pm::count` (pm/src/lib.rs:4): same structure: 1 changed `construct` point; MIR changes
               ~ construct `{name}` (pm/src/lib.rs:-15, pm/src/lib.rs:15): callees −`core::fmt::Arguments::<'_>::new::<44, 2>` +`core::fmt::Arguments::<'_>::new::<48, 2>`
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `format!("impl {name} {{ pub fn count() -> usize {{ {fields} + 0 }} }}")` (pm/src/lib.rs:15): changed literal `"impl {0} {{ pub fn count() -> usize {{ {1} }} }}"` → `"impl {0} {{ pub fn count() -> usize {{ {1} + 0 }} }}"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]
-    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `probe::Point::count` (probe/src/main.rs:1): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; no edit in the body; MIR changes
-              + check `overflow: pm::Count` (probe/src/main.rs:1)
-              + arrow check `overflow: pm::Count` (probe/src/main.rs:1) → return (probe/src/main.rs:1) (ok)
-              + arrow check `overflow: pm::Count` (probe/src/main.rs:1) → panic `overflow` (probe/src/main.rs:1) (fail)
-              + panic `overflow` (probe/src/main.rs:1)
-              + arrow entry (probe/src/main.rs:1) → check `overflow: pm::Count` (probe/src/main.rs:1)
-              − arrow entry (probe/src/main.rs:-1) → return (probe/src/main.rs:-1)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `derive `pm::Count`` (probe/src/main.rs:1): deleted statement `1` at `probe::Point::count/tail` [semantics]; added statement `2 + 0` at `probe::Point::count/tail` [semantics]
+        macro call `format!` at pm/src/lib.rs:15: expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand pm/src/lib.rs:15 --step 0`
+        macro call `#[derive]` at probe/src/main.rs:1: expansion changed, after [1] the code of the proc macro crate `pm` changes; [2] the input of the call changes; makes 1 item(s); changed definitions: `pm::Count`: proc macro crate `pm`: the step changes `pm/src/lib.rs`; made bodies with a compiled difference: `probe::Point::count`; texts: `semilla expand probe/src/main.rs:1 --step 0`
+    [2] no body: no pair of the statement is in a body or holds one
+        macro call `#[derive]` at probe/src/main.rs:1: expansion changed, after [1] the code of the proc macro crate `pm` changes; [2] the input of the call changes; makes 1 item(s); changed definitions: `pm::Count`: proc macro crate `pm`: the step changes `pm/src/lib.rs`; made bodies with a compiled difference: `probe::Point::count`; texts: `semilla expand probe/src/main.rs:1 --step 0`
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::main` (probe/src/main.rs:7): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
               + check `overflow: p.x + p.y` (probe/src/main.rs:9)
@@ -216,8 +209,9 @@ step 0  "the change"
               + arrow call `probe::Point::count` (probe/src/main.rs:9) → check `overflow: p.x + p.y` (probe/src/main.rs:9) (return)
               − arrow call `probe::Point::count` (probe/src/main.rs:-8) → construct `{}` (probe/src/main.rs:-8) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `println!("{} {}", Point::count(), p.x + p.y)` (probe/src/main.rs:9): changed expression `p.x` → `p.x + p.y` at `expansion/S0/body/S0/args[0]/args[2]` [semantics]
-  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+        macro call `println!` at probe/src/main.rs:9 (old: probe/src/main.rs:8): expansion changed, after [4] the input of the call changes; makes 0 item(s); texts: `semilla expand probe/src/main.rs:9 --step 0`
+  map check: 3 compiled difference(s): 2 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `probe::Point::count` (probe/src/main.rs:1): possible cause [1], [2] (the macro call `#[derive]` at probe/src/main.rs:1 makes the body); graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 4 statements · build code changed from step 0
@@ -227,7 +221,7 @@ result: accepted · 1 step · 4 statements · build code changed from step 0
    ├─ ~ [1] replace { "impl {name} {{ pub fn count() -> usize {{ {fields} }} }}" } => { "impl {name} {{ pub fn count() -> usize {{ {fields} + 0 }} }}" }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed pm/src/lib.rs:3-16 fn count -> pm/src/lib.rs:3-16 fn count
    │  └─ ~ changed pm/src/lib.rs:15-15 expr `format!("impl {name} {{ pub fn count() -> usize {{ {fields} }} }}"). …` -> pm/src/lib.rs:15-15 expr `format!("impl {name} {{ pub fn count() -> usize {{ {fields} + 0 }} } …). …`
-   ├─ ~ [2] add { y: i32 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   ├─ ~ [2] add { y: i32 }   (no body: no pair of the statement is in a body or holds one)
    │  ├─ ~ changed probe/src/main.rs:1-4 struct Point -> probe/src/main.rs:1-5 struct Point
    │  └─ + added probe/src/main.rs:4-4 field `y: i32`
    ├─ ~ [3] add { y: 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)

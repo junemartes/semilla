@@ -12,7 +12,16 @@ use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_syntax::Workspace;
 
 use super::{CallResult, Direct, DirectKind, MadeItems, Outcome, TreeMap, Versions};
-use crate::expand::{ExpansionUnit, Scratch};
+use crate::expand::ExpansionUnit;
+
+/// A folder that a test removes at its end.
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 /// The two trees of two texts of a library root.
 fn trees(old: &str, new: &str) -> [Workspace; 2] {

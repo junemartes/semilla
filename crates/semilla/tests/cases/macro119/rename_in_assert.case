@@ -124,9 +124,8 @@ step 0  "the change"
         public API: `probe::NewError` changes, and a different crate can use it (in `<probe::NewError as core::cmp::PartialEq>::eq`, `<probe::NewError as core::fmt::Debug>::fmt`)
         public API: `probe::OldError` changes, and a different crate can use it (in `<probe::NewError as core::cmp::PartialEq>::eq`, `<probe::NewError as core::fmt::Debug>::fmt`)
         public API: `probe::first` changes, and a different crate can use it (in `probe::first`)
-        expansion changed `derive `Debug`` (src/lib.rs:1): trait impl `<OldError as ::core::fmt::Debug>` removed with: `fn fmt` (the public API can change: a different crate can use the item) [removed]; trait impl `<NewError as ::core::fmt::Debug>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added]
-        expansion changed `derive `PartialEq`` (src/lib.rs:1): trait impl `<OldError as ::core::cmp::PartialEq>` removed with: `fn eq` (the public API can change: a different crate can use the item) [removed]; trait impl `<OldError as ::core::marker::StructuralPartialEq>` removed (the public API can change: a different crate can use the item) [removed]; trait impl `<NewError as ::core::cmp::PartialEq>` added with: `fn eq` (the public API can change: a different crate can use the item) [added]; trait impl `<NewError as ::core::marker::StructuralPartialEq>` added (the public API can change: a different crate can use the item) [added]
-        expansion changed `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:16): changed expression `[]` → `[0][..0]` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]/operand` [semantics]; changed path `OldError::Empty` → `NewError::Empty` at `expansion/S0/body/S0/scrutinee/elems[1]/operand/args[0]` [semantics]; changed literal `"an empty list"` → `"the empty list"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]
+        macro call `#[derive]` at src/lib.rs:1: expansion changed, after [1] the input of the call changes; makes 3 item(s); new `impl ::core::cmp::PartialEq for NewError`, `impl ::core::fmt::Debug for NewError`, `impl ::core::marker::StructuralPartialEq for NewError`; removed `impl ::core::cmp::PartialEq for OldError`, `impl ::core::fmt::Debug for OldError`, `impl ::core::marker::StructuralPartialEq for OldError`; texts: `semilla expand src/lib.rs:1 --step 0`
+        macro call `#[test]` at src/lib.rs:14: expansion changed, after [1] the input of the call changes; [2] the input of the call changes; [3] the input of the call changes; makes 2 item(s); texts: `semilla expand src/lib.rs:14 --step 0`
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::empty_list` (src/lib.rs:15): graph changes: +1 call, 1 changed condition, 1 changed panic call, +2 arrows, −1 arrow; MIR changes
               + call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16)
@@ -136,7 +135,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:15) → call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16)
               − arrow entry (src/lib.rs:-15) → call `probe::first` (src/lib.rs:-16)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:16): changed expression `[]` → `[0][..0]` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]/operand` [semantics]; changed path `OldError::Empty` → `NewError::Empty` at `expansion/S0/body/S0/scrutinee/elems[1]/operand/args[0]` [semantics]; changed literal `"an empty list"` → `"the empty list"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]
+        macro call `#[test]` at src/lib.rs:14: expansion changed, after [1] the input of the call changes; [2] the input of the call changes; [3] the input of the call changes; makes 2 item(s); texts: `semilla expand src/lib.rs:14 --step 0`
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::empty_list` (src/lib.rs:15): graph changes: +1 call, 1 changed condition, 1 changed panic call, +2 arrows, −1 arrow; MIR changes
               + call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16)
@@ -146,7 +145,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:15) → call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16)
               − arrow entry (src/lib.rs:-15) → call `probe::first` (src/lib.rs:-16)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:16): changed expression `[]` → `[0][..0]` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]/operand` [semantics]; changed path `OldError::Empty` → `NewError::Empty` at `expansion/S0/body/S0/scrutinee/elems[1]/operand/args[0]` [semantics]; changed literal `"an empty list"` → `"the empty list"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]
+        macro call `#[test]` at src/lib.rs:14: expansion changed, after [1] the input of the call changes; [2] the input of the call changes; [3] the input of the call changes; makes 2 item(s); texts: `semilla expand src/lib.rs:14 --step 0`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

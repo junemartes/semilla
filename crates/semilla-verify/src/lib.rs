@@ -115,6 +115,10 @@ pub struct BodyComparison {
     /// the outermost macro call. Empty: no record gives a place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<semilla_core::treejudge::Lines>,
+    /// [R147-4] For a body that a macro call makes: the outermost macro call on each side where
+    /// the body is, from the records of the driver. Empty: no macro call makes the body.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<semilla_core::causes::CallPlace>,
     /// [R141-1] The pairs of the definitions that the old body names: each entry `OLD → NEW` of
     /// the rename map of the compare whose old path is in the MIR text of the old body.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1308,7 +1312,6 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
             }
             .spotlights();
         }
-        semilla_core::timing::phase("the facts of the expanded code", || expand::apply(input, bodies, exprs, &mut plain));
         macro_module_spotlight(input, &mut plain.report);
         twin_notes(twin_moves, &mut plain.report);
         macro_compare(input, bodies, &mut plain);
@@ -1326,6 +1329,10 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         semilla_core::timing::phase(causes::PHASE, || causes::apply(input, &mut plain));
         // [R106.23-1] The map check, after the classes of the compiled differences.
         semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut plain));
+        // [R147-4] [R147-5] The changed pairs of macro calls and the call of each made body.
+        if let (Some(macros), Some(compiled)) = (plain.macros.as_deref(), plain.report.compiled.as_mut()) {
+            macros.judge(&plain.bodies, [input.before, input.after], compiled);
+        }
         return plain;
     }
     // [R92.2-1] The pairs of the renamed and the moved items come before the check of the step
@@ -1342,7 +1349,7 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
     no_compare_result(input.step, &mut outcome.report);
     semilla_core::timing::phase("the positions of the facts", || positions::assign(input, &mut outcome));
     semilla_core::timing::phase("the flow graphs and the equal-MIR checks", || flow::apply(input, bodies, &mut outcome));
-    semilla_core::timing::phase("the facts of the expanded code", || expand::apply(input, bodies, exprs, &mut outcome));
+    semilla_core::timing::phase("the facts of the expanded code", || expand::apply(input, bodies, &mut outcome));
     macro_module_spotlight(input, &mut outcome.report);
     twin_notes(twin_moves, &mut outcome.report);
     macro_compare(input, bodies, &mut outcome);
@@ -3880,13 +3887,6 @@ pub(crate) fn use_leaves(tree: &semilla_syntax::rs::UseTree, prefix: &[String], 
 /// definition of the compiler the answer is the cause: no text rule decides.
 pub(crate) fn api_reach(workspace: &Workspace, path: &str) -> Reach {
     let Some(item) = workspace.items.get(path) else { return Reach::No };
-    // [R114-5] The virtual crate of an expansion compare: the made items of the call give the
-    // answer. An item with no answer of the compiler waits.
-    if let Some(made) = workspace.made_public.get()
-        && item.kind != semilla_syntax::ItemKind::Use
-    {
-        return made.get(path).map_or(Reach::Waits, |public| Reach::of(Ok(*public)));
-    }
     // [R114-6] A `use` line has no definition: the names of its import decide.
     if item.kind == semilla_syntax::ItemKind::Use {
         return reexport::Exports::of(workspace).line_reach(item);

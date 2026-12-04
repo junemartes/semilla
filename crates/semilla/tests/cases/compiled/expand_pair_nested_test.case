@@ -2,9 +2,9 @@ note: batch 10c2, item 1: test files with nested calls (`one_of!(x, [set![0, 1],
 rule+: R72.1-1
 rule-: R72.1-1
 must_not_match: \((tests|examples|benches)/sets\.rs:-?\d+\): expansion (added|removed)
-must_match: expansion added `bump!\(v\)` \(src/lib\.rs:4\)
-must_match: expansion removed `bump!\(v\)` \(src/lib\.rs:-3\)
-must_match: expansion changed `bump!\(v\)` \(src/lib\.rs:5\)
+must_match: macro call `bump!` at src/lib\.rs:4 \(added\): expansion added
+must_match: macro call `bump!` at src/lib\.rs:3 \(removed\): expansion removed
+must_match: macro call `bump!` at src/lib\.rs:5: expansion changed
 command: verify
 === both Cargo.toml
 [package]
@@ -136,6 +136,9 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        macro call `bump!` at src/lib.rs:4 (added): expansion added, after [1] the definition of the macro `bump` changes; [3] the input of the call changes; makes 0 item(s); changed definitions: `bump`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:4 --step 0`
+        macro call `bump!` at src/lib.rs:5: expansion changed, after [1] the definition of the macro `bump` changes; makes 0 item(s); changed definitions: `bump`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:5 --step 0`
+        macro call `bump!` at src/lib.rs:3 (removed): expansion removed, after [1] the definition of the macro `bump` changes; [2] the input of the call changes; makes 0 item(s); changed definitions: `bump`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:-3 --step 0`
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::pick` (src/lib.rs:3): graph changes: −1 check, −1 panic, +1 arrow, −3 arrows; MIR changes
               − check `overflow: v + 1` (src/lib.rs:-3)
@@ -145,7 +148,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:3) → return (src/lib.rs:3)
               − arrow entry (src/lib.rs:-3) → check `overflow: v + 1` (src/lib.rs:-3)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion removed `bump!(v)` (src/lib.rs:-3): 1 line(s) of code
+        macro call `bump!` at src/lib.rs:3 (removed): expansion removed, after [1] the definition of the macro `bump` changes; [2] the input of the call changes; makes 0 item(s); changed definitions: `bump`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:-3 --step 0`
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::keep` (src/lib.rs:4): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
               + check `overflow: v + 2` (src/lib.rs:4)
@@ -155,10 +158,9 @@ step 0  "the change"
               + arrow entry (src/lib.rs:4) → check `overflow: v + 2` (src/lib.rs:4)
               − arrow entry (src/lib.rs:-4) → return (src/lib.rs:-4)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion added `bump!(v)` (src/lib.rs:4): 1 line(s) of code
+        macro call `bump!` at src/lib.rs:4 (added): expansion added, after [1] the definition of the macro `bump` changes; [3] the input of the call changes; makes 0 item(s); changed definitions: `bump`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:4 --step 0`
   map check: 3 compiled difference(s): 2 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::base` (src/lib.rs:5): possible cause [1] (the expansion of a macro call); same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `bump!(v)` changes (semilla expand src/lib.rs:5 --step 0)
-    expansion changed `bump!(v)` (src/lib.rs:5): changed literal `1` → `2` at `expansion/rhs` [semantics]; no pair of a statement is at its place
+    indirect: `shop::base` (src/lib.rs:5): possible cause [1] (the body names a changed definition; the expansion of a macro call in the body changes); same structure: 1 changed check; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements

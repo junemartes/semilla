@@ -123,7 +123,7 @@ step 0  "the change"
               − arrow branch `(mode, s.is_empty())` (src/lib.rs:-10) → call `<alloc::string::String as core::fmt::Write>::write_str` (src/lib.rs:-14) (depot::Mode::Plain)
               − arrow call `<alloc::string::String as core::fmt::Write>::write_str` (src/lib.rs:-14) → try `f.write_str(s)?` (src/lib.rs:-14) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion removed `write!(f, "reset")` (src/lib.rs:-11): 1 line(s) of code
+        macro call `write!` at src/lib.rs:11 (removed): expansion removed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:-11 --step 0`
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::show` (src/lib.rs:9): graph changes: +2 calls, +1 try, −2 calls, −1 try, 1 changed `try` point, +6 arrows, −7 arrows; MIR changes
               + try `f.write_str("[")?` (src/lib.rs:13); callees `<core::result::Result<(), core::fmt::Error> as core::ops::try_trait::FromResidual<core::result::Result<!, core::fmt::Error>>>::from_residual`, `<core::result::Result<(), core::fmt::Error> as core::ops::try_trait::Try>::branch`

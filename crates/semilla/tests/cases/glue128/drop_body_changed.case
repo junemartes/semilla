@@ -82,7 +82,7 @@ step 0  "the change"
         differs: `<k::Noisy as core::ops::drop::Drop>::drop` (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         public API: `<k::Noisy as core::ops::drop::Drop>::drop` changes, and a different crate can use it (in `<k::Noisy as core::ops::drop::Drop>::drop`)
-        expansion changed `println!("two")` (src/lib.rs:7): changed literal `"one\n"` → `"two\n"` at `expansion/S0/body/S0/args[0]/args[0]` [semantics]
+        macro call `println!` at src/lib.rs:7: expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:7 --step 0`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

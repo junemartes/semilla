@@ -2,7 +2,7 @@ note: batch 10c2, item 1: a workspace with two packages; the step changes only `
 rule+: R72.1-1
 rule-: R72.1-1
 must_not_match: \(depot/src/(lib|main)\.rs:-?\d+\): expansion (added|removed)
-must_match: expansion changed `twice!\(<\(u8, u8, u8\)>::size\(\)\)` \(shop/src/lib\.rs:5\)
+must_match: macro call `twice!` at shop/src/lib\.rs:5: expansion changed
 command: verify
 === both Cargo.toml
 [workspace]
@@ -114,7 +114,7 @@ step 0  "the change"
               ~ call `<(u8, u8) as depot::Size>::size` → `<(u8, u8, u8) as depot::Size>::size` (shop/src/lib.rs:-5, shop/src/lib.rs:5)
               ~ check `overflow: <(u8, u8)>::size() * 2` → `overflow: <(u8, u8, u8)>::size() * 2` (shop/src/lib.rs:-5, shop/src/lib.rs:5)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `twice!(<(u8, u8, u8)>::size())` (shop/src/lib.rs:5): changed path `<(u8, u8)>::size` → `<(u8, u8, u8)>::size` at `expansion/lhs/callee` [semantics]
+        macro call `twice!` at shop/src/lib.rs:5: expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand shop/src/lib.rs:5 --step 0`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

@@ -87,8 +87,8 @@ step 0  "the change"
         equal: `shop::total` (src/lib.rs:1): equivalent (proved by equal MIR)
         equal: `shop::total::{closure#1}` (src/lib.rs:3): equal MIR text at n0
         equal: `shop::total::{closure#2}` (src/lib.rs:6): equal MIR text at n0
-        expansion changed `assert_eq!(s, 4)` (src/lib.rs:4): changed expression `xs.iter().map(|x| x * 2).sum::<i32>()` → `s` at `expansion/S0/body/S0/scrutinee/elems[0]/operand` [semantics]
-        expansion changed `assert_eq!(s, 6)` (src/lib.rs:7): changed expression `xs.iter().map(|x| x * 3).sum::<i32>()` → `s` at `expansion/S0/body/S0/scrutinee/elems[0]/operand` [semantics]
+        macro call `assert_eq!` at src/lib.rs:4 (old: src/lib.rs:3): expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:4 --step 0`
+        macro call `assert_eq!` at src/lib.rs:7 (old: src/lib.rs:5): expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:7 --step 0`
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

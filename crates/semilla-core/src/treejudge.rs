@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::causes::{CauseClass, CompiledDifference};
+use crate::causes::{CauseClass, ChangedCall, CompiledDifference, MadeBy};
 use crate::report::{Fact, StepReport};
 
 /// A range of lines of one file of one tree.
@@ -78,6 +78,9 @@ impl Lines {
 /// The dependence of a difference with no class whose body names a changed definition.
 const NAMES_A_CHANGED_DEFINITION: &str = "the body names a changed definition";
 
+/// [R147-4] The dependence of a difference whose body holds a macro call with a changed expansion.
+const HELD_CALL: &str = "the expansion of a macro call in the body changes";
+
 /// The compiled differences of a step with the statements of the pairs at the places of each
 /// body, and the statements of the entries that the cause rules name for each indirect
 /// difference.
@@ -88,6 +91,8 @@ struct Found<'a> {
     /// [R142-7] The statements of the pairs inside the places of each changed definition with
     /// no compiled difference of its own, the text of its places, and the names in its places.
     defined: &'a BTreeMap<&'a str, (BTreeSet<usize>, String, &'a [String])>,
+    /// [R147-4] The changed pairs of macro calls of the step.
+    calls: &'a [ChangedCall],
 }
 
 /// The state of the walk over the causes of one compiled difference.
@@ -141,7 +146,9 @@ impl<'a> Found<'a> {
         let Some(cause) = walk.by_name.get(name).copied() else {
             return;
         };
-        if let Some(direct) = self.direct.get(name).filter(|direct| !direct.is_empty()) {
+        // [R147-4] A body that a macro call makes has the direct changes of its call.
+        let own = cause.made.as_ref().map_or_else(BTreeSet::new, |made| self.call_statements(made));
+        if let Some(direct) = self.direct.get(name).or(Some(&own)).filter(|direct| !direct.is_empty()) {
             walk.statements.extend(direct.iter().copied());
             return;
         }
@@ -153,8 +160,99 @@ impl<'a> Found<'a> {
         walk.work.extend(cause.named.iter().map(String::as_str));
     }
 
+    /// [R147-4] The statements of the direct changes of each changed pair of macro calls whose call
+    /// is inside a place of a body.
+    fn held_calls(&self, places: &[Lines]) -> BTreeSet<usize> {
+        self.calls
+            .iter()
+            .filter(|call| call.lines.iter().any(|lines| places.iter().any(|place| lines.inside(place))))
+            .flat_map(|call| call.direct.iter().map(|(statement, _)| *statement))
+            .collect()
+    }
+
+    /// [R147-2] The statements of the direct changes of the call of a made body.
+    fn call_statements(&self, made: &MadeBy) -> BTreeSet<usize> {
+        made.call
+            .and_then(|at| self.calls.get(at))
+            .map_or_else(BTreeSet::new, |call| call.direct.iter().map(|(statement, _)| *statement).collect())
+    }
+
+    /// [R147-4] A body that a macro call makes is never in a statement. When its compiled code
+    /// differs, the difference is indirect: its possible causes are the direct changes of its call
+    /// and the causes of the walk. With none, the cause is the changed definition that the record
+    /// names, or the build input of the compiled level; else the difference is a mismatch.
+    fn made(&self, difference: &CompiledDifference, made: &MadeBy) -> TreeDifference {
+        let call = made.call.and_then(|at| self.calls.get(at));
+        let maker = call.map_or_else(
+            || "a macro call with an equal expansion makes the body".to_string(),
+            |call| format!("the macro call `{}` at {} makes the body", call.call, call.place),
+        );
+        let (walk, open) = self.causes(difference);
+        let own = self.call_statements(made);
+        let walk_by = match difference.class {
+            CauseClass::Indirect => difference.by.clone(),
+            _ => NAMES_A_CHANGED_DEFINITION.to_string(),
+        };
+        let by = if walk.is_empty() { maker.clone() } else { format!("{maker}; {walk_by}") };
+        let record = call.filter(|call| !call.record.is_empty());
+        let (class, by) = match (own.is_empty() && walk.is_empty(), record) {
+            (false, _) => (CauseClass::Indirect, by),
+            (true, Some(call)) => (CauseClass::Build, format!("{maker}: {}", call.record.join("; "))),
+            (true, None) if difference.class == CauseClass::Build => (CauseClass::Build, difference.by.clone()),
+            (true, None) => {
+                let open = if open.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "; no pair of the intent file is in a changed definition that the body names: {}",
+                        open.join(", ")
+                    )
+                };
+                (CauseClass::Unknown, format!("{maker}, and no statement changes the call directly{open}"))
+            }
+        };
+        TreeDifference {
+            body: difference.body.clone(),
+            place: difference.place.clone(),
+            class,
+            statements: own.union(&walk).copied().collect(),
+            by,
+            line: String::new(),
+        }
+    }
+
+    /// [R147-4] A body that holds a macro call in its own code whose expansion changes has the
+    /// direct changes of that call as possible causes when no pair is in the body.
+    fn with_held(&self, difference: &CompiledDifference, causes: BTreeSet<usize>) -> (CompiledDifference, BTreeSet<usize>) {
+        let held = self.held_calls(&difference.places);
+        let class = if held.is_empty() || difference.class == CauseClass::Direct {
+            difference.class
+        } else {
+            CauseClass::Indirect
+        };
+        let by = match (class == difference.class, causes.is_empty()) {
+            (true, _) => difference.by.clone(),
+            (false, true) => HELD_CALL.to_string(),
+            (false, false) => format!("{NAMES_A_CHANGED_DEFINITION}; {HELD_CALL}"),
+        };
+        let causes: BTreeSet<usize> = if difference.class == CauseClass::Direct {
+            causes
+        } else {
+            causes.union(&held).copied().collect()
+        };
+        let found = CompiledDifference {
+            class,
+            by,
+            ..difference.clone()
+        };
+        (found, causes)
+    }
+
     /// One compiled difference with its statements.
     fn difference(&self, difference: &CompiledDifference) -> TreeDifference {
+        if let Some(made) = &difference.made {
+            return self.made(difference, made);
+        }
         let direct = self.direct.get(difference.body.as_str()).cloned().unwrap_or_default();
         // [R139-3] A difference with no class whose body names a changed definition is indirect
         // by that definition.
@@ -164,6 +262,8 @@ impl<'a> Found<'a> {
             CauseClass::Indirect | CauseClass::Unknown | CauseClass::Build => self.causes(difference),
             CauseClass::Direct => (BTreeSet::new(), Vec::new()),
         };
+        let (held, causes) = self.with_held(difference, causes);
+        let difference = &held;
         let (class, statements, by) = match (direct.is_empty(), difference.class, causes.is_empty()) {
             (false, _, _) => (CauseClass::Direct, direct, String::new()),
             (true, CauseClass::Build, true) => (CauseClass::Build, BTreeSet::new(), difference.by.clone()),
@@ -282,22 +382,7 @@ impl Judge<'_> {
     #[must_use]
     pub fn judgment(&self) -> Option<Judgment> {
         let compiled = self.report.compiled.as_ref()?;
-        // [R143-12] A body with an equal MIR text changes only by a changed callee: unless the
-        // compiled level gives it the class "direct" (its changed callee is its own closure,
-        // R124-3), it is no difference of the pairs at its place, and the walk gives its
-        // statements.
-        let same_text: BTreeSet<&str> = compiled
-            .pairs
-            .iter()
-            .filter(|pair| pair.verdict == SAME_TEXT)
-            .map(|pair| pair.name.as_str())
-            .collect();
-        let direct: BTreeMap<&str, BTreeSet<usize>> = compiled
-            .differences
-            .iter()
-            .filter(|difference| difference.class == CauseClass::Direct || !same_text.contains(difference.body.as_str()))
-            .map(|difference| (difference.body.as_str(), self.statements_at(&difference.places)))
-            .collect();
+        let direct = self.direct(compiled);
         // [R141-2] The entries of the cause rules of an indirect difference: a changed definition
         // with no compiled difference of its own (a type, a field) is a reason of its own.
         let entries: BTreeMap<&str, BTreeSet<usize>> = compiled
@@ -315,6 +400,7 @@ impl Judge<'_> {
             direct: &direct,
             entries: &entries,
             defined: &defined,
+            calls: &compiled.calls,
         };
         let differences: Vec<TreeDifference> = compiled.differences.iter().map(|difference| found.difference(difference)).collect();
         let flow: BTreeMap<&str, &crate::report::FlowBody> = self
@@ -345,7 +431,7 @@ impl Judge<'_> {
                 )
             })
             .collect();
-        let notes = self.notes(&compiled.pairs);
+        let notes = self.notes(compiled);
         let coded: BTreeSet<usize> = self.pairs.iter().flat_map(|pair| pair.statements.iter().copied()).collect();
         let statements = self
             .statements
@@ -390,6 +476,29 @@ impl Judge<'_> {
         })
     }
 
+    /// [R139-1] [R143-12] [R147-4] The statements at the places of each compiled difference that
+    /// can be in a statement: no body that a macro makes, and no body with an equal MIR text
+    /// unless the compiled level gives it the class "direct".
+    fn direct<'c>(&self, compiled: &'c crate::causes::CompiledCauses) -> BTreeMap<&'c str, BTreeSet<usize>> {
+        // [R143-12] A body with an equal MIR text changes only by a changed callee: unless the
+        // compiled level gives it the class "direct" (its changed callee is its own closure,
+        // R124-3), it is no difference of the pairs at its place, and the walk gives its
+        // statements.
+        let same_text: BTreeSet<&str> = compiled
+            .pairs
+            .iter()
+            .filter(|pair| pair.verdict == SAME_TEXT)
+            .map(|pair| pair.name.as_str())
+            .collect();
+        compiled
+            .differences
+            .iter()
+            .filter(|difference| difference.made.is_none())
+            .filter(|difference| difference.class == CauseClass::Direct || !same_text.contains(difference.body.as_str()))
+            .map(|difference| (difference.body.as_str(), self.statements_at(&difference.places)))
+            .collect()
+    }
+
     /// [R142-7] [R143-6] The statements, the places, and the names of each changed definition
     /// with no compiled difference of its own.
     fn defined<'c>(&self, compiled: &'c crate::causes::CompiledCauses) -> BTreeMap<&'c str, (BTreeSet<usize>, String, &'c [String])> {
@@ -411,9 +520,10 @@ impl Judge<'_> {
 
     /// [R141-4] The spotlights and the changed macro expansions of the compiled level, each with
     /// the statements of its place. A spotlight names each body that holds its place or that its
-    /// place holds (an added function with its doc line); an expansion is at the line of its
-    /// macro call.
-    fn notes(&self, bodies: &[crate::causes::BodyPair]) -> Vec<(BTreeSet<usize>, String)> {
+    /// place holds (an added function with its doc line). [R147-5] A changed pair of macro calls
+    /// goes under the statements of its direct changes, or under the step when it has none.
+    fn notes(&self, compiled: &crate::causes::CompiledCauses) -> Vec<(BTreeSet<usize>, String)> {
+        let bodies = &compiled.pairs;
         let spotlights = self.report.tree_spotlights.iter().map(|spotlight| {
             let holders: BTreeSet<&str> = bodies
                 .iter()
@@ -428,38 +538,11 @@ impl Judge<'_> {
             };
             (spotlight.statements.iter().copied().collect::<BTreeSet<usize>>(), text)
         });
-        let expansions = self
-            .report
-            .flow
-            .iter()
-            .flat_map(|flow| &flow.expansions)
-            .filter(|site| site.result != "expansion equal")
-            .map(|site| {
-                let (file, line) = site.place.rsplit_once(':').unwrap_or((site.place.as_str(), "0"));
-                let at = Lines {
-                    old: line.starts_with('-'),
-                    file: file.to_string(),
-                    first: line.trim_start_matches('-').parse().unwrap_or(0),
-                    last: line.trim_start_matches('-').parse().unwrap_or(0),
-                };
-                let facts = if site.facts.is_empty() {
-                    String::new()
-                } else {
-                    format!(": {}", site.facts.join("; "))
-                };
-                (
-                    self.statements_at(&[at]),
-                    // The call in one pair of backticks: a call text in backticks loses its own
-                    // pair, a text with a code span inside it (`derive `Debug``) keeps it.
-                    format!(
-                        "{} `{}` ({}){facts}",
-                        site.result,
-                        site.call.strip_prefix('`').and_then(|call| call.strip_suffix('`')).unwrap_or(&site.call),
-                        site.place
-                    ),
-                )
-            });
-        spotlights.chain(expansions).collect()
+        let calls = compiled.calls.iter().map(|call| {
+            let statements: BTreeSet<usize> = call.direct.iter().map(|(statement, _)| *statement).collect();
+            (statements, call.note(self.report.step))
+        });
+        spotlights.chain(calls).collect()
     }
 
     /// [R139-1] [R139-2] The statements of the pairs whose places are inside a place of a body;
@@ -1026,6 +1109,8 @@ mod tests {
         );
     }
 
+    // [R147-5] A changed pair of macro calls goes under the statements of its direct changes; with
+    // none, under the step.
     #[test]
     fn a_spotlight_and_a_changed_expansion_show_under_the_statement_at_their_place() {
         let pairs = [PairPlaces {
@@ -1040,21 +1125,23 @@ mod tests {
             kind: "spotlight".into(),
             why: "unsafe code".into(),
         };
-        let site = |place: &str| crate::report::ExpansionSite {
-            call: "twice!(x)".into(),
+        let call = |place: &str, direct: Vec<(usize, String)>| ChangedCall {
+            call: "twice!".into(),
             place: place.into(),
-            result: "expansion changed".into(),
-            ..crate::report::ExpansionSite::default()
+            command: place.into(),
+            expansion: "changed".into(),
+            direct,
+            ..ChangedCall::default()
         };
         let report = StepReport {
             // Negative: a spotlight in no body names its place.
             tree_spotlights: vec![spotlight(4, vec![1]), spotlight(30, vec![1])],
-            flow: Some(crate::report::FlowReport {
-                // Negative: a call at no pair of a statement shows in the section of the step.
-                expansions: vec![site("src/lib.rs:4"), site("src/lib.rs:40")],
-                ..crate::report::FlowReport::default()
-            }),
             compiled: Some(CompiledCauses {
+                // Negative: a call with no direct change shows in the section of the step.
+                calls: vec![
+                    call("src/lib.rs:4", vec![(1, "the input of the call changes".into())]),
+                    call("src/lib.rs:40", Vec::new()),
+                ],
                 pairs: vec![crate::causes::BodyPair {
                     name: "shop::price".into(),
                     places: vec![lines(false, 3, 5)],
@@ -1076,9 +1163,76 @@ mod tests {
             [
                 "spotlight: unsafe code (in `shop::price`)",
                 "spotlight: unsafe code (src/lib.rs:30)",
-                "expansion changed `twice!(x)` (src/lib.rs:4)"
+                "macro call `twice!` at src/lib.rs:4: expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:4 --step 0`"
             ]
         );
-        assert_eq!(judgment.notes, ["expansion changed `twice!(x)` (src/lib.rs:40)"]);
+        assert_eq!(
+            judgment.notes,
+            [
+                "macro call `twice!` at src/lib.rs:40: expansion changed, no direct change; makes 0 item(s); texts: `semilla expand src/lib.rs:40 --step 0`"
+            ]
+        );
+    }
+
+    // [R147-4] A body that a macro call makes is never in a statement: its difference is indirect
+    // with the direct changes of its call; with none, the changed definition of the record gives
+    // the class "no cause in the source"; with neither, it is a mismatch. A body with its own
+    // place in a statement keeps the statement.
+    #[test]
+    fn a_made_body_is_indirect_by_the_direct_changes_of_its_call() {
+        let pairs = [PairPlaces {
+            statements: vec![1],
+            places: vec![lines(false, 9, 9)],
+            copy: false,
+            ..PairPlaces::default()
+        }];
+        let made = |body: &str, call: Option<usize>| CompiledDifference {
+            made: Some(MadeBy { call }),
+            ..difference(body, lines(false, 9, 9), CauseClass::Direct, &[])
+        };
+        let report = StepReport {
+            compiled: Some(CompiledCauses {
+                differences: vec![
+                    made("shop::first", Some(0)),
+                    made("shop::second", Some(1)),
+                    made("shop::third", None),
+                    difference("shop::own", lines(false, 8, 10), CauseClass::Direct, &[]),
+                ],
+                calls: vec![
+                    ChangedCall {
+                        direct: vec![(1, "the input of the call changes".into())],
+                        ..ChangedCall::default()
+                    },
+                    ChangedCall {
+                        record: vec!["`pm::Named`: the crate `pm` of the macro changes".into()],
+                        ..ChangedCall::default()
+                    },
+                ],
+                ..CompiledCauses::default()
+            }),
+            ..StepReport::default()
+        };
+        let judgment = Judge {
+            report: &report,
+            pairs: &pairs,
+            statements: &[1],
+        }
+        .judgment()
+        .unwrap_or_default();
+        let classes: Vec<(CauseClass, Vec<usize>)> = judgment
+            .differences
+            .iter()
+            .map(|difference| (difference.class, difference.statements.clone()))
+            .collect();
+        assert_eq!(
+            classes,
+            [
+                (CauseClass::Indirect, vec![1]),
+                (CauseClass::Build, Vec::new()),
+                (CauseClass::Unknown, Vec::new()),
+                (CauseClass::Direct, vec![1]),
+            ]
+        );
+        assert_eq!(judgment.statements[0].bodies.len(), 1);
     }
 }

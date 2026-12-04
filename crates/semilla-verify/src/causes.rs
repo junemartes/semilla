@@ -540,6 +540,7 @@ impl Causes<'_> {
             body: body.name.clone(),
             place,
             places: body.places.clone(),
+            made: (!body.calls.is_empty()).then(semilla_core::causes::MadeBy::default),
             ..CompiledDifference::default()
         };
         // [R124-3] An edit in a body with an equal MIR text changes none of its own code: the
@@ -853,7 +854,8 @@ struct TreeEqual<'a> {
 
 impl TreeEqual<'_> {
     /// Each body with equal compiled code that a pair of a statement is inside, with its
-    /// proof. Empty for a step with no tree intent file.
+    /// proof. Empty for a step with no tree intent file. [R147-4] A body that a macro call makes
+    /// is never in a statement.
     fn bodies(&self) -> Vec<semilla_core::causes::EqualBody> {
         let outcome = self.outcome;
         let Some(pairs) = &outcome.report.tree_pairs else {
@@ -863,7 +865,7 @@ impl TreeEqual<'_> {
         outcome
             .bodies
             .iter()
-            .filter(|body| !compiled_change(body, &outcome.bodies, &outcome.verdicts))
+            .filter(|body| !compiled_change(body, &outcome.bodies, &outcome.verdicts) && body.calls.is_empty())
             .filter(|body| stated.iter().any(|pair| pair.inside(&body.places)))
             .map(|body| semilla_core::causes::EqualBody {
                 body: body.name.clone(),

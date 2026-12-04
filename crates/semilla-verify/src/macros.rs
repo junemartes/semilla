@@ -18,6 +18,7 @@
 
 mod class;
 mod direct;
+mod notes;
 mod result;
 #[cfg(test)]
 mod tests;
@@ -27,7 +28,7 @@ use std::collections::BTreeMap;
 
 use semilla_core::macros::{MacroRecord, Region};
 use semilla_core::treejudge::PairPlaces;
-use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
+use semilla_core::treeorigins::TokenOrigins;
 use semilla_syntax::Workspace;
 use semilla_syntax::tree::Pos;
 
@@ -198,6 +199,9 @@ impl<'a> FileIndex<'a> {
     }
 }
 
+/// The file and the byte range of an old call.
+type OldPlace = (String, (usize, usize));
+
 /// The pairs of calls of two units: the index of the call on each side.
 type CallPairs = Vec<[Option<usize>; 2]>;
 
@@ -291,17 +295,6 @@ impl<'a> Side<'a> {
         self.files.get(file)?.item(start, end)
     }
 
-    /// [R147-1] The smallest call of the side whose place holds a byte range of a file.
-    fn holder(&self, file: &str, (start, end): (usize, usize)) -> Option<usize> {
-        self.calls
-            .iter()
-            .enumerate()
-            .filter_map(|(index, call)| Some((index, call.place.as_ref()?)))
-            .filter(|(_, (at, from, to))| at == file && *from <= start && end <= *to)
-            .min_by_key(|(_, (_, from, to))| to - from)
-            .map(|(index, _)| index)
-    }
-
     /// The kind of the expansion of a call and the name of its macro.
     fn name(&self, call: &Call) -> (String, String) {
         self.record.expansion(call.top).map_or_default(|found| (found.k.clone(), found.n.clone()))
@@ -346,25 +339,22 @@ impl CallMap<'_> {
     }
 
     /// [R147-1] The old call of a new call: the one old call that holds each old token of the new
-    /// call, in the order of the old file. `None`: a statement writes each token of the call, the
-    /// old tokens are in two old calls or out of order, or the step has no tree intent file.
+    /// call, in the order of the old file (`TokenOrigins::old_range`, the one source of the rule
+    /// for the calls and for the made bodies of R149-3). `None`: a statement writes each token of
+    /// the call, the old tokens are in two old calls or out of order, or the step has no tree
+    /// intent file.
     fn partner(&self, sides: &[Side<'_>; 2], new: usize) -> Option<usize> {
         let (file, start, end) = sides[1].calls[new].place.as_ref()?;
-        let olds: Vec<(String, (usize, usize))> = self
-            .origins?
-            .range(file, (*start, *end))
-            .into_iter()
-            .filter_map(|origin| match origin {
-                TokenOrigin::Old { file, bytes } => Some((file, bytes)),
-                TokenOrigin::Made(_) => None,
-            })
+        let olds: Vec<(usize, OldPlace)> = sides[0]
+            .calls
+            .iter()
+            .enumerate()
+            .filter_map(|(index, call)| call.place.as_ref().map(|(at, from, to)| (index, (at.clone(), (*from, *to)))))
             .collect();
-        let in_order = olds.windows(2).all(|two| two[0].0 == two[1].0 && two[0].1.1 <= two[1].1.0);
-        let holders: std::collections::BTreeSet<Option<usize>> = olds.iter().map(|(file, bytes)| sides[0].holder(file, *bytes)).collect();
-        match holders.into_iter().collect::<Vec<_>>().as_slice() {
-            [Some(old)] if in_order => Some(*old),
-            _ => None,
-        }
+        let places: Vec<OldPlace> = olds.iter().map(|(_, place)| place.clone()).collect();
+        let found = self.origins?.old_range(file, (*start, *end), &places)?;
+        let at = places.iter().position(|place| std::ptr::eq(place, found))?;
+        Some(olds[at].0)
     }
 
     /// [R147-1] The pairs of the calls with no place. Such a call belongs to its owner by the

@@ -36,6 +36,7 @@ impl BodyOracle for FakeBodies {
             .0
             .iter()
             .map(|(name, status)| BodyComparison {
+                calls: Vec::new(),
                 graphs: Vec::new(),
                 name: name.clone(),
                 span: None,
@@ -2118,6 +2119,7 @@ impl BodyOracle for CallBodies {
             .0
             .iter()
             .map(|(name, status, _)| BodyComparison {
+                calls: Vec::new(),
                 graphs: Vec::new(),
                 name: name.to_string(),
                 span: None,
@@ -2642,6 +2644,7 @@ impl BodyOracle for ExternalCalls {
             .0
             .iter()
             .map(|(name, status, _)| BodyComparison {
+                calls: Vec::new(),
                 graphs: Vec::new(),
                 name: name.to_string(),
                 span: None,
@@ -3112,6 +3115,7 @@ fn the_final_assertion_finds_a_changed_body_with_no_owner() {
     let (_d, ws) = load("pub fn g() -> u32 {\n    1\n}\n");
     let step = step(vec![]);
     let bodies = vec![BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: "demo::g".into(),
         span: None,
@@ -3242,6 +3246,7 @@ fn run_spans(
 
 fn body(name: &str, file: &str, line: usize, status: BodyStatus) -> BodyComparison {
     BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: name.into(),
         span: Some((file.into(), line)),
@@ -4219,6 +4224,7 @@ impl BodyOracle for MemberBodies {
             .0
             .iter()
             .map(|(name, status, _)| BodyComparison {
+                calls: Vec::new(),
                 graphs: Vec::new(),
                 name: name.to_string(),
                 span: None,
@@ -5052,6 +5058,7 @@ fn fact_notes(facts: &[semilla_core::report::Fact]) -> String {
 /// sees goes to the note of a fact. A call that Semilla cannot see into goes to no output.
 fn config_causes(old: &Workspace, new: &Workspace) -> String {
     let mut bodies = vec![BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: "demo::f".into(),
         span: None,
@@ -5240,6 +5247,7 @@ fn an_impl_under_cfg_of_a_trait_of_another_crate_makes_its_type_opaque() {
     let (_d1, after) = load(&src.replace("{ a == b }", "{ b == a }").replace("{ a + 1 }", "{ 1 + a }"));
     let opaque = crate::opaque::Opaque::new(&before, &after);
     let body = |name: &str, status: BodyStatus| BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: name.to_string(),
         span: None,
@@ -5295,6 +5303,7 @@ fn the_items_of_the_build_configuration_are_opaque_inputs() {
 
     // A body with a text edit: a hard name stops the proof. Each new use is in the list.
     let body = |name: &str, status: BodyStatus| BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: name.to_string(),
         span: None,
@@ -5500,6 +5509,7 @@ fn the_exact_rule_uses_the_kind_and_the_scope_of_a_name() {
     );
     let opaque = crate::opaque::Opaque::new(&before, &after);
     let body = |name: &str, status: BodyStatus| BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: name.to_string(),
         span: None,
@@ -5553,6 +5563,7 @@ fn an_inner_cfg_attr_puts_no_item_under_cfg_and_a_note_has_a_name() {
     // removes no item. Before, each item of the crate was an item under `cfg`, and each body
     // with a text edit got the note "this body uses code that a `cfg` attribute can change".
     let body = |name: &str, status: BodyStatus| BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: name.to_string(),
         span: None,
@@ -5818,6 +5829,7 @@ fn a_name_from_a_macro_expansion_is_a_use() {
 fn a_name_from_an_expansion_belongs_to_its_macro_call() {
     let (_d0, before) = load(EXPANDED_SRC);
     let body = |name: &str, status: BodyStatus| BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: name.to_string(),
         span: None,
@@ -5935,6 +5947,7 @@ fn the_spotlight_rule_uses_the_token_diff() {
     let (_d1, after) = load(&edits);
     let opaque = crate::opaque::Opaque::new(&before, &after);
     let body = |name: &str| BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: name.to_string(),
         span: None,
@@ -6275,6 +6288,7 @@ impl BodyOracle for StatusFacts {
             .0
             .iter()
             .map(|(name, status)| BodyComparison {
+                calls: Vec::new(),
                 graphs: Vec::new(),
                 name: name.to_string(),
                 span: span(name),
@@ -6654,6 +6668,7 @@ fn equal_code_in_only_some_configurations_is_a_note() {
     let after = before.replace("let b = a;\n    b\n}\npub fn g", "a\n}\npub fn g");
     let names = |list: &[&str]| list.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
     let partial = |name: &str| BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: name.into(),
         span: None,
@@ -6693,6 +6708,7 @@ fn equal_code_in_only_some_configurations_is_a_note() {
     // A folded fact names the item of the note of one member.
     let all = before.replace("    let b = a;\n    b\n", "    a\n");
     let none = BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: "demo::g".into(),
         span: None,
@@ -6721,6 +6737,7 @@ fn equal_code_in_only_some_configurations_is_a_note() {
         before,
         &after,
         &Comparisons(vec![BodyComparison {
+            calls: Vec::new(),
             graphs: Vec::new(),
             name: "demo::f".into(),
             span: None,
@@ -6746,6 +6763,7 @@ fn a_condition_that_semilla_did_not_check_is_a_note() {
     let before = "pub fn f(a: u64) -> u64 {\n    let b = a;\n    b\n}\n";
     let after = before.replace("let b = a;\n    b\n", "a\n");
     let body = |status: BodyStatus, config: &[&str], stopped: &[&str]| BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: "demo::f".into(),
         span: None,
@@ -7938,6 +7956,7 @@ fn the_spotlight_of_an_include_call_names_the_file() {
     // The uses come from the MIR records.
     let body = |uses: &[&str]| {
         SpanBodies(vec![BodyComparison {
+            calls: Vec::new(),
             graphs: Vec::new(),
             name: "demo::f".into(),
             span: None,
@@ -8189,6 +8208,7 @@ const UNDER_CFG_NOTE: &str = "this body uses `BASE` (its signature uses `Word`),
 /// The first test below makes sure that an edit of the body gets the note with this source.
 fn under_cfg_bodies(status: &BodyStatus) -> Comparisons {
     let body = |name: &str| BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: name.into(),
         span: Some(("src/lib.rs".into(), 11)),
@@ -9975,6 +9995,7 @@ fn run_elements(before: &str, after: &str, claims: Vec<Claim>, oracle: &ElementB
 
 fn changed_body(name: &str, old: Vec<MirElement>, new: Vec<MirElement>) -> BodyComparison {
     BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: name.into(),
         span: None,
@@ -10053,6 +10074,7 @@ fn a_body_with_no_edit_names_the_node_of_each_changed_element() {
         &ElementBodies(vec![
             body,
             BodyComparison {
+                calls: Vec::new(),
                 graphs: Vec::new(),
                 name: "demo::g".into(),
                 ..changed_body("demo::g", Vec::new(), Vec::new())

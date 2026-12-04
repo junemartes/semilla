@@ -1179,6 +1179,7 @@ mod tests {
     fn a_proof_with_a_gap_gets_the_strict_result_and_the_gap_text() {
         let (_dir, ws) = load("fa = []\nfb = []\n");
         let body = |name: &str, status: BodyStatus| BodyComparison {
+            calls: Vec::new(),
             graphs: Vec::new(),
             name: name.to_string(),
             status,
@@ -1270,6 +1271,7 @@ mod tests {
             proof: Vec::new(),
         };
         let body = |line: usize, range: (usize, usize)| BodyComparison {
+            calls: Vec::new(),
             graphs: Vec::new(),
             name: BODY.to_string(),
             status: equal.clone(),
@@ -1360,6 +1362,7 @@ mod tests {
         // flag of the status. The list has a gap for the two atoms.
         let (_dir, ws) = load("fa = []\nfb = []\n");
         let body = |status: BodyStatus| BodyComparison {
+            calls: Vec::new(),
             graphs: Vec::new(),
             name: BODY.to_string(),
             status,
@@ -1475,6 +1478,7 @@ mod tests {
         // that stays with the added configuration.
         let (_dir, ws) = load("fa = []\nfb = []\n");
         let body = |name: &str, status: BodyStatus| BodyComparison {
+            calls: Vec::new(),
             graphs: Vec::new(),
             name: name.to_string(),
             status,

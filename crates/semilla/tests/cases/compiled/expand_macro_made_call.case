@@ -1,6 +1,6 @@
 note: batch 10c2, item 2: a macro that defines a macro; the call `make!{@inner …}` that the made macro makes has the place of the call in the source that starts the chain
 rule+: R63.9-3 R73.2-1
-must_match: `make!\{@inner \$name \(\$d\) => \( \$d\(\$d x\),\* \) \}` from `sum!\(1, 2\)` \(src/lib\.rs:12\)
+must_match: macro call `sum!` at src/lib\.rs:12: expansion changed, after \[1\] the definition of the macro `make` changes
 must_not_match: no item
 must_not_match: indirect change
 command: verify
@@ -84,9 +84,9 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-  map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
-    ! map check mismatch: `depot::total` (src/lib.rs:12): no pair of the intent file holds a cause that the dependence data names
-    expansion changed `make!{@inner $name ($d) => ( $d($d x),* ) }` from `sum!(1, 2)` (src/lib.rs:12): changed expression `0 + 1 + 2` → `1 * 1 * 2` at `expansion` [semantics]; no pair of a statement is at its place
+        macro call `sum!` at src/lib.rs:12: expansion changed, after [1] the definition of the macro `make` changes; makes 0 item(s); changed definitions: `make`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:12 --step 0`
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::total` (src/lib.rs:12): possible cause [1] (the expansion of a macro call in the body changes); same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement

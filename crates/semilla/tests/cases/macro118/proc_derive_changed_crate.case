@@ -1,5 +1,5 @@
 note: macro data: a derive of a proc macro of the workspace whose crate changes (open: a changed definition)
-must_match: map check mismatch: `probe::Tagged::name`
+must_match: indirect: `probe::Tagged::name` \(probe/src/main.rs:1\): possible cause \[1\]
 command: expand --macros --step 0
 command: verify
 === both Cargo.toml
@@ -144,10 +144,10 @@ step 0  "the change"
         differs: `pm::named` (pm/src/lib.rs:4): same structure: 1 changed `construct` point; MIR changes
               ~ construct `{name}` (pm/src/lib.rs:-14, pm/src/lib.rs:14): callees −`core::fmt::Arguments::<'_>::new::<54, 1>` +`core::fmt::Arguments::<'_>::new::<55, 1>`
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}")` (pm/src/lib.rs:14): changed literal `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}"` → `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}!\" }} }}"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]
-  map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
-    ! map check mismatch: `probe::Tagged::name` (probe/src/main.rs:1): no edit in the body, and the dependence data names no entry and no build input
-    expansion changed `derive `pm::Named`` (probe/src/main.rs:1): changed literal `"Tagged"` → `"Tagged!"` at `probe::Tagged::name/tail` [semantics]; no pair of a statement is at its place
+        macro call `format!` at pm/src/lib.rs:14: expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand pm/src/lib.rs:14 --step 0`
+        macro call `#[derive]` at probe/src/main.rs:1: expansion changed, after [1] the code of the proc macro crate `pm` changes; makes 1 item(s); changed definitions: `pm::Named`: proc macro crate `pm`: the step changes `pm/src/lib.rs`; made bodies with a compiled difference: `probe::Tagged::name`; texts: `semilla expand probe/src/main.rs:1 --step 0`
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `probe::Tagged::name` (probe/src/main.rs:1): possible cause [1] (the macro call `#[derive]` at probe/src/main.rs:1 makes the body); same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement · build code changed from step 0

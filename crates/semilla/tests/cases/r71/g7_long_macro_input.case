@@ -129,17 +129,16 @@ step 0  "the change"
     [1] replace { 82 } => { 77777 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `shop::TABLE` (src/lib.rs:3): same graph; no edit in the body; MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `table!( 0, 7, 14, 21, 28, 35, 42, 49, 56, 63, 70, 77, 84, 91, 98, 105, 112, 119, 126, 133, 140, 147, 154, 161, 168, 175, 182, 189, 196, 203, 210, 217, 224, 231, 238, 245, 252, 259, 266, 273, 280, 287,…` (src/lib.rs:7): value of `shop::TABLE` changed at the index 300 (of 600 elements): `82` → `77777` (the public API can change: a different crate can use the item) [semantics]
-  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+    [1] no body: no pair of the statement is in a body or holds one
+        macro call `table!` at src/lib.rs:7: expansion changed, after [1] the input of the call changes; makes 1 item(s); made bodies with a compiled difference: `shop::TABLE`; texts: `semilla expand src/lib.rs:7 --step 0`
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::TABLE` (src/lib.rs:3): possible cause [1] (the macro call `table!` at src/lib.rs:7 makes the body); same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
 ~ change set
 └─ ~ step 0 "Change one number of the table."
-   └─ ~ [1] replace { 82 } => { 77777 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   └─ ~ [1] replace { 82 } => { 77777 }   (no body: no pair of the statement is in a body or holds one)
       └─ ~ changed src/lib.rs:7-38 item `table!( 0, 7 …` -> src/lib.rs:7-38 item `table!( 0, 7 …`
 

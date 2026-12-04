@@ -143,31 +143,26 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
         spotlight: inactive code: no checked configuration compiles the code (`#[cfg(test)]` at src/lib.rs:5) (src/lib.rs:7)
-        expansion changed `#[test]` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
     [2] no code: no pair of the statement is in Rust code
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         spotlight: inactive code: no checked configuration compiles the code (`#[cfg(test)]` at src/lib.rs:5) (src/lib.rs:10)
-        expansion changed `#[test]` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `#[test]` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
     [5] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `#[test]` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
     [6] no code: no pair of the statement is in Rust code
     [7] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::first` (src/lib.rs:17): same structure: 1 changed condition, 1 changed check; MIR changes
               ~ check `overflow: helper() * 2` → `overflow: helper() * 3` (src/lib.rs:-16, src/lib.rs:19)
               ~ branch `assert_eq!(helper() * 2, 4)` → `assert_eq!(helper() * 3, 6)` (src/lib.rs:-16, src/lib.rs:19)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `#[test]` (src/lib.rs:16): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
-        expansion changed `assert_eq!(helper() * 3, 6)` (src/lib.rs:19): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/rhs` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
-        expansion changed `#[test]` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        macro call `#[test]` at src/lib.rs:16 (old: src/lib.rs:14): expansion changed, after [7] the input of the call changes; makes 2 item(s); only the context of the call changes: a value that the macro makes at the call (`#[test]`); texts: `semilla expand src/lib.rs:16 --step 0`
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+    macro call `#[test]` at src/lib.rs:22 (old: src/lib.rs:19): expansion changed, no direct change; makes 2 item(s); only the context of the call changes: a value that the macro makes at the call (`#[test]`); texts: `semilla expand src/lib.rs:22 --step 0`; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 7 statements
