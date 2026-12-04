@@ -1,0 +1,146 @@
+step "The view computes the changed lines one time, and a diff of the view never keeps a changed line." {
+    file "crates/semilla-transform/src/viewcover.rs" {
+        doc file "crates/semilla-transform/src/viewcover.rs"
+        add { use crate::textdiff::TextDiff; }
+        doc field extra
+        // The changed lines of the smallest voters, for the view.
+        add fn changed_lines
+        move { let frame = … ; let pairs = review.pairs.list(&frame); } => { let pairs = self.list(); } to fn list in impl { Cover<'_> } {
+            rewrite { review.$f } => { self.review.$f }
+            replace { let pairs = $e; } => { $e }
+        }
+        move { ballots.iter() … .collect() } => { self.wanted(&ballots, &texts) } to fn wanted in impl { Cover<'_> } {
+        }
+        in fn lines {
+            replace { let wanted: BTreeSet<SideLine> = $e; } => { let wanted = $e; }
+        }
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        add { pub(crate) changed_lines: BTreeSet<crate::viewcover::SideLine> }
+        add { changed_lines: crate::viewcover::Cover { review: self }.changed_lines() }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        wrap { pairs.same_line((&ofile, ol), (&nfile, nl)) } => { { let changed = &self.changed_lines; … && !changed.contains(&(true, ofile.clone(), ol)) && !changed.contains(&(false, nfile.clone(), nl)) } }
+    }
+}
+
+step "A removed node prints only the lines that the view does not show already." {
+    file "crates/semilla-transform/src/review.rs" {
+        doc fn removed_node
+        add { let lines = self.once(lines); } after { let lines = self.full(at, true); }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        in fn once { add { pub(crate) } }
+    }
+}
+
+step "A plain comment line above old code that moves joins the moved run of the view." {
+    file "crates/semilla-transform/src/viewfold.rs" {
+        // The new comment above `let raw` holds the old sentence; the old comment above `let lined` goes.
+        comment "A line with no token joins" => ""
+        add { let raw: … ; let next: … ; } before { let lined: Vec<Lined> = … ; }
+        replace { span.into_iter() } => { raw.into_iter().zip(next) }
+        replace { |$a, ($l, $t)| $b } => { |$a, (($l, $t, class), next)| $b }
+        replace { let class = class_of(line); } => { let class = match (class, next) { (Class::Blank, Some(next @ Class::Carried(..))) if !text.trim().is_empty() => next, (Class::Blank, _) => last.clone(), (class, _) => class, }; }
+        replace { if class != Class::Blank { *last = class; } } => { *last = class.clone(); }
+        replace { Some((line, text, last.clone())) } => { Some((line, text, class)) }
+    }
+}
+
+step "A new text diff of two files gives the changed lines; an extra line of `lines` is a printed line that is no line of this text diff." {
+    add file "crates/semilla-transform/src/textdiff.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod textdiff; }
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        add { pub(crate) renames: BTreeMap<String, String> }
+        add { renames: renames.clone() }
+    }
+    file "crates/semilla-transform/src/viewcover.rs" {
+        // The lines of the text diff of each file of the pairs.
+        add fn diffed
+        add { let diffed = self.diffed(&pairs); } before { let extra = … ; }
+        replace { !wanted.contains(*line) } => { !diffed.contains(*line) }
+    }
+}
+
+step "When a Rust file differs, `pairs` and `review` print the check, then the pairs or the view of the equal files and the names of the files left out." {
+    file "crates/semilla-transform/src/coarse.rs" {
+        add { pub(crate) left_out: Vec<String> }
+        add { let left_out = Checker::left_out(&new, &outcome); }
+        rewrite { Checker::not_run($t, &new, &outcome) } => { Checker::not_run($t, &left_out) }
+        add { left_out }
+        in fn not_run {
+            remove { kept: &Files }
+            remove { outcome: &Outcome }
+            add { left: &[String] }
+        }
+        move { let left: Vec<&String> = … ; } => { } to fn left_out in impl { Checker<'_> } after { fn not_run … } {
+            replace { let left: Vec<&String> = $e.collect(); } => { $e.cloned().collect() }
+        }
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        move { Review { … } } => { self.view_of(pairs) } to fn view_of in impl { Verdict<'_> } after { fn view … } {
+        }
+        // The pairs text and the measure of the equal files, and the files left out.
+        add fn part_pairs_text
+        // The review view of the equal files, and the files left out.
+        add fn part_review
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        doc fn after_check
+        add { let part = … ; if let Some((text, left)) = part { … } }
+    }
+}
+
+step "`inventory` compares the parts of a unit by their tokens with no end `,`, and names the first token that differs." {
+    file "crates/semilla-transform/src/inventory.rs" {
+        add { type Part = (String, usize, String); }
+        // True for the end `,` of a list.
+        add fn end_comma
+        in fn texts {
+            rewrite { $r.filter(keep) } => { $r.filter(keep).filter(|i| !Pair::end_comma(src, *i)) }
+        }
+        in fn leaf {
+            add comment "// A part compares by its tokens, with no end `,`: the spaces and the separator of a\n// list do not count, as in the compare of the check." before { let show = … ; }
+            replace { |$s, $r| ($p, $l) } => { |$s, $r| { let end = if src.tokens.toks[hi - 1].text == "," { hi - 1 } else { hi }; let key: Vec<&str> = src.tokens.toks[lo..end].iter().map(|tok| tok.text.as_str()).collect(); (key.join("\u{0}"), $l, $p) } }
+            rewrite { (text, line) } => { (_, line, text) }
+            rename same_tokens => same_parts
+        }
+        // The first token that differs between two units with equal parts.
+        move { self.comment_note(a, b, out); } => { self.first_difference(a, b, out); } to fn first_difference in impl { Pair<'_> } after { fn leaf … } {
+            wrap { self.comment_note(a, b, out); } => { if ta != tb { … } }
+            add { let (ta, tb) = … ; … if at < ka.len().max(kb.len()) { … } }
+        }
+        in fn comment_note {
+            rewrite { (String, usize) } => { Part }
+            add { comment.text.clone() } after { src.tokens.line(comment.start) }
+            replace { (text, line) } => { (text, line, _) }
+        }
+        in fn missing {
+            text "with no equal part in" => "with no part of an equal key in"
+            rewrite { (String, usize) } => { Part }
+            replace { (text, _) } => { (key, _, _) }
+            rewrite { (other, _) } => { (other, _, _) }
+            rewrite { other == text } => { other == key }
+        }
+    }
+}
+
+step "New tests for part 23; a helper of the tests of part 16 is visible to them." {
+    add file "crates/semilla-transform/src/tests_part23.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part23; }
+    }
+    file "crates/semilla-transform/src/tests_part16.rs" {
+        in fn view_lines { add { pub(crate) } }
+    }
+}
+
+step "The guide, the README, the name list, and two test cases say the new behavior." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+    file "docs/name-lists.md" changed
+    file "crates/semilla/tests/cases/cover/inline_to_file.case" changed
+    file "crates/semilla/tests/cases/tree141/copy_source_changes.case" changed
+}
