@@ -225,3 +225,26 @@ fn a_plain_comment_that_moves_becomes_the_doc_of_the_next_item_in_one_statement(
     let lib = Lib::of("// The count.\nfn a() {}\n\nfn b() {}\n", "fn a() {}\n\n/// The count.\nfn b() {}\n");
     lib.pairs(r#"move comment "The count." to before { fn b() {} } { comment "// The count." => "/// The count." }"#);
 }
+
+#[test]
+fn a_comment_that_a_move_comment_keeps_at_its_line_is_no_changed_line() {
+    let lib = Lib::of(
+        "pub fn price(x: u32) -> u32 {\n    // First get the tax.\n    let tax = x / 10;\n    let fee = x / 4;\n    x + tax + fee\n}\n",
+        "pub fn price(x: u32) -> u32 {\n    // First get the tax.\n    let fee = x / 8;\n    let tax = x / 10;\n    x + tax + fee\n}\n",
+    );
+    let statements = [
+        "move { let tax = x / 10; } to after { let fee = x / 4; }",
+        "replace { x / 4 } => { x / 8 }",
+        r#"move comment "First get the tax." to before { let fee = x / 4; }"#,
+    ];
+    // The control is the reverse order of the two `move` statements.
+    for order in [[0, 1, 2], [2, 1, 0]] {
+        let text = order.iter().map(|i| statements[*i]).collect::<Vec<_>>().join("\n");
+        let verdict = lib.verdict(&text);
+        assert!(verdict.accepted(), "{}", verdict.report());
+        let lines = verdict.view_lines().expect("an accepted file has a view");
+        assert!(lines.missing.is_empty() && lines.extra.is_empty(), "{}", lines.text());
+        let review = verdict.review().unwrap_or_default();
+        assert!(!review.contains("+    2  // First get the tax."), "{review}");
+    }
+}

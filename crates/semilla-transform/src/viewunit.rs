@@ -140,9 +140,15 @@ impl View<'_> {
         let carried_in = |sign: char, spot: &Spot, text: &str| {
             carried.contains(&(sign == '-', spot.file.clone(), spot.line)) || (!carried.is_empty() && sign != ' ' && text.trim().is_empty())
         };
+        // A line with no token that is no line of the text diff of its file stays at its line:
+        // the view prints no sign on it.
+        let kept = |sign: char, spot: &Spot| {
+            let line = (sign == '-', spot.file.clone(), spot.line);
+            sign != ' ' && pairs.no_tokens(line.0, &line.1, line.2) && !self.diffed.contains(&line)
+        };
         let hunks = hunks
             .into_iter()
-            .filter(|line| !matches!(line, Line::Code(sign, spot, text) if carried_in(*sign, spot, text)))
+            .filter(|line| !matches!(line, Line::Code(sign, spot, text) if carried_in(*sign, spot, text) || kept(*sign, spot)))
             .collect();
         let hunks = self.once(hunks);
         self.counts.changed.0 += hunks.iter().filter(|line| line.is_change('-')).count();

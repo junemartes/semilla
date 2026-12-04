@@ -12,7 +12,8 @@
 //!   unwrap): no voter changes it. A line with no token (a plain comment) follows the line
 //!   diff of the pairs with two sides that hold it: a new or a removed pair does not vote on
 //!   it, and it is kept when a voter that holds it whole keeps it, so a comment that a statement
-//!   writes again with an equal text is kept. A line with no text is not read.
+//!   writes again with an equal text is kept. A line with no token that is no line of the text
+//!   diff of its file is kept. A line with no text is not read.
 //! - The view prints each old line that is changed exactly one time with `-` and each new line
 //!   that is changed exactly one time with `+`, or counts it one time in a note of new or removed
 //!   code above a limit or of a table of literals. A missing line is a changed line that the
@@ -160,7 +161,13 @@ impl Cover<'_> {
     pub(crate) fn changed_lines(&self) -> BTreeSet<SideLine> {
         let pairs = self.list();
         let texts = Texts::of(self.review, &pairs);
-        self.wanted(&self.ballots(&pairs, &texts), &texts)
+        let diffed = self.diffed(&pairs);
+        self.wanted(&self.ballots(&pairs, &texts), (&texts, &diffed))
+    }
+
+    /// The lines of the text diff of each file of the pairs.
+    pub(crate) fn text_diff_lines(&self) -> BTreeSet<SideLine> {
+        self.diffed(&self.list())
     }
 
     fn list(&self) -> Vec<Pair> {
@@ -171,10 +178,16 @@ impl Cover<'_> {
         self.review.pairs.list(&frame)
     }
 
-    fn wanted(&self, ballots: &BTreeMap<SideLine, Vec<Vote>>, texts: &Texts) -> BTreeSet<SideLine> {
+    /// The changed lines of the ballots. A line with no token (a plain comment) that is no line
+    /// of the text diff of its file is kept: its text stays at its line (a `move comment` that
+    /// puts a comment back at its old line keeps it), so no voter changes it.
+    fn wanted(&self, ballots: &BTreeMap<SideLine, Vec<Vote>>, (texts, diffed): (&Texts, &BTreeSet<SideLine>)) -> BTreeSet<SideLine> {
         ballots
             .iter()
-            .filter(|(line, votes)| !texts.blank(line) && Cover::changed(votes, self.review.pairs.no_tokens(line.0, &line.1, line.2)))
+            .filter(|(line, votes)| {
+                let no_tokens = self.review.pairs.no_tokens(line.0, &line.1, line.2);
+                !texts.blank(line) && (!no_tokens || diffed.contains(*line)) && Cover::changed(votes, no_tokens)
+            })
             .map(|(line, _)| line.clone())
             .collect()
     }
@@ -185,7 +198,8 @@ impl Cover<'_> {
         let pairs = self.list();
         let texts = Texts::of(review, &pairs);
         let ballots = self.ballots(&pairs, &texts);
-        let wanted = self.wanted(&ballots, &texts);
+        let diffed = self.diffed(&pairs);
+        let wanted = self.wanted(&ballots, (&texts, &diffed));
         let printed = review
             .signed()
             .into_iter()
@@ -223,7 +237,6 @@ impl Cover<'_> {
             format!("printed {} times; voters: {}", printed.get(line).copied().unwrap_or(0), kinds.join(", "))
         });
         let twice = wanted.iter().filter(|line| printed.get(*line).is_some_and(|n| *n > 1)).cloned().collect();
-        let diffed = self.diffed(&pairs);
         let extra = printed
             .keys()
             .filter(|line| files.contains(&line.1) && !diffed.contains(*line) && !texts.blank(line))

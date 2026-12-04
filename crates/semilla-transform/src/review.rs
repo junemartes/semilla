@@ -86,6 +86,8 @@ pub(crate) struct View<'a> {
     pub(crate) at_stmt: Option<usize>,
     /// The changed lines (see `viewcover.rs`): a diff of the view never keeps one.
     pub(crate) changed_lines: BTreeSet<crate::viewcover::SideLine>,
+    /// The lines of the text diff of each file of the pairs.
+    pub(crate) diffed: BTreeSet<crate::viewcover::SideLine>,
 }
 
 impl Counts {
@@ -172,6 +174,7 @@ impl Review<'_> {
             signed: Vec::new(),
             at_stmt: None,
             changed_lines: crate::viewcover::Cover { review: self }.changed_lines(),
+            diffed: crate::viewcover::Cover { review: self }.text_diff_lines(),
         };
         self.entries.iter().for_each(|entry| view.entry(entry, 0));
         view

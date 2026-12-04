@@ -1530,3 +1530,12 @@ fate of the old unit at one place, for a person who reads a pair.
   text, also a plain comment that becomes the doc of the next item (`comment "// x" => "/// x"`).
   Before, `move comment` took no inner block, and a `text` on the moved comment had "no effect".
 - A comment that moves with wrapped code into a new block takes a `text` statement as before.
+
+### A comment line that stays at its line
+
+- **A line with no token (a plain comment) that is no line of the text diff of its file is
+  kept** (`viewcover.rs`, `viewunit.rs`). A changed line is a line of the text diff (part 23).
+  So no voter changes such a line, and the view prints no sign on it. A `move comment` that
+  puts a comment back at its old line (a statement moves away from under it) keeps it. Before,
+  the moved pair counted the comment line as removed, and with a `move comment` that carries
+  the comment as a hole, the view did not print it: the line was missing.
