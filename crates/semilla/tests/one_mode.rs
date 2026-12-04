@@ -24,15 +24,18 @@ fn git(repo: &Path, args: &[&str]) {
 }
 
 /// A repository with `old` as the commit and `new` in the working tree.
-fn repository(folder: &Path, old: &str, new: &str) -> PathBuf {
+fn repository(folder: &Path, old: &str, new: &str, intent: &str) -> PathBuf {
     let repo = folder.join("repo");
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::write(repo.join("Cargo.toml"), MANIFEST).unwrap();
+    std::fs::write(repo.join(".gitignore"), "/target\n/.semilla/\n").unwrap();
     std::fs::write(repo.join("src/lib.rs"), old).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "-q", "-m", "old"]);
     std::fs::write(repo.join("src/lib.rs"), new).unwrap();
+    std::fs::create_dir_all(repo.join(".semilla/intent")).unwrap();
+    std::fs::write(repo.join(".semilla/intent/step.intent"), intent).unwrap();
     repo
 }
 
@@ -68,6 +71,22 @@ fn driver() -> PathBuf {
 
 const LIMIT: &str = "pub fn limit() -> u32 {\n    10\n}\n";
 
+/// The tree intent file of the edit of `LIMIT`.
+const RAISE: &str = "step \"Raise the limit.\" {\n    in fn limit { replace { 10 } => { 20 } }\n}\n";
+
+/// The tree intent file of the edit of `capacity("", "")` to `capacity("2 / ", "")`.
+const HALVE: &str = "step \"Halve the capacity.\" {\n    replace { (isize::MAX as usize) / core::mem::size_of::<Bucket<K, V>>() } => { (isize::MAX as usize) / 2 / core::mem::size_of::<Bucket<K, V>>() }\n}\n";
+
+/// The tree intent file of the edit of `capacity("", "")` to `capacity("", "#[repr(C)]\n")`.
+const REPR: &str = "step \"Give the bucket the layout of C.\" {\n    add { #[repr(C)] } before { pub struct Bucket … }\n}\n";
+
+/// The judgment of each statement of the stored steps: `semilla status --wait --verbose`.
+fn judgment(repo: &Path, driver: &Path) -> String {
+    let (code, stdout, stderr) = semilla(repo, driver, &["status", "--wait", "--verbose"], &[]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    stdout
+}
+
 /// The cases of the test: the arguments, the variables, and the expected line.
 type ModeCases<'a> = [(&'a [&'a str], &'a [(&'a str, &'a str)], String); 6];
 
@@ -76,7 +95,7 @@ type ModeCases<'a> = [(&'a [&'a str], &'a [(&'a str, &'a str)], String); 6];
 fn a_removed_option_of_the_mode_is_one_error_line() {
     use std::io::{BufRead, Write};
     let dir = common::TestDir::new();
-    let repo = repository(dir.path(), LIMIT, &LIMIT.replace("10", "20"));
+    let repo = repository(dir.path(), LIMIT, &LIMIT.replace("10", "20"), RAISE);
     let gone = |what: &str| format!("error: {what} is gone (design 83): ");
     let cases: ModeCases<'_> = [
         (&["step", "raise the limit", "--compiled"], &[], gone("the option `--compiled`")),
@@ -155,7 +174,7 @@ fn a_removed_option_of_the_mode_is_one_error_line() {
 #[test]
 fn an_empty_value_or_zero_of_a_removed_variable_is_no_error() {
     let dir = common::TestDir::new();
-    let repo = repository(dir.path(), LIMIT, &LIMIT.replace("10", "20"));
+    let repo = repository(dir.path(), LIMIT, &LIMIT.replace("10", "20"), RAISE);
     let (code, stdout, stderr) = semilla(
         &repo,
         &driver(),
@@ -163,13 +182,14 @@ fn an_empty_value_or_zero_of_a_removed_variable_is_no_error() {
         &[("SEMILLA_COMPILED", "0"), ("SEMILLA_NO_CHECK", "")],
     );
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
-    // One mode: the step has the build check of the compiled build, and a compare result.
-    assert!(
-        stdout.contains("build check: passes (the build of the compiled check)")
-            && stdout.contains("changed literal `10` → `20` at `depot::limit/tail` [semantics · code different]"),
-        "{stdout}"
-    );
+    // One mode: the step has the build check, and the stored step has a compare result.
+    assert!(stdout.contains("build check: passes ("), "{stdout}");
     assert!(!stderr.contains("is gone"), "{stderr}");
+    let status = judgment(&repo, &driver());
+    assert!(
+        status.contains("differs: `depot::limit` (src/lib.rs:1): ") && status.contains("MIR changes"),
+        "{status}"
+    );
 }
 
 /// A generic constant that the compiler does not evaluate here: its value has a digest of its
@@ -203,9 +223,10 @@ fn a_digest_does_not_depend_on_the_folder_of_the_binary_or_of_the_build() {
         std::fs::create_dir_all(&bin).unwrap();
         let copy = bin.join("semilla-mir-driver");
         std::fs::copy(driver(), &copy).unwrap();
-        let repo = repository(&folder, &old, &new);
+        let repo = repository(&folder, &old, &new, HALVE);
         let (code, stdout, stderr) = semilla(&repo, &copy, &["step", "halve the capacity"], &[]);
         assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+        let stdout = judgment(&repo, &copy);
         assert!(digests(&stdout).len() >= 2, "the output has the digests of the constant:\n{stdout}");
         // The commits of the two repositories have different times, so the lines with the base
         // commit and with the trees differ.
@@ -225,14 +246,10 @@ fn a_digest_keeps_the_repr_that_the_source_gives() {
     // Only the `repr` of the type changes: the declaration is a part of the digest, so the value
     // of the constant changes.
     let dir = common::TestDir::new();
-    let repo = repository(dir.path(), &capacity("", ""), &capacity("", "#[repr(C)]\n"));
-    let (code, stdout, stderr) = semilla(
-        &repo,
-        &driver(),
-        &["step", "give the bucket the layout of C", "--reason", "depot::Bucket=the layout of C"],
-        &[],
-    );
-    assert!(code.is_some_and(|code| code <= 1), "{stdout}\n{stderr}");
+    let repo = repository(dir.path(), &capacity("", ""), &capacity("", "#[repr(C)]\n"), REPR);
+    let (code, stdout, stderr) = semilla(&repo, &driver(), &["step", "give the bucket the layout of C"], &[]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    let stdout = judgment(&repo, &driver());
     let found = digests(&stdout);
     assert!(
         found.len() >= 2 && found[0] != found[1],

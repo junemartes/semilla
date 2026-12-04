@@ -262,34 +262,6 @@ fn write_compiled_pass(repo: &crate::git::Repo, tree: &str) {
     }
 }
 
-/// [R96.8-1] The build check of the new tree of a step that runs at the start of the step
-/// (design 96): a step with no compiled build (`--fast` with no property claim) runs its own
-/// `cargo check`, and the check of the step does not read it. The time is the time of the task.
-/// The result goes to the cache only when the step uses it. [R127-2] A tree that the compiled
-/// check of `dev` built starts no `cargo check`: `result` is `None`.
-pub(crate) struct EarlyCheck {
-    result: Option<Result<(BuildRun, bool)>>,
-    took: String,
-}
-
-impl EarlyCheck {
-    pub(crate) fn run(repo: &crate::git::Repo, tree: &str) -> EarlyCheck {
-        let started = std::time::Instant::now();
-        if compiled_pass(repo, tree) {
-            return EarlyCheck {
-                result: None,
-                took: seconds(started),
-            };
-        }
-        semilla_core::tasks::delay("the build check");
-        let result = tree_build_in(repo, tree, false, false);
-        EarlyCheck {
-            result: Some(result),
-            took: seconds(started),
-        }
-    }
-}
-
 impl App {
     /// The folder of the build check in the Semilla cache: the build folder, the target folder
     /// of cargo, and the results by tree. Only a command that records a step uses it.
@@ -359,21 +331,6 @@ impl App {
     /// The compiled check of this command can be the build check: it builds each target of the
     /// new tree, and it rejects a tree that does not build. Then no second build runs.
     pub(crate) fn build_check(&mut self, before: &str, after: &str) -> Outcome {
-        self.build_check_with(before, after, None)
-    }
-
-    /// [R127-5] Writes the file of [`compiled_file`] when the compiled check of `dev` of this
-    /// command built the new tree, also for a step that the check rejects and that runs no build
-    /// check: the build of the compiled check does not depend on the statements of the step.
-    pub(crate) fn note_compiled_build(&self, before: &str, after: &str) {
-        if self.compiled_build(before, after) {
-            write_compiled_pass(&self.repo, after);
-        }
-    }
-
-    /// [`App::build_check`] with the result of the build check of the new tree that ran at the
-    /// start of the step (R96.8-1), if any.
-    pub(crate) fn build_check_with(&mut self, before: &str, after: &str, early: Option<EarlyCheck>) -> Outcome {
         // [R127-2] The compiled check of `dev` of this command or of an earlier command built
         // the new tree: that build is the build check, and no `cargo check` runs.
         let compiled = self.compiled_build(before, after);
@@ -385,12 +342,10 @@ impl App {
             lines: vec![COMPILED_LINE.to_string()],
         };
         let started = std::time::Instant::now();
-        let (found, took) = match early {
-            Some(EarlyCheck { result: None, .. }) => return passes(),
-            Some(EarlyCheck { result: Some(result), took }) => (result, Some(took)),
-            None if compiled || compiled_pass(&self.repo, after) => return passes(),
-            None => (self.tree_build(after, false), None),
-        };
+        if compiled || compiled_pass(&self.repo, after) {
+            return passes();
+        }
+        let found = self.tree_build(after, false);
         let cannot_run = |error: anyhow::Error| Outcome::CannotRun {
             text: format!(
                 "  ! build check: cannot run: {}\n",
@@ -401,10 +356,6 @@ impl App {
             Ok(found) => found,
             Err(error) => return cannot_run(error),
         };
-        // [R96.8-1] The step uses the early result: it goes to the cache now.
-        if !stored && took.is_some() {
-            write_result(&self.repo, after, &run);
-        }
         // A build with a limit of the sandbox missing (design 27): the result says so.
         let mut notes: Vec<String> = Vec::new();
         // R68.12-1: the changed code that the target of the check does not build.
@@ -415,7 +366,7 @@ impl App {
         let time = if stored {
             "a stored result of this tree".to_string()
         } else {
-            took.clone().unwrap_or_else(|| seconds(started))
+            seconds(started)
         };
         if run.failed.is_empty() {
             let mut lines = vec![format!("build check: passes ({time})")];

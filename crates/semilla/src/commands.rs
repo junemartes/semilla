@@ -114,20 +114,21 @@ impl App {
                 ..
             } => {
                 let intent = intent.context("give the intent: `semilla step \"<intent>\"`")?;
-                let intent_files = self.read_intent_files(&intent_files)?;
                 let request = onestep::StepRequest {
                     intent,
                     group,
-                    claims,
-                    reasons,
-                    same,
-                    change,
-                    intent_files,
-                    tags: tag,
-                    tree,
-                    fast,
                     configurations: self.new_list.clone(),
-                    early: early_map || std::io::IsTerminal::is_terminal(&std::io::stderr()),
+                    removed: onestep::StepRequest::first_given(&[
+                        ("--intent", !intent_files.is_empty()),
+                        ("--same", !same.is_empty()),
+                        ("--change", !change.is_empty()),
+                        ("--claim", !claims.is_empty()),
+                        ("--reason", !reasons.is_empty()),
+                        ("--tag", !tag.is_empty()),
+                        ("--tree", tree),
+                        ("--early-map", early_map),
+                        ("--fast", fast),
+                    ]),
                 };
                 return self.step_with_clean(&request).map(Break);
             }

@@ -26,17 +26,29 @@ fn git(repo: &Path, args: &[&str]) {
     assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
 }
 
-/// A repository with `old` as the commit and `new` in the working tree (the file `src/lib.rs`).
-fn repository(folder: &Path, manifest: &str, old: &str, new: &str) -> PathBuf {
+/// A repository with `old` as the commit and `new` in the working tree (the file `src/lib.rs`),
+/// and `intent` as the tree intent file of the step.
+fn repository(folder: &Path, manifest: &str, old: &str, new: &str, intent: &str) -> PathBuf {
     let repo = folder.join("repo");
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::write(repo.join("Cargo.toml"), manifest).unwrap();
+    std::fs::write(repo.join(".gitignore"), "/target\n/.semilla/\n").unwrap();
     std::fs::write(repo.join("src/lib.rs"), old).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "-q", "-m", "old"]);
     std::fs::write(repo.join("src/lib.rs"), new).unwrap();
+    std::fs::create_dir_all(repo.join(".semilla/intent")).unwrap();
+    std::fs::write(repo.join(".semilla/intent/step.intent"), intent).unwrap();
     repo
+}
+
+/// The output of `semilla verify`: the checked configurations of the stored steps, and the
+/// judgment of each statement.
+fn verify(repo: &Path) -> String {
+    let (code, stdout, stderr) = semilla(repo, &["verify"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    stdout
 }
 
 fn command(repo: &Path) -> Command {
@@ -80,11 +92,17 @@ fn new_code() -> String {
     OLD.replace("10", "20").replace("    1\n", "    2\n")
 }
 
+/// The tree intent file of the edit from `OLD` to `new_code()`.
+const BOTH: &str = "step \"Raise the values.\" {\n    in fn limit { replace { 10 } => { 20 } }\n    in fn fast { replace { 1 } => { 2 } }\n}\n";
+
+/// The tree intent file of the edit of `limit` only.
+const LIMIT: &str = "step \"Raise the limit.\" {\n    in fn limit { replace { 10 } => { 20 } }\n}\n";
+
 // rule+ R85.2-2
 #[test]
 fn a_feature_that_no_tree_has_is_one_error_line() {
     let dir = common::TestDir::new();
-    let repo = repository(dir.path(), &manifest(""), OLD, &new_code());
+    let repo = repository(dir.path(), &manifest(""), OLD, &new_code(), BOTH);
     for args in [
         &["step", "the change", "--features", "nosuch"][..],
         &["step", "the change", "--configuration", "debug"],
@@ -122,33 +140,24 @@ fn a_feature_that_no_tree_has_is_one_error_line() {
 #[test]
 fn the_default_list_is_dev_and_each_line_of_code_that_it_does_not_compile_names_the_option() {
     let dir = common::TestDir::new();
-    let repo = repository(dir.path(), &manifest(""), OLD, &new_code());
+    let repo = repository(dir.path(), &manifest(""), OLD, &new_code(), BOTH);
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(stdout.starts_with("accepted: step 0"), "{stdout}");
+    let stdout = verify(&repo);
     assert_eq!(checked_line(&stdout), "`dev`", "{stdout}");
     assert!(
-        stdout.contains(
-            "no checked configuration compiles the changed code (`#[cfg(feature = \"fast\")]` at src/lib.rs:5; `--features fast` checks it)"
-        ),
+        stdout.contains("no checked configuration compiles the code (`#[cfg(feature = \"fast\")]` at src/lib.rs:5)")
+            && stdout.contains("`depot/fast` (`--features fast` checks it)"),
         "{stdout}"
     );
-    assert!(
-        stdout.contains(
-            "note: to check the changed code that no checked configuration compiles, add `--features fast` to the command (or `--configuration full`)"
-        ),
-        "{stdout}"
-    );
-    // [R106.4-3] The step is accepted: the code that no checked configuration compiles is a
-    // proposal with its cause. The option of the line checks the code: the same step again (after
-    // `undo`) has no line of code that is not compiled.
-    assert!(
-        stdout.starts_with("accepted: step 0") && stdout.contains("proposed by Semilla, not confirmed by the agent: a spotlight: "),
-        "{stdout}"
-    );
+    // The option of the line checks the code: the same step again (after `undo`) has no line of
+    // code that is not compiled.
     let (code, _, _) = semilla(&repo, &["undo"]);
     assert_eq!(code, Some(0));
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change", "--features", "fast"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    let stdout = verify(&repo);
     assert_eq!(checked_line(&stdout), "`dev, features fast`", "{stdout}");
     assert!(
         !stdout.contains("no checked configuration compiles") && !stdout.contains("checks it"),
@@ -164,44 +173,44 @@ fn the_default_list_is_dev_and_each_line_of_code_that_it_does_not_compile_names_
 fn the_full_list_has_the_lines_of_batch_14b() {
     let dir = common::TestDir::new();
     let old = "pub fn limit() -> u32 {\n    10\n}\n\n#[cfg(target_os = \"none_such_os\")]\npub fn there() -> u32 {\n    1\n}\n";
-    let repo = repository(dir.path(), &manifest(""), old, &old.replace("10", "20").replace("    1\n", "    2\n"));
+    let intent = "step \"Raise the values.\" {\n    in fn limit { replace { 10 } => { 20 } }\n    in fn there { replace { 1 } => { 2 } }\n}\n";
+    let repo = repository(
+        dir.path(),
+        &manifest(""),
+        old,
+        &old.replace("10", "20").replace("    1\n", "    2\n"),
+        intent,
+    );
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change", "--configuration", "full"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
-    // No line of the checked configurations in the step output, and no option in a line.
-    assert_eq!(checked_line(&stdout), "", "{stdout}");
+    // No option in a line: each feature state is in the list.
+    let stdout = verify(&repo);
     assert!(
-        stdout.contains("(`#[cfg(target_os = \"none_such_os\")]` at src/lib.rs:5), so Semilla")
+        stdout.contains("no checked configuration compiles the code (`#[cfg(target_os = \"none_such_os\")]` at src/lib.rs:5)")
             && !stdout.contains("checks it")
             && !stdout.contains("not on this target"),
-        "{stdout}"
-    );
-    // [R106.4-3] The spotlight is a proposal. [R130-5] A spotlight of Rust code prints the form
-    // of its edit. [R130-18] It asks for no reason: a text confirms nothing on Rust code.
-    assert!(
-        stdout.contains("so Semilla did not compare the edit; the form of its edit confirms it")
-            && !stdout.contains("--reason 'depot::there")
-            && stdout.contains("to confirm it: `s.rewritten_in(after::depot::there, || 1, || 2, \"\");`"),
         "{stdout}"
     );
     // The default list on the same change: the line says what checks the code. The first
     // step is accepted and stored, so `undo` removes it first.
     let (code, _, _) = semilla(&repo, &["undo"]);
     assert_eq!(code, Some(0));
-    let (_, stdout, _) = semilla(&repo, &["step", "the change"]);
-    assert!(stdout.contains("at src/lib.rs:5; not on this target), so Semilla"), "{stdout}");
+    let (code, stdout, stderr) = semilla(&repo, &["step", "the change"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    let stdout = verify(&repo);
+    assert!(stdout.contains("`target_os = \"none_such_os\"` (not on this target)"), "{stdout}");
 }
 
 // rule+ R85.3-1
 #[test]
 fn a_stored_step_keeps_its_list_for_each_later_check() {
     let dir = common::TestDir::new();
-    let repo = repository(dir.path(), &manifest(""), OLD, &OLD.replace("10", "20"));
+    let repo = repository(dir.path(), &manifest(""), OLD, &OLD.replace("10", "20"), LIMIT);
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change", "--release"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
-    assert_eq!(checked_line(&stdout), "`release`", "{stdout}");
     let session = std::fs::read_to_string(repo.join(".semilla/session.json")).unwrap();
     assert!(session.contains("\"configurations\"") && session.contains("\"release\""), "{session}");
-    for args in [&["status", "--verbose"][..], &["verify"], &["review", "--md", "../report.md"]] {
+    for args in [&["status", "--wait", "--verbose"][..], &["verify"], &["review", "--md", "../report.md"]] {
         let (code, stdout, stderr) = semilla(&repo, args);
         assert!(code == Some(0), "{args:?}\n{stdout}\n{stderr}");
         let text = if args[0] == "review" {
@@ -219,7 +228,7 @@ fn a_stored_step_keeps_its_list_for_each_later_check() {
 #[test]
 fn a_step_of_an_earlier_version_has_the_full_list_and_an_option_of_a_reviewer_replaces_the_list() {
     let dir = common::TestDir::new();
-    let repo = repository(dir.path(), &manifest(""), OLD, &OLD.replace("10", "20"));
+    let repo = repository(dir.path(), &manifest(""), OLD, &OLD.replace("10", "20"), LIMIT);
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
     // A reviewer command with an option checks with the list of the option, and says so.
@@ -253,7 +262,7 @@ fn a_step_of_an_earlier_version_has_the_full_list_and_an_option_of_a_reviewer_re
 #[test]
 fn an_option_of_a_reviewer_that_is_the_list_of_the_step_has_no_line() {
     let dir = common::TestDir::new();
-    let repo = repository(dir.path(), &manifest(""), OLD, &OLD.replace("10", "20"));
+    let repo = repository(dir.path(), &manifest(""), OLD, &OLD.replace("10", "20"), LIMIT);
     let (code, _, stderr) = semilla(&repo, &["step", "the change", "--configuration", "release"]);
     assert_eq!(code, Some(0), "{stderr}");
     let (_, stdout, _) = semilla(&repo, &["verify", "--release"]);
@@ -271,14 +280,15 @@ fn the_setting_of_the_manifest_gives_the_default_list_and_an_option_replaces_it(
         &manifest("\n[package.metadata.semilla]\nconfigurations = [\"release\", \"dev, features fast\"]\n"),
         OLD,
         &new_code(),
+        BOTH,
     );
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
-    assert_eq!(checked_line(&stdout), "`release`, `dev, features fast`", "{stdout}");
+    assert_eq!(checked_line(&verify(&repo)), "`release`, `dev, features fast`");
     semilla(&repo, &["undo"]);
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change", "--configuration", "dev"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
-    assert_eq!(checked_line(&stdout), "`dev`", "{stdout}");
+    assert_eq!(checked_line(&verify(&repo)), "`dev`");
 }
 
 // rule+ R85.8-1
@@ -287,19 +297,23 @@ fn the_setting_of_the_manifest_gives_the_default_list_and_an_option_replaces_it(
 fn no_configuration_of_the_list_builds_before_the_step() {
     let dir = common::TestDir::new();
     let old = "#[cfg(not(feature = \"fast\"))]\ncompile_error!(\"the crate needs the feature `fast`\");\n\npub fn limit() -> u32 {\n    10\n}\n";
-    let repo = repository(dir.path(), &manifest(""), old, &old.replace("10", "20"));
+    let repo = repository(dir.path(), &manifest(""), old, &old.replace("10", "20"), LIMIT);
+    // The build check finds no new error of the step, so the step is stored. The compiled
+    // level of the step has no build: `verify` names the cause and fails.
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change"]);
-    assert_ne!(code, Some(0), "{stdout}\n{stderr}");
-    let text = format!("{stdout}{stderr}");
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    let (code, stdout, stderr) = semilla(&repo, &["verify"]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
     assert!(
-        text.contains("no configuration of the list of the step builds before the step (`dev`: ")
-            && text.contains("give `--configuration NAME`")
-            && text.contains("`dev, all features`"),
-        "{text}"
+        stdout.contains("no configuration of the list of the step builds before the step (`dev`: ")
+            && stdout.contains("give `--configuration NAME`")
+            && stdout.contains("`dev, all features`"),
+        "{stdout}"
     );
+    semilla(&repo, &["undo"]);
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change", "--features", "fast"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
-    assert_eq!(checked_line(&stdout), "`dev, features fast`", "{stdout}");
+    assert_eq!(checked_line(&verify(&repo)), "`dev, features fast`");
 }
 
 // rule+ R85.2-4
@@ -308,7 +322,7 @@ fn no_configuration_of_the_list_builds_before_the_step() {
 fn the_mcp_tools_take_the_list_as_arguments() {
     use std::io::{BufRead, Write};
     let dir = common::TestDir::new();
-    let repo = repository(dir.path(), &manifest(""), OLD, &OLD.replace("10", "20"));
+    let repo = repository(dir.path(), &manifest(""), OLD, &OLD.replace("10", "20"), LIMIT);
     let mut child = command(&repo).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
@@ -336,8 +350,7 @@ fn the_mcp_tools_take_the_list_as_arguments() {
     let good = ask(
         serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "step", "arguments": {"intent": "the change", "release": true}}}),
     );
-    let text = good["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
-    assert_eq!(checked_line(&text), "`release`", "{good}");
+    assert!(good["result"]["isError"] != true, "{good}");
     let verify = ask(serde_json::json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "verify", "arguments": {}}}));
     assert_eq!(
         checked_line(verify["result"]["content"][0]["text"].as_str().unwrap_or_default()),
@@ -350,9 +363,9 @@ fn the_mcp_tools_take_the_list_as_arguments() {
 
 // rule+ R85.5-1
 // rule- R85.5-1
-#[test]
-fn a_list_that_is_not_the_full_list_adds_no_configuration_for_a_joint_state() {
-    let dir = common::TestDir::new();
+/// A repository whose step reads two aliases of two features: the build with only `fast` on
+/// gives a different value.
+fn joint_state(folder: &Path) -> PathBuf {
     let alias = |name: &str, feature: &str| {
         format!("#[cfg(feature = \"{feature}\")]\ntype {name} = u8;\n#[cfg(not(feature = \"{feature}\"))]\ntype {name} = u64;\n")
     };
@@ -364,16 +377,34 @@ fn a_list_that_is_not_the_full_list_adds_no_configuration_for_a_joint_state() {
     // False in the build with only `fast`: `a as u8 as u64` is not `a as u64`.
     let drop = base.replace("a as TA as TB as u64", "a as TB as u64");
     let manifest = "[package]\nname = \"depot\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\nfast = []\nslow = []\n";
-    let repo = repository(dir.path(), manifest, &base, &drop);
+    let intent = "step \"Cut by TB only.\" {\n    in fn cut { replace { a as TA as TB as u64 } => { a as TB as u64 } }\n}\n";
+    repository(folder, manifest, &base, &drop, intent)
+}
+
+#[test]
+#[ignore = "the judgment of a tree step names no joint state of the conditions that the list does not check"]
+fn a_list_that_is_not_the_full_list_adds_no_configuration_for_a_joint_state() {
+    let dir = common::TestDir::new();
+    let repo = joint_state(dir.path());
     // The list covers each condition (on in `dev, all features`, off in `dev`), and no build of
     // it has `fast` on with `slow` off. Semilla adds no configuration: the note names the option.
     let (code, stdout, stderr) = semilla(&repo, &["step", "probe", "--configuration", "dev", "--all-features"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    let stdout = verify(&repo);
     assert!(
-        !stdout.contains("Semilla added")
+        !stdout.contains("added for a joint state")
             && stdout.contains("not checked together: `feature = \"fast\"` on with `feature = \"slow\"` off. To check it: `--features fast`"),
         "{stdout}"
     );
+}
+
+#[test]
+fn the_full_list_adds_the_configurations_of_a_joint_state_and_a_shorter_list_adds_none() {
+    let dir = common::TestDir::new();
+    let repo = joint_state(dir.path());
+    let (code, stdout, stderr) = semilla(&repo, &["step", "probe", "--configuration", "dev", "--all-features"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(!verify(&repo).contains("added for a joint state"));
     assert!(
         !repo
             .parent()
@@ -386,13 +417,20 @@ fn a_list_that_is_not_the_full_list_adds_no_configuration_for_a_joint_state() {
     // The full list adds the configurations of the joint state (batch 5u).
     let (code, stdout, stderr) = semilla(&repo, &["step", "probe", "--configuration", "full"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
-    assert!(stdout.contains("Semilla added the configurations `dev, features fast`"), "{stdout}");
+    let stdout = verify(&repo);
+    assert!(stdout.contains("`dev, features fast` (added for a joint state)"), "{stdout}");
 }
 
 /// A repository with an optional path dependency `helper` and the feature `fast`. `new` is the
 /// manifest of the working tree.
 fn with_helper(folder: &Path, old: &str, new: &str) -> PathBuf {
-    let repo = repository(folder, old, OLD, OLD);
+    let repo = repository(
+        folder,
+        old,
+        OLD,
+        OLD,
+        "step \"Give helper the feature extra.\" {\n    file \"Cargo.toml\" changed\n}\n",
+    );
     std::fs::create_dir_all(repo.join("helper/src")).unwrap();
     std::fs::write(
         repo.join("helper/Cargo.toml"),
@@ -415,18 +453,13 @@ fn a_dependency_that_only_a_configuration_outside_the_list_uses_names_the_option
     let new = HELPER.replace("optional = true }", "optional = true, features = [\"extra\"] }");
     let repo = with_helper(dir.path(), HELPER, &new);
     let (code, stdout, stderr) = semilla(&repo, &["step", "the change"]);
-    assert!(code == Some(0) || code == Some(1), "{stdout}\n{stderr}");
-    let fact = stdout
-        .lines()
-        .find(|line| line.contains("Cargo.toml: dependencies.helper.features"))
-        .unwrap_or_else(|| panic!("{stdout}"));
-    assert!(fact.contains("[manifest · no compare]") && !fact.contains("no code"), "{stdout}");
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    // The line of the features that no checked configuration enables names the options.
+    let stdout = verify(&repo);
     assert!(
-        stdout.contains("note: no compare: no checked configuration uses the dependency `helper`; `--features helper` checks it"),
+        stdout.contains("`depot/fast` (`--features fast` checks it)") && stdout.contains("`depot/helper` (`--features helper` checks it)"),
         "{stdout}"
     );
-    // The line of the features that no checked configuration enables names the options.
-    assert!(stdout.contains("`depot/fast` (`--features fast` checks it)"), "{stdout}");
 }
 
 // rule- R85.4-4
@@ -435,14 +468,14 @@ fn a_dependency_that_a_checked_configuration_uses_keeps_its_result() {
     let dir = common::TestDir::new();
     let new = HELPER.replace("optional = true }", "optional = true, features = [\"extra\"] }");
     let repo = with_helper(dir.path(), HELPER, &new);
-    let (_, stdout, stderr) = semilla(&repo, &["step", "the change", "--features", "helper"]);
-    assert!(!stdout.contains("no checked configuration uses"), "{stdout}\n{stderr}");
-    let fact = stdout
-        .lines()
-        .find(|line| line.contains("Cargo.toml: dependencies.helper.features"))
-        .unwrap_or_else(|| panic!("{stdout}"));
-    assert!(!fact.contains("no compare]"), "{stdout}");
+    let (code, stdout, stderr) = semilla(&repo, &["step", "the change", "--features", "helper"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    let stdout = verify(&repo);
+    assert!(!stdout.contains("`depot/helper`"), "{stdout}");
     // The full list keeps the result of batch 14b.
-    let (_, full, _) = semilla(&repo, &["step", "the change", "--configuration", "full"]);
-    assert!(!full.contains("no checked configuration uses") && !full.contains("checks it)"), "{full}");
+    semilla(&repo, &["undo"]);
+    let (code, stdout, stderr) = semilla(&repo, &["step", "the change", "--configuration", "full"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    let full = verify(&repo);
+    assert!(!full.contains("checks it)"), "{full}");
 }

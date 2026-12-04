@@ -227,12 +227,6 @@ pub(crate) fn quote(text: &str) -> String {
     }
 }
 
-/// [R85.2-1] The options of a command line that give a list (for a suggested command): one
-/// `--configuration NAME` for each entry. An empty list gives no option.
-pub(crate) fn command_options(list: &[String]) -> Vec<String> {
-    list.iter().map(|entry| format!("--configuration {}", quote(entry))).collect()
-}
-
 /// [R85.2-3] The setting `configurations` of a manifest text: the list of
 /// `[workspace.metadata.semilla]`, else of `[package.metadata.semilla]`. `None`: the manifest has
 /// no such setting. A value that is not a list of texts is an error.
@@ -329,10 +323,6 @@ mod tests {
         }
         assert_eq!(option_of(&parse_name("release, features a,b").unwrap()), "--release --features a,b");
         assert_eq!(option_of(&Configuration::DEV), "--configuration dev");
-        assert_eq!(
-            command_options(&["release, all features".to_string()]),
-            ["--configuration 'release, all features'"]
-        );
     }
 
     // rule- R85.2-1

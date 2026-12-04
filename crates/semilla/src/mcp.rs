@@ -183,26 +183,29 @@ impl ToolCall<'_> {
 
     /// The tool `step`: checks and stores one step.
     fn step_tool(&self, app: &mut App) -> Result<String> {
-        let reasons = match self.args.get("reasons") {
-            Some(Value::Object(map)) => map
-                .iter()
-                .map(|(anchor, text)| format!("{anchor}={}", text.as_str().unwrap_or("")))
-                .collect(),
-            _ => self.strings("reasons"),
+        // An empty list, an empty map, and `false` give no option.
+        let given = |name: &str| {
+            self.args.get(name).is_some_and(|value| match value {
+                Value::Null | Value::Bool(false) => false,
+                Value::Array(list) => !list.is_empty(),
+                Value::Object(map) => !map.is_empty(),
+                _ => true,
+            })
         };
         let request = crate::onestep::StepRequest {
             intent: self.text("intent").context("`intent` is required")?.to_string(),
             group: self.text("group").map(str::to_string),
-            claims: self.strings("claims"),
-            same: self.strings("same"),
-            change: self.strings("change"),
-            intent_files: app.read_intent_files(&self.strings("intent_files").iter().map(std::path::PathBuf::from).collect::<Vec<_>>())?,
-            tags: self.strings("tags"),
-            reasons,
-            tree: self.flag("tree"),
-            fast: self.flag("fast"),
             configurations: app.new_list.clone(),
-            early: false,
+            removed: crate::onestep::StepRequest::first_given(&[
+                ("intent_files", given("intent_files")),
+                ("same", given("same")),
+                ("change", given("change")),
+                ("claims", given("claims")),
+                ("reasons", given("reasons")),
+                ("tags", given("tags")),
+                ("tree", given("tree")),
+                ("fast", given("fast")),
+            ]),
         };
         let (text, stored) = app.step_once(&request)?;
         // [R96.9-1] The answer of the tool has the text: the store write comes first here.

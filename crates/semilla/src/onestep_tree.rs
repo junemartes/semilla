@@ -51,33 +51,17 @@ struct TreeStep<'r> {
 }
 
 impl App {
-    /// The tree intent file of the step, or `None` for a typed step. A tree intent file with a
-    /// typed intent file or with an option of a typed statement is an error.
-    pub(super) fn tree_intent(&self, request: &StepRequest) -> Result<Option<IntentFile>> {
-        if let Some(file) = request.intent_files.iter().find(|file| file.path.ends_with(".intent")) {
-            bail!(
-                "`--intent {}`: the option takes a typed intent file (a Rust file); Semilla reads a tree intent file only from `{TREE_INTENT}`, with no option",
-                file.path
-            );
-        }
+    /// The tree intent file of the step, or `None` when the repository has no file. A tree
+    /// intent file next to a typed intent file is an error.
+    pub(super) fn tree_intent(&self) -> Result<Option<IntentFile>> {
         let path = self.repo.root.join(TREE_INTENT);
         if !path.is_file() {
             return Ok(None);
         }
-        if self.repo.root.join(TYPED_INTENT).is_file() || !request.intent_files.is_empty() {
+        if self.repo.root.join(TYPED_INTENT).is_file() {
             bail!(
                 "the step has a tree intent file (`{TREE_INTENT}`) and a typed intent file (`{TYPED_INTENT}` or `--intent`); a step has one form of the intent file: remove one of them"
             );
-        }
-        let typed = [
-            ("--same", request.same.len()),
-            ("--change", request.change.len()),
-            ("--claim", request.claims.len()),
-            ("--reason", request.reasons.len()),
-            ("--tag", request.tags.len()),
-        ];
-        if let Some((option, _)) = typed.iter().find(|(_, count)| *count > 0) {
-            bail!("the step has a tree intent file (`{TREE_INTENT}`), and a step with it takes no `{option}`: state each edit in the file");
         }
         let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read the intent file `{TREE_INTENT}`"))?;
         Ok(Some(IntentFile {
@@ -86,9 +70,74 @@ impl App {
         }))
     }
 
+    /// [R144-1] A step with a diff and no tree intent file is rejected, and nothing is stored.
+    /// The text names each changed file and each changed node that no statement maps (the
+    /// inventory of the library), and the guide of the file.
+    pub(super) fn no_tree_intent(&mut self, request: &StepRequest) -> Result<(String, bool)> {
+        let (trees, before) = self.step_trees(request)?;
+        let (old, new) = (self.tree_files(&before)?, self.tree_files(&trees.tree)?);
+        let inventory = semilla_transform::Mapping {
+            old: &old,
+            new: &new,
+            text: "",
+        }
+        .inventory("old");
+        let mut text = String::new();
+        put_line(
+            &mut text,
+            &format!(
+                "rejected: step {} {} is not stored",
+                trees.session.changeset.steps.len(),
+                quoted(&request.intent)
+            ),
+        );
+        put_line(
+            &mut text,
+            &format!("the step needs a tree intent file `{TREE_INTENT}`: a list of transformations of the old syntax tree"),
+        );
+        put_line(&mut text, "not mapped:");
+        inventory.text.lines().for_each(|line| put_line(&mut text, &format!("  {line}")));
+        put_line(&mut text, "the guide of the file: `semilla intent doc`");
+        Ok((text, false))
+    }
+
+    /// [R85.2-2] A feature of the list of the step that no tree of the step has is an error of
+    /// the command.
+    fn check_step_list(&self, before: &str, after: &str, configurations: &[String]) -> Result<()> {
+        let step = semilla_core::Step {
+            index: 0,
+            intent: String::new(),
+            claims: Vec::new(),
+            tree_before: before.to_string(),
+            tree_after: after.to_string(),
+            reasons: BTreeMap::new(),
+            syntax_only: false,
+            build_check: None,
+            agent: semilla_core::AgentFacts::default(),
+            tags: Vec::new(),
+            configurations: Some(configurations.to_vec()),
+        };
+        crate::oracle::NormalOracle {
+            repo: self.repo.clone(),
+            code: crate::buildcode::BuildCode::default(),
+            mode: self.mode,
+            log: std::sync::Arc::default(),
+            added: std::sync::Mutex::default(),
+            after_commit: false,
+        }
+        .check_list(&step)
+    }
+
+    /// The files of a tree, for the check of the library.
+    fn tree_files(&self, tree: &str) -> Result<semilla_transform::Files> {
+        let folder = self.repo.materialize(tree)?;
+        semilla_transform::Files::load(&folder).with_context(|| format!("cannot read the files of the tree {tree}"))
+    }
+
     /// Runs one step with a tree intent file. Returns the text and true if the step is stored.
     pub(super) fn tree_step(&mut self, request: &StepRequest, file: IntentFile) -> Result<(String, bool)> {
         let (trees, before) = self.step_trees(request)?;
+        self.check_step_list(&before, &trees.tree, &request.configurations)?;
         let step = TreeStep {
             request,
             index: trees.session.changeset.steps.len(),
@@ -119,11 +168,7 @@ impl App {
 impl TreeStep<'_> {
     /// The check of the intent file on the tree before the step and the working tree.
     fn check(&self, app: &App) -> Result<TreeCheck> {
-        let load = |tree: &str| -> Result<semilla_transform::Files> {
-            let folder = app.repo.materialize(tree)?;
-            semilla_transform::Files::load(&folder).with_context(|| format!("cannot read the files of the tree {tree}"))
-        };
-        let (old, new) = (load(&self.before)?, load(&self.trees.tree)?);
+        let (old, new) = (app.tree_files(&self.before)?, app.tree_files(&self.trees.tree)?);
         let mapping = semilla_transform::Mapping {
             old: &old,
             new: &new,
@@ -157,7 +202,7 @@ impl TreeStep<'_> {
 
     /// The build check of the working tree, as for a typed step.
     fn build(&self, app: &mut App) -> TreeBuild {
-        match app.build_check_with(&self.before, &self.trees.tree, None) {
+        match app.build_check(&self.before, &self.trees.tree) {
             crate::buildcheck::Outcome::Stored { record, lines } => TreeBuild {
                 record: Some(record),
                 text: lines.iter().fold(String::new(), |mut out, line| {
@@ -266,5 +311,56 @@ impl TreeStep<'_> {
         });
         app.save_session(&restore)?;
         Ok((text, false))
+    }
+}
+
+/// The group of a stored step.
+pub(super) struct StoredGroup {
+    pub(super) id: String,
+    pub(super) title: String,
+    /// The base tree of the change set.
+    pub(super) base_tree: String,
+}
+
+impl App {
+    /// Puts the stored step `index` in its group: the group with the title of the step, or a
+    /// new group.
+    pub(super) fn store_group(&mut self, request: &StepRequest, index: usize, step_kind: GroupKind) -> Result<StoredGroup> {
+        let title = request.group.clone().unwrap_or_else(|| request.intent.clone());
+        let session = self.load_session()?;
+        let found = session.changeset.groups.iter().find(|g| g.title == title).cloned();
+        let (id, kind, why, mut steps) = match found {
+            Some(group) => (
+                group.id,
+                semilla_verify::organize::merge_kinds(group.kind, step_kind),
+                group.why,
+                group.steps,
+            ),
+            None => (format!("G{}", session.changeset.groups.len() + 1), step_kind, String::new(), Vec::new()),
+        };
+        steps.push(index);
+        self.group_set(&id, kind, &title, &why, steps)?;
+        Ok(StoredGroup {
+            id,
+            title,
+            base_tree: session.changeset.base_tree,
+        })
+    }
+
+    /// B4: a commit between the steps makes `tag` fail. Puts a note with the fix in `text`.
+    pub(super) fn put_head_note(&self, index: usize, text: &mut String, base_tree: &str) {
+        if index > 0 {
+            let head = self.repo.commit_tree("HEAD").unwrap_or_default();
+            if head != base_tree {
+                let route = match self.base_commit(base_tree) {
+                    Some(base) => format!("; before `semilla tag`, run `git reset --soft {base}` and make one commit"),
+                    None => String::new(),
+                };
+                put_line(
+                    text,
+                    &format!("note: HEAD moved since the change set began (do not commit between steps){route}"),
+                );
+            }
+        }
     }
 }
