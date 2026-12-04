@@ -13,6 +13,7 @@ use crate::ops::{Found, Side};
 use crate::pattern::{Accept, Holes};
 use crate::scope::{ItemScope, Place, Scope};
 use crate::source::Source;
+use crate::visowner::Owner;
 
 impl Eval<'_> {
     /// The sites of an `add` pattern in the new tree, with no site inside a new item.
@@ -127,9 +128,9 @@ impl Eval<'_> {
             .is_some_and(|(prev, next, _)| if after { prev == Some(key) } else { next == Some(key) })
     }
 
-    /// True if the site is the visibility of the new twin of the item that starts at the
-    /// anchor: a visibility is a part of the head of its item, so `add { pub } before { fn f
-    /// … }` names the visibility of `fn f`, not each `pub` in the scope.
+    /// True if the site is the visibility of the new twin of the item or the field that starts
+    /// at the anchor: a visibility is a part of the head of its owner, so `add { pub } before {
+    /// fn f … }` names the visibility of `fn f`, not each `pub` in the scope.
     fn head_of_anchor(&self, anchor: &Anchor, ctx: &[Place], found: &Found) -> bool {
         let Ok((k, point)) = self.anchor_point(anchor, ctx) else { return false };
         let Some((new, scope)) = self.src(&ctx[k], Side::New).filter(|_| k == found.place) else {
@@ -138,12 +139,10 @@ impl Eval<'_> {
         let visibility = new.is_visibility(found.site.lo, found.site.hi);
         let old = self.old_src(&ctx[k]);
         let tok = old.past_attrs(old.tokens.index_at(point));
-        let item = ItemScope::all(old).into_iter().find(|item| old.past_attrs(item.range(old).0) == tok);
         visibility
-            && item.is_some_and(|item| {
-                let (lo, hi) = item.range(old);
-                Eval::twin((old, (lo, hi, item.node.kind())), new, &scope).is_some_and(|(a, _)| new.past_attrs(a) == found.site.lo)
-            })
+            && Owner::at_head(old, tok)
+                .and_then(|owner| owner.twin(old, new, &scope))
+                .is_some_and(|(a, _)| new.past_attrs(a) == found.site.lo)
     }
 
     /// The place index and the new token range of the twin of the innermost named item that

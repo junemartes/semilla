@@ -219,7 +219,7 @@ impl View<'_> {
             fresh.iter().filter(|i| self.unit(**i, stmt.id, indent)).count() > 0
         };
         self.see(&seen, stmt.id, indent);
-        if !shown && matches!(stmt.op, Op::Remove(_) | Op::RemoveItem(_)) {
+        if !shown && matches!(stmt.op, Op::Remove { .. } | Op::RemoveItem(_)) {
             self.removed_code(stmt.id, indent);
         }
         self.unsafe_flag(&fresh, stmt.id, indent);

@@ -85,7 +85,11 @@ pub(crate) enum Op {
         except: Vec<ScopeName>,
     },
     ReplaceItem(ScopeName),
-    Remove(Block),
+    /// `remove { OLD }`; with `keep comment`, the plain comment above the node stays.
+    Remove {
+        old: Block,
+        keep_comment: bool,
+    },
     RemoveItem(ScopeName),
     Add {
         new: Block,
@@ -204,6 +208,7 @@ pub(crate) enum Op {
         from: String,
         at: Anchor,
         line: usize,
+        inner: Vec<Entry>,
     },
     AddFile {
         path: String,
@@ -284,7 +289,8 @@ impl Op {
             | Op::Inline { inner, .. }
             | Op::MoveFile { inner, .. }
             | Op::FileToModule { inner, .. }
-            | Op::ModuleToFile { inner, .. } => inner,
+            | Op::ModuleToFile { inner, .. }
+            | Op::MoveComment { inner, .. } => inner,
             Op::AddFile { body: Some(body), .. } => body,
             _ => &[],
         }
@@ -719,7 +725,11 @@ impl Parser {
             "replace" if !self.is(i, "{") => self.scoped(i).map(|(name, end)| (Op::ReplaceItem(name), end)),
             "replace" | "rewrite" => self.pair(i, word),
             "remove" if self.is(i, "file") => self.path(i + 1).map(|(path, end)| (Op::RemoveFile(path), end)),
-            "remove" if self.is(i, "{") => self.block(i).map(|(old, end)| (Op::Remove(old), end)),
+            "remove" if self.is(i, "{") => {
+                let (old, end) = self.block(i)?;
+                let keep_comment = self.is(end, "keep") && self.is(end + 1, "comment");
+                Ok((Op::Remove { old, keep_comment }, if keep_comment { end + 2 } else { end }))
+            }
             "remove" => self.scoped(i).map(|(name, end)| (Op::RemoveItem(name), end)),
             "add" if self.is(i, "file") => self.add_file(i + 1),
             "add" if self.is(i, "comment") => {
@@ -860,7 +870,8 @@ impl Parser {
             let (from, next) = self.string(i + 1)?;
             let (at, end) = self.anchor(self.word(next, "to")?)?;
             let line = self.line(i);
-            return Ok((Op::MoveComment { from, at, line }, end));
+            let (inner, end) = if self.is(end, "{") { self.body(end)? } else { (Vec::new(), end) };
+            return Ok((Op::MoveComment { from, at, line, inner }, end));
         }
         if !self.is(i, "{") {
             let (name, next) = self.scoped(i)?;

@@ -108,6 +108,8 @@ mod tests_part24;
 #[cfg(test)]
 mod tests_part25;
 #[cfg(test)]
+mod tests_part26;
+#[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
 mod tests_part5c;
@@ -160,6 +162,7 @@ mod viewplan;
 mod viewtable;
 mod viewtext;
 mod viewunit;
+mod visowner;
 
 pub use files::Files;
 pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};

@@ -43,6 +43,7 @@ step "Why the change is made." {                 // a step holds statements for 
     add { : Index<usize> } after { pub trait S } // a bound: write its `:` or `+`
     add comment "// Why." before { fn f … }      // a new comment above a node
     remove fn old_name     remove { b: u8 }      // a removed node, with its docs, attributes, `,`
+    remove { let s = …; } keep comment          // the plain comment above it stays, above the next node
     replace fn parse                             // the item is new code: read it in the new tree
     replace { OLD } => { NEW }                   // OLD fits exactly one site
     rewrite { $a.unwrap() } => { $a? }           // each site where OLD fits
@@ -61,7 +62,7 @@ step "Why the change is made." {                 // a step holds statements for 
     text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end; "a.\n" => "b.\n" fits a line end
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it
-    move comment "part" to before { fn b … }    // the one plain comment that holds it, whole
+    move comment "part" to before { fn b … } { text "a" => "b" }   // the one plain comment that holds it; inner `text`/`comment` change it (`comment "// x" => "/// x"`: it becomes a doc)
     file "src/a.rs", "src/b.rs" { … }            // the statements apply in these files only
     in fn get { … }   in fn f in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // a scope
 }
@@ -89,7 +90,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 - With no anchor, the node goes where the new tree has it: after the old partner of its
   neighbor (the item of the same name, or the one equal node in the parent item), and the
   result must have it between its neighbors of the new tree.
-- A visibility is named by its item: `add { pub } before { mod a; }`, `in mod a { remove { pub } }`. A variant that gets fields is `replace { V } => { V(u8) }`. A changed or twin neighbor does not fix the place of an `add` (also in code that a move fills): give `after { OLD }` (of equal new nodes, the one next to the anchor). A run
+- A visibility is named by its item or field: `add { pub } before { mod a; }`, `add { pub } before { f: u8 }`, `in mod a { remove { pub } }`. A variant that gets fields is `replace { V } => { V(u8) }`. A changed or twin neighbor does not fix the place of an `add` (also in code that a move fills): give `after { OLD }` (of equal new nodes, the one next to the anchor). A run
   that moves into a fn takes a changed neighbor by index. A new neighbor needs a true statement.
 - `add fn level` is false when the old tree has `fn level` and no statement renames or moves it.
 - A site inside an item that a statement adds whole is no site of an `add`. In a new file that
@@ -115,8 +116,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
   that occurs two times binds equal text: `g($x, $x)` fits `g(c, c)`, not `g(a, b)`.
 - A call `run($a)` fits no head `fn run(a: A)`. A pattern that ends with `;` fits only whole statements or items. An end `…` is not empty; an end
   `$..x` takes up to a list element end. A token fits a whole token only (not the `&` of `&&`). `a && …` fits the whole `&&` chain.
-- An end `,` of a list never counts, except in a macro input and in a tuple of one element.
-- In OLD, write `$$` for a `$` of a macro. In `add`, each `$` is text except `$..`.
+- An end `,` of a list never counts, except in a macro input and in a tuple of one element. In OLD, write `$$` for a `$` of a macro. In `add`, each `$` is text except `$..`.
 
 ## Comments, docs, and attributes
 

@@ -1482,3 +1482,51 @@ fate of the old unit at one place, for a person who reads a pair.
   after the edits of its inner statements), so the two insertions at one point go in the order
   of the new tree. Before, the moved run had no order, and the two statements conflicted ("put
   one statement inside the other").
+
+## Part 26
+
+### The pair of a moved node whose first token an inner statement writes
+
+- **A move that holds a whole old element in a hole keeps its pair** (`Pairs::moved_whole`).
+  The image of an old element is the new element that holds the images of its tokens that stay.
+  When an inner statement of the move writes the first token of the element (`move { owner.or(b)
+  … } => { origin } to let origin { replace { owner } => { extract } }`), the element still
+  pairs with the new node that holds its moved tokens: "moved and changed", not "removed" and
+  "added". A node whose first token goes while a move takes only some of its children (the move
+  does not hold the whole node) stays removed.
+- **The property "node images agree" checks it** (`originprops.rs`): when a move holds a whole
+  old element in a hole and a unit removes that element, no token that the move carries out of
+  it lands directly in a new element that a unit adds. The tests check it on each case, the
+  dogfood test on each row, and the command `origins` on each file.
+
+### The visibility of a field
+
+- **A visibility is a part of the head of its owner** (`visowner.rs`). The owner is the nearest
+  node that is a named item, an impl, a record field, or a tuple field (also a field of a
+  variant). The twin of an item is the item of its kind and name; the twin of a field is the one
+  field in the scope with the same key in an item of the same kind and name. The key of a field
+  is the name of its variant (if any) and its own name, or for a tuple field its position in its
+  list. So `add { pub(crate) } before { file_moves: T }` names the visibility of that field, and
+  an equal visibility of a field whose twin has it is no site of an `add`, a `remove`, or a
+  `replace` (part 18 and part 19 gave these rules to items only).
+- **The text of an added visibility starts at its first token.** The docs and the comments above
+  the owner stay with the owner. Before, a field with a doc got the doc two times.
+- **The coarse rule and `replace { f: T } => { pub(crate) f: T }`**: a field is one list
+  element; its name and its type are no list elements, so the rule of an equal element inside
+  one statement does not apply, and the answer is not COARSE. The finer form is the `add` of the
+  visibility, which is now true.
+
+### A comment that moves and changes
+
+- **`remove { OLD } keep comment`**: the plain comments directly above the removed node are no
+  part of it. They stay at their place, so they go above the node that follows, and a `text` or
+  a `comment` statement changes them there (a changed comment, not a removed and an added one).
+  With no plain comment above the node, the statement is false. A plain `remove` takes the
+  comments above its node, as before.
+- **`move comment "PART" to ANCHOR { inner }`**: the moved comment is a hole of the old text, as
+  a moved node. Its inner statements (`text`, `comment`) change it there; the new text of the
+  comment is the old text with their edits, and the `add` at the anchor finds that text in the
+  new tree. So one statement and its inner statements say a comment that moves and gets a new
+  text, also a plain comment that becomes the doc of the next item (`comment "// x" => "/// x"`).
+  Before, `move comment` took no inner block, and a `text` on the moved comment had "no effect".
+- A comment that moves with wrapped code into a new block takes a `text` statement as before.

@@ -34,7 +34,7 @@ impl Eval<'_> {
             Op::Replace { old, new, inner } => self.pair(id, (old, new, inner), (ctx, &[]), true),
             Op::Rewrite { old, new, inner, except } => self.pair(id, (old, new, inner), (ctx, except), false),
             Op::ReplaceItem(name) => self.replace_item(id, name, ctx),
-            Op::Remove(old) => self.remove(id, old, ctx),
+            Op::Remove { old, keep_comment } => self.remove(id, (old, *keep_comment), ctx),
             Op::RemoveItem(name) => self.remove_item(id, name, ctx),
             Op::Add { new, at } => self.add(id, new, at.as_ref(), ctx),
             Op::AddItem(name, at) => self.add_item(id, (name, at.as_ref()), ctx),
@@ -98,7 +98,7 @@ impl Eval<'_> {
             Op::ModuleToFile { module, file, inner } => self.module_to_file(id, (module, file), inner),
             Op::Rename { kind, from, to } => self.rename(id, (kind.as_deref(), from, to), ctx),
             Op::Comment { from, to } => self.comment(id, (from, to), ctx),
-            Op::MoveComment { from, at, line } => self.move_comment(id, (from, at, *line), ctx),
+            Op::MoveComment { from, at, line, inner } => self.move_comment(id, (from, at, *line), inner, ctx),
             Op::AddFile { path, body } => self.add_file(path, body.as_deref()),
             Op::RemoveFile(path) => self.remove_file(path),
         }
@@ -618,10 +618,23 @@ impl Eval<'_> {
         }
     }
 
-    fn remove(&mut self, id: usize, old: &Block, ctx: &[Place]) -> Result<Done, String> {
+    /// `remove { OLD }`. With `keep comment`, the plain comments above the node are no part of
+    /// it: they stay, above the node that follows.
+    fn remove(&mut self, id: usize, (old, keep_comment): (&Block, bool), ctx: &[Place]) -> Result<Done, String> {
         let (_, found) = self.one_elem(old, ctx, (Side::Old, Holes::Strict))?;
         let place = &ctx[found.place];
-        let ((start, end), _) = Eval::elem_bytes(self.old_src(place), &found.site, true);
+        let src = self.old_src(place);
+        let ((cut, end), _) = Eval::elem_bytes(src, &found.site, true);
+        let first = src.tokens.toks[src.snap_start(found.site.lo, found.site.hi)].start;
+        let start = if keep_comment {
+            let has_comment = src.tokens.comment_units().iter().any(|(lo, hi)| cut <= *lo && *hi <= first);
+            if !has_comment {
+                return Err("`keep comment`: no plain comment lies directly above the node".to_string());
+            }
+            first
+        } else {
+            cut
+        };
         Ok((
             vec![Eval::cut(place, (start, end), id)],
             vec![self.site_line(place, Side::Old, found.site.lo)],

@@ -5,10 +5,13 @@
 //!   adds new tokens with no image back), and each old token with no image has a statement
 //!   that removes it, or is a trailing `,` that the compare does not count;
 //! - node images agree: the fate and the origin of each node of the image map agree with the
-//!   origins of its tokens.
+//!   origins of its tokens, and no element pair is lost to a token that a statement writes.
+
+use std::collections::BTreeSet;
 
 use crate::imagemap::{Fate, Node, NodeMap, Origin};
 use crate::origins::{Carrier, Origins, TokenFate, Unit};
+use crate::pairs::{At, Kind};
 use crate::trace::{Carry, Prov};
 
 /// The origin properties of a file whose result equals the new tree, with the counts of the
@@ -140,7 +143,45 @@ impl Origins<'_> {
             (self.new_node_agrees(node, origin) || Origins::as_owner(nodes, node, origin))
                 .then_some(())
                 .ok_or_else(|| label(node))
-        })
+        })?;
+        self.element_pairs_agree()
+    }
+
+    /// No pair is lost to a written token: when a move holds a whole old element in a hole, and a
+    /// unit removes that element, no token that the move carries out of it lands directly in a
+    /// new element that a unit adds. The image of the old element is the new element that holds
+    /// the images of its tokens that stay, also when an inner statement writes its first token.
+    fn element_pairs_agree(&self) -> Result<(), String> {
+        let pairs = self.pairs;
+        let added: BTreeSet<&At> = pairs
+            .records
+            .iter()
+            .filter(|record| record.kind == Kind::Added)
+            .flat_map(|record| &record.new)
+            .collect();
+        let removed = pairs
+            .records
+            .iter()
+            .filter(|record| record.kind == Kind::Removed)
+            .flat_map(|record| &record.old);
+        let lost = |(file, o): &At| {
+            let els = &pairs.old_els[file];
+            let el = &els.list[*o];
+            (el.lo..el.hi).filter(|i| els.at_tok(*i) == Some(*o)).any(|i| {
+                let image = self.image(file, (false, i));
+                let moved = |(nfile, n): &(String, usize)| matches!(self.prov(nfile, (false, *n)), Prov::Old { carry: Carry::Move(_), .. });
+                image.filter(moved).is_some_and(|(nfile, n)| {
+                    let new = pairs.new_els[&nfile].at_tok(n).map(|at| (nfile.clone(), at));
+                    new.is_some_and(|at| added.contains(&at))
+                })
+            })
+        };
+        removed
+            .into_iter()
+            .find(|at| pairs.moved_whole(at) && lost(at))
+            .map_or(Ok(()), |(file, o)| {
+                Err(format!("an element of the kind {:?}", pairs.old_els[file].list[*o].kind))
+            })
     }
 
     /// A body that is no image and has the origin of its owner: the smallest new node with a

@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode};
+use semilla_syntax::rs::{NodeOrToken, SyntaxKind};
 
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval};
@@ -18,6 +18,7 @@ use crate::ops::{Found, Side};
 use crate::pattern::{Holes, Pattern};
 use crate::scope::{ItemScope, Place, Scope};
 use crate::source::Source;
+use crate::visowner::Owner;
 
 /// The old name tokens that an added item takes, and the message when they keep the name.
 type Taken = Option<(Vec<(usize, usize)>, String)>;
@@ -229,7 +230,14 @@ impl Eval<'_> {
         let src = self.new_src(place).ok_or("the new tree has no such file")?;
         let lo = src.snap_start(added.lo, added.hi);
         let hi = src.snap_end(lo, added.hi);
-        let text = src.tokens.text[src.lead_of(lo, hi)..src.trail(hi, false)].to_string();
+        // A visibility is a part of the head of its owner: the docs and the comments above the
+        // owner stay with the owner, so the text of the visibility starts at its first token.
+        let start = if src.is_visibility(lo, hi) {
+            src.tokens.toks[lo].start
+        } else {
+            src.lead_of(lo, hi)
+        };
+        let text = src.tokens.text[start..src.trail(hi, false)].to_string();
         // An attribute is a part of the element after it: it takes no separator of the list.
         let comma = (src.in_comma_list(lo, hi) && !src.attrs_only(lo, hi)).then_some(src.own_comma(lo, hi));
         let taken = self.not_kept(place, src, (lo, hi))?;
@@ -424,11 +432,7 @@ impl Eval<'_> {
         let NodeOrToken::Token(tok) = old.covering(lo, lo + 1) else {
             return false;
         };
-        let Some(node) = std::iter::successors(tok.parent(), SyntaxNode::parent).find(|node| ItemScope::of(old, node.clone()).is_some()) else {
-            return false;
-        };
-        let (a, b) = old.tok_range(&NodeOrToken::Node(node.clone()));
-        let Some((x, _)) = Eval::twin((old, (a, b, node.kind())), new, &scope) else {
+        let Some((x, _)) = Owner::of(old, tok.parent()).and_then(|owner| owner.twin(old, new, &scope)) else {
             return false;
         };
         let at = new.past_attrs(x);
@@ -449,15 +453,12 @@ impl Eval<'_> {
         };
         let scope = self.src(place, Side::New).map(|(_, scope)| (scope.lo, scope.hi));
         // The item of the scope (`in mod tools { add { pub } }`) is its own twin.
-        let twin = std::iter::successors(tok.parent(), SyntaxNode::parent)
-            .find(|node| ItemScope::of(new, node.clone()).is_some())
-            .and_then(|node| {
-                let (a, b) = new.tok_range(&NodeOrToken::Node(node.clone()));
-                if scope == Some((a, b)) {
-                    return Some((place.old.lo, place.old.hi));
-                }
-                Eval::twin((new, (a, b, node.kind())), old, &place.old)
-            });
+        let twin = Owner::of(new, tok.parent()).and_then(|owner| {
+            if scope == Some(owner.range(new)) {
+                return Some((place.old.lo, place.old.hi));
+            }
+            owner.twin(new, old, &place.old)
+        });
         let (a, _) = twin.ok_or("the item of the visibility has no one old twin; give `before { OLD }` with the old item")?;
         Ok((old, old.past_attrs(a)))
     }
