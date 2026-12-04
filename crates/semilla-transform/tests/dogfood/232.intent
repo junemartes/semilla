@@ -1,0 +1,447 @@
+step "Remove the tag after the commit (design 62): its data in the change set, the reports, the views, the oracle, and the commands." {
+    file "crates/semilla-core/src/claim.rs" {
+        in struct ChangeSet { remove { pub after_commit: Option<AfterCommit> } }
+        remove struct AfterCommit
+        remove struct FailedConfig
+    }
+    file "crates/semilla-core/src/lib.rs" {
+        remove { AfterCommit }
+        remove { FailedConfig }
+    }
+    file "crates/semilla-core/src/report.rs" {
+        in struct StepReport { remove { pub after_commit: bool } }
+        in struct Report { remove { pub after_commit: Option<Vec<String>> } }
+        remove const AFTER_COMMIT
+        remove const AFTER_COMMIT_HEADER
+        remove const OPEN_SPOTLIGHT
+    }
+    file "crates/semilla/src/onestep_tree.rs" {
+        in fn check_step_list { remove { after_commit: false } }
+    }
+    file "crates/semilla-ui/src/fixture/changeset.rs" {
+        remove { after_commit: None }
+    }
+    file "crates/semilla-verify/src/tests.rs" {
+        // The change set of the test now names each field.
+        in fn group_and_subgroup_rules { remove { ..Default::default() } }
+    }
+    file "crates/semilla-verify/src/views.rs" {
+        in struct Shared { remove { after_commit: bool } }
+    }
+    file "crates/semilla-verify/src/views/factlist.rs" {
+        remove { shared.after_commit = step.after_commit; }
+    }
+    file "crates/semilla-verify/src/views/factlines.rs" {
+        remove { None if shared.after_commit => self.put(…), }
+    }
+    file "crates/semilla/src/app.rs" {
+        remove fn after_commit_lines
+        remove struct OpenItems
+        remove impl { OpenItems }
+        remove fn mark_after_commit
+        in fn one_step_set { remove { after_commit: set.after_commit.clone() } }
+        in fn expansion_sides { remove { after_commit: false } }
+        in fn index { remove { after_commit: false } }
+        in fn add_external_calls { remove { after_commit: false } }
+        in fn stored_steps in impl { App } {
+            remove { after_commit: set.after_commit.is_some() }
+            replace { format!("mode {:?}\nafter commit {}\ntools {}\nvariables {variables:?}", $..m, set.after_commit.is_some(), $..t) } => { format!("mode {:?}\ntools {}\nvariables {variables:?}", $..m, $..t) }
+        }
+        in fn check_set_with in impl { App } {
+            comment "[R96.10-1] One oracle for the checks of a command with the same build code state, mode," => "// [R96.10-1] One oracle for the checks of a command with the same build code state and\n// mode: each memo of the oracle is a function of its key."
+            rewrite { format!($..a, set.after_commit.is_some()) } => { format!($..a) }
+            text "{code:?} {:?} {}" => "{code:?} {:?}"
+            text "{skip:?} {code:?} {}" => "{skip:?} {code:?}"
+            replace { let ($a, $b, after_commit) = ($c, $d, set.after_commit.is_some()); } => { let ($a, $b) = ($c, $d); }
+            rewrite { || NormalOracle { $..a, after_commit } } => { || NormalOracle { $..a } }
+            remove { after_commit: set.after_commit.is_some() }
+            remove { after_commit: false }
+            remove { if set.after_commit.is_some() { … } }
+        }
+        in fn load in impl { App } { remove { for line in after_commit_lines(&set) { … } } }
+        in fn add_notices in impl { App } { remove { report.notices.extend(after_commit_lines(set)); } }
+        in fn short_text {
+            replace { if step.after_commit { … } else { $..b } } => { $..b }
+            comment "Design 62: in a tag after the commit, the spotlight is an open item." => ""
+        }
+        text "state, mode, and state \"after the commit\" reads" => "state and mode reads"
+    }
+    file "crates/semilla/src/app_status.rs" {
+        remove { for line in after_commit_lines(set) { … } }
+        remove { after_commit_lines }
+    }
+    file "crates/semilla/src/app_summary.rs" {
+        in fn verdict {
+            remove { let open_only = …; }
+            rewrite { $a || open_only } => { $a }
+        }
+        in fn result_line { remove { if let Some(open) = report.after_commit.as_ref() { … } } }
+    }
+    file "crates/semilla/src/app_treeform.rs" {
+        remove { after_commit: report.after_commit }
+    }
+    file "crates/semilla/src/oracle.rs" {
+        in struct NormalOracle { remove { pub after_commit: bool } }
+        doc const BEFORE_SIDE
+        remove const AFTER_SIDE
+        remove const BOTH_SIDES
+        in fn build_each {
+            remove { if self.after_commit && let Err(after) = … }
+            remove { Err(error) if self.after_commit && … => { … } }
+        }
+    }
+    file "crates/semilla/src/oracle_checked.rs" {
+        in fn none_checked {
+            remove { let side = …; }
+            text "builds {side} (" => "builds before the step ("
+            remove { if self.after_commit { … } }
+        }
+    }
+}
+
+step "Remove the pair warnings: Semilla no longer proposes a pair of a removed item and an added item, and the reviewer no longer decides on one." {
+    file "crates/semilla-core/src/claim.rs" {
+        in struct ChangeSet { remove { pub pair_refusals: Vec<PairRefusal> } }
+        remove struct PairRefusal
+    }
+    file "crates/semilla-core/src/lib.rs" {
+        remove { PairRefusal }
+        remove { PairWarning }
+    }
+    file "crates/semilla-core/src/report.rs" {
+        in struct StepReport { remove { pub identity_candidates: bool } }
+        in struct Report { remove { pub pairs: Vec<PairWarning> } }
+        remove struct PairWarning
+        remove struct PairName
+        remove impl { PairWarning }
+    }
+    file "crates/semilla/src/app.rs" {
+        in fn one_step_set { remove { pair_refusals: set.pair_refusals.clone() } }
+        in fn named_step {
+            rewrite { ChangeSet { $..a, pair_refusals: set.pair_refusals.clone(), ..Default::default() } } => { ChangeSet { $..a, ..Default::default() } }
+        }
+    }
+    file "crates/semilla-ui/src/fixture/changeset.rs" {
+        remove { pair_refusals: Vec::new() }
+    }
+    file "crates/semilla-ui/assets/app.js" changed
+    file "crates/semilla-ui/src/api.rs" {
+        rewrite { $r.route("/api/pair", post(pair_decision)) } => { $r }
+        remove struct PairParams
+        remove fn pair_decision
+    }
+    file "crates/semilla-ui/src/export.rs" {
+        in fn html_summary { remove { if !report.pairs.is_empty() { … } } }
+        in fn md_summary {
+            rewrite { [$t; 5] } => { [$t; 4] }
+            remove { ("Pair warnings", …) }
+        }
+    }
+    file "crates/semilla-ui/src/review.rs" {
+        in struct ReviewFile { remove { pub pairs: BTreeMap<String, PairDecision> } }
+        remove struct PairDecision
+        remove fn pair
+        remove fn set_pair
+    }
+    file "crates/semilla-ui/src/summary.rs" {
+        in struct ChangeSetSummary { remove { pub pairs: Vec<PairView> } }
+        remove struct PairView
+        remove fn pair_views
+        remove { pairs: pair_views(report, review) }
+        in fn group_summary { replace { risk($a, $b, $c, &claims, $..r) } => { risk($a, $b, $c, $..r) } }
+        in fn risk {
+            remove { claims: &[&Claim] }
+            remove { let fact_ids: Vec<String> = … if pairs > 0 { … } }
+        }
+    }
+    file "crates/semilla-ui/tests/api.rs" {
+        comment "---- pair warnings" => ""
+        remove fn the_reviewer_decides_on_a_pair_warning
+    }
+    file "crates/semilla-verify/src/identity.rs" {
+        remove fn candidates
+        remove fn name_targets
+        remove impl { Plan }
+        in struct Plan { remove { candidates: bool } }
+        in fn plan { remove { candidates: !by_identity.is_empty() || … } }
+        in fn settle {
+            remove { candidates }
+            remove { outcome.report.identity_candidates |= candidates; }
+        }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        remove fn pair_warnings
+        remove fn pair_warnings_with
+        remove fn stopped_pair
+        in fn verify_changeset_shared {
+            remove { let mut pair_items: BTreeMap<String, semilla_syntax::Item> = BTreeMap::new(); … let mut pending_pairs: BTreeSet<(String, String)> = BTreeSet::new(); }
+            remove { for claim in &step.claims { … } }
+            remove { if !step.syntax_only && outcome.report.identity_candidates && … { … } for (edit, fact) in outcome.edits.iter().zip(&outcome.fact_of) { … } }
+            remove { report.pairs = pair_warnings_with(…); … for pair in report.pairs.iter_mut().filter(…) { … } }
+        }
+    }
+    file "crates/semilla-verify/src/tests.rs" {
+        remove fn a_similar_removed_and_added_item_gives_a_pair_warning
+        remove fn phase_1_gives_no_pair_warning_for_a_pair_that_waits_for_its_identity_proof
+        remove fn a_pair_with_equal_texts_names_the_path_that_points_to_a_different_item
+        in fn a_move_gets_move_hints {
+            remove { let pair = semilla_core::PairWarning { old: "a::x::f".into(), … }; … assert!(pair.text().starts_with("`a::percent` (removed) and `a::pct` (added) are 90% similar") && !pair.text().contains("--claim"), "{}", pair.text()); }
+        }
+        remove { shadows::a_pair_says_its_cause(); }
+    }
+    file "crates/semilla-verify/src/tests/shadows.rs" {
+        remove fn a_pair_says_its_cause
+    }
+    file "crates/semilla/src/app.rs" {
+        in fn check_set_with in impl { App } {
+            remove { let review = semilla_ui::review::ReviewFile::load(&self.review_file()); for pair in &mut report.pairs { … } }
+        }
+    }
+    file "crates/semilla/src/app_summary.rs" {
+        doc fn put_notes
+        in fn put_notes { remove { for pair in &report.pairs { … } } }
+    }
+}
+
+step "Remove the full text of one fact (`semilla expand fN`): each command line now names the full text of the step." {
+    file "crates/semilla-core/src/budget.rs" {
+        remove fn full_text_command
+        remove { assert_eq!(full_text_command("f3", 2), "semilla expand f3 --step 2"); }
+    }
+    rewrite { full_text_command($id, $s) } => { step_text_command($s) }
+    rewrite { semilla_core::budget::full_text_command($id, $s) } => { semilla_core::budget::step_text_command($s) }
+    file "crates/semilla-verify/src/views.rs" {
+        replace { pub use semilla_core::budget::full_text_command; } => { pub use semilla_core::budget::step_text_command; }
+        in fn body_text { replace { full_text_command(&fact.id, $s) } => { step_text_command($s) } }
+        remove fn fact_full_text
+    }
+    file "crates/semilla-verify/src/views/factlines.rs" {
+        remove { full_text_command }
+        add { step_text_command } after { shared_text }
+        in fn new { replace { shared.step.map(|step| full_text_command(&fact.id, step)) } => { shared.step.map(step_text_command) } }
+    }
+    file "crates/semilla-verify/src/views/factlist.rs" {
+        remove { full_text_command }
+        add { step_text_command } after { spotlight_runs }
+        text "(`semilla expand fN`) keeps" => "(`semilla expand --step S`) keeps"
+        in fn blocks {
+            rewrite { |$l: String, id: &str| $b } => { |$l: String| $b }
+            rewrite { fit($a, $b) } => { fit($a) }
+        }
+    }
+    file "crates/semilla-verify/src/tests.rs", "crates/semilla-verify/src/tests71.rs" {
+        text "semilla expand f1 --step" => "semilla expand --step"
+        text "semilla expand f9 --step" => "semilla expand --step"
+        text "semilla expand f10 --step" => "semilla expand --step"
+    }
+    file "crates/semilla-verify/src/tests.rs" {
+        in fn equal_facts_fold_and_the_command_of_the_line_names_the_first_fact {
+            rewrite { $a && !text.contains("f2 --step 3") } => { $a }
+            rewrite { $a && text.contains("`semilla expand f2 --step 3` shows the names") } => { $a }
+        }
+    }
+    file "crates/semilla-verify/src/tests71.rs" {
+        text " A full text (`semilla expand fN`) keeps each line." => ""
+        in fn a_long_line_of_many_facts_shows_one_time {
+            remove { let step = StepReport { … }; … assert!(full.contains(&long) && !full.contains("the same line"), "{full}"); }
+        }
+    }
+    file "crates/semilla/src/app.rs" {
+        text "`semilla expand --step S` and `semilla expand fN --step S` print it" => "`semilla expand --step S` prints it"
+        // The doc line of `one_step_set` stood above `fact_number`: it goes back to its function.
+        remove fn fact_number
+        doc fn one_step_set
+        in impl { App } { doc fn expand }
+        in fn expand in impl { App } {
+            rewrite { self.expand_step(None, $..a) } => { self.expand_step($..a) }
+            remove { if let Some(id) = fact_number(place) { … } }
+        }
+        in impl { App } { doc fn expand_step }
+        in fn expand_step in impl { App } {
+            remove { id: Option<&str> }
+            replace { if let Some(id) = id { … } else { $..b } } => { $..b }
+        }
+    }
+}
+
+step "Remove the intent claims of a step report and the case table of a fact: no code fills them." {
+    file "crates/semilla-core/src/lib.rs" {
+        remove { IntentClaim }
+    }
+    file "crates/semilla-core/src/report.rs" {
+        in struct StepReport { remove { pub intent_claims: Vec<IntentClaim> } }
+        remove struct IntentClaim
+        remove { impl IntentClaim { … } }
+        in fn accepted in impl { StepReport } {
+            rewrite { $a && self.intent_claims.iter().all(|claim| !claim.blocks()) } => { $a }
+        }
+        in struct Fact { remove { pub cases: Vec<String> } }
+    }
+    comment "Design 67: a false claim or an error of an intent file." => ""
+    file "crates/semilla-verify/src/facts/derive_facts.rs" { remove { cases: Vec::new() } }
+    file "crates/semilla-verify/src/owners.rs" { remove { cases: Vec::new() } }
+    file "crates/semilla-verify/src/owners/assign/causes.rs" { remove { cases: Vec::new() } }
+    file "crates/semilla-verify/src/views/factlines.rs" {
+        in fn flow {
+            remove { let see = …; }
+            text "      {}{see}" => "      {}"
+        }
+    }
+    file "crates/semilla/src/app.rs" {
+        in fn hard_problem {
+            rewrite { $a || step.intent_claims.iter().any(semilla_core::IntentClaim::blocks) } => { $a }
+        }
+        in fn step_problems {
+            remove { for claim in step.intent_claims.iter().filter(|claim| claim.blocks()) { … } }
+        }
+    }
+}
+
+step "Remove the suggestion of a test from a sequence of calls." {
+    remove file "crates/semilla-core/src/run/sequence.rs"
+    file "crates/semilla-core/src/run.rs" {
+        remove { mod sequence; }
+        remove { use sequence::Sequence; }
+        remove fn suggest_claim
+        remove fn suggest_sequence
+        remove fn seq_call
+        remove fn arg
+        remove fn a_sequence_of_calls_is_one_test_with_the_values_that_each_call_gives_the_next
+        remove fn a_call_that_panics_ends_the_sequence_and_an_input_with_no_form_gives_no_test
+    }
+}
+
+step "Remove the functions, constants, and tests that no code uses." {
+    file "crates/semilla-core/src/claim.rs" {
+        remove fn next_claim_id
+        remove fn next_claim_id_skips_used_ids
+    }
+    file "crates/semilla-core/src/explain.rs" {
+        remove fn label_tie
+        remove fn a_tie_of_the_compiled_code_is_a_label_and_keeps_the_state
+    }
+    file "crates/semilla-core/src/namerec.rs" { remove fn file_units }
+    file "crates/semilla-core/src/ops.rs" {
+        remove fn can_change_behavior
+        remove fn agent_states
+    }
+    file "crates/semilla-core/src/report.rs" {
+        remove fn parse_tag
+        remove fn removed_reason_line
+        remove fn false_line
+        remove const GAP_OPTIONS
+        remove fn remove_rust_reasons
+        remove fn removed_reason
+        remove const KIND_REASON_MIN
+        remove fn kind_names
+        remove fn api_notes
+        remove fn added_line
+        remove fn a_reason_on_a_spotlight_of_rust_code_is_removed
+        in fn the_mark_is_on_each_equal_result_of_a_fact_and_on_each_verified_claim {
+            remove { let twice = Fact { … }; … assert_eq!(equal.api_notes(), Vec::<&str>::new()); }
+        }
+        in fn assert_scope_and_added_lines {
+            remove { assert_eq!(note.added_line(), None); }
+            move comment "An added configuration (batch 5u, part C)" to before { let note = ConfigNote { checked: vec!["dev".into(), "dev, features fa".into()], … }; }
+            remove { assert_eq!(note.added_line().unwrap(), "Semilla added the configurations `dev, features fa`, `dev, features fb`, `dev, features fc` for a joint state"); … assert_eq!(note.added_line().unwrap(), "Semilla added the configuration `dev, features fa` for a joint state"); }
+        }
+    }
+    file "crates/semilla-core/src/tasks.rs" { remove fn get_or_run }
+    file "crates/semilla-core/src/tasks/tests.rs" {
+        remove fn a_second_reader_of_a_key_waits_and_gets_the_result_of_the_first
+        remove fn a_failed_task_keeps_no_result_and_another_key_is_not_stopped
+    }
+    file "crates/semilla-core/src/text.rs" {
+        remove fn fact_layout
+        remove fn two_block_texts_of_a_change_are_one_line_diff
+        remove fn the_layout_of_a_fact_text_hides_nothing
+    }
+    file "crates/semilla-normal/src/cargo.rs" { remove fn sysroot_lib }
+    file "crates/semilla-normal/src/graph.rs" {
+        remove fn serialize_text
+        remove fn deserialize_text
+    }
+    file "crates/semilla-smt/src/mir.rs" {
+        remove fn with_used_relations
+        remove fn makes_or_changes
+        remove fn place_types
+        remove fn place_writes
+        remove fn place_part
+        remove fn with_relations
+        remove fn relations_now
+        remove fn relation_applies
+        remove fn local_fits
+        remove fn relation_inside
+        remove fn a_type_with_other_fields_or_another_name_does_not_fit
+    }
+    file "crates/semilla-smt/src/solver.rs" {
+        remove fn with_timeout
+        remove fn with_steps
+    }
+    file "crates/semilla-syntax/src/cover.rs" {
+        remove fn line_tokens
+        remove fn each_token_has_its_line_and_its_class
+        remove fn a_token_of_many_lines_has_its_last_line
+        remove fn a_doc_comment_in_a_token_tree_is_code_and_a_doc_attribute_with_a_text_is_docs
+    }
+    file "crates/semilla-syntax/src/load.rs" {
+        remove fn crate_items
+        remove fn target_end
+    }
+    file "crates/semilla-syntax/src/rs.rs" { remove fn parse_type }
+    file "crates/semilla-syntax/src/tt.rs" {
+        remove fn from_node_at
+        remove fn display_without
+    }
+    file "crates/semilla-verify/src/codemap.rs" {
+        remove const RULE_MAP
+        remove const RULE_INSIDE
+        remove const RULE_LIMIT
+        remove const RULE_FORM
+        remove const RULE_DERIVED
+        remove const RULE_HINT
+        remove const MOVE_ELEMENTS
+    }
+    file "crates/semilla-verify/src/flowmap.rs" {
+        remove const RULE_IMPLICIT
+        remove const RULE_EXPLAINED
+    }
+    file "crates/semilla-verify/src/hints.rs" { remove fn local_rename_claims }
+    file "crates/semilla-verify/src/itempairs.rs" { remove const RULE_MAPS }
+    file "crates/semilla-verify/src/lib.rs" { remove fn is_item_reason_key }
+    file "crates/semilla-verify/src/transforms.rs" {
+        remove const RULE_EXTRACT
+        remove const RULE_LEFT
+        remove const RULE_TIE
+        remove const RULE_INLINE
+        remove const RULE_VARIABLE
+        remove const RULE_VARIABLE_ORDER
+        remove const RULE_INDEPENDENT
+        remove const RULE_STATEMENT
+        remove const RULE_REGION_ORDER
+        remove const RULE_REGION_VARIABLE
+        remove const RULE_REGION_EXTRACT
+        remove const RULE_PURE_CALL
+        remove const RULE_GENERIC
+        remove const RULE_EARLY_RETURN
+        remove const RULE_WRITTEN_PARAMETER
+        remove const RULE_RESULT_PLACE
+        remove const RULE_CLOSURE
+        remove const ORDER_MATTERS
+    }
+    file "crates/semilla-verify/src/views.rs" { remove fn not_stated_lines }
+}
+
+step "Update the README and the documents for the removed features, and update the help texts of the commands." {
+    file "README.md" changed
+    file "docs/agent-guide.md" changed
+    file "docs/design.md" changed
+    file "docs/hand-made.md" changed
+    file "docs/name-lists.md" changed
+    file "crates/semilla/src/main.rs" {
+        text "Print the facts and the claims of each step." => "Print the judgment of each statement of each step."
+    }
+    file "crates/semilla/src/mcp.rs" {
+        text "`verbose` adds the facts." => "`verbose` adds the judgment of each statement."
+    }
+}
