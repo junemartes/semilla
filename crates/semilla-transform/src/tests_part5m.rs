@@ -145,7 +145,7 @@ fn the_check_counts_small_elements_that_are_removed_and_added_with_equal_tokens(
         ],
         intent,
     };
-    let said = "1 small elements are removed and added with equal tokens under two statements (a note); say `move` where the code moved, or a statement inside an old element that stays and changes";
+    let said = "1 elements are removed and added with equal tokens under two statements (a note: code that possibly moved, no definition); say `move` where the code moved, or a statement inside an old element that stays and changes\n  possibly moved: old src/a.rs:1 = new src/b.rs:1: `m!(a);`";
     let (text, accepted) = tree("file \"src/a.rs\" { remove { m!(a); } }\nfile \"src/b.rs\" { add { m!(a); } }").check();
     assert!(accepted, "{text}");
     let pairs = tree("file \"src/a.rs\" { remove { m!(a); } }\nfile \"src/b.rs\" { add { m!(a); } }").pairs();

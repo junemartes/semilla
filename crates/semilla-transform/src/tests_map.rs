@@ -59,6 +59,20 @@ impl Tree {
         (checked.text, checked.accepted)
     }
 
+    /// The check with the measure of an accepted file after it, as the command `check` prints.
+    pub(crate) fn measured(&self) -> (String, bool) {
+        let (text, accepted) = self.check();
+        let (old, new) = (Tree::files(self.old), Tree::files(self.new));
+        let checked = Checker {
+            old: &old,
+            new: &new,
+            text: self.intent,
+        }
+        .run();
+        let measure = checked.pairs.as_ref().map_or_else(String::new, |pairs| pairs.measure().text());
+        (text + &measure, accepted)
+    }
+
     /// The pairs text of a file whose result equals the new tree.
     pub(crate) fn equal(&self) {
         let (text, accepted) = self.check();

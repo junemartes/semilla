@@ -236,14 +236,13 @@ fn a_removed_and_an_added_item_with_equal_tokens_are_a_move_only_where_a_form_sa
     case("add trait B\nin trait A { remove fn g }")
         .not_equal("a finer form (the check accepts it in place of statement 2):\n        move fn g to trait B");
     case("add trait B\nin trait A { move fn g to trait B }").equal();
-    // Part 5l: an item of fewer than `MOVED_RUN_TOKENS` tokens under a different parent occurs
-    // by chance; a writer can still say its move.
+    // A definition has an identity at each size: a small one under two statements moved.
     let small = |intent| Case {
         old: "trait A {\n    fn f();\n    fn g();\n}\n",
         new: "trait A {\n    fn f();\n}\n\ntrait B {\n    fn g();\n}\n",
         intent,
     };
-    small("add trait B\nin trait A { remove fn g }").equal();
+    small("add trait B\nin trait A { remove fn g }").not_equal("move fn g to trait B");
     small("add trait B\nin trait A { move fn g to trait B }").equal();
     Case {
         old: "trait A {\n    fn f();\n    fn g();\n}\n",
@@ -251,7 +250,7 @@ fn a_removed_and_an_added_item_with_equal_tokens_are_a_move_only_where_a_form_sa
         intent: "add trait B\nin trait A { remove fn g }",
     }
     .equal();
-    // An item of 10 tokens or more: a shorter one occurs by chance (part 5l).
+    // One statement that removes and writes an item again is coarse.
     let tree = |intent| Tree {
         old: &[("src/lib.rs", "type Pair = (u8, u16, u32);\n\nfn a() {}\n\nstruct Gauge;\n")],
         new: &[

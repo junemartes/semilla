@@ -107,12 +107,10 @@ fn a_moved_statement_with_its_partner_is_not_paired_with_a_removed_twin() {
     );
 }
 
-/// Across parents, a pair needs a one-to-one partner: an old item with equal tokens in two
-/// new items forces nothing (part 5k: a `use` line of a removed file was "the same code" as
-/// the `use` line in `mod tests` of two new files). A pair needs `MOVED_RUN_TOKENS` tokens
-/// also for an item.
+/// A definition under two statements is the same item at a new place at each count of equal
+/// partners and at each size: the answer for one `add` depends on its own code and its partner.
 #[test]
-fn a_cross_parent_pair_needs_one_partner_on_each_side() {
+fn an_equal_definition_under_two_statements_is_coarse_at_each_count_and_size() {
     let old: &'static [(&'static str, &'static str)] = &[
         ("src/lib.rs", "mod gone;\npub fn k() {}\n"),
         ("src/gone.rs", "type Pair = (u8, u16, u32);\n\npub fn g() {}\n"),
@@ -123,15 +121,13 @@ fn a_cross_parent_pair_needs_one_partner_on_each_side() {
         ("src/q.rs", "pub fn q() {}\n\nmod tests {\n    type Pair = (u8, u16, u32);\n}\n"),
     ];
     let intent = "file \"src/lib.rs\" { remove { mod gone; } add { mod p; mod q; } }\nremove file \"src/gone.rs\"\nadd file \"src/p.rs\"\nadd file \"src/q.rs\"";
-    Tree { old, new: two, intent }.equal();
-    // Control: with one new partner, the equal item is the same code at a different place.
+    Tree { old, new: two, intent }.not_equal("COARSE");
     let one: &'static [(&'static str, &'static str)] = &[
         ("src/lib.rs", "mod p;\nmod q;\npub fn k() {}\n"),
         ("src/p.rs", "pub fn p() {}\n\nmod tests {\n    type Pair = (u8, u16, u32);\n}\n"),
         ("src/q.rs", "pub fn q() {}\n"),
     ];
     Tree { old, new: one, intent }.not_equal("COARSE");
-    // A small item (fewer than 10 tokens) with one partner occurs by chance.
     let small_old: &'static [(&'static str, &'static str)] = &[
         ("src/lib.rs", "mod gone;\npub fn k() {}\n"),
         ("src/gone.rs", "type T = u8;\n\npub fn g() {}\n"),
@@ -146,7 +142,7 @@ fn a_cross_parent_pair_needs_one_partner_on_each_side() {
         new: small_new,
         intent,
     }
-    .equal();
+    .not_equal("COARSE");
 }
 
 /// The hint of a coarse unit in a different item says that a new target needs its own `add`,
@@ -158,8 +154,13 @@ fn the_messages_name_a_new_target_and_a_missing_place() {
         new: "pub fn a() {\n    x(shared());\n}\n\nfn shared() -> u8 {\n    let long_name = compute(one, two, three);\n    long_name\n}\n",
         intent,
     };
-    case("in fn a { replace { let long_name = compute(one, two, three); x(long_name); } => { x(shared()); } }\nadd fn shared")
-        .not_equal("fn shared is new: the move also needs the statement `add fn shared`");
+    // A statement under two statements is a note with its two places.
+    let (text, accepted) =
+        case("in fn a { replace { let long_name = compute(one, two, three); x(long_name); } => { x(shared()); } }\nadd fn shared").measured();
+    assert!(
+        accepted && text.contains("possibly moved: old src/lib.rs:2 = new src/lib.rs:6: `let long_name"),
+        "{text}"
+    );
     let (text, _) = Case {
         old: "pub fn a() {}\n",
         new: "// Why.\npub fn a() {}\n",

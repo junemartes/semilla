@@ -53,11 +53,16 @@ const SHORT_NEW: &str = "fn x() {\n    let a = depot(1, 2, 3);\n    let b = a * 
 #[test]
 fn a_run_of_statements_with_enough_tokens_is_the_same_code_at_a_different_place() {
     let case = |new, intent| Case { old: RUN_OLD, new, intent };
-    case(
+    // Under two statements, a run of statements is a note with its two places, at each size.
+    let (text, accepted) = case(
         RUN_NEW,
         "in fn x { remove { let a = depot(1, 2, 3); let b = a * 3; i += 1; } }\nin fn y { add { let a = depot(1, 2, 3); let b = a * 3; } }",
     )
-    .not_equal("keep: old line 3 = new line 8: `let b = a * 3;`");
+    .measured();
+    assert!(
+        accepted && text.contains("possibly moved: old src/lib.rs:3 = new src/lib.rs:8: `let b = a * 3;`"),
+        "{text}"
+    );
     case(
         RUN_NEW,
         "in fn x { remove { i += 1; } }\nmove { let a = depot(1, 2, 3); let b = a * 3; } to after { z(); }",

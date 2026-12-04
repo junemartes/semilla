@@ -485,7 +485,11 @@ impl Trees {
                 self.moved_head(&old.text);
                 self.scan(inner);
             }
-            Op::Replace { inner, .. } | Op::Rewrite { inner, .. } | Op::Wrap { inner, .. } | Op::Inline { inner, .. } => self.scan(inner),
+            Op::Replace { inner, .. }
+            | Op::Rewrite { inner, .. }
+            | Op::Wrap { inner, .. }
+            | Op::Inline { inner, .. }
+            | Op::ExtractLet { inner, .. } => self.scan(inner),
             Op::Rename { kind, from, to } => self.item_renames.push((kind.clone(), from.clone(), to.clone())),
             _ => {}
         }
@@ -506,7 +510,7 @@ impl Trees {
 
     /// The kind and the name of the item that the text of an `add` starts with, after its
     /// attributes, docs, and qualifiers: `pub fn x …` gives `fn x`.
-    fn item_head(text: &str) -> Option<ScopeName> {
+    pub(crate) fn item_head(text: &str) -> Option<ScopeName> {
         let src = Source::parse(text);
         let toks = &src.tokens.toks;
         let at = toks

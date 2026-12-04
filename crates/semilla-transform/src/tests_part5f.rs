@@ -206,8 +206,8 @@ fn a_call_that_takes_the_body_of_a_removed_function_is_coarse_with_an_inline() {
         new: "pub fn depot(g: &mut Gauge) -> u32 {\n    g.level *= 3;\n    g.level += 4;\n    g.level\n}\n",
         intent,
     };
-    case("replace { shift(g); } => { g.level *= 3; g.level += 4; }\nremove fn shift").not_equal(
-        "a finer form (the check accepts it in place of this statement, and with no statement 2):\n        inline fn shift into { shift(g); }\n",
-    );
+    // The statements of the body under two statements are a note; the inline says the move.
+    let (text, accepted) = case("replace { shift(g); } => { g.level *= 3; g.level += 4; }\nremove fn shift").measured();
+    assert!(accepted && text.contains("possibly moved"), "{text}");
     case("inline fn shift into { shift(g); }").equal();
 }

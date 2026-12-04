@@ -1176,3 +1176,60 @@ Worse, or lost:
   the new tree differs: `file "P" DIFFERS: the mode differs: …: name it with `file "P" mode``.
   The dogfood set writes its trees with `git archive` and `tar`, which keep the modes: each
   row stays accepted, so no row has a mode difference with no statement.
+
+## Part 21
+
+- **The same code at a new place: one definition for each kind of statement** (`carried.rs`).
+  An old element that a unit removes and a new element that a unit writes, with equal tokens,
+  under two parents that do not pair (a run of whole items or of whole statements; no `use`
+  item), is:
+  - COARSE when one statement removes and writes it, and it occurs once in what that statement
+    removes and once in what it writes, at each size (as before);
+  - COARSE when two statements remove and write it and it is a definition: an item with a name
+    (a function, also a declaration in a trait, a struct, an enum, a union, a trait, a
+    constant, a static, a type alias, a macro definition), an impl, or a module with a block.
+    A definition has an identity, so this holds at each size and at each count of equal
+    partners: a writer that says `remove` and `add` for an item that moved pairs it lazily;
+  - else a note: a statement, an expression, a declaration of a name in its own scope
+    (`mod NAME;`, `extern crate`), a macro call. The measure lists each such pair with its two
+    places (`possibly moved: old FILE:LINE = new FILE:LINE: `TEXT``), and a writer says `move`
+    where the code moved.
+
+  The answer for a statement depends on its own code and its partner, never on a different
+  file or on how many equal nodes the change has. The causes of the old answers: a second rule
+  paired each removed item with each added item of the same label and equal tokens, with no
+  size limit and no partner rule, so `add file "tests/b.rs"` was COARSE 14 times on a real
+  change of 34 files, each time for `mod common;` (3 tokens, 14 old partners) of a removed test
+  file; and the rule for statements across two statements (10 tokens, one partner on each side,
+  counted over the removed and added units) made an `add` COARSE or not when a statement of a
+  different file changed. Equal statements (an assert, a call, a write) are common in real
+  code, and the check cannot know which one moved: that rule made an honest writer state a
+  false move, and the check accepted the false move. Changed tests: a run of statements of a
+  removed function and the body of a removed function at a call (`inline`) under two
+  statements are notes now (the `move` and the `inline` stay accepted); `fn g();`, `type T =
+  u8;`, and `type Pair = …` in two new files are COARSE now (part 5l took them as chance).
+- **An expression that moves into a new local** (`letx.rs`): `move { EXPR } => { USE } to let
+  NAME` (also `to let mut NAME`), the reverse of `inline let NAME`. Each site of EXPR in the
+  scope becomes USE: one statement for each site, so an expression used two times moves into
+  one `let` with one statement. The new statement `let NAME = EXPR;` goes before the
+  statement of the innermost block that holds each site (above its plain comments), with its
+  indent, or at the place of an anchor (`before { STMT }`, `after { STMT }` on the old tree).
+  EXPR of the first site is the value of the `let`: a hole of the old text, so the old
+  expression pairs as `moved` with its image in the new `let`, and inner statements `{ … }`
+  change it. A name that the scope declares already is no error: the new `let` shadows it, as
+  in the new tree. The form states a move and does not judge the behavior: an expression with
+  a side effect that moves before a different call (`log(); g(next())` becomes `let x =
+  next(); log(); g(x)`) is `move { next() } => { x } to let x before { log(); }`; with no
+  anchor the `let` goes after `log();`, and the file differs. Not built: a type on the new
+  `let` (`let x: T = …`); sites in more than one file are false.
+- **An `add` inside an item that a statement adds whole** (`addsite.rs`): when each site of an
+  `add` with no anchor lies inside a new item that a different statement states whole (`add
+  impl { T }`, `add fn x`), the `add` is false with `the code of this `add` is inside `impl {
+  T }`, which a statement adds whole (`add impl { T }`): that statement states it already`.
+  Before, the sites were taken all the same, and the answer was "the place of the added node is
+  not found". An item that the `add` writes itself (`add { /// New. fn mid … }`) is its own.
+- **Not built in this part:** a parse error in a text that a move or an extract imports (a run
+  that fills a new impl) still blames the statement whose edit holds the import (`add impl`),
+  also when an inner statement of the move writes the error. The import keeps no ranges of the
+  edits inside it; a try that gave them to the parse check left the outer statement false too
+  and was not kept.

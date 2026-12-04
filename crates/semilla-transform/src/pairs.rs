@@ -76,8 +76,8 @@ pub(crate) struct Pairs {
     pub(crate) new_els: BTreeMap<String, Els>,
     pub(crate) records: Vec<Record>,
     pub(crate) coarse: Vec<Coarse>,
-    /// A removed element and an added element with equal tokens under two parents, below the
-    /// limit of a pair across parents: the check accepts them, and a `move` can say them.
+    /// A removed element and an added element with equal tokens under two statements that are
+    /// no definition: a note (code that possibly moved); a `move` can say them.
     pub(crate) small: Vec<(At, At)>,
     /// The children that a move or a copy takes out of their parent, for the second pass.
     pending: (Vec<At>, Vec<At>),
@@ -122,7 +122,6 @@ impl Pairs {
             pairs.orphans((String::new(), None), (new.clone(), None));
         }
         pairs.carried();
-        pairs.moved_items();
         pairs.moved_inside();
         pairs.moved_chains();
         pairs.held_nodes();

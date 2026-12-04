@@ -29,10 +29,11 @@ fn a_coarse_unit_over_two_files_names_each_file() {
         ],
         intent: "in fn f { replace { { let p = compute(1, 2, 3); } } => { if c { let p = compute(1, 2, 3); } if c { let q = other(4, 5, 6); } } }\nin fn g { remove { let q = other(4, 5, 6); } }\n",
     }
-    .check();
+    .measured();
     assert!(!accepted, "{text}");
+    // The run of `fn g` is under two statements: a note with its two places.
     assert!(text.contains("src/a.rs:3 fn f > expr"), "{text}");
-    assert!(text.contains("; src/b.rs:8 fn g > stmt `let q"), "{text}");
+    assert!(text.contains("possibly moved: old src/b.rs:8 = new src/a.rs:6"), "{text}");
 }
 
 const T1_OLD: &str = "trait T {\n    fn a();\n    fn b();\n}\n\nimpl T for S {\n    fn a() {}\n    fn b() {}\n}\n";

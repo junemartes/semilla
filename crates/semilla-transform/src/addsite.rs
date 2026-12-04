@@ -28,6 +28,20 @@ impl Eval<'_> {
         Ok(if added.is_empty() || added.len() == found.len() { found } else { added })
     }
 
+    /// An error when each site of an `add` with no anchor lies inside an item that a statement
+    /// adds whole: that statement states the code already.
+    pub(crate) fn stated_by_parent(&self, new: &Block, found: &[Found], ctx: &[Place]) -> Result<(), String> {
+        let items: Vec<String> = found.iter().map_while(|f| self.new_item_of(&ctx[f.place], f)).collect();
+        // The item that this `add` writes is its own: a site in it is no site of a parent.
+        let own = crate::eval::Trees::item_head(&new.text).map(|name| format!("{} {}", name.kind, name.name));
+        match items.first() {
+            Some(item) if items.len() == found.len() && Some(item) != own.as_ref() => Err(format!(
+                "the code of this `add` is inside `{item}`, which a statement adds whole (`add {item}`): that statement states it already; leave this `add` out, or state the parent by its parts"
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// True if the site is a visibility that the old twin of its item has too.
     fn old_visibility(&self, place: &Place, found: &Found) -> bool {
         self.src(place, Side::New).is_some_and(|(new, _)| {
@@ -151,7 +165,12 @@ impl Eval<'_> {
     /// whole and that the old scope has no item of that kind and name for. An item that only
     /// gets a new name or a new header from a different statement is no new item.
     fn in_new_item(&self, place: &Place, found: &Found) -> bool {
-        let Some((new, scope)) = self.src(place, Side::New) else { return false };
+        self.new_item_of(place, found).is_some()
+    }
+
+    /// The label of the item of [`Eval::in_new_item`] (`impl { T }`, `fn x`).
+    fn new_item_of(&self, place: &Place, found: &Found) -> Option<String> {
+        let (new, scope) = self.src(place, Side::New)?;
         let old = self.old_src(place);
         let inside = |node: &SyntaxNode| {
             let range = new.tok_range(&semilla_syntax::rs::NodeOrToken::Node(node.clone()));
@@ -160,7 +179,7 @@ impl Eval<'_> {
         ItemScope::all(new)
             .into_iter()
             .filter(|item| inside(&item.node) && scope.holds(item.range(new)))
-            .any(|item| {
+            .find(|item| {
                 let name = ScopeName {
                     kind: item.kind.to_string(),
                     name: item.name.clone(),
@@ -169,6 +188,10 @@ impl Eval<'_> {
                 };
                 let made = (name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name));
                 self.trees.made_items.contains(&made) && Eval::items(old, &place.old, &name).is_empty()
+            })
+            .map(|item| match item.kind {
+                "impl" => format!("impl {{ {} }}", item.name.trim()),
+                kind => format!("{kind} {}", item.name.trim()),
             })
     }
 

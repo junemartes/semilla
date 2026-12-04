@@ -41,8 +41,9 @@ fn a_named_hole_in_a_new_text_with_a_run_keeps_its_old_code() {
 }
 
 #[test]
-fn equal_code_under_two_statements_counts_tokens_of_rust() {
-    // `type P = (A, B);` has 9 tokens of Rust (`::` is one): under two statements it is a note.
+fn a_type_alias_under_two_statements_is_a_definition_at_each_size() {
+    // `type P = (A, B);` has 9 tokens of Rust: a definition under two statements is the same
+    // item at a new place at each size.
     let old: &[(&str, &str)] = &[("src/lib.rs", "type P = (A, B);\npub fn one() -> u32 { 1 }\n")];
     let new: &[(&str, &str)] = &[
         ("src/lib.rs", "type P = A;\npub fn one() -> u32 { 1 }\nmod roots;\n"),
@@ -54,35 +55,18 @@ fn equal_code_under_two_statements_counts_tokens_of_rust() {
     let body = "    file \"src/roots.rs\" {\n        add { use super::one; … use dep::C; }\n        add fn two\n    }\n";
     let coarse = format!("file \"src/lib.rs\" {{\n    replace {{ type P = (A, B); }} => {{ type P = A; }}\n    add {{ mod roots; }}\n}}\n{body}");
     let finer = format!("file \"src/lib.rs\" {{\n    replace {{ (A, B) }} => {{ A }}\n    add {{ mod roots; }}\n}}\n{body}");
-    let tree = Tree {
-        old,
-        new,
-        intent: coarse.leak(),
-    };
-    tree.equal();
-    assert!(tree.pairs().contains("under two statements (a note)"), "{}", tree.pairs());
-    Tree {
-        old,
-        new,
-        intent: finer.leak(),
-    }
-    .equal();
-    // Control: ten tokens of Rust under two statements are the same code at a different place.
-    let old: &[(&str, &str)] = &[("src/lib.rs", "type P = (A, B, C);\npub fn one() -> u32 { 1 }\n")];
-    let new: &[(&str, &str)] = &[
-        ("src/lib.rs", "type P = A;\npub fn one() -> u32 { 1 }\nmod roots;\n"),
-        (
-            "src/roots.rs",
-            "use super::one;\ntype P = (A, B, C);\nuse dep::C;\npub fn two() -> u32 { 2 }\n",
-        ),
-    ];
-    let coarse = format!("file \"src/lib.rs\" {{\n    replace {{ type P = (A, B, C); }} => {{ type P = A; }}\n    add {{ mod roots; }}\n}}\n{body}");
     Tree {
         old,
         new,
         intent: coarse.leak(),
     }
     .not_equal("COARSE");
+    Tree {
+        old,
+        new,
+        intent: finer.leak(),
+    }
+    .equal();
 }
 
 const SAFE_OLD: &str = "fn get(p: u8) -> u8 {\n    // SAFETY: the value is valid.\n    read(p)\n}\n";

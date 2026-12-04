@@ -1,7 +1,6 @@
 # Guide for a writer of a transformation file
 
-You explain a change from an old tree to a new tree: for each node that changed, you say
-what happened to it. An added or a removed node is only named. You need only the git diff.
+You explain a change from an old tree to a new tree: for each node that changed, you say what happened to it. An added or a removed node is only named. You need only the git diff.
 
 ```
 spike-transform inventory OLD_DIR NEW_DIR [FILE]   # what is not mapped yet
@@ -26,11 +25,11 @@ form only when its check accepts that form; else it names the kind of statement 
 ```
 
 - Keep equal code with a hole, also at a new depth: `rewrite { { let g = $e; $..b } } => { let g = $e; $..b }`.
-- A swap, an item that leaves its file or goes into a new item, and equal removed and added
-  item or statement runs (10 Rust tokens or more, one equal partner on each side, not code that a
-  statement carries) under other parents are a `move`; a run that goes into a new block is a
+- A swap, an item that leaves its file or goes into a new item, and an equal definition (an item
+  with a name, an impl, a `mod m { … }`) that one statement removes and a different one adds are a
+  `move`; a run that goes into a new block is a
   `wrap` (also one statement: a `replace` that writes it again is coarse); the body of a removed fn at its call is an `inline`. An equal `///` line is layout.
-  Smaller equal code under two statements is a note: say `move`, or edit inside an element that stays. An equal `use` item in a new scope is a new declaration, not a move. A file that differs gets no coarse check.
+  Equal statements, `mod NAME;`, and macro calls under two statements are a note ("possibly moved"): say `move` where the code moved. A file that differs gets no coarse check.
 
 ## The statements
 
@@ -57,6 +56,7 @@ step "Why the change is made." {                 // a step holds statements for 
     move { let s = 0; for … } => { sum(v) } to fn sum in impl { S } after { fn a … } { inner }  // extract (also `in file "P"`)
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
+    move { E } => { a } to let a before { S } { inner }  // the reverse: each site of E becomes `a`; the `let` goes before S (default: before the statement of the sites)
     rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it (not a local)
     text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end; "a.\n" => "b.\n" fits a line end
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
@@ -147,4 +147,4 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 ## How to read `check`
 - `statement 6 … add: FALSE: the node of new line 40 is at a wrong place: …`; "no effect at": a site is gone.
   "fits N sites": add tokens or narrow the scope. "DIFFERS": the result is not the new tree.
-- "the run is split at new line N": a new node lies inside the moved run there; move each part.
+  "the run is split at new line N": a new node lies inside the moved run there; move each part.

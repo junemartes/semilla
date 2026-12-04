@@ -22,6 +22,7 @@ mod inlet;
 mod intent;
 mod into;
 mod inventory;
+mod letx;
 mod lex;
 mod mapping;
 mod modes;
@@ -94,6 +95,8 @@ mod tests_part18;
 mod tests_part19;
 #[cfg(test)]
 mod tests_part20;
+#[cfg(test)]
+mod tests_part21;
 #[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
