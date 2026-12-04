@@ -1,0 +1,125 @@
+note: a module file becomes an inline module with the same items: one `file "P" => mod NAME` statement
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+//! The crate docs.
+
+pub mod list;
+
+pub fn top() -> u32 { 1 }
+=== old src/list.rs
+//! Tools for lists.
+//! A second line.
+
+// A plain comment.
+use std::cmp::max;
+
+/// The first element.
+pub fn first(v: &[u32]) -> u32 { v[0] }
+
+/// The larger one.
+pub fn larger(a: u32, b: u32) -> u32 {
+    let m = max(a, b);
+    m
+}
+=== new src/lib.rs
+//! The crate docs.
+
+pub mod list {
+    //! Tools for lists.
+    //! A second line.
+
+    // A plain comment.
+    use std::cmp::max;
+
+    /// The first element.
+    pub fn first(v: &[u32]) -> u32 { v[0] }
+
+    /// The larger one.
+    pub fn larger(a: u32, b: u32) -> u32 {
+        let m = max(a, b);
+        m
+    }
+}
+
+pub fn top() -> u32 { 1 }
+=== new .semilla/intent/step.intent
+step "The module list moves from its file into an inline module." {
+    file "src/list.rs" => mod list { }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 0; removed 0; moved 5; copied 0
+  changed lines by unit: one to one 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (module file 1); lines: new 0, removed 0, changed -1 +2, moved 11, copied 0
+flags: none
+
+contents:
+step "The module list moves from its file into an inline module."
+  [1] file "src/list.rs" => mod list { }  (changed -1 +2, moved 11)
+
+step "The module list moves from its file into an inline module."
+  [1] file "src/list.rs" => mod list { }
+      src/lib.rs:3 -> 3-18 mod list
+      -    3  pub mod list;
+      +    3  pub mod list {
+      +   18  }
+      moved src/list.rs:1 doc `//! Tools for lists.` -> src/lib.rs:4 mod list
+           4  //! Tools for lists.
+      moved src/list.rs:2 doc `//! A second line.` -> src/lib.rs:5 mod list
+           5  //! A second line.
+      moved src/list.rs:4-5 item `use std::cmp: …` -> src/lib.rs:7-8 mod list
+           7  // A plain comment.
+           8  use std::cmp::max;
+      moved src/list.rs:7-8 fn first -> src/lib.rs:10-11 mod list > fn first
+          10  /// The first element.
+          11  pub fn first(v: &[u32]) -> u32 { v[0] }
+      moved src/list.rs:10-14 fn larger -> src/lib.rs:13-17 mod list > fn larger
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (module file 1); lines: new 0, removed 0, changed -1 +2, moved 11, copied 0
+  flags: none
+  contents:
+  step "The module list moves from its file into an inline module."
+    [1] file "src/list.rs" => mod list { }  (changed -1 +2, moved 11)
+  remaining diff: 0 hunk(s), 0 of 31 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+        public API: `depot::list::first` changes, and a different crate can use it (in `depot::list::first`)
+        public API: `depot::list::larger` changes, and a different crate can use it (in `depot::list::first`, `depot::list::larger`)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "The module list moves from its file into an inline module."
+   └─ ~ [1] file "src/list.rs" => mod list { }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/lib.rs:3-3 mod list -> src/lib.rs:3-18 mod list
+      ├─ → moved src/list.rs:1-1 doc `//! Tools for lists.` -> src/lib.rs:4-4 doc `//! Tools for lists.`
+      ├─ → moved src/list.rs:2-2 doc `//! A second line.` -> src/lib.rs:5-5 doc `//! A second line.`
+      ├─ → moved src/list.rs:5-5 item `use std::cmp: …` -> src/lib.rs:8-8 item `use std::cmp: …`
+      ├─ → moved src/list.rs:7-8 fn first -> src/lib.rs:10-11 fn first
+      └─ → moved src/list.rs:10-14 fn larger -> src/lib.rs:13-17 fn larger
+
