@@ -1,0 +1,182 @@
+step "A visibility is a part of the head of its item: the item names its place, and an equal old visibility is no site of an add." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        add fn is_visibility    // true if a run is a `pub` or `pub(crate)` node
+    }
+    file "crates/semilla-transform/src/addsite.rs" {
+        in fn add_sites {
+            wrap { !self.in_new_item(&ctx[f.place], f) } => { … && !self.old_visibility(&ctx[f.place], f) }
+        }
+        add fn old_visibility   // a visibility that the old twin of its item has too
+        in fn anchored_site {
+            add { let heads: Vec<Found> … if let [one] = heads.as_slice() { return Ok(one.clone()); } } after { if let [one] = found.as_slice() { … } }
+        }
+        add fn head_of_anchor   // the visibility of the item that starts at the anchor
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        add { SyntaxNode }
+        in fn add_found {
+            add { None if src.is_visibility(lo, hi) => (added.place, self.head_point(place, src, lo)?), }
+            replace { src.nodes_at(lo).iter().any(|(end, kind)| *end == hi && *kind == SyntaxKind::VISIBILITY) } => { src.is_visibility(lo, hi) }
+        }
+        add fn head_point       // the place of a new visibility: after the docs and attributes of the old twin
+        add fn kept_visibility  // a new visibility that equals the visibility of the old twin
+        add fn old_head
+        in fn not_kept {
+            add { let head = new.is_visibility(lo, hi) && !self.kept_visibility(place, new, (lo, hi)); }
+            wrap { old == 0 || new_count > old } => { … || head }
+        }
+    }
+}
+
+step "An added node under the plain comment of an old node that stays takes that comment; a removed owner takes its comment with it." {
+    file "crates/semilla-transform/src/place.rs" {
+        in fn add_found {
+            replace { Some(Anchor::Before(_)) => $e, } => { Some(Anchor::After(_)) => (point, text), _ if self.owner_stays(&ctx[k], point) => $e, }
+        }
+        add fn owner_stays      // true if the old node at the place has a twin in the new tree
+        doc fn under_kept_comment
+        in fn under_kept_comment {
+            replace { new.tokens.toks[lo].text == "#" && $a && $b } => { $a && $b }
+            add { let fits = new.tokens.toks[lo].text != "#" || attrs; } after { let attrs = $e; }
+            replace { let plain = attrs && $e; } => { let plain = fits && $e; }
+        }
+    }
+}
+
+step "An anchor names a whole list element first; of two equal new nodes it names the one next to it, and an equal kept element is no site of an add." {
+    file "crates/semilla-transform/src/ops.rs" {
+        add fn anchor_site      // the one old site of an anchor: a list element before a node
+    }
+    file "crates/semilla-transform/src/ops.rs", "crates/semilla-transform/src/place.rs" {
+        rewrite { let (_, found) = self.one(block, ctx, (Side::Old, Holes::Strict, Accept::Node))$..r; } => { let found = self.anchor_site(block, ctx)$..r; }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        remove { Accept }
+    }
+    file "crates/semilla-transform/src/addsite.rs" {
+        in fn add_sites {
+            replace { Ok($e) } => { let found = $e; }
+            add { let added: Vec<Found> … Ok(if added.is_empty() || added.len() == found.len() { found } else { added }) } after { Ok(if kept.is_empty() { found } else { kept }) }
+        }
+        in fn anchored_site {
+            add { let next: Vec<Found> … if let [one] = next.as_slice() { return Ok(one.clone()); } }
+        }
+        add fn old_copy         // a new element with an equal old element and equal neighbors is kept
+        add fn next_to_anchor   // the new element whose neighbor has the key of the anchor
+    }
+    file "crates/semilla-transform/src/tests_docs.rs" {
+        in fn an_anchor_chooses_the_site_of_an_add_in_its_item {
+            text "fits 2 sites in the new tree" => "add: true at \\\"src/lib.rs\\\" line 4"
+            add { Case { … } .equal(); } after { Case { … } .not_equal("fits 2 sites in the new tree"); }
+        }
+    }
+}
+
+step "A text whose FROM and TO end with a line end fits only at the end of a line; the search of the sites goes into a new function." {
+    file "crates/semilla-transform/src/texts.rs" {
+        in fn text {
+            move { ctx.iter() … .collect() } => { match (from.strip_suffix('\n'), to.strip_suffix('\n')) {
+                (Some(head), Some(new)) if !head.is_empty() => {
+                    let line_end = |k: usize, end: usize| self.old_src(&ctx[k]).tokens.text[end..].starts_with(['\n', '\r']);
+                    let hits = self.text_sites((head, new), ctx);
+                    hits.into_iter().filter(|(k, (_, end, _))| line_end(*k, *end)).collect()
+                }
+                _ => self.text_sites((from, to), ctx),
+            } } to fn text_sites in impl { Eval<'_> } after { pub(crate) fn text … }
+            replace { let mut hits: Vec<(usize, (usize, usize, String))> = $e; } => { let mut hits = $e; }
+            comment "A text over more than one line" => "// A FROM and a TO that both end with a line end keep it: the text fits at the end of\n// a line, and the edit stops there (the line end is not a part of the edit)."
+        }
+    }
+}
+
+step "The rest of a struct expression or pattern ends its list and takes no comma." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        in fn own_comma {
+            wrap { self.tokens.toks[hi - 1].text == "," || (lo < hi && self.ends_block_arm(hi - 1)) } => { … || self.is_rest(lo, hi) }
+        }
+        add fn is_rest          // true for `..` or `..base` at the end of a struct expression or pattern
+    }
+}
+
+step "A use item is no element that can move; the tests that used use lines as moved code use other items." {
+    file "crates/semilla-transform/src/carried.rs" {
+        text "a `use` line or a `mod m;`" => "a `mod m;`"
+        doc fn stands
+        in fn stands {
+            add { if node.kind() == semilla_syntax::rs::SyntaxKind::USE { return None; } }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part14.rs" {
+        in fn equal_code_under_two_statements_counts_tokens_of_rust {
+            text "use dep::{A, B};" => "type P = (A, B);"
+            text "use dep::{{A, B}};" => "type P = (A, B);"
+            text "use dep::{A, B, C};" => "type P = (A, B, C);"
+            text "use dep::{{A, B, C}};" => "type P = (A, B, C);"
+            text "use dep::A;" => "type P = A;"
+            text "{{ {{A, B}} }}" => "{{ (A, B) }}"
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5c.rs" {
+        in fn a_removed_and_an_added_item_with_equal_tokens_are_a_move_only_where_a_form_says_it {
+            text "A `use` line of 10" => "An item of 10"
+            text "use core::fmt::{Debug, Display};" => "type Pair = (u8, u16, u32);"
+            text "`use core::fmt::{Debug, …`" => "`type Pair = (u8, u16, u32) …`"
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5l.rs" {
+        in fn a_cross_parent_pair_needs_one_partner_on_each_side {
+            text "use std::fmt::{Debug, Display};" => "type Pair = (u8, u16, u32);"
+            text "use std::fmt;" => "type T = u8;"
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5m.rs" {
+        in fn the_check_counts_small_elements_that_are_removed_and_added_with_equal_tokens {
+            text "use std::fmt;" => "m!(a);"
+        }
+    }
+}
+
+step "The coarse check names each file that differs, and a pair unit with no statement takes the statement of its nearest parent." {
+    file "crates/semilla-transform/src/coarse.rs" {
+        in fn plain {
+            add { let text = if equal { text } else { Checker::not_run(text, &new, &outcome) }; }
+        }
+        add fn not_run          // a line for each Rust file whose coarse check did not run
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        in fn stmt_unit {
+            wrap { BTreeSet::from([stmt]) } => { match new.first() { Some(first) if stmt == 0 => self.enclosing_stmt(first), _ => …, } }
+            add comment "// A unit whose tokens no statement makes or carries takes the statement that writes\n// the nearest parent of its new side." before { let stmts = … ; }
+        }
+        add fn enclosing_stmt   // the statement that writes the nearest parent element of a new element
+    }
+    file "crates/semilla/tests/cases/cover/unsafe_unwrap.case" changed
+    file "crates/semilla/tests/cases/map98/closure_shift.case" changed
+    file "crates/semilla/tests/cases/map98/two_edits.case" changed
+}
+
+step "The tests, the guide, the notes, and the dogfood list of part 18 say these rules." {
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod tests_part18; }
+    }
+    add file "crates/semilla-transform/src/tests_part18.rs"
+    add file "crates/semilla-transform/tests/dogfood/205.intent"
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
+
+step "The answer for a part of a list element writes the old element when it is short." {
+    file "crates/semilla-transform/src/place.rs" {
+        in fn part_of_element {
+            add { let toks = &new.tokens.toks; … let old = old.filter(|old| !old.is_empty()).unwrap_or_else(|| "OLD".to_string()); } after { let shown = new.tokens.short(a, b, 8); }
+            text "replace {{ OLD }}" => "replace {{ {old} }}"
+            replace { new.tokens.toks[a].start } => { toks[a].start }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part14.rs" {
+        in fn the_docs_and_the_attributes_of_a_list_element_belong_to_it {
+            text "replace { OLD } => { Other(char) }" => "replace { Other } => { Other(char) }"
+        }
+    }
+}

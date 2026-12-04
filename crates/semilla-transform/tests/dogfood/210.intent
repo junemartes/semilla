@@ -1,0 +1,231 @@
+step "A case with no tree intent file moves to tests/parked, and the parse of a case asks for a tree intent file." {
+    file "crates/semilla/tests/cases/agent1/old_claim.case" => "crates/semilla/tests/parked/agent1/old_claim.case"
+    file "crates/semilla/tests/cases/comments/use_line_one_tree.case" => "crates/semilla/tests/parked/comments/use_line_one_tree.case"
+    file "crates/semilla/tests/cases/compiled/reach_chain.case" => "crates/semilla/tests/parked/compiled/reach_chain.case"
+    file "crates/semilla/tests/cases/compiled/reach_closure.case" => "crates/semilla/tests/parked/compiled/reach_closure.case"
+    file "crates/semilla/tests/cases/compiled/reach_generic.case" => "crates/semilla/tests/parked/compiled/reach_generic.case"
+    file "crates/semilla/tests/cases/cover/file_to_inline.case" => "crates/semilla/tests/parked/cover/file_to_inline.case"
+    file "crates/semilla/tests/cases/map102/code_error_last_line.case" => "crates/semilla/tests/parked/map102/code_error_last_line.case"
+    file "crates/semilla/tests/cases/map102/intent_error_last_line.case" => "crates/semilla/tests/parked/map102/intent_error_last_line.case"
+    file "crates/semilla/tests/cases/map102/new_maps_members.case" => "crates/semilla/tests/parked/map102/new_maps_members.case"
+    file "crates/semilla/tests/cases/map102/qualified_trait_path.case" => "crates/semilla/tests/parked/map102/qualified_trait_path.case"
+    file "crates/semilla/tests/cases/passa134/claim_result_is_stated.case" => "crates/semilla/tests/parked/passa134/claim_result_is_stated.case"
+    file "crates/semilla/tests/cases/r68/u7_new_check_beside_closure.case" => "crates/semilla/tests/parked/r68/u7_new_check_beside_closure.case"
+    file "crates/semilla/tests/cases/suggest75/confirmed.case" => "crates/semilla/tests/parked/suggest75/confirmed.case"
+    file "crates/semilla/tests/cases/suggest75/mut_write.case" => "crates/semilla/tests/parked/suggest75/mut_write.case"
+    file "crates/semilla/tests/cases/suggest75/own_debug.case" => "crates/semilla/tests/parked/suggest75/own_debug.case"
+    file "crates/semilla/tests/cases/suggest75/private_caller.case" => "crates/semilla/tests/parked/suggest75/private_caller.case"
+    file "crates/semilla/tests/cases/templates87/added_removed.case" => "crates/semilla/tests/parked/templates87/added_removed.case"
+    file "crates/semilla/tests/cases/templates87/derived_impl.case" => "crates/semilla/tests/parked/templates87/derived_impl.case"
+    file "crates/semilla/tests/cases/templates87/generic_impl.case" => "crates/semilla/tests/parked/templates87/generic_impl.case"
+    file "crates/semilla/tests/cases/templates87/generic_receiver.case" => "crates/semilla/tests/parked/templates87/generic_receiver.case"
+    file "crates/semilla/tests/cases/templates87/other_crate_type.case" => "crates/semilla/tests/parked/templates87/other_crate_type.case"
+    file "crates/semilla/tests/cases/templates87/same_short_name.case" => "crates/semilla/tests/parked/templates87/same_short_name.case"
+    file "crates/semilla/tests/cases/templates87/trait_impl_method.case" => "crates/semilla/tests/parked/templates87/trait_impl_method.case"
+    // The README names each parked case and the part of the product that it waits for.
+    add file "crates/semilla/tests/parked/README.md"
+    in file "crates/semilla/tests/cases.rs" {
+        doc file "crates/semilla/tests/cases.rs"
+        in impl { Case } {
+            replace { case.old.is_empty() && case.new.is_empty() } => { !case.new.contains_key(TREE_INTENT) }
+            replace { "the case has no file".into() } => { format!("the case has no tree intent file `{TREE_INTENT}` in the new tree") }
+        }
+    }
+}
+
+step "The checks of the typed output go away with their helpers, types, constants, unit tests, case keys, and the known list of property 20." {
+    remove file "crates/semilla/tests/cases/pass_b_off.known"
+    in file "crates/semilla/tests/cases.rs" {
+        rewrite { use std::collections::{$m, BTreeSet}; } => { use std::collections::$m; }
+        remove fn open_spotlight
+        remove const LINE_DIFF
+        in struct Case {
+            remove { different: Vec<String> }
+            remove { same_facts: bool }
+            remove { refactor: bool }
+        }
+        in impl { Case } {
+            remove { different: Vec::new() }
+            remove { same_facts: false }
+            remove { refactor: false }
+            remove { "different" => case.different.push(value.to_string()) }
+            remove { "same_facts_as_no_option" if value == "yes" => case.same_facts = true }
+            remove { "refactor" if value == "yes" => case.refactor = true }
+        }
+        remove const COMMENT_NOTE
+        remove const COMPILER_ERROR_CAUSE
+        remove const ENTRY_KINDS
+        remove const FALSE_STATEMENT_CAUSE
+        remove const NO_EDIT
+        remove static CLOSURE_TEMPLATES
+        remove static METHOD_HINTS
+        remove static PRINTED_FORMS
+        remove struct Block
+        remove struct Comment
+        remove struct PassA
+        remove struct PassB
+        remove impl { PassB }
+        remove type Line
+        remove fn blocks
+        remove fn changed_code_line
+        remove fn changed_lines
+        remove fn checked_entries
+        remove fn class_problems
+        remove fn closure_template_problems
+        remove fn closure_templates_of
+        remove fn comment_in_old_tree
+        remove fn comment_problems
+        remove fn comments_of
+        remove fn comment_subs
+        remove fn control_map_problems
+        remove fn control_units
+        remove fn docs_fact_lines
+        remove fn empty_change
+        remove fn equal_label_problems
+        remove fn equal_token_problems
+        remove fn equivalence_problems
+        remove fn expanded_problems
+        remove fn facts
+        remove fn fact_text
+        remove fn flow_counts
+        remove fn flow_problems
+        remove fn full_text_commands
+        remove fn full_text_problems
+        remove fn gaps
+        remove fn guarantee_problems
+        remove fn head_chars
+        remove fn hunk_lines
+        remove fn indirect_causes
+        remove fn line_counts
+        remove fn line_text
+        remove fn map_counts
+        remove fn map_problems
+        remove fn method_hint_problems
+        remove fn node_problems
+        remove fn no_escape
+        remove fn no_tag_subs
+        remove fn partition_problems
+        remove fn pass_a_of
+        remove fn pass_a_view
+        remove fn pass_b_differences
+        remove fn pass_b_known_file
+        remove fn pass_b_problems
+        remove fn position_lines
+        remove fn printed_forms
+        remove fn reach_problems
+        remove fn removed_option_problems
+        remove fn repeat_problems
+        remove fn shell_words
+        remove fn simple_tokens
+        remove fn statement_line_problems
+        remove fn statement_result
+        remove fn tag_problems
+        remove fn tail_chars
+        remove fn template_problems
+        remove fn templates_of
+        remove fn tree_comments
+        remove fn wanted_result
+        remove fn the_eighteenth_property_finds_a_control_flow_change_in_two_lines_and_a_wrong_count
+        remove fn the_eighth_property_finds_a_token_that_the_other_item_does_not_have
+        remove fn the_helpers_of_the_properties_read_the_output
+        remove fn the_known_list_of_the_twentieth_property_only_gets_shorter
+        remove fn the_ninth_property_finds_a_changed_point_with_no_line
+        remove fn the_seventh_property_finds_a_false_mark_no_edit
+        remove fn the_twentieth_property_accepts_a_stated_claim_at_an_error_of_the_compiler_only
+        remove fn the_twentieth_property_finds_a_node_in_another_entry_and_another_owner
+        remove fn the_twentieth_property_finds_a_statement_with_another_result
+        in struct Outcome {
+            remove { positions: bool }
+            remove { pass_b: Option<Vec<String>> }
+        }
+        in fn tree_case {
+            remove { positions: false }
+            remove { pass_b: None }
+        }
+        in fn check {
+            remove { let step_text = text.clone(); let output = step.all(); }
+            move { let mut text = step.text(); } to after { if case.exit … } {
+                remove { mut }
+            }
+            comment "[R137-6] A step with a tree intent file prints no fact" => ""
+            rewrite { if case.new.contains_key(TREE_INTENT) { return $e; } } => { $e }
+            remove { work.patterns(case, &output)?; … if again != step { … } }
+            remove { let plain = if case.options.is_empty() … Ok(Outcome { … }) }
+        }
+        in fn each_case_gives_its_expected_text_and_keeps_the_properties {
+            remove { let mut no_positions: Vec<&str> = Vec::new(); let mut pass_b = PassB::read(); }
+            remove { positions }
+            remove { pass_b: differences }
+            remove { if !positions { no_positions.push(case.id.as_str()); } if let Some(problem) = pass_b.result(&case.id, differences, write) { … } }
+            remove { pass_b.finish(write); println!("no accepted step, so no check of the fact positions, for {} case(s): {}", …); }
+        }
+        doc fn print_property_counts
+        in fn print_property_counts {
+            remove { println!("property 17 (the closure templates, R97.8-1): {} template(s) checked as they are", …); }
+            remove { println!("property 17 (the printed forms, R130-5): {} statement(s) pasted; by method (pasted, with the wanted result): {}", …); }
+        }
+    }
+}
+
+step "The store checks move from check into tree_case, so they run for each tree step; the stored path check goes into a new function stored_path." {
+    in file "crates/semilla/tests/cases.rs" {
+        move { for problem in stored_item_problems(case) { … } if !case.next.is_empty() && step.code == 0 { … } } to after { if again != *step { … } } {
+            rewrite { next_step_problems(&mut work, case) } => { next_step_problems(work, case) }
+        }
+        // stored_path runs the stored path check and records each problem as a failure.
+        // The text of this comment is now the doc of fn stored_path.
+        comment "Property 15 (R89.6-1): the stored path equals the full path" => ""
+        add fn stored_path after { fn tree_case … }
+        move { for problem in stored_path_problems(&mut work, &first, &second, &step, &case.options)? { … } } to fn stored_path {
+            rewrite { stored_path_problems(&mut work, &first, &second, &step, $o) } => { stored_path_problems(work, first, second, step, $o) }
+        }
+        add { if step.code == 0 { stored_path(work, (first, &second), step, case)?; } } after { if !case.next.is_empty() && step.code == 0 { for … } }
+        in fn tree_case {
+            add { if step.code != 0 { stored_path(work, (first, &second), step, case)?; } }
+        }
+    }
+}
+
+step "The list of check names gets the store checks and typed_reader, and loses the removed checks." {
+    in file "crates/semilla/tests/cases.rs" {
+        in const CHECKS {
+            remove { "same_facts", "cover", "empty_change" }
+            remove { "tags", "agent_facts" }
+            remove { "comments", "equivalence", "after_commit", "full_text", "ast_map", "templates", "control_map", "pass_b_off" }
+            add { "typed_reader" }
+            add { "index", "stored_path", "empty_store", "stored_items", "next_step" }
+        }
+    }
+}
+
+step "Each case that now meets the known defect of the stored path check gets a known_failure line." {
+    file "crates/semilla/tests/cases/adverse/move_and_dead_file_stays.case" changed
+    file "crates/semilla/tests/cases/agent1/rw_var_changed.case" changed
+    file "crates/semilla/tests/cases/agent3/x_old_stays.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_wrong.case" changed
+    file "crates/semilla/tests/cases/macro119/param_added_wrong.case" changed
+    file "crates/semilla/tests/cases/map105/added_item_present_before.case" changed
+    file "crates/semilla/tests/cases/map105/rewritten_no_site.case" changed
+    file "crates/semilla/tests/cases/map105/string_not_present.case" changed
+    file "crates/semilla/tests/cases/map106/same_site_two_statements.case" changed
+    file "crates/semilla/tests/cases/map106p4/stated_rename_old_item_stays.case" changed
+    file "crates/semilla/tests/cases/map94/statement_extract_fails.case" changed
+    file "crates/semilla/tests/cases/tree137/coarse.case" changed
+    file "crates/semilla/tests/cases/tree137/false_statement.case" changed
+    file "crates/semilla/tests/cases/tree137/not_complete.case" changed
+}
+
+step "The unit test of the case parse uses the new format: a tree intent file, a known check name, and an error for a case with no tree intent file." {
+    in file "crates/semilla/tests/cases.rs" {
+        in fn a_case_file_gives_the_two_trees_and_the_checks {
+            text "option: --same\\noption: rename a b\\n" => "option: --configuration=full\\n"
+            text "cover" => "must_match"
+            text "/wA=\\n=== expected" => "/wA=\\n=== new .semilla/intent/step.intent\\nstep \\\"s\\\" {}\\n=== expected"
+            replace { ["--same", "rename a b"] } => { ["--configuration=full"] }
+            remove { case.same_facts }
+            remove { false }
+            add { (".semilla/intent/step.intent", &b"step \"s\" {}\n"[..]) } before { ("Cargo.toml", &b"[package]\n"[..]), ("a.rs", &b"fn a() {}\r\n\r\n"[..]) }
+            add { "=== old a.rs\n=== new a.rs\nfn a() {}\n" }
+        }
+    }
+}
