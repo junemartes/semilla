@@ -1632,3 +1632,38 @@ fate of the old unit at one place, for a person who reads a pair.
   end. An answer prints the text of a `text`, a `comment`, or a `move comment` in that form
   (`Shown::quoted`), so the writer can paste it back. A `text` changes the raw text of a string
   literal: to match `\"` in the source, write `\\\"`.
+
+## Part 29
+
+### One old element that becomes two or more new elements
+
+- **The rule** (`inside.rs`): in a unit of one statement whose two sides have unequal counts of
+  elements, an old element and a new element are one element when the tokens of one of them are
+  a whole syntax node inside the other (a node smaller than the element), the two are in lists
+  of one kind (a parameter never becomes a statement), and the statement writes those new tokens
+  again (a hole or a move that keeps them makes no such pair). The other
+  elements of the larger side are new code, or removed code: each needs its own statement. So
+  the unit is coarse, as a unit with equal elements is. The pairs keep the order of the two
+  sides; each element is in at most one pair.
+- **The finer form:** a `wrap { OLD } => { NEW … }` for an old element inside a new element (a
+  `replace` for the reverse), an `add { NEW } after { OLD }` (or `before`) for each other new
+  element with the old element of the nearest pair as the anchor, and a `remove` for each other
+  old element, in the scope of the item of the old run. The check tries the form as each finer
+  form; when it does not accept it, the answer names the three kinds of statement.
+- **Examples:** `replace { self.a() } => { self.a()?; self.b() }` is coarse (`self.a()` is a node
+  of `self.a()?;`), with the finer form `in fn f { wrap { self.a() } => { …?; } add { self.b() }
+  after { self.a() } }`. `replace { a() } => { b(); c() }` is not coarse: no old element is a node
+  of a new one. Two statements that become two statements are the decision of the writer, as
+  before.
+- **The limit:** an old statement that changes inside and also gets a new neighbor (`f(a)` to
+  `f(b); g()`) has no node in common with its new statement, so the rule does not see it.
+- **On real files:** 3 of 60 closed files, 1 of 7 open files, 2 of 42 dogfood rows, and 1 case
+  of the case set had such a statement and were accepted before. Each such statement writes an
+  old node again (a call in a new `?;` statement or a new `let`, a call that leaves a tuple, a
+  `start` that goes into a `return`). In the two dogfood rows a hole now keeps the old node. The
+  rule needs lists of one kind: without it, three dogfood rows paired a closure parameter with a
+  new statement or arm that holds the same name.
+- **Not built in this part:** a leaf of a `use` tree with no braces as an element. The element
+  works (`use a::B;` and `use a::{C, B};` share the leaf `B`, and the `replace` of the item is
+  coarse), but the finer form `add { C } before { B }` needs an anchor that fits only a `use`
+  leaf and braces that the count of leaves makes; with no such form the writer has only a hole.

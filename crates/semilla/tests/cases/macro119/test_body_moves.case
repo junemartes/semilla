@@ -63,7 +63,7 @@ step "The helper keeps the value in a let, and the test multiplies by 3." {
     replace { use super::two; } => { use super::*; }
     comment "A helper." => "// A helper that calls `two`."
     add { #[allow(dead_code)] }
-    in fn helper { replace { two() } => { let value = two(); value } }
+    in fn helper { wrap { two() } => { let value = …; } add { value } after { two() } }
     add comment "// The product of the helper." before { assert_eq!(helper() * 2, 4); }
     replace { helper() * 2, 4 } => { helper() * 3, 6 }
 }

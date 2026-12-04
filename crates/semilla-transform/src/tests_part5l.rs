@@ -55,15 +55,16 @@ fn a_moved_method_that_grows_takes_its_own_place_in_the_new_tree() {
     let old = "pub struct S;\n\nimpl S {\n    pub fn a(&self) -> u8 {\n        1\n    }\n\n    pub fn b(&self) -> u8 {\n        2\n    }\n}\n\nimpl S {\n    pub fn c(&self) -> u8 {\n        3\n    }\n}\n\npub struct T;\n\nimpl T {\n    fn b(&self) -> u16 {\n        9\n    }\n}\n";
     let new = "pub struct S;\n\nimpl S {\n    pub fn a(&self) -> u8 {\n        1\n    }\n}\n\nimpl S {\n    pub fn c(&self) -> u8 {\n        3\n    }\n\n    pub fn n2(&self) -> u8 {\n        12\n    }\n\n    pub fn b(&self) -> u8 {\n        let two = 2;\n        two\n    }\n}\n\npub struct T;\n\nimpl T {\n    fn b(&self) -> u16 {\n        9\n    }\n}\n";
     let case = |intent| Case { old, new, intent };
-    case("move { pub fn b(&self) -> u8 { 2 } } to after { pub fn c… } { replace { 2 } => { let two = 2; two } }\nadd fn n2").equal();
+    case("move { pub fn b(&self) -> u8 { 2 } } to after { pub fn c… } { wrap { 2 } => { let two = …; } add { two } after { 2 } }\nadd fn n2").equal();
     // Control: a place that the new tree does not have is false.
-    case("move { pub fn b(&self) -> u8 { 2 } } to before { pub fn c… } { replace { 2 } => { let two = 2; two } }\nadd fn n2").not_equal("FALSE");
+    case("move { pub fn b(&self) -> u8 { 2 } } to before { pub fn c… } { wrap { 2 } => { let two = …; } add { two } after { 2 } }\nadd fn n2")
+        .not_equal("FALSE");
     // The other order of the two nodes in one gap: each takes its place in the new tree.
     let swapped = "pub struct S;\n\nimpl S {\n    pub fn a(&self) -> u8 {\n        1\n    }\n}\n\nimpl S {\n    pub fn c(&self) -> u8 {\n        3\n    }\n\n    pub fn b(&self) -> u8 {\n        let two = 2;\n        two\n    }\n\n    pub fn n2(&self) -> u8 {\n        12\n    }\n}\n\npub struct T;\n\nimpl T {\n    fn b(&self) -> u16 {\n        9\n    }\n}\n";
     Case {
         old,
         new: swapped,
-        intent: "move { pub fn b(&self) -> u8 { 2 } } to after { pub fn c… } { replace { 2 } => { let two = 2; two } }\nadd fn n2",
+        intent: "move { pub fn b(&self) -> u8 { 2 } } to after { pub fn c… } { wrap { 2 } => { let two = …; } add { two } after { 2 } }\nadd fn n2",
     }
     .equal();
 }

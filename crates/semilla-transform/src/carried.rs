@@ -263,6 +263,15 @@ impl Pairs {
             .collect()
     }
 
+    /// The statements of the coarse units with equal elements.
+    fn equal_stmts(&self) -> BTreeSet<usize> {
+        self.coarse
+            .iter()
+            .filter(|coarse| !coarse.equal.is_empty())
+            .map(|coarse| coarse.stmt)
+            .collect()
+    }
+
     /// The same code at a new place: an old element that a unit removes and a new element that
     /// a unit writes, with equal tokens, under two parents that do not pair. Only a run of whole
     /// items or of whole statements can be such code (see [`Stand::of`]); a part of a head (a
@@ -286,7 +295,9 @@ impl Pairs {
     pub(crate) fn moved_inside(&mut self) {
         let olds = self.below_units(&[Kind::Removed, Kind::Group, Kind::Changed], true);
         let news = self.below_units(&[Kind::Added, Kind::Group, Kind::Changed], false);
-        let known: BTreeSet<usize> = self.coarse.iter().map(|coarse| coarse.stmt).collect();
+        // A unit with equal elements says more than a unit of one element inside another
+        // (`inside.rs`): it takes the place of such a unit of the same statement.
+        let known = self.equal_stmts();
         let hits = news.iter().fold(Vec::new(), |hits, (n, stmt)| self.hit(&olds, (&news, n, *stmt), hits));
         self.small = hits.iter().filter(|(stmt, _)| *stmt == NOTE).map(|(_, pair)| pair.clone()).collect();
         let stmts: BTreeSet<usize> = hits
@@ -304,10 +315,13 @@ impl Pairs {
                     new: equal.iter().map(|(_, n)| n.clone()).collect(),
                     equal,
                     unique: false,
+                    inside: Vec::new(),
                 }
             })
             .collect();
         self.coarse.extend(found);
+        let equal = self.equal_stmts();
+        self.coarse.retain(|coarse| !coarse.equal.is_empty() || !equal.contains(&coarse.stmt));
     }
 
     /// Each element at or below a unit of one of the kinds, with the first statement of the unit.

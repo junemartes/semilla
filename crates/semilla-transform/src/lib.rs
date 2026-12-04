@@ -19,6 +19,7 @@ mod held;
 mod imagefate;
 mod imagemap;
 mod inlet;
+mod inside;
 mod intent;
 mod into;
 mod inventory;
@@ -114,6 +115,8 @@ mod tests_part26;
 mod tests_part27;
 #[cfg(test)]
 mod tests_part28;
+#[cfg(test)]
+mod tests_part29;
 #[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]

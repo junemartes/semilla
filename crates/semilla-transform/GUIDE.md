@@ -25,6 +25,7 @@ form only when its check accepts that form; else it names the kind of statement 
 ```
 
 - Keep equal code with a hole, also at a new depth: `rewrite { { let g = $e; $..b } } => { let g = $e; $..b }`.
+  One statement that becomes two (`a()` to `a()?; b()`) is coarse too: `wrap { a() } => { …?; }` and `add { b() } after { a() }`.
 - A swap, an item that leaves its file or goes into a new item, and an equal definition (an item
   with a name, an impl, a `mod m { … }`) that one statement removes and a different one adds are a
   `move`; a run that goes into a new block is a
@@ -145,6 +146,5 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 - A move whose code stays is false. `add file "P"` and a `move` into P conflict. Order never counts. A new file that a statement names (`in file "P"`, a target `… in file "P"`, `doc file "P"`) starts empty. A file in a moved folder keeps its own statements: name it by its old path or its new path. A new statement in the function that an extract makes: `add { S }` inside the extract (in an impl that `add impl` makes: `add { S } after { OLD }`).
 
 ## How to read `check`
-- `statement 6 … add: FALSE: the node of new line 40 is at a wrong place: …`; "no effect at": a site is gone.
-  "fits N sites": add tokens or narrow the scope. "DIFFERS": the result is not the new tree.
+- `statement 6 … add: FALSE: the node of new line 40 is at a wrong place: …`; "no effect at": a site is gone. "fits N sites": add tokens or narrow the scope. "DIFFERS": the result is not the new tree.
   "the run is split at new line N": a new node lies inside the moved run there; move each part.

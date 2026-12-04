@@ -68,7 +68,7 @@ fn pairs_name_each_element_down_to_the_statement() {
     let (text, measure, accepted) = Pair {
         old: OLD,
         new: NEW,
-        intent: "in fn depot {\n replace { let a = g + 1; } => { let a = g + 7; }\n replace { $k:stmt b } => { $k let c = b; c }\n}",
+        intent: "in fn depot {\n replace { let a = g + 1; } => { let a = g + 7; }\n wrap { b } => { let c = …; }\n add { c } after { b }\n}",
     }
     .pairs();
     assert!(accepted, "{text}");
@@ -82,10 +82,11 @@ fn pairs_name_each_element_down_to_the_statement() {
         "{text}"
     );
     assert!(
-        text.contains("  group 1 to 2 src/lib.rs:6 fn depot > expr `b` -> src/lib.rs:6-7 stmt `let c = b;` … expr `c` by 2"),
+        text.contains("  changed src/lib.rs:6 fn depot > expr `b` -> src/lib.rs:6 fn depot > stmt `let c = b;` by 2"),
         "{text}"
     );
-    assert!(measure.contains("changed one to one 2 (own tokens 1); groups 1 (1 to 2)"), "{measure}");
+    assert!(text.contains("  added - -> src/lib.rs:7 fn depot > expr `c` by 3"), "{text}");
+    assert!(measure.contains("changed one to one 3 (own tokens 2); groups 0"), "{measure}");
 }
 
 #[test]
