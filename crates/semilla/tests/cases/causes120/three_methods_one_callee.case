@@ -82,7 +82,7 @@ flags: none
 contents:
 step "The methods of Tool are the trait Ops."
   [1] add trait Ops  (new 5)
-  [2] replace { impl Tool } => { impl Ops for Tool }  (changed -4 +4)
+  [2] replace { impl $keep1 } => { impl Ops for $keep1 }  (changed -4 +4)
   [3] rewrite { pub } => { }  (see [2])
 
 step "The methods of Tool are the trait Ops."
@@ -93,7 +93,7 @@ step "The methods of Tool are the trait Ops."
       +    7      fn b(&self) -> u32;
       +    8      fn c(&self) -> u32;
       +    9  }
-  [2] replace { impl Tool } => { impl Ops for Tool }
+  [2] replace { impl $keep1 } => { impl Ops for $keep1 }
       by [2], [3]
       src/lib.rs:5-17 impl Tool -> src/lib.rs:11-23 impl Ops for Tool
       -    5  impl Tool {
@@ -128,7 +128,7 @@ step 0  "the change"
   contents:
   step "The methods of Tool are the trait Ops."
     [1] add trait Ops  (new 5)
-    [2] replace { impl Tool } => { impl Ops for Tool }  (changed -4 +4)
+    [2] replace { impl $keep1 } => { impl Ops for $keep1 }  (changed -4 +4)
     [3] rewrite { pub } => { }  (see [2])
   remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
@@ -158,7 +158,7 @@ result: accepted · 1 step · 3 statements
 └─ ~ step 0 "The methods of Tool are the trait Ops."
    ├─ ~ [1] add trait Ops   (no body: no pair of the statement is in a body or holds one)
    │  └─ + added src/lib.rs:5-9 trait Ops
-   ├─ ~ [2] replace { impl Tool } => { impl Ops for Tool }   (no body: no pair of the statement is in a body or holds one)
+   ├─ ~ [2] replace { impl $keep1 } => { impl Ops for $keep1 }   (no body: no pair of the statement is in a body or holds one)
    │  └─ ~ changed src/lib.rs:5-17 impl Tool -> src/lib.rs:11-23 impl Ops for Tool
    └─ ~ [3] rewrite { pub } => { }   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
       ├─ ~ changed src/lib.rs:5-17 impl Tool -> src/lib.rs:11-23 impl Ops for Tool

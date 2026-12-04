@@ -134,7 +134,11 @@ step "The driver records for each body a numbered path, its owner, and the byte 
 
 step "The app builds the image map from the checked tree intent file, and the oracle passes it, the token origins, and the name map of the definitions to the pairs of the bodies." {
     file "crates/semilla/src/app_macros.rs" {
-        replace { (_, _, pairs, origins) } => { (_, _, pairs, _, origins) }   // the tool finds no place for `add { _ }` here
+        in fn expand_macros {
+            in let { (_, _, pairs, origins) } {
+                add { _ } before { origins }
+            }
+        }   // the tool finds no place for `add { _ }` here
     }
     file "crates/semilla/src/app_treeform.rs" {
         add { use semilla_core::treeimages::{NodeAt, NodeImages}; }

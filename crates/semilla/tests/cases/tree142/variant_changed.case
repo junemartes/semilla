@@ -52,17 +52,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
   measure: changed one to one 5 (own tokens 2); groups 0; added 1; removed 0; moved 0; copied 0
-  changed lines by unit: added 1, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  changed lines by unit: added 1, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (add 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
 flags: none
 
 contents:
 step "Give a line a width."
   [1] add { , u32 } after { u32 }  (changed -1 +1)
-  [2] replace { Shape::Line(n) } => { Shape::Line(n, _) }  (changed -1 +1)
+  [2] add { _ } after { n }  (changed -1 +1)
 
 step "Give a line a width."
   in enum Shape
@@ -70,10 +70,12 @@ step "Give a line a width."
         src/lib.rs:3 -> 3 enum Shape
         -    3  Line(u32),
         +    3  Line(u32, u32),
-  [2] replace { Shape::Line(n) } => { Shape::Line(n, _) }
-      src/lib.rs:9 -> 9 fn len
-      -    9  Shape::Line(n) => *n,
-      +    9  Shape::Line(n, _) => *n,
+  in fn len
+    in arm  Shape::Line(n) 
+      [2] add { _ } after { n }
+          src/lib.rs:9 -> 9 fn len
+          -    9  Shape::Line(n) => *n,
+          +    9  Shape::Line(n, _) => *n,
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -82,12 +84,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (add 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
   flags: none
   contents:
   step "Give a line a width."
     [1] add { , u32 } after { u32 }  (changed -1 +1)
-    [2] replace { Shape::Line(n) } => { Shape::Line(n, _) }  (changed -1 +1)
+    [2] add { _ } after { n }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
@@ -108,7 +110,7 @@ result: accepted · 1 step · 2 statements
    │  ├─ ~ changed src/lib.rs:1-4 enum Shape -> src/lib.rs:1-4 enum Shape
    │  ├─ ~ changed src/lib.rs:3-3 variant `Line(u32)` -> src/lib.rs:3-3 variant `Line(u32, u32)`
    │  └─ + added src/lib.rs:3-3 field `u32`
-   └─ ~ [2] replace { Shape::Line(n) } => { Shape::Line(n, _) }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   └─ ~ [2] add { _ } after { n }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
       ├─ ~ changed src/lib.rs:6-11 fn len -> src/lib.rs:6-11 fn len
       ├─ ~ changed src/lib.rs:7-10 expr `match s { Shape:: …` -> src/lib.rs:7-10 expr `match s { Shape:: …`
       └─ ~ changed src/lib.rs:9-9 arm `Shape::Line(n …` -> src/lib.rs:9-9 arm `Shape::Line(n …`
