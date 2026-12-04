@@ -33,11 +33,6 @@ step.
 - `templates87/same_short_name.case`
 - `templates87/trait_impl_method.case`
 
-## The cases that wait for a form of the tree intent file (2)
-
-- `cover/file_to_inline.case`: the tree intent file has no form for this change yet.
-- `comments/use_line_one_tree.case`: the tree intent file has no form for this change yet.
-
 ## The case that waits for a correction (1)
 
 - `r68/u7_new_check_beside_closure.case`: it waits for a correction of the pair of a closure.
