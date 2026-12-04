@@ -73,13 +73,13 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 5 (own tokens 2); groups 1 (1 to 2); added 1; removed 0; moved 0; copied 0
-  changed lines by unit: added 1, group 3, one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 6 (own tokens 3); groups 0; added 2; removed 0; moved 0; copied 0
+  changed lines by unit: added 2, one to one 5; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 6 statements (add 2, comment 1, replace 3); lines: new 0, removed 0, changed -4 +7, moved 0, copied 0
+review: 1 files; 7 statements (add 3, comment 1, replace 2, wrap 1); lines: new 0, removed 0, changed -4 +7, moved 0, copied 0
 flags: none
 
 contents:
@@ -87,9 +87,10 @@ step "The helper keeps the value in a let, and the test multiplies by 3."
   [1] replace { use super::two; } => { use super::*; }  (changed -1 +1)
   [2] comment "A helper." => "// A helper that calls `two`."  (no own lines)
   [3] add { #[allow(dead_code)] }  (changed -2 +4)
-  [4] replace { two() } => { let value = two(); value }  (see [3])
-  [5] add comment "// The product of the helper." before { assert_eq!(helper() * 2, 4) …  (no own lines)
-  [6] replace { helper() * 2, 4 } => { helper() * 3, 6 }  (changed -1 +2)
+  [4] wrap { two() } => { let value = …; }  (see [3])
+  [5] add { value } after { two() }  (see [3])
+  [6] add comment "// The product of the helper." before { assert_eq!(helper() * 2, 4) …  (no own lines)
+  [7] replace { helper() * 2, 4 } => { helper() * 3, 6 }  (changed -1 +2)
 
 step "The helper keeps the value in a let, and the test multiplies by 3."
   [1] replace { use super::two; } => { use super::*; }
@@ -98,7 +99,7 @@ step "The helper keeps the value in a let, and the test multiplies by 3."
       +    7  use super::*;
   [2] comment "A helper." => "// A helper that calls `two`."
   [3] add { #[allow(dead_code)] }
-      by [3], [4]
+      by [3], [4], [5]
       src/lib.rs:9-12 -> 9-14 mod tests > fn helper
       -    9  // A helper.
       +    9  // A helper that calls `two`.
@@ -109,10 +110,12 @@ step "The helper keeps the value in a let, and the test multiplies by 3."
       +   13      value
           14  }
   in fn helper
-    [4] replace { two() } => { let value = two(); value }
+    [4] wrap { two() } => { let value = …; }
         see [3]: src/lib.rs:9-14
-  [5] add comment "// The product of the helper." before { assert_eq!(helper() * 2, 4); }
-  [6] replace { helper() * 2, 4 } => { helper() * 3, 6 }
+    [5] add { value } after { two() }
+        see [3]: src/lib.rs:9-14
+  [6] add comment "// The product of the helper." before { assert_eq!(helper() * 2, 4); }
+  [7] replace { helper() * 2, 4 } => { helper() * 3, 6 }
       src/lib.rs:16 -> 18-19 mod tests > fn first
       -   16  assert_eq!(helper() * 2, 4);
       +   18  // The product of the helper.
@@ -124,17 +127,18 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 6 statements (add 2, comment 1, replace 3); lines: new 0, removed 0, changed -4 +7, moved 0, copied 0
+  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 7 statements (add 3, comment 1, replace 2, wrap 1); lines: new 0, removed 0, changed -4 +7, moved 0, copied 0
   flags: none
   contents:
   step "The helper keeps the value in a let, and the test multiplies by 3."
     [1] replace { use super::two; } => { use super::*; }  (changed -1 +1)
     [2] comment "A helper." => "// A helper that calls `two`."  (no own lines)
     [3] add { #[allow(dead_code)] }  (changed -2 +4)
-    [4] replace { two() } => { let value = two(); value }  (see [3])
-    [5] add comment "// The product of the helper." before { assert_eq!(helper() * 2, 4) …  (no own lines)
-    [6] replace { helper() * 2, 4 } => { helper() * 3, 6 }  (changed -1 +2)
+    [4] wrap { two() } => { let value = …; }  (see [3])
+    [5] add { value } after { two() }  (see [3])
+    [6] add comment "// The product of the helper." before { assert_eq!(helper() * 2, 4) …  (no own lines)
+    [7] replace { helper() * 2, 4 } => { helper() * 3, 6 }  (changed -1 +2)
   remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
@@ -150,8 +154,12 @@ step 0  "the change"
         differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         expansion changed `#[test]` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
-    [5] no code: no pair of the statement is in Rust code
-    [6] 1 body: 0 with equal compiled code, 1 with a compiled difference
+    [5] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed `#[test]` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+    [6] no code: no pair of the statement is in Rust code
+    [7] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::first` (src/lib.rs:17): same structure: 1 changed condition, 1 changed check; MIR changes
               ~ check `overflow: helper() * 2` → `overflow: helper() * 3` (src/lib.rs:-16, src/lib.rs:19)
               ~ branch `assert_eq!(helper() * 2, 4)` → `assert_eq!(helper() * 3, 6)` (src/lib.rs:-16, src/lib.rs:19)
@@ -162,7 +170,7 @@ step 0  "the change"
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-result: accepted · 1 step · 6 statements
+result: accepted · 1 step · 7 statements
 
 ~ change set
 └─ ~ step 0 "The helper keeps the value in a let, and the test multiplies by 3."
@@ -173,11 +181,15 @@ result: accepted · 1 step · 6 statements
    │  ├─ ~ changed src/lib.rs:5-23 mod tests -> src/lib.rs:5-26 mod tests
    │  ├─ ~ changed src/lib.rs:10-12 fn helper -> src/lib.rs:10-14 fn helper
    │  └─ + added src/lib.rs:10-10 attr `#[allow(dead_code) …`
-   ├─ ~ [4] replace { two() } => { let value = two(); value }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   ├─ ~ [4] wrap { two() } => { let value = …; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:5-23 mod tests -> src/lib.rs:5-26 mod tests
    │  ├─ ~ changed src/lib.rs:10-12 fn helper -> src/lib.rs:10-14 fn helper
-   │  └─ ~ group src/lib.rs:11-11 expr `two()` -> src/lib.rs:12-12 stmt `let value = two() …`, src/lib.rs:13-13 expr `value`
-   └─ ~ [6] replace { helper() * 2, 4 } => { helper() * 3, 6 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  └─ ~ changed src/lib.rs:11-11 expr `two()` -> src/lib.rs:12-12 stmt `let value = two() …`
+   ├─ ~ [5] add { value } after { two() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-23 mod tests -> src/lib.rs:5-26 mod tests
+   │  ├─ ~ changed src/lib.rs:10-12 fn helper -> src/lib.rs:10-14 fn helper
+   │  └─ + added src/lib.rs:13-13 expr `value`
+   └─ ~ [7] replace { helper() * 2, 4 } => { helper() * 3, 6 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:5-23 mod tests -> src/lib.rs:5-26 mod tests
       ├─ ~ changed src/lib.rs:14-17 fn first -> src/lib.rs:16-20 fn first
       └─ ~ changed src/lib.rs:16-16 stmt `assert_eq!(helper() …` -> src/lib.rs:19-19 stmt `assert_eq!(helper() …`
