@@ -4,7 +4,7 @@ use semilla_core::report::Fact;
 use semilla_core::{Compare, text};
 
 use super::{
-    DOC_TEST_LINES, EQUAL_SITES, Shared, THROUGH_LIMIT, body_list, fit_line, full_text_command, id_list, in_order, is_spotlight_line, shared_text,
+    DOC_TEST_LINES, EQUAL_SITES, Shared, THROUGH_LIMIT, body_list, fit_line, id_list, in_order, is_spotlight_line, shared_text, step_text_command,
 };
 
 /// The state of the lines of one fact: the lines under the first line, and the line of each
@@ -35,7 +35,7 @@ impl<'a> FactLines<'a> {
         // fact line. No line of a block has a cut.
         // R71.1-1: a text over the budget shows the changed part, the sizes, and the command that
         // shows the full text. Docs show each changed line.
-        let command = shared.step.map(|step| full_text_command(&fact.id, step));
+        let command = shared.step.map(step_text_command);
         let keep = fact.category == semilla_core::Category::Docs;
         let budget = command.as_deref().map(|command| semilla_core::text::Budget {
             command: Some(command),
@@ -58,7 +58,7 @@ impl<'a> FactLines<'a> {
             lines.push(format!("      {template}"));
         }
         let raws: Vec<String> = lines.clone();
-        let fact_command = full_text_command(&fact.id, shared.index);
+        let fact_command = step_text_command(shared.index);
         let state = FactLines {
             fact,
             shared,
@@ -201,14 +201,7 @@ impl<'a> FactLines<'a> {
                 // [R98.8-1] The graph part of the entry (design 98): the words of design 60 for the
                 // graph changes of the entry, then the lines of the changes.
                 if let Some(graph) = flow.entries.get(&fact.id) {
-                    // [R101.7-1] The graph changes of the sites of a statement: the case table says
-                    // how the meaning converts.
-                    let see = if fact.cases.iter().any(|case| case.starts_with("case ")) && graph.changes > 0 {
-                        "; see the case table"
-                    } else {
-                        ""
-                    };
-                    self.put(&format!("      {}{see}", graph.line()), true);
+                    self.put(&format!("      {}", graph.line()), true);
                 }
                 // Design 38.5: a long line has a cut; `status --verbose` shows the full line.
                 for line in flow.facts.get(&fact.id).into_iter().flatten() {
@@ -287,8 +280,6 @@ impl<'a> FactLines<'a> {
             // of its proposal) confirms it, and with no changed line it needs no answer.
             None if fact.rust_code && fact.positions.is_empty() => self.put(&format!("      ! spotlight: {why}"), false),
             None if fact.rust_code => self.put(&format!("      ! spotlight: {why}; {}", semilla_core::report::RUST_SPOTLIGHT), false),
-            // Design 62: in a tag after the commit, the spotlight is an open item.
-            None if shared.after_commit => self.put(&format!("      ! spotlight: {why}; {}", semilla_core::report::OPEN_SPOTLIGHT), false),
             // [R106.4-3] An open spotlight is a proposal of Semilla: no mark of a failure.
             None => self.put(
                 &format!("      ! spotlight: {why}; it needs a reason: --reason '{}=…'", fact.reason_place()),

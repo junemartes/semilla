@@ -346,14 +346,6 @@ pub fn semilla_workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Returns the `lib` folder of the toolchain sysroot. The driver needs it at run time.
-///
-/// # Errors
-/// Returns an error when the toolchain or its sysroot is not found.
-pub fn sysroot_lib() -> Result<PathBuf> {
-    Ok(toolchain_root()?.join("lib"))
-}
-
 /// The new environment of a command of a build (batch 5v, part A). The command starts from an
 /// empty environment. No variable of the Semilla command goes to the build. The values:
 ///

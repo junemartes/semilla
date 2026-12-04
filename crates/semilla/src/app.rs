@@ -97,7 +97,7 @@ pub(crate) struct RejectedStep {
 
 /// The record of the text that a command printed for one step (R76.1-1): the report of the
 /// step and the lines of the step outside the report (the build code, the configurations), each
-/// with no cut. `semilla expand --step S` and `semilla expand fN --step S` print it in full. The
+/// with no cut. `semilla expand --step S` prints it in full. The
 /// record is in the cache of this machine, not in the repository.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct PrintedStep {
@@ -442,8 +442,6 @@ pub(crate) fn hard_problem(step: &semilla_core::report::StepReport) -> bool {
         || !step.uncovered.is_empty()
         || step.claims.iter().any(|claim| !(claim.status.is_verified() || claim.status.is_pending() || matches!(claim.status, ClaimStatus::NotChecked { .. })))
         || step.agent_facts.iter().any(semilla_core::AgentFact::rejects)
-        // Design 67: a false claim or an error of an intent file.
-        || step.intent_claims.iter().any(semilla_core::IntentClaim::blocks)
         // Design 55.3: a tag with a position with no edit.
         || step.tags.iter().any(|tag| tag.error.is_some())
 }
@@ -463,9 +461,6 @@ pub(crate) fn step_problems(step: &semilla_core::report::StepReport) -> Vec<Stri
     }
     for fact in step.agent_facts.iter().filter(|fact| fact.rejects()) {
         problems.push(format!("the fact {} of the agent is false: {}", fact.id, fact.line()));
-    }
-    for claim in step.intent_claims.iter().filter(|claim| claim.blocks()) {
-        problems.push(format!("the intent claim {}", claim.line()));
     }
     problems.extend(step.tags.iter().filter_map(|tag| tag.error.clone()));
     problems.extend(step.errors.iter().cloned());
@@ -566,135 +561,15 @@ enum CommitCheck {
     DataOnly,
 }
 
-/// The lines of a change set of a tag after the commit for a reviewer (design 62, R62.10-1):
-/// the header, and the line of a merge commit. A change set of the agent has none.
-pub(crate) fn after_commit_lines(set: &ChangeSet) -> Vec<String> {
-    let Some(after) = &set.after_commit else { return Vec::new() };
-    let mut lines = vec![semilla_core::report::AFTER_COMMIT_HEADER.to_string()];
-    if after.merge {
-        lines.push("a merge commit: compared with the first parent".to_string());
-    }
-    if let Some(error) = &after.compiled_error {
-        lines.push(format!(
-            "! the compiled check stops, so the step has the facts of the syntax tree only: {}",
-            semilla_core::text::inline(error)
-        ));
-    }
-    if let Some(error) = &after.tool_error {
-        lines.push(format!(
-            "! a tool error stops the tag of this commit, so the note has no step: {}",
-            semilla_core::text::inline(error)
-        ));
-    }
-    lines
-}
-
 /// A change set of one step of `set`: the set that the check of one step uses.
-/// The number of a fact (`f12`) in the place of `semilla expand` (R71.1-1), or `None`.
-fn fact_number(place: &str) -> Option<String> {
-    let digits = place.strip_prefix('f')?;
-    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then(|| place.to_string())
-}
-
 fn one_step_set(set: &ChangeSet, index: usize) -> Result<ChangeSet> {
     let step = set.steps.get(index).cloned().with_context(|| format!("no step {index}"))?;
     Ok(ChangeSet {
         base_tree: step.tree_before.clone(),
         head_tree: step.tree_after.clone(),
         steps: vec![step],
-        pair_refusals: set.pair_refusals.clone(),
-        after_commit: set.after_commit.clone(),
         ..Default::default()
     })
-}
-
-/// The open items of a change set of a tag after the commit (design 62, R62.5-4), by kind.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct OpenItems {
-    pub spotlights: usize,
-    pub failed_builds: usize,
-    pub builds_not_run: usize,
-    pub configs: usize,
-    pub errors: usize,
-    pub uncovered: usize,
-}
-
-impl OpenItems {
-    /// The open items of a report. `set` gives the stored build check of each step, and the
-    /// configurations that did not build when the report has no data of the configurations.
-    pub(crate) fn of(report: &Report, set: &ChangeSet) -> OpenItems {
-        let steps: BTreeSet<usize> = report.steps.iter().map(|step| step.step).collect();
-        let records = set
-            .steps
-            .iter()
-            .filter(|step| steps.contains(&step.index))
-            .filter_map(|step| step.build_check.as_ref());
-        let after_side = |cause: &str| cause.starts_with(crate::oracle::AFTER_SIDE) || cause.starts_with(crate::oracle::BOTH_SIDES);
-        let configs = match &report.configs {
-            Some(note) => note
-                .not_checked
-                .iter()
-                .filter(|gap| after_side(&gap.cause))
-                .map(|gap| gap.name.clone())
-                .collect::<BTreeSet<_>>()
-                .len(),
-            None => set
-                .after_commit
-                .iter()
-                .flat_map(|after| &after.failed_configs)
-                .filter(|config| after_side(&config.cause))
-                .count(),
-        };
-        let mut items = OpenItems {
-            configs,
-            ..Default::default()
-        };
-        for record in records {
-            match record {
-                semilla_core::BuildCheck::Fails { .. } => items.failed_builds += 1,
-                semilla_core::BuildCheck::CannotRun { .. } => items.builds_not_run += 1,
-                _ => {}
-            }
-        }
-        items.errors += set.after_commit.iter().filter(|after| after.compiled_error.is_some()).count();
-        items.errors += set.after_commit.iter().filter(|after| after.tool_error.is_some()).count();
-        for step in &report.steps {
-            items.spotlights += step.facts.iter().filter(|fact| fact.open_spotlight()).count();
-            items.errors += step.errors.len();
-            items.uncovered += step.uncovered.len();
-        }
-        items
-    }
-
-    /// One text for each kind with an item: `2 open spotlights`.
-    pub(crate) fn texts(&self) -> Vec<String> {
-        let count = |count: usize, one: &str, many: &str| (count > 0).then(|| format!("{count} {}", if count == 1 { one } else { many }));
-        [
-            count(self.spotlights, "open spotlight", "open spotlights"),
-            count(self.failed_builds, "build check that fails", "build checks that fail"),
-            count(self.builds_not_run, "build check that cannot run", "build checks that cannot run"),
-            count(self.configs, "configuration that does not build", "configurations that do not build"),
-            count(self.errors, "error of the check", "errors of the check"),
-            count(
-                self.uncovered,
-                "change with no fact (an internal error)",
-                "changes with no fact (an internal error)",
-            ),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
-    }
-}
-
-/// Design 62: the open items of a report of a tag after the commit. A result with an open item
-/// is not complete: it accepts nothing.
-pub(crate) fn mark_after_commit(report: &mut Report, set: &ChangeSet) {
-    let open = OpenItems::of(report, set).texts();
-    if !open.is_empty() {
-        report.accepted = false;
-    }
-    report.after_commit = Some(open);
 }
 
 /// Adds a problem of the change set to a result. The result line and the problem agree (B1): no
@@ -1958,8 +1833,7 @@ impl App {
     /// The text of `semilla expand` (design 63, R63.5-1): the expansion of each macro call at a
     /// place, before and after a step. The default step is the working tree against `HEAD`. The
     /// records come from the cache of the compiled check; a build runs only if the cache has no
-    /// record of a tree. A fact number gives the full text of the fact (R71.1-1), and no place gives the full
-    /// text of the step (R76.1-1). `--step` and `--commit` name the step as each full-text
+    /// record of a tree. No place gives the full text of the step (R76.1-1). `--step` and `--commit` name the step as each full-text
     /// command of an output names it ([`App::named_step`]).
     pub(crate) fn expand(
         &mut self,
@@ -1970,12 +1844,8 @@ impl App {
         sides: semilla_verify::expand::Sides,
     ) -> Result<String> {
         let Some(place) = place else {
-            return self.expand_step(None, step, commit);
+            return self.expand_step(step, commit);
         };
-        // R71.1-1: a fact number gives each text of the fact in full.
-        if let Some(id) = fact_number(place) {
-            return self.expand_step(Some(&id), step, commit);
-        }
         let (before, after) = if let (None, None) = (step, commit) {
             (self.repo.commit_tree("HEAD")?, self.repo.write_tree()?)
         } else {
@@ -2022,7 +1892,6 @@ impl App {
             mode: self.mode,
             log: self.config_log.clone(),
             added: std::sync::Mutex::default(),
-            after_commit: false,
         };
         let units =
             semilla_verify::BodyOracle::expansions(&oracle, &step).context("the compiled build of the two trees gives no expansion records")?;
@@ -2065,7 +1934,6 @@ impl App {
                         base_tree: rejected.tree_before.clone(),
                         head_tree: rejected.tree_after.clone(),
                         steps: vec![rejected],
-                        pair_refusals: set.pair_refusals.clone(),
                         ..Default::default()
                     },
                     None,
@@ -2101,7 +1969,6 @@ impl App {
                 base_tree: before,
                 head_tree: tree.clone(),
                 steps: vec![step],
-                pair_refusals: set.pair_refusals.clone(),
                 ..Default::default()
             })
         };
@@ -2115,14 +1982,13 @@ impl App {
         Ok((one, None))
     }
 
-    /// The text of `semilla expand fN` (R71.1-1) and of `semilla expand` with no place
-    /// (R76.1-1): the fact `fN`, or each line of the step, with each text in full, each line
+    /// The text of `semilla expand` with no place (R76.1-1): each line of the step, with each text in full, each line
     /// with no cut, and each list in full. The step is the step of [`App::named_step`]. The
     /// report is the record of the text that the command of the step printed (`semilla step`,
     /// `semilla fact`, a tag after the commit), with its compiled lines; with no record, the
     /// facts come from the syntax tree and from the records in the cache, and the command
     /// starts no build.
-    fn expand_step(&mut self, id: Option<&str>, step: Option<usize>, commit: Option<&str>) -> Result<String> {
+    fn expand_step(&mut self, step: Option<usize>, commit: Option<&str>) -> Result<String> {
         let (one, scope) = self.named_step(step, commit)?;
         let named = one.steps[0].clone();
         let (report, lines, note) = if let Some(printed) = self.printed(&named)? {
@@ -2149,18 +2015,10 @@ impl App {
         if let Some(note) = note {
             put_line(&mut text, &note);
         }
-        if let Some(id) = id {
-            let ids: Vec<&str> = report.facts.iter().map(|fact| fact.id.as_str()).collect();
-            text.push_str(
-                &semilla_verify::views::fact_full_text(&report, id)
-                    .with_context(|| format!("step {} has no fact {id}; its facts: {}", report.step, ids.join(", ")))?,
-            );
-        } else {
-            for line in &lines {
-                put_line(&mut text, line);
-            }
-            text.push_str(&semilla_verify::views::step_full_text(&report));
+        for line in &lines {
+            put_line(&mut text, line);
         }
+        text.push_str(&semilla_verify::views::step_full_text(&report));
         Ok(match scope {
             Some(commit) => semilla_core::budget::with_commit(&text, &commit),
             None => text,
@@ -2223,7 +2081,6 @@ impl App {
                 mode: self.mode,
                 log: std::sync::Arc::default(),
                 added: std::sync::Mutex::default(),
-                after_commit: false,
             }
             .records(&tree, "n0")?;
             semilla_normal::body_hashes(&records)
@@ -2492,7 +2349,6 @@ impl App {
             mode: self.mode,
             log: std::sync::Arc::default(),
             added: std::sync::Mutex::default(),
-            after_commit: set.after_commit.is_some(),
         };
         let driver = semilla_normal::cargo::find_driver().ok();
         // Each variable of Semilla can change a check (a test switch, a budget); the timing
@@ -2501,12 +2357,7 @@ impl App {
             .filter(|(name, _)| name.starts_with("SEMILLA_") && name != "SEMILLA_TIMING")
             .map(|(name, value)| format!("{name}={value}"))
             .collect();
-        let common = format!(
-            "mode {:?}\nafter commit {}\ntools {}\nvariables {variables:?}",
-            self.mode,
-            set.after_commit.is_some(),
-            self.tools_key()
-        );
+        let common = format!("mode {:?}\ntools {}\nvariables {variables:?}", self.mode, self.tools_key());
         let mut inputs = BTreeMap::new();
         for step in &set.steps {
             // The build code state of the two trees: the folder set of each tree (its key), and
@@ -2557,20 +2408,19 @@ impl App {
             .into_iter()
             .collect();
         let log = self.config_log.clone();
-        // [R96.10-1] One oracle for the checks of a command with the same build code state, mode,
-        // and state "after the commit": each memo of the oracle is a function of its key.
-        let oracle_key = format!("{code:?} {:?} {}", self.mode, set.after_commit.is_some());
+        // [R96.10-1] One oracle for the checks of a command with the same build code state and
+        // mode: each memo of the oracle is a function of its key.
+        let oracle_key = format!("{code:?} {:?}", self.mode);
         let normal: Option<std::sync::Arc<NormalOracle>> = if self.no_bodies {
             None
         } else {
-            let (repo, mode, after_commit) = (self.repo.clone(), self.mode, set.after_commit.is_some());
+            let (repo, mode) = (self.repo.clone(), self.mode);
             Some(reuse(&mut self.oracle, oracle_key, || NormalOracle {
                 repo,
                 code: code.clone(),
                 mode,
                 log: log.clone(),
                 added: std::sync::Mutex::default(),
-                after_commit,
             }))
         };
         // [R112.2-6] A command with no build reads the front end records of the store.
@@ -2580,7 +2430,6 @@ impl App {
             mode: self.mode,
             log: std::sync::Arc::default(),
             added: std::sync::Mutex::default(),
-            after_commit: set.after_commit.is_some(),
         };
         if let Some(oracle) = &normal {
             self.put_tree_pairs(set, oracle)?;
@@ -2599,7 +2448,6 @@ impl App {
                 mode: self.mode,
                 log: std::sync::Arc::default(),
                 added: std::sync::Mutex::default(),
-                after_commit: false,
             };
             for step in set.steps.iter().filter(|step| !skip.contains(&step.index)) {
                 oracle.check_list(step)?;
@@ -2613,7 +2461,7 @@ impl App {
         let stored = self.stored_steps(set, &skip, code, &log);
         let mut memo = StepMemo {
             results: std::mem::take(&mut self.step_memo),
-            inputs: format!("{:?} {} {skip:?} {code:?} {}", self.mode, self.no_bodies, set.after_commit.is_some()),
+            inputs: format!("{:?} {} {skip:?} {code:?}", self.mode, self.no_bodies),
             stored,
         };
         // [R96.1-1] The task of the builds of each step with no result in the memo starts now
@@ -2743,18 +2591,6 @@ impl App {
             .flat_map(|ws| ws.items.values().filter(|i| ws.test_code(&i.path) == Some(true)).map(|i| i.path.clone()))
             .collect();
         semilla_verify::organize::check_test_groups(set, &test_items, &mut report);
-        // The reviewer's decisions on the pair warnings (from the review UI).
-        let review = semilla_ui::review::ReviewFile::load(&self.review_file());
-        for pair in &mut report.pairs {
-            pair.reviewer = review.pair(&pair.key()).map(str::to_string);
-            if pair.reviewer.as_deref() == Some("accepted") {
-                // The cause that stopped the derivation is the route (design 36.1).
-                report.organization.push(match &pair.stopped {
-                    Some(cause) => format!("the reviewer accepted the pair warning `{}`: Semilla cannot derive that it is one item ({cause}). Change the code that stops the derivation, or ask the reviewer to dismiss the warning", pair.key()),
-                    None => format!("the reviewer accepted the pair warning `{}`: make it one changed item: keep the module or the name, and keep most of the text in the step of the rename or the move", pair.key()),
-                });
-            }
-        }
         // [R138-2] Each step with a tree intent file shows its form, and no map of Semilla.
         self.put_tree_forms(set, report.steps.iter_mut().chain(outcomes.iter_mut().map(|outcome| &mut outcome.report)))?;
         report.phase = if self.no_bodies { "syntax".into() } else { "full".into() };
@@ -2765,13 +2601,6 @@ impl App {
             report.warnings.insert(index, warning);
         }
         report.warnings.extend(self.tool_warnings());
-        // Design 62: the open items of a tag after the commit.
-        if set.after_commit.is_some() {
-            for step in report.steps.iter_mut().chain(outcomes.iter_mut().map(|outcome| &mut outcome.report)) {
-                step.after_commit = true;
-            }
-            mark_after_commit(&mut report, set);
-        }
         let text_span = semilla_core::tasks::span("the text and the change tree of a check");
         let text = format!("{}{}", semilla_verify::views::text_report(&report.steps), summary_line(&report));
         let (base, head) = (
@@ -2880,9 +2709,6 @@ impl App {
             put_line(&mut text, &line);
         }
         put_line(&mut text, &format!("loaded {steps} steps from {commit}"));
-        for line in after_commit_lines(&set) {
-            put_line(&mut text, &line);
-        }
         let result = summary_line(&report);
         if full || result_fails(&result, false) {
             text.push_str(result.lines().next().unwrap_or_default());
@@ -2911,7 +2737,6 @@ impl App {
             mode: self.mode,
             log: std::sync::Arc::default(),
             added: std::sync::Mutex::default(),
-            after_commit: false,
         })
         .root(tree) else {
             return;
@@ -3023,8 +2848,6 @@ impl App {
     fn add_notices(&mut self, report: &mut Report, set: &ChangeSet, commit: Option<&str>) {
         // The build code line is the first line of each output of a reviewer (design 28).
         report.notices.extend(Self::build_code_notice(report));
-        // Design 62: the review header of a tag after the commit.
-        report.notices.extend(after_commit_lines(set));
         report.notices.extend(self.base_notice(set, commit));
         report.notices.extend(self.base_build_code_notice(set, commit));
         // Design 53: the stored result of the build check of each step. A reviewer command
@@ -3200,26 +3023,13 @@ pub(crate) fn short_text(report: &Report) -> String {
             put_line(&mut text, &format!("  {line}"));
         }
         for fact in step.facts.iter().filter(|fact| fact.open_spotlight()) {
-            // Design 62: in a tag after the commit, the spotlight is an open item.
-            if step.after_commit {
-                put_line(
-                    &mut text,
-                    &format!(
-                        "  ! {} has a spotlight, {}: {}",
-                        fact.id,
-                        semilla_core::report::OPEN_SPOTLIGHT,
-                        fact.description
-                    ),
-                );
-            } else {
-                put_line(
-                    &mut text,
-                    &format!(
-                        "  ! {} has a spotlight with no reason (a proposal of Semilla): {}",
-                        fact.id, fact.description
-                    ),
-                );
-            }
+            put_line(
+                &mut text,
+                &format!(
+                    "  ! {} has a spotlight with no reason (a proposal of Semilla): {}",
+                    fact.id, fact.description
+                ),
+            );
         }
         for uncovered in &step.uncovered {
             put_line(&mut text, &format!("  ✗ uncovered: {}", uncovered.description));
@@ -3320,7 +3130,7 @@ fn no_note(commit: &str, error: anyhow::Error) -> anyhow::Error {
 #[cfg(test)]
 mod store_tests {
     // [R96.10-1] One oracle for the checks of a command: a second check with the same build code
-    // state, mode, and state "after the commit" reads the memos of the first one.
+    // state and mode reads the memos of the first one.
     // rule+ R96.10-1
     #[test]
     fn a_second_check_with_the_same_key_gets_the_same_oracle() {

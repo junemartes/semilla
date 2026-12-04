@@ -56,9 +56,6 @@ pub(crate) struct NormalOracle {
     pub log: ConfigLog,
     /// The configurations that Semilla adds for a proof (batch 5u, part C).
     pub added: std::sync::Mutex<Added>,
-    /// Design 62: the check of a tag after the commit. A configuration that does not build
-    /// after the step is a configuration with no check, not an error of the step.
-    pub after_commit: bool,
 }
 
 /// Batch 5x, part C (trial 7): the build does not find a module file (`E0583`), and the file is
@@ -425,10 +422,8 @@ fn dependencies_by_folder(metadata: &semilla_syntax::metadata::CargoMetadata) ->
     out
 }
 
-/// The causes of a configuration with no check: the side that does not build (design 62).
+/// The cause of a configuration with no check: it does not build before the step.
 pub(crate) const BEFORE_SIDE: &str = "it does not build before the step";
-pub(crate) const AFTER_SIDE: &str = "it does not build after the step";
-pub(crate) const BOTH_SIDES: &str = "it does not build before the step and after it";
 
 /// The first error line of a build error text.
 fn first_error_line(text: &str) -> String {
@@ -1243,20 +1238,10 @@ impl NormalOracle {
                             if !is_compile_error(&text) {
                                 return Err(error);
                             }
-                            // Design 62: a tag after the commit names each side that does not build.
-                            if self.after_commit
-                                && let Err(after) = self.records_or_build(&step.tree_after, "n0", config, false)
-                                && is_compile_error(&format!("{after:#}"))
-                            {
-                                return Ok(Some(format!("{BOTH_SIDES}: {}", first_error_line(&text))));
-                            }
                             return Ok(Some(format!("{BEFORE_SIDE}: {}", first_error_line(&text))));
                         }
                         match self.records_or_build(&step.tree_after, "n0", config, false) {
                             Ok(_) => Ok(None),
-                            Err(error) if self.after_commit && is_compile_error(&format!("{error:#}")) => {
-                                Ok(Some(format!("{AFTER_SIDE}: {}", first_error_line(&format!("{error:#}")))))
-                            }
                             Err(error) if is_compile_error(&format!("{error:#}")) => {
                                 // A module file that the folder has and the tree does not have.
                                 let ignored = missing_module_note(&self.repo, &format!("{error:#}"), &step.tree_after)

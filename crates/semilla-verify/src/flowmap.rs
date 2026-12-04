@@ -37,9 +37,7 @@ pub const PHASE: &str = "the control-flow map (design 98)";
 /// The rules of design 98.
 pub const RULE_PAIR: &str = "R98.1-1";
 pub const RULE_ENTRY: &str = "R98.2-1";
-pub const RULE_IMPLICIT: &str = "R98.3-1";
 pub const RULE_NO_ENTRY: &str = "R98.4-1";
-pub const RULE_EXPLAINED: &str = "R98.6-1";
 
 /// The entry of one graph change.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -143,26 +143,6 @@ pub(super) fn a_rename_with_a_real_shadow() {
     }
 }
 
-/// A pair with a known cause says the cause.
-pub(super) fn a_pair_says_its_cause() {
-    // Batch 5x, part C: a pair with a known cause and no second change in its step does not
-    // say "own step". It says the cause.
-    let pair = semilla_core::PairWarning {
-        old: "demo::item".into(),
-        new: "demo::piece".into(),
-        similarity: 0.9,
-        claims: vec![],
-        refusal: None,
-        reviewer: None,
-        resolves: vec![],
-        stopped: Some("the cause".into()),
-    };
-    assert_eq!(
-        pair.text(),
-        "`demo::item` (removed) and `demo::piece` (added) are 90% similar: they can be one item with a new name and a second change. Semilla does not derive one item: the cause"
-    );
-}
-
 /// A caller with a macro call or an attribute that Semilla cannot see into has the rename fact.
 pub(super) fn a_caller_with_an_opaque_call() {
     let lib = LIB;

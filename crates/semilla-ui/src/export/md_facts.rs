@@ -292,7 +292,7 @@ impl MdFacts<'_, '_> {
         }
         for (step, fact, comment) in comments {
             // R71.1-1: a comment text over the budget shows its first lines and the command.
-            let (head, body) = comment.head_and_text(Some(&semilla_core::budget::full_text_command(&fact.id, step)));
+            let (head, body) = comment.head_and_text(Some(&semilla_core::budget::step_text_command(step)));
             let _ = writeln!(out, "- step {step}, with {}: {}", fact.id, md_with_code(&head));
             if comment.shows_text() && !body.is_empty() {
                 out.push('\n');

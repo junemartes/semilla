@@ -1180,11 +1180,6 @@ fn html_summary(out: &mut String, model: &Model) {
         out.push_str("<h3>Derived facts</h3>\n");
         html_fact_list(out, &facts);
     }
-    if !report.pairs.is_empty() {
-        out.push_str("<h3>Pair warnings</h3>\n");
-        let items: Vec<String> = report.pairs.iter().map(semilla_core::PairWarning::text).collect();
-        html_list(out, "pairs", &items);
-    }
     let spotlight = model.spotlight();
     if !spotlight.is_empty() {
         out.push_str("<h3>Spotlight</h3>\n");
@@ -1786,10 +1781,9 @@ fn md_summary(out: &mut String, model: &Model, full: bool) {
     out.push('\n');
     // Each fact shows one time, in its group (D2). The public API changes repeat facts: they
     // are in the full report only.
-    let lists: [(&str, Vec<String>); 5] = [
+    let lists: [(&str, Vec<String>); 4] = [
         ("Organization errors", report.organization.clone()),
         ("Warnings", report.warnings.clone()),
-        ("Pair warnings", report.pairs.iter().map(semilla_core::PairWarning::text).collect()),
         (
             "Spotlight",
             model.spotlight().iter().map(|(step, text)| format!("step {step}: {text}")).collect(),

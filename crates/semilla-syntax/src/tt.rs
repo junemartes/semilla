@@ -208,13 +208,6 @@ impl TokenStream {
     pub fn from_node(node: &SyntaxNode) -> TokenStream {
         build(&flat_tokens(node), None, 0)
     }
-
-    /// The tokens of a node, with the places from the line index of its text. `base` is the
-    /// byte offset of the tree text in the indexed text.
-    #[must_use]
-    pub fn from_node_at(node: &SyntaxNode, lines: &Lines, base: usize) -> TokenStream {
-        build(&flat_tokens(node), Some(lines), base)
-    }
 }
 
 impl IntoIterator for TokenStream {
@@ -806,20 +799,6 @@ pub(crate) fn flat_display(tokens: &[Flat]) -> String {
 #[must_use]
 pub fn display_text(node: &SyntaxNode) -> String {
     flat_display(&flat_tokens(node))
-}
-
-/// The display text of a node without the tokens in the ranges.
-#[must_use]
-pub fn display_without(node: &SyntaxNode, skip: &[ra_ap_syntax::TextRange]) -> String {
-    let tokens: Vec<Flat> = flat_tokens(node)
-        .into_iter()
-        .filter(|token| {
-            !skip
-                .iter()
-                .any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))
-        })
-        .collect();
-    flat_display(&tokens)
 }
 
 /// The compare text of a list of tokens: the text form of [`TokenStream`], with no tree. One

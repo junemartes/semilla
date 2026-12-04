@@ -95,28 +95,6 @@ impl<K: Ord + Clone, T: Clone> Keyed<K, T> {
         }
     }
 
-    /// The result of the key: the kept result, or the result of `run` (the task) now. Only one
-    /// reader of a key runs `run` at a time.
-    ///
-    /// # Errors
-    /// Returns the error of `run`, or the kept error of the key.
-    pub fn get_or_run<E>(&self, key: &K, run: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
-        let slot = self
-            .slots
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(key.clone())
-            .or_default()
-            .clone();
-        let mut kept = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(found) = kept.as_ref() {
-            return Ok(found.clone());
-        }
-        let made = run()?;
-        *kept = Some(made.clone());
-        Ok(made)
-    }
-
     /// Runs `run` while no other reader of the key runs a task of the key. A reader that comes
     /// later waits for the end of `run`. The value of `run` is not kept.
     pub fn alone<R>(&self, key: &K, run: impl FnOnce() -> R) -> R {

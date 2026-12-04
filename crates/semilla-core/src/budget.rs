@@ -47,14 +47,6 @@ pub const HEAD_LINES: usize = 3;
 /// The first characters of a text of one line with no other side.
 pub const HEAD_CHARS: usize = 80;
 
-/// The command that shows each text of a fact in full (R71.1-1, R76.1-1): `semilla expand fN
-/// --step S`. A line of a fact names it: the size form, the cut of a long line, and a list of
-/// the fact.
-#[must_use]
-pub fn full_text_command(id: &str, step: usize) -> String {
-    format!("semilla expand {id} --step {step}")
-}
-
 /// The command that shows the full text of a step (R76.1-1): `semilla expand --step S`. Each
 /// other line of the step names it: a line of a section of the step, and a count of lines or
 /// items whose full list is in a section of the step (the bodies of the control flow section,
@@ -915,7 +907,6 @@ mod tests {
     // rule- R76.1-1
     #[test]
     fn each_kind_of_cut_text_has_one_command_and_an_output_of_a_commit_names_the_commit() {
-        assert_eq!(full_text_command("f3", 2), "semilla expand f3 --step 2");
         assert_eq!(step_text_command(2), "semilla expand --step 2");
         assert_eq!(expansion_command("src/lib.rs:4", 2), "semilla expand src/lib.rs:4 --step 2");
         let text = "a (`semilla expand f1 --step 0` shows the full line); … 3 more (semilla expand --step 0)\nthe full text: semilla expand src/lib.rs:4 --step 12)";

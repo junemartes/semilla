@@ -113,7 +113,7 @@ impl<'v> FactItem<'_, 'v, '_> {
         // Design 54.7: a long text and a text with more than one line are in a block
         // below the fact line.
         // R71.1-1: a text over the budget shows the changed part, the sizes, and the command.
-        let command = semilla_core::budget::full_text_command(&fact.id, view.step);
+        let command = semilla_core::budget::step_text_command(view.step);
         let budget = text::Budget {
             command: Some(&command),
             keep: fact.category == semilla_core::Category::Docs,

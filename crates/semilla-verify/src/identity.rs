@@ -245,12 +245,6 @@ fn similarity(a: &semilla_syntax::Item, b: &semilla_syntax::Item) -> f64 {
 /// move reads (Decided by Claude: the similar score reads the tokens of each pair).
 const MAX_RENAME_MOVE: usize = 400;
 
-/// The candidate pairs of a step, and the notes for the limits.
-pub fn candidates(before: &Workspace, after: &Workspace) -> (Vec<Candidate>, Vec<String>) {
-    let search = candidates_without(before, after, &[]);
-    (search.by_identity.into_iter().chain(search.pairs).collect(), search.notes)
-}
-
 /// The result of the search of the candidate pairs.
 struct Search {
     /// [R110.6-1] [R136-1] The pairs of one item by its identity: no similarity decides them.
@@ -857,12 +851,9 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
         owners,
         notes,
         causes,
-        candidates: !by_identity.is_empty() || !pairs.is_empty() || !limited_ties.is_empty(),
         gates,
     }
 }
-
-impl Plan {}
 
 /// [R92.2-1] The pairs of a step before its check (see [`plan`]).
 #[derive(Clone, Debug, Default)]
@@ -879,8 +870,6 @@ pub(crate) struct Plan {
     notes: Vec<String>,
     /// The cause of each hint that does not pass, by the index of its option.
     causes: BTreeMap<usize, String>,
-    /// True if the step has a candidate pair.
-    candidates: bool,
     /// [R104.1-2] The pairs whose `cfg` conditions on the path change, with the text.
     gates: Vec<(String, String, String)>,
 }
@@ -950,12 +939,10 @@ pub(crate) fn settle<'a, B: BodyOracle, E: ExprOracle>(
         owners,
         mut notes,
         mut causes,
-        candidates,
         gates,
         ..
     } = plan;
     let finish = |mut outcome: StepOutcome, notes: Vec<String>, causes: BTreeMap<usize, String>| {
-        outcome.report.identity_candidates |= candidates;
         outcome.pair_gates.clone_from(&gates);
         for note in notes {
             if !outcome.report.notes.contains(&note) {
@@ -1620,52 +1607,6 @@ pub(crate) fn target_in(module: &str, name: &str, workspace: &Workspace, depth: 
         }
     }
     target_in(&start, last, workspace, depth - 1)
-}
-
-/// The names in the text of an item that point to an item of the workspace (batch 5k, B5): the
-/// first segment of each path, with its item. A name that the item binds (a parameter, a `let`,
-/// a generic parameter), a macro name, and a name with no clear target give no entry.
-pub fn name_targets(item: &semilla_syntax::Item, workspace: &Workspace) -> BTreeMap<String, String> {
-    use ast::HasName;
-    use semilla_syntax::rs::{AstNode, SyntaxKind, ast};
-    let mut out = BTreeMap::new();
-    let (Some(module), Some(parsed)) = (module_of(&item.path, workspace), semilla_syntax::rs::parse_item(&item.source)) else {
-        return out;
-    };
-    let (mut used, mut bound) = (BTreeSet::new(), BTreeSet::new());
-    for node in parsed.syntax().descendants() {
-        if let Some(path) = ast::Path::cast(node.clone()) {
-            // The name of a macro is in another name space. Its tokens are not parsed code.
-            if node.ancestors().any(|ancestor| ancestor.kind() == SyntaxKind::MACRO_CALL) {
-                continue;
-            }
-            let first = path.first_segment();
-            if let Some(name) = first
-                .as_ref()
-                .filter(|segment| segment.coloncolon_token().is_none())
-                .and_then(semilla_syntax::rs::ast::PathSegment::name_ref)
-            {
-                used.insert(name.text().to_string());
-            }
-        } else if let Some(pat) = ast::IdentPat::cast(node.clone()) {
-            bound.extend(pat.name().map(|name| name.text().to_string()));
-        } else if let Some(param) = ast::TypeParam::cast(node.clone()) {
-            bound.extend(param.name().map(|name| name.text().to_string()));
-        } else if let Some(param) = ast::ConstParam::cast(node) {
-            bound.extend(param.name().map(|name| name.text().to_string()));
-        }
-    }
-    let names = (used, bound);
-    let (used, bound) = (&names.0, &names.1);
-    for name in used.difference(bound) {
-        if matches!(name.as_str(), "self" | "Self" | "crate" | "super") {
-            continue;
-        }
-        if let Some(target) = target_in(module, name, workspace, 8) {
-            out.insert(name.clone(), target);
-        }
-    }
-    out
 }
 
 /// The plain path of a twin key (`a::f#1` → `a::f`), or `None` for a path with no twin number.

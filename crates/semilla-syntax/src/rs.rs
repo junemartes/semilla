@@ -305,12 +305,6 @@ pub fn parse_expr(text: &str) -> Option<ast::Expr> {
     })
 }
 
-/// Parses a text that is one type.
-#[must_use]
-pub fn parse_type(text: &str) -> Option<ast::Type> {
-    fragment(text, "type _T = ", "\n;", |_: &ast::Type| true)
-}
-
 /// Parses a text that is one pattern (with no `|` at the top).
 #[must_use]
 pub fn parse_pat(text: &str) -> Option<ast::Pat> {

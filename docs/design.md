@@ -136,6 +136,8 @@ Each expression node also stores its type from the rustc type check.
 
 ## 5. Claims
 
+Removed: see section 144.
+
 ### 5.1 Three types of op
 
 | Type | Ops | Applies to |
@@ -1272,6 +1274,8 @@ Not implemented yet: the per-file syntax cache, the crate hash keys for records 
 
 ## 20. The replay: claims after the work
 
+Removed: see section 144.
+
 ### 20.1 The problem
 
 A step must start before its edits. An agent that forgets `step begin` cannot claim the change: the edit is in the base (the gap of trial 3), or `step begin` refuses the tree. The agent also must know the step order before it writes the code.
@@ -1308,6 +1312,8 @@ The steps are ordinary steps, so the verifier, the reports, the UI, and `tag` do
 - The semantic list of `replay status` compares the whole remaining difference. In a large difference, the statement pairing is less reliable (a changed statement can show as a removed and an added statement). In a step, the difference is small.
 
 ## 21. Plans, pair warnings, and property claims
+
+Removed: see section 144.
 
 ### 21.1 The plan
 
@@ -1551,6 +1557,8 @@ The principle of 22.2 applies to the files with no parsed Rust code: the diff de
     - Limit: a file that only a build script reads is not detected. The build script itself needs a reason when it changes.
 
 ## 24. The minimal agent protocol
+
+Removed: see section 144.
 
 Status: decided by Claude on 2026-11-11 under the user's target (no corrections, a minimal count of claims and tool calls). The user did not review the details yet. Evidence: `scratchpad/op-audit.md`.
 
@@ -4011,6 +4019,8 @@ The values are before → after (the binaries of 8h → the binaries of 8i).
 
 ## 48. The step model and the facts of the agent
 
+Removed: see section 144.
+
 (Changed by design 102: a fact of the agent is a statement of the one list; each entry has one state, R102.1-1.)
 
 (Since 49: the step result and each check of this section use the syntax tree. The compiled compare is an optional check.)
@@ -5444,6 +5454,8 @@ Rule index: no rule: the subsection has the cause of a time defect, a change of 
 The fact lines are equal to batch 9b2 in each case. Decided by Claude: each memo has the content as its key, not an address, so a memo cannot give the result of a different input.
 
 ## 55. Batch 9b4: positions, tags, and the cover check
+
+Removed: see section 144.
 
 The decision of the user (2026-11-22):
 
@@ -7722,6 +7734,8 @@ The cause: the variant builds start only after the walk and each body check of t
 
 ## 67. Batch 10r1: the intent language in Rust form, part 1 (the language, the references, the claims that the check can prove now)
 
+Removed: see section 144.
+
 The decisions of the user (2026-11-24):
 
 > "Hints and proofs should be the same, we should have a unique language to allow agents to specify intent behind the PR changes"
@@ -8903,6 +8917,8 @@ One line of `winnow` (of 3341) has one cut more than before, at the start of the
 
 ## 77. Batch 13a: the claims of the agent are the specification of the step, with coverage, budgets in solver steps, and hints
 
+Removed: see section 144.
+
 > Changed by design 105: an intent file can be of the method form (calls of the methods of `Step`, no macro); its statements are the attribute statements of this section (R105.1-1).
 
 (Changed by design 102: a claim that is not proved is "stated, not checked", R102.6-1; a proved claim is a statement whose form holds.)
@@ -9025,6 +9041,8 @@ Rule index: no rule: the subsection has the limits and the open questions.
 - R77.3-3 stores the result of the change set in the step command: a step of a change set with many steps checks each earlier step again in its process (with the cache of the builds).
 
 ## 78. Batch 13a2: rustc compiles the intent files against the two versions, and the claims are MIR that the engine checks
+
+Removed: see section 144.
 
 > Changed by design 105: the intent crate compiles a file of the method form with its generated attribute statements after a marker line; a message at a generated line goes to its call (R105.1-1); an item argument is a path with a version (R105.3-2).
 
@@ -9155,6 +9173,8 @@ Rule index: no rule: the subsection has the limits and the open questions.
 - Should a file with no `use semilla_intent::prelude::*;` get the line from Semilla? Decided by Claude first: no. Changed in the rebase on 13a: yes (R78.1-4), because the help templates of 13a (R77.3-4) must pass `semilla intent check` and have no `use` line. The user can choose the other way: then each template and each claim of the guide gets the line.
 
 ## 79. Batch L1: the AST pass: each changed node is mapped before the proof
+
+Removed: see section 144.
 
 The decisions of the user (2026-11-26):
 
@@ -9321,6 +9341,8 @@ The coordinator rebased this batch onto `2ac32e9` (batch 13b, design 80; with ba
 - The full suite after the rebase (`cargo test --workspace --no-fail-fast`, no `SEMILLA_MIR_DRIVER`): 1247 tests, 1247 passed.
 
 ## 80. Batch 13b: relations of changed types, congruence, and scopes across the codebase (the proof layer)
+
+Removed: see section 144.
 
 The decisions of the user (2026-11-26, draft 3 of the intent language):
 
@@ -9489,6 +9511,8 @@ The coordinator rebased this batch onto `5b4dfaa` (batch 12a, design 75: no run 
 - The mutations M10, M10b, and M10c of R80.1-6 are caught (80.4); each change is undone.
 
 ## 82. Batch 13c: `&mut` and effects in claims (the proof layer)
+
+Removed: see section 144.
 
 The decisions of the user (2026-11-26, draft 3 of the intent language):
 
@@ -10131,6 +10155,8 @@ The CPU time that is left in a warm step is in proportion to the size of the cra
 **Batch 14f (design 88) does a part of this design.** Item 1: the index of each record file, with the format key `semilla-index-1` (R88.2-1, R88.2-2); Semilla makes it from the record files, not the driver, and it has the names of the paths of each text, not the names of the expanded code in a list of their own (they are in the JSON object of the small members). Item 2, a part: the N0 compare and the equal-MIR check decide by the digests of the index (R88.3-1, R88.3-2); each record is still decoded from the index, because the passes over all bodies read its small members, the content hash of N1 reads each text, and the graph of each body goes to the verifier (88.9). Items 3 and 4 are open.
 
 ## 87. Batch 14e: a printed claim template is a checked claim template
+
+Removed: see section 144.
 
 Date: 2026-11-27. The brief of the user: Semilla prints a claim template only after the check of the intent files accepts it. On a held-out set of 9 pull requests, 50 of 123 printed templates did not pass `semilla intent check` (each `{ … }` replaced by `{ true }`): a scope path with no item (20), a type with no generic arguments (8), a panic of the compiler (7), a template that is not valid Rust (6), a type name with no path (6), the facade (2), a type that rustc cannot infer (1). The batch builds general mechanisms, not one rule for each cause. Code: `semilla-verify/src/template.rs` (the names, the offers, the gate), `semilla/src/gate.rs` (the compiles of the gate), `semilla/src/intentcrate.rs` (`compile_sources`, `clean_panic`), `semilla-intent/src/parse.rs` (`Names`, `same_template_named`, `version_template_named`), `semilla-intent/src/heads.rs` (`bad_scope_path`, S0113, S0121), `semilla-mir/src/open.rs` (`Link::also`), `semilla-verify/src/intent.rs` (`body_template`, `later_claims`), `semilla-core/src/report.rs` (`CoverState::Later`).
 
@@ -11690,6 +11716,8 @@ Rule index: no rule: the subsection has the decisions, the limits, and the open 
 
 ## 97. Batch 15b3: the map of the diff: the closure form of `#[rewrite]`, repeated edits, and templates
 
+Removed: see section 144.
+
 > Changed by design 105: in the method form, each closure has only the parameters that its code reads; a hole pairs by its name, and S0114 does not apply (R105.3-3, R105.7-2).
 
 (Changed by design 102: the hint of a tie of two bindings is a statement of the remaining diff, R102.4-2.)
@@ -12348,6 +12376,8 @@ The changes of num-traits and uuid in the section of R92.4-1 go now to the entry
 
 ## 101. Batch 16a: the pair of code: branches, type holes, and the case table
 
+Removed: see section 144.
+
 > Changed by design 105: the case table of a pair of code checks the behavior word `Same` or `Changes` of the method form (R105.5-1).
 
 Date: 2026-11-28. The decisions of the user (draft 5 of the intent language, approved on 2026-11-28): "We should optimize for flows with an intent file"; "The goal of the intent language is really to capture the information that would be hard for Semilla to guess - control flow changes, cross method updates, large refactors"; "Maybe the form check is most helpful first and then we can add the full proof. We should ensure that the semantics from before convert to the semantics after the change."
@@ -12507,6 +12537,8 @@ Rule index: no rule: the subsection has the results of the measures.
 
 ## 102. Batch 16b: autocomplete and the remaining diff (the loop of the agent)
 
+Removed: see section 144.
+
 > Changed by design 105: each statement of the method form has the block "what it proves" in `semilla step` and `semilla remaining` (R105.6-1); `remaining --intent` gives the result of `step --intent` for each statement (R105.7-1).
 
 Date: 2026-11-28. The decisions of the user (draft 5 of the intent language, section 7, approved on 2026-11-28): "I am wondering if an agent could see the intent file applied to its diff of the PR so that they can check what is missing before submitting by seeing the remaining diff", "After semilla autocompletes the rest", "Semilla can give hints back to the agent in case they detect a tie".
@@ -12653,6 +12685,8 @@ The trial file of indexmap gives more remaining lines than no file: its hints `#
 **The three numbers.** Rules with an identity: +26 (638 → 664). Rows of `docs/name-lists.md`: 0 (124 lines before and after; `tests/names.rs` passes). Code paths that decide by a name of a crate or of a symbol of the user: 0 (the root of a standard library path in `same_trait` is a compare of the path after its first segment, design 68.9; the words of the graph parts are the words of design 60).
 
 ## 103. Batch 16c: the pair of types, "follows" for a type, and one identity for an item
+
+Removed: see section 144.
 
 Date: 2026-11-28. The decisions of the user (draft 5 of the intent language, approved on 2026-11-28): "We should optimize for flows with an intent file"; "The goal of the intent language is really to capture the information that would be hard for Semilla to guess - control flow changes, cross method updates, large refactors"; "Maybe the form check is most helpful first and then we can add the full proof. We should ensure that the semantics from before convert to the semantics after the change."
 
@@ -12998,6 +13032,8 @@ With no file, Semilla now derives the moves of `reserve_entries` and of the bit 
 
 ## 105. Batch 16e: the intent file as plain methods, and the block "what it proves"
 
+Removed: see section 144.
+
 This section changes parts of sections 77 and 78 (an intent file can be of the method form: a file with no macro whose statements are calls of the methods of `Step`; R105.1-1), 97 and 101 (the closures of a pair of code have only the parameters that their code reads; a hole pairs by its name, and the error S0114 does not apply to the method form; R105.3-3, R105.7-2), 102 (each statement of the method form has the block "what it proves" in `semilla step` and `semilla remaining`; R105.6-1), and 103 (`reshaped` is the conversion of R103.1-1; R105.4-6). The attribute form stays as input (Decided by Claude; a later batch removes it).
 
 The words of the user: "the easiest way for an agent to write such a transformation would be to define simple methods with good documentation so that every time the agent uses the method they know what it is for. I think macros hide too much for the agent to understand"; "After defining a given change, they can immediately check it against their remaining diff to know what it proves"; "Or instead of a quote you could use generics?"; "Why do the closures have unused types in your example"; "How do you link each correction to the relevant part in the code?".
@@ -13143,6 +13179,8 @@ Rule index: no rule: the open questions of the batch.
 
 
 ## 106. Batch 16f: the statements first, the parts that Semilla derives after (part 1: F1 and F2)
+
+Removed: see section 144.
 
 Date: 2026-11-28. The words of the user: "we should start by reading the intent file first"; "Semilla indicates wrong diff when guessing by itself"; "Semilla should only guess what is not provided in the intent file. So it should only guess AFTER applying and checking the diff from the intent file"; "Ideally the agent comment on every derived change"; a spotlight must not reject a step alone ("Yes"). For the separate pass of the compiled judgment (not in this part): "Once we get the AST + control flow differences can we evaluate the \"same or different\" semantics separately?"; "compiled form diffing is hard to get right"; "can we start by building syntactic trees + AST diffs using the intent file. Once those trees are built we can build the compiled versions and check the differences?"; "an agent should only put the high level syntactic changes in the intent file because it maps to the code"; "Then semilla builds the flow graph and emits a judgement on the differences that come from the intent. The intent should map the whole syntax tree, which guarantees the whole compiled diff"; "How do you specify side effects that happen outside of the code? How can an agent know about it?"; "Semilla should ensure that the mapped compilation diff match the syntactic map"; "In theory if all the diff lines are matched syntactically we shouldn't have compiled mismatched".
 
@@ -13479,6 +13517,8 @@ The final output of indexmap is the same with and without the option (2232 lines
 
 ## 107. Batch 16h: the answers of Semilla that the writer of an intent file can predict
 
+Removed: see section 144.
+
 This section changes parts of sections 77 (the hints of a step are in the form of the intent file: R107.4-1), 78 (the intent crate compiles against a checked configuration of the step, with its features, and the second build of the old tree uses the same configuration: R107.1-1), 102 (a sentence hint is in the form of the file: R107.4-1; the count line: R107.3-2), and 105 (an item behind a feature of `--features` is a path argument: R107.1-1; `semilla remaining --intent FILE` takes the options of the build configurations and gives the exit code 1 for a false statement: R107.1-3, R107.6-1). The batch adds no statement kind and changes no category, compare result, proof result, or judgment.
 
 The cause: in trial 3 two writers of intent files (the method form and the attribute form) predicted the answer of Semilla correctly in less than half of their runs. The causes were defects of Semilla and gaps of the guide, the same for the two forms.
@@ -13633,6 +13673,8 @@ An audit of the 980 cases of the case set found 18 cases whose notes and checks 
 **Limits.** A test of the solver at the level of a step needs a claim (`#[same(ITEM)]`) in the intent file of the case: no case of the set does this for the fifteen bodies of point 1.
 
 ## 110. Batch 17b, step 1: a statement of the intent file is a fact about the syntax tree
+
+Removed: see section 144.
 
 Date: 2026-11-30. The words of the user: "Why don't we enforce that all changes are stated by a form"; "Let's replace the sentences by forms and have all the forms checkable against the syntax tree"; "In the intent file we should be able to check all the statements against the syntax tree"; "We should only verify and write facts on the syntax tree in the intent language"; "It is hard for an agent to devise an intent file based on compiled code. The syntactic diff implies the compiled diff. Semilla adds the compiled diff info on top of the syntactic diff. The facts/transformations are checked based on the syntactic tree and then the rules are translated to compiled form".
 
@@ -14073,6 +14115,8 @@ the rows F1, C7, and C8 of the register `docs/hand-made.md`, and the feature par
    a manifest outside the tree.
 
 ## 116. The fit of a pair of code on the nodes of the parser library
+
+Removed: see section 144.
 
 Date: 2026-11-30. The words of the user: "We shouldn't keep anything hand made", and about a check on tokens: "This will bring back the handmade syntax parser". The fit of design 106.17 and 110.3 bound a hole to a run of tokens with rules of its own (the rows S1 to S3 and N8 of the register, `docs/hand-made.md`). Two wrong facts held: `x * 2` → `x << 1` held for `a + b * 2` → `a + b << 1` (example E6), and a statement about `a::norm` held for a call of `b::norm` (example E8). The fit now reads the nodes of the parser library (`ra_ap_syntax`) and the records of the compiler. No new dependency: the product uses only the parser crate for the nodes.
 
@@ -15163,6 +15207,8 @@ Outside readers found indirect lines that named three field entries of a type as
 
 ## 121. A statement below a module with two definitions, and one statement with an error
 
+Removed: see section 144.
+
 A run on a real pull request showed two defects. This section changes the lowered text of the statements of the method form, the lookup of a name in the front end record, the head reader of an intent file, and the compile of the intent crate. It changes no fact of Semilla, no compare result, and no judgment of a statement that compiles.
 
 **The defects.**
@@ -15487,6 +15533,8 @@ The two new drops (`bitflags`) are the drop of the iterator of a `for` over a ge
 - Two drops of one local in the same edit with two texts (a changed type) pair: the anchor is the declaration.
 
 ## 126. The intent crate of a workspace with a proc macro crate, and a statement below a module with several definitions
+
+Removed: see section 144.
 
 Two runs on real pull requests showed two defects. This section changes the second build of the old tree (R78.1-2), the open folders of the intent crate, the front end record (one optional field), and the text of the messages of a statement. It changes no fact of Semilla, no compare result, and no result of a statement.
 
@@ -16291,6 +16339,8 @@ The drop glue (R128-2) is the way of a `Drop` impl; the instance walk reads the 
 
 ## 129. The fit of a pair of code in an unsafe context, and the nearest place of a pair that fits no site
 
+Removed: see section 144.
+
 Date: 2026-12-01. This section changes design 116 (R116-2: an `unsafe` block that is the whole body of a closure) and 110 (R110.3-4: the cause of a pair with no site).
 
 **The defect.** The training statement `clone_from_unwrap` of hashbrown was false: "no site by the syntax (R110.1-1): the old closure fits no changed node of the scope". Its closures are `|r| unsafe { match r { … } }` and `|r| unsafe { let result = r; result.unwrap_unchecked() }`. The code of the site is inside a large `unsafe` block, so the closure needs its own `unsafe` block to compile. The keyword rule of R116-2 read the block as a token of the code, and the code has no such block at the site. The guide promised "An outer `unsafe` block on one side does not change the fit". The cause text named no place and no token, so the agent could not see what was wrong.
@@ -16349,6 +16399,8 @@ The statement `clone_from_unwrap` of hashbrown holds with 1 site: `<RawTable as 
 - The candidates of the nearest text are the changed nodes and the nodes that hold them, not the nodes inside them: when the node of the edit holds more code than the site, the words can name the code around the site (`map101/if_err_to_call`: "the closure ends where the code has `}`").
 
 ## 130. Forms only, part 1: a text states no line of Rust code
+
+Removed: see section 144.
 
 Date: 2026-12-01. The decision of the user (2026-11-30): "Let's replace the sentences by forms and have all the forms checkable against the syntax tree", and: "In the intent file we should be able to check all the statements against the syntax tree". About a file that is not Rust code: "We can detect which files are not rust code and authorize statements only for them for now. I would advise to use facts for dependencies though since we can easily parse cargo files and check the diff". About a change that no form can state: "The implementor should propose a new construct. This should be a special enum/method in the intent language for now".
 
@@ -16441,6 +16493,8 @@ The group `forms130/`: `text_on_file_not_rust` (R130-1, R130-2: a text on `READM
 - **Limits.** The facts of a manifest come from the two parsed manifests, not from cargo metadata (the record of a tree keeps no dependency list). A dependency of a workspace table (`[workspace.dependencies]`) and a renamed dependency (`package = …`) have no own fact (a renamed one is the key that the manifest writes). The place of a manifest form is `Cargo.toml` or the file before `: `: a form on a member manifest needs the path. A line of a manifest that no value span has (a table header `[dependencies]`, a blank line) is no line of a fact. A text on a manifest covers only the lines of no fact. A note shows below each entry whose lines meet its scope, also below a guarantee.
 
 ## 131. Forms only, part 1b: each proposal prints a checked form
+
+Removed: see section 144.
 
 Date: 2026-12-02. This section continues design 130 (rules R130-5 to R130-11). The decision of the user: "Let's replace the sentences by forms and have all the forms checkable against the syntax tree". A proposal of Semilla printed "to confirm it: `s.changed(…)`", a text that states no line (R130-1).
 
@@ -16547,6 +16601,8 @@ Decided by Claude:
 
 ## 132. Forms only, part 3: forms for the edits that had no form
 
+Removed: see section 144.
+
 Date: 2026-12-02. The decision of the user: "Let's replace the sentences by forms and have all the forms checkable against the syntax tree"; about a change that no form can state: "The implementor should propose a new construct". Before this part, 2,364 of the 4,356 changed lines of the 7 training pull requests (54 %) were in the group "no form": 437 of the 608 printed statements were `s.new_construct`.
 
 ### 132.1 The measure that starts this part
@@ -16630,6 +16686,8 @@ The case set: 1,393 cases; 390 expected texts changed, each one in a proposal li
 **Limits.** The other long lines of the case texts (the head of an entry, a line of a claim, a line of an intent statement, and a state line whose cause alone is long: 126 lines in 69 cases, none with a statement; 154 lines in 86 cases on the base) keep their length: property 26 checks only the lines of a statement. The body form can have a hole that starts or ends inside a call or a statement (`map98/swapped_calls`: `"{ v.push(1 … clear(); }"` → `"{ v.clear( … push(1); }"`), and two holes next to each other (`map103/conversion_two_params`): the form holds, and it is hard to read. A doc test form waits only in the step; a later record does not give it a result in the background.
 
 ## 134. Pass A free of pass B: the state "not mapped", the result of a claim, the ties, and a view
+
+Removed: see section 144.
 
 The rule of the user: Semilla writes and checks each fact on the syntax tree; the compiled code gives only the judgment. Property 20 of the case runner (R106.11-1) compares pass A with and with no pass B. Its known list had 21 cases. Each case ran alone with and with no pass B; each difference has one of four causes.
 
@@ -17182,3 +17240,24 @@ intent file.
 - **A text for two intent files.** The error of a step with a tree intent file and a typed
   intent file names the two files; it does not name `--intent`.
 
+
+### 144.5 Removal parts 4 to 6: the typed path, the intent crates, and the proposals of Semilla
+
+- **What goes.** The three intent crates (`semilla-intent`, `semilla-intent-macros`,
+  `semilla-intent-prelude`), the compile of an intent crate, and the lowering of a typed
+  statement. The typed modules of the verifier: pass A (`astmap`), the check of a statement,
+  the methods, the rewrites, the templates and their gate, the text cover, the pair of types,
+  the remaining diff, the tags of the agent, and the facts of the agent (`same`, `change`,
+  `intent`, the refusals). The claims of the solver that only a typed statement made. The pair
+  warnings of Semilla (`Report.pairs`), the refusals of a pair (`ChangeSet.pair_refusals`), and
+  the pair decision of the UI (`/api/pair`). The place `fN` of `expand`, the claims of an
+  intent file in a step report (`StepReport.intent_claims`), and the case table of a statement
+  (`Fact.cases`). The readers of a note of a tag after the commit (`ChangeSet.after_commit`,
+  `Report.after_commit`, `StepReport.after_commit`, the open items of such a tag). Each `pub`
+  item that no code outside its own tests uses.
+- **A text of a fact names the step.** A line of a fact that is too long names the full text
+  of its step: `semilla expand --step S`.
+- **What stays.** The tree intent file and its check, the build check, the compare of the
+  compiled code of each pair of the file, the causes and the map check, the equal-MIR check
+  and the solver for the equivalence of two bodies, the compare of the expanded code and the
+  identity plan that it runs, and the reviewer commands.

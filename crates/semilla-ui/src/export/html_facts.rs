@@ -189,7 +189,7 @@ impl HtmlFacts<'_, '_> {
         }
         out.push_str("<ul class=\"derived-facts\">\n");
         for (step, fact, comment) in comments {
-            let (head, body) = comment.head_and_text(Some(&semilla_core::budget::full_text_command(&fact.id, step)));
+            let (head, body) = comment.head_and_text(Some(&semilla_core::budget::step_text_command(step)));
             let _ = write!(out, "<li>step {step}, with {}: {}", fact.id, esc(&head));
             if comment.shows_text() && !body.is_empty() {
                 let _ = write!(out, "<pre class=\"diff\">{}</pre>", esc_block(&body));

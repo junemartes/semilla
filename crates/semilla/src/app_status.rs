@@ -6,7 +6,7 @@ use semilla_core::text::put_line;
 use anyhow::Result;
 use semilla_core::{ChangeSet, Report};
 
-use super::{App, CheckResult, after_commit_lines, config_lines, no_note, result_word, short_text, with_tag_problems};
+use super::{App, CheckResult, config_lines, no_note, result_word, short_text, with_tag_problems};
 use crate::background::{State, StoredReport};
 
 /// The change set of a `status`, or the full text of a `status` that has no change set to show.
@@ -203,10 +203,6 @@ impl App {
         // The build code of the base comes next to the base line (design 28.5).
         if let Some(notice) = self.base_build_code_notice(set, scope) {
             put_line(text, &notice);
-        }
-        // Design 62: a change set of a tag after the commit says so.
-        for line in after_commit_lines(set) {
-            put_line(text, &line);
         }
         // Design 53: the stored result of the build check of each step.
         for line in semilla_core::claim::build_check_lines(&set.steps) {

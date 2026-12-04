@@ -370,53 +370,6 @@ pub struct ChangeSet {
     pub groups: Vec<Group>,
     #[serde(default)]
     pub subgroups: Vec<Subgroup>,
-    /// The pair warnings that the agent refused, with a reason.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pair_refusals: Vec<PairRefusal>,
-    /// Design 62: the change set of a tag after the commit. Semilla made its one step from the
-    /// tree of the first parent and the tree of the commit. `None`: the steps of the agent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after_commit: Option<AfterCommit>,
-}
-
-/// The data of a tag after the commit (design 62).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct AfterCommit {
-    /// True for a merge commit: the step compares the commit with its first parent.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub merge: bool,
-    /// Each configuration of the compiled check that does not build, with its side and its
-    /// first error (rule R62.5-3). Empty with no compiled check.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub failed_configs: Vec<FailedConfig>,
-    /// The error that stopped the compiled check (for example a lock file that does not agree
-    /// with the manifests). The step then has the facts of the syntax tree only, and the error
-    /// is an open item (rule R62.5-3).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compiled_error: Option<String>,
-    /// R68.10-1: the error of a tool that stopped the tag of the commit in a range (`semilla
-    /// tag A..B`). The note has no step; the range continues with the next commit, and the
-    /// error is an open item.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_error: Option<String>,
-}
-
-/// A configuration of the compiled check that does not build in a tag after the commit.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FailedConfig {
-    /// The name of the configuration, for example `dev, all features`.
-    pub name: String,
-    /// The cause: the side (before, after, or both) and the first error.
-    pub cause: String,
-}
-
-/// The agent's refusal of a pair warning: the removed item and the added item are really two
-/// different items.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PairRefusal {
-    pub old: String,
-    pub new: String,
-    pub reason: String,
 }
 
 impl ChangeSet {
@@ -426,17 +379,6 @@ impl ChangeSet {
         self.steps
             .iter()
             .find_map(|step| step.claims.iter().find(|claim| claim.id == id).map(|claim| (step, claim)))
-    }
-
-    /// Returns the next free claim ID.
-    #[must_use]
-    pub fn next_claim_id(&self) -> String {
-        let count: usize = self.steps.iter().map(|step| step.claims.len()).sum();
-        let mut number = count + 1;
-        while self.claim(&format!("c{number}")).is_some() {
-            number += 1;
-        }
-        format!("c{number}")
     }
 }
 
@@ -550,32 +492,5 @@ mod tests {
             ]
         );
         assert!(BuildCheck::Passes.limits(&[]).is_empty() && !BuildCheck::Passes.is_gap());
-    }
-
-    #[test]
-    fn next_claim_id_skips_used_ids() {
-        let step = Step {
-            index: 0,
-            intent: String::new(),
-            claims: vec![Claim {
-                id: "c2".into(),
-                op: "rename".into(),
-                at: None,
-                args: serde_json::Map::default(),
-            }],
-            tree_before: String::new(),
-            tree_after: String::new(),
-            reasons: std::collections::BTreeMap::default(),
-            syntax_only: false,
-            build_check: None,
-            agent: AgentFacts::default(),
-            tags: Vec::new(),
-            configurations: None,
-        };
-        let set = ChangeSet {
-            steps: vec![step],
-            ..Default::default()
-        };
-        assert_eq!(set.next_claim_id(), "c3");
     }
 }

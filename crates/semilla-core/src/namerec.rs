@@ -279,16 +279,6 @@ impl NameIndex {
         index
     }
 
-    /// [R114-8] The kinds of the units whose file table has `file`, or `None` when no unit
-    /// compiles the file.
-    #[must_use]
-    pub fn file_units(&self, file: &str) -> Option<PlaceUnits> {
-        self.files.all.contains(file).then(|| PlaceUnits {
-            library: self.files.library.contains(file),
-            outside_test: self.files.outside_test.contains(file),
-        })
-    }
-
     /// [R114-7] The root files of the units whose file table has `file`, or `None` when no
     /// unit with a known root compiles the file.
     #[must_use]

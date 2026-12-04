@@ -83,7 +83,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/files.rs` | `fn spotlight "package.edition"` | tool | the package keys of cargo that change the build |
 | `crates/semilla-verify/src/files.rs` | `fn spotlight "profile"` | tool | the tables of cargo that change the build |
 | `crates/semilla-verify/src/hints.rs` | `fn only_local_uses ":"` | language | the tokens after a name in a field or a binding |
-| `crates/semilla-verify/src/identity.rs` | `fn name_targets "self"` | language | the path keywords of the Rust language |
 | `crates/semilla-verify/src/identity.rs` | `fn without_free_parts "crate"` | language | the visibility path keywords of the Rust language (`pub(crate)`, `pub(in …)`) |
 | `crates/semilla-verify/src/lib.rs` | `fn declaration_part "generics"` | tool | the names of the parts of a declaration fact of Semilla (its own data) |
 | `crates/semilla-verify/src/lib.rs` | `fn line_counts "add-item"` | tool | the names of the claim operations of Semilla (its own options) |

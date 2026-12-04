@@ -1676,18 +1676,6 @@ pub(crate) fn name_hint(name: &str, workspace: &Workspace) -> String {
     format!(". The nearest names: {}", ticks(&near))
 }
 
-/// True if `key` is the path of an item that a reason can name for each spotlight in it: a
-/// function, a method, a constant, a static, a type, or a trait (batch 5x, part D). A module, a
-/// crate, an impl block, a field, and a variant are not such a key.
-pub fn is_item_reason_key(key: &str, before: &Workspace, after: &Workspace) -> bool {
-    use semilla_syntax::ItemKind::{Const, Enum, Fn, Static, Struct, Trait, Type};
-    [after, before].iter().any(|ws| {
-        ws.items
-            .get(key)
-            .is_some_and(|item| matches!(item.kind, Fn | Struct | Enum | Trait | Const | Static | Type))
-    })
-}
-
 /// The check of one step. `derived_identity` is true when the identity claims of the step come
 /// from the candidate search (design 24.2, rule 4), not from the agent.
 /// The phase name of a core check in the timing lines (R86.5-1).
@@ -3775,93 +3763,6 @@ pub fn line_counts(step: &Step, edits: &[Edit], owners: &[Option<usize>]) -> sem
 /// one changed item.
 pub const PAIR_THRESHOLD: f64 = 0.7;
 
-/// Finds the pair warnings of a change set: a verified `remove-item` and a verified `add-item` of
-/// the same kind, with similar text. `items` gives the removed item (in the tree before its step)
-/// and the added item (in the tree after its step) of each claim.
-#[must_use]
-pub fn pair_warnings(set: &ChangeSet, report: &Report, items: &BTreeMap<String, semilla_syntax::Item>) -> Vec<semilla_core::PairWarning> {
-    pair_warnings_with(set, report, items, &[])
-}
-
-/// The pair warnings from the claims and from the derived facts of removed and added items
-/// (design 24.2). `facts` holds (an ID, true for an added item, the item).
-#[must_use]
-pub fn pair_warnings_with(
-    set: &ChangeSet,
-    report: &Report,
-    items: &BTreeMap<String, semilla_syntax::Item>,
-    facts: &[(String, bool, semilla_syntax::Item)],
-) -> Vec<semilla_core::PairWarning> {
-    let verified = |id: &str| {
-        report
-            .steps
-            .iter()
-            .flat_map(|s| &s.claims)
-            .any(|c| c.claim == id && c.status.is_verified())
-    };
-    let claims: Vec<&semilla_core::Claim> = set.steps.iter().flat_map(|s| &s.claims).filter(|c| verified(&c.id)).collect();
-    let mut removed_items: Vec<(String, &semilla_syntax::Item)> = claims
-        .iter()
-        .filter(|c| c.op == "remove-item")
-        .filter_map(|c| Some((c.id.clone(), items.get(&c.id)?)))
-        .collect();
-    let mut added_items: Vec<(String, &semilla_syntax::Item)> = claims
-        .iter()
-        .filter(|c| c.op == "add-item")
-        .filter_map(|c| Some((c.id.clone(), items.get(&c.id)?)))
-        .collect();
-    for (id, added, item) in facts {
-        if *added {
-            added_items.push((id.clone(), item));
-        } else {
-            removed_items.push((id.clone(), item));
-        }
-    }
-    // All candidates, then a greedy match: each item is in at most one pair, the most similar first.
-    let mut candidates = Vec::new();
-    for (removed_id, old) in &removed_items {
-        let old = *old;
-        for (added_id, new) in &added_items {
-            let new = *new;
-            // Two `use` lines are no pair (batch 6a, A4): a `use` line has no name of its own.
-            if old.kind != new.kind || old.path == new.path || old.kind == semilla_syntax::ItemKind::Use {
-                continue;
-            }
-            let similarity = hints::similarity(old, new);
-            if similarity >= PAIR_THRESHOLD {
-                candidates.push((similarity, old, new, removed_id.clone(), added_id.clone()));
-            }
-        }
-    }
-    candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let mut used = BTreeSet::new();
-    let mut warnings = Vec::new();
-    for (similarity, old, new, removed, added) in candidates {
-        if used.contains(&old.path) || used.contains(&new.path) {
-            continue;
-        }
-        used.insert(old.path.clone());
-        used.insert(new.path.clone());
-        let refusal = set
-            .pair_refusals
-            .iter()
-            .find(|r| r.old == old.path && r.new == new.path)
-            .map(|r| r.reason.clone());
-        warnings.push(semilla_core::PairWarning {
-            old: old.path.clone(),
-            new: new.path.clone(),
-            similarity,
-            claims: vec![removed, added],
-            refusal,
-            reviewer: None,
-            resolves: Vec::new(),
-            stopped: None,
-        });
-    }
-    warnings.sort_by(|a, b| b.similarity.total_cmp(&a.similarity));
-    warnings
-}
-
 /// The last segment of the record name of a test harness `main`. The MIR driver has the same
 /// text (`semilla-mir/src/harness.rs`).
 pub const TEST_HARNESS_MAIN: &str = "{test-harness-main}";
@@ -4646,13 +4547,6 @@ pub fn verify_changeset_shared(
 ) -> (Report, Vec<StepOutcome>) {
     let mut report = Report::default();
     let mut outcomes = Vec::new();
-    let mut pair_items: BTreeMap<String, semilla_syntax::Item> = BTreeMap::new();
-    let mut fact_pairs: Vec<(String, bool, semilla_syntax::Item)> = Vec::new();
-    // B5 of batch 5k: for each removed item and each added item (the flag is true for an added
-    // item), its text and the items that its names point to.
-    let mut name_targets: BTreeMap<(bool, String), (String, BTreeMap<String, String>)> = BTreeMap::new();
-    // The pairs whose identity proof waits for phase 2 (brief 5f, B1).
-    let mut pending_pairs: BTreeSet<(String, String)> = BTreeSet::new();
     let mut previous_tree = set.base_tree.clone();
     for step in &set.steps {
         if step.tree_before != previous_tree {
@@ -4674,21 +4568,6 @@ pub fn verify_changeset_shared(
                     own = ((*shared_before).clone(), (*shared_after).clone());
                     (&own.0, &own.1)
                 };
-                for claim in &step.claims {
-                    let found = match (claim.op.as_str(), &claim.at) {
-                        ("remove-item", Some(at)) => before.items.get(&at.item),
-                        ("add-item", Some(at)) => after.items.get(&at.item),
-                        _ => None,
-                    };
-                    if let Some(item) = found {
-                        pair_items.insert(claim.id.clone(), item.clone());
-                        let added = claim.op == "add-item";
-                        name_targets.insert(
-                            (added, item.path.clone()),
-                            (item.text.clone(), identity::name_targets(item, if added { after } else { before })),
-                        );
-                    }
-                }
                 let outcome = if let Some(outcome) = found {
                     outcome
                 } else {
@@ -4702,42 +4581,6 @@ pub fn verify_changeset_shared(
                     oracles.keep(step, &outcome);
                     outcome
                 };
-                // Phase 1 has no MIR: the identity proof of a rename or a move waits for phase 2.
-                // Phase 2 proves the identity (then the pair is one item), or it gives the pair
-                // warning. Phase 1 gives no warning for such a pair. A syntax-only check (R62.5-3,
-                // R83.1-3) has its final result now: its pair warning shows.
-                if !step.syntax_only
-                    && outcome.report.identity_candidates
-                    && outcome.bodies.is_empty()
-                    && matches!(oracles.bodies().facts(step), Ok(None))
-                {
-                    pending_pairs.extend(identity::candidates(before, after).0.into_iter().map(|pair| (pair.old, pair.new)));
-                }
-                // The removed and added items of the derived facts are pair candidates too.
-                for (edit, fact) in outcome.edits.iter().zip(&outcome.fact_of) {
-                    let Some(fact) = fact.and_then(|f| outcome.report.facts.get(f)) else {
-                        continue;
-                    };
-                    if fact.part != "edit" {
-                        continue;
-                    }
-                    let id = format!("step {} {}", step.index, fact.id);
-                    match edit.kind {
-                        semilla_syntax::EditKind::ItemRemoved => {
-                            if let Some(item) = edit.before.as_ref().and_then(|a| before.items.get(&a.item)) {
-                                name_targets.insert((false, item.path.clone()), (item.text.clone(), identity::name_targets(item, before)));
-                                fact_pairs.push((id, false, item.clone()));
-                            }
-                        }
-                        semilla_syntax::EditKind::ItemAdded => {
-                            if let Some(item) = edit.after.as_ref().and_then(|a| after.items.get(&a.item)) {
-                                name_targets.insert((true, item.path.clone()), (item.text.clone(), identity::name_targets(item, after)));
-                                fact_pairs.push((id, true, item.clone()));
-                            }
-                        }
-                        _ => {}
-                    }
-                }
                 outcomes.push(outcome);
             }
             Err(error) => {
@@ -4804,102 +4647,7 @@ pub fn verify_changeset_shared(
     }
     organize::check(set, &report.steps.clone(), &mut report, options);
     report.finish();
-    report.pairs = pair_warnings_with(set, &report, &pair_items, &fact_pairs);
-    report.pairs.retain(|pair| !pending_pairs.contains(&(pair.old.clone(), pair.new.clone())));
-    // B5 of batch 5k: a pair with equal texts in which a name points to a different item. A
-    // target that is itself a pair (it moves with the item) is not a different item.
-    let moved: BTreeSet<(String, String)> = report.pairs.iter().map(|pair| (pair.old.clone(), pair.new.clone())).collect();
-    for pair in &mut report.pairs {
-        let (Some((old_text, old)), Some((new_text, new))) =
-            (name_targets.get(&(false, pair.old.clone())), name_targets.get(&(true, pair.new.clone())))
-        else {
-            continue;
-        };
-        if old_text != new_text {
-            continue;
-        }
-        for (name, target) in old {
-            if let Some(other) = new
-                .get(name)
-                .filter(|other| *other != target && !moved.contains(&(target.clone(), (*other).clone())))
-            {
-                pair.resolves.push(semilla_core::report::PairName {
-                    name: name.clone(),
-                    old: target.clone(),
-                    new: other.clone(),
-                });
-            }
-        }
-    }
-    // Design 36.1: a pair warning is only for a pair that Semilla does not derive, and it gives
-    // the cause. The note of the step has the cause when the check of the name map stopped
-    // (`identity::derive`). Each other cause comes from the pair.
-    let step_of = |id: &str| -> Option<usize> {
-        let from_fact = id
-            .strip_prefix("step ")
-            .and_then(|rest| rest.split(' ').next())
-            .and_then(|index| index.parse().ok());
-        from_fact.or_else(|| {
-            set.steps
-                .iter()
-                .find(|step| step.claims.iter().any(|claim| claim.id == id))
-                .map(|step| step.index)
-        })
-    };
-    // [R142-2] The name map of a step with a tree intent file is the pairs of the file: Semilla
-    // proposes no pair of items for such a step.
-    report
-        .pairs
-        .retain(|pair| !pair.claims.iter().filter_map(|id| step_of(id)).any(|step| tree_steps.contains(&step)));
-    let above_limit = report
-        .steps
-        .iter()
-        .flat_map(|step| &step.notes)
-        .any(|note| note.contains(": Semilla derives no rename or move above "));
-    // With no derived facts (the claim mode of the tests), Semilla tries no derivation.
-    for pair in report.pairs.iter_mut().filter(|_| options.derive_edits) {
-        let from_note = report
-            .steps
-            .iter()
-            .flat_map(|step| &step.notes)
-            .find_map(|note| stopped_pair(note, &pair.old, &pair.new));
-        let parent = |path: &str| path.rsplit_once("::").map_or_default(|(parent, _)| parent.to_string());
-        let last = |path: &str| path.rsplit("::").next().unwrap_or(path).to_string();
-        let steps = pair
-            .claims
-            .first()
-            .and_then(|id| step_of(id))
-            .zip(pair.claims.get(1).and_then(|id| step_of(id)));
-        // The step has the pair as a candidate, but the compare gave no body (a build that fails).
-        let waits = report
-            .steps
-            .iter()
-            .flat_map(|step| &step.notes)
-            .any(|note| note.contains("phase 2 tries the derivation") && note.contains(&format!("`{}` → `{}`", pair.old, pair.new)));
-        pair.stopped = from_note.or_else(|| match steps {
-            _ if waits => Some("Semilla has no compare result for the step".to_string()),
-            Some((removed, added)) if removed != added => Some(format!(
-                "step {removed} removes the first item and step {added} adds the second item, and Semilla derives a rename or a move in one step"
-            )),
-            _ if parent(&pair.old) != parent(&pair.new) && last(&pair.old) != last(&pair.new) => {
-                Some("the name and the module are new: Semilla derives a rename in the same module, or a move with the same name".to_string())
-            }
-            _ if above_limit => Some(format!(
-                "the step has more than {} removed or added items of one kind in one module",
-                identity::MAX_GROUP
-            )),
-            _ => Some("no name map of the step has this pair".to_string()),
-        });
-    }
     (report, outcomes)
-}
-
-/// The cause in the note of a derived rename or move that has no proof, when its step has no
-/// other change (`identity::derive`). `None` for each other note.
-fn stopped_pair(note: &str, old: &str, new: &str) -> Option<String> {
-    let (pairs, rest) = note.split_once(" show(s) as removed and added: Semilla does not derive the ")?;
-    let cause = rest.split_once(" (")?.1.strip_suffix(')')?;
-    pairs.contains(&format!("`{old}` → `{new}`")).then(|| cause.to_string())
 }
 
 #[cfg(test)]

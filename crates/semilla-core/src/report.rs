@@ -151,10 +151,6 @@ pub struct NoFactCause {
 pub struct StepReport {
     pub step: usize,
     pub intent: String,
-    /// Design 62: the step of a tag after the commit. A spotlight with no reason is an open
-    /// item, not a reject of a step.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub after_commit: bool,
     pub claims: Vec<ClaimResult>,
     pub uncovered: Vec<Uncovered>,
     /// Errors that stop the check of the step, for example a build failure.
@@ -183,10 +179,6 @@ pub struct StepReport {
     /// The notes for the agent. A note does not reject the step.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
-    /// True if the step has a candidate pair for a derived identity (design 24.2, rule 4). Only
-    /// phase 2 can prove it, so the `step` command runs phase 2 at once.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub identity_candidates: bool,
     /// The counts of the map from the MIR elements to the lossless tree (design 40.2 and
     /// 40.3). `semilla status --verbose` shows them.
     #[serde(default, skip_serializing_if = "MirMapCounts::is_empty")]
@@ -201,9 +193,6 @@ pub struct StepReport {
     /// [R119-10] The count of the consequences and of the open differences of expanded code.
     #[serde(default, skip_serializing_if = "ExpandedCounts::is_empty")]
     pub expanded_counts: ExpandedCounts,
-    /// The claims of the intent files of the step with their results (design 67, part D).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub intent_claims: Vec<IntentClaim>,
     /// [R77.1-2] The coverage of the changed bodies of a step with an intent file (design 77):
     /// the state of each changed, added, and removed body. Empty for a step with no intent file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1011,41 +1000,6 @@ pub enum TagGroup {
     NoPosition,
 }
 
-/// Reads the text of a `--tag` option: `PLACE[,PLACE]=NAME` (design 55.3). The name is the
-/// text after the first `=`. A `,` before a digit continues a hunk header form (`a.rs:-3,2`).
-///
-/// # Errors
-/// Returns an error text when the option has no `=`, no name, or a place that [`Place::parse`] does not read.
-pub fn parse_tag(text: &str) -> Result<(Vec<Place>, String), String> {
-    let Some((places, name)) = text.split_once('=') else {
-        return Err(format!(
-            "`{text}` is not a tag: write PLACE[,PLACE]=NAME, for example src/net.rs:40-88,src/cfg.rs:12=retry option"
-        ));
-    };
-    let name = name.trim();
-    if name.is_empty() {
-        return Err(format!("the tag `{text}` has no name: write PLACE[,PLACE]=NAME"));
-    }
-    let mut parts: Vec<String> = Vec::new();
-    for part in places.split(',') {
-        let count = !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-        match parts.last_mut() {
-            Some(last)
-                if count
-                    && last
-                        .rsplit_once(':')
-                        .is_some_and(|(_, lines)| lines.starts_with(['-', '+']) && !lines.contains(',')) =>
-            {
-                last.push(',');
-                last.push_str(part);
-            }
-            _ => parts.push(part.to_string()),
-        }
-    }
-    let places = parts.iter().map(|part| Place::parse(part)).collect::<Result<Vec<_>, _>>()?;
-    Ok((places, name.to_string()))
-}
-
 /// The result of a claim of an intent file (design 67, part D).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1098,42 +1052,6 @@ impl IntentResult {
             IntentResult::Claimed | IntentResult::Pending => "?",
         }
     }
-}
-
-/// One claim of an intent file with its result (design 67, part D).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IntentClaim {
-    /// The number in the step, for example `i1`.
-    pub id: String,
-    /// The kind: `intent`, `same`, `change`, `different`, `rename`, `moved`, `rewrite`, or the
-    /// attribute of a later batch.
-    pub kind: String,
-    /// The claim as written: `#[same(shop::parse)] fn parse(s: u32)`, or the intent text.
-    pub text: String,
-    /// The place in the intent file: `FILE:LINE`.
-    pub place: String,
-    pub result: IntentResult,
-    /// The cause of a claimed result, the input of a false claim, or the method of a proof.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub detail: String,
-    /// The result of each checked configuration when they do not agree.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub configs: Vec<String>,
-    /// The options of the claim that the result line shows: `cfg = "…"`, `reason = "…"`,
-    /// `except = […]`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub options: Vec<String>,
-    /// The bodies that the claim reads, with the hash of each: `before::PATH HASH`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reads: Vec<String>,
-    /// The cause of a stale claim (design 67, part D): the bodies that changed after the last
-    /// check. The result is the result of the new check.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub stale: String,
-    /// [R77.1-1] The changed bodies that the proof of the claim explains: each changed body whose
-    /// result the proof uses (the names of the section "control flow").
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub explains: Vec<String>,
 }
 
 /// [R77.1-2] The state of one changed body in the coverage of the claims (design 77).
@@ -1357,40 +1275,6 @@ impl AstEntry {
     }
 }
 
-impl IntentClaim {
-    /// The line of the claim in an output, without the mark.
-    #[must_use]
-    pub fn line(&self) -> String {
-        let options = if self.options.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", self.options.join(", "))
-        };
-        let detail = if self.detail.is_empty() {
-            String::new()
-        } else {
-            format!(": {}", self.detail)
-        };
-        let stale = if self.stale.is_empty() {
-            String::new()
-        } else {
-            format!(" (stale before this check: {})", self.stale)
-        };
-        let text = if self.kind == "intent" {
-            crate::text::quoted(&self.text)
-        } else {
-            format!("`{}`", self.text)
-        };
-        format!("{} {text} ({}){options}: {}{stale}{detail}", self.id, self.place, self.result.word())
-    }
-
-    /// True if the claim stops a step: a false claim or an error.
-    #[must_use]
-    pub fn blocks(&self) -> bool {
-        matches!(self.result, IntentResult::False | IntentResult::Error)
-    }
-}
-
 /// One fact of the agent with its check result (design 54).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AgentFact {
@@ -1453,16 +1337,6 @@ pub const NOT_CHECKED: &str = "not checked: ";
 /// [R130-1] The result of a text on Rust code: it is not a statement of the language.
 pub const REMOVED_FACT: &str = "removed: a text on Rust code is not a statement of the language (R130-1)";
 
-/// [R130-18] The line of a reason (`--reason`, the MCP argument `reasons`, `semilla reason`)
-/// whose key names only spotlights of Rust code: the step keeps no text, and the line names
-/// what confirms such a spotlight.
-#[must_use]
-pub fn removed_reason_line(key: &str) -> String {
-    format!(
-        "  ! the reason for `{key}` is removed: a text on Rust code is not a statement of the language (R130-18): Semilla keeps no text; the form of the edit that the proposal prints confirms the spotlight, and a spotlight with no such form needs no answer"
-    )
-}
-
 impl AgentFact {
     /// [R130-1] True for a text on Rust code: it states nothing, and a command to run again
     /// omits its option.
@@ -1471,24 +1345,6 @@ impl AgentFact {
         self.result == REMOVED_FACT
     }
 
-    /// The line of a false fact in the head of a reject: the option that gives the fact, or
-    /// (R130-17) the statement of an intent file, whose own line gives the cause.
-    #[must_use]
-    pub fn false_line(&self) -> String {
-        if self.from_form {
-            format!(
-                "fact {} of the agent is false: a statement of an intent file (its line below gives the cause)",
-                self.id
-            )
-        } else {
-            format!(
-                "fact {} of the agent is false: `--{} '{}'`",
-                self.id,
-                self.kind,
-                self.options.join("', '")
-            )
-        }
-    }
     /// The mark of the fact in an output: `·` (a removed text on Rust code: no check, R130-1),
     /// `✓` (holds), `…` (its name waits for the front end, R112.2-5, or it is not checked,
     /// R119-6), or `✗` (false).
@@ -1629,10 +1485,6 @@ impl Gap {
 
 /// The start of the line with the one command that states the gaps of a stored step.
 pub const GAP_COMMAND: &str = "to state them, add facts to the stored step (no build check runs again): semilla fact --step ";
-
-/// The start of the same line for a step that is not stored: the options go to the command of
-/// the step.
-pub const GAP_OPTIONS: &str = "to state them, add these options to the command of the step:";
 
 /// The count of the first gap lines that the output of a step and the short status show.
 pub const GAP_LIMIT: usize = 5;
@@ -1966,10 +1818,6 @@ pub struct Fact {
     /// and a group of the repeated edits have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
-    /// [R101.6-1] The case table of a statement `#[rewrite]` (design 101): one line for each old
-    /// case and each new case, or the cause of no table. Only the entry of the statement has it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub cases: Vec<String>,
     /// [R102.1-1] The state of the entry in the one list (design 102): derived by Semilla,
     /// follows another entry, stated (the form holds), or remaining with its cause. `None`: a
     /// record of an earlier version.
@@ -2208,45 +2056,6 @@ impl Fact {
 }
 
 impl StepReport {
-    /// [R130-18] Marks each spotlight on Rust code (see [`Fact::rust_code`]; `is_rust` tells a
-    /// Rust file) and removes its reason: a reason is a text, and a text on Rust code confirms
-    /// nothing (R130-1). A kind reason then counts only the spotlights that keep it.
-    pub fn remove_rust_reasons(&mut self, is_rust: impl Fn(&str) -> bool) {
-        for fact in self.facts.iter_mut().filter(|fact| fact.spotlight) {
-            fact.rust_code = fact.on_rust_code(&is_rust);
-        }
-        for fact in self.facts.iter_mut().filter(|fact| fact.rust_code) {
-            fact.reason = None;
-            fact.reason_key = None;
-            fact.reason_covers = 0;
-        }
-        let kept: Vec<String> = self
-            .facts
-            .iter()
-            .filter(|fact| fact.reason_covers > 0)
-            .filter_map(|fact| fact.reason_key.clone())
-            .collect();
-        for fact in self.facts.iter_mut().filter(|fact| fact.reason_covers > 0) {
-            fact.reason_covers = kept.iter().filter(|key| fact.reason_key.as_ref() == Some(*key)).count();
-        }
-    }
-
-    /// [R130-18] True when the reason key `key` names spotlights, each one on Rust code: the
-    /// reason is a text, and a text on Rust code is removed (R130-1).
-    #[must_use]
-    pub fn removed_reason(&self, key: &str) -> bool {
-        let of_key = |fact: &&Fact| {
-            fact.spotlight
-                && ([fact.reason_place(), fact.part.clone()].iter().any(|found| found == key)
-                    || fact.at.as_ref().is_some_and(|at| at.item == key)
-                    || fact.reason_item.as_deref() == Some(key)
-                    || fact.affected.iter().any(|body| body == key)
-                    || key.strip_prefix(KIND_KEY).is_some_and(|kind| fact.kind() == Some(kind)))
-        };
-        let mut named = self.facts.iter().filter(of_key).peekable();
-        named.peek().is_some() && named.all(|fact| fact.rust_code)
-    }
-
     /// [R92.5-1] The line below an entry that no statement names (design 92): the mark "not
     /// stated", the lines of the edit, and the statement that states it. The statement is the
     /// option of the line of the gap list of the entry (design 54.4), with the other entries of
@@ -2509,25 +2318,10 @@ pub const BUILD_CODE_KIND: &str = "build-code";
 /// The start of the key of a kind reason: `kind:NAME`.
 pub const KIND_KEY: &str = "kind:";
 
-/// The smallest count of open spotlights of one kind for which the command to run again
-/// prints a kind reason (design 37.19).
-pub const KIND_REASON_MIN: usize = 4;
-
 /// The kind of a spotlight text, or `None` for a text with no kind name.
 #[must_use]
 pub fn spotlight_kind(why: &str) -> Option<&'static str> {
     SPOTLIGHT_KINDS.iter().find(|(_, start)| why.starts_with(start)).map(|(name, _)| *name)
-}
-
-/// The names of the kinds that a kind reason can cover, for a message.
-#[must_use]
-pub fn kind_names() -> String {
-    SPOTLIGHT_KINDS
-        .iter()
-        .filter(|(name, _)| *name != BUILD_CODE_KIND)
-        .map(|(name, _)| format!("`{name}`"))
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 impl Fact {
@@ -2620,43 +2414,6 @@ impl Fact {
     #[must_use]
     pub fn api_change(&self) -> bool {
         !self.is_api_note() && (self.description.contains("(the public API can change") || self.description.contains("(the public API changes"))
-    }
-
-    /// [R106.21-1] The notes of a public API change in the text of the fact (design 36.3), in
-    /// their order, one time each: each group ` (the public API can change…)` or ` (the public
-    /// API changes…)` up to its closing parenthesis.
-    #[must_use]
-    pub fn api_notes(&self) -> Vec<&str> {
-        let text = self.description.as_str();
-        let mut starts: Vec<usize> = [" (the public API can change", " (the public API changes"]
-            .iter()
-            .flat_map(|lead| text.match_indices(lead).map(|(at, _)| at))
-            .collect();
-        starts.sort_unstable();
-        let mut notes: Vec<&str> = Vec::new();
-        starts
-            .into_iter()
-            .filter_map(|at| {
-                let close = text[at + 1..]
-                    .char_indices()
-                    .scan(0i32, |depth, (index, c)| {
-                        *depth += match c {
-                            '(' => 1,
-                            ')' => -1,
-                            _ => 0,
-                        };
-                        Some((index, *depth))
-                    })
-                    .find(|(_, depth)| *depth == 0)?
-                    .0;
-                Some(&text[at..=at + 1 + close])
-            })
-            .for_each(|note| {
-                if !notes.contains(&note) {
-                    notes.push(note);
-                }
-            });
-        notes
     }
 
     /// The place of the fact in the list of a step (design 37.18). The text output and the
@@ -2804,97 +2561,6 @@ impl LineCounts {
             self.removed,
             self.rewritten
         )
-    }
-}
-
-/// A removed item and an added item that look like one item that changed (design 21.2).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PairWarning {
-    pub old: String,
-    pub new: String,
-    /// The similarity of the two items, from 0 to 1.
-    pub similarity: f64,
-    /// The `remove-item` and `add-item` claims.
-    pub claims: Vec<String>,
-    /// The reason of the agent, if the agent refused the warning.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refusal: Option<String>,
-    /// The decision of the reviewer: `accepted` (the agent must rewrite the pair) or `dismissed`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reviewer: Option<String>,
-    /// For a pair with equal texts: the names in the text that point to a different item of the
-    /// workspace on the two sides (batch 5k, B5).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub resolves: Vec<PairName>,
-    /// The cause that stopped the derivation of the rename or the move (batch 5x, part C, and
-    /// design 36.1). Semilla gives a pair warning only for a pair that it does not derive.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stopped: Option<String>,
-}
-
-/// A name in the text of a pair, and the item that it points to on each side.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PairName {
-    pub name: String,
-    pub old: String,
-    pub new: String,
-}
-
-impl PairWarning {
-    /// The key of the pair in the review file and in the refusals.
-    #[must_use]
-    pub fn key(&self) -> String {
-        format!("{} -> {}", self.old, self.new)
-    }
-
-    #[must_use]
-    pub fn text(&self) -> String {
-        let parent = |path: &str| path.rsplit_once("::").map_or_default(|(p, _)| p.to_string());
-        let last = |path: &str| path.rsplit("::").next().unwrap_or(path).rsplit('.').next().unwrap_or(path).to_string();
-        let what = if parent(&self.old) == parent(&self.new) && last(&self.old) != last(&self.new) {
-            "name"
-        } else {
-            "place"
-        };
-        let mut text = format!(
-            "`{}` (removed) and `{}` (added) are {:.0}% similar: they can be one item with a new {what} and a second change",
-            self.old,
-            self.new,
-            self.similarity * 100.0
-        );
-        if let Some(cause) = &self.stopped {
-            // The cause that stopped the derivation (design 36.1).
-            let _ = write!(text, ". Semilla does not derive one item: {cause}");
-        }
-        if !self.resolves.is_empty() {
-            // B5 of batch 5k: the texts are equal, and a name has a different meaning in the new
-            // place. The advice "own step" does not help: the move itself changes the code.
-            let names: Vec<String> = self
-                .resolves
-                .iter()
-                .map(|name| {
-                    format!(
-                        "`{}` is `{}` in the removed item and `{}` in the added item",
-                        name.name, name.old, name.new
-                    )
-                })
-                .collect();
-            text = format!(
-                "`{}` (removed) and `{}` (added) have the same text, but a name in the text points to a different item: {}. The move changes the meaning of the code: it is not one item in a new place",
-                self.old,
-                self.new,
-                names.join("; ")
-            );
-        }
-        if let Some(reason) = &self.refusal {
-            let _ = write!(text, "; the agent refused: {}", crate::text::quoted(reason));
-        }
-        match self.reviewer.as_deref() {
-            Some("accepted") => text.push_str("; the reviewer accepted the warning: rewrite the pair"),
-            Some("dismissed") => text.push_str("; the reviewer dismissed the warning"),
-            _ => {}
-        }
-        text
     }
 }
 
@@ -3172,8 +2838,6 @@ impl StepReport {
             && self.claims.iter().all(|claim| claim.status.is_verified())
             && self.agent_facts.iter().all(|fact| !fact.rejects())
             && self.tags.iter().all(|tag| tag.error.is_none())
-            // Design 67: a false claim or an error of an intent file.
-            && self.intent_claims.iter().all(|claim| !claim.blocks())
     }
 
     /// The lines of the cover check (design 55.4), without the indent. A record of an earlier
@@ -3639,9 +3303,6 @@ pub struct Report {
     /// The changed lines of all steps, by claim kind.
     #[serde(default)]
     pub lines: LineCounts,
-    /// The removed and added items that look like one changed item.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pairs: Vec<PairWarning>,
     /// The build code that the change set changes, if it changes some (design 28).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_code: Option<BuildCodeNote>,
@@ -3649,21 +3310,8 @@ pub struct Report {
     /// with no body check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configs: Option<ConfigNote>,
-    /// Design 62: the open items of a change set of a tag after the commit, one text for each
-    /// kind (`2 open spotlights`). `None`: the change set has the steps of the agent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after_commit: Option<Vec<String>>,
     pub accepted: bool,
 }
-
-/// The first part of the result line of a tag after the commit (design 62).
-pub const AFTER_COMMIT: &str = "tagged after the commit";
-
-/// The line of a review of a commit that Semilla tagged after the commit (design 62).
-pub const AFTER_COMMIT_HEADER: &str = "tagged after the commit (no steps of the agent)";
-
-/// The text of a spotlight with no reason in a tag after the commit (design 62).
-pub const OPEN_SPOTLIGHT: &str = "open: no reason given";
 
 /// [R130-18] The end of the line of a spotlight with a changed line of Rust code: a reason is
 /// a text, and the form of the edit confirms the spotlight.
@@ -3856,18 +3504,6 @@ impl ConfigNote {
                 format!("! {noun} {} {verb} not checked{place}: {}", list.join(", "), gap.cause)
             })
             .collect()
-    }
-
-    /// The line of the configurations that Semilla added for a joint state, if one exists: the line
-    /// of `step`.
-    #[must_use]
-    pub fn added_line(&self) -> Option<String> {
-        if self.added.is_empty() {
-            return None;
-        }
-        let list: Vec<String> = self.added.iter().map(|added| format!("`{}`", added.name)).collect();
-        let noun = if list.len() == 1 { "configuration" } else { "configurations" };
-        Some(format!("Semilla added the {noun} {} for a joint state", list.join(", ")))
     }
 
     /// The line of the conditions that the checked configurations do not cover, if one exists.
@@ -4495,70 +4131,6 @@ mod tests {
         }
     }
 
-    /// [R130-18] A reason on a spotlight of Rust code is removed: the fact keeps no text, and it
-    /// is no open item. A reason off Rust code stays, and a kind reason counts only the
-    /// spotlights that keep it.
-    #[test]
-    fn a_reason_on_a_spotlight_of_rust_code_is_removed() {
-        let spotlight = |part: &str, file: &str, at: Option<&str>| Fact {
-            part: part.into(),
-            at: at.map(Anchor::item),
-            positions: if file.is_empty() {
-                Vec::new()
-            } else {
-                vec![Position {
-                    file: file.into(),
-                    start: 1,
-                    end: 1,
-                    ..Default::default()
-                }]
-            },
-            spotlight: true,
-            spotlight_why: Some("inactive code: no checked configuration compiles it".into()),
-            reason: Some("the reason".into()),
-            reason_key: Some("kind:inactive-code".into()),
-            reason_covers: 3,
-            ..Default::default()
-        };
-        let mut report = StepReport {
-            facts: vec![
-                spotlight("lib.rs:", "src/lib.rs", None),
-                spotlight("probe", "", Some("depot::probe")),
-                spotlight("ci.sh:", "ci.sh", None),
-                Fact {
-                    file_cause: true,
-                    file: Some("src/run.rs".into()),
-                    ..spotlight("src/run.rs:", "", None)
-                },
-                Fact {
-                    file_cause: true,
-                    ..spotlight("src/mode.rs:", "src/mode.rs", None)
-                },
-            ],
-            ..Default::default()
-        };
-        report.remove_rust_reasons(|file| std::path::Path::new(file).extension().is_some_and(|ext| ext == "rs"));
-        let kept: Vec<(bool, bool, usize)> = report
-            .facts
-            .iter()
-            .map(|fact| (fact.rust_code, fact.reason.is_some(), fact.reason_covers))
-            .collect();
-        // A cause that is not about the text (here a mode of a Rust file) with no changed line is
-        // off Rust code: the reason stays. With a changed line of Rust text the fact is Rust code.
-        assert_eq!(
-            kept,
-            [(true, false, 0), (true, false, 0), (false, true, 2), (false, true, 2), (true, false, 0)]
-        );
-        assert!(report.facts.iter().take(2).all(|fact| !fact.open_spotlight()));
-        assert!(report.removed_reason("depot::probe") && report.removed_reason("lib.rs:"));
-        // Negative: a key of a spotlight off Rust code, a key of no spotlight, and a kind key of
-        // a kind with a spotlight off Rust code keep the reason.
-        assert!(!report.removed_reason("ci.sh:") && !report.removed_reason("src/run.rs:") && !report.removed_reason("nothing"));
-        assert!(!report.removed_reason("kind:inactive-code"));
-        report.facts[2].reason = None;
-        assert!(report.facts[2].open_spotlight());
-    }
-
     /// Design 58.4 and 58.7: the lines of a comment. A text of one line of 80 characters or
     /// less is in the line. Each other text is a block with each line of the comment, and no
     /// line has a cut. A comment with an edit shows the number of its fact, and no text.
@@ -4985,18 +4557,6 @@ mod tests {
             ..equal.clone()
         };
         assert!(possible.api_change() && possible.order() == api.order());
-        // [R106.21-1] Each note of a public API change, to its closing parenthesis, one time.
-        let twice = Fact {
-            description:
-                "a (the public API can change: `f(x)` (a) is new); b (the public API can change: `f(x)` (a) is new); c (the public API changes)"
-                    .into(),
-            ..equal.clone()
-        };
-        assert_eq!(
-            twice.api_notes(),
-            [" (the public API can change: `f(x)` (a) is new)", " (the public API changes)"]
-        );
-        assert_eq!(equal.api_notes(), Vec::<&str>::new());
         let mut claim = ClaimResult {
             claim: "c1".into(),
             step: 2,
@@ -5175,7 +4735,6 @@ mod config_note_tests {
         );
         // An added configuration (batch 5u, part C) has a mark. A configuration that only some
         // steps have is not in `checked`: the mark names the steps.
-        assert_eq!(note.added_line(), None);
         let note = ConfigNote {
             checked: vec!["dev".into(), "dev, features fa".into()],
             added: vec![
@@ -5188,18 +4747,6 @@ mod config_note_tests {
         assert_eq!(
             note.checked_line(),
             "checked configurations (target `x86_64-unknown-linux-gnu`): `dev`, `dev, features fa` (added for a joint state), `dev, features fb` (added for a joint state in step 1), `dev, features fc` (added for a joint state in steps 0, 2)"
-        );
-        assert_eq!(
-            note.added_line().unwrap(),
-            "Semilla added the configurations `dev, features fa`, `dev, features fb`, `dev, features fc` for a joint state"
-        );
-        let note = ConfigNote {
-            added: vec![added("dev, features fa", &[])],
-            ..note
-        };
-        assert_eq!(
-            note.added_line().unwrap(),
-            "Semilla added the configuration `dev, features fa` for a joint state"
         );
     }
 

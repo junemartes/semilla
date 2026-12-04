@@ -24,30 +24,10 @@ use semilla_syntax::{EditKind, Workspace};
 use crate::diffmap::NodeKind;
 use crate::{BodyComparison, BodyStatus, MirPlace, StepOutcome};
 
-pub const RULE_EXTRACT: &str = "R94.1-1";
-pub const RULE_LEFT: &str = "R94.1-2";
-pub const RULE_TIE: &str = "R94.1-3";
-pub const RULE_INLINE: &str = "R94.2-1";
-pub const RULE_VARIABLE: &str = "R94.3-1";
-pub const RULE_VARIABLE_ORDER: &str = "R94.3-2";
 pub const RULE_SAME_ORDER: &str = "R94.4-1";
-pub const RULE_INDEPENDENT: &str = "R94.4-2";
 pub const RULE_ORDER: &str = "R94.4-3";
 pub const RULE_REFUSED: &str = "R94.5-1";
-pub const RULE_STATEMENT: &str = "R94.6-1";
-pub const RULE_REGION_ORDER: &str = "R95.1-1";
-pub const RULE_REGION_VARIABLE: &str = "R95.1-2";
-pub const RULE_REGION_EXTRACT: &str = "R95.1-3";
-pub const RULE_PURE_CALL: &str = "R95.2-1";
-pub const RULE_GENERIC: &str = "R95.3-1";
 pub const RULE_IMPL: &str = "R95.4-1";
-pub const RULE_EARLY_RETURN: &str = "R95.5-1";
-pub const RULE_WRITTEN_PARAMETER: &str = "R95.5-2";
-pub const RULE_RESULT_PLACE: &str = "R95.5-3";
-pub const RULE_CLOSURE: &str = "R95.6-1";
-
-/// The mark of an order that can matter.
-pub const ORDER_MATTERS: &str = "the order can matter";
 
 /// One entry of the code that a transformation does not explain (R94.1-2).
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]

@@ -563,26 +563,6 @@ pub(crate) fn words(text: &str) -> Vec<&str> {
     out
 }
 
-/// The `rename-local` claims of [`likely_local_renames`]: the function is the anchor, `from` is the old name.
-#[must_use]
-pub fn local_rename_claims(renames: &[(String, String, String)]) -> Vec<Claim> {
-    renames
-        .iter()
-        .enumerate()
-        .map(|(index, (item, old, new))| {
-            let mut args = serde_json::Map::new();
-            args.insert("from".into(), old.clone().into());
-            args.insert("to".into(), new.clone().into());
-            Claim {
-                id: format!("l{}", index + 1),
-                op: "rename-local".into(),
-                at: item.parse().ok(),
-                args,
-            }
-        })
-        .collect()
-}
-
 /// The similarity of two items, from 0 to 1: the longest common token sequence of their texts,
 /// with the item names replaced by one token. Large items use the token sets.
 #[must_use]
