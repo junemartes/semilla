@@ -18,19 +18,24 @@
 //!      library gives the node of the old body the node of the new body, or, when no node gives
 //!      a new body (a closure in the input of a macro call has no node; a statement that writes
 //!      a node again gives it no image), the first token of the new body comes from the first
-//!      token of the old body (`token_origin`); and the owner of the
-//!      old body (the body that holds its definition, a fact of the driver) has the owner of
-//!      the new body as its partner, or neither body has an owner;
-//!   2. else when one pair holds the two and they have one identity after the name map of the
-//!      definitions (the path, with no module path before an impl: the self type, the trait,
-//!      and the name); a path with a numbered part is no identity;
+//!      token of the old body (`token_origin`). A body with tokens in the source (no macro call
+//!      makes it) has a unique place, so this image alone pairs it, in any owner, when it gives
+//!      exactly one new body. For each other body, the owner of the old body (the body that
+//!      holds its definition, a fact of the driver) has the owner of the new body as its
+//!      partner, or neither body has an owner;
+//!   2. else when they have one identity after the name map of the definitions (the path, with
+//!      no module path before an impl: the self type, the trait, and the name), and no other
+//!      body with no partner has it; a path with a numbered part is no identity. The two need
+//!      no shared pair: a statement that removes a body and a different statement that adds a
+//!      body with its identity give one body;
 //!   3. else when one pair holds exactly one old body and one new body of that crate and kind
 //!      with no partner after the rules 1 and 2;
 //! - a pair of a copy (its own pair and each pair inside its new places) holds no old body: an old
 //!   body has its partner by the pairs that are not a copy, and a body of the copy is added;
-//! - each other old body of a pair is removed, also when a new body of a different pair has its
-//!   name; a new body with no old body is added. No rule pairs two bodies by the order of their
-//!   places.
+//! - each other old body of a pair is removed, also when a new body that is the partner of a
+//!   different old body has its name; a new body with no old body is added. "Removed" is the
+//!   result of the three rules, never an input of them. No rule pairs two bodies by the order of
+//!   their places.
 //!
 //! Semilla's own rename rule and similarity rule do not pair the bodies of such a step. A body
 //! with no place in the records, or with no pair at its place, keeps its name.
@@ -154,6 +159,7 @@ impl<R: Fn(&str) -> String> TreeBodies<'_, R> {
     pub fn renames(&self) -> BTreeMap<String, String> {
         let (old, new) = (self.held(self.old, self.new), self.held(self.new, self.old));
         let mut joined = Joined::default();
+        self.by_unique_place(&mut joined);
         // [R149-2] An owner gets its partner by the three rules before the bodies that it holds:
         // one round of the rules for each count of owners.
         let deepest = self
@@ -162,9 +168,12 @@ impl<R: Fn(&str) -> String> TreeBodies<'_, R> {
             .map(|name| TreeBodies::<R>::depth(self.old, name))
             .max()
             .unwrap_or_default();
+        // [R149-2] Rule 2 needs no shared pair: a statement that removes a body and a different
+        // statement that adds a body of its identity give one body.
+        let (all_old, all_new) = (TreeBodies::<R>::as_one(&old), TreeBodies::<R>::as_one(&new));
         for depth in 0..=deepest {
             self.by_place(depth, &mut joined);
-            self.by_identity(depth, (&old, &new), &mut joined);
+            self.by_identity(depth, (&all_old, &all_new), &mut joined);
             self.by_unit(depth, (&old, &new), &mut joined);
         }
         old.values()
@@ -174,6 +183,11 @@ impl<R: Fn(&str) -> String> TreeBodies<'_, R> {
                 None => self.new.contains_key(*from).then(|| ((*from).to_string(), format!("{from}{REMOVED}"))),
             })
             .collect()
+    }
+
+    /// The bodies of one side that the pairs hold, as the bodies of one pair.
+    fn as_one<'b>(held: &Held<'b>) -> Held<'b> {
+        BTreeMap::from([(0, held.values().flatten().copied().collect())])
     }
 
     /// The crate and the kind of a body of one side.
@@ -214,8 +228,8 @@ impl<R: Fn(&str) -> String> TreeBodies<'_, R> {
         }
     }
 
-    /// (a) An old body and a new body of one pair, of one crate and kind, with one identity: one
-    /// body when no other body of the pair has that identity.
+    /// (a) An old body and a new body of one crate and kind with one identity: one body when no
+    /// other body with no partner has that identity. The caller gives all bodies as one pair.
     fn by_identity<'a>(&self, depth: usize, (old, new): (&Held<'a>, &Held<'a>), joined: &mut Joined<'a>) {
         let key = |old: bool, name: &str| {
             let bodies = if old { self.old } else { self.new };
@@ -256,64 +270,31 @@ impl<R: Fn(&str) -> String> TreeBodies<'_, R> {
         joined.join_all(found);
     }
 
-    /// [R149-2] Rule 1: the new body at the image of the place of each old body, of its crate and
-    /// kind, when the owners of the two are partners. The owners come first: a body pairs after
-    /// each body that holds it.
-    fn by_place<'a>(&'a self, depth: usize, joined: &mut Joined<'a>) {
-        let index = self.images.index();
-        let mut at_node: AtPlace<'a, &NodeAt> = BTreeMap::new();
-        let (shared_old, shared_new) = (self.shared_nodes(&index, true), self.shared_nodes(&index, false));
-        let mut at_token: AtPlace<'a, (String, usize)> = BTreeMap::new();
-        let units = self
-            .new
-            .iter()
-            .map(|(name, body)| (name.as_str(), body, (body.krate.as_str(), body.kind(name))));
-        let nodes = units.clone().flat_map(|(name, body, unit)| {
-            TreeBodies::<R>::nodes(&index, false, name, body, &shared_new)
-                .into_iter()
-                .map(move |node| ((node, unit.0, unit.1), name))
+    /// [R149-2] Rule 1 for a body with tokens in the source (no macro call makes it): its place
+    /// is unique in its file, so the image of its place alone gives its partner, in any owner,
+    /// when the image gives exactly one new body and that new body is the image of no other old
+    /// body. The number of a closure has no part in it.
+    fn by_unique_place<'a>(&'a self, joined: &mut Joined<'a>) {
+        let mut claims: BTreeMap<&'a str, Vec<&'a str>> = BTreeMap::new();
+        for (_, from, candidates) in self.place_candidates(None) {
+            if let [to] = Vec::from_iter(candidates).as_slice() {
+                claims.entry(to).or_default().push(from);
+            }
+        }
+        let found = claims.into_iter().filter_map(|(to, froms)| match froms.as_slice() {
+            [from] => Some((*from, to)),
+            _ => None,
         });
-        nodes.for_each(|(key, name)| at_node.entry(key).or_default().push(name));
-        let firsts = units.flat_map(|(name, body, unit)| self.first_origins(body).into_iter().map(move |first| ((first, unit.0, unit.1), name)));
-        firsts.for_each(|(key, name)| at_token.entry(key).or_default().push(name));
-        let old_calls: Vec<(String, (usize, usize))> = self
-            .old
-            .values()
-            .filter_map(|body| body.call.clone())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let at_made = self.made_index(&old_calls);
-        let mut found: Vec<(usize, &'a str, BTreeSet<&'a str>)> = self
-            .old
-            .iter()
-            .filter(|(from, _)| TreeBodies::<R>::depth(self.old, from) == depth)
-            .map(|(from, body)| {
-                let unit = (body.krate.as_str(), body.kind(from));
-                let by_node: BTreeSet<&str> = TreeBodies::<R>::nodes(&index, true, from, body, &shared_old)
-                    .into_iter()
-                    .filter_map(|node| at_node.get(&(node, unit.0, unit.1)))
-                    .flatten()
-                    .copied()
-                    .collect();
-                // A node with no image (a statement writes it again) leaves the first token.
-                let by_token: BTreeSet<&str> = body
-                    .ranges
-                    .iter()
-                    .filter_map(|(file, (start, _))| at_token.get(&((file.clone(), *start), unit.0, unit.1)))
-                    .flatten()
-                    .copied()
-                    .collect();
-                let by_made = TreeBodies::<R>::old_made_key(&old_calls, from, body)
-                    .and_then(|key| at_made.get(&key))
-                    .map_or_default(|found| found.iter().copied().collect());
-                let candidates = [by_node, by_token, by_made]
-                    .into_iter()
-                    .find(|found| !found.is_empty())
-                    .unwrap_or_default();
-                (TreeBodies::<R>::depth(self.old, from), from.as_str(), candidates)
-            })
-            .collect();
+        joined.join_all(found.collect());
+    }
+
+    /// [R149-2] Rule 1 for each other body: the new body at the image of the place of each old
+    /// body, of its crate and kind, when the owners of the two are partners. A body that a macro
+    /// call makes has a place that is not unique (several bodies have one place in the macro
+    /// definition), so the owner decides. The owners come first: a body pairs after each body
+    /// that holds it.
+    fn by_place<'a>(&'a self, depth: usize, joined: &mut Joined<'a>) {
+        let mut found = self.place_candidates(Some(depth));
         found.sort_unstable();
         // The owners decide among the candidates: exactly one with the partner of the owner; of
         // more than one, exactly one in the same round of a repetition.
@@ -339,6 +320,66 @@ impl<R: Fn(&str) -> String> TreeBodies<'_, R> {
                 joined.join(from, to);
             }
         }
+    }
+
+    /// The candidates of rule 1 of R149-2 for each old body: the new bodies of its crate and kind
+    /// at the image of its node, else at the image of its first token, else (R149-3) at the
+    /// image of its place in a macro definition. `Some(depth)`: each old body with that count
+    /// of owners. `None`: each old body that no macro call makes, of any count of owners.
+    fn place_candidates<'a>(&'a self, depth: Option<usize>) -> Vec<(usize, &'a str, BTreeSet<&'a str>)> {
+        let index = self.images.index();
+        let mut at_node: AtPlace<'a, &NodeAt> = BTreeMap::new();
+        let (shared_old, shared_new) = (self.shared_nodes(&index, true), self.shared_nodes(&index, false));
+        let mut at_token: AtPlace<'a, (String, usize)> = BTreeMap::new();
+        let units = self
+            .new
+            .iter()
+            .map(|(name, body)| (name.as_str(), body, (body.krate.as_str(), body.kind(name))));
+        let nodes = units.clone().flat_map(|(name, body, unit)| {
+            TreeBodies::<R>::nodes(&index, false, name, body, &shared_new)
+                .into_iter()
+                .map(move |node| ((node, unit.0, unit.1), name))
+        });
+        nodes.for_each(|(key, name)| at_node.entry(key).or_default().push(name));
+        let firsts = units.flat_map(|(name, body, unit)| self.first_origins(body).into_iter().map(move |first| ((first, unit.0, unit.1), name)));
+        firsts.for_each(|(key, name)| at_token.entry(key).or_default().push(name));
+        let old_calls: Vec<(String, (usize, usize))> = self
+            .old
+            .values()
+            .filter_map(|body| body.call.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let at_made = self.made_index(&old_calls);
+        self.old
+            .iter()
+            .filter(|(from, body)| depth.map_or(body.call.is_none(), |depth| TreeBodies::<R>::depth(self.old, from) == depth))
+            .map(|(from, body)| {
+                let unit = (body.krate.as_str(), body.kind(from));
+                let by_node: BTreeSet<&str> = TreeBodies::<R>::nodes(&index, true, from, body, &shared_old)
+                    .into_iter()
+                    .filter_map(|node| at_node.get(&(node, unit.0, unit.1)))
+                    .flatten()
+                    .copied()
+                    .collect();
+                // A node with no image (a statement writes it again) leaves the first token.
+                let by_token: BTreeSet<&str> = body
+                    .ranges
+                    .iter()
+                    .filter_map(|(file, (start, _))| at_token.get(&((file.clone(), *start), unit.0, unit.1)))
+                    .flatten()
+                    .copied()
+                    .collect();
+                let by_made = TreeBodies::<R>::old_made_key(&old_calls, from, body)
+                    .and_then(|key| at_made.get(&key))
+                    .map_or_default(|found| found.iter().copied().collect());
+                let candidates = [by_node, by_token, by_made]
+                    .into_iter()
+                    .find(|found| !found.is_empty())
+                    .unwrap_or_default();
+                (TreeBodies::<R>::depth(self.old, from), from.as_str(), candidates)
+            })
+            .collect()
     }
 
     /// [R149-3] The old body that a macro makes by its key: its outermost call (the index of the

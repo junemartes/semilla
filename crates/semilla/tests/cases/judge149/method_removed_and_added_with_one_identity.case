@@ -1,0 +1,142 @@
+note: R149-2: a statement removes a module with an impl, and a different statement adds a method with the same identity and a different body to an impl of a different module: one pair with its difference
+must_match: accepted: step 0
+must_match: map check: 1 compiled difference\(s\)
+must_not_match: removed by the intent file
+must_not_match: no (new|old) body is its partner
+must_match: differs: `.*scale`.*graph changes
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Gauge(pub u32);
+
+mod low {
+    impl super::Gauge {
+        pub fn scale(&self) -> u32 {
+            self.0 * 2
+        }
+    }
+}
+
+mod high {
+    impl super::Gauge {
+        pub fn total(&self) -> u32 {
+            self.scale() + 1
+        }
+    }
+}
+=== new src/lib.rs
+pub struct Gauge(pub u32);
+
+mod high {
+    impl super::Gauge {
+        pub fn total(&self) -> u32 {
+            self.scale() + 1
+        }
+
+        pub fn scale(&self) -> u32 {
+            self.0 * 3
+        }
+    }
+}
+=== new .semilla/intent/step.intent
+step "The scale of Gauge multiplies by 3." {
+    file "src/lib.rs" {
+        remove mod low
+        in mod high {
+            in impl { super::Gauge } {
+                add fn scale
+            }
+        }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 1; removed 1; moved 0; copied 0
+  changed lines by unit: added 3, removed 7; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 1, remove 1); lines: new 3, removed 7, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "The scale of Gauge multiplies by 3."
+  [1] remove mod low  (removed 7)
+  [2] add fn scale  (new 3)
+
+step "The scale of Gauge multiplies by 3."
+  file "src/lib.rs"
+    [1] remove mod low
+        - src/lib.rs:3-9 mod low
+        -    3  mod low {
+        -    4      impl super::Gauge {
+        -    5          pub fn scale(&self) -> u32 {
+        -    6              self.0 * 2
+        -    7          }
+        -    8      }
+        -    9  }
+    in mod high
+      in impl {  super::Gauge  }
+        [2] add fn scale
+            + src/lib.rs:9-11 mod high > impl super::Gauge > fn scale
+            +    9  pub fn scale(&self) -> u32 {
+            +   10      self.0 * 3
+            +   11  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 1, remove 1); lines: new 3, removed 7, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "The scale of Gauge multiplies by 3."
+    [1] remove mod low  (removed 7)
+    [2] add fn scale  (new 3)
+  remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+        public API: `shop::low::<impl shop::Gauge>::scale` changes, and a different crate can use it (in `shop::high::<impl shop::Gauge>::scale`)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::high::<impl shop::Gauge>::scale` (src/lib.rs:9): graph changes: +1 check, +1 panic, −1 check, −1 panic, +3 arrows, −3 arrows; MIR changes
+              + check `overflow: self.0 * 3` (src/lib.rs:10)
+              + arrow check `overflow: self.0 * 3` (src/lib.rs:10) → return (src/lib.rs:11) (ok)
+              + arrow check `overflow: self.0 * 3` (src/lib.rs:10) → panic `overflow` (src/lib.rs:10) (fail)
+              + panic `overflow` (src/lib.rs:10)
+              − check `overflow: self.0 * 2` (src/lib.rs:-6)
+              − arrow check `overflow: self.0 * 2` (src/lib.rs:-6) → return (src/lib.rs:-7) (ok)
+              − arrow check `overflow: self.0 * 2` (src/lib.rs:-6) → panic `overflow` (src/lib.rs:-6) (fail)
+              − panic `overflow` (src/lib.rs:-6)
+              + arrow entry (src/lib.rs:9) → check `overflow: self.0 * 3` (src/lib.rs:10)
+              − arrow entry (src/lib.rs:-5) → check `overflow: self.0 * 2` (src/lib.rs:-6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::high::<impl shop::Gauge>::scale` changes, and a different crate can use it (in `shop::high::<impl shop::Gauge>::scale`)
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ change set
+└─ ~ step 0 "The scale of Gauge multiplies by 3."
+   ├─ ~ [1] remove mod low   (no body: no pair of the statement is in a body or holds one)
+   │  └─ − removed src/lib.rs:3-9 mod low
+   └─ ~ [2] add fn scale   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:11-17 mod high -> src/lib.rs:3-13 mod high
+      ├─ ~ changed src/lib.rs:12-16 impl super::Gauge -> src/lib.rs:4-12 impl super::Gauge
+      └─ + added src/lib.rs:9-11 fn scale
+

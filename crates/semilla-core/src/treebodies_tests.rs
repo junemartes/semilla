@@ -39,6 +39,14 @@ fn bodies(list: &[(&str, (usize, usize))], old: bool) -> BTreeMap<String, Body> 
 }
 
 fn renames(pairs: &[PairPlaces], old: &[(&str, (usize, usize))], new: &[(&str, (usize, usize))]) -> Vec<(String, String)> {
+    renames_by(pairs, (old, new), &[])
+}
+
+/// The bodies of one side: each name with the first and the last line of its place.
+type Side<'a> = &'a [(&'a str, (usize, usize))];
+
+/// [`renames`] with the name map of the definitions of the step (each entry `OLD → NEW`).
+fn renames_by(pairs: &[PairPlaces], (old, new): (Side<'_>, Side<'_>), map: &[(&str, &str)]) -> Vec<(String, String)> {
     let (old, new) = (bodies(old, true), bodies(new, false));
     TreeBodies {
         pairs,
@@ -46,7 +54,11 @@ fn renames(pairs: &[PairPlaces], old: &[(&str, (usize, usize))], new: &[(&str, (
         new: &new,
         images: &NodeImages::default(),
         origins: &TokenOrigins::default(),
-        rename: str::to_string,
+        rename: |name: &str| {
+            map.iter()
+                .find(|(from, _)| *from == name)
+                .map_or_else(|| name.to_string(), |(_, to)| (*to).to_string())
+        },
     }
     .renames()
     .into_iter()
@@ -56,11 +68,16 @@ fn renames(pairs: &[PairPlaces], old: &[(&str, (usize, usize))], new: &[(&str, (
 #[test]
 fn two_functions_that_swap_their_names_pair_by_the_pairs_and_not_by_name() {
     // The items and a parameter inside each: the item pair shares the most lines with a body.
+    // The name map of the definitions gives the two new names (R145-1), so rule 2 of R149-2
+    // pairs each body with the body of its new name.
     let pairs = [pair((1, 3), (1, 3)), pair((1, 1), (1, 1)), pair((5, 7), (5, 7)), pair((9, 11), (9, 11))];
-    let got = renames(
+    let got = renames_by(
         &pairs,
-        &[("shop::first", (1, 3)), ("shop::second", (5, 7)), ("shop::run", (9, 11))],
-        &[("shop::second", (1, 3)), ("shop::first", (5, 7)), ("shop::run", (9, 11))],
+        (
+            &[("shop::first", (1, 3)), ("shop::second", (5, 7)), ("shop::run", (9, 11))],
+            &[("shop::second", (1, 3)), ("shop::first", (5, 7)), ("shop::run", (9, 11))],
+        ),
+        &[("shop::first", "shop::second"), ("shop::second", "shop::first")],
     );
     assert_eq!(
         got,
@@ -72,8 +89,9 @@ fn two_functions_that_swap_their_names_pair_by_the_pairs_and_not_by_name() {
 }
 
 #[test]
-fn a_removed_body_does_not_pair_with_a_new_body_of_its_name() {
-    // `old_fn` at 1-3 is removed (its pair has no new side); a new `old_fn` at 20-22 is added.
+fn a_removed_body_pairs_by_identity_with_a_new_body_of_its_name_in_a_different_pair() {
+    // [R149-2] A statement removes `old_fn` at 1-3 (its pair has no new side); a different
+    // statement adds a new `old_fn` at 20-22. Rule 2 needs no shared pair: one body.
     let removed = PairPlaces {
         statements: vec![1],
         places: vec![lines(true, 1, 3)],
@@ -86,8 +104,32 @@ fn a_removed_body_does_not_pair_with_a_new_body_of_its_name() {
         copy: false,
         ..PairPlaces::default()
     };
-    let got = renames(&[removed, added], &[("shop::old_fn", (1, 3))], &[("shop::old_fn", (20, 22))]);
-    assert_eq!(got, [("shop::old_fn".to_string(), format!("shop::old_fn{REMOVED}"))]);
+    let pairs = [removed, added];
+    let got = renames(&pairs, &[("shop::old_fn", (1, 3))], &[("shop::old_fn", (20, 22))]);
+    assert_eq!(got, []);
+    // Control: the name map gives a different old body `other` the new name `old_fn`. Two old
+    // bodies have that identity, so rule 2 pairs none; rule 3 pairs `other` in its pair, and
+    // the old `old_fn` is removed.
+    let (old, new) = (
+        bodies(&[("shop::old_fn", (1, 3)), ("shop::other", (20, 22))], true),
+        bodies(&[("shop::old_fn", (20, 22))], false),
+    );
+    let got = TreeBodies {
+        pairs: &[pair((20, 22), (20, 22)), pairs[0].clone()],
+        old: &old,
+        new: &new,
+        images: &NodeImages::default(),
+        origins: &TokenOrigins::default(),
+        rename: |name: &str| name.replace("other", "old_fn"),
+    }
+    .renames();
+    assert_eq!(
+        got.into_iter().collect::<Vec<_>>(),
+        [
+            ("shop::old_fn".to_string(), format!("shop::old_fn{REMOVED}")),
+            ("shop::other".to_string(), "shop::old_fn".to_string())
+        ]
+    );
     // Negative: a body with no pair at its place keeps its name.
     assert_eq!(renames(&[], &[("shop::a", (1, 3))], &[("shop::a", (1, 3))]), []);
 }
@@ -283,16 +325,16 @@ fn a_one_line_function_that_grows_keeps_its_body() {
         &[("depot::pick", (1, 8)), ("depot::b", (10, 12))],
     );
     assert_eq!(got, Vec::<(String, String)>::new());
-    // Control: with no such pair, the old body is removed.
+    // [R149-2] With no such pair, rule 2 still pairs the two bodies by their identity.
     let apart = [pair((1, 1), (20, 20)), pair((9, 9), (1, 8))];
     let got = renames(&apart, &[("depot::pick", (1, 1))], &[("depot::pick", (1, 8))]);
-    assert_eq!(got, [("depot::pick".to_string(), format!("depot::pick{REMOVED}"))]);
+    assert_eq!(got, Vec::<(String, String)>::new());
     // Control: a container of two functions that swap their names is the pair of neither body.
     let swap = [pair((1, 9), (1, 9)), pair((1, 3), (1, 3)), pair((5, 7), (5, 7))];
-    let got = renames(
+    let got = renames_by(
         &swap,
-        &[("shop::a", (1, 3)), ("shop::b", (5, 7))],
-        &[("shop::b", (1, 3)), ("shop::a", (5, 7))],
+        (&[("shop::a", (1, 3)), ("shop::b", (5, 7))], &[("shop::b", (1, 3)), ("shop::a", (5, 7))]),
+        &[("shop::a", "shop::b"), ("shop::b", "shop::a")],
     );
     assert_eq!(got.len(), 2, "{got:?}");
 }
@@ -364,15 +406,39 @@ fn a_closure_pairs_by_the_image_of_its_first_token_and_never_by_its_number() {
 }
 
 #[test]
-fn a_closure_pairs_only_with_a_closure_of_the_partner_of_its_owner() {
-    // [R149-2] The new closures have the owner `m::g`, which is no partner of `m::f`: the image
-    // of the place does not pair them.
-    let (old, origins) = (closures(true, true), swapped());
+fn a_closure_with_tokens_in_the_source_pairs_by_the_image_of_its_place_in_any_owner() {
+    // [R149-2] The new closures have the owner `m::g`, which is no partner of `m::f`. The place
+    // of a closure with tokens in the source is unique, so the image of its first token alone
+    // pairs it.
+    let (mut old, origins) = (closures(true, true), swapped());
     let mut new = closures(false, true);
     for body in new.values_mut().filter(|body| body.owner.is_some()) {
         body.owner = Some("m::g".to_string());
     }
     let pairs = [pair((1, 9), (1, 9))];
+    let got: Vec<(String, String)> = TreeBodies {
+        pairs: &pairs,
+        old: &old,
+        new: &new,
+        images: &NodeImages::default(),
+        origins: &origins,
+        rename: str::to_string,
+    }
+    .renames()
+    .into_iter()
+    .collect();
+    assert_eq!(
+        got,
+        [
+            ("m::f::{closure#0}".to_string(), "m::f::{closure#1}".to_string()),
+            ("m::f::{closure#1}".to_string(), "m::f::{closure#0}".to_string()),
+        ]
+    );
+    // Control: a macro call makes the old closures (the place is not unique), so the owner
+    // decides, and `m::g` is no partner of `m::f`: no pair.
+    for body in old.values_mut().filter(|body| body.owner.is_some()) {
+        body.call = Some(("src/lib.rs".into(), (0, 50)));
+    }
     let got: BTreeMap<String, String> = TreeBodies {
         pairs: &pairs,
         old: &old,

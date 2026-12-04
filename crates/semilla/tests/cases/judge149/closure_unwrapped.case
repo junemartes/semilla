@@ -1,0 +1,158 @@
+note: R149-2: a statement removes the closure around a closure: the inner closure pairs with the closure at the image of its node, with a different owner
+must_match: accepted: step 0
+must_match: map check: 2 compiled difference\(s\)
+must_not_match: shop::total::\{closure#0\}::\{closure#0\}.*removed
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+fn with_list(xs: &[u32], f: impl FnOnce(&[u32]) -> u32) -> u32 {
+    f(xs)
+}
+
+pub fn total(xs: &[u32]) -> u32 {
+    with_list(xs, |ys| {
+        let n: u32 = ys.iter().map(|x| x + 1).sum();
+        n
+    })
+}
+=== new src/lib.rs
+fn with_list(xs: &[u32], f: impl FnOnce(&[u32]) -> u32) -> u32 {
+    f(xs)
+}
+
+pub fn total(ys: &[u32]) -> u32 {
+    let n: u32 = ys.iter().map(|x| x + 1).sum();
+    n
+}
+=== new .semilla/intent/step.intent
+step "Sum the list with no helper." {
+    file "src/lib.rs" {
+        in fn total {
+            rename xs => ys
+            move { let n: u32 = ys.iter().map(|x| x + 1).sum(); n } to before { with_list(xs, |ys| { … }) }
+            remove { with_list(xs, |ys| { … }) }
+        }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 1; moved 2; copied 0
+  changed lines by unit: one to one 2, removed 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (move 1, remove 1, rename 1); lines: new 0, removed 2, changed -1 +1, moved 4, copied 0
+flags: none
+
+contents:
+step "Sum the list with no helper."
+  [1] rename xs => ys  (changed -1 +1)
+  [2] move { let n: u32 = ys.iter().map(|x| x + 1).sum(); n } to before { with_list(xs …  (moved 2)
+  [3] remove { with_list(xs, |ys| { … }) }  (removed 2, moved 2)
+
+step "Sum the list with no helper."
+  file "src/lib.rs"
+    in fn total
+      [1] rename xs => ys
+          src/lib.rs:5 -> 5 fn total
+          -    5  pub fn total(xs: &[u32]) -> u32 {
+          +    5  pub fn total(ys: &[u32]) -> u32 {
+      [2] move { let n: u32 = ys.iter().map(|x| x + 1).sum(); n } to before { with_list(xs, |ys| { … }) }
+          moved src/lib.rs:7 fn total -> src/lib.rs:6 fn total
+               6  let n: u32 = ys.iter().map(|x| x + 1).sum();
+               7  n
+      [3] remove { with_list(xs, |ys| { … }) }
+          by [2], [3]
+          - src/lib.rs:6-9 fn total
+          -    6  with_list(xs, |ys| {
+                 … 2 lines, moved to src/lib.rs:6-7 …
+          -    9  })
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (move 1, remove 1, rename 1); lines: new 0, removed 2, changed -1 +1, moved 4, copied 0
+  flags: none
+  contents:
+  step "Sum the list with no helper."
+    [1] rename xs => ys  (changed -1 +1)
+    [2] move { let n: u32 = ys.iter().map(|x| x + 1).sum(); n } to before { with_list(xs …  (moved 2)
+    [3] remove { with_list(xs, |ys| { … }) }  (removed 2, moved 2)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::total` (src/lib.rs:5): graph changes: −1 call, +4 arrows, −2 arrows; moved in from `shop::total::{closure#0}::{removed by the intent file}`: 3 calls; MIR changes
+              moved call `core::slice::<impl [u32]>::iter` (src/lib.rs:6) from `shop::total::{closure#0}::{removed by the intent file}`
+              + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:6) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#0}> (trait default)` (src/lib.rs:6) (return)
+              moved call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#0}> (trait default)` (src/lib.rs:6) from `shop::total::{closure#0}::{removed by the intent file}`
+              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#0}> (trait default)` (src/lib.rs:6) → call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) (return)
+              moved call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) from `shop::total::{closure#0}::{removed by the intent file}`
+              + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) → return (src/lib.rs:8) (return)
+              − call `shop::with_list::<shop::total::{closure#0}::{removed by the intent file}>` (src/lib.rs:-6)
+              − arrow call `shop::with_list::<shop::total::{closure#0}::{removed by the intent file}>` (src/lib.rs:-6) → return (src/lib.rs:-10) (return)
+              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:6)
+              − arrow entry (src/lib.rs:-5) → call `shop::with_list::<shop::total::{closure#0}::{removed by the intent file}>` (src/lib.rs:-6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::total` changes, and a different crate can use it (in `shop::total`)
+    [2] 3 bodies: 1 with equal compiled code, 2 with a compiled difference
+        equal: `shop::total::{closure#0}` (src/lib.rs:6): equal MIR text at n0
+        differs: `shop::total` (src/lib.rs:5): graph changes: −1 call, +4 arrows, −2 arrows; moved in from `shop::total::{closure#0}::{removed by the intent file}`: 3 calls; MIR changes
+              moved call `core::slice::<impl [u32]>::iter` (src/lib.rs:6) from `shop::total::{closure#0}::{removed by the intent file}`
+              + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:6) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#0}> (trait default)` (src/lib.rs:6) (return)
+              moved call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#0}> (trait default)` (src/lib.rs:6) from `shop::total::{closure#0}::{removed by the intent file}`
+              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#0}> (trait default)` (src/lib.rs:6) → call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) (return)
+              moved call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) from `shop::total::{closure#0}::{removed by the intent file}`
+              + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) → return (src/lib.rs:8) (return)
+              − call `shop::with_list::<shop::total::{closure#0}::{removed by the intent file}>` (src/lib.rs:-6)
+              − arrow call `shop::with_list::<shop::total::{closure#0}::{removed by the intent file}>` (src/lib.rs:-6) → return (src/lib.rs:-10) (return)
+              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:6)
+              − arrow entry (src/lib.rs:-5) → call `shop::with_list::<shop::total::{closure#0}::{removed by the intent file}>` (src/lib.rs:-6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::total::{closure#0}` (src/lib.rs:6): removed: no new body is its partner
+    [3] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::total` (src/lib.rs:5): graph changes: −1 call, +4 arrows, −2 arrows; moved in from `shop::total::{closure#0}::{removed by the intent file}`: 3 calls; MIR changes
+              moved call `core::slice::<impl [u32]>::iter` (src/lib.rs:6) from `shop::total::{closure#0}::{removed by the intent file}`
+              + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:6) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#0}> (trait default)` (src/lib.rs:6) (return)
+              moved call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#0}> (trait default)` (src/lib.rs:6) from `shop::total::{closure#0}::{removed by the intent file}`
+              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#0}> (trait default)` (src/lib.rs:6) → call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) (return)
+              moved call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) from `shop::total::{closure#0}::{removed by the intent file}`
+              + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) → return (src/lib.rs:8) (return)
+              − call `shop::with_list::<shop::total::{closure#0}::{removed by the intent file}>` (src/lib.rs:-6)
+              − arrow call `shop::with_list::<shop::total::{closure#0}::{removed by the intent file}>` (src/lib.rs:-6) → return (src/lib.rs:-10) (return)
+              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:6)
+              − arrow entry (src/lib.rs:-5) → call `shop::with_list::<shop::total::{closure#0}::{removed by the intent file}>` (src/lib.rs:-6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::total::{closure#0}` (src/lib.rs:6): removed: no new body is its partner
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 3 statements
+
+~ change set
+└─ ~ step 0 "Sum the list with no helper."
+   ├─ ~ [1] rename xs => ys   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-10 fn total -> src/lib.rs:5-8 fn total
+   │  └─ ~ changed src/lib.rs:5-5 param `xs: &[u32]` -> src/lib.rs:5-5 param `ys: &[u32]`
+   ├─ ~ [2] move { let n: u32 = ys.iter().map(|x| x + 1).sum(); n } to before { with_list(xs, |ys| { … }) }   (3 bodies: 1 with equal compiled code, 2 with a compiled difference)
+   │  ├─ → moved src/lib.rs:7-7 stmt `let n: u32 = ys …` -> src/lib.rs:6-6 stmt `let n: u32 = ys …`
+   │  └─ → moved src/lib.rs:8-8 expr `n` -> src/lib.rs:7-7 expr `n`
+   └─ ~ [3] remove { with_list(xs, |ys| { … }) }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-10 fn total -> src/lib.rs:5-8 fn total
+      └─ − removed src/lib.rs:6-9 expr `with_list(xs, |ys …`
+

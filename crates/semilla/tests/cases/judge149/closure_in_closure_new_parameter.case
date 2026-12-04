@@ -1,0 +1,117 @@
+note: R149-2: the outer closure gets a new parameter: the outer closure and the inner closure keep their partners
+must_match: accepted: step 0
+must_match: map check: 2 compiled difference\(s\)
+must_not_match: removed by the intent file
+must_not_match: no (new|old) body is its partner
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn total(xs: &[u32]) -> u32 {
+    let add = |a: u32| xs.iter().map(|x| x + 1).sum::<u32>() + a;
+    add(2)
+}
+=== new src/lib.rs
+pub fn total(xs: &[u32]) -> u32 {
+    let add = |a: u32, b: u32| xs.iter().map(|x| x + 1).sum::<u32>() + a + b;
+    add(2, 5)
+}
+=== new .semilla/intent/step.intent
+step "The closure adds a second value." {
+    file "src/lib.rs" {
+        in fn total {
+            add { b: u32 } after { a: u32 }
+            add { + b } after { + a }
+            add { 5 } after { 2 }
+        }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (add 3); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The closure adds a second value."
+  [1] add { b: u32 } after { a: u32 }  (changed -1 +1)
+  [2] add { + b } after { + a }  (see [1])
+  [3] add { 5 } after { 2 }  (changed -1 +1)
+
+step "The closure adds a second value."
+  file "src/lib.rs"
+    in fn total
+      [1] add { b: u32 } after { a: u32 }
+          by [1], [2]
+          src/lib.rs:2 -> 2 fn total
+          -    2  let add = |a: u32| xs.iter().map(|x| x + 1).sum::<u32>() + a;
+          +    2  let add = |a: u32, b: u32| xs.iter().map(|x| x + 1).sum::<u32>() + a + b;
+      [2] add { + b } after { + a }
+          see [1]: src/lib.rs:2
+      [3] add { 5 } after { 2 }
+          src/lib.rs:3 -> 3 fn total
+          -    3  add(2)
+          +    3  add(2, 5)
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (add 3); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The closure adds a second value."
+    [1] add { b: u32 } after { a: u32 }  (changed -1 +1)
+    [2] add { + b } after { + a }  (see [1])
+    [3] add { 5 } after { 2 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 3 bodies: 1 with equal compiled code, 2 with a compiled difference
+        equal: `shop::total::{closure#0}::{closure#0}` (src/lib.rs:2): equal MIR text at n0
+        differs: `shop::total` (src/lib.rs:1): same graph; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::total::{closure#0}` (src/lib.rs:2): different: the MIR text changes; the control flow graph keeps each point
+    [2] 3 bodies: 1 with equal compiled code, 2 with a compiled difference
+        equal: `shop::total::{closure#0}::{closure#0}` (src/lib.rs:2): equal MIR text at n0
+        differs: `shop::total` (src/lib.rs:1): same graph; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::total::{closure#0}` (src/lib.rs:2): different: the MIR text changes; the control flow graph keeps each point
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::total` (src/lib.rs:1): same graph; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 3 statements
+
+~ change set
+└─ ~ step 0 "The closure adds a second value."
+   ├─ ~ [1] add { b: u32 } after { a: u32 }   (3 bodies: 1 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+   │  ├─ ~ changed src/lib.rs:2-2 stmt `let add = |a: …` -> src/lib.rs:2-2 stmt `let add = |a: …`
+   │  └─ + added src/lib.rs:2-2 param `b: u32`
+   ├─ ~ [2] add { + b } after { + a }   (3 bodies: 1 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+   │  └─ ~ changed src/lib.rs:2-2 stmt `let add = |a: …` -> src/lib.rs:2-2 stmt `let add = |a: …`
+   └─ ~ [3] add { 5 } after { 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
+      └─ ~ changed src/lib.rs:3-3 expr `add(2)` -> src/lib.rs:3-3 expr `add(2, 5)`
+
