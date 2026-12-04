@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use semilla_syntax::Workspace;
 
 use super::class::{At, Source};
+use super::compare::{Made, Names};
 use super::{CallResult, Class, Difference, Origin, Outcome, Versions, Virtuals};
 use crate::expand::{ExpansionUnit, Scratch};
 
@@ -89,18 +90,17 @@ fn a_stored_outcome_reads_back_with_the_same_calls_and_the_same_virtual_crates()
         .into_iter()
         .find(|edit| edit.view != semilla_core::View::File)
         .expect("the two texts differ in one node");
-    let names = super::Names {
+    let names = Names {
         copies: [((10, 11), ("src/lib.rs".to_string(), 4, 5))].into(),
         made: [
-            ((12, 13), super::Made::Def("demo::f".into(), Some(("src/lib.rs".into(), 3, "f".into())))),
-            ((14, 15), super::Made::Local),
+            ((12, 13), Made::Def("demo::f".into(), Some(("src/lib.rs".into(), 3, "f".into())))),
+            ((14, 15), Made::Local),
         ]
         .into(),
     };
     let virtuals = Virtuals {
         texts: texts.map(str::to_string),
-        names: [names.clone(), super::Names::default()],
-        parsed: std::sync::OnceLock::new(),
+        names: [names.clone(), Names::default()],
     };
     let source = Source {
         side: 1,
@@ -143,10 +143,4 @@ fn a_stored_outcome_reads_back_with_the_same_calls_and_the_same_virtual_crates()
     assert_eq!(format!("{:?}", read.calls), format!("{:?}", outcome.calls));
     assert_eq!(read.definitions, outcome.definitions);
     assert_eq!(read.text(), outcome.text());
-    // The virtual crates of a read outcome: the trees of the texts, and the names.
-    let at = read.calls[0].differences[0].at.as_ref().unwrap();
-    let crates = read.crates(at).expect("the texts parse");
-    assert_eq!(semilla_syntax::stored::encode(&crates.trees[0]), semilla_syntax::stored::encode(&old));
-    assert_eq!(semilla_syntax::stored::encode(&crates.trees[1]), semilla_syntax::stored::encode(&new));
-    assert_eq!(format!("{:?}", crates.names[0]), format!("{names:?}"));
 }

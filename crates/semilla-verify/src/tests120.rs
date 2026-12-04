@@ -65,10 +65,9 @@ impl Check {
     }
 }
 
-/// The edits of an entry, and the items that it changes on the old side and on the new side.
-fn changed(edits: [usize; 1], old: Option<&str>, new: Option<&str>) -> Changed {
+/// The items that an entry changes on the old side and on the new side.
+fn changed(old: Option<&str>, new: Option<&str>) -> Changed {
     Changed {
-        edits: edits.into_iter().collect(),
         items: [old, new].map(|item| item.map(str::to_string).into_iter().collect()),
         fields: fields::FieldChange::default(),
         comment: false,
@@ -115,9 +114,9 @@ fn a_symbol_of_a_changed_element_names_the_entry_that_changes_its_item_on_the_sa
             entry("f3", Compare::NoCode, &[]),
         ],
         changed: vec![
-            changed([1], Some("depot::Old::a"), Some("depot::New::a")),
-            changed([2], None, Some("depot::Other")),
-            changed([3], Some("depot::Old::a"), None),
+            changed(Some("depot::Old::a"), Some("depot::New::a")),
+            changed(None, Some("depot::Other")),
+            changed(Some("depot::Old::a"), None),
         ],
         uses: [["depot::Old::a".to_string()].into(), BTreeSet::new()],
         ..Check::default()
@@ -210,16 +209,16 @@ fn an_added_or_a_removed_member_is_a_cause_only_of_a_body_that_names_the_member(
     use semilla_core::Compare;
     // The three entries remove three methods of one `impl`; each links the body through the
     // `impl`. The body calls only `area`.
-    let member = |edit: usize, item: &str| Changed {
+    let member = |item: &str| Changed {
         members: true,
-        ..changed([edit], Some(item), None)
+        ..changed(Some(item), None)
     };
     let mut check = Check {
         facts: vec![
             entry("f1", Compare::CodeDifferent, &["<depot::Sq as depot::Shape>"]),
             entry("f2", Compare::CodeDifferent, &["<depot::Sq as depot::Shape>"]),
         ],
-        changed: vec![member(0, "depot::<Sq as Shape>::area"), member(1, "depot::<Sq as Shape>::half")],
+        changed: vec![member("depot::<Sq as Shape>::area"), member("depot::<Sq as Shape>::half")],
         uses: [
             ["depot::<Sq as Shape>", "depot::<Sq as Shape>::area"]
                 .into_iter()

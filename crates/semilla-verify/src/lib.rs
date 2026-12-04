@@ -36,7 +36,6 @@ mod joint;
 pub mod links;
 pub mod macros;
 pub mod made;
-mod manifest;
 mod mapcheck;
 pub mod mirmap;
 mod moves;
@@ -45,13 +44,11 @@ mod opaque;
 pub mod organize;
 mod overrides;
 pub mod owners;
-mod paths;
 mod records;
 mod reexport;
 pub mod scope;
 pub mod sites;
 pub mod transforms;
-mod treeforms;
 pub use opaque::{KNOWN_TRAITS, KnownTrait};
 use std::fmt::Write as _;
 mod srcconfig;
@@ -1679,44 +1676,6 @@ pub(crate) fn name_hint(name: &str, workspace: &Workspace) -> String {
     format!(". The nearest names: {}", ticks(&near))
 }
 
-/// Batch 5y, B1: puts the item name of the workspace in each claim anchor and each reason key
-/// that names an item of a trait impl in a different form. A name with more than one match
-/// stays for a claim (the message of the claim lists the names). A reason goes to each match:
-/// a reason is text for the reviewer, and it proves nothing.
-fn impl_names(step: &mut Step, before: &Workspace, after: &Workspace) {
-    let known = |name: &str| after.items.contains_key(name) || before.items.contains_key(name);
-    let matches = |name: &str| -> Vec<String> {
-        if !name.contains(" as ") || known(name) {
-            return Vec::new();
-        }
-        let found = impl_name_matches(name, after);
-        if found.is_empty() { impl_name_matches(name, before) } else { found }
-    };
-    for claim in &mut step.claims {
-        let Some(at) = claim.at.as_mut() else { continue };
-        if let [one] = matches(&at.item).as_slice() {
-            at.item.clone_from(one);
-        }
-    }
-    let keys: Vec<String> = step.reasons.keys().filter(|key| key.contains(" as ")).cloned().collect();
-    for key in keys {
-        // A key can have a part after the item (`ITEM/…`).
-        let cut = key
-            .rfind('>')
-            .and_then(|at| key[at..].find('/').map(|slash| at + slash))
-            .unwrap_or(key.len());
-        let (item, rest) = key.split_at(cut);
-        let found = matches(item);
-        if found.is_empty() {
-            continue;
-        }
-        let reason = step.reasons.remove(&key).unwrap_or_default();
-        for name in found {
-            step.reasons.entry(format!("{name}{rest}")).or_insert_with(|| reason.clone());
-        }
-    }
-}
-
 /// True if `key` is the path of an item that a reason can name for each spotlight in it: a
 /// function, a method, a constant, a static, a type, or a trait (batch 5x, part D). A module, a
 /// crate, an impl block, a field, and a variant are not such a key.
@@ -1727,85 +1686,6 @@ pub fn is_item_reason_key(key: &str, before: &Workspace, after: &Workspace) -> b
             .get(key)
             .is_some_and(|item| matches!(item.kind, Fn | Struct | Enum | Trait | Const | Static | Type))
     })
-}
-
-/// Batch 5x, part D (trial 7 on humantime): a reason whose key is the path of an item covers
-/// each spotlight of the step whose key is that path, or starts with that path and `/`. The
-/// agent can then give the reason in the first call: it knows the item, not the exact key.
-/// The exact key of a fact goes first. A reason proves nothing: it is text for the reviewer.
-fn item_reasons(input: &StepInput, report: &mut StepReport) {
-    // Batch 5x, part E: a fact with no spotlight gets the reason that has its exact key. The
-    // outputs show the reason as a note. A reason proves nothing.
-    for fact in report
-        .facts
-        .iter_mut()
-        .filter(|fact| !fact.spotlight && fact.spotlight_why.is_none() && fact.reason.is_none())
-    {
-        fact.reason = input.step.reasons.get(&fact.reason_place()).cloned();
-    }
-    // The key for the command to run again (batch 7b, part 5.5): the path of the item, for a
-    // spotlight in a part of an item that a reason can name.
-    for fact in report.facts.iter_mut().filter(|fact| fact.spotlight) {
-        fact.reason_item = fact
-            .at
-            .as_ref()
-            .filter(|at| {
-                !at.path.is_empty()
-                    && fact.reason_place().starts_with(&format!("{}/", at.item))
-                    && is_item_reason_key(&at.item, input.before, input.after)
-            })
-            .map(|at| at.item.clone());
-    }
-    let keys: Vec<(&String, &String)> = input
-        .step
-        .reasons
-        .iter()
-        .filter(|(key, _)| is_item_reason_key(key, input.before, input.after))
-        .collect();
-    if keys.is_empty() {
-        return;
-    }
-    for fact in report.facts.iter_mut().filter(|fact| fact.spotlight) {
-        let place = fact.reason_place();
-        if input.step.reasons.contains_key(&place) {
-            continue;
-        }
-        // The longest path that covers the fact: the nearest item.
-        let covers = |key: &str| place.strip_prefix(key).is_some_and(|rest| rest.starts_with('/'));
-        let Some((key, reason)) = keys.iter().filter(|(key, _)| covers(key)).max_by_key(|(key, _)| key.len()) else {
-            continue;
-        };
-        match &fact.reason {
-            None => fact.reason = Some((*reason).clone()),
-            Some(text) if text == *reason => {}
-            Some(_) => continue,
-        }
-        fact.reason_key = Some((*key).clone());
-    }
-}
-
-/// A kind reason (design 37.19, Decided by Claude): a reason with the key `kind:NAME` covers
-/// each open spotlight of the kind `NAME` in this step. The exact key of a fact and the path
-/// of its item go first. A kind reason does not cover a changed file of build code.
-/// Each covered fact has the count of the spotlights that the reason covers.
-fn kind_reasons(input: &StepInput, report: &mut StepReport) {
-    use semilla_core::report::{BUILD_CODE_KIND, KIND_KEY};
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for fact in report.facts.iter_mut().filter(|fact| fact.spotlight && fact.reason.is_none()) {
-        let Some(kind) = fact.kind().filter(|kind| *kind != BUILD_CODE_KIND) else {
-            continue;
-        };
-        let key = format!("{KIND_KEY}{kind}");
-        let Some(reason) = input.step.reasons.get(&key) else { continue };
-        fact.reason = Some(reason.clone());
-        *counts.entry(key.clone()).or_default() += 1;
-        fact.reason_key = Some(key);
-    }
-    for fact in &mut report.facts {
-        if let Some(count) = fact.reason_key.as_ref().and_then(|key| counts.get(key)) {
-            fact.reason_covers = *count;
-        }
-    }
 }
 
 /// The check of one step. `derived_identity` is true when the identity claims of the step come
@@ -4775,16 +4655,6 @@ pub fn verify_changeset_shared(
     let mut pending_pairs: BTreeSet<(String, String)> = BTreeSet::new();
     let mut previous_tree = set.base_tree.clone();
     for step in &set.steps {
-        // [R104.3-4] The refusals of the change set go with the step to its check.
-        let refused_step;
-        let step = if set.pair_refusals.is_empty() {
-            step
-        } else {
-            let mut copy = step.clone();
-            copy.agent.refusals.clone_from(&set.pair_refusals);
-            refused_step = copy;
-            &refused_step
-        };
         if step.tree_before != previous_tree {
             report
                 .organization

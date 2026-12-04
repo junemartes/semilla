@@ -31,7 +31,7 @@ use semilla_syntax::{EditKind, ItemKind, Workspace};
 use crate::{BodyOracle, ExprOracle, StepInput, StepOutcome};
 
 mod paths;
-pub(crate) use paths::{OwnPaths, head_change, identity_words, one_item, same_identity, same_impl_head};
+pub(crate) use paths::{OwnPaths, head_change, one_item, same_identity, same_impl_head};
 
 /// [R104.3-4] The rule of a refusal of the agent.
 pub const RULE_REFUSED: &str = "R104.3-4";
@@ -729,12 +729,11 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
     let mut causes: BTreeMap<usize, String> = BTreeMap::new();
     let hints: Vec<Candidate> = Vec::new();
     let Search {
-        mut by_identity,
-        mut pairs,
+        by_identity,
+        pairs,
         mut notes,
-        ties: mut limited_ties,
+        ties: limited_ties,
     } = candidates_without(input.before, input.after, &hints);
-    let mut relation_owned = false;
     // [R90.8-1] A use that follows a pair is an anchor of the one map: the paths that the syntax
     // diff of the step changes (no rename map).
     let follows = if pairs.is_empty() {
@@ -860,16 +859,10 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
         causes,
         candidates: !by_identity.is_empty() || !pairs.is_empty() || !limited_ties.is_empty(),
         gates,
-        relation_owned,
     }
 }
 
-impl Plan {
-    /// [R106.2-2] True if a stated pair of types took a candidate from the matcher.
-    pub(crate) fn relation_owned(&self) -> bool {
-        self.relation_owned
-    }
-}
+impl Plan {}
 
 /// [R92.2-1] The pairs of a step before its check (see [`plan`]).
 #[derive(Clone, Debug, Default)]
@@ -890,8 +883,6 @@ pub(crate) struct Plan {
     candidates: bool,
     /// [R104.1-2] The pairs whose `cfg` conditions on the path change, with the text.
     gates: Vec<(String, String, String)>,
-    /// [R106.2-2] True if a stated pair of types took a candidate from the matcher.
-    relation_owned: bool,
 }
 
 /// [R104.1-2] The `cfg` conditions on the path of a moved item: the text of the change, if they

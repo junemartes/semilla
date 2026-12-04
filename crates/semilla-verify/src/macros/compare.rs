@@ -112,16 +112,6 @@ impl Virtual {
     }
 }
 
-/// [R119-5] The two virtual crates of the expanded code of the call pairs of two units, and the
-/// source place of each name of a side that is a copy of a source name: the byte range of the
-/// name in the virtual file → the file and the byte range in the source. The name record of the
-/// compiler has the meaning of a name at its source place.
-#[derive(Debug, Clone)]
-pub(crate) struct Crates {
-    pub(crate) trees: [Workspace; 2],
-    pub(crate) names: [Names; 2],
-}
-
 /// [R119-5] [R119-9] The names of a virtual file of one side: the source place of each name
 /// that is a copy of a source name, and the target that the resolver gives for each name of
 /// the expanded code (also a name that the macro makes), by its byte range in the virtual file.
@@ -134,31 +124,14 @@ pub(crate) struct Names {
 }
 
 /// [R127-7] The virtual crates of the call pairs of two units in the form of a stored outcome:
-/// the text and the names of the virtual file of each side. The parse of a text gives the same
-/// tree each time, so the trees come from the texts when a reader needs them (the fit of a pair
-/// of code), at most one time in a process.
+/// the text and the names of the virtual file of each side.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Virtuals {
     pub(super) texts: [String; 2],
     pub(super) names: [Names; 2],
-    #[serde(skip)]
-    pub(super) parsed: std::sync::OnceLock<Option<Crates>>,
 }
 
 impl Virtuals {
-    /// The two virtual crates: the parsed trees and the names.
-    pub(crate) fn crates(&self) -> Option<&Crates> {
-        self.parsed
-            .get_or_init(|| {
-                let [old, new] = Self::parse(&self.texts)?;
-                Some(Crates {
-                    trees: [old, new],
-                    names: self.names.clone(),
-                })
-            })
-            .as_ref()
-    }
-
     /// The trees of the two virtual files: each text is the library root of a crate.
     pub(super) fn parse(texts: &[String; 2]) -> Option<[Workspace; 2]> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -342,12 +315,7 @@ impl<'s, 'a> Compare<'s, 'a> {
             })
             .for_each(|(pair, found)| out.entry(pair).or_default().push(found));
         let names = [0, 1].map(|side| files[side].names(&self.sides[side]));
-        let crates = Crates {
-            trees: [old, new],
-            names: names.clone(),
-        };
-        let parsed = std::sync::OnceLock::from(Some(crates));
-        (Some(Virtuals { texts, names, parsed }), out)
+        (Some(Virtuals { texts, names }), out)
     }
 
     /// The result of one call pair: its name, its places, and its differences with their data.

@@ -32,7 +32,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-mir/src/rival.rs` | `const KEEP` | tool | the names of the fields of a record of the driver that the rival check keeps (its own data) |
 | `crates/semilla-mir/src/term.rs` | `fn rvalue "eq"` | language | the comparison operators of the MIR (`eq`, `le`, `ge`) with a symmetric form |
 | `crates/semilla-normal/src/cargo.rs` | `fn run_check_once "n0"` | tool | the levels of the compiled check of Semilla (its own data) |
-| `crates/semilla-normal/src/cargo/units.rs` | `fn is_library "lib"` | tool | the target kinds of the unit graph of cargo that a crate can depend on (`lib`, `rlib`, `proc-macro`; the data of cargo, R126-1) |
 | `crates/semilla-normal/src/elements.rs` | `const SYMMETRIC` | language | the MIR operators whose two operands can swap (`Add`, `Mul`, `Eq`, …) |
 | `crates/semilla-normal/src/elements.rs` | `fn diff_inner "return"` | language | the MIR terminators that end a body (`return`, `resume`, `unreachable`) |
 | `crates/semilla-normal/src/transform.rs` | `const BORROWS` | tool | the texts of a borrow in the canonical MIR text of the driver (`&shared`, `&mut`, `&raw Mut`, `reborrow Mut`, …): a mention of a local after one of them is a borrow (design 94) |
@@ -62,7 +61,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-syntax/src/tt.rs` | `fn joins "("` | language | the delimiters of the Rust language |
 | `crates/semilla-ui/src/api.rs` | `fn path "1"` | tool | the texts of a true value of an option of the review server |
 | `crates/semilla-ui/src/search.rs` | `const KEYS` | tool | the keys of the search of the review page (its own options) |
-| `crates/semilla-verify/src/records.rs` | `fn test_target_file "test"` | tool | the target kinds of `cargo metadata` whose code is a test, a bench, or an example (`test`, `bench`, `example`; R114-8) |
 | `crates/semilla-verify/src/checks.rs` | `fn check_add_statement "let"` | tool | the kinds of the statement nodes of the syntax tree of Semilla |
 | `crates/semilla-verify/src/checks.rs` | `fn check_add_statement "return"` | language | the jump expressions of the Rust language |
 | `crates/semilla-verify/src/checks.rs` | `fn check_compound "add-arm"` | tool | the names of the claim operations of Semilla (its own options) |

@@ -66,7 +66,6 @@ const ONLY_PLACE: &str = "only the position changes: each changed element comes 
 /// not change the function for its callers (rule 2).
 #[derive(Clone, Debug, Default)]
 struct Changed {
-    edits: BTreeSet<usize>,
     items: [BTreeSet<String>; 2],
     /// [R120.8-1] The fields that the entry changes.
     fields: fields::FieldChange,
@@ -136,7 +135,6 @@ impl Changed {
                     .is_some_and(|edit| edit.kind == semilla_syntax::EditKind::Comment)
             });
         Changed {
-            edits,
             items,
             fields,
             comment,

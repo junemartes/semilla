@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use super::{
-    Effect, Exit, Ir, IrCallee, IrOp, IrPlace, IrTermKind, IrTy, IrUnwind, Loc, Lookup, Next, Outcome, PathOut, Run, State, Stop, T, Ty, V, and,
-    bv_lit, eq_t, flatten, lit_bool, not, note_helper_stop, or, sym_name, tx,
+    Effect, Exit, Ir, IrOp, IrPlace, IrTermKind, IrTy, IrUnwind, Loc, Lookup, Next, Outcome, PathOut, Run, State, Stop, T, Ty, V, and, bv_lit, eq_t,
+    flatten, lit_bool, not, note_helper_stop, or, sym_name, tx,
 };
 
 impl<L: Lookup> Run<'_, '_, L> {
@@ -29,7 +29,7 @@ impl<L: Lookup> Run<'_, '_, L> {
                 let pass = self.assert_pass(state, cond, *expected, optional)?;
                 self.assert_fork(state, pass, kind, *target, unwind)
             }
-            IrTermKind::Call(callee, args, dest, target, unwind) => self.traced_call(state, callee, args, dest, *target, unwind),
+            IrTermKind::Call(callee, args, dest, target, unwind) => self.call(state, callee, args, dest, *target, unwind),
             IrTermKind::Drop(place, target, ty, unwind) => self.drop_term(state, place, *target, ty, unwind),
             IrTermKind::U(cause) => Err(Stop(cause.clone())),
         }
@@ -96,7 +96,6 @@ impl<L: Lookup> Run<'_, '_, L> {
                 self.outs.push(PathOut {
                     pc: and(&state.pc),
                     effects: state.effects.clone(),
-                    trace: state.trace.clone(),
                     calls: state.calls.clone(),
                     exit: Exit::Return(value),
                     after,
@@ -109,15 +108,7 @@ impl<L: Lookup> Run<'_, '_, L> {
                 self.caught(state, &catch, Outcome::Value(value))
             }
             Some((dest, target, _)) => {
-                self.write(state, &dest, value.clone())?;
-                // [R82.3-1] The return of an inlined call of the trace.
-                if let Some(at) = state
-                    .trace
-                    .iter()
-                    .rposition(|entry| entry.frame == Some(frame.id) && entry.result.is_none())
-                {
-                    Self::trace_complete(state, at, value);
-                }
+                self.write(state, &dest, value)?;
                 self.jump(state, target)?;
                 Ok(Next::Continue)
             }
@@ -158,27 +149,6 @@ impl<L: Lookup> Run<'_, '_, L> {
             states.push(next);
         }
         Ok(Next::Fork(states))
-    }
-
-    /// [R82.3-1] A call. A traced call of a version is complete when it returns: now for a
-    /// call that the check does not inline, at the return of its frame else.
-    fn traced_call(
-        &mut self,
-        state: &mut State,
-        callee: &IrCallee,
-        args: &[IrOp],
-        dest: &IrPlace,
-        target: Option<usize>,
-        unwind: &IrUnwind,
-    ) -> Result<Next, Stop> {
-        let (depth, traced) = (state.frames.len(), state.trace.len());
-        let mut next = self.call(state, callee, args, dest, target, unwind)?;
-        match &mut next {
-            Next::Continue => Self::trace_done(state, depth, traced),
-            Next::Fork(states) => states.iter_mut().for_each(|next| Self::trace_done(next, depth, traced)),
-            Next::Done => {}
-        }
-        Ok(next)
     }
 
     /// The drop of a place of the type `ty`. A sequence of scalars only frees its memory: the

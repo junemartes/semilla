@@ -183,46 +183,4 @@ impl<L: Lookup> Model<'_, L> {
         }
         Ok(or(&holds))
     }
-
-    /// [R80.1-2] The condition that two values of the inputs or of the outcomes correspond (the
-    /// rule of `same`), outside a run: a run state with the slots of the values.
-    pub(super) fn relate_values(
-        &self,
-        decls: &mut Decls,
-        slots: &[V],
-        types: &[Option<Ty>],
-        (x, tx): (&V, &Ty),
-        (y, ty): (&V, &Ty),
-        old: bool,
-    ) -> Result<T, Stop> {
-        let state = State {
-            slots: slots.to_vec(),
-            types: types.to_vec(),
-            frames: Vec::new(),
-            pc: Vec::new(),
-            effects: Vec::new(),
-            calls: Vec::new(),
-            visits: Vec::new(),
-            serial: 0,
-            sets: Vec::new(),
-            trace: Vec::new(),
-        };
-        let mut run = Run {
-            side: self.side,
-            step: self.step,
-            changed: self.changed,
-            inline_all: self.inline_all,
-            decls,
-            steps: 0,
-            outs: Vec::new(),
-            stops: Vec::new(),
-            inlined: BTreeSet::new(),
-            muts: Vec::new(),
-            calls: 0,
-            old,
-            mode: LoopMode::Plain,
-            dropped: 0,
-        };
-        run.relate(&state, x, tx, y, ty, 0)
-    }
 }

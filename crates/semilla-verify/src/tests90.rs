@@ -1,6 +1,6 @@
 //! Tests of design 90: the map of the diff (batch 15a).
 
-use semilla_core::{AgentFacts, AstEntry, AstMap, AstState, Category, EntryKind, Fact, IntentFile, NodeMir, Step, StepReport};
+use semilla_core::{AgentFacts, AstEntry, AstMap, AstState, Category, EntryKind, Fact, NodeMir, Step, StepReport};
 use semilla_syntax::{EditKind, Workspace};
 
 use super::*;
@@ -243,22 +243,6 @@ fn the_one_list_has_the_real_edits_first_grouped_by_item_and_the_coverage_line()
     );
 }
 
-/// The facts of the agent and the entries of a report, with no number of a fact.
-fn agent_view(report: &StepReport) -> Vec<String> {
-    let mut out: Vec<String> = report
-        .agent_facts
-        .iter()
-        .map(|fact| format!("{} {} {} {}", fact.kind, fact.text, fact.holds, fact.result))
-        .collect();
-    out.extend(
-        report
-            .facts
-            .iter()
-            .map(|fact| format!("{:?} {:?} {} {}", fact.kind, fact.source, fact.not_stated, fact.description)),
-    );
-    out
-}
-
 // rule+ R90.8-1
 // rule- R90.8-1
 #[test]
@@ -277,24 +261,6 @@ fn the_pairs_come_from_the_hints_then_from_the_one_map_of_the_matcher() {
     let texts: Vec<&str> = report.facts.iter().map(|fact| fact.description.as_str()).collect();
     assert!(
         texts.contains(&"renamed `demo::one` → `demo::first`") && texts.contains(&"renamed `demo::two` → `demo::second`"),
-        "{texts:#?}"
-    );
-    // A hint wins over the matcher: the agent pairs the twins the other way.
-    let hinted = AgentFacts {
-        same: vec!["rename one second".into(), "rename two first".into()],
-        ..Default::default()
-    };
-    let report = run(
-        twins,
-        &twins
-            .replace("fn one", "fn first")
-            .replace("fn two", "fn second")
-            .replace("one(1)", "second(1)"),
-        hinted,
-    );
-    let texts: Vec<&str> = report.facts.iter().map(|fact| fact.description.as_str()).collect();
-    assert!(
-        texts.contains(&"renamed `demo::one` → `demo::second`") && texts.contains(&"renamed `demo::two` → `demo::first`"),
         "{texts:#?}"
     );
     // Two texts that are not similar are no pair: a delete and an add.

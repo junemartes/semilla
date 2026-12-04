@@ -4,9 +4,8 @@
 use std::ops::ControlFlow;
 
 use super::{
-    Arc, Effect, Frame, INTENT_MODEL, Ir, IrCallee, IrConst, IrOp, IrTy, IrUnwind, Loc, Lookup, MAX_DEPTH, Next, Run, State, Stop, T, Ty, V,
-    contains_mut_ref_inside, flatten, free_callee, has_opaque, literal_text, not, short_type, skipped_helper, small_std, sym_name, trait_method, tx,
-    type_name, without_closure_places,
+    Arc, Effect, Frame, Ir, IrCallee, IrConst, IrOp, IrTy, IrUnwind, Loc, Lookup, MAX_DEPTH, Next, Run, State, Stop, T, Ty, V,
+    contains_mut_ref_inside, flatten, free_callee, literal_text, not, skipped_helper, small_std, sym_name, trait_method, tx, without_closure_places,
 };
 
 /// The parts of one call terminator, with the values of its arguments.
@@ -380,18 +379,6 @@ impl<L: Lookup> Run<'_, '_, L> {
     /// Writes a result value of the call through each `&mut` argument.
     fn write_places(&mut self, state: &mut State, call: &OpaqueCall, writes: Vec<(usize, Ty, Loc)>) -> Result<(), Stop> {
         for (position, inner_ty, target_loc) in writes {
-            // [R82.2-3] A writer of a type that the check does not model: the place gets a value
-            // with no meaning (a free function of the call), and the claim names the write.
-            if INTENT_MODEL.with(std::cell::Cell::get) && has_opaque(&inner_ty, 0) {
-                let text = format!(
-                    "`{}` writes a place of the type `{}`",
-                    call.renamed,
-                    short_type(&type_name(Some(&inner_ty)))
-                );
-                if !self.decls.unmodeled.contains(&text) {
-                    self.decls.unmodeled.push(text);
-                }
-            }
             let new = self.result_value(&inner_ty, &format!("w{position}_{}", call.key), &call.flat, &call.sorts, 0)?;
             self.write(state, &target_loc, new)?;
         }

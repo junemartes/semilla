@@ -3420,13 +3420,16 @@ mod store_tests {
             },
         ];
         let mut intent = step();
-        intent.agent.intent.push(semilla_core::IntentFile {
-            path: "a.rs".into(),
-            text: "claim".into(),
+        intent.agent.tree_intent = Some(semilla_core::IntentFile {
+            path: "step.intent".into(),
+            text: "pairs".into(),
         });
         changes.push(intent.clone());
         let mut other_text = intent;
-        other_text.agent.intent[0].text = "claim 2".into();
+        other_text.agent.tree_intent = Some(semilla_core::IntentFile {
+            path: "step.intent".into(),
+            text: "pairs 2".into(),
+        });
         changes.push(other_text);
         for change in &changes {
             assert_ne!(store.key(change).unwrap(), key, "{change:?}");

@@ -1,10 +1,8 @@
 //! [R104.1-2] [R104.1-3] The state of each pair of items of a step.
 
-use std::collections::BTreeSet;
-
 use semilla_core::{Category, Fact};
 
-use super::{RULE_GATE, RULE_MAPS, RULE_PASS_A, RULE_STATE, owners, under};
+use super::{RULE_GATE, RULE_PASS_A, RULE_STATE, owners, under};
 use crate::checks::BodyIndex;
 use crate::{BodyStatus, StepInput, StepOutcome};
 
@@ -97,7 +95,7 @@ impl Pair {
             gate: None,
             gate_text: String::new(),
         };
-        pair.others = pair.other_entries(outcome, fact, (&old, &new));
+        pair.others = Self::other_entries(outcome, fact, (&old, &new));
         pair.gate_entries(outcome, (&old, &new));
         pair.others
             .sort_by_key(|id| id.trim_start_matches('f').parse::<usize>().unwrap_or(usize::MAX));
@@ -106,7 +104,7 @@ impl Pair {
 
     /// Each other entry of an item of the pair: an edit under the name map. A line of the public
     /// API of the pair (R92.4-1) is a part of the pair, not a difference.
-    fn other_entries(&self, outcome: &StepOutcome, fact: &Fact, (old, new): (&str, &str)) -> Vec<String> {
+    fn other_entries(outcome: &StepOutcome, fact: &Fact, (old, new): (&str, &str)) -> Vec<String> {
         let inside = |other: &Fact| {
             other.id != fact.id
                 && other.part != "identity"

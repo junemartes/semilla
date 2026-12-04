@@ -13,20 +13,13 @@ mod assoc;
 mod bench;
 mod bounds;
 mod calls;
-mod cfgfiles;
 mod cfgnotes;
 mod docmoves;
 mod hidden;
-mod literals;
-mod macros;
-mod madecalls;
-mod madeitems;
 mod moves;
-mod newmodule;
 mod props;
 mod scope;
 mod shadows;
-mod stated;
 mod uses;
 mod visibility;
 
@@ -116,12 +109,6 @@ fn step(claims: Vec<Claim>) -> Step {
         tags: Vec::new(),
         configurations: None,
     }
-}
-
-/// [R130-18] True when the report has a spotlight on Rust code with no reason: it shows as a
-/// proposal of Semilla, and it is no open item (a text confirms nothing on Rust code).
-fn rust_spotlight(report: &StepReport) -> bool {
-    report.facts.iter().any(|fact| fact.spotlight && fact.rust_code && fact.reason.is_none()) && !report.open_spotlight()
 }
 
 fn run(before: &str, after: &str, claims: Vec<Claim>, bodies: &[(&str, BodyStatus)], effect: Option<Effect>) -> StepReport {
@@ -2281,15 +2268,6 @@ fn calls_after() -> String {
         .replace("f(1)", "f(1, None)")
         .replace("f(2)", "f(2, None)")
         .replace("f(3)", "f(3, Some(4))")
-}
-
-fn call_bodies(k_calls: bool) -> Vec<(&'static str, BodyStatus, Vec<&'static str>)> {
-    vec![
-        ("demo::f", different(false), vec![]),
-        ("demo::g", different(false), vec!["demo::f"]),
-        ("demo::h", different(false), vec!["demo::f"]),
-        ("demo::k", different(false), if k_calls { vec!["demo::f"] } else { vec![] }),
-    ]
 }
 
 #[test]
@@ -7027,73 +7005,6 @@ fn a_condition_that_semilla_did_not_check_is_a_note() {
     );
 }
 
-/// A body oracle with the units of one checked configuration (batch 5w, part A).
-struct UnitBodies {
-    bodies: Vec<(String, BodyStatus)>,
-    /// The true `cfg` names of the unit, and the files that it reads.
-    cfg: Vec<&'static str>,
-    files: Vec<&'static str>,
-    known: bool,
-}
-
-impl BodyOracle for UnitBodies {
-    type Store = crate::NoStore;
-
-    fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
-        Ok(self
-            .bodies
-            .iter()
-            .map(|(name, status)| BodyComparison {
-                graphs: Vec::new(),
-                name: name.clone(),
-                span: None,
-                status: status.clone(),
-                config: Vec::new(),
-                differs_in: Vec::new(),
-                equal_in: Vec::new(),
-                stopped: Vec::new(),
-                range: None,
-                places: Vec::new(),
-                names: Vec::new(),
-                elements: None,
-            })
-            .collect())
-    }
-    fn truths(&self, _: &Step) -> anyhow::Result<[Vec<ConfigTruth>; 2]> {
-        let unit = crate::Unit {
-            target: "demo".into(),
-            package: String::new(),
-            cfg: self.cfg.iter().map(std::string::ToString::to_string).collect(),
-            files: self.files.iter().map(std::string::ToString::to_string).collect(),
-            root: "src/lib.rs".into(),
-        };
-        let truth = ConfigTruth {
-            name: "dev".into(),
-            units: if self.known { vec![unit] } else { Vec::new() },
-            known: self.known,
-        };
-        Ok([vec![truth.clone()], vec![truth]])
-    }
-}
-
-fn run_units(before: &[(&str, &str)], after: &[(&str, &str)], oracle: &UnitBodies, reasons: &[(&str, &str)]) -> StepReport {
-    let (_d1, old) = load_files(before);
-    let (_d2, new) = load_files(after);
-    let mut step = step(vec![]);
-    step.reasons = reasons.iter().map(|(key, text)| (key.to_string(), text.to_string())).collect();
-    verify_step_with(
-        &StepInput {
-            step: &step,
-            before: &old,
-            after: &new,
-        },
-        oracle,
-        &NoOracle,
-        true,
-    )
-    .report
-}
-
 /// A step with files, a MIR oracle with a fixed status for each body, and derived facts.
 fn run_derived_files(before: &[(&str, &str)], after: &[(&str, &str)], bodies: &[(&str, BodyStatus)]) -> StepReport {
     run_derived_trees(before, after, bodies, |_| {})
@@ -7158,9 +7069,6 @@ fn run_claim_files(before: &[(&str, &str)], after: &[(&str, &str)], claims: Vec<
     )
     .report
 }
-
-/// The cases of the test.
-type StatusCases<'a> = Vec<(&'a str, String, String, Vec<(&'a str, BodyStatus)>)>;
 
 /// Batch 5x, part B, rule 5: a moved constant and a moved struct with its `impl` block.
 #[test]
@@ -7890,27 +7798,6 @@ fn the_public_names_of_a_use_line_come_from_the_exports_of_the_compiler() {
     assert_eq!(crate::reexport::Exports::of(&tree).line_reach(line), crate::Reach::Waits);
 }
 
-/// [R114-8] A file of an example or a bench target is such code by the kinds of cargo and the
-/// unit records; a file of the library is not; with no record, the answer waits.
-#[test]
-fn the_code_of_an_example_comes_from_the_targets_of_cargo_and_the_units() {
-    let manifest = format!("{MANIFEST}\n[[bench]]\nname = \"load\"\nharness = false\n");
-    let (_dir, tree) = load_files(&[
-        ("Cargo.toml", manifest.as_str()),
-        ("src/lib.rs", "pub fn fee() {}\n"),
-        ("examples/demo.rs", "fn main() {}\n"),
-        ("benches/load.rs", "fn main() {}\n"),
-    ]);
-    let file = |path: &str| crate::records::test_target_file(&tree, path);
-    assert_eq!(file("examples/demo.rs"), Err(crate::records::Missing::NoRecord));
-    crate::records::testing::give_units(&tree);
-    assert_eq!(
-        (file("examples/demo.rs"), file("benches/load.rs"), file("src/lib.rs")),
-        (Ok(true), Ok(true), Ok(false))
-    );
-    assert!(matches!(file("src/other.rs"), Err(crate::records::Missing::Unseen(_))));
-}
-
 /// Batch 6a, B1 (trial 9): a move keeps its proof when the `use` lines change in the usual
 /// ways. The names that each module imports must be the same after the map of the move.
 #[test]
@@ -8623,30 +8510,6 @@ fn an_attribute_that_can_change_the_body_is_a_text_edit_of_the_body() {
             report.facts
         );
     }
-}
-
-/// The source of the macro tests of batch 6b: a public type with one trait impl.
-const KEBAB: &str = "use std::fmt;\npub struct AsKebabCase<T>(pub T);\nimpl<T: AsRef<str>> fmt::Display for AsKebabCase<T> {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {\n        f.write_str(self.0.as_ref())\n    }\n}\n";
-const SAME: &str = "macro_rules! same {\n    ($t:ty) => {\n        impl PartialEq for AsKebabCase<$t> {\n            fn eq(&self, other: &Self) -> bool {\n                self.0 == other.0\n            }\n        }\n    };\n}\n";
-
-/// The compiler data of a tree with calls of `same!`: each call makes one impl with one body.
-fn same_data(source: &str) -> crate::made::Made {
-    let mut calls: Vec<(String, String, String)> = Vec::new();
-    for ty in ["&str", "String"] {
-        calls.push((
-            format!("same!({ty});"),
-            format!("impl PartialEq for AsKebabCase<{ty}> {{\n    fn eq(&self, other: &Self) -> bool {{ self.0 == other.0 }}\n}}"),
-            format!("<demo::AsKebabCase<{ty}> as core::cmp::PartialEq>::eq"),
-        ));
-    }
-    let items: Vec<[(&str, bool); 1]> = calls.iter().map(|call| [(call.1.as_str(), true)]).collect();
-    let bodies: Vec<[&str; 1]> = calls.iter().map(|call| [call.2.as_str()]).collect();
-    let list: Vec<MadeCall> = calls
-        .iter()
-        .enumerate()
-        .map(|(index, call)| (call.0.as_str(), "", &items[index][..], &bodies[index][..]))
-        .collect();
-    made_data(source, &list)
 }
 
 /// Batch 6b, part 2: a macro call in a function body is a statement or an expression of the
@@ -10375,112 +10238,6 @@ fn an_idle_edit_of_a_binding_that_copies_a_place_keeps_the_doubt_rule() {
 }
 
 #[test]
-fn each_edit_gets_the_compare_result_of_its_own_mir_elements() {
-    // Design 40.3: the call in a new form owns no element that differs, and each element that
-    // differs has an owner: `code equal`. The literal owns the changed addition.
-    let after = count_after();
-    let body = changed_body("demo::f", vec![element_at(COUNT_BEFORE, "n + 1")], vec![element_at(&after, "n + 2")]);
-    let report = run_elements(COUNT_BEFORE, &after, Vec::new(), &ElementBodies(vec![body.clone()]));
-    let fact = |text: &str| {
-        report
-            .facts
-            .iter()
-            .find(|fact| fact.description.contains(text))
-            .unwrap_or_else(|| panic!("{text}: {report:#?}"))
-    };
-    assert_eq!(
-        (fact("`v.len()` → `Vec::len(v)`").compare, fact("`1` → `2`").compare),
-        (Compare::CodeEqual, Compare::CodeDifferent)
-    );
-    assert!(fact("`v.len()` → `Vec::len(v)`").affected.is_empty() && fact("`1` → `2`").affected == ["demo::f"]);
-    assert_eq!(
-        (report.mir_map.owners, report.mir_map.equal, report.mir_map.doubt, report.mir_map.errors),
-        (1, 1, 0, 0)
-    );
-    assert!(report.facts.iter().all(|fact| fact.category != Category::Indirect), "{report:#?}");
-
-    // An element with no owner (its node is the whole body): each edit that owns nothing keeps
-    // the doubt rule, and a fact names the node. The edits of the body give the cause, so the
-    // fact has no spotlight.
-    let mut doubt = body.clone();
-    // The element is the `n` of the tail: no edit contains it, and it contains no edit.
-    let at = after.find("    n + 2").unwrap() + 4;
-    doubt.elements.as_mut().unwrap().new.push(MirElement {
-        tokens: Some(("src/lib.rs".into(), at, at + 1)),
-        ..Default::default()
-    });
-    let report = run_elements(COUNT_BEFORE, &after, Vec::new(), &ElementBodies(vec![doubt]));
-    let fact = |text: &str| {
-        report
-            .facts
-            .iter()
-            .find(|fact| fact.description.contains(text))
-            .unwrap_or_else(|| panic!("{text}: {report:#?}"))
-    };
-    assert_eq!(fact("`v.len()` → `Vec::len(v)`").compare, Compare::CodeDifferent);
-    assert_eq!(report.mir_map.doubt, 1);
-    let node = fact("the compiled code of `demo::f` changes with no edit at its place: `n`");
-    assert!(
-        node.category == Category::Indirect && !node.spotlight && node.compare == Compare::CodeDifferent,
-        "{node:#?}"
-    );
-    // R73.2-1: the step changes no other input of the body, so the fact names its edits.
-    assert_eq!(
-        node.note.as_deref(),
-        Some("lines 3; the cause: the edits of this body at src/lib.rs:2, src/lib.rs:3 (the step changes no other input of the body)")
-    );
-
-    // Fix round 2: a jump with no value (a `goto`, a `return`) at a place with no edit needs no
-    // owner. Its target follows a change with its own elements.
-    let mut jump = body.clone();
-    jump.elements.as_mut().unwrap().new.push(MirElement {
-        tokens: Some(("src/lib.rs".into(), at, at + 1)),
-        glue: true,
-        jump: true,
-        ..Default::default()
-    });
-    let report = run_elements(COUNT_BEFORE, &after, Vec::new(), &ElementBodies(vec![jump]));
-    assert!(report.facts.iter().all(|fact| fact.category != Category::Indirect), "{report:#?}");
-    assert_eq!(
-        report
-            .facts
-            .iter()
-            .find(|fact| fact.description.contains("`v.len()` → `Vec::len(v)`"))
-            .unwrap()
-            .compare,
-        Compare::CodeEqual
-    );
-
-    // Design 40.3 (fix round 1, D2): an element whose node is a block that contains an edit
-    // belongs to the edits in the block. It never gives "no edit at its place".
-    let mut block = body.clone();
-    block.elements.as_mut().unwrap().new.push(element_at(&after, "{\n    let n"));
-    let report = run_elements(COUNT_BEFORE, &after, Vec::new(), &ElementBodies(vec![block]));
-    assert!(report.facts.iter().all(|fact| fact.category != Category::Indirect), "{report:#?}");
-    assert!(
-        report
-            .facts
-            .iter()
-            .filter(|fact| fact.part == "edit")
-            .all(|fact| fact.compare == Compare::CodeDifferent),
-        "{report:#?}"
-    );
-
-    // No element data: the rule of design 38 for each edit.
-    let mut unknown = body;
-    unknown.elements = None;
-    let report = run_elements(COUNT_BEFORE, &after, Vec::new(), &ElementBodies(vec![unknown]));
-    assert!(
-        report
-            .facts
-            .iter()
-            .filter(|fact| fact.part == "edit")
-            .all(|fact| fact.compare == Compare::CodeDifferent),
-        "{report:#?}"
-    );
-}
-
-#[test]
 fn a_body_with_no_edit_names_the_node_of_each_changed_element() {
     // Design 40.3, rule 6: an element with no owner in a body with no edit. The fact names the
     // node, and it needs a reason as before.
@@ -11661,8 +11418,6 @@ fn a_renamed_item_with_a_body_edit_keeps_the_rename_fact() {
         ]
     );
 }
-
-const PATTERNS: &str = "pub struct Tank {\n    pub level: u32,\n}\npub fn a(t: &Tank) -> u32 {\n    let Tank { level } = t;\n    *level\n}\npub fn b(t: &Tank) -> u32 {\n    let Tank { level } = t;\n    *level + 1\n}\npub fn c(t: &Tank) -> u32 {\n    let Tank { level } = t;\n    *level + 2\n}\n";
 
 /// Design 50, part 4: a use that changes to a different variant is a decision of the author.
 /// The fact of the removed variant does not take it.
@@ -13306,29 +13061,6 @@ fn a_rename_local_claim_needs_a_sure_binding() {
 
 // Batch 9b (design 54): the facts of the agent, the gap list.
 
-const AGENT_BASE: &str = "pub struct Cart {\n    pub total: u32,\n    pub count: u32,\n}\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        self.total\n    }\n}\npub fn a(c: &Cart) -> u32 {\n    c.total + 1\n}\npub fn b(c: &Cart) -> u32 {\n    c.total + 2\n}\npub fn d(c: &Cart, e: &Cart) -> u32 {\n    b(c) + e.total\n}\npub fn idle(x: u32) -> u32 {\n    x\n}\npub mod inner {\n    pub fn a(x: u32) -> u32 {\n        x + 1\n    }\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        assert_eq!(super::inner::a(1), 2);\n    }\n}\n";
-
-/// A step of the syntax tree model with the facts of the agent.
-fn run_agent(before: &str, after: &str, same: &[&str], change: &[&str]) -> StepReport {
-    let (_d1, old) = load(before);
-    let (_d2, new) = load(after);
-    // [R112.2-1] The record of the compiler that the test wants: the items of each tree.
-    crate::records::testing::give_front(&old, &[]);
-    crate::records::testing::give_front(&new, &[]);
-    let step = agent_step(same, change);
-    verify_step_with(
-        &StepInput {
-            step: &step,
-            before: &old,
-            after: &new,
-        },
-        &NoOracle,
-        &NoOracle,
-        true,
-    )
-    .report
-}
-
 /// A step of the syntax pass. The step has no input of the agent: `same` and `places` are not
 /// read.
 fn agent_step(_same: &[&str], _places: &[&str]) -> Step {
@@ -13336,60 +13068,6 @@ fn agent_step(_same: &[&str], _places: &[&str]) -> Step {
     step.syntax_only = true;
     step
 }
-
-/// `run_agent` with the record of the compiler for each tree: each item is public, and only the
-/// test build compiles the module `demo::tests`.
-fn run_agent_compiled(before: &str, after: &str, same: &[&str], change: &[&str]) -> StepReport {
-    let (_d1, old) = load(before);
-    let (_d2, new) = load(after);
-    let record = crate::records::testing::Compiled {
-        all_public: true,
-        test_only: &["demo::tests"],
-        ..Default::default()
-    };
-    verify_compiled([record, record], [&old, &new], &agent_step(same, change), &NoOracle, true)
-}
-
-/// The lines of the agent facts, the gap list, and each fact with its origin.
-fn agent_text(report: &StepReport) -> Vec<String> {
-    let mut lines = views::agent_lines(report, None, &|_| Vec::new());
-    lines.extend(
-        report
-            .facts
-            .iter()
-            .map(|fact| format!("{} {}: {} [{}]", fact.id, fact.status, fact.description, fact.category.name())),
-    );
-    lines
-}
-
-/// The agent fact with the number `id`.
-fn agent_fact<'a>(report: &'a StepReport, id: &str) -> &'a semilla_core::report::AgentFact {
-    report
-        .agent_facts
-        .iter()
-        .find(|fact| fact.id == id)
-        .unwrap_or_else(|| panic!("no agent fact {id}: {:#?}", report.agent_facts))
-}
-
-/// The origin of each fact: `f1 stated`.
-fn origins(report: &StepReport) -> Vec<String> {
-    report.facts.iter().map(|fact| format!("{} {}", fact.id, fact.status)).collect()
-}
-
-const FALSE_CHANGE: &str = "false: the tag `change` does not agree with the edit that Semilla sees";
-
-const SHOP: [(&str, &str); 4] = [
-    ("Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
-    ("src/lib.rs", "pub mod money;\npub mod cart;\n"),
-    (
-        "src/money.rs",
-        "use core::fmt;\n\npub struct Price(pub u64);\n\npub trait Scale<T> {\n    fn scale(&self, by: T) -> u64;\n}\n\nimpl fmt::Display for Price {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {\n        write!(f, \"{}\", self.0)\n    }\n}\n\nimpl Scale<u64> for Price {\n    fn scale(&self, by: u64) -> u64 {\n        self.0 * by\n    }\n}\n\nimpl Scale<u32> for Price {\n    fn scale(&self, by: u32) -> u64 {\n        self.0 * by as u64\n    }\n}\n\nimpl<T: Copy, const N: usize> Scale<u8> for [T; N] {\n    fn scale(&self, by: u8) -> u64 {\n        N as u64 * by as u64\n    }\n}\n\nmacro_rules! unit {\n    ($t:ident) => {\n        impl Scale<()> for $t {\n            fn scale(&self, _by: ()) -> u64 {\n                1\n            }\n        }\n    };\n}\npub struct Coin(pub u64);\nunit!(Coin);\n",
-    ),
-    (
-        "src/cart.rs",
-        "pub struct Price(pub u32);\nimpl Price {\n    pub fn fmt(&self) -> u32 {\n        self.0\n    }\n}\n",
-    ),
-];
 
 /// A step of the syntax tree model with the facts of the agent, for a crate with many files.
 fn run_agent_files(before: &[(&str, &str)], after: &[(&str, &str)], same: &[&str], change: &[&str]) -> StepReport {
@@ -13411,148 +13089,6 @@ fn run_agent_files(before: &[(&str, &str)], after: &[(&str, &str)], same: &[&str
     )
     .report
 }
-
-/// Design 54.10: a path of the agent agrees with the path of an item part by part. The
-/// negative tests: a path with different generic arguments, a different trait, a different
-/// module of the type, and a type that only a macro call makes name no item.
-#[test]
-fn a_path_agrees_part_by_part_with_the_path_of_an_item() {
-    let (_dir, ws) = load_files(&SHOP);
-    let index = crate::paths::Index::new(&ws);
-    let fmt = "shop::money::<Price as fmt::Display>::fmt";
-    for query in [
-        "<shop::money::Price as core::fmt::Display>::fmt",
-        "shop::money::<impl Display for Price>::fmt",
-        "shop::money::<impl fmt::Display for Price>::fmt",
-        "<Price as Display>::fmt",
-        "<Price as std::fmt::Display>::fmt",
-        "< Price  as  Display >::fmt",
-        "money::<Price as Display>::fmt",
-    ] {
-        assert_eq!(index.find(query), [fmt], "{query}");
-    }
-    // Generic arguments are optional. Two impls of one trait: the arguments select one.
-    let (first, second) = ("shop::money::<Price as Scale>::scale#0", "shop::money::<Price as Scale>::scale#1");
-    for query in [
-        "shop::money::<impl Scale<u64> for Price>::scale",
-        "<Price as Scale<u64>>::scale",
-        "<Price as Scale< u64 >>::scale",
-        "shop::money::<Price as Scale<u64>>::scale#0",
-    ] {
-        assert_eq!(index.find(query), [first], "{query}");
-    }
-    assert_eq!(index.find("<Price as Scale<u32>>::scale"), [second]);
-    assert_eq!(index.find("<Price as Scale>::scale"), [first, second]);
-    // The candidates of a message have the generic arguments.
-    assert_eq!(index.label(first), "shop::money::<Price as Scale<u64>>::scale#0");
-    assert_eq!(index.label(second), "shop::money::<Price as Scale<u32>>::scale#1");
-    // One impl: a path with no arguments names it. White space is not important.
-    for query in [
-        "<[T; N] as Scale>::scale",
-        "<[T;N] as Scale<u8>>::scale",
-        "shop::money::<impl Scale<u8> for [T; N]>::scale",
-    ] {
-        assert_eq!(index.find(query), ["shop::money::<[T;N] as Scale>::scale"], "{query}");
-    }
-    // The `impl` block and its two forms.
-    assert_eq!(
-        index.find("shop::money::impl Display for Price"),
-        ["shop::money::impl <Price as fmt::Display>"]
-    );
-    // A field and a method with one name: the mark selects.
-    assert_eq!(index.find("cart::Price::fmt"), ["shop::cart::Price::fmt"]);
-    assert_eq!(index.find("money::Price.0"), ["shop::money::Price.0"]);
-    // Negative.
-    for query in [
-        "<Price as Scale<u16>>::scale",
-        "<Price as fmt::Debug>::fmt",
-        "<Price as other::Display>::fmt",
-        "<shop::cart::Price as Display>::fmt",
-        "<Coin as Scale>::scale",
-        "<Price as Display>::scale",
-    ] {
-        assert!(index.find(query).is_empty(), "{query}: {:?}", index.find(query));
-    }
-    // The macro call that can make the item of a path with no item.
-    assert_eq!(index.makers("<Coin as Scale>::scale"), [("shop::money::unit!#0", "Coin".to_string())]);
-    assert_eq!(index.makers("<Dime as Scale>::scale"), [] as [(&str, std::string::String); 0]);
-}
-
-const MODES: &str = "pub enum Mode {\n    Idle,\n    Busy,\n}\n\npub fn start() -> Mode {\n    Mode::Idle\n}\n\npub fn is_idle(m: &Mode) -> bool {\n    matches!(m, Mode::Idle)\n}\n\npub fn load(m: &Mode) -> u32 {\n    match m {\n        Mode::Idle => 0,\n        Mode::Busy => 10,\n    }\n}\n";
-
-const MANY: &str = "pub mod tools {\n    pub fn one(k: u32) -> u32 { k + 1 }\n    pub fn two(k: u32) -> u32 { k + 1 }\n    pub fn three(k: u32) -> u32 { k + 1 }\n    pub fn four(k: u32) -> u32 { k + 1 }\n    pub fn five(k: u32) -> u32 { k + 1 }\n}\npub fn sum(k: u32) -> u32 {\n    tools::one(k) + tools::two(k) + tools::three(k) + tools::four(k) + tools::five(k)\n}\npub fn keep(k: u32) -> u32 {\n    k * 2\n}\n";
-
-const STORE: &str = "pub fn limit() -> u32 {\n    10\n}\npub fn first() -> u32 {\n    limit() + 1\n}\npub fn second() -> u32 {\n    limit() * 2\n}\npub mod a {\n    pub fn base() -> u32 {\n        3\n    }\n}\npub mod b {\n    pub fn other() -> u32 {\n        4\n    }\n}\npub fn third() -> u32 {\n    a::base() + 1\n}\n";
-
-const STORE_CAP: &str = "pub fn cap(x: u64, y: &str) -> String {\n    format!(\"{x}{y}\")\n}";
-
-/// The fact `a1` of a step of `STORE` with one `same` fact.
-fn store_fact(after: &str, same: &str) -> semilla_core::report::AgentFact {
-    agent_fact(&run_agent(STORE, after, &[same], &[]), "a1").clone()
-}
-
-const SHOP_PATHS: [(&str, &str); 6] = [
-    ("Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
-    (
-        "src/lib.rs",
-        "pub mod money;\npub mod stock;\npub mod unix;\npub mod win;\npub use money::Price;\n\npub trait Convert {\n    fn conv(&self) -> u64;\n}\n",
-    ),
-    ("src/money.rs", "pub struct Price(pub u64);\n"),
-    (
-        "src/stock.rs",
-        "pub struct Price(pub u32);\n\npub trait Convert {\n    fn conv(&self) -> u64;\n}\n",
-    ),
-    (
-        "src/unix.rs",
-        "use crate::Convert;\n\nimpl Convert for crate::Price {\n    fn conv(&self) -> u64 {\n        self.0\n    }\n}\n\nimpl Convert for crate::stock::Price {\n    fn conv(&self) -> u64 {\n        self.0 as u64\n    }\n}\n",
-    ),
-    (
-        "src/win.rs",
-        "use crate::money::Price;\n\nimpl crate::stock::Convert for Price {\n    fn conv(&self) -> u64 {\n        self.0 + 1\n    }\n}\n",
-    ),
-];
-
-const CFG_TWINS: [(&str, &str); 2] = [
-    ("Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
-    (
-        "src/lib.rs",
-        "pub struct Price(pub u64);\n\npub trait Scale<T> {\n    fn scale(&self, by: T) -> u64;\n}\n\n#[cfg(target_pointer_width = \"32\")]\nimpl Scale<u8> for Price {\n    fn scale(&self, by: u8) -> u64 {\n        self.0 * by as u64\n    }\n}\n\n#[cfg(target_pointer_width = \"64\")]\nimpl Scale<u8> for Price {\n    fn scale(&self, by: u8) -> u64 {\n        self.0 * by as u64 * 2\n    }\n}\n\nimpl Scale<u16> for Price {\n    fn scale(&self, by: u16) -> u64 {\n        self.0 * by as u64 * 3\n    }\n}\n",
-    ),
-];
-
-const TARGET_FILES: [(&str, &str); 8] = [
-    (
-        "Cargo.toml",
-        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dev-dependencies]\nprobe = { path = \"tools/probe\" }\n",
-    ),
-    ("src/lib.rs", "pub fn total(a: u64, b: u64) -> u64 {\n    a + b\n}\n"),
-    (
-        "benches/load.rs",
-        "fn run() -> u64 {\n    shop::total(1, 2)\n}\n\nfn main() {\n    run();\n}\n",
-    ),
-    (
-        "tools/probe/Cargo.toml",
-        "[package]\nname = \"probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-    ),
-    ("tools/probe/src/lib.rs", "pub fn probe() -> u64 {\n    1\n}\n"),
-    (
-        "tools/probe/benches/speed.rs",
-        "fn run() -> u64 {\n    probe::probe() + 1\n}\n\nfn main() {\n    run();\n}\n",
-    ),
-    (
-        "tools/probe/tests/api.rs",
-        "mod part;\n\n#[test]\nfn api() {\n    assert_eq!(part::value(), 1);\n}\n",
-    ),
-    ("tools/probe/tests/part.rs", "pub fn value() -> u64 {\n    1\n}\n"),
-];
-
-const MACRO_ITEMS: [(&str, &str); 2] = [
-    ("Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
-    (
-        "src/lib.rs",
-        "pub struct Price(pub u64);\npub struct Coin(pub u64);\n\npub trait Scale<T> {\n    fn scale(&self, by: T) -> u64;\n}\n\nimpl Scale<u64> for Price {\n    fn scale(&self, by: u64) -> u64 {\n        self.0 * by\n    }\n}\n\nmacro_rules! unit {\n    ($t:ident, $by:ty) => {\n        impl Scale<$by> for $t {\n            fn scale(&self, _by: $by) -> u64 {\n                1\n            }\n        }\n    };\n}\nunit!(Coin, u8);\nunit!(Coin, u16);\nunit!(Price, u8);\n",
-    ),
-];
 
 // Batch 9b4, D1 (design 55.1): an attribute fact shows each attribute that the item gets,
 // loses, or changes. The source of a derive list is the token tree, not a search for a word.
@@ -13707,11 +13243,6 @@ fn run_tagged_public(before: &[(&str, &str)], after: &[(&str, &str)], same: &[&s
     let mut step = agent_step(same, change);
     step.tags = tags.iter().map(std::string::ToString::to_string).collect();
     verify_compiled([all_public(), all_public()], [&old, &new], &step, &NoOracle, true)
-}
-
-/// The facts of each tag of a report.
-fn tag_facts(report: &StepReport) -> Vec<(String, Vec<String>)> {
-    report.tags.iter().map(|tag| (tag.name.clone(), tag.facts.clone())).collect()
 }
 
 fn text_of(report: &StepReport) -> String {
@@ -14333,20 +13864,6 @@ fn the_item_order_rule_keeps_the_textual_scope_of_a_macro() {
 }
 
 const SCOPE_MACRO: &str = "macro_rules! two {\n    () => {\n        2\n    };\n}\n";
-const SCOPE_A: &str = "/// Gives one.\npub fn a() -> u32 {\n    1\n}\n";
-const SCOPE_B: &str = "/// Gives two.\npub fn b() -> u32 {\n    two!()\n}\n";
-const SCOPE_C: &str = "/// Gives three.\npub fn c() -> u32 {\n    3\n}\n";
-
-fn scope_facts(old: &[&str], new: &[&str]) -> Vec<String> {
-    let report = run_derived(&old.join("\n"), &new.join("\n"), &[]);
-    assert_eq!(open_lines(&report), "", "{:#?}", placed(&report));
-    // The gap list has each `macro` fact (design 54.4).
-    let gaps: Vec<&String> = report.gaps.iter().flat_map(|gap| &gap.facts).collect();
-    for fact in report.facts.iter().filter(|fact| fact.category == Category::Macro) {
-        assert!(gaps.contains(&&fact.id), "{:#?}", report.gaps);
-    }
-    placed(&report)
-}
 
 /// Design 55.5: the item pair. The line diff pairs the body lines of the old `f` with the
 /// lines of the new `e`. The first lines of `f` are changed lines, and their tokens are equal
@@ -14686,31 +14203,6 @@ fn a_move_of_an_item_to_a_different_target_names_the_two_targets() {
 }
 
 // Batch 9b4b, P1 and P2: the line diff of a step, and the membership rule of a tag.
-
-const HUNK_LIB_OLD: &str = "//! The depot.\npub mod list;\npub mod net;\n\n/// Gives the count.\npub fn count(v: &[u32]) -> usize {\n    v.len()\n}\n\npub struct Gone {\n    pub size: u64,\n}\n\npub fn keep() {}\n\npub fn old_name(a: u32) -> u32 {\n    a + 1\n}\n\npub fn user(a: u32) -> u32 {\n    old_name(a)\n}\n\npub fn stay() {}\n";
-const HUNK_LIB_NEW: &str = "//! The depot.\npub mod list;\npub mod net;\n\n/// Gives the count of the items.\npub fn count(v: &[u32]) -> usize {\n    v.len()\n}\n\npub fn keep() {}\n\npub fn new_name(a: u32) -> u32 {\n    a + 1\n}\n\npub fn user(a: u32) -> u32 {\n    new_name(a)\n}\n\npub fn stay() {}\n\npub fn fresh(a: u32) -> u32 {\n    a + 3\n}\n";
-const HUNK_LIST_OLD: &str = "pub fn first(v: &[u32]) -> u32 {\n    v[0]\n}\n\npub fn last(v: &[u32]) -> u32 {\n    v[v.len() - 1]\n}\n\npub fn sum(v: &[u32]) -> u32 {\n    v.iter().sum()\n}\n\npub fn mid() {}\n\npub fn pair(a: u32, b: u32) -> (u32, u32) { (a, b) }\n\npub fn top() -> u32 {\n    9\n}\n";
-const HUNK_LIST_NEW: &str = "pub fn last(v: &[u32]) -> u32 {\n    v[v.len() - 1]\n}\n\npub fn sum(v: &[u32]) -> u32 {\n    v.iter().sum()\n}\n\npub fn first(v: &[u32]) -> u32 {\n    v[0]\n}\n\npub fn mid() {}\n\npub fn pair(a: u32, b: u32) -> (u32, u32) {\n    (a, b)\n}\n\npub fn top() -> u32 {\n    10\n}\n";
-const HUNK_NET_OLD: &str = "pub fn retry() -> u32 {\n    3\n}\n\npub fn wait() -> u32 {\n    10\n}\n\npub const LIMIT: u32 = 4;\n\npub fn open(a: u32) -> u32 {\n    let b = a + 1;\n    log(b);\n    b\n}\n\npub fn log(_: u32) {}\n";
-const HUNK_NET_NEW: &str = "pub fn retry() -> u32 {\n    5\n}\n\npub fn wait() -> u32 {\n    20\n}\n\npub const LIMIT: u32 = 8;\n\npub fn open(a: u32) -> u32 {\n    let b = a + 1;\n    b\n}\n\npub fn log(_: u32) {}\n";
-
-/// The step of the acceptance test of batch 9b4b, P2.1: 13 hunks in 3 files, with a removed
-/// item, an added item, a moved item, a rename, a docs edit, and a layout edit.
-fn hunk_step(tags: &[&str]) -> StepReport {
-    let old = [
-        ("Cargo.toml", MANIFEST),
-        ("src/lib.rs", HUNK_LIB_OLD),
-        ("src/list.rs", HUNK_LIST_OLD),
-        ("src/net.rs", HUNK_NET_OLD),
-    ];
-    let new = [
-        ("Cargo.toml", MANIFEST),
-        ("src/lib.rs", HUNK_LIB_NEW),
-        ("src/list.rs", HUNK_LIST_NEW),
-        ("src/net.rs", HUNK_NET_NEW),
-    ];
-    run_tagged_public(&old, &new, &[], &[], tags)
-}
 
 /// Design 55.2, rule 5 (batch 9b4b, P1): a fact whose own lines are all equal lines of the
 /// command gets the changed lines of the smallest wider node that has a changed line. The old

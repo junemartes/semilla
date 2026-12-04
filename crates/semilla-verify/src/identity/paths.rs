@@ -233,26 +233,6 @@ pub(crate) fn head_change(old: &str, new: &str, before: &Workspace, after: &Work
     })
 }
 
-/// [R122-1] The words of a pair by identity: the self type and the name of an inherent method
-/// are the same by the record of the compiler, and the words say if the heads of the two impl
-/// blocks are equal or name the two heads. `None` for a pair that is no such pair.
-pub(crate) fn identity_words(old: &str, new: &str, before: &Workspace, after: &Workspace) -> Option<String> {
-    if let Some(words) = identity_waits(old, new, before, after) {
-        return Some(words);
-    }
-    let (old_paths, new_paths) = (OwnPaths::new(before), OwnPaths::new(after));
-    let own = old_paths.method_path(old)?;
-    (new_paths.method_path(new)? == own).then_some(())?;
-    let (old_head, new_head) = (old_paths.head(old)?.text(), new_paths.head(new)?.text());
-    Some(if old_head == new_head {
-        format!("by identity (R122-1): one self type and one name `{own}`, and an equal head `{old_head}` by the record of the compiler")
-    } else {
-        format!(
-            "by identity (R122-1): one self type and one name `{own}`; the heads of the impl blocks differ by the record of the compiler: `{old_head}` → `{new_head}`"
-        )
-    })
-}
-
 /// [R122-1] The head of the impl block `old` of the old version and of the impl block `new` of
 /// the new version by the name record, when the two heads are equal: the text of the head
 /// (`impl k::T for k::A where …`). `None` with no record of a version, for an item that is no
@@ -266,49 +246,4 @@ pub(crate) fn same_impl_head(old: &str, new: &str, before: &Workspace, after: &W
     };
     let old_head = head(before, old)?;
     (head(after, new)? == old_head).then_some(old_head)
-}
-
-/// [R122-1] The words of a pair of two associated functions when a version has no name record:
-/// the pair by identity waits for the front end, so the pair stays a pair by similarity, and the
-/// words name the record that it needs. `None` when the two versions have the record, and for a
-/// pair that is no pair of associated functions.
-fn identity_waits(old: &str, new: &str, before: &Workspace, after: &Workspace) -> Option<String> {
-    let associated = |path: &str, tree: &Workspace| {
-        tree.items.get(path).is_some_and(|item| item.kind == ItemKind::Fn)
-            && super::module_of(path, tree).is_some_and(|module| module != super::owner(path))
-    };
-    (associated(old, before) && associated(new, after)).then_some(())?;
-    let version = match (before.names.get().is_none(), after.names.get().is_none()) {
-        (true, true) => "the two versions",
-        (true, false) => "the old version",
-        (false, true) => "the new version",
-        (false, false) => return None,
-    };
-    Some(format!(
-        "by similarity; the pair by identity (R122-1) waits for the front end: it needs the name record of the compiler for {version}"
-    ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::identity_words;
-    use crate::tests::load;
-
-    #[test]
-    fn a_pair_of_two_methods_with_no_name_record_waits_for_the_front_end() {
-        let (_d1, before) =
-            load("pub struct Big;\n\nimpl Big {\n    pub fn cbrt(&self) -> u32 {\n        1\n    }\n}\n\npub fn free() -> u32 {\n    1\n}\n");
-        let (_d2, after) = load(
-            "pub struct Big;\n\nmod roots {\n    impl super::Big {\n        pub fn cbrt(&self) -> u32 {\n            1\n        }\n    }\n\n    pub fn free() -> u32 {\n        1\n    }\n}\n",
-        );
-        let words = identity_words("demo::Big::cbrt", "demo::roots::super::Big::cbrt", &before, &after);
-        assert_eq!(
-            words.as_deref(),
-            Some(
-                "by similarity; the pair by identity (R122-1) waits for the front end: it needs the name record of the compiler for the two versions"
-            )
-        );
-        // Negative: a pair of two free functions is no pair by identity.
-        assert_eq!(identity_words("demo::free", "demo::roots::free", &before, &after), None);
-    }
 }

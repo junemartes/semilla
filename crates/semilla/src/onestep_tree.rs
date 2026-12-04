@@ -244,7 +244,6 @@ impl TreeStep<'_> {
             build_check: build.record,
             agent: semilla_core::AgentFacts {
                 tree_intent: Some(self.file.clone()),
-                ..Default::default()
             },
             tags: Vec::new(),
             configurations: Some(self.request.configurations.clone()),

@@ -3,7 +3,7 @@
 use std::cell::Cell;
 
 use semilla_core::report::{ENTRY_SECTIONS, NO_EDIT_SECTION};
-use semilla_core::{AgentFacts, AstState, Category, EntryKind, Fact, Gap, NodeMir, Position, Step, StepReport};
+use semilla_core::{AgentFacts, Category, EntryKind, Fact, Gap, Position, Step, StepReport};
 use semilla_syntax::Workspace;
 
 use super::*;
@@ -257,63 +257,4 @@ fn an_entry_that_no_statement_names_has_a_line_with_the_statement_that_states_it
         ..open
     };
     assert_eq!(report.not_stated_line(&old), None);
-}
-
-/// The outcome of a syntax-only step with the MIR evidence of its nodes, and the facts after
-/// the shape of the entries, then the fields of the one fact (`diffmap::entries`): the kind and
-/// the check with the labels of pass B.
-fn labeled(before: &str, after: &str, evidence: &impl Fn(usize) -> NodeMir) -> StepOutcome {
-    let (mut outcome, trees, _, _dirs) = run(before, after, AgentFacts::default());
-    let indices: Vec<usize> = outcome
-        .edits
-        .iter()
-        .enumerate()
-        .filter(|(_, edit)| crate::edits::is_node(edit))
-        .map(|(index, _)| index)
-        .collect();
-    for (place, index) in indices.iter().enumerate() {
-        outcome.report.node_mir.insert(*index, evidence(place));
-    }
-    let mut map = outcome.report.ast.clone().unwrap();
-    diffmap::shape(&mut outcome, [&trees[0], &trees[1]], &mut map, &indices);
-    outcome.report.ast = Some(map);
-    diffmap::entries(&mut outcome, [&trees[0], &trees[1]]);
-    outcome
-}
-
-/// The facts of two changed nodes in two functions after the shape and the fields of the one
-/// fact, with a join of a transformation from the second node to the first, and with the two
-/// nodes stated or not.
-fn joined(stated: bool) -> StepOutcome {
-    let old = "pub fn a(x: u32) -> u32 {\n    x + 2\n}\npub fn b(x: u32) -> u32 {\n    x * 5\n}\n";
-    let new = old.replace("x + 2", "x + 3").replace("x * 5", "x * 6");
-    let (mut outcome, trees, _, _dirs) = run(old, &new, AgentFacts::default());
-    let indices: Vec<usize> = outcome
-        .edits
-        .iter()
-        .enumerate()
-        .filter(|(_, edit)| crate::edits::is_node(edit))
-        .map(|(index, _)| index)
-        .collect();
-    assert_eq!((indices.len(), outcome.report.facts.len()), (2, 2), "{:#?}", outcome.report.facts);
-    for index in &indices {
-        let kind = crate::diffmap::NodeKind {
-            kind: EntryKind::Extract,
-            syntax_only: false,
-            rule: "R94.1-1",
-            check: "a part of the extract".into(),
-            order: None,
-        };
-        if stated {
-            outcome.transforms.take(*index, kind);
-        } else {
-            outcome.transforms.nodes.insert(*index, kind);
-        }
-    }
-    outcome.transforms.joins.push((indices[1], indices[0]));
-    let mut map = outcome.report.ast.clone().unwrap();
-    diffmap::shape(&mut outcome, [&trees[0], &trees[1]], &mut map, &indices);
-    outcome.report.ast = Some(map);
-    diffmap::entries(&mut outcome, [&trees[0], &trees[1]]);
-    outcome
 }
