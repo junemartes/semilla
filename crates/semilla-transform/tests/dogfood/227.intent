@@ -1,0 +1,174 @@
+step "New code of a run next to a hole ends at the image of the hole: marks around the old code of each hole give its new range." {
+    file "crates/semilla-transform/src/pattern.rs" {
+        add const MARK   // the name prefix of a run that binds no token and records its place
+        in fn fit in impl { Matcher<'a> } {
+            add { Elem::Run(name) if name.starts_with(MARK) => … }
+        }
+        in fn accepts in impl { Matcher<'a> } {
+            replace { self.elems.first() } => { self.elems.iter().find(|elem| !elem.is_mark()) }
+            replace { self.elems.last() } => { self.elems.iter().rev().find(|elem| !elem.is_mark()) }
+        }
+        in fn run_ends_of in impl { Matcher<'a> } {
+            replace { k + 1 != self.elems.len() } => { !self.elems[k + 1..].iter().all(Elem::is_mark) }
+        }
+        add fn is_mark
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn new_parts {
+            add comment "// A hole is a run `$..KEEPk` in the probe (`Some(false)`), its old text between two marks\n// (`Some(true)`), or its old text (`None`)." before { let text = … ; }
+            replace { |keep: bool| } => { |hole: Option<bool>| }
+            replace { match part } => { match (part, hole) }
+            replace { Part::Text(text) => $e } => { (Part::Text(text), _) => $e }
+            replace { Part::Old(..) if keep => $b } => { (Part::Old(..), Some(false)) => $b }
+            add { (Part::Old(start, end), Some(true)) => … } after { Part::Old(..) if keep => … }
+            replace { Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end) => $e } => { (Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end), _) => $e }
+            replace { Part::Import(_) => $e } => { (Part::Import(_), _) => $e }
+            replace { let probe = Block { text: text(true), $..r }; } => { let block = |hole: Option<bool>| Block { text: text(hole), $..r }; }
+            add { let plain = …; } before { let (nsrc, found) = …; }
+            replace { self.read_new(place, &Block { text: text(false), line: new.line }) } => { plain }
+            comment "The text of a hole can change by an inner statement" => ""   // the new comment comes with the new `let plain`
+            replace { let (nsrc, found) = $r.or_else(…)?; } => {
+                let (marked, (nsrc, found)) = match $r {
+                    Ok(found) => (true, found),
+                    Err(error) if olds.is_empty() => return Err(error),
+                    Err(error) => (false, self.read_new(place, &block(Some(false))).map_err(|_| error)?),
+                };
+            }
+            replace { self.kept_holes(place, &probe, $..a) } => { self.kept_holes(place, &block(Some(marked)), $..a) }
+        }
+        doc fn kept_holes
+        in fn kept_holes {
+            add { let bind = … let mark = crate::pattern::MARK; }
+            replace { Vec<(usize, &crate::pattern::Bind)> } => { Vec<Bind> }
+            replace { again.binds.iter().find(|bind| bind.name == format!("{KEEP}{k}")).map(|bind| (k, bind)) } => { match … }
+            replace { |(_, bind)| } => { |bind| }
+        }
+    }
+}
+
+step "A parse error in an imported text blames the statement of the smallest edit inside that text." {
+    file "crates/semilla-transform/src/edits.rs" {
+        add { pub(crate) blames: BTreeMap<usize, Vec<Blame>> }
+        add type Blame
+        add type Exported
+        add { pub(crate) blames: &'a BTreeMap<usize, Vec<Blame>> }
+        in fn round {
+            replace { self.broken(&text, &spans) } => { self.broken((&text, &spans, &segs), &composed.fails) }
+            rewrite { (stmt, ($a, $b, $c)) } => { (stmt, ($a, $b, $c, _)) }
+            add { composed.blames = …; } after { composed.placed = …; }
+        }
+        doc fn exports
+        in fn exports {
+            replace { BTreeMap<usize, (String, Vec<Seg>, Vec<Placed>)> } => { BTreeMap<usize, Exported> }
+            add { let blames = …; }
+            replace { (text, segs, placed) } => { (text, segs, placed, blames) }
+        }
+        doc fn broken
+        in fn broken {
+            replace { text: &str, spans: &[Span] } => { (text, spans, segs): (&str, &[Span], &[Seg]), fails: &BTreeMap<usize, String> }
+            move { let next = reach(*offset); … let span = …; } to before { let others … }
+            move { Some((span.2, $what)) } => { Some((span.2, format!("{what}{with}"))) } to let what after { let shown = …; } {
+                text "`{with}" => "`"
+            }
+            add { if let Some(stmt) = self.imported(segs, *offset) { … } } before { let next = reach(*offset); }
+        }
+        add fn imported
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        add { Blame } before { Compose }
+        in fn compose_all {
+            replace { (fails, BTreeMap::new(), BTreeMap::new()) } => { (fails, BTreeMap::new(), BTreeMap::new(), BTreeMap::new()) }
+            replace { ((fails, _, _), done) } => { ((fails, _, _, _), done) }
+        }
+        add { BTreeMap<usize, Vec<Blame>> } after { BTreeMap<usize, Vec<Placed>> }
+        rewrite { (fails, imports, placed) } => { (fails, imports, placed, blames) }
+        in fn settle {
+            add { mut blames } after { mut placed }
+            add { blames.extend(composed.blames.clone()); }
+        }
+        in fn compose {
+            add { blames } before { parents: self.parents }
+        }
+    }
+    file "crates/semilla-transform/src/into.rs" {
+        add { blames: &std::collections::BTreeMap::new() }
+    }
+}
+
+step "An added node under the end comment of the element before takes no copy of that comment." {
+    file "crates/semilla-transform/src/place.rs" {
+        in fn add_found {
+            add { let end_comment = …; } before { let (point, text) = match at { … }; }
+            replace { match at { Some(Anchor::After(_)) => $e, $..r } } => { match (at, end_comment) { (Some(Anchor::After(_)), _) => $e, (_, Some(rest)) => (point, rest), $..r } }
+        }
+        add fn under_end_comment
+    }
+}
+
+step "A pattern that starts or ends with a run fits only a whole chain of one binary operator." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        add fn chain_part
+    }
+    file "crates/semilla-transform/src/pattern.rs" {
+        in fn accepts in impl { Matcher<'a> } {
+            replace { whole() } => { whole() && !self.src.chain_part(lo, hi) }
+        }
+    }
+}
+
+step "The anchor of an add names the site by the neighbors of its whole statement." {
+    file "crates/semilla-transform/src/addsite.rs" {
+        doc fn next_to_anchor
+        in fn next_to_anchor {
+            add { let lo = new.snap_start(found.site.lo, found.site.hi); }
+            replace { new.neighbors_in_list(found.site.lo, $h) } => { new.neighbors_in_list(lo, new.snap_end(lo, $h)) }
+        }
+    }
+}
+
+step "A hole with the name of the new local names one site of a move to a let; a move that writes text at the old place is no cut." {
+    file "crates/semilla-transform/src/letx.rs" {
+        doc file "crates/semilla-transform/src/letx.rs"
+        in fn move_to_let {
+            text "move each site with its own statement" => "move each site with its own statement, or name one site by the code around it with a hole `${}` for the moved expression"
+            replace { || { format!($s, mv.old.line) } } => { || { format!($s, mv.old.line, mv.name) } }
+            add { let (lo, hi) = …; } before { let value = …; }
+            replace { src.tokens.bytes(first.site.lo, first.site.hi) } => { src.tokens.bytes(lo, hi) }
+        }
+    }
+    file "crates/semilla-transform/src/edits.rs" {
+        add fn cut   // true if an edit takes old text away and writes no text in its place
+        in fn still {
+            replace { edits[*j].start < edits[*j].end } => { Compose::cut(edits[*j]) }
+        }
+    }
+}
+
+step "add KIND NAME in a scope of several files adds the one new item of the name in each file." {
+    file "crates/semilla-transform/src/place.rs" {
+        doc fn add_item
+        move { let (k, item) = … self.add_found(id, &added, at, ctx) } => { } to fn add_item_in in impl { Eval<'_> } after { pub(crate) fn add_item … }
+        in fn add_item {
+            add { let files … parts.iter().try_fold(…) }   // split the scope by file; each file with the item gets one add
+        }
+        move { let mut found … found.retain(|(k, item)| seen.insert((ctx[*k].new_file.clone(), item.lo, item.hi))); } => { let found = self.new_items_in(name, ctx); } to fn new_items_in in impl { Eval<'_> } after { pub(crate) fn new_item … } {
+            add { found }
+        }
+    }
+}
+
+step "The guide, the README, the tests, and the dogfood list record the work of part 22." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed
+    add file "crates/semilla-transform/tests/dogfood/218.intent"
+    add file "crates/semilla-transform/src/tests_part22.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod tests_part22; }
+    }
+    file "crates/semilla-transform/src/tests_review.rs" {
+        text "wrote `a.checked_div(2).expect(" => "took `a.checked_div(2)`  wrote `.expect("
+        text "wrote `w.checked_mul(h).expect(" => "took `w.checked_mul(h)`  wrote `.expect("
+        text "wrote `a.checked_add(1).expect(" => "took `a.checked_add(1)`  wrote `.expect("
+    }
+}

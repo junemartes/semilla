@@ -1,0 +1,781 @@
+step "The verify crate drops the intent crate and the modules of the agent statements: intent files, options, templates, typed pairs, rewrites, the AST map, the remaining diff, and tags." {
+    file "crates/semilla-verify/Cargo.toml" changed
+    remove file "crates/semilla-verify/src/agent.rs"
+    remove file "crates/semilla-verify/src/agent/scopes.rs"
+    remove file "crates/semilla-verify/src/astmap.rs"
+    remove file "crates/semilla-verify/src/astmap/definitions.rs"
+    remove file "crates/semilla-verify/src/astmap/fit.rs"
+    remove file "crates/semilla-verify/src/astmap/fit/context.rs"
+    remove file "crates/semilla-verify/src/astmap/fit/expanded.rs"
+    remove file "crates/semilla-verify/src/astmap/fit/miss.rs"
+    remove file "crates/semilla-verify/src/astmap/fit/near.rs"
+    remove file "crates/semilla-verify/src/astmap/fit/node.rs"
+    remove file "crates/semilla-verify/src/astmap/fit/node_tests.rs"
+    remove file "crates/semilla-verify/src/astmap/fit/tok.rs"
+    remove file "crates/semilla-verify/src/astmap/forms.rs"
+    remove file "crates/semilla-verify/src/astmap/forms_tests.rs"
+    remove file "crates/semilla-verify/src/astmap/forms_tree.rs"
+    remove file "crates/semilla-verify/src/astmap/forms_types.rs"
+    remove file "crates/semilla-verify/src/astmap/moved.rs"
+    remove file "crates/semilla-verify/src/astmap/syntax.rs"
+    remove file "crates/semilla-verify/src/astmap/types.rs"
+    remove file "crates/semilla-verify/src/cases.rs"
+    remove file "crates/semilla-verify/src/cases/run.rs"
+    remove file "crates/semilla-verify/src/intent.rs"
+    remove file "crates/semilla-verify/src/manifest.rs"
+    remove file "crates/semilla-verify/src/manifest_tests.rs"
+    remove file "crates/semilla-verify/src/methods.rs"
+    remove file "crates/semilla-verify/src/paths.rs"
+    remove file "crates/semilla-verify/src/remaining.rs"
+    remove file "crates/semilla-verify/src/rewrites.rs"
+    remove file "crates/semilla-verify/src/tags.rs"
+    remove file "crates/semilla-verify/src/template.rs"
+    remove file "crates/semilla-verify/src/tests101.rs"
+    remove file "crates/semilla-verify/src/tests106.rs"
+    remove file "crates/semilla-verify/src/tests121.rs"
+    remove file "crates/semilla-verify/src/tests79.rs"
+    remove file "crates/semilla-verify/src/textcover.rs"
+    remove file "crates/semilla-verify/src/treeforms.rs"
+    remove file "crates/semilla-verify/src/treeforms/code.rs"
+    remove file "crates/semilla-verify/src/treeforms_tests.rs"
+    remove file "crates/semilla-verify/src/typepair.rs"
+    remove file "crates/semilla-verify/src/typepair/body.rs"
+    remove file "crates/semilla-verify/src/typepair/derive.rs"
+    remove file "crates/semilla-verify/src/typepair/fields.rs"
+    remove file "crates/semilla-verify/src/typepair/folding.rs"
+    remove file "crates/semilla-verify/src/typepair/labels.rs"
+    remove file "crates/semilla-verify/src/typepair/pair.rs"
+    remove file "crates/semilla-verify/src/tests/cfgfiles.rs"
+    remove file "crates/semilla-verify/src/tests/literals.rs"
+    remove file "crates/semilla-verify/src/tests/macros.rs"
+    remove file "crates/semilla-verify/src/tests/madecalls.rs"
+    remove file "crates/semilla-verify/src/tests/madeitems.rs"
+    remove file "crates/semilla-verify/src/tests/newmodule.rs"
+    remove file "crates/semilla-verify/src/tests/stated.rs"
+    remove file "crates/semilla-verify/src/codemap/moves.rs"
+    remove file "crates/semilla-verify/src/codemap/plan.rs"
+    remove file "crates/semilla-verify/src/diffmap/member.rs"
+    remove file "crates/semilla-verify/src/diffmap/trim.rs"
+    remove file "crates/semilla-verify/src/transforms/apply.rs"
+    remove file "crates/semilla-verify/src/transforms/orders.rs"
+    remove file "crates/semilla-verify/src/transforms/planning.rs"
+    file "crates/semilla-verify/src/lib.rs" {
+        remove { pub mod agent; pub mod astmap; }
+        remove { pub mod cases; }
+        remove { pub mod intent; }
+        remove { mod manifest; }
+        remove { pub mod methods; }
+        remove { mod paths; }
+        remove { pub mod remaining; pub mod rewrites; }
+        remove { pub mod template; mod textcover; }
+        remove { mod treeforms; pub mod typepair; }
+        remove { mod tags; }
+        remove { mod tests106; #[cfg(test)] mod tests121; }
+        remove { mod tests79; }
+    }
+    file "crates/semilla-verify/src/tests.rs" {
+        remove { mod cfgfiles; }
+        remove { mod literals; mod macros; mod madecalls; mod madeitems; }
+        remove { mod newmodule; }
+        remove { mod stated; }
+    }
+}
+
+step "The check of a step reads no input of the agent (no option, intent file, reason, refusal, or stated pair), runs none of the removed passes, and shows none of their lines." {
+    file "crates/semilla-verify/src/lib.rs" {
+        in trait BodyOracle {
+            remove fn intent
+            remove fn intent_anchors
+            remove fn intent_messages
+            remove fn check_templates
+            doc fn equivalence
+        }
+        in struct StepOutcome {
+            remove { pub intent_answers: … }
+            remove { pub templates: template::Pending }
+        }
+        in impl { StepOutcome } { remove fn storable }
+        in fn verify_step_records {
+            remove { let mut step = input.step.clone(); … let input = &StepInput { step: &step, before: input.before, after: input.after, }; }
+            rewrite { item_reasons(input, &mut $r.report); } => { }
+            rewrite { kind_reasons(input, &mut $r.report); } => { }
+            rewrite { semilla_core::timing::phase("the AST map", || astmap::apply(input, bodies, &mut $o)); … tags::apply(input, &mut $o); } => { macro_compare(input, bodies, &mut $o); }
+            rewrite {
+                // [R102.1-1] The state of each entry and the remaining diff (design 102).
+                // [R105.5-1] The result and the judgment of each statement (design 105), after the state of
+                // each pair (R104.1-3) and before the remaining diff.
+                methods::apply(input, bodies, &mut $o);
+            } => { }
+            rewrite { semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut $o)); } => { }
+        }
+        remove fn macro_call_key
+        remove fn impl_names
+        remove fn item_reasons
+        remove fn kind_reasons
+        in fn verify_core {
+            remove { let scopes = agent::Scopes::of(input, &renames); }
+            replace { |fact| scopes.statement(fact) } => { |_| None }
+        }
+        in fn verify_changeset_shared {
+            remove { let refused_step; let step = if set.pair_refusals.is_empty() { step } else { … }; }
+        }
+    }
+    file "crates/semilla-verify/src/lib.rs", "crates/semilla-verify/src/tests98.rs" {
+        rewrite { intent_answers: None, } => { }
+        rewrite { templates: crate::template::Pending::default(), } => { }
+    }
+    file "crates/semilla-verify/src/identity.rs" {
+        in fn plan {
+            add comment "// The step has no stated pair: each pair comes from the matcher." before { let (mut stated, mut causes) = crate::agent::stated_pairs(input); }
+            replace { let (mut stated, mut causes) = crate::agent::stated_pairs(input); } => { let stated: Vec<(usize, Candidate)> = Vec::new(); let mut causes: BTreeMap<usize, String> = BTreeMap::new(); }
+            remove { stated.sort_by(|a, b| (&a.1.old, &a.1.new).cmp(&(&b.1.old, &b.1.new))); }
+            replace { stated.iter().map(|(_, pair)| pair.clone()).collect() } => { Vec::new() }
+            replace { mut by_identity } => { by_identity }
+            replace { mut pairs } => { pairs }
+            replace { ties: mut limited_ties } => { ties: limited_ties }
+            remove { for refusal in &input.step.agent.refusals { … } }
+            add comment "// [R92.1-1] Each tie: a note with the candidates." before { for tie in &ties { … } }
+            remove { let mut templates: Vec<Candidate> = Vec::new(); }
+            rewrite { templates.extend(tie.iter().cloned()); } => { }
+            replace { $n, templates, $c } => { $n, $c }
+        }
+        remove { templates: Vec<Candidate> }
+        in fn settle {
+            replace { $n, mut templates, $c } => { $n, $c }
+            remove { templates: &[Candidate] }
+            remove { for pair in templates { … } }
+            rewrite { finish($o, notes, &templates, causes) } => { finish($o, notes, causes) }
+            remove { templates.push(pair.clone()); }
+        }
+        remove fn pair_template
+    }
+    file "crates/semilla-verify/src/views.rs" {
+        in fn agent_lines {
+            remove { lines.extend(crate::intent::lines(&step.intent_claims)); }
+            remove { lines.extend(crate::intent::semantic_lines(step, limit.map(|most| most * 2))); }
+            comment "[R90.5-3] The coverage line of the map" => "// The coverage line, then the gap list."
+            remove { if step.intent_claims.is_empty() && limit.is_some() && let Some(map) = &step.ast { … } }
+        }
+    }
+    file "crates/semilla-verify/src/views/factlines.rs" {
+        remove { for case in &fact.cases { … } }
+    }
+}
+
+step "The pairs of types go: the check runs a step one time, and no cause, pair state, or plan reads a pair of types." {
+    file "crates/semilla-verify/src/lib.rs" {
+        in fn verify_step_with {
+            replace { let (mut outcome, again) = verify_step_records($..a, true); } => { let mut outcome = verify_step_records($..a); }
+            remove { if again { … } }
+        }
+        in fn verify_step_records {
+            remove { relations: bool }
+            replace { (StepOutcome, bool) } => { StepOutcome }
+            replace { identity::plan(input, relations) } => { identity::plan(input) }
+            remove { let owned = plan.relation_owned(); }
+            rewrite {
+                // [R110.1-6] The labels of pass B for the uses that only the compiled conversion relates.
+                typepair::label_uses(&mut $o);
+            } => { }
+            replace { return (plain, false); } => { return plain; }
+            remove { let phase_one = matches!(bodies.facts(input.step), Ok(None)); }
+            remove { let again = owned && !phase_one && outcome.false_type_pairs().next().is_some(); }
+            replace { (outcome, again) } => { outcome }
+        }
+        remove { impl StepOutcome { $..a fn false_type_pairs $..b } }
+    }
+    file "crates/semilla-verify/src/identity.rs" {
+        in fn plan {
+            remove { relations: bool }
+            remove { let typed = if relations { … } else { … }; … let mut relation_owned = by_identity.len() + pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>() < pairs_before; }
+            replace { let pairs: Vec<Candidate> = all_children.iter().filter(|pair| !relation_owns(pair)).cloned().collect(); } => { let pairs = all_children; }
+            remove { relation_owned |= pairs.len() < all_children.len(); }
+            replace { $g, relation_owned } => { $g }
+        }
+        in impl { Plan } { remove fn relation_owned }
+        remove { relation_owned: bool }
+    }
+    file "crates/semilla-verify/src/causes.rs" {
+        remove { pairs: &'a [crate::typepair::Checked] }
+        remove { edits: BTreeSet<usize> }
+        in fn of in impl { Changed } { replace { Changed { edits, $..r } } => { Changed { $..r } } }
+        in impl { Causes<'_> } { remove fn of_pairs }
+        remove { found.add(self.of_pairs(key), "the body uses a type of a pair of types"); }
+        remove { pairs: &outcome.transforms.types }
+    }
+    file "crates/semilla-verify/src/itempairs/state.rs" {
+        remove { use std::collections::BTreeSet; }
+        rewrite { use super::{$..a, RULE_MAPS, $..b}; } => { use super::{$..a, $..b}; }
+        remove { use crate::typepair::Checked; }
+        remove { under_types: Vec<String> }
+        remove { maps_text: String }
+        in fn new in impl { Pair } {
+            remove { let typed: Vec<&Checked> = … let maps_text = if under_types.is_empty() { … } else { … }; }
+            replace { under_types, maps_text, } => { }
+            replace { pair.other_entries($..a, &typed) } => { Self::other_entries($..a) }
+        }
+        in fn other_entries in impl { Pair } {
+            remove { &self }
+            remove { typed: &[&Checked] }
+            remove { let typed_facts: BTreeSet<usize> = … let explained = |at: usize, other: &Fact| $..e; }
+            replace { |(at, other)| inside(other) && !explained(*at, other) } => { |(_, other)| inside(other) }
+        }
+        rewrite { let ($..a, maps_text) = ($..b, &self.maps_text); } => { let ($..a) = ($..b); }
+        rewrite { if self.under_types.is_empty() { $a } else { $..b } } => { { $a } }
+        text "is equal under the name map{maps_text}" => "is equal under the name map"
+    }
+    file "crates/semilla-verify/src/transforms.rs" {
+        remove { pub rewrites: crate::rewrites::Plan }
+        remove { pub types: Vec<crate::typepair::Checked> }
+    }
+    file "crates/semilla-verify/src/tests120.rs" {
+        text "the pairs of types, and the items" => "and the items"
+        remove { pairs: Vec<crate::typepair::Checked> }
+        remove { pairs: &self.pairs }
+        doc fn changed
+        remove { edits: [usize; 1] }
+        remove { edits: edits.into_iter().collect() }
+        rewrite { changed([$n], $..r) } => { changed($..r) }
+        remove { edit: usize }
+        rewrite { member($n, $s) } => { member($s) }
+        remove fn a_body_of_a_pair_of_types_names_its_declarations_and_its_own_nodes
+    }
+}
+
+step "A small helper of a removed module moves to the module that still uses it." {
+    file "crates/semilla-verify/src/astmap.rs" {
+        move { pub fn is_node … } to file "crates/semilla-verify/src/edits.rs" { }
+        text ": it keeps its fact, and it is not a part of the AST diff." => ": it keeps its fact."
+    }
+    file "crates/semilla-verify/src/diffmap.rs" {
+        rewrite { crate::astmap::is_node } => { crate::edits::is_node }
+    }
+    file "crates/semilla-verify/src/remaining.rs" {
+        move { pub(crate) fn changed_reader … } to file "crates/semilla-verify/src/diffmap/inner.rs" {
+            remove { pub(crate) }
+            replace { &'a StepOutcome } => { &'a crate::StepOutcome }
+        }
+        move { pub struct EditLines … } to file "crates/semilla-verify/src/positions.rs" { }
+        in struct EditLines {
+            text "[R102.1-1] The state of each entry, the sentences, and the remaining diff of a step. It runs at\n" => ""
+            text "the end of the check of a step, after the map of the diff and the control-flow map.\n" => ""
+        }
+    }
+    file "crates/semilla-verify/src/diffmap/inner.rs" {
+        replace { crate::remaining::changed_reader } => { changed_reader }
+    }
+    file "crates/semilla-verify/src/positions.rs" {
+        remove { use crate::remaining::EditLines; }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        replace { pub edit_lines: remaining::EditLines } => { pub edit_lines: positions::EditLines }
+    }
+    file "crates/semilla-verify/src/lib.rs", "crates/semilla-verify/src/tests98.rs" {
+        rewrite { crate::remaining::EditLines::default() } => { crate::positions::EditLines::default() }
+    }
+    file "crates/semilla-verify/src/positions/state.rs" {
+        replace { use crate::remaining::EditLines; } => { use crate::positions::EditLines; }
+    }
+    file "crates/semilla-verify/src/positions/state.rs" {
+        text " (`remaining::apply`)." => "."
+    }
+    // The compare of the expanded code leaves `astmap::apply` for a function of its own.
+    file "crates/semilla-verify/src/lib.rs" {
+        add fn macro_compare
+    }
+    file "crates/semilla-verify/src/astmap.rs" {
+        move { let macros = bodies.macro_units(input.step).map(|units| { … }); } to fn macro_compare in file "crates/semilla-verify/src/lib.rs" {
+            rewrite { crate::macros:: } => { macros:: }
+            replace { trees } => { trees: [input.before, input.after] }
+            // The plain comment above the code is the doc of the new function now.
+            comment "[R119-5] The compare of the expanded code of the step" => ""
+        }
+        move { outcome.macros = macros.map(std::sync::Arc::new); } to fn macro_compare in file "crates/semilla-verify/src/lib.rs" { }
+    }
+}
+
+step "The dead code that the cuts left goes." {
+    file "crates/semilla-verify/src/codemap.rs" {
+        remove { use std::collections::{BTreeMap, BTreeSet}; }
+        remove { use semilla_syntax::{EditKind, Workspace}; }
+        rewrite { use crate::{$..a, StepOutcome}; } => { use crate::StepOutcome; }
+        remove { mod moves; … pub(crate) use plan::plan; }
+        remove { const MOST_QUERIES … pub(crate) fn plan_derived }
+        remove fn with_first
+    }
+    file "crates/semilla-verify/src/diffmap.rs" {
+        rewrite { use semilla_core::{Anchor, $..a, Compare, $..b, Position}; } => { use semilla_core::{$..a, $..b}; }
+        remove { mod member; … pub(crate) use member::Members; }
+        remove { pub(crate) fn nodes … fn set_state }
+        remove fn shape
+        remove fn split_fact
+        remove { pub(crate) fn join_sites … pub(crate) fn rebuild }
+    }
+    file "crates/semilla-verify/src/transforms.rs" {
+        rewrite { use std::collections::{BTreeMap, $..a}; } => { use std::collections::BTreeMap; }
+        rewrite { use semilla_core::{EntryKind, $..a}; } => { use semilla_core::EntryKind; }
+        rewrite { use semilla_syntax::{Edit, $..a, ItemKind, $..b}; } => { use semilla_syntax::{$..a, $..b}; }
+        rewrite { use crate::{$..a, MirTransform, StepInput, $..b}; } => { use crate::{$..a, $..b}; }
+        remove { mod apply; … use planning::Planner; }
+        remove impl { Plan }
+        remove { fn kind_of … fn track_caller }
+        remove { fn places … fn differ_text }
+        remove { fn body_of … fn dependence_text }
+        remove { fn arm_index … fn members }
+        remove fn left_fact
+    }
+    file "crates/semilla-verify/src/identity.rs" {
+        rewrite { pub(crate) use paths::{$..a, identity_words, $..b}; } => { pub(crate) use paths::{$..a, $..b}; }
+    }
+    file "crates/semilla-verify/src/identity/paths.rs" {
+        remove fn identity_words
+        remove fn identity_waits
+        remove mod tests
+    }
+    file "crates/semilla-verify/src/records.rs" {
+        remove fn test_target_file
+        remove fn test_target_code
+        in mod testing {
+            remove fn words
+            remove fn local_paths
+            remove fn give_locals
+        }
+    }
+    file "crates/semilla-verify/src/macros.rs" {
+        remove { pub(crate) use class::Source; }
+        rewrite { pub(crate) use compare::{$..a, Virtuals}; } => { pub(crate) use compare::Virtuals; }
+        in impl { Outcome } {
+            remove fn crates
+            remove fn of_edit
+        }
+    }
+    file "crates/semilla-verify/src/macros/class.rs" {
+        text "super::Outcome::crates" => "super::Outcome::virtuals"
+    }
+    file "crates/semilla-verify/src/macros/compare.rs" {
+        remove struct Crates
+        doc struct Virtuals
+        remove { #[serde(skip)] pub(super) parsed: … }
+        in impl { Virtuals } { remove fn crates }
+        in fn diff {
+            remove { let crates = Crates { … }; }
+            remove { let parsed = std::sync::OnceLock::from(Some(crates)); }
+            replace { Virtuals { $..f, parsed } } => { Virtuals { $..f } }
+        }
+    }
+    file "crates/semilla-verify/src/macros/tests.rs" {
+        add { use super::compare::{Made, Names}; }
+        rewrite { super::Names } => { Names }
+        rewrite { super::Made } => { Made }
+        remove { parsed: std::sync::OnceLock::new() }
+        remove { let at = read.calls[0].differences[0].at.as_ref().unwrap(); … assert_eq!(format!("{:?}", crates.names[0]), format!("{names:?}")); }
+    }
+}
+
+step "The tests of the removed features go, and the test helpers read no input of the agent." {
+    file "crates/semilla-verify/src/tests.rs" {
+        remove fn rust_spotlight
+        remove { fn an_indirect_change_with_no_cause_is_a_fact_in_the_spotlight … fn a_main_body_with_no_source_item_is_not_the_test_harness }
+        remove fn a_body_on_one_side_only_needs_an_item_edit
+        remove fn a_spotlight_fact_needs_a_reason
+        remove { fn call_bodies … fn a_field_fact_gives_its_literals_and_patterns_an_entry_of_their_own }
+        remove fn a_reason_with_no_text_is_not_a_reason
+        remove fn other_files_are_file_facts
+        remove fn a_hand_written_impl_that_replaces_a_derive_is_not_neutral
+        remove fn attributes_use_an_allow_list
+        remove fn a_body_from_a_file_that_semilla_does_not_parse_is_in_the_spotlight
+        remove fn a_rename_with_no_claim_gets_a_derived_proof
+        remove fn equal_facts_fold_and_different_facts_do_not
+        remove fn each_body_of_a_site_is_affected_or_equal
+        remove { fn a_new_local_const_that_reads_a_file_needs_a_reason … fn a_member_order_of_a_local_type_follows_the_rule_of_a_module_type }
+        remove fn a_renamed_macro_with_equal_bodies_is_one_rename_fact_with_its_call_sites
+        remove { fn an_identifier_with_a_character_outside_ascii_shows_its_escape_form … fn a_changed_literal_with_a_new_character_outside_ascii_needs_a_reason }
+        remove { struct UnitBodies … fn an_identity_in_code_that_no_checked_configuration_compiles_has_no_compare }
+        remove { type StatusCases … fn a_move_into_a_new_module_gets_its_proof_in_one_step }
+        remove fn a_reason_with_the_path_of_an_item_covers_each_spotlight_in_the_item
+        remove fn a_doc_test_attribute_needs_a_reason
+        remove fn the_code_of_an_example_comes_from_the_targets_of_cargo_and_the_units
+        remove fn a_body_of_a_macro_call_goes_under_the_fact_of_the_call
+        remove { fn a_real_indirect_change_next_to_a_free_declaration_change_keeps_the_spotlight … fn a_made_item_follows_the_rules_of_an_item_with_no_macro }
+        remove fn a_module_file_under_a_condition_that_is_off_gets_the_usual_facts
+        remove fn each_edit_gets_the_compare_result_of_its_own_mir_elements
+        remove fn a_change_inside_a_moved_statement_owns_its_elements
+        remove { const PATTERNS … fn a_pattern_site_names_the_exact_edit }
+        in fn a_tie_of_two_candidates_gives_no_pair_in_the_syntax_only_check {
+            remove { assert!(report.notes.iter().any(|note| note.starts_with("the hint of the pair `demo::one` → `demo::first`: ")), "{:#?}", report.notes); }
+        }
+        remove { const AGENT_BASE … fn run_agent }
+        doc fn agent_step
+        in fn agent_step {
+            rename same => _same
+            rename places => _places
+            remove { use std::fmt::Write as _; }
+            remove { let calls = … ; }
+            remove { step.agent = semilla_core::AgentFacts { … }; }
+        }
+        remove { fn run_agent_compiled … const SHOP }
+        remove { fn a_path_agrees_part_by_part_with_the_path_of_an_item … fn the_note_of_a_macro_call_prints_only_with_no_item_candidate }
+        remove fn tag_facts
+        remove fn each_fact_has_a_position_from_the_syntax_tree
+        remove fn a_file_with_only_a_new_layout_gets_one_layout_fact
+        remove { fn a_tag_has_each_fact_whose_edit_is_fully_in_its_lines … fn a_change_fact_and_a_tag_in_one_step_and_the_width_of_a_change_fact }
+        remove { const SCOPE_A … fn a_move_across_an_item_that_can_give_a_macro_gets_a_macro_fact }
+        remove fn an_agent_fact_resolves_the_path_of_an_item_of_a_target
+        remove { const HUNK_LIB_OLD … fn equal_facts_stay_one_line_in_the_group_of_a_tag }
+        remove { fn a_comment_shows_one_time_with_the_first_fact_in_the_order_of_the_output … fn a_comment_with_no_edit_never_rejects_a_step }
+        remove fn the_name_of_a_macro_call_with_a_path_has_no_space
+        remove fn a_new_parameter_keeps_its_old_signature_line_and_has_the_member_hint
+    }
+    file "crates/semilla-verify/src/tests90.rs" {
+        rewrite { use semilla_core::{$..a, IntentFile, $..b}; } => { use semilla_core::{$..a, $..b}; }
+        remove { fn each_option_is_a_short_form_of_an_intent_statement_and_reads_on_its_path … fn an_option_and_its_intent_statement_give_the_same_entry_and_the_same_result }
+        remove fn a_hint_that_does_not_pass_stays_a_delete_and_an_add_and_the_other_pairs_keep_their_check
+        in fn the_pairs_come_from_the_hints_then_from_the_one_map_of_the_matcher {
+            remove { let hinted = AgentFacts { … }; … assert!(texts.contains(&"renamed `demo::one` → `demo::second`") && texts.contains(&"renamed `demo::two` → `demo::first`"), "{texts:#?}"); }
+        }
+    }
+    file "crates/semilla-verify/src/tests92.rs" {
+        rewrite { use semilla_core::{$..a, AstState, $..b, NodeMir, $..c}; } => { use semilla_core::{$..a, $..b, $..c}; }
+        remove fn the_pairs_come_before_the_check_of_the_step_and_a_step_whose_pairs_pass_runs_one_core_check
+        remove fn a_syntax_only_node_with_no_partner_is_an_addition_with_who_reaches_it
+        remove { fn labeled … fn a_node_with_no_unique_owner_of_its_compiled_elements_keeps_the_kind_of_its_edit }
+    }
+}
+step "The three crates of the typed intent language go, and no manifest names them." {
+    remove file "crates/semilla-intent/Cargo.toml"
+    remove file "crates/semilla-intent/src/lib.rs"
+    remove file "crates/semilla-intent/src/heads.rs"
+    remove file "crates/semilla-intent/src/heads/check.rs"
+    remove file "crates/semilla-intent/src/heads/file.rs"
+    remove file "crates/semilla-intent/src/methods.rs"
+    remove file "crates/semilla-intent/src/methods/lower.rs"
+    remove file "crates/semilla-intent/src/parse.rs"
+    remove file "crates/semilla-intent/src/parse/claim_args.rs"
+    remove file "crates/semilla-intent/src/parse/exprs.rs"
+    remove file "crates/semilla-intent/src/prelude.rs"
+    remove file "crates/semilla-intent-macros/Cargo.toml"
+    remove file "crates/semilla-intent-macros/src/lib.rs"
+    remove file "crates/semilla-intent-prelude/Cargo.toml"
+    remove file "crates/semilla-intent-prelude/src/lib.rs"
+    file "Cargo.lock" changed
+    file "crates/semilla/Cargo.toml" changed
+    file "crates/semilla-smt/Cargo.toml" changed
+}
+
+step "The facts of the agent for a step are only the tree intent file." {
+    file "crates/semilla-core/src/claim.rs" {
+        doc struct AgentFacts
+        in struct AgentFacts {
+            remove { pub same: … pub refusals: Vec<PairRefusal> }
+        }
+        in impl { AgentFacts } {
+            in fn is_empty {
+                replace { self.same.is_empty() && self.change.is_empty() && self.intent.is_empty() && $t } => { $t }
+            }
+            doc fn is_unset
+            in fn is_unset {
+                replace { $e && self.refusals.is_empty() } => { $e }
+            }
+            remove fn options
+        }
+    }
+    file "crates/semilla/src/onestep_tree.rs" {
+        in fn accept in impl { TreeStep<'_> } {
+            remove { ..Default::default() }
+        }
+    }
+    file "crates/semilla/src/app.rs" {
+        in fn a_change_of_an_input_gives_another_key in mod store_tests {
+            replace { intent.agent.intent.push(semilla_core::IntentFile { path: "a.rs".into(), text: "claim".into(), }); }
+                => { intent.agent.tree_intent = Some(semilla_core::IntentFile { path: "step.intent".into(), text: "pairs".into(), }); }
+            replace { other_text.agent.intent[0].text = "claim 2".into(); }
+                => { other_text.agent.tree_intent = Some(semilla_core::IntentFile { path: "step.intent".into(), text: "pairs 2".into(), }); }
+        }
+    }
+}
+
+step "The driver has no intent compile: no open crate of a tree, no prelude mark, and no second build of the old tree." {
+    remove file "crates/semilla-mir/src/open.rs"
+    file "crates/semilla-mir/src/config.rs" {
+        in fn is_workspace_crate {
+            remove { if crate::open::is_open(tcx, krate) { … } }
+        }
+    }
+    file "crates/semilla-mir/src/ir.rs" {
+        in fn callee in impl { Builder<'_, '_> } {
+            remove { let def_id = … ; if crate::open::is_prelude(self.tcx, def_id.krate) { … } }
+            replace { crate::open::callee_name(self.tcx, def_id).unwrap_or(name) } => { name }
+        }
+    }
+    file "crates/semilla-mir/src/main.rs" {
+        remove { mod open; }
+        rewrite { run_compiler($a, $b, $c, $d) } => { run_compiler($a, $b, $c) }
+        rewrite { run_compiler_timed($a, $b, $c, $d) } => { run_compiler_timed($a, $b, $c) }
+        in fn command_mode {
+            comment "[R78.2-1] Only a command of Semilla" => ""
+        }
+        in fn wrapper_mode {
+            remove { if let Ok(metadata) = std::env::var("SEMILLA_INTENT_METADATA") { … } }
+        }
+        in fn run_compiler_timed {
+            remove { open }
+        }
+        in struct Callbacks {
+            remove { open: Option<Vec<PathBuf>> }
+        }
+        in fn config in impl { rustc_driver::Callbacks for Callbacks } {
+            remove { if let Some(folders) = self.open.take() { … } }
+        }
+        in fn after_expansion_work in impl { Callbacks } {
+            remove { open::open_adts(tcx); open::print_links(tcx); }
+        }
+    }
+    file "crates/semilla-normal/src/cargo.rs" {
+        remove fn intent_second_build
+        remove struct SecondBuild
+        remove impl { SecondBuild<'a> }
+    }
+    file "crates/semilla-normal/src/cargo/units.rs" {
+        in impl { Target } {
+            remove fn is_library
+        }
+        remove struct Dependency
+        doc struct Unit
+        in struct Unit {
+            remove { dependencies: Vec<Dependency> }
+        }
+        remove fn renamed_closure
+        in mod tests {
+            remove fn unit_with
+            remove fn the_second_build_renames_each_crate_of_the_workspace_that_a_renamed_member_depends_on
+        }
+    }
+    remove file "crates/semilla-normal/src/intent.rs"
+    remove file "crates/semilla-normal/src/intent/facade.rs"
+    file "crates/semilla-normal/src/lib.rs" {
+        remove { pub mod intent; }
+    }
+}
+
+step "The SMT engine checks no claim and no property of an intent file: the claim modules, the call trace, and the claim model go." {
+    remove file "crates/semilla-smt/src/mir/claim.rs"
+    remove file "crates/semilla-smt/src/mir/claim/exprs.rs"
+    remove file "crates/semilla-smt/src/mir/claim/methods.rs"
+    remove file "crates/semilla-smt/src/mir/claim/operate.rs"
+    remove file "crates/semilla-smt/src/mir/claim/query.rs"
+    remove file "crates/semilla-smt/src/mir/claim/types.rs"
+    remove file "crates/semilla-smt/src/mir/property.rs"
+    remove file "crates/semilla-smt/src/mir/property/free.rs"
+    remove file "crates/semilla-smt/src/mir/property/joined.rs"
+    remove file "crates/semilla-smt/src/mir/property/query.rs"
+    remove file "crates/semilla-smt/src/mir/property/relation.rs"
+    remove file "crates/semilla-smt/src/mir/property/relation/model.rs"
+    remove file "crates/semilla-smt/src/mir/property/trace.rs"
+    doc file "crates/semilla-smt/src/lib.rs"
+    file "crates/semilla-smt/src/mir.rs", "crates/semilla-smt/src/mir/terminator.rs", "crates/semilla-smt/src/mir/loops.rs", "crates/semilla-smt/src/mir/model.rs" {
+        rewrite { trace: $e:expr, } => { }
+    }
+    file "crates/semilla-smt/src/mir.rs" {
+        remove { pub mod claim; }
+        remove { pub mod property; }
+        in struct Decls {
+            remove { unmodeled: Vec<String> }
+        }
+        remove struct TraceCall
+        in struct PathOut {
+            remove { trace: Vec<TraceCall> }
+        }
+        in struct State {
+            remove { trace: Vec<TraceCall> }
+        }
+        in fn reference {
+            remove { if CLAIM_RUN.with(std::cell::Cell::get) && … { … } }
+        }
+        in fn call {
+            remove { Self::trace_call(state, callee, args, &values, &dest_loc, dest_ty.as_ref()); }
+            comment "`Vec`s have the model in a check of the intent files only" => "// An operation of the sequence model (design 64, part C). [R80.1-6] `==` and `!=` of two\n// `Vec`s keep the call."
+            replace { ($m || INTENT_MODEL.with(std::cell::Cell::get)) } => { $m }
+        }
+        remove { fn trace_call … fn trace_complete }
+        doc fn seq_eq
+        in fn seq_eq {
+            replace { if INTENT_MODEL.with(std::cell::Cell::get) { … } else { $e } } => { $e }
+        }
+        remove fn has_opaque
+        in fn outcome_differs {
+            remove { if claim::IGNORE_PANIC_ARGS.with(std::cell::Cell::get) { … } }
+        }
+        remove { thread_local! { … static INTENT_MODEL … } }
+        remove fn with_intent_model
+        remove { thread_local! { … static CLAIM_RUN … } }
+    }
+    file "crates/semilla-smt/src/mir/call.rs" {
+        remove { INTENT_MODEL }
+        rewrite { has_opaque, } => { }
+        rewrite { short_type, } => { }
+        rewrite { type_name, } => { }
+        in fn write_places {
+            remove { if INTENT_MODEL.with(std::cell::Cell::get) && has_opaque(&inner_ty, 0) { … } }
+        }
+    }
+    file "crates/semilla-smt/src/mir/terminator.rs" {
+        remove { IrCallee }
+        in fn terminator {
+            replace { self.traced_call($..a) } => { self.call($..a) }
+        }
+        remove fn traced_call
+        in fn ret {
+            replace { value.clone() } => { value }
+            remove { if let Some(at) = state.trace … { … } }
+        }
+    }
+}
+
+step "The check of a step runs no typed claim: the claim checks of the oracle, the later claims of a change set, and the claim counts go." {
+    remove file "crates/semilla/src/intent.rs"
+    remove file "crates/semilla/src/intentcrate.rs"
+    remove file "crates/semilla/src/intentcrate/alone.rs"
+    remove file "crates/semilla/tests/intent.rs"
+    remove file "crates/semilla/tests/intent_mir.rs"
+    file "crates/semilla/src/main.rs" {
+        remove { mod intentcrate; }
+    }
+    file "crates/semilla/src/app.rs" {
+        in impl { semilla_verify::BodyOracle for Guard<'_> } {
+            remove fn intent_anchors
+            remove fn intent_messages
+            remove fn intent
+        }
+        in fn put in impl { StoredSteps } {
+            remove { if !outcome.storable() { … } }
+        }
+        in fn check_set_with in impl { App } {
+            comment "Design 67, part D" => "// [R99.7-1] The end of the check of a change set is on the time line (design 99)."
+            remove { let full = self.current_changeset() … for outcome in &mut outcomes { … } }
+        }
+        in fn short_text {
+            comment "[R77.3-1] The claims of the intent files count too." => ""
+            replace { $a + step.intent_claims … .count() } => { $a }
+        }
+        remove fn later_claims
+    }
+    file "crates/semilla/src/app_summary.rs" {
+        in fn claims_text in impl { Summary<'_> } {
+            remove { for claim in self.checked.iter().flat_map(|s| &s.intent_claims) … }
+        }
+    }
+    file "crates/semilla/src/oracle.rs" {
+        remove mod intent
+        in struct Added {
+            remove { intent_checks: … }
+        }
+        in fn records_or_build in impl { NormalOracle } {
+            remove { if level == "n0" { semilla_normal::intent::save_libraries(&cache, &built)?; } }
+        }
+        in fn start_step in impl { NormalOracle } {
+            remove { let chosen = … ; let built = … ; let intent = … ; }
+            replace { std::thread::scope(|scope| { $..b }); } => { $..b }
+            remove { if intent { … } }
+        }
+        doc fn start_step in impl { NormalOracle }
+        in impl { BodyOracle for NormalOracle } {
+            remove fn intent
+            remove fn intent_anchors
+            remove fn intent_messages
+        }
+    }
+}
+
+step "Two small helpers move from a removed module to the module that still uses them." {
+    // The driver prints each path of an item of a different crate by its definition path.
+    file "crates/semilla-mir/src/open.rs" {
+        move { pub(crate) fn by_definition … } to file "crates/semilla-mir/src/main.rs" {
+            remove { pub(crate) }
+            doc fn by_definition
+            remove { if FOLDERS.get().is_some() { … } }
+        }
+    }
+    file "crates/semilla-mir/src/main.rs" {
+        rewrite { open::by_definition } => { by_definition }
+    }
+    file "crates/semilla/src/intent.rs" {
+        move { pub(crate) fn mir_table … } to file "crates/semilla/src/oracle.rs" {
+            remove { pub(crate) }
+            rewrite { Arc } => { std::sync::Arc }
+        }
+    }
+    file "crates/semilla/src/oracle.rs" {
+        rewrite { intent::mir_table } => { mir_table }
+    }
+}
+
+step "The dead code that the cuts left goes: the body forms and the pair check of the oracle, the walk of the reverse call graph, the suggested tests, and the budget constants." {
+    remove file "crates/semilla/src/oracle_forms.rs"
+    remove file "crates/semilla/src/oracle_pair.rs"
+    remove file "crates/semilla/src/reach_walk.rs"
+    file "crates/semilla/src/oracle.rs" {
+        remove mod pair
+        remove mod forms
+        remove type ReachMemo
+        in struct Added {
+            remove { reached: ReachMemo }
+        }
+        remove const EQUIV_TIMEOUT
+        remove const EQUIV_STEPS
+        remove const BODY_STEPS
+        remove fn equiv_steps
+        remove fn body_budget
+        in impl { EquivSide<'a> } {
+            remove fn bodies
+        }
+        remove { type StdForms … pub(crate) fn std_forms }
+        remove struct PairCheck
+        remove impl { PairCheck<'_> }
+        remove { impl NormalOracle {
+            /// The walk of each checked configuration of a step, one time for the step (design 61.10,
+            …
+        } }
+        in mod tests {
+            remove fn a_form_text_is_read_one_time_and_another_text_gives_its_own_form
+        }
+    }
+    file "crates/semilla/src/reach.rs" {
+        doc file "crates/semilla/src/reach.rs"
+        remove { use semilla_verify::equiv::Verdict; }
+        replace { use super::{$a, NormalOracle}; } => { use super::$a; }
+        remove mod walk
+        remove { pub(crate) const MAX_DEPTH … pub(crate) const WALK_STEPS }
+        in struct ConfigReach {
+            remove { pub bodies: … pub from: … }
+        }
+        remove fn node_file
+        in impl { Graph } {
+            remove fn callees_in
+        }
+        in fn closure_config {
+            remove { ..ConfigReach::default() }
+        }
+        remove struct ReachLimits
+        remove impl { NormalOracle }
+        remove struct Round
+        remove impl { Round<'_> }
+    }
+    file "crates/semilla/src/suggest.rs" {
+        remove { use semilla_core::run::{TestNote, TestPlace}; }
+        in impl { NormalOracle } {
+            remove fn suggest
+            remove fn suggest_claim
+            remove fn package_of
+        }
+    }
+    file "crates/semilla-smt/src/mir.rs" {
+        remove fn with_free
+    }
+    file "crates/semilla-smt/src/mir/model.rs" {
+        remove fn relate_values
+    }
+}
+
+step "The audit list of the name lists loses the rows of the removed code." {
+    file "docs/name-lists.md" changed
+}
