@@ -26,76 +26,56 @@ The binaries are in `target/debug/`:
 
 Semilla finds the solver in this order: `SEMILLA_Z3`, a `z3` next to the Semilla binary or in the `tools` folder of the user cache, a `z3` on `PATH`, and the `.semilla/tools/z3` of this workspace. It does not use a `z3` in the repository that it checks.
 
-## The workflows
+## The workflow
 
-There are two workflows. They give the same facts for the same change.
-
-1. **Steps while the agent works:** after each small change, the agent runs `semilla step "<intent>"`, then it commits and runs `semilla tag`. Small steps with one intent are the easiest to read.
-2. **A tag after the commit:** the agent (or a person) commits as usual, then runs `semilla tag <rev>` for one commit or `semilla tag A..B` for each commit of the first-parent chain (design 62). Each commit gets one step from its first parent.
-
-### Steps while the agent works
-
-The agent keeps its own edit tools. After each small change, it runs one command with the intent (design 24):
+The agent works in small steps. After each small change, it writes the tree intent file and runs
+one command with the intent (design 137, 144):
 
 ```sh
 # ... edit the code: return 0 for an empty cart ...
+# ... write .semilla/intent/step.intent: the transformations of the old syntax tree ...
 semilla step "return 0 for an empty cart"
-# ... edit the code: rename the field `Cart.items` to `Cart.values` (and nothing else) ...
-semilla step "rename Cart.items to values"   # Semilla derives the rename as a fact: no claim
 # at the end
 git add -A && git commit -m "fix the cart total"   # `-A` adds each new file of the steps
 semilla tag                               # the final check, the result line, and the git note
 ```
 
-- Semilla derives a fact for each change: "added early exit `if n == 0 { return 0; }`", "changed operator `<` → `<=` (effect hint: widen)", "parameter of `f` added". Each fact has one category and one compare result of the compiled code: "[semantics · code different]", "[rename · code equal]". The category `semantics` covers each change of the code in a body (design 42). Semilla gives no verdict for a change (design 35). Equal facts fold into one line ("6 site(s): changed expression …"). The agent writes no claim for them.
-- A rename or a move gives one fact: "renamed `A` → `B` [rename · code equal]" or "moved `A` → `B` [move · code equal]". Each other change of the step is its own fact at the new path (design 36.1). If Semilla cannot derive the pair, the two items show as removed and added, with a note and a pair warning.
-- Two lines under a fact give a limit of the compare: "! public API: the compare does not cover the code of a different crate" and "! unsafe code: the changed body has an `unsafe` block". They ask for no reason. Semilla derives the kind of a group from its facts: `rename`, `move`, or `change`.
-- A rejected step stores nothing. The first lines say why, and the last line is the command to run again, for example with the missing `--reason 'ANCHOR=TEXT'`.
-- A step of the size of a pull request (500 to 800 changed lines) is a usual step (design 37). One reason can cover each open spotlight of one kind: `--reason 'kind:cfg-attribute=TEXT'`. The `run again:` line prints a kind reason for a kind with 4 open spotlights or more. The text output shows the body edits with `code different` first. It merges equal facts ("× 3 (also f3, f5)"), and it prints a text of many facts one time ("the same text as f10"). `semilla review` uses the stored result of the check. `semilla cache --clean` removes each entry of the build code cache that no stored step uses.
-- The optional facts of the agent: `--same 'rename OLD NEW'`, `--same 'move FROM TO'`, `--same 'rewrite FROM => TO'`, and `--change 'FILE=TEXT'` (a text on a file that is not Rust code; on Rust code it is not a statement). Semilla checks that the tag agrees with the edit. A false fact rejects the step. The output then lists the edits that can change the behavior and that no fact states ("not stated"); `semilla fact` adds facts to a stored step (see `docs/agent-guide.md`).
-- The optional property claims: `no-panic`, `no-unsafe`, `no-io`, `calls-only`, `tested-by`. Example: `semilla step "add sum_wide" --claim 'no-io shop_core::cart::sum_wide'`. An explicit claim is an assertion: if it is false, the step is rejected. The claims `rename` and `move-item` are gone: Semilla derives each rename and each move, and the command says so (exit code 2). `tested-by` is `verified (mir)` only if each path of the test from its start to its normal return calls the function (design 30.3, batch 5w). A reachable call that is not on each path (under a condition, in a loop, after an early return or a `?`) gives `verified (partial)`: Semilla did not prove that the test runs the call. A call after a possible end of the process that is not a panic (`std::process::exit`, `abort`), or after a possible panic in a `#[should_panic]` test, gives `verified (partial)` too (batch 5y). No reachable call refutes the claim. Semilla does not run the test.
-- `--group "TITLE"` puts steps with the same title in one group. A step with no group is its own group.
-- `semilla undo` removes the last stored step. `semilla status` prints one line for each step and the result line; `--verbose` adds the facts, and `--wait` waits for phase 2. `semilla status <commit>` waits for phase 2 by default (at most 600 seconds, or `--wait SECONDS`); `--no-wait` prints the present state. It never prints a result from a git note or from a file of the repository folder. It computes phase 1 again. It uses a phase 2 result only from the cache folder of the user (see "What Semilla trusts"), and it computes the result if the cache has none. `semilla tag` stores its result there, so `semilla status <commit>` right after `tag` prints the result at once.
+- The tree intent file `.semilla/intent/step.intent` is a list of transformations of the old
+  syntax tree. `semilla intent doc` prints its guide. Semilla checks that the file maps the old
+  tree to the new tree. The rest is deterministic.
+- The step is stored only when the check of the file gives `EQUAL` and the build check passes. A
+  step with no tree intent file is rejected with the list of the changed nodes. A rejected step
+  stores nothing; the last line is the command to run again.
+- `semilla status --wait --verbose` gives the judgment of each statement by the compiled code:
+  the bodies with equal compiled code and the bodies with a compiled difference.
+- `--group "TITLE"` puts steps with the same title in one group. A step with no group is its own
+  group.
+- `semilla undo` removes the last stored step. `semilla status` prints one line for each step and
+  the result line; `--verbose` adds the judgment of each statement, and `--wait` waits for phase
+  2. `semilla status <commit>` waits for phase 2 by default (at most 600 seconds, or `--wait
+  SECONDS`); `--no-wait` prints the present state. It never prints a result from a git note or
+  from a file of the repository folder. It uses a phase 2 result only from the cache folder of
+  the user (see "What Semilla trusts"), and it computes the result if the cache has none.
+  `semilla tag` stores its result there, so `semilla status <commit>` right after `tag` prints
+  the result at once.
 - The step numbers start at 0: the first step of a change set is step 0.
-- The result line has the counts that the reviewer reads, and no score: `result: accepted · 2 steps · 3 facts: 2 code different, 1 code equal · 0 claims`.
-- The first step and the reports show the base of the change set. If commits before the change set have no Semilla check, a line names them (design 25.2).
-- After `semilla tag`, the change set is closed: the next `semilla step` starts a new change set at `HEAD`. If `HEAD` is not the tagged commit, `semilla status` says if `HEAD` has a Semilla check.
-- `semilla step --fast` runs phase 1 only. Each later step prints the phase 2 state of that step. If `tag` rejects an earlier step, it prints the exact commands of the fix.
-- In this workflow, do not commit between steps: the change set of the steps belongs to one commit.
-
-### A tag after the commit
-
-```sh
-git commit -am "fix the cart total"       # no step: commit as usual
-semilla tag                               # one step from the first parent to HEAD, with the facts of `semilla step`
-semilla tag main..feature                 # each commit of the first-parent chain, in order
-semilla fact --commit abc1234 --reason 'shop::host=only unix hosts run the shop'   # a reason later
-```
-
-- The step of a commit has the facts, the categories, the spotlights, the notes, the build check, and the compiled result that `semilla step` gives for the same two trees. A root commit compares with the empty tree. A merge commit compares with its first parent.
-- The command changes no file of the working tree, not the index, not `HEAD`, not the branch, and not the session: it makes the trees from the git objects, and it writes only the git note. A dirty working tree is valid.
-- An open item does not stop the tag: the note is always stored. A spotlight with no reason shows as "open: no reason given", and a build that fails stores the errors of the compiler. The result line names each open item: `result: tagged after the commit · 1 step · 14 facts · 2 open spotlights`. The last lines give the exact `semilla fact --commit … --reason '…'` commands.
-- A configuration that does not build does not stop the others: the output names it with its first error, and each other configuration gives its results.
-- A commit with a note keeps it; `--again` makes it again. A commit with the steps of the agent keeps the `tag` of the first workflow.
+- The first step and the reports show the base of the change set. If commits before the change
+  set have no Semilla check, a line names them (design 25.2).
+- After `semilla tag`, the change set is closed: the next `semilla step` starts a new change set
+  at `HEAD`. If `HEAD` is not the tagged commit, `semilla status` says if `HEAD` has a Semilla
+  check.
+- Do not commit between steps: the change set of the steps belongs to one commit.
+- `semilla cache --clean` removes each entry of the build code cache that no stored step uses.
 
 The exit codes:
 
 | Exit code | Meaning |
 |---|---|
 | 0 | The result is accepted. For `status` with no commit, also: phase 2 runs in the background. |
-| 1 | The result is rejected or not complete (`step`, `verify`, `status`, `review --md`, `review --html`, `load`). For `status <commit>`, also: this machine has no full result (for example with `--no-wait`). `review` writes its report file in each case. A tag after the commit with an open item (the note is stored), and a `fact` that stores nothing. |
-| 2 | An error: the command gives no result (for example a wrong argument). Also a `tag` of the steps of the agent that stores nothing: the final check rejects the change set, or the commit does not agree with the steps. |
+| 1 | The result is rejected or not complete (`step`, `verify`, `status`, `review --md`, `review --html`, `load`). For `status <commit>`, also: this machine has no full result (for example with `--no-wait`). `review` writes its report file in each case. |
+| 2 | An error: the command gives no result (for example a wrong argument). Also a `tag` that stores nothing: the final check rejects the change set, or the commit does not agree with the steps. |
 
-The first argument of `semilla step` is always the intent: `step` has no subcommand. The commands of the old protocol (`old-step`, `claim`, `check`, `group`) are only for a replay by hand. `semilla --help` hides them. The replay:
-
-```sh
-semilla replay begin                      # the work is the target; the working tree is HEAD again
-semilla replay plan                       # a draft plan in .semilla/plan.json: steps, takes, optional claims
-semilla replay apply --full               # start from the base, run all steps, check everything
-semilla replay end                        # the working tree is the target again
-```
-
-`semilla replay begin --commit <rev>` replays a commit that has no change set (its parent is the base).
+The first argument of `semilla step` is always the intent: `step` has no subcommand.
 
 Agents: read [`docs/agent-guide.md`](docs/agent-guide.md) first.
 
@@ -107,7 +87,9 @@ Agents: read [`docs/agent-guide.md`](docs/agent-guide.md) first.
 claude mcp add semilla -- /path/to/semilla/target/debug/semilla mcp
 ```
 
-The tools are `step` (the same fields as the command, as a JSON object: `intent`, `group`, `claims`, `reasons` as an object from anchor to text, `tree`), `fact` (with `commit` and `reasons` for the note of a tagged commit), `undo`, `tag` (`commit` is a revision or a range `A..B`; `compiled`, `no_check`, `again`), `results` (the `status` command), `ops`, `verify`, `pair_refuse`, and the replay tools `replay_begin`, `replay_status`, `replay_plan`, `replay_apply`, `replay_end`, `replay_abort`. A rejected `step` is a tool error with the cause and the call to make again. The tools of the old protocol are not served.
+The tools are `step` (`intent`, `group`, and the build configurations), `undo`, `tag` (`commit`),
+`results` (the `status` command), and `verify`. A rejected `step` is a tool error with the cause
+and the call to make again.
 
 ### Build configurations and feature sets
 

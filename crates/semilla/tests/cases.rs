@@ -467,17 +467,9 @@ impl Run {
         text
     }
 
-    /// The final text of the run. [R106.30-1] The map of pass A that `--early-map` prints on the
-    /// error output before the build is not final, so no property reads it.
+    /// The final text of the run: the output, then the error output.
     fn all(&self) -> String {
-        let early = self
-            .stderr
-            .split_once("pass A: the map;")
-            .and_then(|(before, rest)| Some((before, rest.split_once("pass A: end of the map\n")?.1)));
-        match early {
-            Some((before, after)) => format!("{}{before}{after}", self.stdout),
-            None => format!("{}{}", self.stdout, self.stderr),
-        }
+        format!("{}{}", self.stdout, self.stderr)
     }
 }
 
@@ -1056,7 +1048,7 @@ impl Work {
             && !list.is_empty()
             && args
                 .first()
-                .is_some_and(|name| ["step", "tag", "status", "review", "verify", "expand", "intent", "ui", "load"].contains(&name.as_str()))
+                .is_some_and(|name| ["step", "tag", "status", "review", "verify", "expand", "ui", "load"].contains(&name.as_str()))
         {
             command.arg("--configuration").arg(list);
         }

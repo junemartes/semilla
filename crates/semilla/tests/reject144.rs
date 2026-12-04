@@ -151,25 +151,23 @@ fn an_intent_file_that_the_check_does_not_accept_is_rejected_as_before() {
 }
 
 #[test]
-fn a_removed_option_is_one_error_line_also_with_an_intent_file() {
+fn a_removed_option_is_an_unknown_argument_also_with_an_intent_file() {
     let repo = Repo::new();
     repo.write("src/lib.rs", NEW);
-    let options: [&[&str]; 4] = [&["--same", "rename a b"], &["--reason", "a=b"], &["--fast"], &["--early-map"]];
+    repo.write(".semilla/intent/step.intent", MAPPED);
+    let options: [&[&str]; 5] = [
+        &["--same", "rename a b"],
+        &["--reason", "a=b"],
+        &["--fast"],
+        &["--early-map"],
+        &["--tree"],
+    ];
     for option in options {
         let args: Vec<&str> = ["step", "the change"].iter().chain(option.iter()).copied().collect();
         let (text, error) = repo.run(&args, 2);
         assert!(text.is_empty(), "{text}");
-        assert_eq!(
-            error.trim_end(),
-            format!(
-                "error: `{}`: the option is removed; state each edit in the tree intent file `.semilla/intent/step.intent`",
-                option[0]
-            ),
-        );
+        assert!(error.contains(&format!("unexpected argument '{}'", option[0])), "{error}");
     }
-    repo.write(".semilla/intent/step.intent", MAPPED);
-    let (_, error) = repo.run(&["step", "the change", "--tree"], 2);
-    assert!(error.contains("`--tree`: the option is removed"), "{error}");
 }
 
 /// A running MCP server of the repository.
@@ -234,12 +232,10 @@ fn the_mcp_tool_step_gives_the_same_reject() {
     let (error, text) = mcp.step(&serde_json::json!({"intent": "the change"}));
     assert!(error, "{text}");
     assert_reject(text.strip_prefix("error: ").unwrap_or_default(), 0);
-    // An empty list of a removed argument gives no option.
-    let (error, text) = mcp.step(&serde_json::json!({"intent": "the change", "same": []}));
+    // The tool reads no argument of a typed statement: `same` changes nothing.
+    let (error, text) = mcp.step(&serde_json::json!({"intent": "the change", "same": ["rename a b"]}));
     assert!(error, "{text}");
     assert_reject(text.strip_prefix("error: ").unwrap_or_default(), 0);
-    let (error, text) = mcp.step(&serde_json::json!({"intent": "the change", "same": ["rename a b"]}));
-    assert!(error && text.contains("`same`: the option is removed"), "{text}");
     mcp.end();
 }
 

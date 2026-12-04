@@ -4975,6 +4975,8 @@ Date: 2026-11-21. The coordinator verified batch 9a4 and found five defects of t
 
 ## 54. Batch 9b: the facts of the agent, the gap list, and the full text
 
+Removed: see section 144.
+
 Date: 2026-11-22. This batch is the code of section 48, with the facts of the syntax tree (49) in place of the compiled difference. The compiled check (`--compiled`) is an option and has no change. No rule of sections 50 to 53 and no rule of phase 2 has a change.
 
 ### 54.1 The decisions of the user
@@ -6829,6 +6831,8 @@ The other places that joined the records of two targets, or that chose by the or
 **Two folders.** The same binaries in two folders give the same output on the fixture. On `winnow`, 10b4 gives 18 different lines; 10b5 gives one: the list `reached through` of one group of reached bodies (and the seconds of the budget). A run again in one folder gives the same output, so a part of the walk still depends on the folders. Open question: its cause.
 
 ## 62. Batch 10t: a tag after the commit
+
+Removed: see section 144.
 
 The user (2026-11-23):
 
@@ -17122,12 +17126,11 @@ other form of the intent.
    The exit code is 1, as for each rejected step. The MCP tool `step` gives the same text as an
    error. A step with an empty diff keeps its error. Semilla does not read a typed intent file
    (`.semilla/intent/step.rs`): with no tree intent file, the step is rejected.
-2. [R144-1] **An option of a typed statement is removed.** A step with `--intent`, `--same`,
-   `--change`, `--claim`, `--reason`, `--tag`, `--tree`, `--early-map`, or `--fast` (MCP:
-   `intent_files`, `same`, `change`, `claims`, `reasons`, `tags`, `tree`, `fast`) stops with
-   one error line that names the option. No option of these works on a step with a tree intent
-   file: the first six were an error with the file, and the step with the file did not read
-   the last three. An empty list in the MCP tool gives no option.
+2. [R144-1] **An option of a typed statement is not an option.** The command line of
+   `semilla step` has no `--intent`, `--same`, `--change`, `--claim`, `--reason`, `--tag`,
+   `--tree`, `--early-map`, or `--fast`: such an option is an unknown argument of the command
+   line (exit code 2). The schema of the MCP tool `step` has no `intent_files`, `same`,
+   `change`, `claims`, `reasons`, `tags`, `tree`, or `fast`: the tool reads no such argument.
 
 ### 144.2 What goes
 
@@ -17153,3 +17156,29 @@ and the dead code of the other crates. Two known parts of that dead code:
 - The gate of the claim templates in the check of a tree step: the first `status --wait` of a
   tree step runs it (the pair of the intent check, the second build of the old tree, the
   compile of the intent crate), but a tree step has no typed claim.
+
+### 144.4 Removal part 3: the typed input
+
+The rule for each command and option: it stays only if it has a meaning for a step with a tree
+intent file.
+
+- **What goes.** The commands `fact`, `remaining`, `intent check`, `intent explain`, `ops`,
+  `replay`, `pair refuse`, `pair unrefuse`, and the hidden commands of the old protocol
+  (`old-step`, `claim`, `unclaim`, `reason`, `anchor`, `check`, `suggest-claims`, `group`,
+  `subgroups`, `show`). The tag after the commit (design 62): a commit with no change set of
+  the session, a range `A..B`, and `--again`. The option `--tree` of `intent doc`. The MCP tools
+  `fact`, `remaining`, `ops`, `pair_refuse`, and the six `replay_*` tools, and the argument
+  `again` of the tool `tag`. The place `fN` (a fact number) of `expand`.
+- **What goes with them.** The store of the result of the change set after the output of a
+  step (R96.9-1): no step sets it. The gate of the claim templates in the crate `semilla`
+  (R87.1-1): the check of a stored tree step compiles no intent crate for templates. The fields
+  of the session that only the removed commands set: the replay, the commit of a replay, the
+  last claim number, and the steps of `--fast`.
+- **What stays.** `step` (`INTENT`, `--group`, and the hidden lines of the removed mode
+  options), `undo`, `status`, `review`, `verify`, `expand`, `index`, `cache`, `tag` (the change
+  set of the session, default `HEAD`), `load`, `ui`, `mcp`, `worker`, and `intent doc` (the
+  guide of the tree intent file). The MCP tools `step` (`intent`, `group`, the build
+  configurations), `undo`, `tag` (`commit`), `results`, and `verify`.
+- **A text for two intent files.** The error of a step with a tree intent file and a typed
+  intent file names the two files; it does not name `--intent`.
+

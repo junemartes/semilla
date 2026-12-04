@@ -14,14 +14,12 @@ macro_rules! eprintln {
     ($($arg:tt)*) => { std::eprintln!("{}", semilla_core::text::block(&format!($($arg)*))) };
 }
 
-mod aftertag;
 mod app;
 mod background;
 mod buildcheck;
 mod buildcode;
 mod commands;
 mod configs;
-mod gate;
 mod git;
 mod intentcrate;
 mod live;
@@ -29,10 +27,8 @@ mod mcp;
 mod num;
 mod onestep;
 mod oracle;
-mod plan;
 mod recstore;
 mod relocate;
-mod replay;
 mod store;
 
 use std::path::PathBuf;
@@ -48,7 +44,7 @@ use crate::app::App;
     name = "semilla",
     version,
     about = "Verified semantic changes for code review.",
-    after_help = "The loop: edit the code, then `semilla step \"<intent>\"`. At the end: `git commit`, then `semilla tag`.\nThe commands of the old protocol are hidden. Only a replay by hand uses them (see `README.md`)."
+    after_help = "The loop: edit the code, write the tree intent file `.semilla/intent/step.intent`, then `semilla step \"<intent>\"`. At the end: `git commit`, then `semilla tag`."
 )]
 // Each bool is a flag of the command line.
 #[allow(clippy::struct_excessive_bools)]
@@ -94,23 +90,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Rebuild finished work as a series of checked steps.
-    #[command(display_order = 20)]
-    Replay {
-        #[command(subcommand)]
-        action: ReplayAction,
-    },
-    /// Refuse a pair warning (a removed and an added item that look like one changed item).
-    #[command(display_order = 21)]
-    Pair {
-        #[command(subcommand)]
-        action: PairAction,
-    },
-    /// Check and store one step: `semilla step "<intent>" [--group T] [--claim '…'] [--reason 'ANCHOR=TEXT']`.
+    /// Check and store one step: `semilla step "<intent>" [--group T]`.
     ///
-    /// The first argument is always the intent. `step` has no subcommand (batch 5g): each word is
-    /// a valid intent, also `edit` or `end`. Each step builds the two trees and has their MIR
-    /// (design 83). The build is also the build check: a step that does not build is not stored.
+    /// The first argument is always the intent. `step` has no subcommand: each word is a valid
+    /// intent, also `edit` or `end`. The step reads the tree intent file
+    /// `.semilla/intent/step.intent` (design 137, 144) and runs the build check: a step whose file
+    /// does not give `EQUAL`, or whose code does not build, is not stored.
     #[command(display_order = 1)]
     Step {
         /// The intent of the step.
@@ -118,139 +103,14 @@ enum Command {
         /// The group title. Steps with the same title make one group.
         #[arg(long)]
         group: Option<String>,
-        /// An explicit claim: `OP ANCHOR key=value …`. The anchor can be `FILE:LINE[:COLUMN]`.
-        #[arg(long = "claim")]
-        claims: Vec<String>,
-        /// A fact of the agent: an exact change that keeps the form. `rename OLD NEW`,
-        /// `move FROM TO`, `rewrite FROM => TO` (a pattern of the syntax tree; `$name` is a
-        /// variable for one expression), `extract BODY CALLEE` (a region of the old body is the
-        /// new callee), or `inline BODY CALLEE` (the new body has the code of the old callee;
-        /// design 94: Semilla puts the MIR of the callee in at the call). Design 104: a side of
-        /// `extract` and `inline` can be a list `A,B` (a map of code across functions). A false
-        /// fact rejects the step.
-        #[arg(long = "same")]
-        same: Vec<String>,
-        /// A text on a file that is not Rust code: `FILE[,FILE]=TEXT`. Semilla checks that each
-        /// file has an edit. It does not check the sentence. On Rust code the text is not a
-        /// statement (the result `removed`): state each edit with its form in an intent file.
-        #[arg(long = "change")]
-        change: Vec<String>,
-        /// An intent file (design 67): a Rust file of claims outside the production code, for
-        /// example `.semilla/intent/step.rs`. Each claim is a function with an attribute
-        /// (`#[same(ITEM)]`, `#[change(ITEM)]`, `#[different(ITEM)]`, `#[rename(A, B)]`,
-        /// `#[moved(A, B)]`, `#[rewrite(A, B)]`). The step stores the text of the file.
-        /// `semilla intent check FILE` checks the references and the types first. A false claim
-        /// rejects the step. Each claim template of the step output passes that check (design
-        /// 87): a template that the check rejects is `no template: CAUSE`. A body with a
-        /// `#[new]` or `#[removed]` claim is "with a claim that is checked later".
-        #[arg(long = "intent")]
-        intent_files: Vec<PathBuf>,
-        /// A tag of the agent: a name for a part of the step. `PLACE[,PLACE]=NAME`. A place is
-        /// `FILE:LINE` or `FILE:START-END` (lines of the new tree), `FILE:-START-END` (lines of
-        /// the old tree, for a deleted text), or `FILE` (the full file). The two sides of a
-        /// hunk header also work: `FILE:+START,COUNT` and `FILE:-START,COUNT` (a count of 0
-        /// is valid). The hunks are the hunks of this command, which the step output prints
-        /// with the two trees of the step:
-        /// `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color OLD_TREE NEW_TREE`.
-        /// A place selects the changed lines in its lines. A place with one full side of a
-        /// hunk selects the two sides of the hunk. A tag has each fact whose lines are
-        /// selected lines. A fact with only a part of its lines in the tag shows with the
-        /// mark "in part". A tag is not a fact: it changes no fact, no gap, and no result.
-        /// Semilla does not check the name.
-        #[arg(long = "tag")]
-        tag: Vec<String>,
-        /// The reason for a fact in the spotlight: `ANCHOR=TEXT`. One reason can cover each open
-        /// spotlight of one kind in the step: `kind:KIND=TEXT`. The kinds: `cfg-attribute`,
-        /// `new-attribute`, `changed-attribute`, `inactive-code`, `indirect-change`,
-        /// `changed-macro`, `build-input`, `build-setting`, `manifest-key`, `package-setting`,
-        /// `new-dependency`, `dependency-features`, `dependency-setting`, `other-file`. A changed
-        /// file of build code needs its own reason. A reason is a text, and a text confirms
-        /// nothing on Rust code (R130-18): a reason whose key names only spotlights of Rust code
-        /// is removed (the step keeps no text). The form of the edit that the proposal prints
-        /// confirms such a spotlight; a spotlight with no changed line needs no answer.
-        #[arg(long = "reason")]
-        reasons: Vec<String>,
-        /// Also print the change tree.
-        #[arg(long)]
-        tree: bool,
         /// A removed option (design 83): each step builds the two trees and has their MIR.
         #[arg(long, hide = true)]
         compiled: bool,
         /// A removed option (design 83): each step runs the build check.
         #[arg(long = "no-check", hide = true)]
         no_check: bool,
-        /// Run phase 1 now, and the compare of the compiled code (phase 2) in the background (for
-        /// a large project).
-        #[arg(long)]
-        fast: bool,
-        /// Print the map of pass A (the syntax and the intent file, no compiled code) on the
-        /// error output before the compiled check ends. A terminal gets it with no option. The
-        /// final text of the step does not change.
-        #[arg(long = "early-map")]
-        early_map: bool,
     },
-    /// Add facts of the agent to a stored step: `semilla fact --intent FILE`, `--same '…'`.
-    ///
-    /// The step is the last stored step, or `--step N`. No build check runs again: the trees
-    /// of the step do not change. A false fact stores nothing. With `--commit`, the step is a
-    /// step of the note of a tagged commit (design 62), and `--reason` adds the reason for a
-    /// fact in the spotlight.
-    #[command(display_order = 2)]
-    Fact {
-        /// The number of the stored step. The default is the last stored step.
-        #[arg(long)]
-        step: Option<usize>,
-        /// Add to the note of this tagged commit, not to the session.
-        #[arg(long)]
-        commit: Option<String>,
-        /// The reason for a fact in the spotlight, `KEY=TEXT` (the keys that `semilla step`,
-        /// `semilla status`, and `semilla tag` print), for a stored step or for the note of a
-        /// commit. A reason that belongs to no fact stores nothing. A reason on Rust code is
-        /// removed: it stores nothing and rejects nothing (R130-18).
-        #[arg(long = "reason")]
-        reasons: Vec<String>,
-        /// `rename OLD NEW`, `move FROM TO`, `rewrite FROM => TO`, `extract BODY CALLEE`, or
-        /// `inline BODY CALLEE` (see `semilla step --help`).
-        #[arg(long = "same")]
-        same: Vec<String>,
-        /// `FILE[,FILE]=TEXT`: a text on a file that is not Rust code (see `semilla step --help`).
-        #[arg(long = "change")]
-        change: Vec<String>,
-        /// `PLACE[,PLACE]=NAME`: a tag, a name for a part of the step (see `semilla step --help`).
-        #[arg(long = "tag")]
-        tag: Vec<String>,
-        /// An intent file (see `semilla step --help`). A file with the path of a stored file
-        /// replaces it.
-        #[arg(long = "intent")]
-        intent_files: Vec<PathBuf>,
-        /// Check the stored claims of the intent files of the step again (design 67, part D).
-        #[arg(long)]
-        again: bool,
-    },
-    /// [R102.7-4] The remaining diff of a stored step (design 102): the changed lines that
-    /// nothing explains, by file and by item, each hunk with its cause and a statement that
-    /// explains it. No build runs. With `--intent FILE`, the stored step is checked again with
-    /// the intent file (it replaces a stored file with the same path); nothing is stored. The
-    /// check uses the build configurations of the stored step; an option of the build
-    /// configurations (`--features a`) replaces them for this check only (then a build can run).
-    /// The exit code is 1 if a statement of the file is false.
-    #[command(display_order = 3)]
-    Remaining {
-        /// The number of the stored step. The default is the last stored step.
-        #[arg(long)]
-        step: Option<usize>,
-        /// An intent file to check on the stored step (nothing is stored).
-        #[arg(long = "intent")]
-        intent_files: Vec<PathBuf>,
-        /// Also print the one list: each entry with its source and its state.
-        #[arg(long)]
-        full: bool,
-        /// Print the JSON.
-        #[arg(long)]
-        json: bool,
-    },
-    /// The intent files (design 67): `semilla intent check [FILE]` gives the parse errors, the
-    /// reference errors, and the type errors of the claims, with the candidates.
+    /// The tree intent file: `semilla intent doc` prints its guide.
     #[command(display_order = 7)]
     Intent {
         #[command(subcommand)]
@@ -259,54 +119,6 @@ enum Command {
     /// Remove the last stored step (the working tree keeps its changes).
     #[command(display_order = 2)]
     Undo,
-    /// (old protocol, for the replay) Open and end a step by hand: `semilla old-step begin "<intent>"`, `semilla old-step end`.
-    #[command(hide = true, name = "old-step")]
-    OldStep {
-        #[command(subcommand)]
-        action: StepAction,
-    },
-    /// (old protocol, for the replay) Add a claim to the open step: `semilla claim add-if --at demo::f/S0 cond="x > 0"`.
-    #[command(hide = true)]
-    Claim {
-        op: String,
-        #[arg(long)]
-        at: Option<String>,
-        /// Arguments as `key=value`. A value that is valid JSON (a number, a list) stays JSON.
-        args: Vec<String>,
-    },
-    /// (old protocol, for the replay) Remove a claim from the open step.
-    #[command(hide = true)]
-    Unclaim { id: String },
-    /// (old protocol, for the replay) Give the reason for a fact in the spotlight: `semilla reason --at ANCHOR "text"`. The
-    /// reason is free text for the reviewer, stored with the open step. An empty text removes it.
-    /// The check of the step removes a reason on Rust code (R130-18).
-    #[command(hide = true)]
-    Reason {
-        #[arg(long)]
-        at: String,
-        text: String,
-    },
-    /// (old protocol, for the replay) Print the anchor at a file position: `semilla anchor src/lib.rs:12[:8]`.
-    #[command(hide = true)]
-    Anchor {
-        position: String,
-        /// Read the position in the tree before the open step (for claims on existing code).
-        #[arg(long)]
-        before: bool,
-        /// Go this many levels up from the lowest node (for example from `cond/lhs` to `cond`).
-        #[arg(long, default_value_t = 0)]
-        up: usize,
-    },
-    /// (old protocol, for the replay) Verify one step (default: the last or open step). Without `--full`, only phase 1 runs:
-    /// the syntax checks; the compare results are pending and the MIR checks run in the background.
-    #[command(hide = true)]
-    Check {
-        #[arg(long)]
-        step: Option<usize>,
-        /// Also run phase 2 now (the MIR checks).
-        #[arg(long)]
-        full: bool,
-    },
     /// Show the check of the session, or of a tagged commit. Phase 1 runs again. Phase 2 comes
     /// only from a check on this machine (else it starts now), and with a commit the command
     /// waits for it (at most 600 seconds). An empty change set starts no build.
@@ -380,45 +192,20 @@ enum Command {
         #[arg(long, hide = true, conflicts_with = "no_build_code")]
         trust_build_code: bool,
     },
-    /// (old protocol, for the replay) Suggest claims for the uncovered changes of the last step.
-    #[command(hide = true)]
-    SuggestClaims,
-    /// (old protocol, for the replay) Declare a group.
-    #[command(hide = true)]
-    Group {
-        id: String,
-        #[arg(long)]
-        kind: String,
-        #[arg(long)]
-        title: String,
-        #[arg(long, default_value = "")]
-        why: String,
-        /// The step indexes, for example `0,1`.
-        #[arg(long, value_delimiter = ',')]
-        steps: Vec<usize>,
-    },
-    /// (old protocol, for the replay) Show the subgroup suggestion of a group, or set the layout from a JSON file.
-    #[command(hide = true)]
-    Subgroups {
-        group: String,
-        #[arg(long)]
-        set: Option<PathBuf>,
-    },
     /// Print the expansion of each macro call at a place, before and after the step, with a
     /// line diff (design 63): `semilla expand src/lib.rs:4`, `semilla expand shop::price`,
     /// `semilla expand base!` (each call of the macro, also through a different macro).
-    /// `semilla expand f3 --step 0` prints each text of the fact `f3` in full (R71.1-1), and
     /// `semilla expand --step 0` prints the full text of the step (R76.1-1): a line with a cut
-    /// names one of these commands.
+    /// names this command.
     ///
-    /// The default step is the working tree against `HEAD` (for a fact and for a step: the
-    /// working tree against the last stored step). A step is a stored step of the session, the
+    /// The default step is the working tree against `HEAD` (for a step: the working tree
+    /// against the last stored step). A step is a stored step of the session, the
     /// step that the last `semilla step` printed and did not store, or with `--commit` a step of
     /// the note of a commit. The command builds the compiled records only if the cache has no
     /// record of the two trees.
     Expand {
-        /// `FILE:LINE` (`FILE:-LINE` for a line of the old tree), an item path, a macro name
-        /// with `!`, or a fact number (`f3`). With no place: the full text of the step.
+        /// `FILE:LINE` (`FILE:-LINE` for a line of the old tree), an item path, or a macro name
+        /// with `!`. With no place: the full text of the step.
         place: Option<String>,
         /// A step of the session (a stored step, or the step that the last `semilla step`
         /// printed and did not store), or with `--commit` a step of the note of the commit.
@@ -450,20 +237,11 @@ enum Command {
         #[arg(long)]
         clean: bool,
     },
-    /// (old protocol, for the replay) Print the change tree.
-    #[command(hide = true)]
-    Show,
-    /// After `git commit`: the final check with the result and the git note (default HEAD).
-    ///
-    /// A commit with no change set of the agent gets a tag after the commit (design 62): one step
-    /// from the tree of the first parent to the tree of the commit, with the facts of `semilla
-    /// step`. `A..B` tags each commit of the first-parent chain from A (not included) to B. The
-    /// command changes no file, not the index, not HEAD, and not the session: it writes only the
-    /// git note. An open item (a spotlight with no reason, a build that fails) does not stop the
-    /// tag; the exit code is then 1, and `semilla fact --commit` adds the reasons.
+    /// After `git commit`: the final check of the change set of the session, with the result
+    /// and the git note on the commit (default HEAD).
     #[command(display_order = 3)]
     Tag {
-        /// A commit (default HEAD), or a range `A..B`.
+        /// A commit (default HEAD).
         commit: Option<String>,
         /// A removed option (design 83).
         #[arg(long, hide = true)]
@@ -471,10 +249,6 @@ enum Command {
         /// A removed option (design 83).
         #[arg(long = "no-check", hide = true)]
         no_check: bool,
-        /// A tag after the commit: make the note of a commit again. The facts, the tags, and the
-        /// reasons of the agent stay; the output names each one that does not hold.
-        #[arg(long)]
-        again: bool,
     },
     /// Load the change set of a tagged commit for a review.
     Load { commit: String },
@@ -492,116 +266,14 @@ enum Command {
     },
     /// Serve the agent tools over MCP (stdio).
     Mcp,
-    /// Print the optional claims, or the details of one.
-    #[command(display_order = 6)]
-    Ops { name: Option<String> },
 }
 
 #[derive(Subcommand)]
 enum IntentAction {
-    /// Compile the intent files with rustc against the two versions (design 78): the errors of
-    /// rustc (with their codes, the caret, and the suggestions), then the errors of Semilla for
-    /// the meaning of the attributes. The default files: each `.rs` file of
-    /// `.semilla/intent/`. The default step: the working tree against `HEAD`. The command
-    /// builds the two trees only if the cache has no build of them. It runs no claim check:
-    /// `semilla step --intent FILE` gives the results. The intent crate compiles against a
-    /// checked build configuration: of the stored step with `--step N`, else of the options of
-    /// the build configurations (`--features a`; the default is `dev`). An option of the list
-    /// replaces the list of a stored step for this check only.
-    Check {
-        /// The intent files.
-        files: Vec<PathBuf>,
-        /// A stored step of the session.
-        #[arg(long)]
-        step: Option<usize>,
-        /// The same data as JSON.
-        #[arg(long)]
-        json: bool,
-    },
-    /// The documentation of the method form of the intent file (design 105): the guide, the type
-    /// `Behavior`, and each method of `Step` with its meaning, its check, its output, and an
-    /// example. Plain text: no network and no browser.
-    Doc {
-        /// [R137-4] Print the guide of the tree intent file (`.semilla/intent/step.intent`, a
-        /// list of transformations of the old syntax tree, design 137).
-        #[arg(long)]
-        tree: bool,
-    },
-    /// The long text of a code: a code of Semilla (`S0107`) or of rustc (`E0425`).
-    Explain {
-        /// The code.
-        code: String,
-    },
-}
-
-#[derive(Subcommand)]
-enum PairAction {
-    /// Say why the removed item and the added item are really two items.
-    Refuse {
-        old: String,
-        new: String,
-        #[arg(long)]
-        reason: String,
-    },
-    /// Remove a refusal.
-    Unrefuse { old: String, new: String },
-}
-
-#[derive(Subcommand)]
-enum ReplayAction {
-    /// Save the work (or a commit) as the target, and put the base tree in the working tree.
-    Begin {
-        /// Replay this commit. The base is its parent.
-        #[arg(long)]
-        commit: Option<String>,
-    },
-    /// List the hunks that remain between the working tree and the target.
-    Status,
-    /// Write a draft plan of all steps (JSON), from the base to the target.
-    Plan {
-        /// The plan file (default `.semilla/plan.json`). `-` prints the plan.
-        #[arg(long)]
-        out: Option<PathBuf>,
-    },
-    /// Apply a whole plan: start again from the base, run each step, and check the change set.
-    Apply {
-        /// The plan file (default `.semilla/plan.json`).
-        plan: Option<PathBuf>,
-        /// Also run phase 2 now (the MIR checks), and wait for it.
-        #[arg(long)]
-        full: bool,
-        /// A removed option (design 83).
-        #[arg(long = "no-check", hide = true)]
-        no_check: bool,
-    },
-    /// Copy a part of the target into the working tree: `FILE`, `FILE:LINE`, `FILE:START-END`
-    /// (target lines), or an item path.
-    Take { spec: Vec<String> },
-    /// End the replay. The working tree must be the target.
-    End,
-    /// Stop the replay, remove its steps, and restore the working tree.
-    Abort,
-}
-
-#[derive(Subcommand)]
-enum StepAction {
-    /// Start a step.
-    Begin { intent: String },
-    /// End the open step.
-    End {
-        /// A removed option (design 83).
-        #[arg(long = "no-check", hide = true)]
-        no_check: bool,
-    },
-    /// Open the last step again, to fix its claims.
-    Reopen,
-    /// Change the intent of the open step.
-    Edit {
-        #[arg(long)]
-        intent: Option<String>,
-    },
-    /// Remove the open step when it has no change, or the last step when it is empty.
-    Drop,
+    /// [R137-4] The guide of the tree intent file (`.semilla/intent/step.intent`, a list of
+    /// transformations of the old syntax tree, design 137). Plain text: no network and no
+    /// browser.
+    Doc,
 }
 
 /// Prints the time of a phase to stderr when `SEMILLA_TIMING` is set.
@@ -676,20 +348,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// True if a phase 1 report has no problem except the pending body proofs. A false fact of the
-/// agent is a problem, as for `semilla step` (design 54.13).
-fn phase1_ok(report: &semilla_core::Report) -> bool {
-    report.organization.is_empty()
-        && report.steps.iter().all(|step| {
-            step.errors.is_empty()
-                && step.uncovered.is_empty()
-                && !step.facts.iter().any(semilla_core::report::Fact::open_spotlight)
-                && step.claims.iter().all(|c| c.status.is_verified() || c.status.is_pending())
-                && step.agent_facts.iter().all(|fact| !fact.rejects())
-                && step.tags.iter().all(|tag| tag.error.is_none())
-        })
-}
-
 /// What a command does with changed build code (design 28). Each command runs it in the
 /// sandbox. A command with `--no-build-code` does not run it.
 fn command_mode(command: &Command) -> buildcode::Mode {
@@ -710,13 +368,8 @@ fn is_reviewer_command(command: &Command) -> bool {
     !matches!(
         command,
         Command::Step { .. }
-            | Command::Fact { .. }
-            | Command::Remaining { .. }
             | Command::Undo
-            | Command::OldStep { .. }
-            | Command::Check { .. }
             | Command::Tag { .. }
-            | Command::Replay { .. }
             | Command::Index
             | Command::Cache { .. }
             | Command::Worker
@@ -736,12 +389,6 @@ fn removed_option(command: &Command) -> Option<String> {
     let set = |name: &str| std::env::var(name).is_ok_and(|value| !value.is_empty() && value != "0");
     let (compiled, no_check) = match command {
         Command::Step { compiled, no_check, .. } | Command::Tag { compiled, no_check, .. } => (*compiled, *no_check),
-        Command::Replay {
-            action: ReplayAction::Apply { no_check, .. },
-        }
-        | Command::OldStep {
-            action: StepAction::End { no_check },
-        } => (false, *no_check),
         _ => (false, false),
     };
     let line = |what: &str, why: &str| Some(format!("{what} is gone (design 83): {why}. Remove it."));
@@ -755,18 +402,6 @@ fn removed_option(command: &Command) -> Option<String> {
         line("the variable `SEMILLA_NO_CHECK`", CHECK)
     } else {
         None
-    }
-}
-
-impl IntentAction {
-    /// The text of `semilla intent doc`: the guide of the tree intent file with `--tree`, else
-    /// the documentation of the method form.
-    fn doc(tree: bool) -> String {
-        if tree {
-            semilla_transform::GUIDE.to_string()
-        } else {
-            semilla_intent::methods::documentation()
-        }
     }
 }
 
@@ -810,12 +445,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
     if let Some(line) = removed_option(&cli.command) {
         anyhow::bail!("{line}");
     }
-    // [R105.2-1] The documentation of the method form needs no repository.
-    if let Command::Intent {
-        action: IntentAction::Doc { tree },
-    } = &cli.command
-    {
-        print!("{}", IntentAction::doc(*tree));
+    // [R137-4] The guide of the tree intent file needs no repository.
+    if let Command::Intent { action: IntentAction::Doc } = &cli.command {
+        print!("{}", semilla_transform::GUIDE);
         return Ok(ExitCode::SUCCESS);
     }
     if matches!(cli.command, Command::Mcp) {
@@ -837,21 +469,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
     // that checks stored steps checks them with the list of the option, for this check only.
     match (&cli.command, config_options) {
         (_, None) => {}
-        (Command::Step { .. } | Command::OldStep { .. } | Command::Replay { .. } | Command::Tag { .. }, Some(config_options)) => {
+        (Command::Step { .. } | Command::Tag { .. }, Some(config_options)) => {
             app.new_list = config_options;
         }
-        // [R107.1-3] `remaining` checks the stored step with the list of the option for this
-        // check only, as `status` does; with no option it uses the list of the stored step.
         (
             Command::Status { .. }
             | Command::Review { .. }
             | Command::Verify { .. }
             | Command::Ui { .. }
             | Command::Load { .. }
-            | Command::Expand { .. }
-            | Command::Intent { .. }
-            | Command::Check { .. }
-            | Command::Remaining { .. },
+            | Command::Expand { .. },
             Some(config_options),
         ) => configs::set_override(Some(config_options)),
         (_, Some(_)) => anyhow::bail!("{}", configs::form_error("this command takes no option of the build configurations")),

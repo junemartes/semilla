@@ -19,10 +19,6 @@ pub(super) struct StepTrees {
 impl App {
     /// The work of [`App::step_once`].
     pub(super) fn step_once_with(&mut self, request: &StepRequest) -> Result<(String, bool)> {
-        // [R144-1] An option of a typed statement is removed: the step names it and stops.
-        if let Some(option) = request.removed {
-            bail!("`{option}`: the option is removed; state each edit in the tree intent file `.semilla/intent/step.intent`");
-        }
         // [R137-2] A step with a tree intent file has its own path (design 137). [R144-1] A step
         // with no file is rejected.
         match self.tree_intent()? {
@@ -67,12 +63,7 @@ impl App {
         session.rejected = None;
         if session.open.is_some() {
             bail!(
-                "a step of the old protocol is open (the hidden command `old-step`, for the replay); end it with `semilla old-step end`, or remove it with `semilla old-step drop`"
-            );
-        }
-        if session.replay.is_some() {
-            bail!(
-                "a replay is in progress, and `semilla step` does not work in a replay; `semilla replay apply` runs the plan, and `semilla replay abort` stops the replay"
+                "the session has an open step: an earlier `semilla step` did not end; remove the file `.semilla/session.json` to start the change set again"
             );
         }
         let mut closed = None;

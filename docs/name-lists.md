@@ -126,9 +126,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla/src/git.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
 | `crates/semilla/src/git.rs` | `const SAFE_CONFIG` | tool | the git configuration that each command of Semilla sets |
 | `crates/semilla/src/git.rs` | `fn tree_entries "100644"` | tool | the file modes of git |
-| `crates/semilla/src/onestep.rs` | `const CLAIMS` | tool | the names of the claims of the one-step command (its own options) |
-| `crates/semilla/src/onestep.rs` | `const STORED_CLAIMS` | tool | the names of the stored claims of the one-step command (its own options) |
-| `crates/semilla/src/plan.rs` | `fn collapse_expression_claims "replace-expression"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla/src/relocate.rs` | `const NO_PLACE` | tool | the members of the body record of the Semilla driver with no place (its own record format, design 99.8) |
 | `crates/semilla-transform/src/addsite.rs` | `fn open_list "{"` | language | the open brackets of Rust (`{`, `(`, `[`), where an added node goes into an empty list |
 | `crates/semilla-transform/src/files.rs` | `fn item_head "#"` | language | the tokens of Rust before the kind of an item (attributes, visibility, qualifiers); the kind and the name of an added item come after them |

@@ -218,15 +218,6 @@ impl Summary<'_> {
         }
         for pair in &report.pairs {
             put_line(text, &format!("  ! pair: {}", pair.text()));
-            if pair.refusal.is_none() && pair.reviewer.is_none() {
-                put_line(
-                    text,
-                    &format!(
-                        "      if the two items are really different, run `semilla pair refuse '{}' '{}' --reason \"…\"` (in a replay plan: add it to `refusals`)",
-                        pair.old, pair.new
-                    ),
-                );
-            }
         }
         if let Some(lines) = report.lines_text() {
             put_line(text, &format!("  {lines}"));

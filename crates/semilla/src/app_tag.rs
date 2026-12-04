@@ -17,8 +17,6 @@ struct TagRun {
     set: ChangeSet,
     /// The commit of the closed change set of the session.
     tagged: Option<String>,
-    /// True when a replay is in progress.
-    replay: bool,
     /// After a rejected step, the fix is the step with its missing parts (batch 5x, part C).
     step_fix: String,
 }
@@ -30,9 +28,6 @@ impl App {
         run.check_tagged(self)?;
         run.check_parent(self)?;
         run.check_head(self)?;
-        if run.replay {
-            bail!("a replay is in progress; end it with `semilla replay end` first");
-        }
         let (verdict, line) = run.final_check(self)?;
         run.store(self, &verdict)?;
         Ok(run.tagged_text(self, &verdict, &line))
@@ -46,12 +41,7 @@ impl App {
         }
         let step_fix = session.step_fix();
         let rejected = session.rejected.is_some();
-        let Session {
-            changeset: set,
-            tagged,
-            replay,
-            ..
-        } = session;
+        let Session { changeset: set, tagged, .. } = session;
         if set.steps.is_empty() {
             if rejected {
                 bail!("the change set has no step. {step_fix}, then `git commit --amend --no-edit`, then `semilla tag`.");
@@ -67,7 +57,6 @@ impl App {
             parent_tree,
             set,
             tagged,
-            replay: replay.is_some(),
             step_fix,
         })
     }

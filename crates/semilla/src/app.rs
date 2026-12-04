@@ -11,7 +11,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use semilla_core::view::{FlowGraph, TreeNode, WorkspaceGraph};
-use semilla_core::{Anchor, ChangeSet, Claim, ClaimStatus, Compare, Group, GroupKind, Report, Step, Subgroup};
+use semilla_core::{ChangeSet, Claim, ClaimStatus, Compare, Group, GroupKind, Report, Step};
 use semilla_syntax::Workspace;
 use semilla_verify::{Options, StepOutcome};
 use serde::{Deserialize, Serialize};
@@ -19,12 +19,6 @@ use serde::{Deserialize, Serialize};
 use crate::buildcode::{BuildCode, Mode};
 use crate::git::Repo;
 use crate::oracle::NormalOracle;
-
-#[path = "app_remaining.rs"]
-mod remaining;
-
-#[path = "app_intentcheck.rs"]
-mod intentcheck;
 
 #[path = "app_confignote.rs"]
 mod confignote;
@@ -72,28 +66,12 @@ pub(crate) struct OpenStep {
     pub configurations: Option<Vec<String>>,
 }
 
-pub(crate) use semilla_core::ops::optional_args;
-
 /// The work in progress.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Session {
     pub changeset: ChangeSet,
     pub open: Option<OpenStep>,
-    /// The highest claim number so far, so that a removed claim ID is not used again.
-    #[serde(default)]
-    pub last_claim: usize,
-    /// The replay in progress (`replay begin`), if any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub replay: Option<crate::replay::Replay>,
-    /// The commit that the change set describes, when it is not the next commit
-    /// (`replay begin --commit`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub commit: Option<String>,
-    /// The steps that `step --fast` stored with a phase 1 result only. The value is the phase 2
-    /// state: `None` when no later command computed it, or the problems of the rejection.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub fast_steps: BTreeMap<usize, Option<String>>,
-    /// The commit that `tag` stored this change set on. A new replay can then replace the session.
+    /// The commit that `tag` stored this change set on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tagged: Option<String>,
     /// The last `semilla step`, if Semilla rejected it and no step came after it (batch 5x,
@@ -115,60 +93,6 @@ pub(crate) struct RejectedStep {
     /// full-text command of its output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<Step>,
-}
-
-/// [R102.7-4] The JSON of `semilla remaining --json` and of the MCP tool `remaining` (design 102):
-/// the counts of the groups, the sentences, the state of each entry, and the remaining hunks.
-/// [R107.6-1] The start of the last line of `semilla remaining --intent FILE` with a false
-/// statement.
-pub(crate) const FALSE_LINE: &str = "false statements: ";
-
-/// [R107.6-1] The last line of `semilla remaining --intent FILE` when a statement of the file is
-/// false: the count and the places. `None`: no file, or no false statement.
-pub(crate) fn false_line(report: &semilla_core::report::StepReport, intent: &[semilla_core::IntentFile]) -> Option<String> {
-    if intent.is_empty() {
-        return None;
-    }
-    let found: Vec<String> = report
-        .method_calls
-        .iter()
-        .filter(|statement| statement.rejects() && intent.iter().any(|file| file.path == statement.file))
-        .map(|statement| format!("{}:{}", statement.file, statement.line))
-        .collect();
-    (!found.is_empty()).then(|| {
-        format!(
-            "{FALSE_LINE}{} ({}); the exit code is 1: correct each one, then run the command again",
-            found.len(),
-            found.join(", ")
-        )
-    })
-}
-
-pub(crate) fn remaining_json(report: &semilla_core::report::StepReport) -> serde_json::Value {
-    use semilla_core::explain::Group;
-    // [R138-3] An accepted tree intent file states each changed line: no line remains.
-    if let Some(form) = &report.tree {
-        return serde_json::json!({"step": report.step, "tree_intent": form.path, "result": form.result, "changed_lines": form.changed_lines, "remaining_lines": 0, "proposed": 0, "proposals": 0, "entries": [], "remaining": []});
-    }
-    let explained = semilla_core::explain::explain(report);
-    let entries: Vec<serde_json::Value> = report.facts.iter().map(|fact| serde_json::json!({"id": fact.id, "kind": fact.kind.map(semilla_core::EntryKind::name), "source": if fact.source.is_empty() { vec!["Semilla".to_string()] } else { fact.source.clone() }, "state": fact.state, "lines": fact.positions.iter().map(semilla_core::Position::text).collect::<Vec<_>>()})).collect();
-    serde_json::json!({
-        "step": report.step,
-        "coverage": semilla_core::explain::coverage_line(report, &explained),
-        "changed_lines": explained.lines.len(),
-        "derived": explained.count(Group::Derived),
-        "follows": explained.follows(),
-        "form": explained.count(Group::Form),
-        "sentence_only": explained.count(Group::Sentence),
-        "remaining_lines": explained.count(Group::Remaining),
-        "proposed": explained.count(Group::Proposed),
-        "proposals": semilla_core::explain::proposal_count(&explained),
-        "after_intent": semilla_core::explain::after_intent(&explained),
-        "sentences": report.sentences.iter().map(|sentence| serde_json::json!({"id": sentence.id, "scope": sentence.scope, "text": sentence.text, "only": explained.lines.iter().filter(|line| line.group == Group::Sentence && line.by == sentence.id).count()})).collect::<Vec<_>>(),
-        "entries": entries,
-        "remaining": report.remaining,
-        "lines": explained.lines,
-    })
 }
 
 /// The record of the text that a command printed for one step (R76.1-1): the report of the
@@ -228,8 +152,6 @@ pub(crate) struct App {
     /// [R85.2-1] The list of the build configurations of a new step of this command (design 85):
     /// the entries of the options. Empty: no option, so the step has the default list.
     pub new_list: Vec<String>,
-    /// [R96.9-1] The change set whose result `semilla step` stores after its output (design 96).
-    pub(crate) deferred: Option<ChangeSet>,
     /// [R96.10-1] The oracle of the checks of this command, by the build code state, the mode,
     /// and the state "after the commit": a second check of a step (a derived identity, a
     /// `--reason` with two `=`) reads the builds, the records, and the compares of the first one
@@ -427,10 +349,6 @@ impl semilla_verify::BodyOracle for Guard<'_> {
                     .map(|units| ExpansionUnit::name_index(&units))
             })),
         }
-    }
-
-    fn check_templates(&self, step: &Step, asks: &[semilla_verify::template::Ask]) -> Option<Vec<semilla_verify::template::Verdict>> {
-        self.on(step).and_then(|inner| inner.check_templates(step, asks))
     }
 
     fn code_maps(
@@ -673,33 +591,6 @@ fn later_claims(set: &ChangeSet, all: &[Step], bodies: &impl semilla_verify::Bod
     }
 }
 
-/// The stored reads of the intent claims of a report (design 67, part D): `ID PATH HASH`.
-/// [R78.3-4] `semilla intent explain CODE`: the long text of a code of Semilla, or the text of
-/// rustc for a code of rustc.
-pub(crate) fn intent_explain(code: &str) -> Result<String> {
-    if let Some(text) = semilla_intent::heads::explain(code) {
-        return Ok(text);
-    }
-    let root = semilla_normal::cargo::toolchain_root()?;
-    let mut command = std::process::Command::new(root.join("bin/rustc"));
-    semilla_normal::cargo::build_environment(&mut command, &root, None);
-    let output = command.arg("--explain").arg(code).output().context("cannot start rustc")?;
-    if !output.status.success() {
-        bail!(
-            "`{code}` is not a code of Semilla ({}) or of rustc",
-            semilla_intent::heads::CODES.iter().map(|row| row.code).collect::<Vec<_>>().join(", ")
-        );
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-pub(crate) fn intent_reads(step: &semilla_core::report::StepReport) -> Vec<String> {
-    step.intent_claims
-        .iter()
-        .flat_map(|claim| claim.reads.iter().map(move |read| format!("{} {read}", claim.id)))
-        .collect()
-}
-
 /// The problems of a rejected step, one text for each: a claim that is not verified, a false
 /// fact of the agent, an error, a change with no fact.
 pub(crate) fn step_problems(step: &semilla_core::report::StepReport) -> Vec<String> {
@@ -916,16 +807,6 @@ impl OpenItems {
             items.uncovered += step.uncovered.len();
         }
         items
-    }
-
-    /// Adds the items of a different commit (a range, design 62).
-    pub(crate) fn add(&mut self, other: &OpenItems) {
-        self.spotlights += other.spotlights;
-        self.failed_builds += other.failed_builds;
-        self.builds_not_run += other.builds_not_run;
-        self.configs += other.configs;
-        self.errors += other.errors;
-        self.uncovered += other.uncovered;
     }
 
     /// One text for each kind with an item: `2 open spotlights`.
@@ -1314,7 +1195,6 @@ impl App {
             mode: Mode::default(),
             trusted_bases: std::cell::RefCell::default(),
             new_list: Vec::new(),
-            deferred: None,
             oracle: None,
             work_tree: None,
         })
@@ -1810,240 +1690,6 @@ impl App {
 
     // ----- the tag tools -----
 
-    /// Starts a step. The current working tree is the "before" tree.
-    pub(crate) fn step_begin(&mut self, intent: &str) -> Result<String> {
-        if intent.trim().is_empty() {
-            bail!("the intent has no text. The reviewer reads the intent: say what the step does");
-        }
-        let mut session = self.load_session()?;
-        if session.open.is_some() {
-            bail!("a step is already open; end it with `semilla old-step end` first");
-        }
-        // A tagged change set is closed (T8): the next step starts a new change set at `HEAD`.
-        let mut closed = None;
-        if session.tagged.is_some() && session.replay.is_none() {
-            closed = session.tagged.take();
-            session = Session::default();
-        }
-        let tree = self.repo.write_tree()?;
-        if session.changeset.steps.is_empty() && session.replay.is_some() {
-            // In a replay, the first step starts at the base of the replay.
-            if tree != session.changeset.base_tree {
-                bail!("the working tree differs from the base of the replay; only `replay take` and your edits inside steps may change it");
-            }
-        } else if session.changeset.steps.is_empty() {
-            // The base must be the last commit. A change in the working tree before the first step
-            // would be in the base, and no claim would cover it.
-            if let Ok(head) = self.repo.commit_tree("HEAD")
-                && head != tree
-            {
-                bail!(
-                    "the working tree differs from HEAD; commit or stash these changes before the first step, or they would be in the base without a claim"
-                );
-            }
-            session.changeset.base_tree.clone_from(&tree);
-        } else if session.changeset.head_tree != tree {
-            bail!("the working tree changed after the last step ended; put all changes inside steps");
-        }
-        session.open = Some(OpenStep {
-            intent: intent.to_string(),
-            tree_before: tree.clone(),
-            claims: Vec::new(),
-            reasons: BTreeMap::new(),
-            build_check: None,
-            agent: semilla_core::AgentFacts::default(),
-            tags: Vec::new(),
-            configurations: Some(self.new_list.clone()),
-        });
-        self.save_session(&session)?;
-        let mut text = format!("step {} started at tree {tree}", session.changeset.steps.len());
-        if session.changeset.steps.is_empty()
-            && let Some(notice) = self.base_notice(&ChangeSet::default(), None)
-        {
-            text = format!("{notice}\n{text}");
-        }
-        if let Some(commit) = closed {
-            text = format!("the change set of {commit} is tagged and closed; a new change set starts at HEAD\n{text}");
-        }
-        Ok(text)
-    }
-
-    /// Adds a claim to the open step. Returns the claim ID.
-    pub(crate) fn claim(&mut self, op: &str, at: Option<&str>, args: serde_json::Map<String, serde_json::Value>) -> Result<String> {
-        let mut session = self.load_session()?;
-        let used = session
-            .changeset
-            .steps
-            .iter()
-            .flat_map(|s| &s.claims)
-            .chain(session.open.iter().flat_map(|o| &o.claims));
-        let highest = used
-            .filter_map(|c| c.id.strip_prefix('c').and_then(|n| n.parse::<usize>().ok()))
-            .max()
-            .unwrap_or(0);
-        let number = highest.max(session.last_claim) + 1;
-        let id = format!("c{number}");
-        let open = session.open.as_mut().context("`semilla claim` is a command of the old protocol (for the replay), and no step of the old protocol is open. In the usual flow, give each claim to the step: `semilla step \"<intent>\" --claim '…'`")?;
-        // A stored plan can have a claim that a new step cannot give (design 54.3).
-        if let Some(message) = semilla_core::ops::retired(op)
-            .or_else(|| crate::onestep::retired_claim(op))
-            .filter(|_| !crate::onestep::STORED_CLAIMS.contains(&op))
-        {
-            bail!("{message}");
-        }
-        let Some(info) = semilla_core::ops::op(op) else {
-            bail!("unknown operation `{op}`; `semilla ops` lists all operations");
-        };
-        if let Some(message) = args.keys().find_map(|key| semilla_core::ops::retired_arg(key)) {
-            bail!("{message}");
-        }
-        // Reject an unknown argument: it is usually a typo, and the verifier would ignore it.
-        let mut known: Vec<&str> = info.args.to_vec();
-        known.extend(optional_args(op).into_iter().filter(|arg| !info.args.contains(arg)));
-        if let Some(unknown) = args.keys().find(|key| !known.contains(&key.as_str())) {
-            bail!("`{op}` has no argument `{unknown}`; its arguments are: {}", known.join(", "));
-        }
-        if let Some(missing) = info.args.iter().find(|arg| !args.contains_key(**arg)) {
-            bail!("`{op}` needs the argument `{missing}`; `semilla ops {op}` shows an example");
-        }
-        let at: Option<Anchor> = at.map(str::parse).transpose().map_err(|e| anyhow::anyhow!("{e}"))?;
-        open.claims.push(Claim {
-            id: id.clone(),
-            op: op.to_string(),
-            at,
-            args,
-        });
-        session.last_claim = number;
-        self.save_session(&session)?;
-        Ok(id)
-    }
-
-    /// Stores the reason for a fact in the spotlight with the open step (design 22.5, rule 5).
-    pub(crate) fn reason(&mut self, at: &str, text: &str) -> Result<String> {
-        let mut session = self.load_session()?;
-        let open = session.open.as_mut().context("`semilla reason` is a command of the old protocol (for the replay), and no step of the old protocol is open. In the usual flow, give each reason to the step: `semilla step \"<intent>\" --reason 'ANCHOR=TEXT'`")?;
-        let anchor: Anchor = at.parse().map_err(|e| anyhow::anyhow!("{e}"))?;
-        let key = anchor.to_string();
-        let message = if text.trim().is_empty() {
-            open.reasons.remove(&key);
-            format!("the reason for {key} is removed")
-        } else if key.contains("::") {
-            // [R130-18] A key with a path names an item: a text on Rust code stores nothing.
-            open.reasons.remove(&key);
-            semilla_core::report::removed_reason_line(&key).trim_start().to_string()
-        } else {
-            open.reasons.insert(key.clone(), text.trim().to_string());
-            format!("the reason for {key} is stored; the verifier does not check it, the reviewer reads it")
-        };
-        self.save_session(&session)?;
-        Ok(message)
-    }
-
-    /// Removes a claim from the open step.
-    pub(crate) fn unclaim(&mut self, id: &str) -> Result<()> {
-        let mut session = self.load_session()?;
-        let open = session.open.as_mut().context("`semilla unclaim` is a command of the old protocol (for the replay), and no step of the old protocol is open. In the usual flow, `semilla undo` removes the last step; then run `semilla step` again with the correct claims")?;
-        let count = open.claims.len();
-        open.claims.retain(|claim| claim.id != id);
-        if open.claims.len() == count {
-            bail!("the open step has no claim {id}");
-        }
-        self.save_session(&session)
-    }
-
-    /// Changes the intent of the open step.
-    pub(crate) fn step_edit(&mut self, intent: Option<&str>) -> Result<String> {
-        let mut session = self.load_session()?;
-        let open = session
-            .open
-            .as_mut()
-            .context("no step of the old protocol is open; `semilla old-step reopen` opens the last step")?;
-        if let Some(intent) = intent {
-            open.intent = intent.to_string();
-        }
-        let text = format!("the open step: intent {}", semilla_core::text::quoted(&open.intent));
-        self.save_session(&session)?;
-        Ok(text)
-    }
-
-    /// Removes the open step when it has no change, or the last ended step when it has no change
-    /// and no claim.
-    pub(crate) fn step_drop(&mut self) -> Result<String> {
-        let mut session = self.load_session()?;
-        let current = self.repo.write_tree()?;
-        if let Some(open) = &session.open {
-            if current != open.tree_before {
-                bail!("the open step has changes; undo them first, or end the step");
-            }
-            session.open = None;
-            self.save_session(&session)?;
-            return Ok("the open step is removed".into());
-        }
-        let step = session.changeset.steps.last().context("no step to remove")?;
-        if step.tree_before != step.tree_after || !step.claims.is_empty() {
-            bail!("step {} has changes or claims; only an empty step can be removed", step.index);
-        }
-        let index = step.index;
-        let before = step.tree_before.clone();
-        session.changeset.steps.pop();
-        session.changeset.head_tree = before;
-        for group in &mut session.changeset.groups {
-            group.steps.retain(|i| *i != index);
-        }
-        self.save_session(&session)?;
-        Ok(format!("step {index} is removed"))
-    }
-
-    /// The saved subgroup layout of a group, if the agent set one.
-    pub(crate) fn subgroups_saved(&self, group: &str) -> Result<Vec<Subgroup>> {
-        Ok(self
-            .load_session()?
-            .changeset
-            .subgroups
-            .into_iter()
-            .filter(|s| s.group == group)
-            .collect())
-    }
-
-    /// Opens the last step again, so that the agent can fix its claims. The working tree must still
-    /// be the tree at the end of that step.
-    pub(crate) fn step_reopen(&mut self) -> Result<String> {
-        let mut session = self.load_session()?;
-        if session.open.is_some() {
-            bail!("a step is already open");
-        }
-        let step = session.changeset.steps.pop().context("no step to reopen")?;
-        if self.repo.write_tree()? != step.tree_after {
-            bail!(
-                "the working tree changed after step {} ended; reopen works only on an unchanged tree",
-                step.index
-            );
-        }
-        if session.changeset.steps.is_empty() {
-            session.changeset.base_tree.clone_from(&step.tree_before);
-        }
-        session.changeset.head_tree.clone_from(&step.tree_before);
-        for group in &mut session.changeset.groups {
-            group.steps.retain(|index| *index != step.index);
-        }
-        let claims = step.claims.len();
-        session.open = Some(OpenStep {
-            intent: step.intent,
-            tree_before: step.tree_before,
-            claims: step.claims,
-            reasons: step.reasons,
-            build_check: None,
-            agent: step.agent,
-            tags: step.tags,
-            configurations: step.configurations,
-        });
-        self.save_session(&session)?;
-        Ok(format!(
-            "step {} is open again, with {claims} claim(s); edit, claim or unclaim, then `semilla old-step end`",
-            step.index
-        ))
-    }
-
     /// True if the compiled check of this process built each target of the new tree of a step
     /// in the configuration `dev` (design 53, rule 9). The log has the configuration only if the
     /// build of the tree before the step and the build of the tree after it have no error.
@@ -2052,28 +1698,6 @@ impl App {
         self.config_log
             .lock()
             .is_ok_and(|log| log.get(&key).is_some_and(|configs| configs.checked.iter().any(|name| name == "dev")))
-    }
-
-    /// Ends the open step (`old-step end`). The current working tree is the "after" tree. The
-    /// build check runs first (design 53): a step that does not build stays open.
-    pub(crate) fn step_end(&mut self) -> Result<String> {
-        let mut session = self.load_session()?;
-        let before = session.open.as_ref().context("no step is open")?.tree_before.clone();
-        let tree = self.repo.write_tree()?;
-        let (record, lines) = match self.build_check(&before, &tree) {
-            crate::buildcheck::Outcome::Stored { record, lines } => (record, lines),
-            crate::buildcheck::Outcome::Fails { text, .. } => {
-                bail!("rejected: the step is not stored, and it stays open\n{text}\ncorrect the code, then run `semilla old-step end` again")
-            }
-            crate::buildcheck::Outcome::CannotRun { text } => bail!(
-                "not stored: the build check cannot run on this machine, and the step stays open\n{text}\ncorrect the environment, then run `semilla old-step end` again"
-            ),
-        };
-        if let Some(open) = session.open.as_mut() {
-            open.build_check = Some(record);
-        }
-        self.save_session(&session)?;
-        Ok(format!("{}\n{}", self.step_end_with(true)?, lines.join("\n")))
     }
 
     /// Ends the open step. `queue` starts the background check (a plan queues it once, at the end).
@@ -2100,11 +1724,7 @@ impl App {
         if queue {
             self.queue_session(&session.changeset)?;
         }
-        let mut text = format!("step {index} ended at tree {tree}; the background check runs (see `status`)");
-        if let Some(remaining) = self.replay_remaining(&session)? {
-            let _ = write!(text, "\nreplay: {remaining}");
-        }
-        Ok(text)
+        Ok(format!("step {index} ended at tree {tree}; the background check runs (see `status`)"))
     }
 
     /// Adds a background job for the session, and starts the worker.
@@ -2149,7 +1769,7 @@ impl App {
     fn tag_problems(&mut self, set: &ChangeSet) -> Result<Vec<String>> {
         let session = self.load_session()?;
         let mut problems = Vec::new();
-        if set.steps.is_empty() || session.replay.is_some() {
+        if set.steps.is_empty() {
             return Ok(problems);
         }
         let Ok(head) = self.repo.commit_tree("HEAD") else { return Ok(problems) };
@@ -2479,37 +2099,6 @@ impl App {
         crate::buildcode::base_code_line(&commits, stopped)
     }
 
-    /// The anchor at a file position of the working tree, or of the "before" tree of the open
-    /// step when `before` is true. Claims on existing code use the "before" anchors.
-    /// Then it goes `up` levels up (for example from `cond/lhs` to `cond`).
-    /// The column starts at 1, as in editors.
-    pub(crate) fn anchor_up(&mut self, file: &str, line: usize, column: Option<usize>, before: bool, up: usize) -> Result<String> {
-        let column = column.map(|c| c.saturating_sub(1));
-        let ws = if before {
-            let session = self.load_session()?;
-            let tree = session
-                .open
-                .map(|open| open.tree_before)
-                .or(Some(session.changeset.head_tree))
-                .filter(|t| !t.is_empty())
-                .context("no step yet")?;
-            self.workspace(&tree)?
-        } else {
-            // The working folder: cargo gives its packages and targets, as for a tree.
-            let metadata = semilla_normal::cargo::cargo_metadata(&self.repo.root)?;
-            Workspace::load_with_metadata(
-                &self.repo.root,
-                &serde_json::from_value(metadata).context("the output of `cargo metadata` has a different form")?,
-            )?
-        };
-        let file = file.trim_start_matches("./");
-        let mut anchor = semilla_syntax::anchor_at(&ws, file, line, column).with_context(|| format!("no item at {file}:{line}"))?;
-        for _ in 0..up {
-            anchor = anchor.parent().context("the anchor has no parent inside its item")?;
-        }
-        Ok(anchor.to_string())
-    }
-
     /// Builds the index of the working tree: the workspace graph, the items, and the MIR content
     /// hash of each body. Writes `.semilla/index.json` and returns a summary.
     /// The text of `semilla expand` (design 63, R63.5-1): the expansion of each macro call at a
@@ -2740,21 +2329,6 @@ impl App {
             .join(format!("{:016x}.json", crate::store::stable_hash(text.as_bytes())))
     }
 
-    /// Stores the record of the text that a command printed for a step (R76.1-1): the report and
-    /// the lines of the step outside the report, with no cut. A failure stores nothing: the
-    /// full-text command then computes the facts again.
-    pub(crate) fn store_printed(&self, step: &Step, report: &semilla_core::report::StepReport, lines: &[String]) {
-        let file = self.printed_file(step);
-        let record = PrintedStep {
-            report: report.clone(),
-            lines: lines.to_vec(),
-        };
-        if let (Some(folder), Ok(text)) = (file.parent(), serde_json::to_string(&record)) {
-            let _ = std::fs::create_dir_all(folder);
-            let _ = std::fs::write(&file, text);
-        }
-    }
-
     /// The record of the text that a command printed for a step, if this machine has it.
     /// [R138-5] A step with a tree intent file gets its form from a new check of the stored
     /// trees and the stored text.
@@ -2767,30 +2341,6 @@ impl App {
             record.lines.clear();
         }
         Ok(Some(record))
-    }
-
-    /// Reads the intent files of a command (design 67, part D): the path relative to the
-    /// repository folder when the file is in it, and the text.
-    pub(crate) fn read_intent_files(&self, paths: &[std::path::PathBuf]) -> Result<Vec<semilla_core::IntentFile>> {
-        let mut files = Vec::new();
-        for path in paths {
-            let text = std::fs::read_to_string(path).with_context(|| format!("cannot read the intent file `{}`", path.display()))?;
-            let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
-            let root = std::fs::canonicalize(&self.repo.root).unwrap_or_else(|_| self.repo.root.clone());
-            let shown = full
-                .strip_prefix(&root)
-                .map_or_else(|_| path.display().to_string(), |inside| inside.display().to_string());
-            if shown.starts_with("src/") || shown.contains("/src/") {
-                bail!(
-                    "the intent file `{shown}` is in a `src` folder: an intent file lives outside the production code, for example in `.semilla/intent/` (design 67)"
-                );
-            }
-            // [R105.4-1] A file of the method form gets the attribute statements of its calls after
-            // the marker line (design 105): each check of the step reads one form.
-            let text = semilla_intent::methods::full_text(&shown, &text);
-            files.push(semilla_core::IntentFile { path: shown, text });
-        }
-        Ok(files)
     }
 
     pub(crate) fn index(&mut self) -> Result<String> {
@@ -2877,12 +2427,12 @@ impl App {
 
     /// The base check of the final verification: the change set starts at the last commit (before
     /// the commit of the work), or at the parent of `HEAD` (after it).
-    fn base_problem(&self, set: &ChangeSet, commit: Option<&str>) -> Option<String> {
+    fn base_problem(&self, set: &ChangeSet) -> Option<String> {
         let head = self.repo.commit_tree("HEAD").ok()?;
-        let expected = match commit {
-            Some(commit) => self.repo.commit_tree(&format!("{commit}^")).ok()?,
-            None if head == set.head_tree && !set.steps.is_empty() => self.repo.commit_tree("HEAD^").ok()?,
-            None => head,
+        let expected = if head == set.head_tree && !set.steps.is_empty() {
+            self.repo.commit_tree("HEAD^").ok()?
+        } else {
+            head
         };
         (expected != set.base_tree).then(|| {
             format!(
@@ -2957,33 +2507,9 @@ impl App {
         }
     }
 
-    /// Checks the change set. `only_step` limits the report to one step.
-    /// The check of one step of a change set: the check of `semilla step`, and of a tag after
-    /// the commit (design 62, R62.3-1). The build code state comes from the full change set.
-    pub(crate) fn check_step_of(&mut self, set: &ChangeSet, index: usize) -> Result<CheckResult> {
-        // A syntax-only check (R62.5-3, R83.1-3) uses no build code state: it starts no build.
-        let code = match set.steps.get(index) {
-            Some(step) if step.syntax_only => BuildCode {
-                base: set.base_tree.clone(),
-                ..Default::default()
-            },
-            _ => self.build_code(set)?,
-        };
-        let one = one_step_set(set, index)?;
-        self.check_set_with(&one, false, &code)
-    }
-
     pub(crate) fn check(&mut self, only_step: Option<usize>, require_groups: bool) -> Result<CheckResult> {
         let mut set = self.current_changeset()?;
-        let session = self.load_session()?;
-        let mut base_problem = if require_groups {
-            self.base_problem(&set, session.commit.as_deref())
-        } else {
-            None
-        };
-        if require_groups && session.replay.is_some() {
-            base_problem = Some("a replay is in progress; end it with `semilla replay end` first".into());
-        }
+        let base_problem = if require_groups { self.base_problem(&set) } else { None };
         // The build code state comes from the full change set: the base of the change set is the
         // trusted tree, not the tree before one step.
         let code = self.build_code(&set)?;
@@ -3008,7 +2534,7 @@ impl App {
         let short = |commit: &str| commit[..commit.len().min(7)].to_string();
         let count = |steps: usize| format!("{steps} step{}", if steps == 1 { "" } else { "s" });
         let head = self.repo.git(&["rev-parse", "HEAD"]).ok();
-        if let (Some(tagged), None, None) = (&session.tagged, &session.open, &session.replay) {
+        if let (Some(tagged), None) = (&session.tagged, &session.open) {
             let problem = match self
                 .repo
                 .read_note(tagged)
@@ -3459,27 +2985,6 @@ impl App {
 
     // ----- pair warnings -----
 
-    /// Refuses a pair warning: the removed item and the added item are really two items. The
-    /// reviewer sees the reason. `reason` `None` removes the refusal.
-    pub(crate) fn pair_refuse(&mut self, old: &str, new: &str, reason: Option<&str>) -> Result<String> {
-        let mut session = self.load_session()?;
-        session.changeset.pair_refusals.retain(|r| !(r.old == old && r.new == new));
-        let text = match reason {
-            Some(reason) if reason.trim().len() < 10 => bail!("give a reason of at least 10 characters: the reviewer reads it"),
-            Some(reason) => {
-                session.changeset.pair_refusals.push(semilla_core::PairRefusal {
-                    old: old.to_string(),
-                    new: new.to_string(),
-                    reason: reason.trim().to_string(),
-                });
-                format!("refused the pair warning `{old} -> {new}`; the reviewer sees the reason and can still accept the warning")
-            }
-            None => format!("removed the refusal of `{old} -> {new}`"),
-        };
-        self.save_session(&session)?;
-        Ok(text)
-    }
-
     // ----- groups and subgroups -----
 
     pub(crate) fn group_set(&mut self, id: &str, kind: GroupKind, title: &str, why: &str, steps: Vec<usize>) -> Result<()> {
@@ -3508,52 +3013,6 @@ impl App {
             }
         }
         Ok(items)
-    }
-
-    pub(crate) fn subgroups_suggest(&mut self, group: &str) -> Result<Vec<Subgroup>> {
-        let set = self.load_session()?.changeset;
-        let result = self.check_set(&set, false)?;
-        let test_items: BTreeSet<String> = self
-            .workspaces
-            .values()
-            .flat_map(|ws| ws.items.values().filter(|i| ws.test_code(&i.path) == Some(true)).map(|i| i.path.clone()))
-            .collect();
-        Ok(semilla_verify::organize::suggest(&set, group, &result.report.steps, &test_items))
-    }
-
-    /// Sets the subgroups of a group. Returns the subgroup errors (empty when the layout is valid).
-    pub(crate) fn subgroups_set(&mut self, group: &str, mut layout: Vec<Subgroup>) -> Result<Vec<String>> {
-        let mut session = self.load_session()?;
-        let suggestion = self.subgroups_suggest(group)?;
-        for (index, subgroup) in layout.iter_mut().enumerate() {
-            subgroup.group = group.to_string();
-            if subgroup.id.is_empty() {
-                subgroup.id = format!("{group}:{index}");
-            }
-            subgroup.new_claims.clear();
-            subgroup.edited = !suggestion
-                .iter()
-                .any(|s| s.role == subgroup.role && s.claims == subgroup.claims && s.title == subgroup.title);
-        }
-        let mut candidate = session.changeset.clone();
-        candidate.subgroups.retain(|s| s.group != group);
-        candidate.subgroups.extend(layout);
-        let saved = self.no_bodies;
-        self.no_bodies = true;
-        let result = self.check_set(&candidate, false);
-        self.no_bodies = saved;
-        let errors: Vec<String> = result?
-            .report
-            .organization
-            .into_iter()
-            .filter(|e| e.contains("subgroup") || e.contains(&format!("group {group}")))
-            .collect();
-        // A rejected layout is not saved.
-        if errors.is_empty() {
-            session.changeset = candidate;
-            self.save_session(&session)?;
-        }
-        Ok(errors)
     }
 
     // ----- storage -----
@@ -3738,38 +3197,6 @@ impl App {
         report.notices.extend(semilla_core::claim::build_check_lines(&set.steps));
         // The checked configurations come next to the base line (batch 5s, B1).
         report.notices.extend(config_lines(report));
-    }
-
-    /// Checks the session change set and stores the result and the review data (design 37.21).
-    /// The step calls it for a change set of one step: the step result of this process serves
-    /// the check, so `semilla review` and `semilla status` do not check the step again.
-    /// [R96.9-1] The store write of the result of the change set of a stored step, after the
-    /// output of the step (design 96). A failure queues the background check, as before.
-    pub(crate) fn finish_deferred(&mut self) -> Result<()> {
-        let Some(set) = self.deferred.take() else { return Ok(()) };
-        let _span = semilla_core::tasks::span("the store of the result of the change set");
-        // The check of the change set takes the step results from the memo: the memos of the
-        // oracle of the step (the record sets, the compares) go first, so that they do not add
-        // to the peak of the memory of the store write (the review data).
-        self.oracle = None;
-        if self.store_session_result(&set).is_err() {
-            self.queue_session(&set)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn store_session_result(&mut self, set: &ChangeSet) -> Result<()> {
-        let (report, text, _) = self.review_parts(set, None)?;
-        let stored = crate::background::StoredReport {
-            key: "session".into(),
-            tree: String::new(),
-            hash: crate::background::changeset_hash(set),
-            tools: self.tools_key(),
-            report,
-            text,
-        };
-        let _span = semilla_core::tasks::span("the write of the session report");
-        crate::background::store(self, &stored)
     }
 
     /// The check of a change set for a reviewer: the report and the text of the check, and the

@@ -2,7 +2,6 @@
 //! trees, then the intent crate of `semilla_normal::intent`.
 
 use std::fmt::Write as _;
-use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use semilla_normal::intent::{Compiled, Libraries, Source, compile, fnv, prepare, read_libraries};
@@ -13,30 +12,13 @@ mod alone;
 #[derive(Debug)]
 pub(crate) struct Check {
     pub compiled: Compiled,
-    /// The heads of the claims of each file.
-    pub heads: Vec<(String, Vec<semilla_intent::heads::Head>)>,
     /// The findings of Semilla for the meaning of the attributes.
     pub findings: Vec<semilla_intent::heads::Finding>,
-    /// True if this check made the facades (a cold check).
-    pub cold: bool,
-    /// The time of the builds of the two trees (zero if the cache has them).
-    pub build: Duration,
-    /// The time of the check after the builds.
-    pub took: Duration,
-    /// [R78.1-2] The second build of the old tree: its time and true if this check ran it.
-    pub second: Option<(Duration, bool)>,
     /// [R121-3] The place of each statement with an error: the compiled data have no part of it.
     pub alone: Vec<alone::Place>,
 }
 
 impl Check {
-    /// The errors of rustc and of Semilla.
-    pub(crate) fn errors(&self) -> (usize, usize) {
-        let rustc = self.compiled.diagnostics.iter().filter(|d| d.level == "error").count();
-        let semilla = self.findings.iter().filter(|f| f.error).count();
-        (rustc, semilla)
-    }
-
     /// [R121-3] The errors of rustc and of Semilla that are not at a statement with an error: an
     /// error of the file (a `use` line), so no statement of the file has its compiled form.
     pub(crate) fn file_errors(&self) -> (usize, usize) {
@@ -83,38 +65,6 @@ fn fast_file(cache_root: &std::path::Path, before: &str, after: &str, list: &str
     let settings = semilla_normal::cargo::settings_key(cache_root, Some(&driver));
     let key = format!("{:016x}", fnv(format!("{before}\n{after}\n{settings}\n{list}").as_bytes()));
     Some(cache_root.join("intent").join(format!("fast-{key}")))
-}
-
-/// [R78.3-6] A warm check: the pair folder of an earlier check of the same two trees, with no
-/// build code test and no build. `None`: no such folder.
-pub(crate) fn check_fast(cache_root: &std::path::Path, root: &std::path::Path, step: &semilla_core::Step, files: &[Source]) -> Result<Option<Check>> {
-    let files = &full_texts(files);
-    let started = Instant::now();
-    let Some(fast) = fast_file(cache_root, &step.tree_before, &step.tree_after, &list_key(step)) else {
-        return Ok(None);
-    };
-    let Ok(folder) = std::fs::read_to_string(&fast) else { return Ok(None) };
-    let Some(prepared) = semilla_normal::intent::prepared_at(cache_root, std::path::Path::new(folder.trim()))? else {
-        return Ok(None);
-    };
-    let (heads, mut findings) = heads_of(files);
-    let sources = compile_sources(files, &heads, &findings);
-    let mut compiled = compile(&prepared, &sources, root)?;
-    clean_panic(&mut compiled, &heads, &sources, |sources| compile(&prepared, sources, root).ok());
-    findings.extend(link_findings(&compiled, &heads));
-    let alone = alone::Statements::new(&sources, &heads).isolate(&mut compiled, &findings, |sources| compile(&prepared, sources, root).ok());
-    gated_notes(&mut compiled);
-    generated_places(&mut compiled, &mut findings, files);
-    Ok(Some(Check {
-        compiled,
-        heads,
-        findings,
-        cold: false,
-        build: Duration::ZERO,
-        took: started.elapsed(),
-        second: None,
-        alone,
-    }))
 }
 
 /// [R105.4-1] The intent files with the attribute statements of each file of the method form.
@@ -226,18 +176,6 @@ fn heads_of(files: &[Source]) -> (Vec<(String, Vec<semilla_intent::heads::Head>)
     (heads, findings)
 }
 
-/// [R78.3-1] Checks the intent files against two trees: the builds of the trees (from the
-/// cache, or one N0 build each), the facades (one time for each pair), the compile of the
-/// intent crate by rustc, then the meaning of each attribute.
-pub(crate) fn check(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, files: &[Source]) -> Result<Check> {
-    let files = &full_texts(files);
-    let (heads, findings) = heads_of(files);
-    let started = Instant::now();
-    let config = intent_configuration(oracle, step);
-    let made = pair(oracle, step, &config, started)?;
-    finish(oracle, &made, heads, findings, files)
-}
-
 /// [R96.4-1] The part of an intent check before the compile (design 96): the builds of the two
 /// trees, the second build of the old tree (R78.1-2), and the facades. Its inputs are the two
 /// trees and their builds, not the intent files: the task of the builds of a step starts it
@@ -245,10 +183,6 @@ pub(crate) fn check(oracle: &crate::oracle::NormalOracle, step: &semilla_core::S
 #[derive(Clone, Debug)]
 pub(crate) struct Pair {
     prepared: semilla_normal::intent::Prepared,
-    build: Duration,
-    /// The start of the check after the builds (for the time of the check).
-    checking: Instant,
-    second: Option<(Duration, bool)>,
 }
 
 /// [R96.4-1] The pairs of this process, by the cache folders of the two trees.
@@ -270,10 +204,9 @@ fn pair_key(oracle: &crate::oracle::NormalOracle, before: &str, after: &str, con
 /// the first one. A failed pair keeps no result (the next reader tries again, as each check
 /// did before).
 pub(crate) fn shared_pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step) -> Result<std::sync::Arc<Pair>> {
-    let started = Instant::now();
     let config = intent_configuration(oracle, step);
     let key = pair_key(oracle, &step.tree_before, &step.tree_after, &config)?;
-    PAIRS.get_or_run(&key, || pair(oracle, step, &config, started).map(std::sync::Arc::new))
+    PAIRS.get_or_run(&key, || pair(oracle, step, &config).map(std::sync::Arc::new))
 }
 
 /// [R107.1-1] The build configuration of the intent crate of a step: a checked configuration of
@@ -360,44 +293,34 @@ pub(crate) fn check_shared(oracle: &crate::oracle::NormalOracle, step: &semilla_
     let files = &full_texts(files);
     let (heads, findings) = heads_of(files);
     let made = shared_pair(oracle, step)?;
-    finish(oracle, &made, heads, findings, files)
+    finish(oracle, &made, &heads, findings, files)
 }
 
 /// The compile of the intent files against a pair, then the meaning of each attribute.
 fn finish(
     oracle: &crate::oracle::NormalOracle,
     made: &Pair,
-    heads: Vec<(String, Vec<semilla_intent::heads::Head>)>,
+    heads: &[(String, Vec<semilla_intent::heads::Head>)],
     findings: Vec<semilla_intent::heads::Finding>,
     files: &[Source],
 ) -> Result<Check> {
     let prepared = &made.prepared;
-    let sources = compile_sources(files, &heads, &findings);
+    let sources = compile_sources(files, heads, &findings);
     // [R99.4-1] The parts of the gate and of the intent check are on the time line (design 99).
     let _span = semilla_core::tasks::span("the compile of the intent crate");
     let mut compiled = compile(prepared, &sources, &oracle.repo.root)?;
-    clean_panic(&mut compiled, &heads, &sources, |sources| {
+    clean_panic(&mut compiled, heads, &sources, |sources| {
         compile(prepared, sources, &oracle.repo.root).ok()
     });
-    qualified_links(&mut compiled, &heads);
+    qualified_links(&mut compiled, heads);
     let mut findings = findings;
-    findings.extend(link_findings(&compiled, &heads));
+    findings.extend(link_findings(&compiled, heads));
     let alone =
-        alone::Statements::new(&sources, &heads).isolate(&mut compiled, &findings, |sources| compile(prepared, sources, &oracle.repo.root).ok());
+        alone::Statements::new(&sources, heads).isolate(&mut compiled, &findings, |sources| compile(prepared, sources, &oracle.repo.root).ok());
     gated_notes(&mut compiled);
-    qualified_links(&mut compiled, &heads);
+    qualified_links(&mut compiled, heads);
     generated_places(&mut compiled, &mut findings, files);
-    let build = made.build;
-    Ok(Check {
-        compiled,
-        heads,
-        findings,
-        cold: prepared.made,
-        build: if build.as_millis() > 50 { build } else { Duration::ZERO },
-        took: made.checking.elapsed(),
-        second: made.second,
-        alone,
-    })
+    Ok(Check { compiled, findings, alone })
 }
 
 /// [R102.9-1] The one resolution of a qualified scope path `<T as Trait>::item` (D2): the link of
@@ -460,10 +383,7 @@ pub(crate) fn same_trait(a: &str, b: &str) -> bool {
 }
 
 /// The work of [`Pair`].
-///
-/// `started`: the start of the choice of the configuration (its builds are a part of the time
-/// of the builds).
-fn pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, config: &semilla_normal::Configuration, started: Instant) -> Result<Pair> {
+fn pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, config: &semilla_normal::Configuration) -> Result<Pair> {
     let (before, after) = (step.tree_before.as_str(), step.tree_after.as_str());
     let config = config.clone();
     let mut libraries = Vec::new();
@@ -493,18 +413,14 @@ fn pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, config:
         libraries.push(found);
     }
     drop(builds_span);
-    let build_time = started.elapsed();
-    let checking = Instant::now();
     let key = format!("{:016x}", fnv(keys.as_bytes()));
     // [R78.1-2] The members of the old tree with the identity of a new member and another crate
     // hash: the second build gives them a new identity (option B of the user).
     let names = semilla_normal::intent::renamed_members(&libraries[0], &libraries[1])?;
-    let mut second = None;
     let renamed = if names.is_empty() {
         None
     } else {
         let _span = semilla_core::tasks::span("the second build of the old tree");
-        let started = Instant::now();
         let (root, _, _, name) = oracle.cache_folder(before, "n0", &config)?;
         let base = root.join("build");
         let driver = semilla_normal::cargo::find_driver()?;
@@ -537,8 +453,7 @@ fn pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, config:
                 .and_then(|()| semilla_normal::intent::second_build(&oracle.repo.cache_dir(), &second_key, &base.join(&name), &names, &config))
         };
         lock.unlock()?;
-        let (libraries, built) = found?;
-        second = Some((started.elapsed(), built));
+        let (libraries, _) = found?;
         Some(libraries)
     };
     let facades_span = semilla_core::tasks::span("the facades of the intent check");
@@ -547,12 +462,7 @@ fn pair(oracle: &crate::oracle::NormalOracle, step: &semilla_core::Step, config:
     if let Some(fast) = fast_file(&oracle.repo.cache_dir(), before, after, &list_key(step)) {
         let _ = std::fs::write(fast, prepared.folder.display().to_string());
     }
-    Ok(Pair {
-        prepared,
-        build: build_time,
-        checking,
-        second,
-    })
+    Ok(Pair { prepared })
 }
 
 /// [R87.3-1] True for the text of an internal error of the compiler (a panic).

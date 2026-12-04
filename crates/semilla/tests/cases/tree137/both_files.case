@@ -50,4 +50,4 @@ fn limit(s: &mut Step) {
 === expected
 exit: 2
 === stderr
-error: the step has a tree intent file (`.semilla/intent/step.intent`) and a typed intent file (`.semilla/intent/step.rs` or `--intent`); a step has one form of the intent file: remove one of them
+error: the step has a tree intent file (`.semilla/intent/step.intent`) and a typed intent file (`.semilla/intent/step.rs`); a step has one form of the intent file: remove one of them

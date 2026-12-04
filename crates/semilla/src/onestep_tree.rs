@@ -60,7 +60,7 @@ impl App {
         }
         if self.repo.root.join(TYPED_INTENT).is_file() {
             bail!(
-                "the step has a tree intent file (`{TREE_INTENT}`) and a typed intent file (`{TYPED_INTENT}` or `--intent`); a step has one form of the intent file: remove one of them"
+                "the step has a tree intent file (`{TREE_INTENT}`) and a typed intent file (`{TYPED_INTENT}`); a step has one form of the intent file: remove one of them"
             );
         }
         let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read the intent file `{TREE_INTENT}`"))?;

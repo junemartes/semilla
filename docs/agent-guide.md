@@ -570,7 +570,7 @@ Each field line says "maps, through a borrow". A moved method whose only differe
 ### The tree intent file (design 137)
 
 A second form of the intent file is a list of transformations of the old syntax tree. Put it
-in `.semilla/intent/step.intent`. `semilla intent doc --tree` prints its guide.
+in `.semilla/intent/step.intent`. `semilla intent doc` prints its guide.
 
 ```
 step "Saturate on overflow." {
