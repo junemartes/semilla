@@ -1,7 +1,9 @@
 //! [R127-7] The tests of the stored outcome of the compare of the expanded code: each input of
-//! the key, and the read of a stored outcome.
+//! the key, and the read of a stored outcome. [R147-1] [R147-2] The pairs of the calls and their
+//! direct changes.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semilla_core::macros::MacroRecord;
 
@@ -9,14 +11,21 @@ use semilla_core::treejudge::{Lines, PairPlaces};
 use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_syntax::Workspace;
 
-use super::class::{At, Source};
-use super::compare::{Made, Names};
-use super::{CallResult, Class, Difference, Direct, DirectKind, Origin, Outcome, TreeMap, Versions, Virtuals};
+use super::{CallResult, Direct, DirectKind, MadeItems, Outcome, TreeMap, Versions};
 use crate::expand::{ExpansionUnit, Scratch};
 
 /// The two trees of two texts of a library root.
 fn trees(old: &str, new: &str) -> [Workspace; 2] {
-    Virtuals::parse(&[old.to_string(), new.to_string()]).expect("the two texts parse")
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root = std::env::temp_dir().join(format!("semilla-macros-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let _scratch = Scratch(root.clone());
+    [("old", old), ("new", new)].map(|(side, text)| {
+        let dir = root.join(side);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/lib.rs"), text).unwrap();
+        let metadata = semilla_syntax::metadata::CargoMetadata::one_library(&dir, "demo", "2021", &dir.join("src/lib.rs"));
+        Workspace::load_with_metadata(&dir, &metadata).expect("the text parses")
+    })
 }
 
 /// A unit with the macro record `index` (and its code file next to it).
@@ -80,12 +89,17 @@ fn each_input_of_the_stored_compare_gives_other_input_bytes() {
     // the tree, and the compare does not read it.
     assert_eq!(found, inputs([&one, &unit("dev", "demo.lib.2", &base)], [&old, &new], none));
     let no_record = ExpansionUnit { macros: None, ..one.clone() };
+    let listed = ExpansionUnit {
+        list: vec![crate::expand::Expansion::default()],
+        ..one.clone()
+    };
     let others = [
         inputs([&one, &unit("release", "demo.lib.1", &base)], [&old, &new], none),
         inputs([&one, &unit("dev", "other.lib.1", &base)], [&old, &new], none),
         inputs([&one, &unit("dev", "demo.lib.1", &other_index)], [&old, &new], none),
         inputs([&one, &unit("dev", "demo.lib.1", &other_code)], [&old, &new], none),
         inputs([&one, &no_record], [&old, &new], none),
+        inputs([&one, &listed], [&old, &new], none),
         inputs([&one, &one], [&old, &other_tree], none),
         inputs([&one, &one], [&new, &new], none),
         inputs([&one, &one], [&old, &new], Some(TreeMap { pairs: &[], origins: &empty })),
@@ -115,78 +129,47 @@ fn each_input_of_the_stored_compare_gives_other_input_bytes() {
 }
 
 #[test]
-fn a_stored_outcome_reads_back_with_the_same_calls_and_the_same_virtual_crates() {
-    let texts = ["mod c0 {\nfn region() {\n1\n}\n}\n", "mod c0 {\nfn region() {\n2\n}\n}\n"];
-    let [old, new] = trees(texts[0], texts[1]);
-    let edit = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default())
-        .into_iter()
-        .find(|edit| edit.view != semilla_core::View::File)
-        .expect("the two texts differ in one node");
-    let names = Names {
-        copies: [((10, 11), ("src/lib.rs".to_string(), 4, 5))].into(),
-        made: [
-            ((12, 13), Made::Def("demo::f".into(), Some(("src/lib.rs".into(), 3, "f".into())))),
-            ((14, 15), Made::Local),
-        ]
-        .into(),
-    };
-    let virtuals = Virtuals {
-        texts: texts.map(str::to_string),
-        names: [names.clone(), Names::default()],
-    };
-    let source = Source {
-        side: 1,
-        file: "src/lib.rs".into(),
-        range: (4, 5),
-        target: Some("demo::g".into()),
-    };
-    let difference = Difference {
-        texts: ["1".into(), "2".into()],
-        origins: vec![Origin {
-            side: 1,
-            place: "src/lib.rs:3".into(),
-            copy: true,
-            changed: true,
-        }],
-        chain: vec!["demo::make".into()],
-        definitions: vec!["demo::make (src/lib.rs:1)".into()],
-        inputs: vec!["src/lib.rs:3".into()],
-        made_at: vec![source.clone()],
-        class: Class::FromEdit,
-        sources: vec![source],
-        reads: ["src/data.txt".to_string()].into(),
-        copies: true,
-        made: false,
-        at: Some(At { unit: 0, edit }),
-        call: 0,
-    };
+fn a_stored_outcome_reads_back_with_the_same_calls() {
     let outcome = Outcome {
         calls: vec![CallResult {
             name: "make".into(),
             kind: "bang".into(),
-            places: [Some("src/lib.rs:3".into()), Some("src/lib.rs:3".into())],
-            differences: vec![difference],
-            ranges: [None, Some(("src/lib.rs".into(), 20, 30))],
+            places: [Some("src/lib.rs:4".into()), Some("src/lib.rs:5".into())],
+            ranges: [Some(("src/lib.rs".into(), 30, 40)), Some(("src/lib.rs".into(), 31, 41))],
             direct: vec![Direct {
                 statement: 2,
                 kind: DirectKind::Definition("demo::make".into()),
             }],
+            items: MadeItems {
+                new: vec!["demo::g".into()],
+                removed: vec!["demo::f".into()],
+                kept: 1,
+            },
+            context: Some("only the context of the call changes: the line of the call".into()),
+            moves: true,
+            definitions: vec!["`demo::make`: the `macro_rules!` definition at src/lib.rs:1 changes".into()],
         }],
         definitions: vec!["demo::make".into()],
-        virtuals: vec![virtuals],
     };
     let read: Outcome = serde_json::from_slice(&serde_json::to_vec(&outcome).unwrap()).unwrap();
-    assert_eq!(format!("{:?}", read.calls), format!("{:?}", outcome.calls));
-    assert_eq!(read.definitions, outcome.definitions);
+    assert_eq!(read, outcome);
     assert_eq!(read.text(), outcome.text());
 }
 
 /// A side with one region for each call `(kind, name, start, end)` in `src/lib.rs`, with the
-/// definition `demo::m` at the bytes `definition` of the same file.
+/// definition `demo::m` at the bytes `definition` of the same file. A call of the kind `pass` (a
+/// pass of the compiler) has no call site.
 fn side_of<'a>(tree: &'a Workspace, calls: &[(&str, &str, usize, usize)], definition: (usize, usize)) -> super::Side<'a> {
     let expansions: Vec<String> = calls
         .iter()
-        .map(|(kind, name, start, end)| format!("{{\"k\":\"{kind}\",\"n\":\"{name}\",\"d\":0,\"c\":[0,{start},{end}]}}"))
+        .map(|(kind, name, start, end)| {
+            let site = if *kind == "pass" {
+                String::new()
+            } else {
+                format!(",\"c\":[0,{start},{end}]")
+            };
+            format!("{{\"k\":\"{kind}\",\"n\":\"{name}\",\"d\":0{site}}}")
+        })
         .collect();
     let regions: Vec<String> = (0..calls.len())
         .map(|index| format!("{{\"x\":{index},\"k\":\"i\",\"m\":{index},\"h\":\"h\"}}"))
@@ -198,7 +181,7 @@ fn side_of<'a>(tree: &'a Workspace, calls: &[(&str, &str, usize, usize)], defini
         definition.1,
         regions.join(",")
     );
-    super::Side::new(MacroRecord::parse(&index, PathBuf::new()).expect("the index parses"), tree)
+    super::Side::new(MacroRecord::parse(&index, PathBuf::new()).expect("the index parses"), tree, &[])
 }
 
 /// A pair of the tree intent file with one place on one side.
@@ -270,15 +253,35 @@ fn a_call_pairs_with_the_old_call_of_its_tokens_and_names_its_direct_changes() {
     let changed = super::class::Changed::new(
         [&old, &new],
         &[
-            pair(2, false, (c_new.0 + 3, c_new.0 + 4)),
+            // The pair of statement 2 holds two calls: the token that it writes in the first
+            // call names it.
+            pair(2, false, (c_new.0, a_new.1)),
             pair(4, true, (2, 8)),
             pair(5, false, (0, new_text.len())),
         ],
+        Some(&origins),
     );
     let calls = [Some(&sides[0].calls[1]), Some(&sides[1].calls[0])];
     let direct = |statement, kind| Direct { statement, kind };
     assert_eq!(
         changed.direct(&sides, calls),
         vec![direct(2, DirectKind::Input), direct(4, DirectKind::Definition("demo::m".into()))]
+    );
+}
+
+#[test]
+fn a_call_with_no_place_pairs_only_when_its_crate_has_one_call_of_its_kind_and_name_on_each_side() {
+    let text = "fn f() {}\n";
+    let [old, new] = trees(text, text);
+    let pass = |name| ("pass", name, 0, 0);
+    let sides = [
+        side_of(&old, &[pass("test harness"), pass("imports"), pass("imports")], (0, 2)),
+        side_of(&new, &[pass("imports"), pass("test harness"), pass("imports")], (0, 2)),
+    ];
+    let mut pairs = super::CallMap { origins: None }.pair_calls(&sides);
+    pairs.sort();
+    assert_eq!(
+        pairs,
+        vec![[None, Some(0)], [None, Some(2)], [Some(0), Some(1)], [Some(1), None], [Some(2), None]]
     );
 }

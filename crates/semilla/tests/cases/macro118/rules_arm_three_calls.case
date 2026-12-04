@@ -69,18 +69,15 @@ step "The first arm adds 20."
              5      ($a:expr, $b:expr) => {
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `pick` at src/lib.rs:11
+  call: `pick!`
   direct changes: [1] the definition of the macro `pick` changes
-  differences: 1 open: a changed definition
-  open: a changed definition (1 of 1):
-    old: 10
-    new: 20
-    origins: none
-    chain: pick! (src/lib.rs:1)
-    changed definitions: `pick`: the `macro_rules!` definition at src/lib.rs:1 changes
-    changed inputs: none
+  expansion: changed
+  made items: 0 kept
+  changed definitions: `pick`: the `macro_rules!` definition at src/lib.rs:1 changes
+  texts: `semilla expand src/lib.rs:11`
 
 Changed definitions:
   `pick` (src/lib.rs:1): the `macro_rules!` definition at src/lib.rs:1 changes

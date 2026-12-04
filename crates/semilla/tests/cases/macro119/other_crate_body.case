@@ -1,5 +1,5 @@
 note: negative: a `macro_rules!` macro of a different member crate changes its body and not its head; each difference of its call has a changed definition on its chain, so it is open, never a consequence (G3, R119-10)
-must_match: open: a changed definition
+must_match: changed definitions: `dep::twice`: the `macro_rules!` definition at dep/src/lib\.rs:2 changes
 command: expand --macros --step 0
 command: verify
 === both Cargo.toml
@@ -73,18 +73,15 @@ step "The macro adds the value to itself."
              6  }
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `dep::twice` at probe/src/lib.rs:2
-  direct changes: none
-  differences: 1 open: a changed definition
-  open: a changed definition (1 of 1):
-    old: 2  *  2
-    new: 2  +  2
-    origins: new probe/src/lib.rs:2: a copy of an unchanged range; old probe/src/lib.rs:2: a copy of an unchanged range
-    chain: dep::twice! (dep/src/lib.rs:2)
-    changed definitions: `dep::twice`: the `macro_rules!` definition at dep/src/lib.rs:2 changes
-    changed inputs: none
+  call: `dep::twice!`
+  direct changes: [1] the definition of the macro `dep::twice` changes
+  expansion: changed
+  made items: 0 kept
+  changed definitions: `dep::twice`: the `macro_rules!` definition at dep/src/lib.rs:2 changes
+  texts: `semilla expand probe/src/lib.rs:2`
 
 Changed definitions:
   `dep::twice` (dep/src/lib.rs:2): the `macro_rules!` definition at dep/src/lib.rs:2 changes

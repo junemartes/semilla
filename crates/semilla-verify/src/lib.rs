@@ -1326,7 +1326,6 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         semilla_core::timing::phase(causes::PHASE, || causes::apply(input, &mut plain));
         // [R106.23-1] The map check, after the classes of the compiled differences.
         semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut plain));
-        macros::output::apply(input, &mut plain);
         return plain;
     }
     // [R92.2-1] The pairs of the renamed and the moved items come before the check of the step
@@ -1366,8 +1365,6 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
     semilla_core::timing::phase(causes::PHASE, || causes::apply(input, &mut outcome));
     // [R106.23-1] The map check, after the classes of the compiled differences.
     semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut outcome));
-    // [R119-10] The differences of expanded code under the entries, after the state of each entry.
-    macros::output::apply(input, &mut outcome);
     outcome
 }
 

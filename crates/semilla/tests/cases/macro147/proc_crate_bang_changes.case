@@ -109,18 +109,15 @@ step "The answer is 43."
         +   19  "43".parse().unwrap()
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `pm::answer` at probe/src/lib.rs:7
+  call: `pm::answer!`
   direct changes: [1] the code of the proc macro crate `pm` changes
-  differences: 1 open: a changed definition
-  open: a changed definition (1 of 1):
-    old: 42
-    new: 43
-    origins: none
-    chain: pm::answer! (pm/src/lib.rs:18)
-    changed definitions: `pm::answer`: proc macro crate `pm`: the step changes `pm/src/lib.rs`
-    changed inputs: none
+  expansion: changed
+  made items: 0 kept
+  changed definitions: `pm::answer`: proc macro crate `pm`: the step changes `pm/src/lib.rs`
+  texts: `semilla expand probe/src/lib.rs:7`
 
 Changed definitions:
   `pm::Named` (pm/src/lib.rs:4): proc macro crate `pm`: the step changes `pm/src/lib.rs`

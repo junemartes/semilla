@@ -250,18 +250,21 @@ fn the_compare_of_expanded_code_computes_each_item_range_one_time_and_a_stored_s
     let err = checked_step(&repo, "change the macro");
     // R127-1: one compare of the expanded code. The line index of each file and the byte range
     // of each item of each side come one time for each unit, not one time for each call.
+    // [R147-3] The compare parses no text of an expansion: the counts have no line index and no
+    // item range of a virtual crate.
     assert_eq!(count(&err, "the compare of the expanded code", "times"), 1, "{err}");
     assert_eq!(count(&err, STORED, "computed"), 1, "{err}");
-    assert_eq!(count(&err, PLACES, "line indexes"), 58, "{err}");
-    assert_eq!(count(&err, PLACES, "item ranges"), 56, "{err}");
+    assert_eq!(count(&err, PLACES, "line indexes"), 30, "{err}");
+    assert_eq!(count(&err, PLACES, "item ranges"), 24, "{err}");
     // R127-7: the same step again reads the outcome of the compare from the store: no compare and
-    // no item range. The key of the stored compare reads the line index of each file.
+    // no item range. [R147-3] No reader of a stored outcome puts lines of expanded code under the
+    // entries, so no line index comes after the read.
     let (code, _, _) = semilla(&repo, &["undo"]);
     assert_eq!(code, Some(0));
     let err = checked_step(&repo, "change the macro");
     assert_eq!(count(&err, "the compare of the expanded code", "times"), 0, "{err}");
     assert_eq!(count(&err, STORED, "from the store"), 1, "{err}");
-    assert_eq!(count(&err, PLACES, "line indexes"), 16, "{err}");
+    assert_eq!(count(&err, PLACES, "line indexes"), 0, "{err}");
     assert_eq!(count(&err, PLACES, "item ranges"), 0, "{err}");
     // The text of the outcome with the store is the text of a computed outcome (`--fresh`: no
     // store).

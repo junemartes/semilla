@@ -186,13 +186,6 @@ pub struct StepReport {
     /// The facts of the agent with their check results (design 54).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_facts: Vec<AgentFact>,
-    /// [R119-10] Each open difference of expanded code that no entry of the step has (no
-    /// changed source range is its input), one line each.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub expanded_open: Vec<String>,
-    /// [R119-10] The count of the consequences and of the open differences of expanded code.
-    #[serde(default, skip_serializing_if = "ExpandedCounts::is_empty")]
-    pub expanded_counts: ExpandedCounts,
     /// [R77.1-2] The coverage of the changed bodies of a step with an intent file (design 77):
     /// the state of each changed, added, and removed body. Empty for a step with no intent file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1616,48 +1609,6 @@ pub struct PairBodies {
     pub compared: usize,
 }
 
-/// [R119-10] The count of the differences of expanded code of a step that no fact covers.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExpandedCounts {
-    /// G2: each definition on the chain is equal, and each changed source token is explained.
-    pub consequences: usize,
-    /// G3: each other difference.
-    pub open: usize,
-    /// [R119-17] The differences whose nodes each copy a changed source token of their one
-    /// entry: the entry shows the edit, so they get no line.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub repeats: usize,
-    /// [R119-29] The differences of a macro call in an item that the step adds or removes: the
-    /// entry of the item shows its code, so they get no line. The count line does not show
-    /// them: the line of a step of pull request size has no room (design 38.5).
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub in_items: usize,
-}
-
-impl ExpandedCounts {
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.consequences + self.open + self.repeats == 0
-    }
-
-    /// The part of the count line, or an empty text for a step with no such difference.
-    #[must_use]
-    pub fn count_part(&self) -> String {
-        if self.is_empty() {
-            return String::new();
-        }
-        let repeats = if self.repeats == 0 {
-            String::new()
-        } else {
-            format!(", {} copied edit(s)", self.repeats)
-        };
-        format!(
-            "; expanded code: {} consequence(s), {} open difference(s){repeats} (R119-10)",
-            self.consequences, self.open
-        )
-    }
-}
-
 /// One derived fact: the difference in one part of a paired entity (design 22.5).
 // Each bool is a key of the stored record and of the JSON output.
 #[allow(clippy::struct_excessive_bools)]
@@ -2686,7 +2637,6 @@ impl StepReport {
         let mut out = self.expansion_lines(full);
         // R70.1-1: a step with no name record says so in one line.
         out.extend(self.names_gap.iter().map(|gap| format!("names from the text: {gap}")));
-        out.extend(self.expanded_open.iter().map(|line| format!("expanded code with no entry: {line}")));
         out
     }
 

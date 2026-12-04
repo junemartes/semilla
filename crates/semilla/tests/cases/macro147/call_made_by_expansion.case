@@ -79,18 +79,15 @@ step "The value is four times 4."
       +   14  quad!(4)
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `quad` at src/lib.rs:14
+  call: `quad!`
   direct changes: [1] the input of the call changes
-  differences: 1 from an edit
-  from an edit (1 of 1):
-    old: 3
-    new: 4
-    origins: new src/lib.rs:14: a copy of a changed range; old src/lib.rs:14: a copy of a changed range
-    chain: quad! (src/lib.rs:7); double! (src/lib.rs:1)
-    changed definitions: none
-    changed inputs: src/lib.rs:14
+  expansion: changed
+  made items: 0 kept
+  changed definitions: none
+  texts: `semilla expand src/lib.rs:14`
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

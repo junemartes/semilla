@@ -75,18 +75,15 @@ step "The first arm of the macro gives 10."
            6  };
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
 
 `make` at src/lib.rs:14
+  call: `make!`
   direct changes: [1] the definition of the macro `make` changes
-  differences: 1 open: a changed definition
-  open: a changed definition (1 of 1):
-    old: 1
-    new: 10
-    origins: none
-    chain: make! (src/lib.rs:1)
-    changed definitions: `make`: the `macro_rules!` definition at src/lib.rs:1 changes
-    changed inputs: none
+  expansion: changed
+  made items: 1 kept
+  changed definitions: `make`: the `macro_rules!` definition at src/lib.rs:1 changes
+  texts: `semilla expand src/lib.rs:14`
 
 Changed definitions:
   `make` (src/lib.rs:1): the `macro_rules!` definition at src/lib.rs:1 changes

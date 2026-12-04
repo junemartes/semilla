@@ -29,24 +29,16 @@ impl MovedCalls {
     }
 
     /// [R128-16] The calls of the expanded code of a step whose place changes and whose
-    /// differences are each a number that the macro makes, with no changed definition on its
-    /// chain (R119-31): code that the compiler makes at a call holds the place of the call
-    /// (`line!()`), so the call only moves.
+    /// expansion changes only in the tokens of the context that hold the place of the call (the
+    /// record of the driver, R147-3), with no changed definition on its chain: code that the
+    /// compiler makes at a call holds the place of the call (`line!()`), so the call only moves.
     pub(crate) fn of_step(macros: Option<&crate::macros::Outcome>) -> MovedCalls {
         MovedCalls::default().with_calls(macros.map_or(&[], |macros| macros.calls.as_slice()))
     }
 
     /// [R128-16] The map with the calls of [`MovedCalls::of_step`] from a list.
     fn with_calls(mut self, calls: &[crate::macros::CallResult]) -> MovedCalls {
-        let moves = |call: &&crate::macros::CallResult| {
-            matches!(&call.places, [Some(old), Some(new)] if old != new)
-                && !call.differences.is_empty()
-                && call
-                    .differences
-                    .iter()
-                    .all(|difference| difference.made && difference.definitions.is_empty() && difference.numbers_only())
-        };
-        for call in calls.iter().filter(moves) {
+        for call in calls.iter().filter(|call| call.moves && call.definitions.is_empty()) {
             let [old, new] = call.ranges.clone();
             self.0.extend(old.map(|range| (0, range)).into_iter().chain(new.map(|range| (1, range))));
         }
