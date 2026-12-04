@@ -80,10 +80,10 @@ step "Change the binary file and the index in `first`."
       +    8  pub fn first(v: &[u32]) -> u32 { v[1] }
 [2] "assets/logo.bin" changed
     assets/logo.bin
-    -    1  \u{0}\u{1}\u{2}��
-    -    2  \u{0}abc
-    +    1  \u{0}\u{1}\u{3}��
-    +    2  \u{0}abd
+    -    1  \0\u{1}\u{2}��
+    -    2  \0abc
+    +    1  \0\u{1}\u{3}��
+    +    2  \0abd
     +    3  more
 === command semilla verify
 exit: 0
