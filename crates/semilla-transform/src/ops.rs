@@ -75,6 +75,8 @@ impl Eval<'_> {
             Op::ChangeFile(path) => self.change_file(path),
             Op::MoveFile { from, to, changed, inner } => self.move_file((from, to, *changed), inner),
             Op::MoveFolder { from, .. } => self.move_folder(id, from),
+            Op::FileToModule { file, module, inner } => self.file_to_module(id, (file, module), inner),
+            Op::ModuleToFile { module, file, inner } => self.module_to_file(id, (module, file), inner),
             Op::Rename { kind, from, to } => self.rename(id, (kind.as_deref(), from, to), ctx),
             Op::Comment { from, to } => self.comment(id, (from, to), ctx),
             Op::MoveComment { from, at, line } => self.move_comment(id, (from, at, *line), ctx),
@@ -176,7 +178,8 @@ impl Eval<'_> {
 
     /// Exactly one site.
     pub(crate) fn one(&self, block: &Block, ctx: &[Place], how: (Side, Holes, Accept)) -> Result<(Pattern, Found), String> {
-        let (pattern, mut found) = self.search(block, ctx, how)?;
+        let (pattern, found) = self.search(block, ctx, how)?;
+        let mut found = self.changed_visibilities(found, ctx, how.0);
         if found.len() == 1 {
             return Ok((pattern, found.remove(0)));
         }
@@ -215,9 +218,10 @@ impl Eval<'_> {
                 .ok()
                 .map(|hit| (*accept, hit))
         });
-        let Some((first, (pattern, mut found))) = hit else {
+        let Some((first, (pattern, found))) = hit else {
             return Err(error.unwrap_or_default());
         };
+        let mut found = self.changed_visibilities(found, ctx, side);
         let file = |f: &Found| (&ctx[f.place].file, &ctx[f.place].new_file);
         let same = |a: &Found, b: &Found| file(a) == file(b) && a.site.lo < b.site.hi && b.site.lo < a.site.hi;
         let later = accepts.iter().skip_while(|accept| **accept != first).skip(1);
@@ -234,6 +238,7 @@ impl Eval<'_> {
             }
             all
         });
+        let all = self.changed_visibilities(all, ctx, side);
         if all.len() == 1 {
             return Ok((pattern, found.remove(0)));
         }

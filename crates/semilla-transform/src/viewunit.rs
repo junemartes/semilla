@@ -53,6 +53,8 @@ impl View<'_> {
             }
         };
         self.write(&lines, indent);
+        let children = self.carried_children(record);
+        self.carried_units(&children, stmt, indent);
         if let Some(flag) = self.flags.of_record(record) {
             self.flag(stmt, flag, Some(indent));
         }
@@ -116,6 +118,7 @@ impl View<'_> {
     /// The changed lines of a pair, a group, or a changed move or copy.
     pub(crate) fn diff(&mut self, record: &Record) -> Vec<Line> {
         let pairs = self.review.pairs;
+        let carried = self.child_lines(&self.carried_children(record));
         let (old, new) = (self.span(&record.old, true), self.span(&record.new, false));
         let texts = |side: &[(usize, String)]| side.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>();
         let (a, b) = (texts(&old), texts(&new));
@@ -127,6 +130,15 @@ impl View<'_> {
             files: (&ofile, &nfile),
         }
         .hunks_by(|ol, nl| pairs.same_line((&ofile, ol), (&nfile, nl)));
+        // The lines of a moved unit that a different place holds print with that unit, and an
+        // empty line between such units is layout.
+        let carried_in = |sign: char, spot: &Spot, text: &str| {
+            carried.contains(&(sign == '-', spot.file.clone(), spot.line)) || (!carried.is_empty() && sign != ' ' && text.trim().is_empty())
+        };
+        let hunks = hunks
+            .into_iter()
+            .filter(|line| !matches!(line, Line::Code(sign, spot, text) if carried_in(*sign, spot, text)))
+            .collect();
         let hunks = self.once(hunks);
         self.counts.changed.0 += hunks.iter().filter(|line| line.is_change('-')).count();
         self.counts.changed.1 += hunks.iter().filter(|line| line.is_change('+')).count();

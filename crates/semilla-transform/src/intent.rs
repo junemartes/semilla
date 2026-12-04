@@ -148,6 +148,18 @@ pub(crate) enum Op {
     },
     /// A file that is not Rust and that changed.
     ChangeFile(String),
+    /// A module file that becomes an inline module: `file "P" => mod NAME { inner }`.
+    FileToModule {
+        file: String,
+        module: String,
+        inner: Vec<Entry>,
+    },
+    /// An inline module that becomes a module file: `mod NAME => file "P" { inner }`.
+    ModuleToFile {
+        module: String,
+        file: String,
+        inner: Vec<Entry>,
+    },
     /// A file that gets a new path: `file "A" => "B" { inner }`. The inner statements apply in
     /// the file; a file that is not Rust takes `changed` in place of them when its bytes change.
     MoveFile {
@@ -255,7 +267,9 @@ impl Op {
             | Op::Copy { inner, .. }
             | Op::Extract { inner, .. }
             | Op::Inline { inner, .. }
-            | Op::MoveFile { inner, .. } => inner,
+            | Op::MoveFile { inner, .. }
+            | Op::FileToModule { inner, .. }
+            | Op::ModuleToFile { inner, .. } => inner,
             Op::AddFile { body: Some(body), .. } => body,
             _ => &[],
         }
@@ -441,6 +455,7 @@ impl Parser {
             "folder" => self.stmt(i, word),
             "in" if self.is(i + 1, "file") => self.file(i + 2),
             "in" => self.scope(i + 1),
+            "mod" if self.arrow(i + 2).is_ok() => self.module_to_file(i),
             "step" => {
                 let (text, next) = self.string(i + 1)?;
                 let (body, end) = self.body(next)?;
@@ -481,6 +496,13 @@ impl Parser {
         let line = self.line(i);
         let id = self.next_id;
         self.next_id += 1;
+        if self.is(after, "mod") {
+            let parsed = self.name(after + 1).and_then(|(module, next)| {
+                let (inner, end) = self.inner(next)?;
+                Ok((Op::FileToModule { file: from, module, inner }, end))
+            });
+            return self.numbered(i, id, parsed);
+        }
         let parsed = self.string(after).and_then(|(to, next)| {
             if self.is(next, "changed") {
                 return Ok((to, true, Vec::new(), next + 1));
@@ -495,6 +517,32 @@ impl Parser {
         let op = Op::MoveFile { from, to, changed, inner };
         let span = self.span(i.saturating_sub(1), end);
         let word = "file move".to_string();
+        Ok((Entry::Stmt(Stmt { id, line, word, op, span }), end))
+    }
+
+    /// `mod NAME => file "P" { inner }`.
+    fn module_to_file(&mut self, i: usize) -> Parsed<Entry> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let parsed = self.name(i + 1).and_then(|(module, next)| {
+            let after = self.word(self.arrow(next)?, "file")?;
+            let (file, next) = self.string(after)?;
+            let (inner, end) = self.inner(next)?;
+            Ok((Op::ModuleToFile { module, file, inner }, end))
+        });
+        self.numbered(i + 1, id, parsed)
+    }
+
+    /// The statement of a parsed op of a module file, with the number `id` (given back on an
+    /// error).
+    fn numbered(&mut self, i: usize, id: usize, parsed: Parsed<Op>) -> Parsed<Entry> {
+        if parsed.is_err() {
+            self.next_id = id;
+        }
+        let (op, end) = parsed?;
+        let line = self.line(i);
+        let span = self.span(i.saturating_sub(1), end);
+        let word = "module file".to_string();
         Ok((Entry::Stmt(Stmt { id, line, word, op, span }), end))
     }
 

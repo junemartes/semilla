@@ -349,6 +349,7 @@ impl Trees {
             file_moves: BTreeMap::new(),
             folders: Vec::new(),
             removed_files: BTreeSet::new(),
+            comment_edits: BTreeSet::new(),
         };
         trees.scan(entries);
         trees.folder_moves();
@@ -397,8 +398,20 @@ impl Trees {
                 self.scan(inner);
             }
             Op::MoveFolder { from, to } => self.folders.push((from.clone(), to.clone(), stmt.id)),
+            Op::FileToModule { file, inner, .. } => {
+                self.removed_files.insert(file.clone());
+                self.scan(inner);
+            }
+            Op::ModuleToFile { file, inner, .. } => {
+                self.empty_old(file);
+                self.move_targets.insert(file.clone());
+                self.scan(inner);
+            }
             Op::RemoveFile(path) => {
                 self.removed_files.insert(path.clone());
+            }
+            Op::Comment { from, to } => {
+                self.comment_edits.insert((from.clone(), to.clone()));
             }
             Op::AddFile { path, body: Some(body) } => {
                 self.empty_old(path);

@@ -1089,3 +1089,45 @@ Worse, or lost:
   prints with `-` or `+` and that is no changed line: a kept line that the view prints as
   changed. It does not count in `complete`, which needs only each changed line one time. Whether
   each such line is a defect of the view is not decided in this part.
+
+## Part 19
+
+- **Old code inside new code is the old node.** A new element whose tokens are all old tokens
+  of one old syntax node, in order, that no statement carries (the `…` of the NEW of a `wrap`,
+  a hole `$x`), is that old node at a new place (`held.rs`). When the old node is no list
+  element (an expression inside a `let`, an argument of a call), the pair still has an old
+  side: the old node is an element of the old side for that pair. The pair is `moved` by the
+  statement of the smallest edit whose hole holds the old node; its tokens are equal. So
+  `wrap { g(x, |v| v + 1) } => { if t { h(g(x, |v| v + 1)) } else { … } }` in a `let` gives
+  `moved … stmt let y = g(x … > expr g(x, |v … -> … > expr g(x, |v … by 1`, and the written
+  copy inside `h(…)` is `added`. The image map gives the old closure the closure at `…`.
+- **The statement of a unit whose tokens no statement makes or carries** is the statement of
+  the smallest edit whose hole holds its first old token; else each statement that writes a
+  token of the nearest parent element with a written token (`Pairs::enclosing_stmt`). The
+  order of the statements never counts.
+- **A module file that becomes an inline module, and the reverse** (`modfile.rs`). The file of
+  a declaration `mod NAME;` in file F is `D/NAME.rs` or `D/NAME/mod.rs`: D is the folder of F
+  for `lib.rs`, `main.rs`, and `mod.rs`, else that folder with the stem of F, and each inline
+  module around the declaration adds its name. `file "P" => mod NAME { inner }`: the
+  declaration whose file is P becomes `mod NAME { TEXT }`, TEXT is the text of P with the edits
+  of the inner statements, and P goes away. `mod NAME => file "P" { inner }`: the inline
+  module whose file would be P becomes `mod NAME;`, and the new file P is its text. The code
+  moves with the statement, so each node is a `moved` pair with its image, and an inner
+  statement changes it (the old scope is the file or the block, the new scope the block or
+  the file). The view prints `mod a;` and the braces as the changed lines and each node as a
+  moved unit (`viewcarry.rs`): in a changed pair, the lines of a moved unit whose other side
+  is outside the other side of the pair print with that unit.
+- **A comment that a statement removes is not the comment of an added node.** The rule of part
+  18 (an added node under the comment of an old node that stays takes that comment) does not
+  apply when a `comment "FROM" => ""` removes that comment: the added node then takes its own
+  comment from the new tree. So `add { use std::fmt; }` with `comment "The names." => ""` is
+  true and the result is equal, as `add { use std::fmt; }` alone is.
+- **Not built: the docs and the attributes of an element in the input of a macro.** In a token
+  tree, `remove { B }` of a variant with a doc and an attribute still leaves them. Two forms
+  were checked and both made one real file false (an `add` at a wrong place): the attributes
+  and docs before each token in a token tree as the lead of the token, and the same only in the
+  range of a `remove` or a `move`.
+- **One rule for the three edits of a visibility.** A visibility of the old tree whose item has
+  a new twin with an equal visibility is no site of a `remove` or a `replace`, as an equal
+  visibility of the new tree is no site of an `add` (part 18). So `remove { pub }` with no scope
+  names the one visibility that goes away. When each site stays, the answer names the sites.

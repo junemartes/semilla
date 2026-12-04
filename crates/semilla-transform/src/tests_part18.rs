@@ -19,8 +19,8 @@ fn an_added_node_takes_the_comment_of_the_old_node_at_its_place() {
     let new = "mod inner {\n    // The names.\n    use std::fmt;\n    pub fn f() {}\n}\n";
     tree(NAMES, new, "add { use std::fmt; }").equal();
     tree(NAMES, new, "add { use std::fmt; } before { pub fn f() {} }").equal();
-    // The comment is one comment: a statement that removes it makes the result differ.
-    tree(NAMES, new, "add { use std::fmt; }\ncomment \"The names.\" => \"\"").not_equal("DIFFERS");
+    // A statement that removes the old comment: the added node takes its own comment.
+    tree(NAMES, new, "add { use std::fmt; }\ncomment \"The names.\" => \"\"").equal();
 }
 
 #[test]
@@ -54,8 +54,8 @@ fn a_visibility_is_named_by_its_item() {
     tree(new, TOOLS, "in mod tools { remove { pub } }").equal();
     let changed = "pub(crate) mod tools;\n\npub fn g() {}\n";
     tree(new, changed, "in mod tools { replace { pub } => { pub(crate) } }").equal();
-    // Control: with no scope, the old `pub` fits two sites.
-    tree(new, TOOLS, "remove { pub }").not_equal("fits 2 sites");
+    // With no scope, the `pub` of `fn g` stays, so it is no site.
+    tree(new, TOOLS, "remove { pub }").equal();
 }
 
 const METHODS: &str = "pub struct S;\n\nimpl S {\n    pub(crate) fn a() {}\n\n    /// Doc.\n    #[inline]\n    fn statements() -> u8 {\n        1\n    }\n\n    pub(crate) fn b() {}\n}\n";
