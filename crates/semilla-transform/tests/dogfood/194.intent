@@ -1,0 +1,446 @@
+step "4 case(s) of the group `agent1` get a tree intent file." {
+    file "crates/semilla/tests/cases/agent1/ren_plus_edit.case" changed
+    file "crates/semilla/tests/cases/agent1/rw_extra.case" changed
+    file "crates/semilla/tests/cases/agent1/rw_inner_and_outer.case" changed
+    file "crates/semilla/tests/cases/agent1/rw_var_changed.case" changed
+}
+
+step "32 case(s) of the group `agent1` are removed." {
+    remove file "crates/semilla/tests/cases/agent1/bad_kind.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_docs_only.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_file.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_full_path.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_mixed.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_new_item.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_no_edit.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_ok.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_rename_site_only.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_same_set_twice.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_sig.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_test_item.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_two_match.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_unknown.case"
+    remove file "crates/semilla/tests/cases/agent1/ch_vis_only.case"
+    remove file "crates/semilla/tests/cases/agent1/extract_msg.case"
+    remove file "crates/semilla/tests/cases/agent1/mv_ok.case"
+    remove file "crates/semilla/tests/cases/agent1/mv_wrong.case"
+    remove file "crates/semilla/tests/cases/agent1/ren_enum_and_variant.case"
+    remove file "crates/semilla/tests/cases/agent1/ren_none.case"
+    remove file "crates/semilla/tests/cases/agent1/ren_ok.case"
+    remove file "crates/semilla/tests/cases/agent1/ren_variant.case"
+    remove file "crates/semilla/tests/cases/agent1/ren_wrong.case"
+    remove file "crates/semilla/tests/cases/agent1/rw_bare_var.case"
+    remove file "crates/semilla/tests/cases/agent1/rw_in_new_item.case"
+    remove file "crates/semilla/tests/cases/agent1/rw_nested.case"
+    remove file "crates/semilla/tests/cases/agent1/rw_new_var.case"
+    remove file "crates/semilla/tests/cases/agent1/rw_none.case"
+    remove file "crates/semilla/tests/cases/agent1/rw_ok.case"
+    remove file "crates/semilla/tests/cases/agent1/rw_other_recv.case"
+    remove file "crates/semilla/tests/cases/agent1/rw_value.case"
+    remove file "crates/semilla/tests/cases/agent1/rw_var_ok.case"
+}
+
+step "5 case(s) of the group `agent2` get a tree intent file." {
+    file "crates/semilla/tests/cases/agent2/diff_block.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_both_one_other.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_diff_body.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_no_fact.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_not_all_uses.case" changed
+}
+
+step "35 case(s) of the group `agent2` are removed." {
+    remove file "crates/semilla/tests/cases/agent2/count_none.case"
+    remove file "crates/semilla/tests/cases/agent2/count_zero.case"
+    remove file "crates/semilla/tests/cases/agent2/hint_dot.case"
+    remove file "crates/semilla/tests/cases/agent2/hint_name.case"
+    remove file "crates/semilla/tests/cases/agent2/path_disp_0.case"
+    remove file "crates/semilla/tests/cases/agent2/path_disp_1.case"
+    remove file "crates/semilla/tests/cases/agent2/path_disp_2.case"
+    remove file "crates/semilla/tests/cases/agent2/path_disp_3.case"
+    remove file "crates/semilla/tests/cases/agent2/path_disp_4.case"
+    remove file "crates/semilla/tests/cases/agent2/path_disp_5.case"
+    remove file "crates/semilla/tests/cases/agent2/path_disp_6.case"
+    remove file "crates/semilla/tests/cases/agent2/path_disp_7.case"
+    remove file "crates/semilla/tests/cases/agent2/path_disp_8.case"
+    remove file "crates/semilla/tests/cases/agent2/path_gen_exact.case"
+    remove file "crates/semilla/tests/cases/agent2/path_gen_impl_form.case"
+    remove file "crates/semilla/tests/cases/agent2/path_gen_none.case"
+    remove file "crates/semilla/tests/cases/agent2/path_gen_other.case"
+    remove file "crates/semilla/tests/cases/agent2/path_gen_space.case"
+    remove file "crates/semilla/tests/cases/agent2/path_gen_wrong_arg.case"
+    remove file "crates/semilla/tests/cases/agent2/path_inherent.case"
+    remove file "crates/semilla/tests/cases/agent2/path_no_name.case"
+    remove file "crates/semilla/tests/cases/agent2/path_no_type.case"
+    remove file "crates/semilla/tests/cases/agent2/path_two_traits.case"
+    remove file "crates/semilla/tests/cases/agent2/path_wrong_module.case"
+    remove file "crates/semilla/tests/cases/agent2/path_wrong_trait.case"
+    remove file "crates/semilla/tests/cases/agent2/path_wrong_trait_path.case"
+    remove file "crates/semilla/tests/cases/agent2/path_wrong_type.case"
+    remove file "crates/semilla/tests/cases/agent2/ren_both.case"
+    remove file "crates/semilla/tests/cases/agent2/ren_both_false.case"
+    remove file "crates/semilla/tests/cases/agent2/ren_both_false2.case"
+    remove file "crates/semilla/tests/cases/agent2/ren_both_old_path.case"
+    remove file "crates/semilla/tests/cases/agent2/ren_both_swapped.case"
+    remove file "crates/semilla/tests/cases/agent2/ren_only_enum_stated.case"
+    remove file "crates/semilla/tests/cases/agent2/ren_to_existing.case"
+    remove file "crates/semilla/tests/cases/agent2/rw_words.case"
+}
+
+step "3 case(s) of the group `agent3` get a tree intent file." {
+    file "crates/semilla/tests/cases/agent3/x_field.case" changed
+    file "crates/semilla/tests/cases/agent3/x_move_false.case" changed
+    file "crates/semilla/tests/cases/agent3/x_old_stays.case" changed
+}
+
+step "7 case(s) of the group `agent3` are removed." {
+    remove file "crates/semilla/tests/cases/agent3/x_conflict.case"
+    remove file "crates/semilla/tests/cases/agent3/x_kind.case"
+    remove file "crates/semilla/tests/cases/agent3/x_method_other_type.case"
+    remove file "crates/semilla/tests/cases/agent3/x_sig_body.case"
+    remove file "crates/semilla/tests/cases/agent3/x_swap.case"
+    remove file "crates/semilla/tests/cases/agent3/x_two_new.case"
+    remove file "crates/semilla/tests/cases/agent3/x_variant_to_other_enum.case"
+}
+
+step "12 case(s) of the group `causes124` get a tree intent file." {
+    file "crates/semilla/tests/cases/causes124/comment_in_struct_derive.case" changed
+    file "crates/semilla/tests/cases/causes124/comment_outside_struct_control.case" changed
+    file "crates/semilla/tests/cases/causes124/field_drop_glue_tests.case" changed
+    file "crates/semilla/tests/cases/causes124/field_new_drop_glue.case" changed
+    file "crates/semilla/tests/cases/causes124/instance_lines_other_file.case" changed
+    file "crates/semilla/tests/cases/causes124/new_enum_derive_bodies.case" changed
+    file "crates/semilla/tests/cases/causes124/new_function_control.case" changed
+    file "crates/semilla/tests/cases/causes124/removed_methods_siblings.case" changed
+    file "crates/semilla/tests/cases/causes124/statement_causes_trait_impl.case" changed
+    file "crates/semilla/tests/cases/causes124/table_const_readers.case" changed
+    file "crates/semilla/tests/cases/causes124/use_line_alloc_signature.case" changed
+    file "crates/semilla/tests/cases/causes124/use_line_same_target.case" changed
+}
+
+step "13 case(s) of the group `chain128` get a tree intent file." {
+    file "crates/semilla/tests/cases/chain128/const_reads_const.case" changed
+    file "crates/semilla/tests/cases/chain128/cycle.case" changed
+    file "crates/semilla/tests/cases/chain128/digest_cycle.case" changed
+    file "crates/semilla/tests/cases/chain128/digest_cycle_value_control.case" changed
+    file "crates/semilla/tests/cases/chain128/generic_reader_other_crate.case" changed
+    file "crates/semilla/tests/cases/chain128/generic_trait_instance.case" changed
+    file "crates/semilla/tests/cases/chain128/layout_kinds.case" changed
+    file "crates/semilla/tests/cases/chain128/layout_size.case" changed
+    file "crates/semilla/tests/cases/chain128/other_crate_const.case" changed
+    file "crates/semilla/tests/cases/chain128/other_crate_const_b_edit.case" changed
+    file "crates/semilla/tests/cases/chain128/primitive_impl_test.case" changed
+    file "crates/semilla/tests/cases/chain128/three_bodies.case" changed
+    file "crates/semilla/tests/cases/chain128/two_origins.case" changed
+}
+
+step "34 case(s) of the group `comments` get a tree intent file." {
+    file "crates/semilla/tests/cases/comments/block_comment_lines.case" changed
+    file "crates/semilla/tests/cases/comments/comment_above_loop.case" changed
+    file "crates/semilla/tests/cases/comments/comment_above_statement.case" changed
+    file "crates/semilla/tests/cases/comments/comment_added_and_removed.case" changed
+    file "crates/semilla/tests/cases/comments/comment_between_nodes.case" changed
+    file "crates/semilla/tests/cases/comments/comment_in_attributes.case" changed
+    file "crates/semilla/tests/cases/comments/comment_line_end.case" changed
+    file "crates/semilla/tests/cases/comments/comment_moved_into_body.case" changed
+    file "crates/semilla/tests/cases/comments/crlf_file.case" changed
+    file "crates/semilla/tests/cases/comments/declaration.case" changed
+    file "crates/semilla/tests/cases/comments/docs_changed.case" changed
+    file "crates/semilla/tests/cases/comments/docs_code_block.case" changed
+    file "crates/semilla/tests/cases/comments/docs_edit_only.case" changed
+    file "crates/semilla/tests/cases/comments/docs_no_edit.case" changed
+    file "crates/semilla/tests/cases/comments/equal_comments.case" changed
+    file "crates/semilla/tests/cases/comments/field_type.case" changed
+    file "crates/semilla/tests/cases/comments/fold_two_items.case" changed
+    file "crates/semilla/tests/cases/comments/layout_edit_only.case" changed
+    file "crates/semilla/tests/cases/comments/leading_comment.case" changed
+    file "crates/semilla/tests/cases/comments/local_item.case" changed
+    file "crates/semilla/tests/cases/comments/macro_input.case" changed
+    file "crates/semilla/tests/cases/comments/method.case" changed
+    file "crates/semilla/tests/cases/comments/module_inner_docs.case" changed
+    file "crates/semilla/tests/cases/comments/new_and_removed_item.case" changed
+    file "crates/semilla/tests/cases/comments/no_docs.case" changed
+    file "crates/semilla/tests/cases/comments/removed_statement.case" changed
+    file "crates/semilla/tests/cases/comments/rename_item.case" changed
+    file "crates/semilla/tests/cases/comments/rename_with_changed_docs.case" changed
+    file "crates/semilla/tests/cases/comments/statement_moved_comment_stays.case" changed
+    file "crates/semilla/tests/cases/comments/table_changed.case" changed
+    file "crates/semilla/tests/cases/comments/table_not_changed.case" changed
+    file "crates/semilla/tests/cases/comments/three_facts_one_item.case" changed
+    file "crates/semilla/tests/cases/comments/trait_method.case" changed
+    file "crates/semilla/tests/cases/comments/two_items_one_changes.case" changed
+}
+
+step "1 case(s) of the group `comments` are removed." {
+    remove file "crates/semilla/tests/cases/comments/agent_fact_and_gap.case"
+}
+
+step "28 case(s) of the group `compiled` get a tree intent file." {
+    file "crates/semilla/tests/cases/compiled/driver_dev_layout.case" changed
+    file "crates/semilla/tests/cases/compiled/driver_safe.case" changed
+    file "crates/semilla/tests/cases/compiled/dyn_call.case" changed
+    file "crates/semilla/tests/cases/compiled/dyn_candidate.case" changed
+    file "crates/semilla/tests/cases/compiled/feature_breaks_before.case" changed
+    file "crates/semilla/tests/cases/compiled/for_head.case" changed
+    file "crates/semilla/tests/cases/compiled/generic_call.case" changed
+    file "crates/semilla/tests/cases/compiled/instance_alias.case" changed
+    file "crates/semilla/tests/cases/compiled/instance_same.case" changed
+    file "crates/semilla/tests/cases/compiled/loop_break.case" changed
+    file "crates/semilla/tests/cases/compiled/macro_no_edit.case" changed
+    file "crates/semilla/tests/cases/compiled/match_arm.case" changed
+    file "crates/semilla/tests/cases/compiled/match_arms_pair.case" changed
+    file "crates/semilla/tests/cases/compiled/overflow_check.case" changed
+    file "crates/semilla/tests/cases/compiled/panic_macros.case" changed
+    file "crates/semilla/tests/cases/compiled/reach_fold.case" changed
+    file "crates/semilla/tests/cases/compiled/reach_inlined_local.case" changed
+    file "crates/semilla/tests/cases/compiled/reach_limit.case" changed
+    file "crates/semilla/tests/cases/compiled/renamed_local.case" changed
+    file "crates/semilla/tests/cases/compiled/renamed_type.case" changed
+    file "crates/semilla/tests/cases/compiled/same_graph.case" changed
+    file "crates/semilla/tests/cases/compiled/trait_receiver.case" changed
+    file "crates/semilla/tests/cases/compiled/try_added.case" changed
+    file "crates/semilla/tests/cases/compiled/turbofish_arg.case" changed
+    file "crates/semilla/tests/cases/compiled/two_targets_one_name.case" changed
+    file "crates/semilla/tests/cases/compiled/two_targets_other_change.case" changed
+    file "crates/semilla/tests/cases/compiled/two_targets_test_change.case" changed
+    file "crates/semilla/tests/cases/compiled/two_test_targets.case" changed
+}
+
+step "1 case(s) of the group `configs85` get a tree intent file." {
+    file "crates/semilla/tests/cases/configs85/bench_feature.case" changed
+}
+
+step "28 case(s) of the group `cover` get a tree intent file." {
+    file "crates/semilla/tests/cases/cover/rem_const.case" changed
+    file "crates/semilla/tests/cases/cover/rem_enum_variant.case" changed
+    file "crates/semilla/tests/cases/cover/rem_extern_block.case" changed
+    file "crates/semilla/tests/cases/cover/rem_extern_crate.case" changed
+    file "crates/semilla/tests/cases/cover/rem_fn.case" changed
+    file "crates/semilla/tests/cases/cover/rem_foreign_fn.case" changed
+    file "crates/semilla/tests/cases/cover/rem_foreign_static.case" changed
+    file "crates/semilla/tests/cases/cover/rem_impl_block.case" changed
+    file "crates/semilla/tests/cases/cover/rem_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/rem_impl_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/rem_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/rem_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/rem_macro_def.case" changed
+    file "crates/semilla/tests/cases/cover/rem_match_arm.case" changed
+    file "crates/semilla/tests/cases/cover/rem_mod_inline.case" changed
+    file "crates/semilla/tests/cases/cover/rem_statement.case" changed
+    file "crates/semilla/tests/cases/cover/rem_static.case" changed
+    file "crates/semilla/tests/cases/cover/rem_struct.case" changed
+    file "crates/semilla/tests/cases/cover/rem_struct_field.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_const.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_impl_type.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_method.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_type.case" changed
+    file "crates/semilla/tests/cases/cover/rem_type_alias.case" changed
+    file "crates/semilla/tests/cases/cover/rem_use.case" changed
+}
+
+step "4 case(s) of the group `expand_default` get a tree intent file." {
+    file "crates/semilla/tests/cases/expand_default/attr_macro_moves.case" changed
+    file "crates/semilla/tests/cases/expand_default/derive_order.case" changed
+    file "crates/semilla/tests/cases/expand_default/order_changed_code.case" changed
+    file "crates/semilla/tests/cases/expand_default/order_same_code.case" changed
+}
+
+step "4 case(s) of the group `front112` get a tree intent file." {
+    file "crates/semilla/tests/cases/front112/cfg_inner_use_test.case" changed
+    file "crates/semilla/tests/cases/front112/cfg_off_item_edit.case" changed
+    file "crates/semilla/tests/cases/front112/test_fn_added_calls.case" changed
+    file "crates/semilla/tests/cases/front112/test_fn_changed_calls.case" changed
+}
+
+step "10 case(s) of the group `front112` are removed." {
+    remove file "crates/semilla/tests/cases/front112/cfg_off_scope.case"
+    remove file "crates/semilla/tests/cases/front112/early_name_waits.case"
+    remove file "crates/semilla/tests/cases/front112/early_syntax_holds.case"
+    remove file "crates/semilla/tests/cases/front112/glob_scope.case"
+    remove file "crates/semilla/tests/cases/front112/impl_other_module.case"
+    remove file "crates/semilla/tests/cases/front112/macro_item_added.case"
+    remove file "crates/semilla/tests/cases/front112/name_not_in_record.case"
+    remove file "crates/semilla/tests/cases/front112/reexport_scope.case"
+    remove file "crates/semilla/tests/cases/front112/test_module_item.case"
+    remove file "crates/semilla/tests/cases/front112/trait_method_qualified.case"
+}
+
+step "10 case(s) of the group `graph125` get a tree intent file." {
+    file "crates/semilla/tests/cases/graph125/drop_label.case" changed
+    file "crates/semilla/tests/cases/graph125/drop_label_kept_control.case" changed
+    file "crates/semilla/tests/cases/graph125/glue_field.case" changed
+    file "crates/semilla/tests/cases/graph125/glue_plain_field_control.case" changed
+    file "crates/semilla/tests/cases/graph125/loop_gone.case" changed
+    file "crates/semilla/tests/cases/graph125/loop_kept_control.case" changed
+    file "crates/semilla/tests/cases/graph125/match_arms_pair.case" changed
+    file "crates/semilla/tests/cases/graph125/panic_moves.case" changed
+    file "crates/semilla/tests/cases/graph125/slice_loop_new_control.case" changed
+    file "crates/semilla/tests/cases/graph125/zip_loop_new.case" changed
+}
+
+step "13 case(s) of the group `handmade114` get a tree intent file." {
+    file "crates/semilla/tests/cases/handmade114/cfg_not_test_module.case" changed
+    file "crates/semilla/tests/cases/handmade114/contest_feature_module.case" changed
+    file "crates/semilla/tests/cases/handmade114/example_bench_targets.case" changed
+    file "crates/semilla/tests/cases/handmade114/private_module_method.case" changed
+    file "crates/semilla/tests/cases/handmade114/public_root_and_test_module.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_chain.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_crate_vis.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_glob_names.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_macro.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_second_path.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_use_and_glob.case" changed
+    file "crates/semilla/tests/cases/handmade114/trait_impl_item.case" changed
+    file "crates/semilla/tests/cases/handmade114/unseen_cfg_item.case" changed
+}
+
+step "4 case(s) of the group `handmade115` get a tree intent file." {
+    file "crates/semilla/tests/cases/handmade115/implicit_feature_off.case" changed
+    file "crates/semilla/tests/cases/handmade115/package_not_in_graph.case" changed
+    file "crates/semilla/tests/cases/handmade115/table_feature_off.case" changed
+    file "crates/semilla/tests/cases/handmade115/unified_feature_state.case" changed
+}
+
+step "57 case(s) of the group `kinds123` get a tree intent file." {
+    file "crates/semilla/tests/cases/kinds123/alias_type_changes_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/alias_written_as_target.case" changed
+    file "crates/semilla/tests/cases/kinds123/attribute_body_edit_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/comment_layout_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_cfg_doctest_dev_dependency.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_cfg_test_dev_dependency_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_features_dependency_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_features_dev_dependency.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_features_two_units.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_list_continuation.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_added_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_attribute_changed.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_attribute_macro_input.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_cfg_attr.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_cfg_doctest_readme.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_cfg_off.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_derive_input.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str_item.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str_two_items.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_inner_module.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_lib_doctest_false_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_argument.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_body.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_generic_impl.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_many_calls.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_nested_module.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_trait_impl.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_two_items.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_reexport.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_removed.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_around_test_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_attribute_macro_input_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_block_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_cfg_attr_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_derive_input_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_include_str_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_include_str_no_test.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_inner_module_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_macro_argument_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_macro_body_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_macro_generic_impl_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_no_code_block.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_on_call.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_reexport_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_trait_methods_removed.case" changed
+    file "crates/semilla/tests/cases/kinds123/inactive_feature_fn.case" changed
+    file "crates/semilla/tests/cases/kinds123/inner_use_same_target_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/inner_use_trait_call.case" changed
+    file "crates/semilla/tests/cases/kinds123/lint_level_and_inline_one_line_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/lint_level_tool_attribute.case" changed
+    file "crates/semilla/tests/cases/kinds123/nested_workspace_file.case" changed
+    file "crates/semilla/tests/cases/kinds123/track_caller_body_edit_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_names_change_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered_inner.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered_inner_body_edit.case" changed
+}
+
+step "1 case(s) of the group `kinds123` are removed." {
+    remove file "crates/semilla/tests/cases/kinds123/comment_two_lines_one_edit.case"
+}
+
+step "13 case(s) of the group `made128` get a tree intent file." {
+    file "crates/semilla/tests/cases/made128/async_block.case" changed
+    file "crates/semilla/tests/cases/made128/const_argument.case" changed
+    file "crates/semilla/tests/cases/made128/const_default.case" changed
+    file "crates/semilla/tests/cases/made128/inline_const.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_const_param.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_generic.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_generic_control.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_generic_impl.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_in_closure.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_in_macro.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_names_type.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_reads_const.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_two.case" changed
+}
+
+step "6 case(s) of the group `place128` get a tree intent file." {
+    file "crates/semilla/tests/cases/place128/column_only.case" changed
+    file "crates/semilla/tests/cases/place128/line_in_function.case" changed
+    file "crates/semilla/tests/cases/place128/line_under_named_module.case" changed
+    file "crates/semilla/tests/cases/place128/panic_message.case" changed
+    file "crates/semilla/tests/cases/place128/track_caller_location.case" changed
+    file "crates/semilla/tests/cases/place128/unwrap_location.case" changed
+}
+
+step "18 case(s) of the group `reach128` get a tree intent file." {
+    file "crates/semilla/tests/cases/reach128/box_dyn_trait.case" changed
+    file "crates/semilla/tests/cases/reach128/clone_to_vec.case" changed
+    file "crates/semilla/tests/cases/reach128/display_format.case" changed
+    file "crates/semilla/tests/cases/reach128/dyn_display_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/dyn_fn_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/eq_of_vec.case" changed
+    file "crates/semilla/tests/cases/reach128/fn_pointer_generic.case" changed
+    file "crates/semilla/tests/cases/reach128/fold_closure.case" changed
+    file "crates/semilla/tests/cases/reach128/fold_closure_control.case" changed
+    file "crates/semilla/tests/cases/reach128/generic_body_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/hash_set.case" changed
+    file "crates/semilla/tests/cases/reach128/iterator_sum.case" changed
+    file "crates/semilla/tests/cases/reach128/local_closure_control.case" changed
+    file "crates/semilla/tests/cases/reach128/map_fn_item.case" changed
+    file "crates/semilla/tests/cases/reach128/option_map_fn_item.case" changed
+    file "crates/semilla/tests/cases/reach128/ord_sort.case" changed
+    file "crates/semilla/tests/cases/reach128/sort_by_closure.case" changed
+    file "crates/semilla/tests/cases/reach128/thread_spawn.case" changed
+}
+
+step "15 case(s) of the group `sound111` get a tree intent file." {
+    file "crates/semilla/tests/cases/sound111/alias_to_type.case" changed
+    file "crates/semilla/tests/cases/sound111/closure_code_changes.case" changed
+    file "crates/semilla/tests/cases/sound111/closure_line_shift.case" changed
+    file "crates/semilla/tests/cases/sound111/dependency_reexport_path.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target_inner.case" changed
+    file "crates/semilla/tests/cases/sound111/inner_item_added.case" changed
+    file "crates/semilla/tests/cases/sound111/inner_item_added_cfg.case" changed
+    file "crates/semilla/tests/cases/sound111/moved_guard_changes.case" changed
+    file "crates/semilla/tests/cases/sound111/moved_into_branch.case" changed
+    file "crates/semilla/tests/cases/sound111/moved_same_block.case" changed
+    file "crates/semilla/tests/cases/sound111/moved_two_functions.case" changed
+    file "crates/semilla/tests/cases/sound111/no_std_paths.case" changed
+    file "crates/semilla/tests/cases/sound111/std_to_core_and_real_change.case" changed
+    file "crates/semilla/tests/cases/sound111/std_to_core_path.case" changed
+}
+
+step "5 case(s) of the group `store91` get a tree intent file." {
+    file "crates/semilla/tests/cases/store91/next_callee.case" changed
+    file "crates/semilla/tests/cases/store91/next_configuration.case" changed
+    file "crates/semilla/tests/cases/store91/next_macro.case" changed
+    file "crates/semilla/tests/cases/store91/next_renamed_name.case" changed
+    file "crates/semilla/tests/cases/store91/next_type.case" changed
+}
+
+step "3 case(s) of the group `types128` get a tree intent file." {
+    file "crates/semilla/tests/cases/types128/alias_definition.case" changed
+    file "crates/semilla/tests/cases/types128/field_forms.case" changed
+    file "crates/semilla/tests/cases/types128/range_type_tests.case" changed
+}

@@ -30,7 +30,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      # The dogfood set of crates/semilla-transform reads the two trees of each pull request
+      # of the set from the history of main.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # The crate of the database makes its bindings with bindgen, which needs libclang.
       - name: Install the system packages
@@ -67,7 +71,10 @@ jobs:
         run: cargo build --workspace --locked
 
       # SEMILLA_MIR_DRIVER is not set: the tests use the driver that the build made.
+      # SEMILLA_DOGFOOD=required: the dogfood set fails when the history is not there.
       - name: Test
+        env:
+          SEMILLA_DOGFOOD: required
         run: cargo test --workspace --no-fail-fast --locked -- --skip each_case_gives_its_expected_text_and_keeps_the_properties
 
   # The case set, in four jobs that run at the same time. scripts/case-shard.sh puts each group

@@ -1,0 +1,9 @@
+# The dogfood set: one row for each pull request, with three fields that a tab separates.
+# number	merge commit on main (the new tree; its first parent is the old tree)	intent file
+167	a6a5decd0399c1d6ff192ac34af97e2c40496157	167.intent
+177	4358750bf2635a73c9b894c22f36c654182c6336	177.intent
+184	a2ad339897799d62ea054b47c4945dba63d9031d	184.intent
+192	b8ce97c1960b1e317522a1933cd8811339a14450	192.intent
+193	0338c1a65b19870a0038c9486e527b27b396c601	193.intent
+194	350d6b74aa9779e1d04d4d7d241a1f980469c09b	194.intent
+195	7b05eaa27bdb576974d58c323026211ef4f7ae4e	195.intent

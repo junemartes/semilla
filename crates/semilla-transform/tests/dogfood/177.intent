@@ -1,0 +1,212 @@
+step "The transform library gives the pairs of an accepted file as data, and the text of the pairs moves from `Pairs` to the new type `PairText`, which prints a list of `Pair` values." {
+    // The new module `pairlist` holds `Statement`, `Place`, `Pair`, `Frame`, and the list of the pairs of `Pairs`.
+    // The depth of a pair and the sources of a side go to the new functions `pair` and `place` of `pairlist.rs`.
+    add file "crates/semilla-transform/src/pairlist.rs" { add { … } }
+    move { let depth = record.new.first() …; } to fn pair in file "crates/semilla-transform/src/pairlist.rs"
+    move { let (els, src) = if old { (&self.old_els[file], &self.map.old[file]) } …; } to fn place in file "crates/semilla-transform/src/pairlist.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod pairlist; }
+        add { pub use pairlist::{Pair, Place, Statement}; pub use pairs::Kind as PairKind; }
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        in enum Kind {
+            replace { pub(crate) } => { pub }
+        }
+        doc variant Kept
+        doc variant Changed
+        doc variant Moved
+        doc variant Copied
+        doc variant Added
+        doc variant Removed
+        doc variant Group
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        add { use crate::pairlist::{Frame, Pair}; use crate::pairtext::PairText; }
+        in fn pairs {
+            text "when the result equals the new tree." => "when the result equals the new tree:\n    /// one value for each unit of the mapping, in the order of the trees, with its statements."
+            replace { Option<String> } => { Option<Vec<Pair>> }
+            add { let frame = …; } before { self.checked.pairs.as_ref().map(crate::pairs::Pairs::text) }
+            replace { crate::pairs::Pairs::text } => { |pairs| pairs.list(&frame) }
+        }
+        // `pairs_text` prints the list of `pairs` as the command `pairs` shows it.
+        add fn pairs_text
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        replace { verdict.pairs() } => { verdict.pairs_text() }
+    }
+    file "crates/semilla-transform/src/pairtext.rs" {
+        add { use crate::pairlist::{Pair, Place}; }
+        replace { use crate::pairs::{$a, $b, $c, Record}; } => { use crate::pairs::{$a, $b, $c}; }
+        // A unit type that holds the functions that print a list of pairs.
+        add { pub(crate) struct PairText; } after { impl Measure … }
+        add impl { PairText }
+        in impl { Pairs } {
+            text "The text of each unit." => "The text of each unit, with the numbers of its statements."
+            add { #[cfg(test)] }
+        }
+        move { let mut out … out } => { PairText::of(&self.list(&crate::pairlist::Frame { entries: &[], text: "" })) } to fn of in impl { PairText } {
+            rewrite { record } => { pair }
+            rewrite { Record } => { Pair }
+            rewrite { self.records } => { pairs }
+            rewrite { self.$f($..a) } => { PairText::$f($..a) }
+            // A lint correction of the merge commit: the `for_each` call becomes a `for` loop.
+            replace { $r.iter().for_each(|$p| $e); } => { for $p in $r { $e; } }
+        }
+        move fn line in impl { Pairs } to impl { PairText } {
+            rewrite { record } => { pair }
+            rewrite { Record } => { Pair }
+            remove { &self }
+            remove { let parents = …; }
+            replace { (self.parent_of(run.old.first(), true), self.parent_of(run.new.first(), false)) == parents } => { PairText::parents(run) == PairText::parents(pair) }
+            replace { if joins { if let Some($t) = kept.as_mut() { $..b } $e:stmt } } => { if let (true, Some($t)) = (joins, kept.as_mut()) { $..b $e } }
+            rewrite { self.$f } => { PairText::$f }
+        }
+        move fn flush in impl { Pairs } to impl { PairText } {
+            rewrite { Record } => { Pair }
+            remove { &self }
+            rewrite { self.$f } => { PairText::$f }
+        }
+        remove fn parent_of
+        // The new fn `parents` of `impl PairText` comes with the add of the impl.
+        move fn describe in impl { Pairs } to impl { PairText } {
+            replace { &self, record: &Record } => { pair: &Pair }
+            remove { pub(crate) }
+            remove { let small = …; }
+            rewrite { record.kind } => { pair.kind }
+            rewrite { record.$s.len() } => { pair.$s.len() }
+            replace { record.changed } => { pair.changed }
+            replace { record.own } => { pair.own }
+            replace { "  ".repeat(depth) } => { "  ".repeat(pair.depth) }
+            replace { if small } => { if pair.small }
+            replace { record.stmts.iter().map(usize::to_string) } => { pair.statements.iter().map(|statement| statement.number.to_string()) }
+            rewrite { self.side(&record.$s, $b) } => { PairText::side(&pair.$s) }
+        }
+        doc fn side in impl { Pairs }
+        move { if run.is_empty() … parts.join("; ") } => { PairText::side(&run.iter().map(|at| self.place(at, old)).collect::<Vec<_>>()) } to fn side in impl { PairText } {
+            replace { a.0 == b.0 } => { a.file == b.file }
+            replace { |part| self.file_part(part, old) } => { PairText::file_part }
+        }
+        move fn file_part in impl { Pairs } to impl { PairText } {
+            replace { &self, run: &[At], old: bool } => { run: &[Place] }
+            replace { let (Some((file, first)), Some((_, last))) } => { let (Some(first), Some(last)) }
+            remove { let (a, b) = …; }
+            replace { let (lo, hi) = …; } => { let (lo, hi) = (first.lines.0, last.lines.1); }
+            replace { els.path(*first) } => { first.path.clone() }
+            rewrite { els.list[*$x].label } => { $x.label }
+            replace { format!("{file}:{lines} {path}") } => { format!("{}:{lines} {path}", first.file) }
+        }
+    }
+    file "crates/semilla-transform/src/tests_mapping.rs" {
+        // A new test reads the pairs as data: the statement and the two places of a changed pair.
+        add fn the_pairs_are_data_with_the_statement_and_the_two_places
+    }
+}
+
+step "The transform library gives the frame of the review view (the head and the contents, with no code)." {
+    file "crates/semilla-transform/src/mapping.rs" {
+        move { self.checked.pairs.as_ref().map(|pairs| { … }) } => { self.view().map(|review| review.text()) } to fn view in impl { Verdict<'_> } {
+            replace { |$p| { $r.text() } } => { |$p| $r }
+        }
+        add fn frame after { pub fn review … }
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        move { let lines = … view.head() + &contents + &view.out } => { let (frame, out) = self.parts(); frame + &out } to fn parts in impl { Review<'_> } {
+            replace { view.head() + &contents + &view.out } => { (view.head() + &contents, view.out) }
+        }
+        add fn frame
+    }
+    file "crates/semilla-transform/src/tests_mapping.rs" {
+        add { let frame = … assert!(verdict.review().is_some_and(|text| text.starts_with(&frame))); }
+        replace { $a && verdict.measure().is_none() } => { $a && verdict.frame().is_none() && verdict.measure().is_none() }
+    }
+}
+
+step "A step report has an optional tree form, with the result line, the frame, and the judgment of each statement by the compiled level." {
+    add file "crates/semilla-core/src/treeform.rs"
+    add file "crates/semilla-core/src/treejudge.rs"
+    file "crates/semilla-core/src/lib.rs" {
+        add { pub mod treeform; … pub mod treejudge; }
+    }
+    file "crates/semilla-core/src/report.rs" {
+        add { pub tree: … }
+    }
+}
+
+step "Each reader of a stored step prints the tree form in place of the facts and the map of Semilla; `printed` checks the stored step again and can fail." {
+    add file "crates/semilla/src/app_treeform.rs"
+    rewrite { self.printed($a) } => { self.printed($a)? }
+    file "crates/semilla/src/app.rs" {
+        add mod treeform
+        add { tree_forms: … }
+        in fn remaining_json {
+            add { if let Some(form) = &report.tree { … } }
+        }
+        in fn printed {
+            doc fn printed
+            replace { &self } => { &mut self }
+            replace { Option<PrintedStep> } => { Result<Option<PrintedStep>> }
+            wrap { serde_json::from_str(…).ok() } => { let read = || -> Option<PrintedStep> { … }; let Some(mut record) = read() else { return Ok(None); }; if self.put_tree_form(step, &mut record.report)? { record.lines.clear(); } Ok(Some(record)) }
+        }
+        add { self.put_tree_forms(set, …)?; }
+        add { for line in step.tree.iter().flat_map(semilla_core::treeform::TreeForm::lines) { … } }
+    }
+    file "crates/semilla/src/app_remaining.rs" {
+        add { if let Some(form) = &report.tree { … } }
+    }
+    file "crates/semilla-verify/src/views/report.rs" {
+        // `tree_form` writes the form, the hunk lines, and the ends of a tree step.
+        add fn tree_form
+    }
+    file "crates/semilla-verify/src/views.rs" {
+        comment "A fact owns its edits like a claim" => "// A fact owns its edits like a claim: the tree shows the fact ID (`f1`).\n            // [R138-3] An accepted tree intent file states each edit of its step."
+        wrap { outcome.owners[index] … .or_else(|| fact_id(outcome, index)) } => { … .or_else(|| outcome.report.tree.as_ref().map(|form| form.path.clone())) }
+        add { if let Some(form) = &step.tree { … } }
+    }
+}
+
+step "`remaining --intent` on a step with a tree intent file is an error: a step has one form of the intent file." {
+    file "crates/semilla/src/app_remaining.rs" {
+        add { if let Some(file) = &stored.agent.tree_intent { … } }
+    }
+}
+
+step "The note of a tree step names `semilla status --wait --verbose` as the reader of the judgment of the compiled level." {
+    file "crates/semilla/src/onestep_tree.rs" {
+        text "The compiled level (the compare\nof the compiled code, the map of pass A) does not read the file." => "The step prints no compiled\nlevel: each reader of the stored step gives each statement its judgment (design 138)."
+        doc const NOT_CONNECTED
+        replace { "note: the compiled level (the compare of the compiled code and the map of pass A) is not connected to a tree intent file in this version: the step checks the mapping of the two syntax trees and the build" } => { "note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)" }
+    }
+    file "crates/semilla/tests/cases/tree137/accepted.case" changed
+    file "crates/semilla/tests/cases/tree137/build_fails.case" changed
+    file "crates/semilla/tests/cases/tree137/coarse.case" changed
+    file "crates/semilla/tests/cases/tree137/false_statement.case" changed
+    file "crates/semilla/tests/cases/tree137/granular.case" changed
+    file "crates/semilla/tests/cases/tree137/not_complete.case" changed
+    file "crates/semilla/tests/cases/tree137/second_step.case" changed
+}
+
+step "The case runner checks the readers and the compiled level of each accepted tree case, and the new group `tree138` has 9 cases." {
+    add file "crates/semilla/tests/casetree/mod.rs"
+    file "crates/semilla/tests/cases.rs" {
+        // The new `mod casetree;` goes between the doc of `mod pattern` and `mod pattern`, so that doc is now the doc of `mod casetree`.
+        add { mod casetree; } before { mod pattern … }
+        doc mod pattern
+        in fn tree_case {
+            text "`semilla status` works after an accepted step." => "`semilla status` works after an accepted step. [R138-8] [R138-9] Each reader of an accepted\n/// step prints no typed statement, and the compiled level does not depend on the form of the\n/// intent file (see `casetree`)."
+            add { let mut tree = … for problem in compiled { work.fail("compiled_level", problem); } } after { if status.code != 0 { … } }
+        }
+    }
+    add file "crates/semilla/tests/cases/tree138/added_call.case"
+    add file "crates/semilla/tests/cases/tree138/cfg_inactive.case"
+    add file "crates/semilla/tests/cases/tree138/const_other_file.case"
+    add file "crates/semilla/tests/cases/tree138/doc_only.case"
+    add file "crates/semilla/tests/cases/tree138/included_text.case"
+    add file "crates/semilla/tests/cases/tree138/move_equal.case"
+    add file "crates/semilla/tests/cases/tree138/removed_fn.case"
+    add file "crates/semilla/tests/cases/tree138/rename_two_files.case"
+    add file "crates/semilla/tests/cases/tree138/rewrite_indirect.case"
+}
+
+step "The design document gets section 138." {
+    file "docs/design.md" changed
+}

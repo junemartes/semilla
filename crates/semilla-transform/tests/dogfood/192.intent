@@ -1,0 +1,452 @@
+step "[R140-1] Under a step with a tree intent file, the pairs of the file pair the old and the new bodies of the compare." {
+    // The new module makes the rename map of the bodies from the pairs of the mapping.
+    add file "crates/semilla-core/src/treebodies.rs"
+    add file "crates/semilla-core/src/treebodies_tests.rs"
+    // The oracle keeps the pairs of each tree step and makes the rename map from them.
+    add file "crates/semilla/src/oracle_tree.rs"
+    file "crates/semilla-core/src/lib.rs" {
+        add mod treebodies
+    }
+    file "crates/semilla-core/src/report.rs" {
+        add { pub tree_pairs: … }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        // Two new methods of the oracle: the rename map and the pairs of a tree step.
+        in trait BodyOracle {
+            add fn tree_renames
+            add fn tree_pairs
+        }
+        in fn verify_step_records {
+            add comment "// [R140-1] The pairs of a tree intent file pair the items of its step: no search for an\n// identity runs." before { if !derive_edits || input.step.claims.iter().any(is_identity) … }
+            wrap { !derive_edits || input.step.claims.iter().any(is_identity) } => { … || input.step.agent.tree_intent.is_some() }
+        }
+        in fn verify_core {
+            wrap { checks::moved_impls(step, input.before, input.after, &mut renames); … report.notes.extend(checks::renamed_impls(step, input.before, input.after, &mut renames)); } => {
+                // [R140-1] The pairs of a tree intent file pair the items of its step, so the rules of
+                // Semilla for moved and renamed impl blocks do not run for it.
+                if step.agent.tree_intent.is_none() { … }
+            }
+            move { let renames = renames; } to before { let body_renames = … ; }
+            add { let tree_renames = … if let Some(map) = &tree_renames { … } } after { let read = |side: usize| … ; }
+            wrap { checks::body_renames_read(&renames.items, input.before, input.after, [read(0), read(1)]) } => { tree_renames.unwrap_or_else(|| …) }
+        }
+    }
+    file "crates/semilla/src/app.rs" {
+        in impl { semilla_verify::BodyOracle for Guard<'_> } {
+            add fn tree_renames
+            add fn tree_pairs
+        }
+        in fn check_set_with {
+            add { if let Some(oracle) = &normal { self.put_tree_pairs(set, oracle)?; } }
+        }
+    }
+    file "crates/semilla/src/oracle.rs" {
+        add mod tree
+        add { pub(crate) use tree::TreeKey; }
+        add { tree_pairs: BTreeMap<TreeKey, std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>> }
+        in fn compare_n0 {
+            add comment "// [R140-1] The pairs of a tree intent file pair the bodies of its step." before { let renames = self.moved_closures(step, features, renames, added, &sides); }
+            wrap { self.moved_closures(step, features, renames, added, &sides) } => { match self.tree_pairs_of(step) { Some(pairs) => sides.tree_renames(&pairs), None => … } }
+        }
+        in impl { BodyOracle for NormalOracle } {
+            add fn tree_renames
+            add fn tree_pairs
+        }
+    }
+    file "crates/semilla/src/oracle_merge.rs" {
+        in fn body_places {
+            doc fn body_places
+            replace { true } => { Some(&state.renames) }
+            replace { false } => { None }
+            rewrite { (old, $..r) } => { (renames, $..r) }
+            add { let old = renames.is_some(); let name = … ; }
+            replace { record.name.clone() } => { name.clone() }
+        }
+    }
+    file "crates/semilla/src/app_treeform.rs" {
+        add { use std::sync::Arc; }
+        add { use crate::oracle::NormalOracle; }
+        doc type Checked
+        add { Arc<Vec<PairPlaces>> }
+        in fn put_tree_form {
+            add { _ }
+        }
+        in impl { App } {
+            add fn put_tree_pairs
+        }
+        in fn tree_form {
+            add { let all = … ; } before { let checked = (form, … ); }
+            add { Arc::new(all) }
+        }
+        in impl { TreeStep<'_> } {
+            replace { fn places } => { fn all_places }
+        }
+        // The old `places` is now `all_places`: it gives each pair, and marks the pair of a copy.
+        in fn places in impl { TreeStep<'_> } {
+            text "of a pair that is not kept." => "of a pair."
+            replace { Option<PairPlaces> } => { PairPlaces }
+            rewrite { ($..c).then(|| PairPlaces { $..f }) } => { PairPlaces { $..f, copy: pair.kind == semilla_transform::PairKind::Copied } }
+        }
+        in impl { TreeStep<'_> } {
+            // [R141-5] A pair inside the new places of a copy is a pair of the copy.
+            add fn with_copies before { fn places … }
+        }
+    }
+    file "crates/semilla-core/src/treejudge.rs" {
+        add { pub copy: bool }
+        add impl { PairPlaces }
+        add { copy: false }
+    }
+}
+
+step "[R140-2] The judgment of a statement names its bodies: the equal ones with a proof, the changed ones with their graph lines, or no code." {
+    file "crates/semilla-core/src/causes.rs" {
+        // One run of two new fields: `equal` (this step) and `pairs` (step R141-1).
+        add { pub equal: … pub pairs: Vec<BodyPair> } after { pub false_statements: Vec<String> }
+        add struct EqualBody
+        add { equal: Vec::new(), pairs: Vec::new() } after { false_statements: vec!["a1".into()] }
+    }
+    file "crates/semilla-core/src/treeform.rs" {
+        add { pub statements: Vec<usize> }
+        add { statements: vec![1] }
+    }
+    file "crates/semilla-verify/src/causes.rs" {
+        add { equal: TreeEqual { outcome }.bodies() }
+        // The bodies with equal compiled code at the pairs, with their proofs.
+        add struct TreeEqual
+        add impl { TreeEqual<'_> }
+    }
+    file "crates/semilla/src/app_summary.rs" {
+        in fn result_line {
+            add { let tree: Option<usize> = … ; let counts = … ; } after { let steps = report.steps.len(); }
+            replace { "result: {verdict} · {steps} step{} · {facts} · {claims} · {}" } => { "result: {verdict} · {steps} step{} · {counts} · {}" }
+            replace { "result: {verdict} · {steps} step{} · {facts} · {claims}" } => { "result: {verdict} · {steps} step{} · {counts}" }
+        }
+    }
+    file "crates/semilla/src/app_treeform.rs" {
+        in fn put_tree_form {
+            add { statements: &form.statements }
+        }
+        in fn tree_form {
+            add { statements: TreeStep::numbers(&frame) }
+        }
+        add const NO_CODE
+        in impl { TreeStep<'_> } {
+            add fn numbers
+            // The new `places`: a pair that is not kept, with only the statements that write code.
+            add fn places
+        }
+    }
+    file "crates/semilla-core/src/treejudge.rs" {
+        doc file "crates/semilla-core/src/treejudge.rs"
+        in impl { Lines } {
+            replace { fn shared } => { pub(crate) fn shared }
+            replace { fn inside } => { #[must_use] pub fn inside }
+        }
+        in struct StatementJudgment {
+            doc struct StatementJudgment
+            remove { pub compare: … }
+            add { pub code: bool }
+            add { pub equal: Vec<String> }
+            doc field bodies
+        }
+        add { pub line: String }
+        add { pub statements: &'a [usize] }
+        in fn judgment {
+            rewrite { let lines: BTreeMap<&str, &str> = $e; } => { let flow: BTreeMap<&str, &crate::report::FlowBody> = $e; }
+            replace { body.line.as_str() } => { body }
+            add { let differences: Vec<TreeDifference> = differences … let equal: Vec<(BTreeSet<usize>, String)> = … ; } after { let lines: BTreeMap<&str, &str> = … ; }
+            rewrite { let numbers: BTreeSet<usize> = $e; } => { let coded: BTreeSet<usize> = $e; }
+            replace { numbers.into_iter() } => { self.statements.iter() }
+            rewrite { $r.map(|number| $b) } => { $r.map(|&number| $b) }
+            replace { compare: self.compare(number) } => { code: coded.contains(&number) }
+            add { equal: equal … } after { compare: self.compare(number) }
+            replace { let line = … ; format!( … ) } => { let details = … .join("\n") }
+            remove { let bodies = self … ; }
+        }
+        in fn statements_at {
+            rewrite { let inside: BTreeSet<usize> = $e; } => { let inside = $e; }
+        }
+        move { self.pairs.iter().filter(|pair| pair.places.iter().any(|place| places.iter().any(|lines| place.inside(lines)))) … .collect() } => { self.statements_inside(places) } to fn statements_inside in impl { Judge<'_> } after { fn statements_at … }
+        in impl { Judge<'_> } {
+            remove fn compare
+        }
+        in impl { StatementJudgment } {
+            doc fn lines
+        }
+        in fn lines in impl { StatementJudgment } {
+            replace { let compare: … ; let compare = … ; } => { let count = self.equal.len() + self.bodies.len(); }
+            replace { let head = … ; } => { let head = match (self.code, count) { … }; }
+            replace { std::iter::once(head) … .collect() } => { let equal = … ; let differs = … ; let notes = … ; std::iter::once(head).chain(equal).chain(differs).chain(notes).collect() }
+        }
+        in fn line in impl { TreeDifference } {
+            replace { "  indirect: `{}` ({}): possible cause {} ({})" } => { "  indirect: `{}` ({}): possible cause {} ({}){}" }
+            add { , if self.line.is_empty() { String::new() } else { format!("; {}", self.line) } } after { statements.join(", "), self.by }
+        }
+        in fn each_compiled_difference_goes_to_the_statement_with_a_pair_in_its_body {
+            add { equal: vec![ … ] }
+            remove { assert_eq!(judgment.statements[0].compare, … ); assert_eq!(judgment.statements[1].compare, … ); }
+            replace { assert!( text.iter() .any(|line| line == "  [2] code equal (1 fact); no compiled difference in its bodies"), "{text:?}" ); } => { let wanted = … ; assert!(wanted … ); assert!(!text … ); }
+        }
+        in fn each_compiled_difference_goes_to_the_statement_with_a_pair_in_its_body {
+            add { statements: &[1, 2, 3, 4, 5] }
+            add { statements: &[1], } after { report: &phase1, pairs: &pairs }
+        }
+        in fn judge {
+            rewrite { Judge { $..f } } => { Judge { $..f, statements: &[1, 2] } }
+        }
+    }
+}
+
+step "[R141-1] Each pair of bodies of the compare is recorded with its verdict, its graph changes, and the definitions that the old body names." {
+    file "crates/semilla-core/src/causes.rs" {
+        add struct BodyPair
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        add { pub names: Vec<String> }
+    }
+    file "crates/semilla-verify/src/followers.rs", "crates/semilla-verify/src/joint.rs", "crates/semilla-verify/src/mapcheck.rs", "crates/semilla-verify/src/tests.rs", "crates/semilla-verify/src/tests/shadows.rs", "crates/semilla-verify/src/tests120.rs" {
+        // Each test value of `BodyComparison` gets the new field.
+        rewrite { places: $p, elements: $e } => { places: $p, names: Vec::new(), elements: $e } except in fn equal_code_in_only_some_configurations_is_a_note
+        // A value inside `vec![…]` is macro input: a hole fits one token tree there, so these sites take an anchor.
+        in fn a_hand_written_impl_that_replaces_a_derive_is_not_neutral { add { names: Vec::new() } after { places: Vec::new() } }
+        in fn the_final_assertion_finds_a_changed_body_with_no_owner { add { names: Vec::new() } after { places: Vec::new() } }
+        in fn a_new_local_const_that_reads_a_file_needs_a_reason { add { names: Vec::new() } after { places: Vec::new() } }
+        in fn config_causes { add { names: Vec::new() } after { places: Vec::new() } }
+        in fn the_spotlight_of_an_include_call_names_the_file { add { names: Vec::new() } after { places: Vec::new() } }
+        in fn equal_code_in_only_some_configurations_is_a_note {
+            rewrite { places: Vec::new(), elements: None } => { places: Vec::new(), names: Vec::new(), elements: None }
+        }
+    }
+    file "crates/semilla-verify/src/causes.rs" {
+        add { pairs: TreeEqual { outcome }.pairs(flow) }
+    }
+    file "crates/semilla/src/oracle.rs" {
+        in fn merge_prepared {
+            add { merged.names = merge::body_names(&prepared); }
+        }
+    }
+    file "crates/semilla/src/oracle_merge.rs" {
+        // The pairs `OLD → NEW` of the rename map whose old path is in the MIR text of each old body.
+        add fn body_names
+        add struct PathText
+        add impl { PathText<'_> }
+        add { pub(super) names: BTreeMap<String, Vec<String>> }
+        add { names: self.names.get(&name).cloned().unwrap_or_default() }
+    }
+    file "crates/semilla-core/src/treejudge.rs" {
+        in struct Judgment {
+            remove { pub bodies: … }
+            add { pub pairs: Vec<crate::causes::BodyPair> }
+        }
+        in fn judgment {
+            // The field `notes` of the judgment is the part of step R141-4.
+            replace { Some(Judgment { $s, $d, bodies, }) } => { Some(Judgment { $s, $d, pairs: compiled.pairs.clone(), notes: … }) }
+        }
+    }
+    file "crates/semilla/tests/casetree/mod.rs" {
+        doc file "crates/semilla/tests/casetree/mod.rs"
+        replace { use std::collections::BTreeSet; } => { use std::collections::{BTreeMap, BTreeSet}; }
+        remove type CompiledSet
+        add type PairResults
+        in fn compiled_problems {
+            doc fn compiled_problems
+            replace { let (tree, typed) = … ; if tree == typed { … } Ok(vec![ … ]) } => { let step = … ; Ok(TreeCase::pair_problems( … )) }
+        }
+        remove fn text
+        remove fn tree_set
+        remove fn plain_set
+        add fn pair_results
+        add fn pair_problems
+        add fn a_common_pair_of_bodies_with_two_results_is_a_problem
+    }
+}
+
+step "[R141-2] An indirect difference takes the statements of its own entries, and a link with no pair passes on its causes." {
+    file "crates/semilla-core/src/treejudge.rs" {
+        in struct Found {
+            doc struct Found
+            add { entries: &'a BTreeMap<&'a str, BTreeSet<usize>> }
+        }
+        in fn causes {
+            doc fn causes
+            replace { let (mut statements, mut open) = (BTreeSet::new(), Vec::new()); } => { let mut statements = self.entries.get(difference.body.as_str()).cloned().unwrap_or_default(); let mut open = Vec::new(); }
+            replace { let direct = … ; match (direct.is_empty(), cause.named.is_empty()) { … } } => { if let Some(direct) = … ; work.extend(cause.named.iter().map(String::as_str)); }
+        }
+        move fn difference in impl { Judge<'_> } to impl { Found<'a> } {
+            remove { found: &Found }
+            rewrite { found } => { self }
+            remove { let causes = if … ; }
+            add { line: String::new() }
+        }
+        in fn judgment {
+            add { let entries: BTreeMap<&str, BTreeSet<usize>> = … ; } after { let direct: BTreeMap<&str, BTreeSet<usize>> = … ; }
+            add { entries: &entries }
+            replace { self.difference(difference, &found) } => { found.difference(difference) }
+        }
+        add fn each_reason_of_an_indirect_difference_gives_its_statement_and_a_link_with_no_pair_passes_on_its_causes
+    }
+}
+
+step "[R141-4] The spotlights and the changed macro expansions show under the statement at their place, or in the section of the step." {
+    file "crates/semilla-core/src/treejudge.rs" {
+        in struct StatementJudgment {
+            add { pub notes: Vec<String> } after { pub bodies: Vec<String> }
+        }
+        in struct Judgment {
+            add { pub notes: Vec<String> }
+        }
+        in fn judgment {
+            add { let notes = self.notes(&compiled.pairs); } before { let numbers: BTreeSet<usize> = … ; }
+            add { notes: notes.iter().filter(|(statements, _)| statements.contains(&number)) … } after { bodies: differences … }
+        }
+        in impl { Judge<'_> } {
+            add fn notes
+        }
+        in fn lines in impl { Judgment } {
+            add { out.extend(self.notes.iter().map(|note| format!("  {note}; no pair of a statement is at its place"))); }
+        }
+        add fn a_spotlight_and_a_changed_expansion_show_under_the_statement_at_their_place
+    }
+}
+
+step "[R141-3] The patterns of a case also apply to a tree step and to the text of each command; the reader property finds only a statement to paste." {
+    file "crates/semilla/tests/cases.rs" {
+        in const CHECKS {
+            add { "compiled_level" }
+        }
+        in impl { Work } {
+            add fn patterns
+        }
+        move { for (check, patterns, want) in … } to fn patterns in impl { Work } {
+            rewrite { work } => { self }
+            replace { &output } => { output }
+        }
+        add { work.patterns(case, &output)?; }
+        in fn check {
+            text "do not apply to it." => "do not apply to it. [R141-3] Its patterns read the step and the text of each command."
+        }
+        in fn tree_case {
+            doc fn tree_case
+            add { let mut output = step.all(); } before { case.commands.iter().try_for_each( … )?; }
+            add { let run = work.semilla(first, &args)?; output.push_str(&run.all()); }
+            replace { work.semilla(first, &args)?.text() } => { run.text() }
+        }
+    }
+    file "crates/semilla/tests/casetree/mod.rs" {
+        in fn has_paste {
+            doc fn has_paste
+            replace { let before = … ; } => { let own = line[..at].trim().is_empty() || line[..at].ends_with('`'); }
+            add { let rest = &line[at + 2 + name.len()..]; }
+            replace { !before.is_some_and(|c| c.is_alphanumeric() || c == '_') } => { own }
+            replace { line[at + 2 + name.len()..].starts_with('(') } => { TreeCase::statement_end(rest) }
+        }
+        add fn statement_end
+        in fn the_reader_property_finds_each_typed_line {
+            add { let code = … assert!(TreeCase::has_paste( … )); }
+        }
+    }
+}
+
+step "The relocation of a body record also moves the lines of the outermost macro call." {
+    file "crates/semilla/src/relocate.rs" {
+        in fn walk {
+            add { if let Some(Value::Array(call)) = span.get_mut("call") { … } } after { if let Some(Value::Array(range)) = … { … } }
+        }
+        in fn record {
+            replace { "range": [at(100), at(200)] } => { "range": [at(100), at(200)], "call": ["src/lib.rs", line(10), line(11)] }
+        }
+    }
+}
+
+step "The cases expect the new judgment text, eleven new cases test the pairs of bodies, and the docs describe the change." {
+    file "crates/semilla/tests/cases/causes120/added_macro_makes_impl.case" changed
+    file "crates/semilla/tests/cases/causes120/comment_entry_no_code.case" changed
+    file "crates/semilla/tests/cases/causes120/const_attribute_text.case" changed
+    file "crates/semilla/tests/cases/causes120/const_attribute_type_control.case" changed
+    file "crates/semilla/tests/cases/causes120/const_fn_callee.case" changed
+    file "crates/semilla/tests/cases/causes120/const_type_kind_control.case" changed
+    file "crates/semilla/tests/cases/causes120/const_value_kind.case" changed
+    file "crates/semilla/tests/cases/causes120/field_built_and_matched_control.case" changed
+    file "crates/semilla/tests/cases/causes120/field_held_value.case" changed
+    file "crates/semilla/tests/cases/causes120/field_not_read.case" changed
+    file "crates/semilla/tests/cases/causes120/literal_moved_method.case" changed
+    file "crates/semilla/tests/cases/causes120/methods_signature_three.case" changed
+    file "crates/semilla/tests/cases/causes120/methods_to_module.case" changed
+    file "crates/semilla/tests/cases/causes120/one_method_control.case" changed
+    file "crates/semilla/tests/cases/causes120/one_side_added_control.case" changed
+    file "crates/semilla/tests/cases/causes120/reexport_path_only.case" changed
+    file "crates/semilla/tests/cases/causes120/rename_callee_and_variants.case" changed
+    file "crates/semilla/tests/cases/causes120/tag_pair_equal_control.case" changed
+    file "crates/semilla/tests/cases/causes120/tag_pair_one_of_two.case" changed
+    file "crates/semilla/tests/cases/causes120/three_methods_one_callee.case" changed
+    file "crates/semilla/tests/cases/glue128/callee_and_glue.case" changed
+    file "crates/semilla/tests/cases/glue128/drop_body_changed.case" changed
+    file "crates/semilla/tests/cases/glue128/drop_only.case" changed
+    file "crates/semilla/tests/cases/glue128/enum_variant_glue.case" changed
+    file "crates/semilla/tests/cases/glue128/field_of_field.case" changed
+    file "crates/semilla/tests/cases/glue128/generic_body.case" changed
+    file "crates/semilla/tests/cases/glue128/impl_drop_added.case" changed
+    file "crates/semilla/tests/cases/glue128/impl_drop_removed.case" changed
+    file "crates/semilla/tests/cases/glue128/move_out_control.case" changed
+    file "crates/semilla/tests/cases/glue128/outside_test_drop.case" changed
+    file "crates/semilla/tests/cases/glue128/plain_field_control.case" changed
+    file "crates/semilla/tests/cases/glue128/vec_glue_same_size.case" changed
+    file "crates/semilla/tests/cases/glue128/vec_of_type.case" changed
+    file "crates/semilla/tests/cases/layout/amp_join.case" changed
+    file "crates/semilla/tests/cases/layout/blank_lines.case" changed
+    file "crates/semilla/tests/cases/layout/comment_code.case" changed
+    file "crates/semilla/tests/cases/layout/comment_in_body.case" changed
+    file "crates/semilla/tests/cases/layout/comment_item.case" changed
+    file "crates/semilla/tests/cases/layout/comment_to_doc.case" changed
+    file "crates/semilla/tests/cases/layout/crlf.case" changed
+    file "crates/semilla/tests/cases/layout/crlf_plus_edit.case" changed
+    file "crates/semilla/tests/cases/layout/enum_order.case" changed
+    file "crates/semilla/tests/cases/layout/field_order.case" changed
+    file "crates/semilla/tests/cases/layout/impl_item_order.case" changed
+    file "crates/semilla/tests/cases/layout/item_order.case" changed
+    file "crates/semilla/tests/cases/layout/macro_body_token.case" changed
+    file "crates/semilla/tests/cases/layout/macro_input_space.case" changed
+    file "crates/semilla/tests/cases/layout/macro_order.case" changed
+    file "crates/semilla/tests/cases/layout/ord_enum_order.case" changed
+    file "crates/semilla/tests/cases/layout/shift_split.case" changed
+    file "crates/semilla/tests/cases/layout/stmt_order.case" changed
+    file "crates/semilla/tests/cases/layout/string_space.case" changed
+    file "crates/semilla/tests/cases/layout/tabs.case" changed
+    file "crates/semilla/tests/cases/layout/white_space.case" changed
+    file "crates/semilla/tests/cases/tree138/added_call.case" changed
+    file "crates/semilla/tests/cases/tree138/cfg_inactive.case" changed
+    file "crates/semilla/tests/cases/tree138/const_other_file.case" changed
+    file "crates/semilla/tests/cases/tree138/doc_only.case" changed
+    file "crates/semilla/tests/cases/tree138/included_text.case" changed
+    file "crates/semilla/tests/cases/tree138/move_equal.case" changed
+    file "crates/semilla/tests/cases/tree138/removed_fn.case" changed
+    file "crates/semilla/tests/cases/tree138/rename_two_files.case" changed
+    file "crates/semilla/tests/cases/tree138/rewrite_indirect.case" changed
+    file "crates/semilla/tests/cases/tree139/cause_made_by_macro.case" changed
+    file "crates/semilla/tests/cases/tree139/cause_other_file.case" changed
+    file "crates/semilla/tests/cases/tree139/closure_in_method.case" changed
+    file "crates/semilla/tests/cases/tree139/derive_field.case" changed
+    file "crates/semilla/tests/cases/tree139/generic_impl.case" changed
+    file "crates/semilla/tests/cases/tree139/impl_other_module.case" changed
+    file "crates/semilla/tests/cases/tree139/macro_definition.case" changed
+    file "crates/semilla/tests/cases/tree139/macro_input.case" changed
+    file "crates/semilla/tests/cases/tree139/macro_two_fns.case" changed
+    file "crates/semilla/tests/cases/tree139/move_method_file.case" changed
+    file "crates/semilla/tests/cases/tree139/rename_and_edit.case" changed
+    file "crates/semilla/tests/cases/tree139/swap_names.case" changed
+    file "crates/semilla/tests/cases/tree139/two_trait_impls.case" changed
+    add file "crates/semilla/tests/cases/tree140/copy_then_change.case"
+    add file "crates/semilla/tests/cases/tree140/equal_bodies_removed.case"
+    add file "crates/semilla/tests/cases/tree140/method_other_impl.case"
+    add file "crates/semilla/tests/cases/tree140/swap_and_edit.case"
+    add file "crates/semilla/tests/cases/tree140/three_bodies_one_differs.case"
+    add file "crates/semilla/tests/cases/tree140/unsafe_moved.case"
+    add file "crates/semilla/tests/cases/tree141/added_module_same_names.case"
+    add file "crates/semilla/tests/cases/tree141/copy_no_edit.case"
+    add file "crates/semilla/tests/cases/tree141/copy_source_changes.case"
+    add file "crates/semilla/tests/cases/tree141/copy_source_kept.case"
+    add file "crates/semilla/tests/cases/tree141/renamed_module_fns.case"
+    file "docs/design.md" changed
+    file "docs/name-lists.md" changed
+}
