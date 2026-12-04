@@ -1,0 +1,176 @@
+step "One rule for the same code at a new place: an equal definition under two statements is coarse at each size, other equal code is a note." {
+    file "crates/semilla-transform/src/carried.rs" {
+        text "and an item that a file removes and adds again with equal tokens" => "and the same code at a new place"
+        remove const MOVED_RUN_TOKENS
+        rename const SMALL => NOTE
+        doc const SMALL
+        // The class of a node moves from `Pairs::stands` into its own function `Stand::of`.
+        add impl { Stand }
+        remove { let node = el.node.as_ref()?; }
+        move { if node.kind() == semilla_syntax::rs::SyntaxKind::USE { … } … .map(|_| Stand::Stmt) } => { el.node.as_ref().and_then(Stand::of) } to fn of in impl { Stand } {
+            rewrite { semilla_syntax::rs::SyntaxKind::$k } => { SyntaxKind::$k }
+            add { use semilla_syntax::rs::SyntaxKind; } before { if node.kind() == semilla_syntax::rs::SyntaxKind::USE { … } }
+        }
+        doc fn stands
+        // True for an item with a name, an impl, or a module with a block.
+        add fn defines
+        doc fn moved_inside
+        doc fn hit
+        in fn hit {
+            // A pair of one statement needs its code once in what that statement removes and writes.
+            rename one_to_one => own_once
+            add comment "// Code of one statement occurs once in what the statement removes and writes." before { let one_to_one = … ; }
+            add { let mine = … ; } before { olds.keys().filter(|other| old_fits(other, n)).take(2).count() == 1 && … }
+            rewrite { $s.keys().filter(|$o| $e).take(2) } => { $s.keys().filter(|$o| mine($s, $o) && $e).take(2) }
+            remove { let tokens: usize = … ; }
+            comment "Code that one statement removes and writes again" => ""
+            add { let defined = … ; }
+            replace { if (tokens >= MOVED_RUN_TOKENS || own) && best.iter().all(one_to_one) { $a } else if tokens < MOVED_RUN_TOKENS { hits.extend(best.into_iter().map(|pair| (SMALL, pair))); } }
+                 => { if own { if best.iter().all(own_once) { $a } } else { hits.extend(best.into_iter().map(|pair| (if defined(&pair) { stmt } else { NOTE }, pair))); } }
+        }
+        remove fn moved_items
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        doc field small
+        remove { pairs.moved_items(); }
+    }
+}
+
+step "The measure lists each note with its two places." {
+    file "crates/semilla-transform/src/pairtext.rs" {
+        doc field small
+        add { pub(crate) notes: Vec<String> }
+        add { measure.notes = … ; }
+        // The two places of a pair of a note and the text of its new element.
+        add fn note
+        in fn text in impl { Measure } {
+            add { let list = … ; } before { format!("{} small elements are removed and added with equal tokens under two statements (a note); say `move` where the code moved, or a statement inside an old element that stays and changes\n", self.small) }
+            text "stays and changes\\n" => "stays and changes\\n{list}"
+        }
+    }
+    text "small elements are removed" => "elements are removed"
+    text "(a note); say" => "(a note: code that possibly moved, no definition); say"
+}
+
+step "A new form `move { EXPR } => { USE } to let NAME` moves an expression into a new local variable." {
+    // The edits of the new form: USE at each site and the new `let` with the first site as its value.
+    add file "crates/semilla-transform/src/letx.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod letx; }
+        add { #[cfg(test)] mod tests_part21; }
+    }
+    file "crates/semilla-transform/src/intent.rs" {
+        add { ExtractLet { … } }
+        add { | Op::ExtractLet { inner, .. } } after { Op::Extract { inner, .. } }
+        // The form `move { E } => { U } to let N` fits each of the four sites of `self.word(next, "to")?` in `fn move_op`, so this edit is a `replace`.
+        replace { let (item, next) = self.scoped(self.word(next, "to")?)?; } => { let to = self.word(next, "to")?; if self.is(to, "let") { … } let (item, next) = self.scoped(to)?; }
+        add fn move_to_let
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        add { Op::ExtractLet { … } => { … } }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        add { | Op::ExtractLet { inner, .. } } after { Op::Inline { inner, .. } }
+        add { pub(crate) } before { fn item_head … }
+    }
+}
+
+step "An `add` whose sites are all inside an item that a different statement adds whole is false with a message." {
+    file "crates/semilla-transform/src/addsite.rs" {
+        // An error when each site of an `add` with no anchor is inside an item that a statement adds whole.
+        add fn stated_by_parent
+        move { let Some((new, scope)) = self.src(place, Side::New) else { return false }; … .any(|item| { … }) } => { self.new_item_of(place, found).is_some() } to fn new_item_of in impl { Eval<'_> } {
+            replace { let Some((new, scope)) = self.src(place, Side::New) else { return false }; } => { let (new, scope) = self.src(place, Side::New)?; }
+            rewrite { $r.any($c) } => { $r.find($c).map(|item| match item.kind { … }) }
+        }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        replace { match at { Some(anchor) => $a, None => $b, } } => { if let Some(anchor) = at { $a } else { let found = $b; self.stated_by_parent(new, &found, ctx)?; found } }
+    }
+}
+
+step "The tests follow the new rule, with a helper that prints the measure and a new test file." {
+    file "crates/semilla-transform/src/tests.rs" {
+        add fn measured
+    }
+    file "crates/semilla-transform/src/tests_map.rs" {
+        add fn measured
+    }
+    add file "crates/semilla-transform/src/tests_part21.rs"
+    file "crates/semilla-transform/src/tests_part14.rs" {
+        rename fn equal_code_under_two_statements_counts_tokens_of_rust => a_type_alias_under_two_statements_is_a_definition_at_each_size
+        in fn equal_code_under_two_statements_counts_tokens_of_rust {
+            text " has 9 tokens of Rust (`::` is one): under two statements it is a note." => " has 9 tokens of Rust: a definition under two statements is the same\n    // item at a new place at each size."
+            replace { let tree = $t; tree.equal(); assert!(tree.pairs().contains("under two statements (a note)"), "{}", tree.pairs()); } => { $t.not_equal("COARSE"); }
+            remove { let old: &[(&str, &str)] = &[("src/lib.rs", "type P = (A, B, C);\npub fn one() -> u32 { 1 }\n")]; … .not_equal("COARSE"); }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5c.rs" {
+        comment "Part 5l: an item of fewer" => "// A definition has an identity at each size: a small one under two statements moved."
+        replace { small("add trait B\nin trait A { remove fn g }").equal() } => { small("add trait B\nin trait A { remove fn g }").not_equal("move fn g to trait B") }
+        comment "An item of 10 tokens or more" => "// One statement that removes and writes an item again is coarse."
+    }
+    file "crates/semilla-transform/src/tests_part5d.rs" {
+        in fn a_run_of_statements_with_enough_tokens_is_the_same_code_at_a_different_place {
+            replace { case(RUN_NEW, $s,).not_equal("keep: old line 3 = new line 8: `let b = a * 3;`"); } => { let (text, accepted) = case(RUN_NEW, $s,).measured(); }
+            add comment "// Under two statements, a run of statements is a note with its two places, at each size." before { case(RUN_NEW, …).not_equal(…); }
+            add { assert!(accepted && text.contains("possibly moved: old src/lib.rs:3 = new src/lib.rs:8: `let b = a * 3;`"), "{text}"); }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5f.rs" {
+        in fn a_call_that_takes_the_body_of_a_removed_function_is_coarse_with_an_inline {
+            replace { case($s).not_equal($m); } => { let (text, accepted) = case($s).measured(); }
+            add comment "// The statements of the body under two statements are a note; the inline says the move." before { case("replace { shift(g); } => { g.level *= 3; g.level += 4; }\nremove fn shift").not_equal(…); }
+            add { assert!(accepted && text.contains("possibly moved"), "{text}"); }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5g.rs" {
+        in fn a_coarse_unit_over_two_files_names_each_file {
+            replace { .check() } => { .measured() }
+            replace { assert!(text.contains("; src/b.rs:8 fn g > stmt `let q"), "{text}"); } => { assert!(text.contains("possibly moved: old src/b.rs:8 = new src/a.rs:6"), "{text}"); }
+            add comment "// The run of `fn g` is under two statements: a note with its two places." before { assert!(text.contains("src/a.rs:3 fn f > expr"), "{text}"); }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5j.rs" {
+        in fn a_move_out_of_removed_code_is_true {
+            comment "Control: with no move, the `add` writes the code again: coarse" => "// Control: with no move, the `add` writes the code again: a note with its two places."
+            replace { tree(EXIT_OLD, EXIT_NEW, $s,).not_equal("the equal elements are the same code in a different item: say it with a `move` to a named target (`move { OLD } to fn g`)"); } => { let (text, accepted) = tree(EXIT_OLD, EXIT_NEW, $s,).measured(); }
+            add { assert!(!accepted && text.contains("possibly moved: old src/lib.rs:"), "{text}"); }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5l.rs" {
+        rename fn a_cross_parent_pair_needs_one_partner_on_each_side => an_equal_definition_under_two_statements_is_coarse_at_each_count_and_size
+        doc fn a_cross_parent_pair_needs_one_partner_on_each_side
+        in fn a_cross_parent_pair_needs_one_partner_on_each_side {
+            rewrite { $x.equal() } => { $x.not_equal("COARSE") }
+            comment "Control: with one new partner" => ""
+            comment "A small item (fewer than 10 tokens)" => ""
+        }
+        in fn the_messages_name_a_new_target_and_a_missing_place {
+            replace { case($s).not_equal("fn shared is new: the move also needs the statement `add fn shared`"); } => { let (text, accepted) = case($s).measured(); }
+            add comment "// A statement under two statements is a note with its two places." before { case("in fn a { replace { let long_name = compute(one, two, three); x(long_name); } => { x(shared()); } }\nadd fn shared").not_equal(…); }
+            add { assert!(accepted && text.contains("possibly moved: old src/lib.rs:2 = new src/lib.rs:6: `let long_name"), "{text}"); }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5m.rs" {
+        text "stays and changes" => "stays and changes\\n  possibly moved: old src/a.rs:1 = new src/b.rs:1: `m!(a);`"
+    }
+}
+
+step "The guide, the README, and four case files of the test set follow the new rule and the new form." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla/tests/cases/adverse/cfg_twin_swap_files.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_nested_test.case" changed
+    file "crates/semilla/tests/cases/map106/stated_pair_wins.case" changed
+    file "crates/semilla/tests/cases/tree142/api_body_only.case" changed
+}
+
+step "One end-to-end test writes the granular form in its intent file, and its failure message prints the answer of the check." {
+    file "crates/semilla/tests/e2e.rs" {
+        in fn no_proof_uses_the_value_of_a_macro_that_the_tree_does_not_decide {
+            text "replace { if OFF { a } else { a + 1 } } => { a + 1 }" => "replace { if OFF { a } else { $kept } } => { $kept }"
+            replace { "{}", String::from_utf8_lossy(&output.stderr) } => { "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr) }
+        }
+    }
+}
