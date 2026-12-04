@@ -42,18 +42,18 @@ fn a_named_hole_in_a_new_text_with_a_run_keeps_its_old_code() {
 
 #[test]
 fn equal_code_under_two_statements_counts_tokens_of_rust() {
-    // `use dep::{A, B};` has 9 tokens of Rust (`::` is one): under two statements it is a note.
-    let old: &[(&str, &str)] = &[("src/lib.rs", "use dep::{A, B};\npub fn one() -> u32 { 1 }\n")];
+    // `type P = (A, B);` has 9 tokens of Rust (`::` is one): under two statements it is a note.
+    let old: &[(&str, &str)] = &[("src/lib.rs", "type P = (A, B);\npub fn one() -> u32 { 1 }\n")];
     let new: &[(&str, &str)] = &[
-        ("src/lib.rs", "use dep::A;\npub fn one() -> u32 { 1 }\nmod roots;\n"),
+        ("src/lib.rs", "type P = A;\npub fn one() -> u32 { 1 }\nmod roots;\n"),
         (
             "src/roots.rs",
-            "use super::one;\nuse dep::{A, B};\nuse dep::C;\npub fn two() -> u32 { 2 }\n",
+            "use super::one;\ntype P = (A, B);\nuse dep::C;\npub fn two() -> u32 { 2 }\n",
         ),
     ];
     let body = "    file \"src/roots.rs\" {\n        add { use super::one; … use dep::C; }\n        add fn two\n    }\n";
-    let coarse = format!("file \"src/lib.rs\" {{\n    replace {{ use dep::{{A, B}}; }} => {{ use dep::A; }}\n    add {{ mod roots; }}\n}}\n{body}");
-    let finer = format!("file \"src/lib.rs\" {{\n    replace {{ {{A, B}} }} => {{ A }}\n    add {{ mod roots; }}\n}}\n{body}");
+    let coarse = format!("file \"src/lib.rs\" {{\n    replace {{ type P = (A, B); }} => {{ type P = A; }}\n    add {{ mod roots; }}\n}}\n{body}");
+    let finer = format!("file \"src/lib.rs\" {{\n    replace {{ (A, B) }} => {{ A }}\n    add {{ mod roots; }}\n}}\n{body}");
     let tree = Tree {
         old,
         new,
@@ -68,16 +68,15 @@ fn equal_code_under_two_statements_counts_tokens_of_rust() {
     }
     .equal();
     // Control: ten tokens of Rust under two statements are the same code at a different place.
-    let old: &[(&str, &str)] = &[("src/lib.rs", "use dep::{A, B, C};\npub fn one() -> u32 { 1 }\n")];
+    let old: &[(&str, &str)] = &[("src/lib.rs", "type P = (A, B, C);\npub fn one() -> u32 { 1 }\n")];
     let new: &[(&str, &str)] = &[
-        ("src/lib.rs", "use dep::A;\npub fn one() -> u32 { 1 }\nmod roots;\n"),
+        ("src/lib.rs", "type P = A;\npub fn one() -> u32 { 1 }\nmod roots;\n"),
         (
             "src/roots.rs",
-            "use super::one;\nuse dep::{A, B, C};\nuse dep::C;\npub fn two() -> u32 { 2 }\n",
+            "use super::one;\ntype P = (A, B, C);\nuse dep::C;\npub fn two() -> u32 { 2 }\n",
         ),
     ];
-    let coarse =
-        format!("file \"src/lib.rs\" {{\n    replace {{ use dep::{{A, B, C}}; }} => {{ use dep::A; }}\n    add {{ mod roots; }}\n}}\n{body}");
+    let coarse = format!("file \"src/lib.rs\" {{\n    replace {{ type P = (A, B, C); }} => {{ type P = A; }}\n    add {{ mod roots; }}\n}}\n{body}");
     Tree {
         old,
         new,
@@ -260,7 +259,7 @@ fn the_docs_and_the_attributes_of_a_list_element_belong_to_it() {
         new: "pub enum E {\n    A,\n    Other(char),\n}\n",
         intent: "add { (char) }",
     }
-    .not_equal("a part of the list element `Other(char)` (new line 3), not a whole element: say the change of the element with `replace { OLD } => { Other(char) }`");
+    .not_equal("a part of the list element `Other(char)` (new line 3), not a whole element: say the change of the element with `replace { Other } => { Other(char) }`");
     Case {
         old: "pub enum E {\n    A,\n    Other,\n}\n",
         new: "pub enum E {\n    A,\n    Other(char),\n}\n",

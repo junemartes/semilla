@@ -115,30 +115,30 @@ fn a_moved_statement_with_its_partner_is_not_paired_with_a_removed_twin() {
 fn a_cross_parent_pair_needs_one_partner_on_each_side() {
     let old: &'static [(&'static str, &'static str)] = &[
         ("src/lib.rs", "mod gone;\npub fn k() {}\n"),
-        ("src/gone.rs", "use std::fmt::{Debug, Display};\n\npub fn g() {}\n"),
+        ("src/gone.rs", "type Pair = (u8, u16, u32);\n\npub fn g() {}\n"),
     ];
     let two: &'static [(&'static str, &'static str)] = &[
         ("src/lib.rs", "mod p;\nmod q;\npub fn k() {}\n"),
-        ("src/p.rs", "pub fn p() {}\n\nmod tests {\n    use std::fmt::{Debug, Display};\n}\n"),
-        ("src/q.rs", "pub fn q() {}\n\nmod tests {\n    use std::fmt::{Debug, Display};\n}\n"),
+        ("src/p.rs", "pub fn p() {}\n\nmod tests {\n    type Pair = (u8, u16, u32);\n}\n"),
+        ("src/q.rs", "pub fn q() {}\n\nmod tests {\n    type Pair = (u8, u16, u32);\n}\n"),
     ];
     let intent = "file \"src/lib.rs\" { remove { mod gone; } add { mod p; mod q; } }\nremove file \"src/gone.rs\"\nadd file \"src/p.rs\"\nadd file \"src/q.rs\"";
     Tree { old, new: two, intent }.equal();
     // Control: with one new partner, the equal item is the same code at a different place.
     let one: &'static [(&'static str, &'static str)] = &[
         ("src/lib.rs", "mod p;\nmod q;\npub fn k() {}\n"),
-        ("src/p.rs", "pub fn p() {}\n\nmod tests {\n    use std::fmt::{Debug, Display};\n}\n"),
+        ("src/p.rs", "pub fn p() {}\n\nmod tests {\n    type Pair = (u8, u16, u32);\n}\n"),
         ("src/q.rs", "pub fn q() {}\n"),
     ];
     Tree { old, new: one, intent }.not_equal("COARSE");
     // A small item (fewer than 10 tokens) with one partner occurs by chance.
     let small_old: &'static [(&'static str, &'static str)] = &[
         ("src/lib.rs", "mod gone;\npub fn k() {}\n"),
-        ("src/gone.rs", "use std::fmt;\n\npub fn g() {}\n"),
+        ("src/gone.rs", "type T = u8;\n\npub fn g() {}\n"),
     ];
     let small_new: &'static [(&'static str, &'static str)] = &[
         ("src/lib.rs", "mod p;\nmod q;\npub fn k() {}\n"),
-        ("src/p.rs", "pub fn p() {}\n\nmod tests {\n    use std::fmt;\n}\n"),
+        ("src/p.rs", "pub fn p() {}\n\nmod tests {\n    type T = u8;\n}\n"),
         ("src/q.rs", "pub fn q() {}\n"),
     ];
     Tree {

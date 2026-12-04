@@ -114,6 +114,7 @@ impl Checker<'_> {
         } else {
             self.equal_files(&outcome)
         };
+        let text = if equal { text } else { Checker::not_run(text, &new, &outcome) };
         let map = Build {
             old: &old,
             new: &new,
@@ -132,6 +133,33 @@ impl Checker<'_> {
             applies: 1,
         };
         (checked, outcome)
+    }
+
+    /// The report with a line for each Rust file of the new tree that the coarse check
+    /// leaves out: the coarse rule reads the token map of a result that equals the new file,
+    /// so a file that differs (a false statement gives no edit) gets its coarse answers only
+    /// in a run where it is equal.
+    fn not_run(text: String, kept: &Files, outcome: &Outcome) -> String {
+        let left: Vec<&String> = outcome
+            .files
+            .texts
+            .keys()
+            .filter(|path| crate::check::FileDiff::is_rust(path) && !kept.texts.contains_key(*path))
+            .collect();
+        if left.is_empty() {
+            return text;
+        }
+        let lines = left.iter().fold(String::new(), |mut out, path| {
+            let _ = writeln!(
+                out,
+                "file \"{path}\": the coarse check of this file did not run: it needs a result that equals the new file"
+            );
+            out
+        });
+        match text.rfind("\nresult: ") {
+            Some(at) => format!("{}\n{}{}", &text[..at], lines, &text[at + 1..]),
+            None => text + &lines,
+        }
     }
 
     /// The old files and the new files with no file whose result differs from the new file.

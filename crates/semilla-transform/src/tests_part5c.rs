@@ -251,25 +251,25 @@ fn a_removed_and_an_added_item_with_equal_tokens_are_a_move_only_where_a_form_sa
         intent: "add trait B\nin trait A { remove fn g }",
     }
     .equal();
-    // A `use` line of 10 tokens or more: a shorter one occurs by chance (part 5l).
+    // An item of 10 tokens or more: a shorter one occurs by chance (part 5l).
     let tree = |intent| Tree {
-        old: &[("src/lib.rs", "use core::fmt::{Debug, Display};\n\nfn a() {}\n\nstruct Gauge;\n")],
+        old: &[("src/lib.rs", "type Pair = (u8, u16, u32);\n\nfn a() {}\n\nstruct Gauge;\n")],
         new: &[
             ("src/lib.rs", "mod depot;\n\nstruct Gauge;\n"),
-            ("src/depot.rs", "use crate::Gauge;\nuse core::fmt::{Debug, Display};\n\nfn a() {}\n"),
+            ("src/depot.rs", "use crate::Gauge;\ntype Pair = (u8, u16, u32);\n\nfn a() {}\n"),
         ],
         intent,
     };
     let (text, equal) = tree(
-        "file \"src/lib.rs\" { add { mod depot; } move { use core::fmt::{Debug, Display}; fn a() {} } to file \"src/depot.rs\" at end { rewrite { use core::fmt::{Debug, Display}; } => { use crate::Gauge; use core::fmt::{Debug, Display}; } } }",
+        "file \"src/lib.rs\" { add { mod depot; } move { type Pair = (u8, u16, u32); fn a() {} } to file \"src/depot.rs\" at end { rewrite { type Pair = (u8, u16, u32); } => { use crate::Gauge; type Pair = (u8, u16, u32); } } }",
     )
     .check();
     assert!(
-        !equal && text.contains("keep: old line 1 = new line 2: `use core::fmt::{Debug, …`"),
+        !equal && text.contains("keep: old line 1 = new line 2: `type Pair = (u8, u16, u32) …`"),
         "{text}"
     );
     let (text, equal) = tree(
-        "file \"src/lib.rs\" { add { mod depot; } move { use core::fmt::{Debug, Display}; fn a() {} } to file \"src/depot.rs\" at end }\nfile \"src/depot.rs\" { add { use crate::Gauge; } }",
+        "file \"src/lib.rs\" { add { mod depot; } move { type Pair = (u8, u16, u32); fn a() {} } to file \"src/depot.rs\" at end }\nfile \"src/depot.rs\" { add { use crate::Gauge; } }",
     )
     .check();
     assert!(equal, "{text}");

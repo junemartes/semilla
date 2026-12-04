@@ -136,24 +136,24 @@ fn the_value_of_a_variable_takes_the_place_of_its_one_use() {
 fn the_check_counts_small_elements_that_are_removed_and_added_with_equal_tokens() {
     let tree = |intent| Tree {
         old: &[
-            ("src/a.rs", "use std::fmt;\n\npub fn f() -> u8 {\n    1\n}\n"),
+            ("src/a.rs", "m!(a);\n\npub fn f() -> u8 {\n    1\n}\n"),
             ("src/b.rs", "pub fn g() -> u8 {\n    2\n}\n"),
         ],
         new: &[
             ("src/a.rs", "pub fn f() -> u8 {\n    1\n}\n"),
-            ("src/b.rs", "use std::fmt;\n\npub fn g() -> u8 {\n    2\n}\n"),
+            ("src/b.rs", "m!(a);\n\npub fn g() -> u8 {\n    2\n}\n"),
         ],
         intent,
     };
     let said = "1 small elements are removed and added with equal tokens under two statements (a note); say `move` where the code moved, or a statement inside an old element that stays and changes";
-    let (text, accepted) = tree("file \"src/a.rs\" { remove { use std::fmt; } }\nfile \"src/b.rs\" { add { use std::fmt; } }").check();
+    let (text, accepted) = tree("file \"src/a.rs\" { remove { m!(a); } }\nfile \"src/b.rs\" { add { m!(a); } }").check();
     assert!(accepted, "{text}");
-    let pairs = tree("file \"src/a.rs\" { remove { use std::fmt; } }\nfile \"src/b.rs\" { add { use std::fmt; } }").pairs();
+    let pairs = tree("file \"src/a.rs\" { remove { m!(a); } }\nfile \"src/b.rs\" { add { m!(a); } }").pairs();
     assert!(
-        pairs.contains("removed src/a.rs:1 item `use std::fmt;` -> - by 1 (small: equal tokens on the other side)"),
+        pairs.contains("removed src/a.rs:1 item `m!(a);` -> - by 1 (small: equal tokens on the other side)"),
         "{pairs}"
     );
     assert!(pairs.contains(said), "{pairs}");
-    let pairs = tree("move { use std::fmt; } to file \"src/b.rs\"").pairs();
+    let pairs = tree("move { m!(a); } to file \"src/b.rs\"").pairs();
     assert!(!pairs.contains("small"), "{pairs}");
 }

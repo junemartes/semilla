@@ -19,23 +19,16 @@ impl Eval<'_> {
         if from.is_empty() {
             return Err("`text \"\" => …` needs a text to find".to_string());
         }
-        // A text over more than one line fits a run of comment lines (see `line_hits`).
-        let mut hits: Vec<(usize, (usize, usize, String))> = ctx
-            .iter()
-            .enumerate()
-            .flat_map(|(k, place)| {
-                let mut hits = if from.contains('\n') {
-                    self.line_hits(place, (from, to))
-                } else {
-                    self.text_hits(place, from)
-                        .into_iter()
-                        .map(|(at, gap)| (at, at + from.len(), Eval::broken(to, &gap)))
-                        .collect()
-                };
-                hits.extend(self.string_hits(place, (from, to)));
-                hits.into_iter().map(move |hit| (k, hit))
-            })
-            .collect();
+        // A FROM and a TO that both end with a line end keep it: the text fits at the end of
+        // a line, and the edit stops there (the line end is not a part of the edit).
+        let mut hits = match (from.strip_suffix('\n'), to.strip_suffix('\n')) {
+            (Some(head), Some(new)) if !head.is_empty() => {
+                let line_end = |k: usize, end: usize| self.old_src(&ctx[k]).tokens.text[end..].starts_with(['\n', '\r']);
+                let hits = self.text_sites((head, new), ctx);
+                hits.into_iter().filter(|(k, (_, end, _))| line_end(*k, *end)).collect()
+            }
+            _ => self.text_sites((from, to), ctx),
+        };
         hits.sort_unstable();
         if hits.is_empty() {
             return Err(format!(
@@ -60,6 +53,26 @@ impl Eval<'_> {
             .map(|(k, (at, _, _))| (ctx[*k].file.clone(), self.old_src(&ctx[*k]).tokens.line(*at)))
             .collect();
         Ok((edits, sites))
+    }
+
+    /// The place index, the old byte range, and the new text of each fit of `from`. A text
+    /// over more than one line fits a run of comment lines (see `line_hits`).
+    fn text_sites(&self, (from, to): (&str, &str), ctx: &[Place]) -> Vec<(usize, (usize, usize, String))> {
+        ctx.iter()
+            .enumerate()
+            .flat_map(|(k, place)| {
+                let mut hits = if from.contains('\n') {
+                    self.line_hits(place, (from, to))
+                } else {
+                    self.text_hits(place, from)
+                        .into_iter()
+                        .map(|(at, gap)| (at, at + from.len(), Eval::broken(to, &gap)))
+                        .collect()
+                };
+                hits.extend(self.string_hits(place, (from, to)));
+                hits.into_iter().map(move |hit| (k, hit))
+            })
+            .collect()
     }
 
     /// The byte of each `from` in the comments and the doc comments of a place, with the text

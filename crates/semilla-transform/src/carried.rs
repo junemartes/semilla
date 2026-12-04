@@ -279,7 +279,7 @@ impl Pairs {
     /// The hits with the pairs that start at new element `n`, when `n` is no part of a hit:
     /// the longest run of items or of statements from `n` that equals a run of removed ones
     /// of the same class. A pair across parents needs [`MOVED_RUN_TOKENS`]
-    /// tokens (also an item: a `use` line or a `mod m;` occurs by chance) and a one-to-one
+    /// tokens (also an item: a `mod m;` occurs by chance) and a one-to-one
     /// partner: each of its two elements has equal tokens with no other element of the
     /// other side. A new element that holds an old token has its partner by a statement (a
     /// move, an extract, a copy), so an equal removed element is removed code.
@@ -353,7 +353,9 @@ impl Pairs {
     }
 
     /// The class of an element that can stand by itself: an item, or a statement (also the
-    /// tail of a block).
+    /// tail of a block). A `use` item is no such element: it declares names in its own
+    /// scope, so an equal `use` item under a different parent is a declaration of that scope
+    /// (the imports of a new file), not code that moves.
     fn stands(&self, (file, i): &At, old: bool) -> Option<Stand> {
         let el = if old {
             &self.old_els[file].list[*i]
@@ -361,6 +363,9 @@ impl Pairs {
             &self.new_els[file].list[*i]
         };
         let node = el.node.as_ref()?;
+        if node.kind() == semilla_syntax::rs::SyntaxKind::USE {
+            return None;
+        }
         if crate::source::Source::is_item(node) {
             return Some(Stand::Item);
         }
