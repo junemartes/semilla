@@ -993,3 +993,47 @@ Worse, or lost:
   still goes with the node.
 - **The command `lines`** names, for the first missing line, the kinds of the pairs that vote on
   it (the smallest pair that holds it whole first) and how many times the view prints it.
+
+## Part 17
+
+- **A rename with a kind leaves a local binding.** A local binding is the name of a `let`
+  pattern, a parameter of a function or a closure, or a pattern of a match arm, an `if let`, a
+  `while let`, or a `for` loop. Its scope is the rest of its block after the `let`, the body of
+  its function or closure, its arm, its branch, or its loop body; an item in that scope (a
+  nested `fn`, `const`, `impl`, `mod`) does not see it. In its scope, a path of one segment in an
+  expression, a shorthand field (`S { x }`), or a plain token of a macro input with its name
+  names the binding (`renames.rs`, `NameUse::Local`). `rename KIND x => y` renames only the
+  tokens that can name an item of the kind, so it leaves the binding and its uses: for `fn`
+  (also a method, by `self.x()`), `const`, and `static`, the value namespace, where a binding
+  can shadow the item; for `struct`, `enum`, `union`, `trait`, `type`, and `mod`, a type
+  position or a path head is never a local. A field and a variant have no kind of `rename`: a
+  plain rename is by text, also of a local. So `rename fn places => all_places` leaves `|places|
+  places + 1`, and `rename fn ops => ops_by` leaves `let ops = self.ops_by(); ops.iter()`.
+- **A token that two statements write.** An edit inside the range of an edit of a different
+  statement goes with that code ("no effect at"). When a hole of a third statement has the same
+  range as that edit (`rewrite { $r.map(|n| $b) } => …` with `replace { numbers.into_iter() }
+  => …` and `rename numbers => coded`), the edit of the range lies in the hole, so it is the
+  inner of the two: the rename goes with the replaced code, not into the hole.
+- **The separator of a match arm with a block body.** Rust needs no `,` after an arm whose
+  body is a block (`_ => { … }`), so the compare does not count it, as an end `,` of a list
+  (`Source::end_commas`). An added or a moved arm with a block body takes no `,` after it. A
+  `replace` or a `rewrite` whose site ends an arm with a block body and no `,`, before a next
+  arm, writes a `,` after its NEW text (unless the NEW text ends with one): a body that becomes
+  an expression needs it, and after a block it does not count.
+- **The fields of a struct expression are parts of one element.** A struct expression is an
+  expression, and an expression is no list element (part 12): the unit of a `rewrite { places:
+  Vec::new(), elements: None } => { places: Vec::new(), names: Vec::new(), elements: None }` is
+  its statement, and it is not coarse. The equal fields of a struct definition stay equal
+  elements of a coarse unit. Fields of a struct expression as elements made one real file and
+  one open file coarse for shorthand fields (`hash, key`), so they are not elements.
+- **A hole of a NEW text with a run `…` and an inner statement.** The NEW text is read from
+  the new tree at the site where its text with the old code of each hole fits. When it fits no
+  site (an inner statement changes the code of a hole), the site is the one where the probe
+  with a run for each hole fits. The hole stays old code, and the inner statement changes it.
+- **The speed of a check.** A parse depends only on its text, so the source of a large text
+  (32 KiB or more) is kept for the check (`Source::parse`): the check parses one large file in
+  each round of the composition, in the compare, and in the map. A real change of 257
+  statements with a file of 860 KiB: 1,775 parses took 4.5 s of 9.3 s; with the memo they take
+  1.8 s.
+- Not reproduced: two `add` statements of a field at one gap in two steps (the forms of the
+  finding are accepted, a test keeps them).

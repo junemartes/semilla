@@ -58,7 +58,7 @@ step "Why the change is made." {                 // a step holds statements for 
     move { let s = 0; for … } => { sum(v) } to fn sum in impl { S } after { fn a … } { inner }  // extract (also `in file "P"`)
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
-    rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it
+    rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it (not a local)
     text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it

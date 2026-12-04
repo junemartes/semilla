@@ -364,6 +364,12 @@ impl Source {
             .is_some_and(|expr| expr.is_block_like())
     }
 
+    /// True if the element `lo..hi` needs no `,` after it: it ends with its own `,`, or it is
+    /// a match arm whose body is a block.
+    pub(crate) fn own_comma(&self, lo: usize, hi: usize) -> bool {
+        self.tokens.toks[hi - 1].text == "," || (lo < hi && self.ends_block_arm(hi - 1))
+    }
+
     /// True if the run `lo..hi` is an element of a comma list: a `,` follows it or comes before
     /// it, or it is a match arm that ends with its own `,`.
     pub(crate) fn in_comma_list(&self, lo: usize, hi: usize) -> bool {

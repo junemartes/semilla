@@ -7,14 +7,22 @@
 //!   scope defines `fn x` in an impl or a trait;
 //! - a token before `!` names a macro;
 //! - a segment of a `use` tree at its end can name each kind;
-//! - each other token names a value or a type.
+//! - each other token names a value or a type, except a use of a local binding (below).
+//!
+//! A local binding is the name of a `let` pattern, a parameter of a function or a closure, a
+//! pattern of a match arm, an `if let` or `while let`, or a `for` loop. Its scope is the rest of
+//! the block after its `let`, the body of its function or closure, the arm, the branch or the
+//! loop body. In its scope, a path of one segment in an expression, a shorthand field
+//! (`S { x }`), or a plain token of a macro input with the name of the binding names the
+//! binding (the value namespace of Rust), never an item: a scope stops at an item (a nested
+//! `fn`, `const`, `impl`, `mod`) because an item does not see the locals around it.
 //!
 //! `rename KIND x => y` renames each token `x` whose place can name that kind. A plain
 //! `rename x => y` renames each token `x`; when the scope has the name both as a value
 //! (`fn`, `const`, `static`, `let`) and as a module or a type path, the statement has a note
 //! that names the two places and the form with a kind.
 
-use semilla_syntax::rs::{SyntaxKind, TextSize};
+use semilla_syntax::rs::{SyntaxKind, SyntaxNode, SyntaxToken, TextSize};
 
 use crate::source::Source;
 
@@ -31,6 +39,8 @@ pub(crate) enum NameUse {
     Macro,
     /// The last segment of a `use` tree.
     Import,
+    /// A use of a local binding in its scope: it names no item.
+    Local,
     /// Each other place.
     Plain,
 }
@@ -51,6 +61,7 @@ impl NameUse {
             NameUse::Member => kind == "fn" && method,
             NameUse::Macro => kind == "macro",
             NameUse::Import => true,
+            NameUse::Local => false,
             NameUse::Plain => kind != "mod" && kind != "macro",
         }
     }
@@ -89,9 +100,94 @@ impl Source {
             NameUse::Macro
         } else if in_use {
             NameUse::Import
+        } else if token.as_ref().is_some_and(NameUse::local) {
+            NameUse::Local
         } else {
             NameUse::Plain
         }
+    }
+}
+
+impl NameUse {
+    /// True if `token` stands where a local binding can be named, and a binding of its text
+    /// has it in its scope.
+    fn local(token: &SyntaxToken) -> bool {
+        let Some(parent) = token.parent() else { return false };
+        let grand = parent.parent();
+        let place = match parent.kind() {
+            SyntaxKind::TOKEN_TREE => true,
+            SyntaxKind::NAME_REF => grand.is_some_and(|node| match node.kind() {
+                SyntaxKind::RECORD_EXPR_FIELD => !node.children_with_tokens().any(|child| child.kind() == SyntaxKind::COLON),
+                SyntaxKind::PATH_SEGMENT => node.parent().is_some_and(|path| {
+                    path.children().all(|child| child.kind() != SyntaxKind::PATH)
+                        && path.parent().is_some_and(|outer| outer.kind() == SyntaxKind::PATH_EXPR)
+                }),
+                _ => false,
+            }),
+            _ => false,
+        };
+        place && token.parent_ancestors().map_while(|node| NameUse::binds(&node, token)).any(|bound| bound)
+    }
+
+    /// For an ancestor `node` of `token`: `Some(true)` when it binds the text of the token in
+    /// a scope that holds the token, `Some(false)` when it does not, `None` at an item, whose
+    /// body does not see the locals around it.
+    fn binds(node: &SyntaxNode, token: &SyntaxToken) -> Option<bool> {
+        let at = token.text_range().start();
+        let holds = |child: &SyntaxNode| child.text_range().contains(at);
+        let names = |pat: &SyntaxNode| NameUse::pattern_binds(pat, token.text());
+        let children = || node.children();
+        match node.kind() {
+            SyntaxKind::FN => Some(
+                children().any(|child| child.kind() == SyntaxKind::BLOCK_EXPR && holds(&child))
+                    && children().any(|child| child.kind() == SyntaxKind::PARAM_LIST && names(&child)),
+            )
+            .filter(|bound| *bound),
+            SyntaxKind::CONST
+            | SyntaxKind::STATIC
+            | SyntaxKind::IMPL
+            | SyntaxKind::TRAIT
+            | SyntaxKind::MODULE
+            | SyntaxKind::MACRO_RULES
+            | SyntaxKind::SOURCE_FILE => None,
+            SyntaxKind::CLOSURE_EXPR => Some(children().any(|child| child.kind() == SyntaxKind::PARAM_LIST && !holds(&child) && names(&child))),
+            SyntaxKind::STMT_LIST => Some(children().any(|child| {
+                child.kind() == SyntaxKind::LET_STMT && child.text_range().end() <= at && child.first_child().is_some_and(|pat| names(&pat))
+            })),
+            SyntaxKind::MATCH_ARM | SyntaxKind::FOR_EXPR => {
+                Some(NameUse::parts(node).next().is_some_and(|pat| !holds(&pat) && names(&pat)) && NameUse::after_head(node, at))
+            }
+            SyntaxKind::IF_EXPR | SyntaxKind::WHILE_EXPR => {
+                let mut parts = NameUse::parts(node);
+                let (cond, then) = (parts.next(), parts.next());
+                Some(cond.is_some_and(|cond| {
+                    cond.descendants().any(|let_expr| {
+                        let_expr.kind() == SyntaxKind::LET_EXPR
+                            && let_expr.text_range().end() <= at
+                            && let_expr.first_child().is_some_and(|pat| names(&pat))
+                    }) && (holds(&cond) || then.is_some_and(|then| holds(&then)))
+                }))
+            }
+            _ => Some(false),
+        }
+    }
+
+    /// The children of an expression after its attributes and its label.
+    fn parts(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+        node.children()
+            .filter(|child| child.kind() != SyntaxKind::ATTR && child.kind() != SyntaxKind::LABEL)
+    }
+
+    /// True if the token at `at` is in the body of a match arm or a `for` loop, not in its
+    /// iterated expression.
+    fn after_head(node: &SyntaxNode, at: TextSize) -> bool {
+        node.kind() == SyntaxKind::MATCH_ARM || node.last_child().is_some_and(|body| body.text_range().contains(at))
+    }
+
+    /// True if pattern `pat` (or a list of parameters) binds `name`.
+    fn pattern_binds(pat: &SyntaxNode, name: &str) -> bool {
+        pat.descendants()
+            .any(|node| node.kind() == SyntaxKind::IDENT_PAT && node.children().any(|child| child.kind() == SyntaxKind::NAME && child.text() == name))
     }
 }
 

@@ -485,7 +485,9 @@ impl Compose<'_> {
     /// The smallest hole or range of a different statement that holds edit `i`. The other
     /// edits of a statement whose hole holds the edit do not conflict with it (the delete
     /// of a move holds its own hole), and the edits of the inner statements of the statement
-    /// of edit `i` do not conflict with it.
+    /// of edit `i` do not conflict with it. A range of an edit that is as large as a hole
+    /// lies in that hole (the edit of the range has the hole as its home), so it is the
+    /// inner of the two: edit `i` goes with the code of that edit, not into the hole.
     fn home(&self, edits: &[&Edit], i: usize, conflicts: &mut BTreeMap<usize, BTreeSet<usize>>) -> Home {
         let edit = edits[i];
         let copies: BTreeSet<usize> = edits
@@ -537,10 +539,10 @@ impl Compose<'_> {
             Part::Old(start, end) | Part::Export(start, end)
                 if same && Compose::in_hole(edit, (*start, *end)) && !edge((*start, *end)) && !outer((*start, *end)) =>
             {
-                Some((end - start, 0, Home::Hole(j, k)))
+                Some((end - start, 1, Home::Hole(j, k)))
             }
             Part::Copy(start, end) if Compose::in_hole(edit, (*start, *end)) && self.inside(edit.stmt, other.stmt) => {
-                Some((end - start, 0, Home::Hole(j, k)))
+                Some((end - start, 1, Home::Hole(j, k)))
             }
             _ => None,
         })
@@ -605,7 +607,7 @@ impl Compose<'_> {
             other.start <= edit.start && edit.end <= other.end && (other.start, other.end) != (edit.start, edit.end)
         };
         if inside {
-            return Some((other.end - other.start, 1, Home::Gone(j)));
+            return Some((other.end - other.start, 0, Home::Gone(j)));
         }
         let overlap = !point && other.start < edit.end && edit.start < other.end;
         let outer = other.start >= edit.start && other.end <= edit.end && (other.start, other.end) != (edit.start, edit.end);
