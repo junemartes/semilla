@@ -60,6 +60,30 @@ impl App {
             step_fix,
         })
     }
+
+    /// [R146-1] The first difference of the tree `other` to the tree `last` of the last step, as
+    /// a sentence, or `None` when the two trees differ only in their formatting. The test is the
+    /// check of the library on the empty mapping from `last` to `other`: the result `EQUAL` is
+    /// "equal", as in each step. Spaces, line breaks, and an end `,` do not count; a comment, a
+    /// token, the order of items, a file that is not Rust, and a file mode count. The sentence
+    /// names the first line `file "P" DIFFERS: …` of the check; there "the result" is `last`.
+    pub(crate) fn tree_difference(&self, last: &str, other: &str) -> Result<Option<String>> {
+        if last == other {
+            return Ok(None);
+        }
+        let (old, new) = (self.tree_files(last)?, self.tree_files(other)?);
+        let verdict = semilla_transform::Mapping {
+            old: &old,
+            new: &new,
+            text: "",
+        }
+        .check();
+        Ok((!verdict.accepted()).then(|| {
+            let answers = verdict.answers();
+            let line = answers.first().and_then(|answer| answer.lines().next()).unwrap_or(verdict.result_line());
+            format!("The first difference to the tree of the last step: {line}")
+        }))
+    }
 }
 
 impl TagRun {
@@ -71,13 +95,14 @@ impl TagRun {
         let Some(tagged) = self.tagged.as_ref().filter(|tagged| *tagged != commit) else {
             return Ok(());
         };
-        let fits = self.parent_tree.as_ref() == Some(&set.base_tree) && {
-            let (last, head) = (app.workspace(&set.head_tree)?, app.workspace(&self.tree)?);
-            set.head_tree == self.tree || semilla_syntax::diff(&last, &head, &semilla_syntax::Renames::default()).is_empty()
+        let difference = if self.parent_tree.as_ref() == Some(&set.base_tree) {
+            match app.tree_difference(&set.head_tree, &self.tree)? {
+                None => return Ok(()),
+                Some(difference) => format!(" {difference}"),
+            }
+        } else {
+            String::new()
         };
-        if fits {
-            return Ok(());
-        }
         let on_tagged = app.repo.git(&["merge-base", "--is-ancestor", tagged, commit]).is_ok() || self.parent_tree.as_ref() == Some(&set.base_tree);
         let base = if on_tagged {
             tagged.clone()
@@ -86,7 +111,9 @@ impl TagRun {
                 .git(&["rev-parse", &format!("{commit}^")])
                 .unwrap_or_else(|_| format!("{commit}^"))
         };
-        bail!("commit {commit} has no step. Run `git reset --soft {base}`, then `semilla step \"<intent>\"`, then `git commit`, then `semilla tag`.");
+        bail!(
+            "commit {commit} has no step. Run `git reset --soft {base}`, then `semilla step \"<intent>\"`, then `git commit`, then `semilla tag`.{difference}"
+        );
     }
 
     /// The change set must start at the parent commit, so that every change of the commit is
@@ -111,23 +138,19 @@ impl TagRun {
     /// changed comment is not formatting.
     fn check_head(&mut self, app: &mut App) -> Result<()> {
         let (commit, tree, set) = (&self.commit, &self.tree, &self.set);
-        if set.head_tree == *tree {
-            return Ok(());
-        }
-        let (last, head) = (app.workspace(&set.head_tree)?, app.workspace(tree)?);
-        if !semilla_syntax::diff(&last, &head, &semilla_syntax::Renames::default()).is_empty() {
+        if let Some(difference) = app.tree_difference(&set.head_tree, tree)? {
             // 5y, B2 (trial 8): `git commit -am` does not add a new file. The working files
             // have the changes of the last step, and the commit does not.
             let work = app.repo.write_tree()?;
             if app.repo.commit_tree("HEAD").ok().as_deref() == Some(tree.as_str())
                 && work != *tree
-                && (work == set.head_tree || semilla_syntax::diff(&last, &app.workspace(&work)?, &semilla_syntax::Renames::default()).is_empty())
+                && app.tree_difference(&set.head_tree, &work)?.is_none()
             {
                 bail!("{}", app.missing_in_commit(tree, &set.head_tree));
             }
             // B1: the commands for an edit after the last step.
             bail!(
-                "the last step ends at tree {}, but commit {commit} has tree {tree}: an edit after the last step has no step. {}, then `git commit --amend --no-edit`, then `semilla tag`.",
+                "the last step ends at tree {}, but commit {commit} has tree {tree}: an edit after the last step has no step. {}, then `git commit --amend --no-edit`, then `semilla tag`. {difference}",
                 set.head_tree,
                 self.step_fix
             );

@@ -157,7 +157,7 @@ impl App {
     }
 
     /// The files of a tree, for the check of the library.
-    fn tree_files(&self, tree: &str) -> Result<semilla_transform::Files> {
+    pub(crate) fn tree_files(&self, tree: &str) -> Result<semilla_transform::Files> {
         let folder = self.repo.materialize(tree)?;
         semilla_transform::Files::load(&folder).with_context(|| format!("cannot read the files of the tree {tree}"))
     }
