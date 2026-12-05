@@ -17,7 +17,7 @@ step "A new rule finds a changed element that writes an equal child again (a pat
 step "A second new rule finds a part that stays in a hole of a statement that also writes a new sibling; the helpers of the old rule move so that it can use them." {
     file "crates/semilla-transform/src/inside.rs" {
         doc file "crates/semilla-transform/src/inside.rs"
-        replace { use crate::coarse::{Budget, Checker, Finer, Spans}; } => { use crate::coarse::Finer; }
+        replace { use crate::coarse::{Budget, Checker, $keep1, Spans}; } => { use crate::coarse::$keep1; }
         move { if old.len() == new.len() { … } new.iter().fold(…) } => { self.insides_of((old, new), false) } to fn insides_of in impl { Pairs } after { pub(crate) fn insides … } {
             in stmt { if let Some(hit) … } {
                 add { held } after { n }

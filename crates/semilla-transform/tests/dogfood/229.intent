@@ -276,7 +276,7 @@ step "A small helper of a removed module moves to the module that still uses it.
         rewrite { crate::remaining::EditLines::default() } => { crate::positions::EditLines::default() }
     }
     file "crates/semilla-verify/src/positions/state.rs" {
-        replace { use crate::remaining::EditLines; } => { use crate::positions::EditLines; }
+        replace { use crate::remaining::$keep1; } => { use crate::positions::$keep1; }
     }
     file "crates/semilla-verify/src/positions/state.rs" {
         text " (`remaining::apply`)." => "."
@@ -300,7 +300,7 @@ step "The dead code that the cuts left goes." {
     file "crates/semilla-verify/src/codemap.rs" {
         remove { use std::collections::{BTreeMap, BTreeSet}; }
         remove { use semilla_syntax::{EditKind, Workspace}; }
-        rewrite { use crate::{$..a, StepOutcome}; } => { use crate::StepOutcome; }
+        rewrite { use crate::{$..a, $keep1}; } => { use crate::$keep1; }
         remove { mod moves; … pub(crate) use plan::plan; }
         remove { const MOST_QUERIES … pub(crate) fn plan_derived }
         remove fn with_first
@@ -314,8 +314,12 @@ step "The dead code that the cuts left goes." {
         remove { pub(crate) fn join_sites … pub(crate) fn rebuild }
     }
     file "crates/semilla-verify/src/transforms.rs" {
-        rewrite { use std::collections::{BTreeMap, $..a}; } => { use std::collections::BTreeMap; }
-        rewrite { use semilla_core::{EntryKind, $..a}; } => { use semilla_core::EntryKind; }
+        in use { std::collections::{BTreeMap, BTreeSet} } {
+            remove { BTreeSet }
+        }
+        in use { semilla_core::{EntryKind, Fact} } {
+            remove { Fact }
+        }
         rewrite { use semilla_syntax::{Edit, $..a, ItemKind, $..b}; } => { use semilla_syntax::{$..a, $..b}; }
         rewrite { use crate::{$..a, MirTransform, StepInput, $..b}; } => { use crate::{$..a, $..b}; }
         remove { mod apply; … use planning::Planner; }
@@ -345,7 +349,7 @@ step "The dead code that the cuts left goes." {
     }
     file "crates/semilla-verify/src/macros.rs" {
         remove { pub(crate) use class::Source; }
-        rewrite { pub(crate) use compare::{$..a, Virtuals}; } => { pub(crate) use compare::Virtuals; }
+        rewrite { pub(crate) use compare::{$..a, $keep1}; } => { pub(crate) use compare::$keep1; }
         in impl { Outcome } {
             remove fn crates
             remove fn of_edit

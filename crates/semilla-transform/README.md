@@ -2002,3 +2002,37 @@ fate of the old unit at one place, for a person who reads a pair.
   round that adds a false statement, an error, or a file that differs is not kept, and the file
   is then not written; with no form and a file that is not equal, the file is not written. The
   answers of the last round show as `check` shows them.
+
+## Part 35
+
+### The leaves of a `use` tree
+
+- **The definition** (`elems.rs` `Els::use_leaf`, `Els::place`): a leaf of a `use` tree is a
+  list element also when the tree has one leaf and no braces. The leaf of `use a::b::C;` is
+  the part after the last `::` (`C`, `C as D`, `*`), and its place is the place of a leaf of
+  the top group. So `use a::B;` and `use a::{B, C};` share the leaf `B`, and a statement that
+  writes `B` again pairs equal elements. A pattern fits such a leaf as a list element
+  (`after { B as X }`).
+- **A scope for a `use` item** (`intent.rs`, `scope.rs`): `in use PATH` and `in use { TREE }`
+  name the `use` item whose tree starts with PATH (or TREE); `in stmt { use a::B }` names it
+  too, also outside a block. The braces of the tree do not count in the compare of the name, so
+  the scope names one item before and after a leaf goes into a group.
+- **The braces follow the count of the leaves** (`usegroup.rs`): an `add` of a leaf with an
+  anchor next to a leaf with no braces writes `{` before the old leaf and the new leaf with
+  its `,` and `}` on the side of the anchor (`add { C } after { B }`: `use a::{B, C};`). A
+  `remove` of a leaf from a group of two takes the `,` and the braces away when the leaf that
+  stays is a plain path (no `self`, no `*`, no group): `use a::{B, C};` becomes `use a::B;`. A
+  new tree that keeps one leaf in braces (`use m::{F};`) needs a statement of its own.
+- **The coarse rule** (`coarse.rs` `Finer::scope`, `Finer::use_leaves`): a whole `replace` of
+  a `use` item that writes a kept leaf again is COARSE; the finer form is
+  `in use { a::B } { add { C } after { B } }` (`before { B }` at the start of the group), or
+  `in use { a::{B, C} } { remove { C } }`.
+- **Not built:** two `remove` statements that leave one leaf of a larger group: each one sees
+  more than one leaf, so the braces stay. A hole keeps the leaf: `replace { use a::{B, C, $k,
+  D}; } => { use a::$k; }`.
+
+### On real files
+
+- 11 closed files, 1 open file, and 12 dogfood rows replaced a whole `use` item to add or
+  remove a leaf. Each is COARSE now; `refine` writes the form of the leaf for each one (one
+  dogfood row, 218, has two runs of removed leaves around the kept leaf: a hole keeps it).

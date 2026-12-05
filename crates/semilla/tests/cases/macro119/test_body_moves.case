@@ -74,7 +74,7 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 6 (own tokens 3); groups 0; added 2; removed 0; moved 0; copied 0
+  measure: changed one to one 7 (own tokens 3); groups 0; added 2; removed 0; moved 0; copied 0
   changed lines by unit: added 2, one to one 5; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
@@ -171,7 +171,8 @@ result: accepted · 1 step · 7 statements
 └─ ~ step 0 "The helper keeps the value in a let, and the test multiplies by 3."
    ├─ ~ [1] replace { use super::two; } => { use super::*; }   (no body: no pair of the statement is in a body or holds one)
    │  ├─ ~ changed src/lib.rs:5-23 mod tests -> src/lib.rs:5-26 mod tests
-   │  └─ ~ changed src/lib.rs:7-7 item `use super::two;` -> src/lib.rs:7-7 item `use super::*;`
+   │  ├─ ~ changed src/lib.rs:7-7 item `use super::two;` -> src/lib.rs:7-7 item `use super::*;`
+   │  └─ ~ changed src/lib.rs:7-7 use-leaf `two` -> src/lib.rs:7-7 use-leaf `*`
    ├─ ~ [3] add { #[allow(dead_code)] }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:5-23 mod tests -> src/lib.rs:5-26 mod tests
    │  ├─ ~ changed src/lib.rs:10-12 fn helper -> src/lib.rs:10-14 fn helper

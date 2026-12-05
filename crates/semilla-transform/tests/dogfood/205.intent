@@ -49,7 +49,9 @@ step "The case runner checks that a tree step runs no syntax match of Semilla, i
     file "crates/semilla/tests/casetree/mod.rs" {
         doc file "crates/semilla/tests/casetree/mod.rs"
         move { use std::collections::{BTreeMap, BTreeSet}; } to file "crates/semilla-verify/src/causes_defs.rs"   // not a real move: the check pairs the removed line with the equal line of the new file
-        replace { use super::{TREE_INTENT, Work}; } => { use super::Work; }
+        in use { super::{TREE_INTENT, Work} } {
+            remove { TREE_INTENT }
+        }
         add const MATCH_RUNS
         remove type PairResults
         add fn match_problems   // runs `semilla verify` with the timing lines and finds the count of the syntax match
@@ -157,7 +159,9 @@ step "The change tree of verify for a change set of tree steps is the tree of th
         wrap { semilla_verify::views::change_tree_with(&outcomes, &head, &base, &step_trees) } => { if !forms.is_empty() && forms.len() == set.steps.len() { semilla_core::treeform::FormTree { forms }.tree() } else { … } }
     }
     file "crates/semilla/src/app_treeform.rs" {
-        replace { use semilla_core::treeform::TreeForm; } => { use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement}; }
+        in use { semilla_core::treeform::TreeForm } {
+            add { TreePairLine, TreeStatement } after { TreeForm }
+        }
         add { items: TreeStep::items(&pairs) }
         add fn items   // each statement with the pairs that are not kept
     }

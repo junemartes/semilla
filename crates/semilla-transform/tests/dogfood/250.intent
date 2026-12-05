@@ -113,7 +113,9 @@ step "`move comment` takes inner `text` and `comment` statements that change the
     }
     file "crates/semilla-transform/src/texts.rs" {
         add { Entry } after { Block }
-        replace { use crate::scope::Place; } => { use crate::scope::{Place, Scope}; }
+        in use { crate::scope::Place } {
+            add { Scope } after { Place }
+        }
         doc fn move_comment in impl { Eval<'_> }
         in fn move_comment in impl { Eval<'_> } {
             add { inner: &[Entry] } after { (from, at, line): (&String, &Anchor, usize) }

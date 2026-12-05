@@ -16,7 +16,9 @@ step "The node compare of two expansions goes: its three files and the node part
     }
     file "crates/semilla-verify/src/macros/class.rs" {
         doc file "crates/semilla-verify/src/macros/class.rs"
-        replace { use semilla_core::macros::{Definition, MacroRecord}; } => { use semilla_core::macros::Definition; }
+        in use { semilla_core::macros::{Definition, MacroRecord} } {
+            remove { MacroRecord }
+        }
         remove { use super::compare::Virtual; }
         remove type NodeSet
         remove enum Class
@@ -92,7 +94,7 @@ step "A new module gives one result for each pair of macro calls from the record
         doc file "crates/semilla-verify/src/macros.rs"
         add { mod result; }
         add { pub use result::MadeItems; }
-        replace { use crate::expand::ExpansionUnit; } => { use crate::expand::{Expansion, ExpansionUnit}; }
+        add { Expansion } before { ExpansionUnit }
         doc fn inputs in impl { Versions<'_> }
         in fn inputs in impl { Versions<'_> } {
             add { let list = …; }

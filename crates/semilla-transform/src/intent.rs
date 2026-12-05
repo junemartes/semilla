@@ -332,8 +332,9 @@ pub(crate) const KINDS: &[&str] = &[
 ];
 /// The kinds of a scope below an item, only after `in`: a `let` statement by its pattern
 /// (`let known`, `let { (a, b) }`), a statement by its first tokens (`stmt { self.check(…) }`),
-/// and a match arm by its pattern (`arm { Carry::None }`).
-pub(crate) const LOCAL_KINDS: &[&str] = &["let", "stmt", "arm"];
+/// a match arm by its pattern (`arm { Carry::None }`), and a `use` item by the start of its
+/// tree (`use a`, `use { a::{B, C} }`).
+pub(crate) const LOCAL_KINDS: &[&str] = &["let", "stmt", "arm", "use"];
 
 type Parsed<T> = Result<(T, usize), String>;
 
@@ -691,7 +692,7 @@ impl Parser {
         else {
             return self.target(i);
         };
-        let (name, end) = if kind == "let" && !self.is(i + 1, "{") {
+        let (name, end) = if matches!(kind, "let" | "use") && !self.is(i + 1, "{") {
             self.name(i + 1)?
         } else {
             self.block(i + 1).map(|(block, end)| (block.text, end))?

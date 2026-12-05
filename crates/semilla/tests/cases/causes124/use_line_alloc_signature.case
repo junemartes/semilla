@@ -68,8 +68,8 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 5 (own tokens 3); groups 0; added 3; removed 0; moved 0; copied 0
-  changed lines by unit: added 2, one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  measure: changed one to one 5 (own tokens 3); groups 1 (1 to 2); added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1, group 2, one to one 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
@@ -146,8 +146,7 @@ result: accepted · 1 step · 4 statements
    ├─ ~ [2] replace { pub use std::vec::Vec; } => { pub use alloc::{vec, vec::Vec}; }   (no body: no pair of the statement is in a body or holds one)
    │  ├─ ~ changed src/lib.rs:1-9 mod store -> src/lib.rs:3-11 mod store
    │  ├─ ~ changed src/lib.rs:2-2 item `pub use std::vec …` -> src/lib.rs:4-4 item `pub use alloc::{ …`
-   │  ├─ + added src/lib.rs:4-4 use-leaf `vec`
-   │  └─ + added src/lib.rs:4-4 use-leaf `vec::Vec`
+   │  └─ ~ group src/lib.rs:2-2 use-leaf `Vec` -> src/lib.rs:4-4 use-leaf `vec`, src/lib.rs:4-4 use-leaf `vec::Vec`
    ├─ ~ [3] replace { 1 } => { 2 }   (no body: no pair of the statement is in a body or holds one)
    │  ├─ ~ changed src/lib.rs:1-9 mod store -> src/lib.rs:3-11 mod store
    │  └─ ~ changed src/lib.rs:4-4 const BASE -> src/lib.rs:6-6 const BASE

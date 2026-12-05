@@ -58,7 +58,7 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 5 (own tokens 1); groups 1 (1 to 1); added 2; removed 1; moved 2; copied 0
+  measure: changed one to one 6 (own tokens 1); groups 1 (1 to 1); added 2; removed 1; moved 2; copied 0
   changed lines by unit: added 3, group 2, one to one 2, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
@@ -174,5 +174,6 @@ result: accepted · 1 step · 6 statements
    │  └─ + added src/lib.rs:9-9 impl Pick for [u32]
    └─ ~ [6] replace { crate::seq::Slice } => { crate::seq::Pick }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:12-15 fn choose -> src/lib.rs:12-15 fn choose
-      └─ ~ changed src/lib.rs:13-13 item `use crate::seq: …` -> src/lib.rs:13-13 item `use crate::seq: …`
+      ├─ ~ changed src/lib.rs:13-13 item `use crate::seq: …` -> src/lib.rs:13-13 item `use crate::seq: …`
+      └─ ~ changed src/lib.rs:13-13 use-leaf `Slice` -> src/lib.rs:13-13 use-leaf `Pick`
 

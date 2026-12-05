@@ -99,7 +99,9 @@ step "A keep line gives the old and the new column when a line holds the text of
 step "A finer form must write fewer old tokens again than its statement, and a slot gap ends at the children that the statement does not edit." {
     file "crates/semilla-transform/src/slots.rs" {
         // The format has no scope for one `use` item, and `Entry` alone fits a second site.
-        replace { use crate::intent::Entry; } => { use crate::intent::{Entry, Op}; }
+        in use { crate::intent::Entry } {
+            add { Op } after { Entry }
+        }
         // The gap with no pair of unedited children at its ends.
         add fn own_gap
         in fn node { in arm { _ } { wrap { (gap_old, gap_new) } => { self.own_gap((os, ns), …) } } }

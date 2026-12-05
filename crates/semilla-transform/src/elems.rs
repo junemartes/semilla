@@ -86,8 +86,9 @@ impl Els {
     fn child(&mut self, src: &Source, (child, list, item): (&SyntaxElement, bool, bool), parent: Option<usize>) {
         let doc = child.as_token().is_some_and(|tok| crate::lex::Comment::is_doc(tok.text()));
         let attr = item && (matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT) || doc);
-        let element = (list && (child.as_node().is_some_and(Els::no_value) || doc)) || attr;
-        let (lo, hi) = src.tok_range(child);
+        let leaf = Els::use_leaf(src, child);
+        let element = (list && (child.as_node().is_some_and(Els::no_value) || doc)) || attr || leaf.is_some();
+        let (lo, hi) = leaf.unwrap_or_else(|| src.tok_range(child));
         if element && hi > lo {
             let index = self.list.len();
             self.list.push(El {
@@ -98,7 +99,7 @@ impl Els {
                 parent,
                 kind: child.kind(),
                 label: Els::label(src, child, (lo, hi)),
-                node: child.as_node().cloned(),
+                node: child.as_node().filter(|_| leaf.is_none()).cloned(),
                 list: child.parent().map_or(0, |node| usize::from(node.text_range().start())),
             });
             if let NodeOrToken::Node(node) = child {
@@ -109,6 +110,31 @@ impl Els {
         if let NodeOrToken::Node(node) = child {
             self.walk(src, node, parent);
         }
+    }
+
+    /// The token range of the one leaf of a `use` tree with no braces (`use a::b::C;`): the
+    /// part after its last `::` (`C`, `C as D`, `*`). A leaf of a `use` tree is a list element
+    /// also when the tree has one leaf: `use a::{B, C};` and `use a::C;` share the leaf `C`.
+    pub(crate) fn use_leaf(src: &Source, child: &SyntaxElement) -> Option<(usize, usize)> {
+        let node = child.as_node().filter(|node| node.kind() == SyntaxKind::USE_TREE)?;
+        let top = node.parent().is_some_and(|parent| parent.kind() == SyntaxKind::USE);
+        let list = node.children().any(|part| part.kind() == SyntaxKind::USE_TREE_LIST);
+        if !top || list {
+            return None;
+        }
+        let (lo, hi) = src.tok_range(child);
+        // The last segment of the path (with a rename after it), or the `*` after a `::`.
+        let glob = node.children_with_tokens().find(|part| part.kind() == SyntaxKind::COLON2);
+        let segment = node
+            .children()
+            .find(|part| part.kind() == SyntaxKind::PATH)
+            .and_then(|path| path.children().find(|part| part.kind() == SyntaxKind::PATH_SEGMENT));
+        let start = match (glob, segment) {
+            (Some(colons), _) => src.tok_range(&colons).1,
+            (None, Some(segment)) => src.tok_range(&NodeOrToken::Node(segment)).0,
+            (None, None) => lo,
+        };
+        (start < hi).then_some((start, hi))
     }
 
     /// True for each node except a field of a struct expression with a value (`a: f(x)`): a
@@ -180,6 +206,10 @@ impl Els {
 
     pub(crate) fn place(&self, at: usize) -> Vec<(SyntaxKind, usize)> {
         let el = &self.list[at];
+        // The one leaf of a `use` tree with no braces is at the place of a leaf of the top group.
+        if el.kind == SyntaxKind::USE_TREE && el.node.is_none() {
+            return vec![(SyntaxKind::USE_TREE_LIST, 0), (SyntaxKind::USE_TREE, 0)];
+        }
         let stop = el.parent.and_then(|parent| self.list[parent].node.clone());
         std::iter::successors(el.node.as_ref().and_then(SyntaxNode::parent), SyntaxNode::parent)
             .take_while(|node| stop.as_ref() != Some(node))

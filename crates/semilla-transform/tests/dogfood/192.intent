@@ -246,7 +246,9 @@ step "[R141-1] Each pair of bodies of the compare is recorded with its verdict, 
     }
     file "crates/semilla/tests/casetree/mod.rs" {
         doc file "crates/semilla/tests/casetree/mod.rs"
-        replace { use std::collections::BTreeSet; } => { use std::collections::{BTreeMap, BTreeSet}; }
+        in use { std::collections::BTreeSet } {
+            add { BTreeMap } before { BTreeSet }
+        }
         remove type CompiledSet
         add type PairResults
         in fn compiled_problems {

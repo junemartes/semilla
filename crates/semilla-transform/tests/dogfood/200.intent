@@ -213,7 +213,9 @@ step "A hole in a NEW text with a run keeps its old code: the tool reads the new
 
 step "Each statement of the verdict gives its scopes and the statement that holds it." {
     file "crates/semilla-transform/src/pairlist.rs" {
-        replace { use crate::intent::Entry; } => { use crate::intent::{Entry, ScopeName}; }
+        in use { crate::intent::Entry } {
+            add { ScopeName } after { Entry }
+        }
         add { pub scopes: Vec<String> }
         add { pub outer: Option<usize> }
         rewrite { fn statements($..p) } => { pub(crate) fn statements($..p) }
@@ -391,7 +393,7 @@ step "The review view knows the file of each line, keeps each line that it print
         add fn signed
     }
     file "crates/semilla-transform/src/review.rs", "crates/semilla-transform/src/viewtable.rs" {
-        rewrite { use crate::viewlines::Line; } => { use crate::viewlines::{Line, Spot}; }
+        rewrite { use crate::viewlines::$keep1; } => { use crate::viewlines::{$keep1, Spot}; }
     }
     rewrite { Line::text(&$l, indent, &mut self.out); } => { self.write(&$l, indent); }
     file "crates/semilla-transform/src/viewmove.rs" {
@@ -463,7 +465,9 @@ step "The review view knows the file of each line, keeps each line that it print
 step "Inside a new or a removed node, a pair that moves and changes shows its changed lines, and a run of moved lines counts as moved." {
     file "crates/semilla-transform/src/viewfold.rs" {
         doc file "crates/semilla-transform/src/viewfold.rs"
-        replace { use crate::pairs::At; } => { use crate::pairs::{At, Kind}; }
+        in use { crate::pairs::At } {
+            add { Kind } after { At }
+        }
         add { Pair(usize) }
         in fn classes in impl { View<'_> } {
             // A token in a moved pair inside the node moves.

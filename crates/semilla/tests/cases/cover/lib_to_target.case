@@ -66,7 +66,7 @@ fn two() {
 === new .semilla/intent/step.intent
 step "Move the test module of the library to an integration test target." {
     file "src/checks.rs" => "tests/checks.rs" {
-        replace { use crate::list::first; } => { use depot::list::first; }
+        replace { use crate::list::$keep1; } => { use depot::list::$keep1; }
     }
     file "src/lib.rs" {
         remove { #[cfg(test)] mod checks; }
@@ -81,7 +81,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
   measure: changed one to one 1 (own tokens 1); groups 0; added 0; removed 1; moved 0; copied 0
   changed lines by unit: one to one 2, removed 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
-  2 units move only with their file
+  3 units move only with their file
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
@@ -91,12 +91,12 @@ flags: none
 contents:
 step "Move the test module of the library to an integration test target."
   [1] file "src/checks.rs" => "tests/checks.rs"  (no own lines)
-    [2] replace { use crate::list::first; } => { use depot::list::first; }  (changed -1 +1)
+    [2] replace { use crate::list::$keep1; } => { use depot::list::$keep1; }  (changed -1 +1)
   [3] remove { #[cfg(test)] mod checks; }  (removed 2)
 
 step "Move the test module of the library to an integration test target."
   [1] file "src/checks.rs" => "tests/checks.rs" {
-      [2] replace { use crate::list::first; } => { use depot::list::first; }
+      [2] replace { use crate::list::$keep1; } => { use depot::list::$keep1; }
           src/checks.rs:1 item `use crate::list: …` -> tests/checks.rs:1 item `use depot::list: …`
           -    1  use crate::list::first;
           +    1  use depot::list::first;
@@ -118,7 +118,7 @@ step 0  "the change"
   contents:
   step "Move the test module of the library to an integration test target."
     [1] file "src/checks.rs" => "tests/checks.rs"  (no own lines)
-      [2] replace { use crate::list::first; } => { use depot::list::first; }  (changed -1 +1)
+      [2] replace { use crate::list::$keep1; } => { use depot::list::$keep1; }  (changed -1 +1)
     [3] remove { #[cfg(test)] mod checks; }  (removed 2)
   remaining diff: 0 hunk(s), 0 of 28 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
@@ -177,9 +177,10 @@ result: accepted · 1 step · 3 statements
 ~ change set
 └─ ~ step 0 "Move the test module of the library to an integration test target."
    ├─ ~ [1] file "src/checks.rs" => "tests/checks.rs" {   (4 bodies: 0 with equal compiled code, 4 with a compiled difference)
+   │  ├─ → moved src/checks.rs:1-1 use-leaf `first` -> tests/checks.rs:1-1 use-leaf `first`
    │  ├─ → moved src/checks.rs:3-7 fn one -> tests/checks.rs:3-7 fn one
    │  └─ → moved src/checks.rs:9-13 fn two -> tests/checks.rs:9-13 fn two
-   ├─ ~ [2] replace { use crate::list::first; } => { use depot::list::first; }   (no body: no pair of the statement is in a body or holds one)
+   ├─ ~ [2] replace { use crate::list::$keep1; } => { use depot::list::$keep1; }   (no body: no pair of the statement is in a body or holds one)
    │  └─ ~ changed src/checks.rs:1-1 item `use crate::list: …` -> tests/checks.rs:1-1 item `use depot::list: …`
    └─ ~ [3] remove { #[cfg(test)] mod checks; }   (no body: no pair of the statement is in a body or holds one)
       └─ − removed src/lib.rs:6-7 mod checks

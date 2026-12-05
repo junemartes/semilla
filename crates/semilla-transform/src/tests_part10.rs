@@ -74,7 +74,8 @@ fn an_extract_whose_pattern_fits_an_element_and_a_node_fits_two_sites() {
     case("in fn b { inline let ok }\nin fn b { move { v.iter().filter(…).all(…) } => { h(v) } to fn h after { fn b … } }").equal();
     Case {
         old: "use m::{E, F};\n\nfn g(e: E) -> F {\n    e.f()\n}\n",
-        new: "use m::{F};\n\nfn g(e: m::E) -> F {\n    e.f()\n}\n",
+        // A group that loses all leaves but one loses its braces (`usegroup.rs`).
+        new: "use m::F;\n\nfn g(e: m::E) -> F {\n    e.f()\n}\n",
         intent: "remove { E }\nreplace { e: E } => { e: m::E }",
     }
     .equal();

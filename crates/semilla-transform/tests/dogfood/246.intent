@@ -70,7 +70,9 @@ step "The image map names a node by its head, the first token after its attribut
 step "The image map gives a body with no owner image a free body, and names the statements of a removed or an added node with no own token." {
     file "crates/semilla-transform/src/imagefate.rs" {
         doc file "crates/semilla-transform/src/imagefate.rs"
-        replace { use std::collections::BTreeMap; } => { use std::collections::{BTreeMap, BTreeSet}; }
+        in use { std::collections::BTreeMap } {
+            add { BTreeSet } after { BTreeMap }
+        }
         add { Map } after { Carry }
         in fn node_map in impl { Pairs } {
             add { let claimed = … ; }

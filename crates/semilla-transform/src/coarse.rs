@@ -878,6 +878,9 @@ impl Finer<'_> {
             .enumerate()
             .filter_map(|(k, ((i0, j0), (i1, j1)))| {
                 let gap = (&old[i0..i1], &new[j0..j1]);
+                if let Some(leaves) = self.use_leaves(gap, (old.get(i0.wrapping_sub(1)), old.get(i1))) {
+                    return Some(leaves);
+                }
                 if !anchored || gap.0.is_empty() {
                     return self.gap(gap.0, gap.1);
                 }
@@ -984,10 +987,37 @@ impl Finer<'_> {
         }
     }
 
-    /// `in fn x` for the nearest named item around the old run.
+    /// An `add` of new leaves of a `use` tree next to a kept leaf: `add { C } after { B }`, or
+    /// `before { B }` at the start of the group. The anchor makes the group of a tree with no
+    /// braces (see `usegroup.rs`).
+    fn use_leaves(&self, (os, ns): (&[At], &[At]), (left, right): (Option<&At>, Option<&At>)) -> Option<String> {
+        let leaf = |(file, i): &At| self.pairs.new_els[file].list[*i].kind == semilla_syntax::rs::SyntaxKind::USE_TREE;
+        if !os.is_empty() || ns.is_empty() || !ns.iter().all(leaf) {
+            return None;
+        }
+        let keep = |(file, i): &At| {
+            let el = &self.pairs.old_els[file].list[*i];
+            Finer::show(&self.pairs.map.old[file].tokens, (el.lo, el.hi), true)
+        };
+        let (side, anchor) = left.map(|at| ("after", at)).or(right.map(|at| ("before", at)))?;
+        Some(format!("add {{ {} }} {side} {{ {} }}\n", self.full(ns), keep(anchor)))
+    }
+
+    /// `in use { TREE }` for the leaves of a `use` item, else `in fn x` for the nearest named
+    /// item around the old run.
     pub(crate) fn scope(&self) -> Option<String> {
         let (file, first) = self.coarse.old.first()?;
         let els = &self.pairs.old_els[file];
+        let item = els.list[*first].parent.and_then(|i| els.list[i].node.clone());
+        if let Some(tree) = item
+            .and_then(<semilla_syntax::rs::ast::Use as semilla_syntax::rs::AstNode>::cast)
+            .and_then(|item| item.use_tree())
+        {
+            let src = &self.pairs.map.old[file];
+            let range = semilla_syntax::rs::AstNode::syntax(&tree).text_range();
+            let (lo, hi) = src.tokens.range_of(range.start().into(), range.end().into());
+            return Some(format!("in use {{ {} }}", Finer::show(&src.tokens, (lo, hi), true)));
+        }
         let named = std::iter::successors(els.list[*first].parent, |i| els.list[*i].parent).find_map(|i| {
             let (kind, name) = els.list[i].label.split_once(' ')?;
             crate::intent::KINDS.contains(&kind).then(|| (kind.to_string(), name.to_string()))

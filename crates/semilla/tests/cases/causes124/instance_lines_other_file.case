@@ -66,7 +66,7 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 6 (own tokens 4); groups 0; added 0; removed 0; moved 0; copied 0
+  measure: changed one to one 7 (own tokens 4); groups 0; added 0; removed 0; moved 0; copied 0
   changed lines by unit: one to one 8; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
@@ -83,7 +83,7 @@ step "Use feet in the library, and swap the two units in main."
 step "Use feet in the library, and swap the two units in main."
   file "src/lib.rs"
     [1] rewrite { Meters } => { Feet }
-        src/lib.rs:2 item `use units::Meters;` -> src/lib.rs:2 item `use units::Feet;`
+        src/lib.rs:2 use-leaf `Meters` -> src/lib.rs:2 use-leaf `Feet`
         -    2  use units::Meters;
         +    2  use units::Feet;
         src/lib.rs:5 -> 5 fn base
@@ -135,6 +135,7 @@ result: accepted · 1 step · 3 statements
 └─ ~ step 0 "Use feet in the library, and swap the two units in main."
    ├─ ~ [1] rewrite { Meters } => { Feet }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:2-2 item `use units::Meters;` -> src/lib.rs:2-2 item `use units::Feet;`
+   │  ├─ ~ changed src/lib.rs:2-2 use-leaf `Meters` -> src/lib.rs:2-2 use-leaf `Feet`
    │  ├─ ~ changed src/lib.rs:4-7 fn base -> src/lib.rs:4-7 fn base
    │  └─ ~ changed src/lib.rs:5-5 stmt `let m = Meters(3 …` -> src/lib.rs:5-5 stmt `let m = Feet(3 …`
    ├─ ~ [2] replace { Feet(1) } => { Meters(1) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)

@@ -77,7 +77,7 @@ pub fn total(s: &Shop) -> u32 {
 }
 === new .semilla/intent/step.intent
 step "Use the trait of the module second." {
-    replace { use first::Fill; } => { use second::Fill; }
+    replace { use first::$keep1; } => { use second::$keep1; }
 }
 === expected
 exit: 0
@@ -96,10 +96,10 @@ flags: none
 
 contents:
 step "Use the trait of the module second."
-  [1] replace { use first::Fill; } => { use second::Fill; }  (changed -1 +1)
+  [1] replace { use first::$keep1; } => { use second::$keep1; }  (changed -1 +1)
 
 step "Use the trait of the module second."
-  [1] replace { use first::Fill; } => { use second::Fill; }
+  [1] replace { use first::$keep1; } => { use second::$keep1; }
       src/lib.rs:27 item `use first::Fill;` -> src/lib.rs:27 item `use second::Fill;`
       -   27  use first::Fill;
       +   27  use second::Fill;
@@ -115,7 +115,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Use the trait of the module second."
-    [1] replace { use first::Fill; } => { use second::Fill; }  (changed -1 +1)
+    [1] replace { use first::$keep1; } => { use second::$keep1; }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
@@ -127,6 +127,6 @@ result: accepted · 1 step · 1 statement
 
 ~ change set
 └─ ~ step 0 "Use the trait of the module second."
-   └─ ~ [1] replace { use first::Fill; } => { use second::Fill; }   (no body: no pair of the statement is in a body or holds one)
+   └─ ~ [1] replace { use first::$keep1; } => { use second::$keep1; }   (no body: no pair of the statement is in a body or holds one)
       └─ ~ changed src/lib.rs:27-27 item `use first::Fill;` -> src/lib.rs:27-27 item `use second::Fill;`
 

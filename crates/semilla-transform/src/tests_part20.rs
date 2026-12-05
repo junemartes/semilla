@@ -344,7 +344,9 @@ fn a_hole_that_keeps_a_use_name_is_no_removed_pair() {
         new: &[("src/lib.rs", SINGLE)],
         intent,
     };
-    let moved = "moved src/lib.rs:1 item `use std::collections: …` > use-leaf `BTreeMap` -> src/lib.rs:1 item `use std::collections: …` > expr `BTreeMap` by 1";
+    // The one leaf with no braces is a use-leaf too: the hole keeps it at its place.
+    let moved =
+        "kept src/lib.rs:1 item `use std::collections: …` > use-leaf `BTreeMap` -> src/lib.rs:1 item `use std::collections: …` > use-leaf `BTreeMap`";
     for intent in [
         "rewrite { use std::collections::{$m, BTreeSet}; } => { use std::collections::$m; }",
         "replace { use std::collections::{$m, BTreeSet}; } => { use std::collections::$m; }",
@@ -357,10 +359,13 @@ fn a_hole_that_keeps_a_use_name_is_no_removed_pair() {
             "{text}"
         );
     }
-    // Control: a name that the statement writes again is a removed leaf and new code.
+    // Control: a name that the statement writes again is one unit of the two old leaves and
+    // the one new leaf (a coarse unit: the leaf has equal tokens).
     let text = pairs("replace { use std::collections::{BTreeMap, BTreeSet}; } => { use std::collections::BTreeMap; }").pairs();
     assert!(
-        text.contains("removed src/lib.rs:1 item `use std::collections: …` > use-leaf `BTreeMap`"),
+        text.contains(
+            "group 2 to 1 src/lib.rs:1 use-leaf `BTreeMap` … use-leaf `BTreeSet` -> src/lib.rs:1 item `use std::collections: …` > use-leaf `BTreeMap`"
+        ),
         "{text}"
     );
 }
