@@ -1,0 +1,114 @@
+step "Six new modules find the quality notes of an accepted file: what a reviewer of the file does not see; a note never changes the result." {
+    add file "crates/semilla-transform/src/notes.rs"   // the type `Note`, the enum `NoteRule`, the token map of the statements, rule 1 (no effect), and the block that `check` prints
+    add file "crates/semilla-transform/src/notecomment.rs"   // rule 2: a comment that one statement removes and a different one writes again
+    add file "crates/semilla-transform/src/noteruns.rs"   // rules 3 and 4: pasted code in a `replace`, and a run that one statement removes and a different one writes
+    add file "crates/semilla-transform/src/notenames.rs"   // rule 5: a new name under a `…` that the intent file does not name
+    add file "crates/semilla-transform/src/notesteps.rs"   // rule 6: three or more statements of one shape in one step
+    add file "crates/semilla-transform/src/notetexts.rs"   // rule 7: a step text that repeats an earlier one, or is short for a large step
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod notecomment; … pub use notes::{Note, NoteRule}; }   // the six modules `notecomment`, `notenames`, `noteruns`, `notes`, `notesteps`, `notetexts`, the test module `tests_part39`, and the public names `Note` and `NoteRule`
+    }
+}
+
+step "A test for each rule gives a weak file that gets the note and a true form that gets none." {
+    add file "crates/semilla-transform/src/tests_part39.rs"
+}
+
+step "The verdict computes its notes one time, and its report adds the count of the notes to the result line." {
+    file "crates/semilla-transform/src/mapping.rs" {
+        add { use crate::notes::{Note, NoteBlock, Notes}; }
+        add { notes: OnceCell<(Vec<Note>, String)> }
+        add { notes: OnceCell::new() }
+        in fn report { replace { &self.checked.text } => { &self.noted().1 } }
+        // one function finds the result line of a report; the result line reads the report with the count
+        add fn last_result
+        in fn result_line { replace { self.checked.text.lines() … .unwrap_or_default() } => { Verdict::last_result(self.report()) } }
+        // `notes` and `notes_text` give the notes and their block; `noted` computes the notes only for an accepted file and writes "; N quality notes" into the result line
+        add { pub fn notes … fn noted }
+    }
+}
+
+step "A step entry of the parser holds its line, so that a note of a step names the line with no second scan of the file text." {
+    file "crates/semilla-transform/src/intent.rs" {
+        in enum Entry { add { line: usize } after { text: String } }
+        in fn entry {
+            add { let line = self.line(i); } before { Ok((Entry::Step { … }, end)) }
+            add { line }
+        }
+    }
+    file "crates/semilla-transform/src/review.rs", "crates/semilla-transform/src/pairlist.rs" {
+        rewrite { Entry::Step { $keep1, $keep2 } } => { Entry::Step { $keep1, $keep2, .. } }
+    }
+    file "crates/semilla-transform/src/tests_order.rs" {
+        in fn entry {
+            add { line }
+        }
+        add { line: *line } after { text: text.clone() }
+    }
+}
+
+step "The command `notes` prints the notes of an accepted file, and `check` prints the block of the notes after the measure." {
+    file "crates/semilla-transform/src/main.rs" {
+        add { //! - `notes OLD_DIR NEW_DIR FILE` prints the quality notes of an accepted file: what a reviewer
+        //!   of the file does not see (see "Part 39" in `README.md`). `check` prints them after the
+        //!   measure, with their count at the end of the result line.
+        }
+        text "|origins OLD_DIR" => "|origins|notes OLD_DIR"
+        in fn parse { add { | "notes" } after { "refine" } }
+        add { "notes" => Ok(Command::notes(&mapping.check())), }
+        in fn check { add { print!("{}", verdict.notes_text()); } }
+        add fn notes   // prints the report when the file is not accepted, else each note and their count
+    }
+}
+
+step "The README describes the quality notes of part 39, and the GUIDE names the command `notes`." {
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+}
+
+step "The result line of 44 cases ends with its count of quality notes." {
+    file "crates/semilla/tests/cases/adverse/manifest_targets_edit.case" changed
+    file "crates/semilla/tests/cases/causes124/statement_causes_trait_impl.case" changed
+    file "crates/semilla/tests/cases/comments/declaration.case" changed
+    file "crates/semilla/tests/cases/comments/fold_two_items.case" changed
+    file "crates/semilla/tests/cases/compiled/const_assoc_value.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_proc_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_extract_var.case" changed
+    file "crates/semilla/tests/cases/cover/assert_args.case" changed
+    file "crates/semilla/tests/cases/front112/cfg_inner_use_test.case" changed
+    file "crates/semilla/tests/cases/graph125/drop_label.case" changed
+    file "crates/semilla/tests/cases/graph125/drop_label_kept_control.case" changed
+    file "crates/semilla/tests/cases/graph125/loop_gone.case" changed
+    file "crates/semilla/tests/cases/graph125/panic_moves.case" changed
+    file "crates/semilla/tests/cases/handmade114/public_root_and_test_module.case" changed
+    file "crates/semilla/tests/cases/judge148/trait_call_impl_same_control.case" changed
+    file "crates/semilla/tests/cases/judge148/trait_call_of_a_foreign_type.case" changed
+    file "crates/semilla/tests/cases/judge148/two_functions_replaced_in_one_pair.case" changed
+    file "crates/semilla/tests/cases/judge149/both_runs_closure_out_of_macro.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_as_identity2.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_as_identity_with_nodes.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift_control_all_rewrites.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift_control_node.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift_control_one_closure.case" changed
+    file "crates/semilla/tests/cases/judge149/hand_written_to_macro.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_names_change_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered_inner.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered_inner_body_edit.case" changed
+    file "crates/semilla/tests/cases/macro119/added_tests_five.case" changed
+    file "crates/semilla/tests/cases/map100/removed_and_added_calls.case" changed
+    file "crates/semilla/tests/cases/map106/borrow_view_moves.case" changed
+    file "crates/semilla/tests/cases/map106/stated_pair_wins.case" changed
+    file "crates/semilla/tests/cases/map106p4/sugar_equal_code.case" changed
+    file "crates/semilla/tests/cases/map92/use_line_two_kinds.case" changed
+    file "crates/semilla/tests/cases/map94/extract_variable_effect.case" changed
+    file "crates/semilla/tests/cases/map95/region_variable.case" changed
+    file "crates/semilla/tests/cases/map95/region_variable_value_changes.case" changed
+    file "crates/semilla/tests/cases/map98/bounds_check.case" changed
+    file "crates/semilla/tests/cases/names70/block_alias_like_simd_crate.case" changed
+    file "crates/semilla/tests/cases/sound111/no_std_paths.case" changed
+    file "crates/semilla/tests/cases/sound111/std_to_core_and_real_change.case" changed
+    file "crates/semilla/tests/cases/store91/next_type.case" changed
+    file "crates/semilla/tests/cases/tree139/generic_impl.case" changed
+}
