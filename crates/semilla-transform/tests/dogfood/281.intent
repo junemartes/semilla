@@ -1,0 +1,36 @@
+step "A new module `place` moves the folders of a set to one place of the cache folder for a build, and back (R150-1 to R150-4)." {
+    add file "crates/semilla/src/place.rs"   // Place::take locks <cache>/place/<name> and moves the folders there; end and drop move them back
+    add file "crates/semilla/src/place_tests.rs"   // two folder sets build at one place; a place of a stopped process goes back
+    file "crates/semilla/src/main.rs" {
+        add { mod place; }
+    }
+}
+step "The oracle builds the records in the folders at the place, and gives the place back after the build." {
+    file "crates/semilla/src/oracle.rs" {
+        in fn records_or_build in impl { NormalOracle } {
+            remove { let build_dir = base.join(&name); }
+            remove { let target = root.join("target").join(&name); }
+            remove { std::fs::create_dir_all(root.join("target"))?; }
+            add { let place = crate::place::Place::take(…)?; }
+            add { let (build_dir, target) = (place.build(), place.target()); }
+            add { place.end()?; }
+        }
+    }
+}
+step "The design explains the one place of the two builds of a step (section 150)." {
+    file "docs/design.md" changed
+    file "crates/semilla-mir/src/expand.rs" {
+        text "The two trees of a step build in two folders, so the path is not code of the\nauthor." => "The path is the place of the build in the cache folder of Semilla (R150-1), not\ncode of the author."
+    }
+}
+step "New cases of the group place150: a body that reads the place of its build." {
+    add file "crates/semilla/tests/cases/place150/build_env_value_changes.case"
+    add file "crates/semilla/tests/cases/place150/build_script_path.case"
+    add file "crates/semilla/tests/cases/place150/built_text_changes.case"
+    add file "crates/semilla/tests/cases/place150/clean_step_reads_place.case"
+    add file "crates/semilla/tests/cases/place150/included_file_path.case"
+    add file "crates/semilla/tests/cases/place150/included_text_path.case"
+    add file "crates/semilla/tests/cases/place150/manifest_dir_read.case"
+    add file "crates/semilla/tests/cases/place150/manifest_version_read.case"
+    add file "crates/semilla/tests/cases/place150/real_change_next_to_read.case"
+}
