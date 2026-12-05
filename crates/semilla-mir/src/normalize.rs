@@ -114,20 +114,48 @@ pub(crate) struct Canonical {
     pub callees: Vec<String>,
     /// The uses of the build configuration in the body (see `config.rs`), sorted.
     pub config: Vec<String>,
+    /// [R151-2] The digest of the text with each position value replaced by one mark, when the
+    /// text has a position value.
+    pub positions: Option<String>,
 }
 
 /// Returns the canonical text of a body that `canonical_body` made. Two bodies with the same
 /// text have the same behavior.
 pub(crate) fn canonical_text(body: &Body) -> Canonical {
     let mut printer = Printer::default();
-    let text = printer.body(body);
+    printer.positions = true;
+    let marked = stable_closure_names(&printer.body(body));
     let mut config = std::mem::take(&mut printer.config);
     config.sort();
+    let positions = marked.contains(crate::print::POSITION_START).then(|| position_digest(&marked));
     Canonical {
-        text: stable_closure_names(&text),
+        text: marked.replace([crate::print::POSITION_START, crate::print::POSITION_END], ""),
         callees: printer.callees.into_iter().collect(),
         config,
+        positions,
     }
+}
+
+/// [R151-2] The digest of a marked text with the mark `{position}` in place of each position
+/// value: two bodies whose texts differ only in position values have one digest.
+fn position_digest(marked: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut text = String::with_capacity(marked.len());
+    let mut inside = false;
+    for c in marked.chars() {
+        match c {
+            crate::print::POSITION_START => {
+                inside = true;
+                text.push_str("{position}");
+            }
+            crate::print::POSITION_END => inside = false,
+            c if !inside => text.push(c),
+            _ => {}
+        }
+    }
+    let mut hasher = std::hash::DefaultHasher::new();
+    text.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
 }
 
 /// Returns the shape of the control flow graph: the kind of each terminator and its successors,

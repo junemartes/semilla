@@ -9935,6 +9935,7 @@ fn changed_body(name: &str, old: Vec<MirElement>, new: Vec<MirElement>) -> BodyC
         elements: Some(MirDiff {
             transforms: Vec::new(),
             reorder: None,
+            positions: None,
             table: None,
             graph_tables: Vec::new(),
             old,

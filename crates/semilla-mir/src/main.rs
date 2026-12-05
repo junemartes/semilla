@@ -246,6 +246,10 @@ struct BodyRecord {
     /// the configuration (`cfg!(..)`, `env!(..)`), sorted. Not the uses through `debug_assert!`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     config: Vec<String>,
+    /// [R151-2] The digest of the canonical text with each position value (`line!()`,
+    /// `column!()`) replaced by one mark, when the text has a position value.
+    #[serde(rename = "pd", skip_serializing_if = "Option::is_none")]
+    positions: Option<String>,
     /// The functions that the body can call from a block that its start block reaches, through
     /// its closures (see `reach::live_callees`). Not for a closure. At n0 only.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1228,6 +1232,7 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
         param_types: Vec::new(),
         const_types: Vec::new(),
         config: Vec::new(),
+        positions: None,
         elements: None,
         graph: None,
         q: None,
@@ -1662,6 +1667,7 @@ fn record(
         param_types: Vec::new(),
         const_types: Vec::new(),
         config: printed.config,
+        positions: printed.positions,
         elements,
         graph,
         q: None,

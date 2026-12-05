@@ -2134,6 +2134,7 @@ fn mir_diff(diff: semilla_normal::elements::ElementDiff) -> semilla_verify::MirD
         own: diff.own.into_iter().map(|(side, own)| (side, symbol(own))).collect(),
         transforms,
         reorder,
+        positions: diff.positions,
         table: mir_table(diff.table),
         graph_tables: diff.graph_tables.into_iter().filter_map(|table| mir_table(Some(table))).collect(),
     }

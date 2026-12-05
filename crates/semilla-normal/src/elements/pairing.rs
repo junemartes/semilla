@@ -103,6 +103,7 @@ pub(super) fn diff_body(
             .collect(),
         transforms: Vec::new(),
         reorder: None,
+        positions: None,
         table: None,
         graph_tables: Vec::new(),
     };

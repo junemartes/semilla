@@ -1,0 +1,84 @@
+note: R151-2, positive: a function reads `line!()` and `column!()`, and a statement adds a function above it: only the position changes, with the statement that moves it
+must_match: no cause in the source: `shop::place` \(src/lib.rs:[0-9]+\): only the position changes.*moved by \[1\]
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn place() -> (u32, u32) {
+    (line!(), column!())
+}
+=== new src/lib.rs
+pub fn first() -> u32 {
+    1
+}
+
+pub fn place() -> (u32, u32) {
+    (line!(), column!())
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "A new function first." {
+    add fn first before { pub fn place … }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "A new function first."
+  [1] add fn first before { pub fn place … }  (new 3)
+
+step "A new function first."
+  [1] add fn first before { pub fn place … }
+      + src/lib.rs:1-3 fn first
+      +    1  pub fn first() -> u32 {
+      +    2      1
+      +    3  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "A new function first."
+    [1] add fn first before { pub fn place … }  (new 3)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::first` (src/lib.rs:1): graph added: 2 points, 1 arrow
+              + entry (src/lib.rs:1)
+              + arrow entry (src/lib.rs:1) → return (src/lib.rs:3)
+              + return (src/lib.rs:3)
+        public API: `shop::first` changes, and a different crate can use it (in `shop::first`)
+  map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
+    no cause in the source: `shop::place` (src/lib.rs:5): only the position changes: the compiled code differs only in values that the compiler takes from the place of the code (R151-2); moved by [1], which adds or removes lines above it
+    macro call `line!` at src/lib.rs:6 (old: src/lib.rs:2): expansion changed, no direct change; makes 0 item(s); only the position changes (R128-16); texts: `semilla expand src/lib.rs:6 --step 0`; no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "A new function first."
+   └─ ~ [1] add fn first before { pub fn place … }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ + added src/lib.rs:1-3 fn first
+

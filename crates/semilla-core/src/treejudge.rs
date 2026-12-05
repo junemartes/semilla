@@ -93,7 +93,13 @@ struct Found<'a> {
     defined: &'a BTreeMap<&'a str, (BTreeSet<usize>, String, &'a [String])>,
     /// [R147-4] The changed pairs of macro calls of the step.
     calls: &'a [ChangedCall],
+    /// [R151-2] The pairs of the intent file that are not kept.
+    pairs: &'a [PairPlaces],
 }
+
+/// [R151-2] The start of the reason of a body whose compiled code differs only in values that the
+/// compiler takes from the place of the code.
+pub const ONLY_POSITION: &str = "only the position changes";
 
 /// The state of the walk over the causes of one compiled difference.
 struct Walk<'a> {
@@ -248,6 +254,44 @@ impl<'a> Found<'a> {
         (found, causes)
     }
 
+    /// [R151-2] The class "no cause in the source" of a difference with no statement. A body whose
+    /// code changes only by its position gets the statements that move it: each statement with a
+    /// pair above a place of the body, in its file and on its side, whose places have another
+    /// count of lines in the two trees.
+    fn position(&self, difference: &CompiledDifference) -> (CauseClass, BTreeSet<usize>, String) {
+        if !difference.by.starts_with(ONLY_POSITION) {
+            return (CauseClass::Build, BTreeSet::new(), difference.by.clone());
+        }
+        let lines = |pair: &PairPlaces, old: bool| -> usize {
+            pair.places
+                .iter()
+                .filter(|place| place.old == old)
+                .map(|place| place.last + 1 - place.first)
+                .sum()
+        };
+        let above = |pair: &PairPlaces| {
+            pair.places.iter().any(|place| {
+                difference
+                    .places
+                    .iter()
+                    .any(|body| place.old == body.old && place.file == body.file && place.last < body.first)
+            })
+        };
+        let movers: BTreeSet<usize> = self
+            .pairs
+            .iter()
+            .filter(|pair| lines(pair, true) != lines(pair, false) && above(pair))
+            .flat_map(|pair| pair.statements.iter().copied())
+            .collect();
+        let by = if movers.is_empty() {
+            difference.by.clone()
+        } else {
+            let list: Vec<String> = movers.iter().map(|number| format!("[{number}]")).collect();
+            format!("{}; moved by {}, which adds or removes lines above it", difference.by, list.join(", "))
+        };
+        (CauseClass::Build, movers, by)
+    }
+
     /// One compiled difference with its statements.
     fn difference(&self, difference: &CompiledDifference) -> TreeDifference {
         if let Some(made) = &difference.made {
@@ -266,7 +310,7 @@ impl<'a> Found<'a> {
         let difference = &held;
         let (class, statements, by) = match (direct.is_empty(), difference.class, causes.is_empty()) {
             (false, _, _) => (CauseClass::Direct, direct, String::new()),
-            (true, CauseClass::Build, true) => (CauseClass::Build, BTreeSet::new(), difference.by.clone()),
+            (true, CauseClass::Build, true) => self.position(difference),
             (true, CauseClass::Indirect, false) => (CauseClass::Indirect, causes, difference.by.clone()),
             (true, CauseClass::Unknown | CauseClass::Build, false) => (CauseClass::Indirect, causes, NAMES_A_CHANGED_DEFINITION.to_string()),
             (true, class, _) => (CauseClass::Unknown, BTreeSet::new(), Judge::mismatch_cause(class, difference, &open)),
@@ -401,6 +445,7 @@ impl Judge<'_> {
             entries: &entries,
             defined: &defined,
             calls: &compiled.calls,
+            pairs: self.pairs,
         };
         let differences: Vec<TreeDifference> = compiled.differences.iter().map(|difference| found.difference(difference)).collect();
         let flow: BTreeMap<&str, &crate::report::FlowBody> = self
@@ -614,9 +659,12 @@ impl Judge<'_> {
                 open.join(", ")
             );
         }
+        // [R151-1] A difference with no class keeps the reason of the compiled level: a build
+        // input changes, and no record ties the body to it.
         match class {
             CauseClass::Direct => "the compiled level finds an edit in the body, and no pair of the intent file is inside the body or holds it",
             CauseClass::Indirect => "no pair of the intent file holds a cause that the dependence data names",
+            CauseClass::Unknown if !difference.by.is_empty() => difference.by.as_str(),
             CauseClass::Build | CauseClass::Unknown => "no edit in the body, and the dependence data names no entry and no build input",
         }
         .to_string()
