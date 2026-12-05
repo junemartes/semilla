@@ -74,6 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+quality notes: 1 (a note does not change the result)
 review: 1 files; 2 statements (add 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
 flags: none
 
@@ -87,6 +88,7 @@ step "Add one to the line of the call, and explain the value."
       depot/src/lib.rs:5 -> 5 fn here
       -    5  let line = Span::call_site().line() as u32;
       +    5  let line = Span::call_site().line() as u32 + 1;
+      note: pasted code: statement 1 (intent line 2): the new side writes 12 of its 14 tokens again from its old side (85 %); the longest run (12 tokens, old line 5, new depot/src/lib.rs:5) is `Span::call_site().line() as u32`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
   [2] add comment "// The line of the call is in its value." before { pub fn one … }
 === command semilla verify
 exit: 0

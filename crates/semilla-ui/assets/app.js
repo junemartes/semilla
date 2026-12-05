@@ -351,7 +351,7 @@
     if (messages.length) root.appendChild(h('ul', { class: 'messages' }, messages));
     if (cs.lines_text) root.appendChild(h('p', { class: 'facts lines' }, cs.lines_text));
     // [R152-5] The review by statement comes first: each statement with its lines and its judgment.
-    if (cs.statements && cs.statements.length) root.appendChild(renderStatements(cs.statements));
+    if (cs.statements && cs.statements.length) root.appendChild(renderStatements(cs.statements, cs.review_notes));
     if (cs.facts && cs.facts.length) {
       // Design 35.6: the scope of each compare result, the count of each category, and the
       // filters of the fact lists.
@@ -386,9 +386,12 @@
   }
 
   // [R152-5] Each statement of a step with a tree intent file: its head, the lines of the view
-  // under it (a sign colors a line of code), and its judgment.
-  function renderStatements(list) {
+  // under it as the library prints them (the side of a line colors it; the file and the number
+  // of a line come from its data), the outline of a new file, its judgment, and its notes.
+  // [R152-7] The count of the notes and each note on a step come first.
+  function renderStatements(list, notes) {
     const section = h('section', { class: 'statements' }, h('h3', {}, 'Review by statement'));
+    if (notes && notes.length) section.appendChild(h('pre', { class: 'notes' }, notes.join('\n')));
     let step = null;
     for (const st of list) {
       if (st.step !== step) {
@@ -396,9 +399,13 @@
         section.appendChild(h('h4', {}, 'Step ' + step));
       }
       const lines = st.lines.map((line) => h('div', {
-        class: 'line' + (line.sign === '+' ? ' add' : line.sign === '-' ? ' del' : ''),
-        title: line.line ? (line.old ? 'old ' : 'new ') + line.file + ':' + line.line : '',
-      }, line.text));
+        class: 'line' + (line.kind !== 'code' ? ' note' : line.side === 'new' ? ' add' : line.side === 'old' ? ' del' : ''),
+        title: line.line ? (line.side === 'old' ? 'old ' : 'new ') + line.file + ':' + line.line : line.target ? 'see [' + line.target + ']' : '',
+      }, line.print));
+      const before = (st.step_text ? ['step "' + st.step_text + '"'] : []).concat(st.scopes);
+      const outline = (st.outline || []).map((item) => h('li', {}, item.kind + ' ' + item.name + ' (lines ' + item.first + '-' + item.last + ')' + (item.doc ? ' — ' + item.doc : '')));
+      // [R152-8] The lines of a new file are folded at the start; the outline shows its items.
+      const code = lines.length ? h('pre', { class: 'source' }, lines) : null;
       section.appendChild(
         h('details', { class: 'statement', open: true },
           h('summary', null,
@@ -406,9 +413,11 @@
             h('span', { class: 'gid' }, '[' + st.number + ']'),
             h('span', { class: 'title mono' }, st.head),
             st.judgment ? h('span', { class: 'right chip' }, st.judgment) : null),
-          st.before.length ? h('p', { class: 'why' }, st.before.join(' · ')) : null,
-          lines.length ? h('pre', { class: 'source' }, lines) : null,
-          st.details.length ? h('pre', { class: 'judgment' }, st.details.join('\n')) : null));
+          before.length ? h('p', { class: 'why' }, before.join(' · ')) : null,
+          outline.length ? h('ul', { class: 'outline' }, outline) : null,
+          code && st.new_file ? h('details', { class: 'new-file' }, h('summary', null, st.lines.length + ' lines of the new file'), code) : code,
+          st.details.length ? h('pre', { class: 'judgment' }, st.details.join('\n')) : null,
+          (st.notes || []).length ? h('ul', { class: 'notes' }, st.notes.map((note) => h('li', {}, note))) : null));
     }
     return section;
   }

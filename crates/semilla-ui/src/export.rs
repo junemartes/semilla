@@ -158,12 +158,19 @@ pub fn render_html(data: &UiData) -> String {
     } else {
         "<a href=\"#uncovered\">Uncovered changes</a>"
     };
+    let statements = if model.report().steps.iter().any(|step| step.tree.is_some()) {
+        "<a href=\"#statements\">Review by statement</a>"
+    } else {
+        ""
+    };
     let _ = writeln!(
         out,
-        "<nav class=\"toc\"><a href=\"#summary\">Summary</a><a href=\"#groups\">Groups</a>{uncovered}\
+        "<nav class=\"toc\"><a href=\"#summary\">Summary</a>{statements}<a href=\"#groups\">Groups</a>{uncovered}\
          <a href=\"#tree\">Change tree</a><a href=\"#flows\">Flow views</a><a href=\"#sources\">Sources</a></nav>"
     );
     html_summary(&mut out, &model);
+    // [R152-4] The review of each statement with its lines comes before the groups.
+    MdReview::all_html(&mut out, &model);
     html_groups(&mut out, &model);
     html_uncovered(&mut out, &model);
     out.push_str("<h2 id=\"tree\">Change tree</h2>\n");

@@ -49,6 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+quality notes: 1 (a note does not change the result)
 review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
 flags: none
 
@@ -69,6 +70,7 @@ step "The fee takes a wider type, and the test a larger input."
       src/lib.rs:9 -> 9 mod tests > fn t
       -    9  assert_eq!(super::fee(100), 10);
       +    9  assert_eq!(super::fee(200), 20);
+      note: pasted code: statement 2 (intent line 3): the new side writes 8 of its 14 tokens again from its old side (57 %); the longest run (8 tokens, old line 9, new src/lib.rs:9) is `assert_eq!(super::fee(`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

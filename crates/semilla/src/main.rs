@@ -161,6 +161,9 @@ enum Command {
         /// limit, long new doc texts, and new tables of literals.
         #[arg(long, conflicts_with = "full")]
         folded: bool,
+        /// With `--md` or `--html`: also print the review of each statement on the terminal.
+        #[arg(long)]
+        print: bool,
         /// Wait at most this many seconds for the background check.
         #[arg(long, default_value_t = 600)]
         wait: u64,

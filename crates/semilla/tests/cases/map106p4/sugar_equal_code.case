@@ -57,6 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+quality notes: 1 (a note does not change the result)
 review: 1 files; 3 statements (replace 2, wrap 1); lines: new 2, removed 0, changed -2 +3, moved 1, copied 0
 flags: none
 
@@ -78,6 +79,7 @@ step "Use other forms of the same code."
         -    6  a.wrapping_mul(2).wrapping_add(b)
         +    6  let twice = a.wrapping_mul(2);
         +    7  twice.wrapping_add(b)
+        note: pasted code: statement 2 (intent line 4): the new side writes 11 of its 16 tokens again from its old side (68 %); the longest run (6 tokens, old line 6, new src/lib.rs:6) is `a.wrapping_mul(2)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
   [3] wrap { items.first() } => { { … } }
       + src/lib.rs:11-13 fn first
       +   11  {

@@ -31,22 +31,16 @@ pub struct TreeForm {
     /// [R142-4] Each statement of the file with its pairs: the change tree of the step.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<TreeStatement>,
-    /// [R152-1] The review view of the library after its frame, cut at each statement: the
-    /// lines under each statement, in the order of the file.
+    /// [R152-1] The review of each statement from the data of the library, for each fold of
+    /// the view. The readers print the first one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub view: Vec<ViewBlock>,
-}
-
-/// [R152-1] The part of the review view of one statement, as the library prints it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ViewBlock {
-    pub number: usize,
-    /// The lines of the view before the statement: a blank line, the sentence of a step, a
-    /// scope (`file "P"`, `in fn f`).
+    pub review: Vec<crate::treereview::FoldReview>,
+    /// [R152-7] The quality notes of the intent file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub before: Vec<String>,
-    /// The head of the statement (its text, also on more lines) and each line under it.
-    pub lines: Vec<String>,
+    pub notes: Vec<crate::treereview::ReviewNote>,
+    /// [R152-7] The head line of the notes, as the library prints it: their count.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes_line: String,
 }
 
 /// [R142-4] One statement of a tree intent file in the change tree.
@@ -90,21 +84,21 @@ impl TreeForm {
             .collect()
     }
 
-    /// [R152-2] The review of the step: the frame of the view (the head and the contents), then
-    /// for each statement its lines from the view of the library and its judgment, then the
-    /// line of the map check. No indent.
+    /// [R152-2] The review of the step: the count of the notes and the frame of the view (the
+    /// head and the contents), then for each statement the print of the library, its judgment,
+    /// and its notes, then the line of the map check. No indent.
     #[must_use]
     pub fn review_lines(&self) -> Vec<String> {
-        let blocks = self.view.iter().flat_map(|block| {
-            let pad = " ".repeat(block.indent());
-            let judgment = self.judgment_of(block.number).map_or_default(|judgment| {
-                std::iter::once(format!("{pad}judgment: {}", judgment.head()))
-                    .chain(judgment.details().into_iter().map(|line| format!("{pad}  {line}")))
-                    .collect::<Vec<String>>()
-            });
-            block.before.iter().chain(&block.lines).cloned().chain(judgment)
-        });
-        self.frame.lines().map(str::to_string).chain(blocks).chain(self.tail()).collect()
+        let statements = self
+            .statements_view()
+            .iter()
+            .flat_map(|statement| statement.print.iter().cloned().chain(self.after_lines(statement)));
+        self.head_lines()
+            .into_iter()
+            .chain(statements)
+            .chain(self.view_after().iter().cloned())
+            .chain(self.tail())
+            .collect()
     }
 
     /// [R152-2] The judgment of the statement `number`; `None` with no compiled level.
@@ -133,92 +127,6 @@ impl TreeForm {
             "remaining diff: 0 hunk(s), 0 of {} changed line(s) with no statement (an accepted tree intent file states each changed line)",
             self.changed_lines
         )
-    }
-}
-
-impl ViewBlock {
-    /// [R152-1] Cuts the review view of the library at each statement. `review` is the text of
-    /// the view and `frame` its frame (the head and the contents, with the same lines in each
-    /// fold). The contents name the statements in the order of the view; the head line of a
-    /// statement is `[N] TEXT` after its indent. The lines between two statements that are
-    /// blank, the sentence of a step, or a scope go before the second one. The blocks hold each
-    /// line of the view after the frame, in its order.
-    #[must_use]
-    pub fn cut(review: &str, frame: &str) -> Vec<ViewBlock> {
-        let numbers = frame
-            .lines()
-            .skip_while(|line| *line != "contents:")
-            .filter_map(|line| line.trim_start().strip_prefix('[')?.split_once("] ")?.0.parse::<usize>().ok());
-        let body: Vec<&str> = review.lines().skip(frame.lines().count()).collect();
-        let starts: Vec<(usize, usize)> = numbers
-            .scan(0, |from, number| {
-                let head = format!("[{number}] ");
-                let at = *from + body[*from..].iter().position(|line| line.trim_start().starts_with(&head))?;
-                *from = at + 1;
-                Some((number, at))
-            })
-            .collect();
-        let first = starts.first().map_or(body.len(), |(_, at)| *at);
-        let ends = starts.iter().skip(1).map(|(_, at)| *at).chain([body.len()]);
-        let owned = |lines: &[&str]| lines.iter().map(|line| (*line).to_string()).collect::<Vec<String>>();
-        let mut before = owned(&body[..first]);
-        starts
-            .iter()
-            .zip(ends)
-            .map(|((number, start), end)| {
-                let mut lines = owned(&body[*start..end]);
-                let tail = if end == body.len() {
-                    0
-                } else {
-                    lines.iter().skip(1).rev().take_while(|line| ViewBlock::frame_line(line)).count()
-                };
-                let next = lines.split_off(lines.len() - tail);
-                ViewBlock {
-                    number: *number,
-                    before: std::mem::replace(&mut before, next),
-                    lines,
-                }
-            })
-            .collect()
-    }
-
-    /// True for a line of the view that is no line of a statement: a blank line, the sentence
-    /// of a step, or a scope.
-    fn frame_line(line: &str) -> bool {
-        let line = line.trim_start();
-        line.is_empty() || line.starts_with("step \"") || line.starts_with("file \"") || line.starts_with("in ")
-    }
-
-    /// The indent of the lines under the statement: the indent of its head and the width of
-    /// its number.
-    #[must_use]
-    pub fn indent(&self) -> usize {
-        let head = self.lines.first().map_or("", String::as_str);
-        let label = head.trim_start().split_once("] ").map_or(0, |(number, _)| number.len() + 2);
-        head.len() - head.trim_start().len() + label
-    }
-
-    /// The lines under the head of the statement, with the indent of [`ViewBlock::indent`]
-    /// taken off: a place, a line of code with its sign, a note. The lines of a head on more
-    /// lines come first.
-    #[must_use]
-    pub fn under(&self) -> Vec<String> {
-        let indent = self.indent();
-        self.lines
-            .iter()
-            .skip(1)
-            .map(|line| match (line.get(..indent), line.get(indent..)) {
-                (Some(pad), Some(rest)) if pad.trim().is_empty() => rest.to_string(),
-                _ => line.trim_start().to_string(),
-            })
-            .collect()
-    }
-
-    /// The text of the head of the statement: its first line with no indent and no number.
-    #[must_use]
-    pub fn head(&self) -> &str {
-        let head = self.lines.first().map_or("", |line| line.trim_start());
-        head.split_once("] ").map_or(head, |(_, text)| text)
     }
 }
 
@@ -359,7 +267,7 @@ mod tests {
                     new: vec!["src/lib.rs:2-2 fn a".into()],
                 }],
             }],
-            view: Vec::new(),
+            ..TreeForm::default()
         };
         // [R142-4] The change tree is the tree of the file: the step, the statement, the pair.
         let tree = FormTree { forms: vec![(0, &form)] }.tree().render();
@@ -379,29 +287,44 @@ mod tests {
         assert!(!lines.iter().any(|line| line.contains("`s.") || line.contains("proposed by Semilla")));
     }
 
-    /// A view of the library with two steps, a scope, and a statement on two lines.
-    const VIEW: &str = "review: 1 files; 3 statements\nflags: none\n\ncontents:\nstep \"One.\"\n  [1] rewrite { 2 } => { 3 }  (changed -1 +1)\nstep \"Two.\"\n  [2] replace { a } => {\n  [3] add fn b  (new 1)\n\nstep \"One.\"\n  [1] rewrite { 2 } => { 3 }\n      src/lib.rs:2 -> 2 fn a\n      -    2  x(2)\n      +    2  x(3)\n\nstep \"Two.\"\n  file \"src/lib.rs\"\n    [2] replace { a } => {\n            b\n        }\n        src/lib.rs:4 -> 4 fn c\n        -    4  a\n        +    4  b\n    [3] add fn b\n        + src/lib.rs:6 fn b\n        +    6  fn b() {}\n";
+    /// A stored statement with its print and one line of code.
+    fn statement(number: usize, step: Option<&str>, print: &[&str]) -> crate::treereview::StatementReview {
+        crate::treereview::StatementReview {
+            number,
+            step: step.map(str::to_string),
+            indent: 6,
+            print: print.iter().map(|line| (*line).to_string()).collect(),
+            ..Default::default()
+        }
+    }
 
     #[test]
-    fn the_view_is_cut_at_each_statement_and_keeps_each_line() {
-        let frame = &VIEW[..=VIEW.find("\n\nstep \"One.\"\n  [1] rewrite { 2 } => { 3 }\n      src").unwrap_or(0)];
-        let blocks = ViewBlock::cut(VIEW, frame);
-        assert_eq!(blocks.iter().map(|block| block.number).collect::<Vec<_>>(), vec![1, 2, 3]);
-        // Each line of the view after the frame is in one block, in its order.
-        let joined: Vec<&str> = blocks
-            .iter()
-            .flat_map(|block| block.before.iter().chain(&block.lines))
-            .map(String::as_str)
-            .collect();
-        assert_eq!(joined, VIEW.lines().skip(frame.lines().count()).collect::<Vec<_>>());
-        assert_eq!(blocks[1].before, vec!["", "step \"Two.\"", "  file \"src/lib.rs\""]);
-        assert_eq!((blocks[1].indent(), blocks[1].head()), (8, "replace { a } => {"));
-        assert_eq!(blocks[1].under()[..3], ["    b".to_string(), "}".into(), "src/lib.rs:4 -> 4 fn c".into()]);
-        assert_eq!(blocks[2].under(), vec!["+ src/lib.rs:6 fn b", "+    6  fn b() {}"]);
-        // The review: each statement with its lines, then its judgment, then the map check.
+    fn the_review_puts_the_judgment_and_the_notes_under_the_print_of_each_statement() {
+        use crate::treereview::{FoldReview, ReviewNote};
         let form = TreeForm {
-            frame: frame.to_string(),
-            view: blocks,
+            frame: "review: 1 files; 2 statements\n\ncontents:\nstep \"One.\"\n".into(),
+            review: vec![FoldReview {
+                statements: vec![
+                    statement(
+                        1,
+                        Some("One."),
+                        &["", "step \"One.\"", "  [1] rewrite { 2 } => { 3 }", "      +    2  x(3)"],
+                    ),
+                    statement(2, None, &["  [2] add fn b", "      +    6  fn b() {}"]),
+                ],
+                ..FoldReview::default()
+            }],
+            notes: vec![
+                ReviewNote {
+                    statement: Some(2),
+                    text: "note: hidden name: statement 2 (intent line 4): b".into(),
+                },
+                ReviewNote {
+                    statement: None,
+                    text: "note: step text: step at intent line 1: short".into(),
+                },
+            ],
+            notes_line: "quality notes: 2 (a note does not change the result)".into(),
             judgment: Some(crate::treejudge::Judgment {
                 statements: vec![crate::treejudge::StatementJudgment {
                     number: 1,
@@ -415,17 +338,30 @@ mod tests {
         };
         let lines = form.review_lines();
         let at = |text: &str| lines.iter().position(|line| line == text);
+        assert_eq!(
+            lines[..3],
+            [
+                "quality notes: 2 (a note does not change the result)",
+                "note: step text: step at intent line 1: short",
+                "review: 1 files; 2 statements"
+            ]
+        );
         assert!(
             at("      +    2  x(3)") < at("      judgment: 1 body: 1 with equal compiled code, 0 with a compiled difference"),
             "{lines:#?}"
         );
         assert!(at("        equal: `a` (src/lib.rs:2): equivalent").is_some(), "{lines:#?}");
-        assert_eq!(lines.first().map(String::as_str), Some("review: 1 files; 3 statements"));
+        assert!(
+            at("      +    6  fn b() {}") < at("      note: hidden name: statement 2 (intent line 4): b"),
+            "{lines:#?}"
+        );
         assert!(
             lines.last().is_some_and(|line| line.starts_with("map check: 0 compiled difference(s)")),
             "{lines:#?}"
         );
-        // Negative: a statement with no judgment gets no judgment line.
+        // Negative: a statement with no judgment gets no judgment line; with no note, the head is the frame.
         assert_eq!(lines.iter().filter(|line| line.contains("judgment:")).count(), 1, "{lines:#?}");
+        let plain = TreeForm { notes: Vec::new(), ..form };
+        assert_eq!(plain.review_lines().first().map(String::as_str), Some("review: 1 files; 2 statements"));
     }
 }

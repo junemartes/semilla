@@ -47,7 +47,8 @@ build check: passes (0.9 s)
 
 - `result:` is the check of the file. `EQUAL` stores the step. A false statement, an error of
   the file, or a file that differs rejects the step; the output names each one.
-- `review view:` and `contents:` show your statements with the lines that each one edits.
+- `review view:` and `contents:` show your statements with the lines that each one edits. A
+  quality note (`quality notes: N`) shows under its statement: it does not change the result.
 - The judgment of each statement (`status --wait --verbose`) is by the compiled code: `no code`,
   `N bodies: A with equal compiled code, B with a compiled difference`, and the map check. A
   compiled difference belongs to the statement with a pair in its body.
@@ -72,9 +73,12 @@ checked configurations only. See `README.md` for the list in the root manifest.
   the step. `semilla expand --step N` prints the full text of a step. `semilla expand --macros`
   prints each macro call whose expanded code differs.
 - `semilla review [COMMIT] --md FILE` writes the report for the reviewer. Write the file outside
-  the repository. The terminal, the report, and the UI show each statement with the lines that it
-  changes (the review view of `semilla step`) and its judgment, in the order of the steps.
-  `--full` prints each removed line too; `--folded` folds large new code.
+  the repository. The report, the HTML report (`--html FILE`), and the UI show each statement with
+  the lines that it changes (the review view of `semilla step`), its judgment, and its quality
+  notes, in the order of the steps. A new Rust file shows its outline; its lines are folded. With
+  a file, the terminal shows only the summary lines and the path; `semilla review` with no file
+  prints the full review, and `--print` prints it also with a file. `--full` prints each removed
+  line too; `--folded` folds large new code.
 - `semilla ui` opens the review UI. `semilla verify` checks the session.
 
 ## The MCP server

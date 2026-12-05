@@ -29,6 +29,8 @@ mod status;
 
 #[path = "app_treeform.rs"]
 mod treeform;
+#[path = "app_treereview.rs"]
+pub(crate) mod treereview;
 
 #[path = "app_summary.rs"]
 mod summary;

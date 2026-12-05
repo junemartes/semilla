@@ -337,7 +337,7 @@ impl App {
             .flat_map(|answer| answer.lines())
             .for_each(|line| put_line(&mut text, &format!("  {line}")));
         put_line(&mut text, &format!("  {NOT_CONNECTED}"));
-        if let Some(review) = verdict.review() {
+        if let Some(review) = (crate::app::treereview::StoredReview { verdict: &verdict }).step_view() {
             let _ = write!(text, "\nreview view:\n{review}");
         }
         Ok(TreeCheck {
