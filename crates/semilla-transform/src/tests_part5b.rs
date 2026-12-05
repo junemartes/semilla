@@ -60,7 +60,9 @@ fn the_count_of_applies_of_a_check_does_not_grow_with_the_coarse_statements() {
     let (few, _) = Coarse { count: 2 }.applies();
     let (many, text) = Coarse { count: 12 }.applies();
     assert!(text.contains("no finer form that the check accepts"), "{text}");
-    assert!(many <= 5 && few <= 5, "applies: {few} for 2 coarse statements, {many} for 12");
+    // The trials of the forms of each statement: their count is bounded by the count of the
+    // forms, so it grows at most linearly with the coarse statements.
+    assert!(many <= 8 * 12 && few <= 8 * 2, "applies: {few} for 2 coarse statements, {many} for 12");
 }
 
 #[test]

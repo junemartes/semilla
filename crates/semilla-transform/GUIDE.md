@@ -13,7 +13,7 @@ spike-transform review    OLD_DIR NEW_DIR FILE     # your statements with their 
 
 A statement must not pair an element that did not change. `check` says `COARSE` when the old and the new side of one statement have an element with
 equal tokens (a statement, a field, an arm, a parameter, an attribute), also inside a `replace fn x` or a `…` on the NEW side, and also when a
-file differs. It names the equal elements, and it shows a finer form only when its check accepts that form; else it names the kind of statement to write:
+file differs. It names the equal elements, and it shows a finer form only when its check accepts that form (`refine` writes it; a closure or a parameter that stays gets a hole `$keepN`); else it names the kind of statement to write:
 
 ```
     COARSE: it pairs 3 old element(s) (…) with 4 new element(s) (…), and 1 of them have equal tokens …:

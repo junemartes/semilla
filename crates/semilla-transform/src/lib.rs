@@ -11,6 +11,7 @@ mod depth;
 mod docs;
 mod edits;
 mod elems;
+mod equalforms;
 mod eval;
 mod extract;
 mod filemoves;
@@ -127,6 +128,8 @@ mod tests_part31;
 mod tests_part31b;
 #[cfg(test)]
 mod tests_part32;
+#[cfg(test)]
+mod tests_part33;
 #[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]

@@ -74,6 +74,17 @@ pub(crate) struct Source {
     nodes: Vec<Vec<(usize, SyntaxKind)>>,
     /// The index of each `,` at the end of a list, which the compare does not count.
     pub(crate) end_commas: std::collections::BTreeSet<usize>,
+    /// The tables that the check reads from the tree many times, built at the first read.
+    /// Each copy of the source shares them: they depend only on the text.
+    derived: std::rc::Rc<Derived>,
+}
+
+/// The tables of a tree that a check reads many times: the named items in the order of the
+/// tree, and the nodes of each token range in the order of the tree (an outer node first).
+#[derive(Debug, Default)]
+struct Derived {
+    items: std::cell::OnceCell<Vec<crate::scope::ItemScope>>,
+    by_range: std::cell::OnceCell<std::collections::HashMap<(usize, usize), Vec<SyntaxNode>>>,
 }
 
 thread_local! {
@@ -130,7 +141,40 @@ impl Source {
             offsets,
             nodes,
             end_commas,
+            derived: std::rc::Rc::default(),
         }
+    }
+
+    /// Each named item of the tree (see [`crate::scope::ItemScope::of`]), in the order of the
+    /// tree.
+    pub(crate) fn items(&self) -> &[crate::scope::ItemScope] {
+        self.derived.items.get_or_init(|| {
+            self.root
+                .descendants()
+                .filter_map(|node| crate::scope::ItemScope::of(self, node))
+                .collect()
+        })
+    }
+
+    /// The nodes whose token range is `lo..hi`, in the order of the tree: an outer node first.
+    pub(crate) fn nodes_of(&self, (lo, hi): (usize, usize)) -> &[SyntaxNode] {
+        let table = self.derived.by_range.get_or_init(|| {
+            let mut table: std::collections::HashMap<(usize, usize), Vec<SyntaxNode>> = std::collections::HashMap::new();
+            for node in self.root.descendants() {
+                let range = node.text_range();
+                table
+                    .entry(self.tokens.range_of(range.start().into(), range.end().into()))
+                    .or_default()
+                    .push(node);
+            }
+            table
+        });
+        table.get(&(lo, hi)).map_or(&[], Vec::as_slice)
+    }
+
+    /// The first node of a kind in the order of the tree whose token range is `lo..hi`.
+    pub(crate) fn node_of(&self, (lo, hi): (usize, usize), kind: SyntaxKind) -> Option<SyntaxNode> {
+        self.nodes_of((lo, hi)).iter().find(|node| node.kind() == kind).cloned()
     }
 
     /// The index of each `,` at the end of a list: before a close bracket or the `|` that ends the

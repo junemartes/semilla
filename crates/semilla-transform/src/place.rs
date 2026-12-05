@@ -194,13 +194,10 @@ impl Eval<'_> {
     fn new_body(&self, id: usize, added: &Added, ctx: &[Place]) -> Option<Done> {
         let place = &ctx[added.place];
         let new = self.new_src(place)?;
-        let body = new
-            .root
-            .descendants()
-            .find(|node| node.kind() == SyntaxKind::BLOCK_EXPR && new.tok_range(&NodeOrToken::Node(node.clone())) == (added.lo, added.hi))?;
+        let body = new.node_of((added.lo, added.hi), SyntaxKind::BLOCK_EXPR)?;
         let item = ItemScope::of(new, body.parent().filter(|node| node.kind() == SyntaxKind::FN)?)?;
         let old = self.old_src(place);
-        let decl = ItemScope::all(old).into_iter().find(|candidate| {
+        let decl = ItemScope::all(old).iter().find(|candidate| {
             let (lo, hi) = candidate.range(old);
             candidate.kind == "fn" && candidate.name == item.name && place.old.lo <= lo && hi <= place.old.hi && old.tokens.toks[hi - 1].text == ";"
         })?;
@@ -535,11 +532,7 @@ impl Eval<'_> {
     /// statement must change (the old item gets a new name, and the added item takes the old
     /// name). With no such statement, the item changed and it is not new.
     fn not_named_in_old(&self, place: &Place, new: &Source, (lo, hi): (usize, usize)) -> Taken {
-        let item = new
-            .root
-            .descendants()
-            .filter(|node| new.tok_range(&NodeOrToken::Node(node.clone())) == (lo, hi))
-            .find_map(|node| ItemScope::of(new, node))?;
+        let item = new.nodes_of((lo, hi)).iter().find_map(|node| ItemScope::of(new, node.clone()))?;
         let name = ScopeName {
             kind: item.kind.to_string(),
             name: item.name.clone(),
@@ -739,10 +732,7 @@ impl Eval<'_> {
         let Some((pa, pb)) = self.old_partner(place, new, list) else {
             return Vec::new();
         };
-        let old_list = old
-            .root
-            .descendants()
-            .find(|n| n.kind() == list.kind() && old.tok_range(&NodeOrToken::Node(n.clone())) == (pa, pb));
+        let old_list = old.node_of((pa, pb), list.kind());
         let olds: Vec<(usize, usize)> = old_list
             .iter()
             .flat_map(semilla_syntax::rs::SyntaxNode::children)
@@ -832,10 +822,7 @@ impl Eval<'_> {
         twin.or_else(|| {
             let parent = node.parent()?;
             let (pa, pb) = self.old_partner(place, new, &parent)?;
-            let old_parent = old
-                .root
-                .descendants()
-                .find(|n| n.kind() == parent.kind() && old.tok_range(&NodeOrToken::Node(n.clone())) == (pa, pb))?;
+            let old_parent = old.node_of((pa, pb), parent.kind())?;
             let same = |p: &semilla_syntax::rs::SyntaxNode| p.children().filter(|c| c.kind() == node.kind()).collect::<Vec<_>>();
             let (news, olds) = (same(&parent), same(&old_parent));
             let k = news.iter().position(|c| c == node).filter(|_| news.len() == olds.len())?;
@@ -859,10 +846,7 @@ impl Eval<'_> {
     /// same kind and name, or else the one node of the same kind with equal tokens.
     pub(crate) fn twin((from, (a, b, kind)): (&Source, (usize, usize, SyntaxKind)), to: &Source, scope: &Scope) -> Option<(usize, usize)> {
         from.nodes_at(a).iter().find(|(end, k)| *end == b && *k == kind)?;
-        let named = from
-            .root
-            .descendants()
-            .find(|n| n.kind() == kind && from.tok_range(&NodeOrToken::Node(n.clone())) == (a, b));
+        let named = from.node_of((a, b), kind);
         if let Some(item) = named.and_then(|n| ItemScope::of(from, n)) {
             let name = ScopeName {
                 kind: item.kind.to_string(),

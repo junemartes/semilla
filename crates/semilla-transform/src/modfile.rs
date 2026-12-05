@@ -93,12 +93,12 @@ impl Eval<'_> {
     fn new_block(&self, file: &str, name: &str) -> Option<(ItemScope, Scope)> {
         let src = self.trees.new.get(file)?;
         let mut blocks = ItemScope::all(src)
-            .into_iter()
+            .iter()
             .filter(|item| item.kind == "mod" && item.name == name)
             .filter(|item| ast::Module::cast(item.node.clone()).is_some_and(|m| m.item_list().is_some()));
         let one = blocks.next()?;
-        let scope = Scope::of_item(src, &one);
-        blocks.next().is_none().then_some((one, scope))
+        let scope = Scope::of_item(src, one);
+        blocks.next().is_none().then(|| (one.clone(), scope))
     }
 
     /// `file "P" => mod NAME { inner }`.

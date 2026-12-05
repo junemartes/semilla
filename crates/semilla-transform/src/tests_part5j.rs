@@ -101,7 +101,8 @@ fn a_coarse_statement_shows_when_a_different_file_differs() {
     assert!(text.contains("result: NOT EQUAL: 1 statements, 0 false, 1 coarse;"), "{text}");
     assert_eq!(text.matches("COARSE: it pairs").count(), 1, "{text}");
     assert!(text.contains("keep: old line 2 = new line 2"), "{text}");
-    assert!(text.contains("no finer form that the check accepts"), "{text}");
+    // The units are in a file whose result is equal: the trials of the forms run there too.
+    assert!(text.contains("a finer form (the check accepts it in place of this statement)"), "{text}");
     assert!(!text.contains("not checked") && !text.contains("nearest one"), "{text}");
     // Control: with the file equal, the check tries forms and shows the one that it accepts.
     Case {

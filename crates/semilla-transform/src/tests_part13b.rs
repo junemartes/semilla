@@ -137,7 +137,7 @@ fn one_equal_statement_that_leaves_its_block_is_coarse() {
         new: PUSH_OLD,
         intent: "replace { if w > 0 { v.push(1); } } => { v.push(1); }",
     }
-    .not_equal("the equal elements leave their block");
+    .not_equal("replace { if w > 0 { $keep1 } } => { $keep1 }");
     Case {
         old: PUSH_NEW,
         new: PUSH_OLD,

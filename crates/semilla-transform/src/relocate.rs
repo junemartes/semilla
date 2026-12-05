@@ -213,10 +213,7 @@ impl Eval<'_> {
         new: &crate::source::Source,
         scope: &Scope,
     ) -> Option<(usize, usize)> {
-        let node = src
-            .root
-            .descendants()
-            .find(|node| node.kind() == kind && src.tok_range(&semilla_syntax::rs::NodeOrToken::Node(node.clone())) == (lo, hi))?;
+        let node = src.node_of((lo, hi), kind)?;
         let item = crate::scope::ItemScope::of(src, node)?;
         let name = crate::intent::ScopeName {
             kind: item.kind.to_string(),
@@ -277,7 +274,7 @@ impl Eval<'_> {
                 .sum::<usize>()
         };
         let scored: Vec<(usize, usize, (usize, usize))> = crate::scope::ItemScope::all(new)
-            .into_iter()
+            .iter()
             .filter(|item| item.node.kind() == kind && scope.holds(item.range(new)))
             .map(|item| {
                 let (a, b) = item.range(new);

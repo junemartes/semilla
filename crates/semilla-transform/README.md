@@ -1888,3 +1888,54 @@ fate of the old unit at one place, for a person who reads a pair.
 - **The gap of a slot** has no pair of children at its ends that the statement does not edit:
   in `let known: T = v;` to `let known = w;`, where a `move` says the value, the gap is `: T`,
   and the form is `in let { known } { remove { : T } }`, not a `replace` of the whole `let`.
+
+## Part 33
+
+### The time of a check
+
+- **The tables of a tree** (`source.rs`): a parsed source keeps the named items of its tree
+  (`Source::items`) and the nodes of each token range (`Source::nodes_of`, `Source::node_of`),
+  each one built at the first read. Each copy of a source shares them, as they depend only on
+  the text. Before, each statement that looked for an item or for the node of a token range
+  walked the whole tree again: in a file of 13,000 lines, an `add` took about 30 ms, and the
+  walks were half of the time of a check.
+- **On real files:** each output of `check` on the dogfood rows is equal byte for byte. The
+  largest row (1,293 statements) takes 8 s (28 s before; 12 s before the trials of the finer
+  forms), and 13 s with the trials of the rule of equal elements below; the 60 closed files
+  take 20 s (23 s).
+
+### A finer form for an answer of the rule of equal elements
+
+- **The definition** (`equalforms.rs`, `slots.rs`): a statement with a unit of equal elements
+  (part 21) goes to the trials of part 31b with its forms: for a statement with one unit, the
+  statements of the runs between the equal elements (`Finer::forms`), and the statement with a
+  hole `$keepN` for each equal element. The forms are in the order of the count of the old
+  tokens that they write again, and a form is finer only when that count is less than the
+  count of the statement (a statement with no pattern, `replace fn f`, writes its whole node
+  again). The answer prints the accepted form, and `refine` writes it. With no accepted form,
+  the statement stays COARSE, as before: the answer names each equal element with its old line
+  and its new line (`keep:`), and the kind of statement that says the edit.
+- **The place of a hole:** an equal element grows to the largest node around it whose tokens
+  are equal on the two sides and that is in the old site of the statement (a closure that stays
+  whole, not only its parameter); a list (of arguments, of parameters) is no such node. Its
+  text occurs k times in the site of the statement on each side (the old range of the edit; the
+  new tokens that the statement writes or takes from that range), and the element is one of
+  them. When a side of the statement holds the text as many times as the site, the hole takes
+  the occurrence of the element; else, when the two sides hold it equally often, the first one.
+  So `replace { v.map_or(0, |x| x + 1) } => { v.map(|x| x + 1).unwrap_or(7) }` has the form
+  `replace { v.map_or(0, $keep1) } => { v.map($keep1).unwrap_or(7) }`.
+- **A file that differs:** the units are in the files whose result equals the new file, so the
+  trials run also when a different file differs or a statement is false. A unit of a rule that
+  needs a finer form is then COARSE with its accepted form, not a note.
+- **The place of the trials:** a trial runs on a part of the trees (the files of the
+  statements). The part is the place of the trials when the intent text as it is gives there
+  the files of the statements equal to the new files, with the second evaluation (part 25) as
+  the check of the whole trees ran it, or else the other way; with no such way, the trials run
+  on the whole trees. A statement of a file that the part leaves out is false there: it forced
+  the second evaluation, or it moved code out of a file of the part, and no form was accepted.
+- **The limit:** an equal element inside a `…` of NEW (a closure parameter that a `fold` gives
+  to a new `for` loop, a parameter in a new `filter_map` closure) has no place for a hole, and
+  the runs between equal elements cut a node there: such an answer has no form.
+- **On real files:** the answers of this rule on the version files of the writers (14 trees):
+  4 of 33 with an accepted form before, 17 of 33 after (of the rest, 14 are in one tree whose equal
+  elements are inside a `…`).

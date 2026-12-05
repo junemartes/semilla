@@ -152,7 +152,7 @@ impl Eval<'_> {
     /// The nearest item of a source around an item.
     fn nearest_outer(new: &crate::source::Source, item: Scope) -> Option<crate::scope::ItemScope> {
         crate::scope::ItemScope::all(new)
-            .into_iter()
+            .iter()
             .filter(|outer| {
                 let (lo, hi) = outer.range(new);
                 (lo, hi) != (item.lo, item.hi) && lo <= item.lo && item.hi <= hi
@@ -161,6 +161,7 @@ impl Eval<'_> {
                 let (lo, hi) = outer.range(new);
                 hi - lo
             })
+            .cloned()
     }
 
     /// The token range of the nearest item around a new item when that item is new although the
@@ -174,7 +175,7 @@ impl Eval<'_> {
         let (lo, hi) = outer.range(new);
         let (open, close) = new.body_braces((lo, hi))?;
         let key = |other: &crate::scope::ItemScope| (other.kind, crate::scope::ItemScope::normal_name(other.kind, &other.name));
-        let count = |all: Vec<crate::scope::ItemScope>| all.iter().filter(|other| key(other) == key(outer)).count();
+        let count = |all: &[crate::scope::ItemScope]| all.iter().filter(|other| key(other) == key(outer)).count();
         let alone = open + 1 == item.lo && item.hi == close;
         (alone && count(crate::scope::ItemScope::all(new)) > count(crate::scope::ItemScope::all(old))).then_some((lo, hi))
     }
