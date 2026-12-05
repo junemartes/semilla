@@ -16,7 +16,8 @@ step "A move that holds a whole old element in a hole keeps its pair, and a new 
         add { use std::collections::BTreeSet; }
         add { use crate::pairs::{At, Kind}; }
         in fn node_images in impl { Origins<'_> } {
-            rewrite { nodes.new.iter().try_for_each($..a) } => { nodes.new.iter().try_for_each($..a)?; self.element_pairs_agree() }
+            wrap { nodes.new.iter() … (|(node, origin)| { (self.new_node_agrees(node, origin) || Origins::as_owner(nodes, node, origin)) .then_some(()) .ok_or_else(|| label(node)) }) } => { … ?; }
+            add { self.element_pairs_agree() } after { nodes.new.iter() … (|(node, origin)| { (self.new_node_agrees(node, origin) || Origins::as_owner(nodes, node, origin)) .then_some(()) .ok_or_else(|| label(node)) }) }
         }
         // Fails when a moved whole element that a unit removes lands in a new element that a unit adds.
         add fn element_pairs_agree

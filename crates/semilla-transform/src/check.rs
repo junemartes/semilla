@@ -222,6 +222,9 @@ pub(crate) struct Report<'a> {
     pub(crate) new: &'a Files,
     /// The messages of each statement that is true but coarse: one for each coarse unit.
     pub(crate) coarse: &'a std::collections::BTreeMap<usize, Vec<String>>,
+    /// The notes of each statement that is possibly coarse: a unit of a rule that needs a
+    /// finer form, with no finer form that the check accepts.
+    pub(crate) notes: &'a std::collections::BTreeMap<usize, Vec<String>>,
 }
 
 impl Report<'_> {
@@ -253,9 +256,15 @@ impl Report<'_> {
         };
         let units: usize = self.coarse.values().map(Vec::len).sum();
         let coarse = if units == 0 { String::new() } else { format!(", {units} coarse") };
+        let notes: usize = self.notes.values().map(Vec::len).sum();
+        let notes = if notes == 0 {
+            String::new()
+        } else {
+            format!(", {notes} possibly coarse")
+        };
         let _ = writeln!(
             out,
-            "result: {verdict}: {} statements, {false_count} false{coarse}; {} errors of the intent file; {differ} files differ",
+            "result: {verdict}: {} statements, {false_count} false{coarse}{notes}; {} errors of the intent file; {differ} files differ",
             self.outcome.stmts.len(),
             self.outcome.errors.len()
         );
@@ -282,6 +291,9 @@ impl Report<'_> {
         });
         self.coarse.get(&stmt.id).into_iter().flatten().for_each(|message| {
             let _ = writeln!(out, "    COARSE: {message}");
+        });
+        self.notes.get(&stmt.id).into_iter().flatten().for_each(|message| {
+            let _ = writeln!(out, "    note: possibly coarse: {message}");
         });
         ok
     }

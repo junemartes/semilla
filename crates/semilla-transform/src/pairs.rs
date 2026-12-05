@@ -71,6 +71,9 @@ pub(crate) struct Coarse {
     /// With no equal elements: the old elements and new elements that are one element, one
     /// inside the other, in a unit whose sides have unequal counts (`inside.rs`).
     pub(crate) inside: Vec<crate::inside::Inside>,
+    /// An equal child in a slot that the statement writes again in a node whose shape it
+    /// changes (`slots.rs`).
+    pub(crate) slot: Option<crate::slots::Slot>,
 }
 
 /// The pairs of an accepted intent file.
@@ -135,6 +138,8 @@ impl Pairs {
         pairs.held_images();
         pairs.moved_docs();
         pairs.name_statements();
+        pairs.slots();
+        pairs.held_insides();
         let mut records = std::mem::take(&mut pairs.records);
         records.sort_by_cached_key(|record| pairs.order(record));
         pairs.records = records;
@@ -580,6 +585,7 @@ impl Pairs {
                     unique: !equal.is_empty() && all == equal.len(),
                     equal,
                     inside,
+                    slot: None,
                 });
             }
         }

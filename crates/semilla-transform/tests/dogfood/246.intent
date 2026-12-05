@@ -10,7 +10,9 @@ step "An accepted file gives the origin of each token of the new tree as public 
         add fn text
     }
     file "crates/semilla-transform/src/pairs.rs" {
-        replace { file_moves: BTreeMap<String, usize> } => { pub(crate) file_moves: BTreeMap<String, usize> }
+        in struct Pairs {
+            add { pub(crate) } before { file_moves }
+        }
     }
     file "crates/semilla-transform/src/mapping.rs" {
         add { use crate::originprops::OriginProperties; use crate::origins::{OriginIndex, Origins, RangeOrigin, Token, TokenFate, TokenOrigin}; }

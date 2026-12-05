@@ -191,7 +191,9 @@ step "A hole in a NEW text with a run keeps its old code: the tool reads the new
         add { const KEEP: &str = "semilla_keep"; }
         in fn new_parts in impl { Eval<'_> } {
             // A hole of the old side is a run `$..KEEPk` in the text of the probe.
-            rewrite { let text: String = parts.iter().map(|part| match part { $p => $e, $..arms }).collect(); } => { let text = |keep: bool| -> String { parts.iter().scan(0, |k, part| { Some(match part { $p => $e, Part::Old(..) if keep => { *k += 1; format!(" $..{KEEP}{} ", *k - 1) } $..arms }) }).collect() }; }
+            in let { text } {
+                replace { : String = parts .iter … () } => { = |keep: bool| -> String { parts .iter() .scan(0, |k, part| { Some(match part { Part::Text(text) => text.clone(), Part::Old(..) if keep => { *k += 1; format!(" $..{KEEP}{} ", *k - 1) } Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end) => src.tokens.text[*start..*end].to_string(), Part::Import(_) => String::new(), }) }) .collect() } }
+            }
             replace { self.read_new(place, &Block { text, line: new.line }).map(|text| (vec![Part::Text(text)], true)) } => { let (nsrc, found) = self.read_new(place, &Block { text: text(false), line: new.line, })?; }
         }
         add { let olds: Vec<&Part> = … Ok((Eval::with_holes(…), true)) } after { let end = src.tokens.bytes(found.site.lo, found.site.hi).1; }
@@ -228,7 +230,10 @@ step "Each statement of the verdict gives its scopes and the statement that hold
             replace { step.to_string() } => { holder.step.clone() }
             add { scopes: holder.scopes.clone() }
             add { outer: holder.outer }
-            replace { (step, $i.op.inner()) } => { inner.outer = Some(stmt.id); $i.op.inner() }
+            in arm { Entry::Stmt(stmt) } {
+                add { inner.outer = Some(stmt.id); } before { (step, stmt.op.inner()) }
+                replace { (step, $e) } => { $e }
+            }
             replace { for inner in body { self.walk(inner, step, out); } } => { for each in body { self.walk(each, &inner, out); } }
         }
         // The text of the scope of an `in` entry, as a statement writes it.
@@ -536,7 +541,9 @@ step "The tests check that the image map is one to one and that the review view 
     }
     file "crates/semilla-transform/src/tests_pairs.rs" {
         in fn run in impl { Pair } {
-            rewrite { Checker { $..f }.run() } => { let checked = Checker { $..f }.run(); crate::tests_named::Named { checked: &checked }.images_one_to_one(); checked }
+            wrap { Checker { old: &Pair::files(self.old), new: &Pair::files(self.new), text: self.intent, } … () } => { let checked = … ; }
+            add { crate::tests_named:: … } after { Checker { old: &Pair::files(self.old), new: &Pair::files(self.new), text: self.intent, } … () }
+            add { checked } after { Checker { old: &Pair::files(self.old), new: &Pair::files(self.new), text: self.intent, } … () }
         }
     }
     file "crates/semilla-transform/src/tests_part5f.rs" {

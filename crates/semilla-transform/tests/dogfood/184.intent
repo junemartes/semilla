@@ -7,7 +7,11 @@ step "Each pair that is not kept names its statements; a moved node that an inne
         add { pairs.name_statements(); }
         text "its statements pair one by one)." => "its statements pair one by one). A new child that starts\nwith the text of a statement is the moved node when it is the image of its source\n(`named.rs`): an inner statement writes its first token."
         add { let image = || self.is_image(&(nfile.clone(), *n)); }
-        replace { !made && !inside(file, ofile, op, *index, true) } => { !inside(file, ofile, op, *index, true) && (!made || image()) }
+        in fn orphan_lists {
+            in arm { Prov::Old { file, index, .. } } {
+                replace { !made && $keep1 } => { $keep1 && (!made || image()) }
+            }
+        }
         replace { fn stmts_of } => { pub(crate) fn stmts_of }
         replace { fn carrier } => { pub(crate) fn carrier }
     }

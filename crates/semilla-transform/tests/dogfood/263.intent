@@ -43,7 +43,7 @@ step "The coarse answer gives a finer form for an inside unit, so the helpers of
 step "A unit with equal elements takes the place of an inside unit of the same statement." {
     file "crates/semilla-transform/src/carried.rs" {
         in fn moved_inside {
-            replace { known: BTreeSet<usize> } => { known }
+            in let known { remove { : BTreeSet<usize> } }
             add comment "// A unit with equal elements says more than a unit of one element inside another\n// (`inside.rs`): it takes the place of such a unit of the same statement." before { let known … }
             move { self.coarse.iter().map(|coarse| coarse.stmt).collect() } => { self.equal_stmts() } to fn equal_stmts in impl { Pairs } after { fn made_stmts … } {
                 wrap { self.coarse.iter() } => { ….filter(|coarse| !coarse.equal.is_empty()) }

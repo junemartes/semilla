@@ -91,10 +91,15 @@ fn two_statements_that_become_two_statements_are_the_decision_of_the_writer() {
     assert!(lib.accepts(text), "{}", lib.report(text));
 }
 
+/// A hole that keeps the old call does not make the split finer: the call is the element that
+/// stays, and the new tail is a new element.
 #[test]
-fn a_split_whose_old_call_a_hole_keeps_is_not_coarse() {
+fn a_split_whose_old_call_a_hole_keeps_is_coarse() {
     let (old, new) = tail_split();
     let lib = Lib::of(old, new);
     let text = "step \"s\" { rewrite { self.$m() } => { self.$m()?; self.b() } }\n";
-    assert!(lib.accepts(text), "{}", lib.report(text));
+    assert!(!lib.accepts(text), "{}", lib.report(text));
+    assert!(lib.report(text).contains("wrap { self.a() } => { … ?; }"), "{}", lib.report(text));
+    let finer = "step \"s\" { in fn f { wrap { self.a() } => { … ?; } add { self.b() } after { self.a() } } }\n";
+    assert!(lib.accepts(finer), "{}", lib.report(finer));
 }

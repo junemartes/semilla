@@ -35,7 +35,9 @@ pub fn run() -> u32 {
 === new .semilla/intent/step.intent
 step "Remove the low function." {
     remove fn low
-    rewrite { low() } => { high() }
+    in fn run {
+        replace { low() + $keep1 } => { $keep1 + high() }
+    }
 }
 === expected
 exit: 0
@@ -49,13 +51,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (remove 1, rewrite 1); lines: new 0, removed 4, changed -1 +1, moved 0, copied 0
+review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 4, changed -1 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "Remove the low function."
   [1] remove fn low  (removed 4)
-  [2] rewrite { low() } => { high() }  (changed -1 +1)
+  [2] replace { low() + $keep1 } => { $keep1 + high() }  (changed -1 +1)
 
 step "Remove the low function."
   [1] remove fn low
@@ -64,10 +66,11 @@ step "Remove the low function."
       -    2      let a = 3;
       -    3      a * 7
       -    4  }
-  [2] rewrite { low() } => { high() }
-      src/lib.rs:12 -> 7 fn run
-      -   12  low() + high()
-      +    7  high() + high()
+  in fn run
+    [2] replace { low() + $keep1 } => { $keep1 + high() }
+        src/lib.rs:12 -> 7 fn run
+        -   12  low() + high()
+        +    7  high() + high()
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -76,12 +79,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (remove 1, rewrite 1); lines: new 0, removed 4, changed -1 +1, moved 0, copied 0
+  review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 4, changed -1 +1, moved 0, copied 0
   flags: none
   contents:
   step "Remove the low function."
     [1] remove fn low  (removed 4)
-    [2] rewrite { low() } => { high() }  (changed -1 +1)
+    [2] replace { low() + $keep1 } => { $keep1 + high() }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
@@ -104,7 +107,7 @@ result: accepted · 1 step · 2 statements
 └─ ~ step 0 "Remove the low function."
    ├─ ~ [1] remove fn low   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  └─ − removed src/lib.rs:1-4 fn low
-   └─ ~ [2] rewrite { low() } => { high() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   └─ ~ [2] replace { low() + $keep1 } => { $keep1 + high() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:11-13 fn run -> src/lib.rs:6-8 fn run
       └─ ~ changed src/lib.rs:12-12 expr `low() + high( …` -> src/lib.rs:7-7 expr `high() + high( …`
 

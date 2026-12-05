@@ -117,7 +117,7 @@ fn an_arm_body_that_becomes_a_block_or_an_expression_keeps_a_true_separator() {
     let block = ARMS.replace("        1 => 2,", "        1 => {\n            2\n        }");
     tree(ARMS, &block, "replace { 2 } => { { 2 } }").equal();
     tree(&block, ARMS, "replace { { 2 } } => { 2 }").equal();
-    tree(&block, ARMS, "rewrite { 1 => { $e } } => { 1 => $e, }").equal();
+    tree(&block, ARMS, "rewrite { $p => { $e } } => { $p => $e, }").equal();
     // Control: the `,` after an arm whose body is no block counts.
     let missing = ARMS.replace("        1 => 2,", "        1 => 2,\n        3 => 4,");
     tree(ARMS, &missing, "add { 3 => 4, }").equal();

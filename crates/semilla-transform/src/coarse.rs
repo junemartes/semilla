@@ -7,7 +7,9 @@
 //! same kind is no unit of its own: its children are paired the same way, so a `replace fn x`
 //! whose bodies share a statement is coarse. An item that one statement removes and a
 //! different statement adds with equal tokens is coarse too: it is a move. The message names
-//! the equal elements and shows a finer form, and the tool checks that form on the trees.
+//! the equal elements and shows a finer form, and the tool checks that form on the trees. A
+//! unit of a rule that needs a finer form (`slots.rs`, `inside.rs`) makes its statement coarse
+//! only when the check accepts a finer form in its place; else it is a note.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,6 +20,7 @@ use crate::files::{Files, Outcome};
 use crate::intent::{Entry, Parser};
 use crate::pairs::{At, Coarse, Pairs};
 use crate::shown::Shown as _;
+use crate::slots::Found;
 use crate::trace::Build;
 
 /// The two trees and the text of an intent file.
@@ -41,12 +44,25 @@ pub(crate) struct Checked {
     pub(crate) entries: Vec<Entry>,
     /// The count of the full applies of an intent file that the check ran.
     pub(crate) applies: usize,
+    /// The byte range of each coarse statement with a finer form that the check accepts, and
+    /// that form.
+    pub(crate) refined: Vec<((usize, usize), String)>,
 }
 
-/// The count of finer forms that one check tries on the trees. Each try is a full apply of
-/// the intent file, so the cost of a check stays a fixed multiple of one apply, whatever
-/// the count of coarse statements.
-const FORM_TRIES: usize = 2;
+/// The answers of the granularity rule: the coarse messages and the notes by statement, the
+/// accepted finer forms, and the count of the applies of their trials.
+pub(crate) struct Answers {
+    pub(crate) coarse: BTreeMap<usize, Vec<String>>,
+    pub(crate) notes: BTreeMap<usize, Vec<String>>,
+    pub(crate) forms: Vec<((usize, usize), String)>,
+    pub(crate) trials: usize,
+}
+
+/// The count of finer forms that one check tries on the trees for the units of equal
+/// elements: such a unit makes its statement coarse with or without a form, so the form is a
+/// help only. Each try is a full apply of the intent file. The rules that need a finer form
+/// have no such count (see `Checker::finer_verdicts`).
+pub(crate) const FORM_TRIES: usize = 2;
 
 /// The byte range of each statement in the intent text, by statement number.
 pub(crate) type Spans = BTreeMap<usize, (usize, usize)>;
@@ -74,12 +90,16 @@ impl Checker<'_> {
         let Some(pairs) = checked.pairs.as_ref().or(checked.part.as_ref()) else {
             return checked;
         };
-        let true_ids: std::collections::BTreeSet<usize> = outcome
+        // The count of the sites of each true statement.
+        let sites: BTreeMap<usize, usize> = outcome
             .stmts
             .iter()
-            .filter(|stmt| matches!(stmt.outcome, crate::eval::Outcome::Sites(_)))
-            .map(|stmt| stmt.id)
+            .filter_map(|stmt| match &stmt.outcome {
+                crate::eval::Outcome::Sites(sites) => Some((stmt.id, sites.len())),
+                crate::eval::Outcome::Fail(_) => None,
+            })
             .collect();
+        let true_ids: BTreeSet<usize> = sites.keys().copied().collect();
         if !pairs.coarse.iter().any(|coarse| true_ids.contains(&coarse.stmt)) {
             return checked;
         }
@@ -88,28 +108,31 @@ impl Checker<'_> {
             left: Cell::new(if checked.pairs.is_some() { FORM_TRIES } else { 0 }),
             applies: Cell::new(checked.applies),
         };
-        let messages = self.messages(pairs, &checked.entries, (&budget, &true_ids));
-        let (text, _) = Report {
+        let answers = self.messages((pairs, &checked.entries), (&budget, &sites), &outcome, checked.pairs.is_some());
+        let (text, accepted) = Report {
             outcome: &outcome,
             new: self.new,
-            coarse: &messages,
+            coarse: &answers.coarse,
+            notes: &answers.notes,
         }
         .text();
         checked.text = text.block();
-        checked.accepted = false;
-        checked.applies = budget.applies.get();
+        checked.accepted = accepted;
+        checked.applies = budget.applies.get() + answers.trials;
+        checked.refined = answers.forms;
         checked
     }
 
     /// The check with no granularity rule, the pairs when the result equals the new tree, and
     /// the outcome of the apply.
-    fn plain(&self) -> (Checked, Outcome) {
+    pub(crate) fn plain(&self) -> (Checked, Outcome) {
         let entries = Parser::parse(self.text);
         let outcome = Outcome::apply(self.old, self.new, &entries);
         let (text, equal) = Report {
             outcome: &outcome,
             new: self.new,
             coarse: &BTreeMap::new(),
+            notes: &BTreeMap::new(),
         }
         .text();
         let (old, new) = if equal {
@@ -136,6 +159,7 @@ impl Checker<'_> {
             left_out,
             entries,
             applies: 1,
+            refined: Vec::new(),
         };
         (checked, outcome)
     }
@@ -194,29 +218,96 @@ impl Checker<'_> {
         (keep(&self.old.texts, true), keep(&self.new.texts, false))
     }
 
-    /// The messages of each true statement with a coarse unit: one for each unit.
-    fn messages(&self, pairs: &Pairs, entries: &[Entry], (budget, true_ids): (&Budget, &BTreeSet<usize>)) -> BTreeMap<usize, Vec<String>> {
+    /// The answers of each true statement with a coarse unit: one message for each unit. A unit
+    /// of a rule that needs a finer form (an equal child that a statement writes again, one
+    /// element inside the other) makes its statement coarse only when the check accepts a
+    /// finer form in its place; else the unit is a note. `equal` is true when the result
+    /// equals the new tree: only then can the check try a form.
+    fn messages(
+        &self,
+        (pairs, entries): (&Pairs, &[Entry]),
+        (budget, sites): (&Budget, &BTreeMap<usize, usize>),
+        outcome: &Outcome,
+        equal: bool,
+    ) -> Answers {
+        let site_files: &BTreeMap<usize, BTreeSet<String>> = &outcome
+            .stmts
+            .iter()
+            .filter_map(|stmt| match &stmt.outcome {
+                crate::eval::Outcome::Sites(sites) => Some((stmt.id, sites.iter().map(|(file, _)| file.clone()).collect())),
+                crate::eval::Outcome::Fail(_) => None,
+            })
+            .collect();
+        let renames = &outcome.renames;
         let mut all = Vec::new();
         Entry::stmts(entries, &mut all);
         let spans: BTreeMap<usize, (usize, usize)> = all.iter().map(|stmt| (stmt.id, stmt.span)).collect();
-        pairs
+        let held = Entry::scope_texts(entries);
+        // A statement with a unit of equal elements is coarse whatever its other units are.
+        let strict: BTreeSet<usize> = pairs
             .coarse
             .iter()
-            .filter(|coarse| true_ids.contains(&coarse.stmt))
-            .fold(BTreeMap::new(), |mut map, coarse| {
-                let message = self.message(pairs, coarse, (&spans, budget));
-                map.entry(coarse.stmt).or_default().push(message);
-                map
-            })
+            .filter(|coarse| !coarse.equal.is_empty())
+            .map(|coarse| coarse.stmt)
+            .collect();
+        let found = if equal {
+            let tried = crate::slots::Tried {
+                sites,
+                site_files,
+                strict: &strict,
+                held: &held,
+                renames,
+            };
+            self.finer_verdicts(pairs, &spans, &tried)
+        } else {
+            Found::default()
+        };
+        let mut answers = Answers {
+            coarse: BTreeMap::new(),
+            notes: BTreeMap::new(),
+            forms: Vec::new(),
+            trials: found.trials,
+        };
+        for coarse in pairs.coarse.iter().filter(|coarse| sites.contains_key(&coarse.stmt)) {
+            let finer = Finer { pairs, coarse };
+            let reason = match &coarse.slot {
+                _ if !coarse.equal.is_empty() => {
+                    let message = self.message(pairs, coarse, (&spans, budget));
+                    answers.coarse.entry(coarse.stmt).or_default().push(message);
+                    continue;
+                }
+                Some(slot) => Checker::slot_reason(&finer, slot),
+                None => finer.inside_reason(),
+            };
+            if let Some(form) = found.forms.get(&coarse.stmt) {
+                let list = answers.coarse.entry(coarse.stmt).or_default();
+                let shown = if list.is_empty() {
+                    format!(
+                        "{reason}\n      a finer form (the check accepts it in place of this statement):\n{}",
+                        Finer::indent(form)
+                    )
+                } else {
+                    format!("{reason}\n      the finer form above says this part too")
+                };
+                list.push(shown);
+            } else {
+                let note = format!("{reason}; no finer form that the check accepts");
+                answers.notes.entry(coarse.stmt).or_default().push(note);
+            }
+        }
+        answers.forms = found
+            .forms
+            .iter()
+            .filter(|(stmt, _)| answers.coarse.contains_key(stmt))
+            .filter_map(|(stmt, form)| Some((*spans.get(stmt)?, form.clone())))
+            .collect();
+        answers
     }
 
     /// The message of one coarse unit: the equal elements, and a finer form only when the
     /// check accepts it in place of the statement; else the kind of statement that says the
     /// edit.
     fn message(&self, pairs: &Pairs, coarse: &Coarse, (spans, budget): (&Spans, &Budget)) -> String {
-        if coarse.equal.is_empty() {
-            return self.inside_message(&Finer { pairs, coarse }, (spans, budget));
-        }
         let mut text = format!(
             "it pairs {} old element(s) ({}) with {} new element(s) ({}), and {} of them have equal tokens on the two sides:",
             coarse.old.len(),
@@ -386,6 +477,18 @@ impl Finer<'_> {
     /// on each side becomes the hole, `fn n($keep1) $b` for `fn n(&mut self) $b`. `None` when
     /// no element has such a text. The check of the form shows whether the hole is right.
     fn holes(&self, text: &str) -> Option<String> {
+        let texts = self.coarse.equal.iter().filter_map(|(o, n)| {
+            let (eo, en) = (&self.pairs.old_els[&o.0].list[o.1], &self.pairs.new_els[&n.0].list[n.1]);
+            let a = Finer::show(&self.pairs.map.old[&o.0].tokens, (eo.lo, eo.hi), true);
+            let b = Finer::show(&self.pairs.map.new[&n.0].tokens, (en.lo, en.hi), false);
+            (a == b && !a.is_empty()).then_some(a)
+        });
+        Finer::holes_of(text, texts)
+    }
+
+    /// The statement `text` with a hole for each of `texts` that occurs as many times in its
+    /// OLD as in its NEW; `None` when none does.
+    pub(crate) fn holes_of(text: &str, texts: impl Iterator<Item = String>) -> Option<String> {
         let (old, new) = text.split_once("=>")?;
         let ident = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
         let once = |side: &str, part: &str| {
@@ -400,12 +503,6 @@ impl Finer<'_> {
                 .collect();
             at.first().map(|first| (*first, at.len()))
         };
-        let texts = self.coarse.equal.iter().filter_map(|(o, n)| {
-            let (eo, en) = (&self.pairs.old_els[&o.0].list[o.1], &self.pairs.new_els[&n.0].list[n.1]);
-            let a = Finer::show(&self.pairs.map.old[&o.0].tokens, (eo.lo, eo.hi), true);
-            let b = Finer::show(&self.pairs.map.new[&n.0].tokens, (en.lo, en.hi), false);
-            (a == b && !a.is_empty()).then_some(a)
-        });
         let (old, new, count) = texts.fold((old.to_string(), new.to_string(), 0), |(old, new, count), part| {
             match (once(&old, &part), once(&new, &part)) {
                 (Some((a, many)), Some((b, also))) if many == also => {
@@ -841,8 +938,16 @@ impl Finer<'_> {
         } else {
             (&self.pairs.new_els[file], &self.pairs.map.new[file])
         };
-        let (lo, hi) = (els.list[*first].lo, els.list[*last].hi);
-        let tokens = &src.tokens;
+        // The tail is the whole last element when it is short, so that a shorter run (one
+        // that ends at an earlier `;`) does not fit the pattern.
+        let last_lo = els.list[*last].lo;
+        let tail = (first != last).then_some(last_lo);
+        Finer::cut(&src.tokens, (els.list[*first].lo, els.list[*last].hi), old, tail)
+    }
+
+    /// The tokens `lo..hi`: whole when short, else the first token trees, `…`, and (on the old
+    /// side) the last token tree, or the tokens from `tail` when they are short.
+    pub(crate) fn cut(tokens: &crate::lex::Tokens, (lo, hi): (usize, usize), old: bool, tail: Option<usize>) -> String {
         let trees: Vec<(usize, usize)> = std::iter::successors(Some(lo), |at| Some(tokens.tree_end[*at].max(at + 1)).filter(|next| *next < hi))
             .map(|at| (at, tokens.tree_end[at].max(at + 1).min(hi)))
             .collect();
@@ -855,15 +960,7 @@ impl Finer<'_> {
             };
         }
         let head = trees.iter().take_while(|(a, _)| a - lo < 6).last().map_or(lo + 1, |(_, b)| *b);
-        // The tail is the whole last element when it is short, so that a shorter run (one
-        // that ends at an earlier `;`) does not fit the pattern.
-        let last_lo = els.list[*last].lo;
-        let tail = if first != last && hi - last_lo <= 10 {
-            last_lo
-        } else {
-            trees[trees.len() - 1].0
-        }
-        .max(head);
+        let tail = tail.filter(|at| hi - at <= 10).unwrap_or(trees[trees.len() - 1].0).max(head);
         if old {
             format!("{} … {}", show(lo, head), show(tail, hi))
         } else {

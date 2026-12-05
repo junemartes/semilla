@@ -11,7 +11,9 @@ step "An empty NEW takes a whole list element away with one separator, and a `,`
         doc fn end_commas
         in fn end_commas {
             add { let closure = || …; }
-            rewrite { let close = $m; } => { let close = $m || (next == "|" && closure()); }
+            in let { close } {
+                wrap { matches!(next, ")" | "]" | "}" | ">") } => { … || (next == "|" && closure()) }
+            }
         }
     }
 }
@@ -116,7 +118,9 @@ step "A shorthand field of a struct expression and a field of a struct pattern a
         }
         add fn no_value   // false for a field of a struct expression with a value
         in fn label {
-            replace { SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD } => { SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD | SyntaxKind::RECORD_EXPR_FIELD | SyntaxKind::RECORD_PAT_FIELD }
+            in arm { SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD } {
+                add { | SyntaxKind::RECORD_EXPR_FIELD | SyntaxKind::RECORD_PAT_FIELD } after { SyntaxKind::TUPLE_FIELD }
+            }
         }
     }
     file "crates/semilla-transform/tests/dogfood/223.intent" changed

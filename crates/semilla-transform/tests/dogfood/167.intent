@@ -173,7 +173,9 @@ step "The group of a stored step and the note about a moved HEAD go to impl App,
         add { StepRequest }
         rewrite { struct StoredGroup } => { pub(super) struct StoredGroup }
         in struct StoredGroup {
-            rewrite { $f: String } => { pub(super) ${f}: String }
+            add { pub(super) } before { id }
+            add { pub(super) } before { title }
+            add { pub(super) } before { base_tree }
         }
         add impl { App }
         in impl { StepRun<'_> } { in fn store_group {
@@ -208,9 +210,10 @@ step "A step with a tree intent file takes its own path in the new module oneste
     in file "crates/semilla/src/onestep_run.rs" {
         rewrite { struct StepTrees } => { pub(super) struct StepTrees }
         in struct StepTrees {
-            rewrite { $f: Session } => { pub(super) ${f}: Session }
-            rewrite { $f: String } => { pub(super) ${f}: String }
-            replace { closed: Option<String> } => { pub(super) closed: Option<String> }
+            add { pub(super) } before { session }
+            add { pub(super) } before { previous }
+            add { pub(super) } before { tree }
+            add { pub(super) } before { closed }
         }
         rewrite { fn step_trees } => { pub(super) fn step_trees }
         in fn step_once_with {

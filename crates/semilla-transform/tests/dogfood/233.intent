@@ -104,7 +104,7 @@ step "`inventory` compares the parts of a unit by their tokens with no end `,`, 
         in fn leaf {
             add comment "// A part compares by its tokens, with no end `,`: the spaces and the separator of a\n// list do not count, as in the compare of the check." before { let show = … ; }
             replace { |$s, $r| ($p, $l) } => { |$s, $r| { let end = if src.tokens.toks[hi - 1].text == "," { hi - 1 } else { hi }; let key: Vec<&str> = src.tokens.toks[lo..end].iter().map(|tok| tok.text.as_str()).collect(); (key.join("\u{0}"), $l, $p) } }
-            rewrite { (text, line) } => { (_, line, text) }
+            rewrite { (text, $keep1) } => { (_, $keep1, text) }
             rename same_tokens => same_parts
         }
         // The first token that differs between two units with equal parts.
@@ -115,12 +115,14 @@ step "`inventory` compares the parts of a unit by their tokens with no end `,`, 
         in fn comment_note {
             rewrite { (String, usize) } => { Part }
             add { comment.text.clone() } after { src.tokens.line(comment.start) }
-            replace { (text, line) } => { (text, line, _) }
+            in let { show } {
+                add { _ } after { line }
+            }
         }
         in fn missing {
             text "with no equal part in" => "with no part of an equal key in"
             rewrite { (String, usize) } => { Part }
-            replace { (text, _) } => { (key, _, _) }
+            replace { (text, $keep1) } => { (key, $keep1, _) }
             rewrite { (other, _) } => { (other, _, _) }
             rewrite { other == text } => { other == key }
         }

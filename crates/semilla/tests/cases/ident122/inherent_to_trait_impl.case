@@ -48,7 +48,7 @@ impl Roots for Big {
 }
 === new .semilla/intent/step.intent
 step "Give the square root of Big through the trait Roots." {
-    replace { impl Big } => { impl Roots for Big }
+    replace { impl $keep1 } => { impl Roots for $keep1 }
     in fn sqrt { remove { pub } }
 }
 === expected
@@ -68,11 +68,11 @@ flags: none
 
 contents:
 step "Give the square root of Big through the trait Roots."
-  [1] replace { impl Big } => { impl Roots for Big }  (changed -2 +2)
+  [1] replace { impl $keep1 } => { impl Roots for $keep1 }  (changed -2 +2)
   [2] remove { pub }  (see [1])
 
 step "Give the square root of Big through the trait Roots."
-  [1] replace { impl Big } => { impl Roots for Big }
+  [1] replace { impl $keep1 } => { impl Roots for $keep1 }
       by [1], [2]
       src/big.rs:9-17 impl Big -> src/big.rs:9-17 impl Roots for Big
       -    9  impl Big {
@@ -96,7 +96,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Give the square root of Big through the trait Roots."
-    [1] replace { impl Big } => { impl Roots for Big }  (changed -2 +2)
+    [1] replace { impl $keep1 } => { impl Roots for $keep1 }  (changed -2 +2)
     [2] remove { pub }  (see [1])
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
@@ -116,7 +116,7 @@ result: accepted · 1 step · 2 statements
 
 ~ change set
 └─ ~ step 0 "Give the square root of Big through the trait Roots."
-   ├─ ~ [1] replace { impl Big } => { impl Roots for Big }   (no body: no pair of the statement is in a body or holds one)
+   ├─ ~ [1] replace { impl $keep1 } => { impl Roots for $keep1 }   (no body: no pair of the statement is in a body or holds one)
    │  └─ ~ changed src/big.rs:9-17 impl Big -> src/big.rs:9-17 impl Roots for Big
    └─ ~ [2] remove { pub }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
       ├─ ~ changed src/big.rs:9-17 impl Big -> src/big.rs:9-17 impl Roots for Big

@@ -4,6 +4,8 @@
 //! run hole `$..`. A parse error is an entry of its own: the parse skips to the next `;` or to
 //! the next keyword of an entry at the same level, so each other statement still parses.
 
+use std::collections::BTreeMap;
+
 use semilla_syntax::rs::string_value;
 
 use crate::lex::Class;
@@ -259,6 +261,31 @@ impl Entry {
     pub(crate) fn stmts<'a>(entries: &'a [Entry], out: &mut Vec<&'a Stmt>) {
         for entry in entries {
             entry.stmts_of(out);
+        }
+    }
+
+    /// The scopes around each statement, outermost first, as a statement writes them after
+    /// `in` (`in fn x`), by the number of the statement.
+    pub(crate) fn scope_texts(entries: &[Entry]) -> BTreeMap<usize, Vec<String>> {
+        let mut out = BTreeMap::new();
+        Entry::scopes_into(entries, &mut Vec::new(), &mut out);
+        out
+    }
+
+    fn scopes_into(entries: &[Entry], chain: &mut Vec<String>, out: &mut BTreeMap<usize, Vec<String>>) {
+        for entry in entries {
+            match entry {
+                Entry::In { scope, body, .. } => {
+                    chain.push(format!("in {}", scope.text()));
+                    Entry::scopes_into(body, chain, out);
+                    chain.pop();
+                }
+                Entry::Files { body, .. } | Entry::Step { body, .. } => Entry::scopes_into(body, chain, out),
+                Entry::Stmt(stmt) => {
+                    out.insert(stmt.id, chain.clone());
+                }
+                Entry::Error { .. } => {}
+            }
         }
     }
 

@@ -20,6 +20,11 @@
 //! - `origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN` prints the origin of the token of the new
 //!   tree at that place and the fate of the token of the old tree at that place (the column
 //!   counts bytes from 1).
+//! - `refine OLD_DIR NEW_DIR FILE [OUT]` replaces each coarse statement that has a finer form
+//!   that the check accepts by that form, at its place, until no such statement is left, and
+//!   writes the file to OUT (else to FILE). Each other byte of the file stays. It ends with the
+//!   result line of `check` on the written file. A file whose result is not the new tree, or
+//!   that has a false statement, is not written.
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
 
@@ -36,7 +41,12 @@ struct Command {
     intent: Option<PathBuf>,
     /// The place of the command `origin`: a path, a line, and a byte column, from 1.
     place: Option<(String, usize, usize)>,
+    /// The output file of the command `refine`.
+    out: Option<PathBuf>,
 }
+
+/// The count of the rounds of `refine`: a form of a round can have a finer form in turn.
+const REFINE_ROUNDS: usize = 8;
 
 /// The two trees, to print a byte of a file as `PATH:LINE:COLUMN`.
 struct Places<'a> {
@@ -47,13 +57,13 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins OLD_DIR NEW_DIR FILE | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
                 .to_string();
         match args {
             [name, old, new, intent]
                 if matches!(
                     name.as_str(),
-                    "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review" | "nodes" | "lines" | "origins"
+                    "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review" | "nodes" | "lines" | "origins" | "refine"
                 ) =>
             {
                 Ok(Command::new(name, (old, new), Some(intent)))
@@ -71,6 +81,10 @@ impl Command {
                     ..Command::new(name, (old, new), Some(intent))
                 })
             }
+            [name, old, new, intent, out] if name == "refine" => Ok(Command {
+                out: Some(PathBuf::from(out)),
+                ..Command::new(name, (old, new), Some(intent))
+            }),
             [name, old, new] if name == "inventory" => Ok(Command::new(name, (old, new), None)),
             _ => Err(usage),
         }
@@ -83,6 +97,7 @@ impl Command {
             new: PathBuf::from(new),
             intent: intent.map(PathBuf::from),
             place: None,
+            out: None,
         }
     }
 
@@ -106,6 +121,7 @@ impl Command {
             "lines" => Ok(Command::lines(&mapping.check())),
             "origins" => Ok(Command::origins(&mapping.check())),
             "origin" => Ok(self.origin(&mapping.check(), &Places { old: &old, new: &new })),
+            "refine" => self.refine((&old, &new), text),
             "result" => {
                 mapping.result().iter().for_each(|(path, text)| print!("=== {path}\n{text}\n"));
                 Ok(true)
@@ -116,6 +132,38 @@ impl Command {
                 print!("{}", inventory.text);
                 Ok(inventory.count == 0)
             }
+        }
+    }
+
+    /// `refine`: each round replaces each coarse statement that has an accepted finer form by
+    /// that form; the last round has no such statement. The file is written only when its
+    /// result equals the new tree with no false statement.
+    fn refine(&self, (old, new): (&Files, &Files), text: String) -> Result<bool, String> {
+        let mut text = text;
+        let mut rounds = 0;
+        loop {
+            let verdict = Mapping { old, new, text: &text }.check();
+            if !verdict.equal() {
+                print!("{}", verdict.report());
+                let why = if rounds == 0 {
+                    "a statement is false, or the result is not the new tree; `check` shows why".to_string()
+                } else {
+                    format!("a finer form of round {rounds} makes the result differ from the new tree")
+                };
+                println!("refine: the file is not written: {why}");
+                return Ok(false);
+            }
+            if let Some(next) = verdict.refined().filter(|_| rounds < REFINE_ROUNDS) {
+                text = next;
+                rounds += 1;
+                continue;
+            }
+            let out = self.out.as_ref().or(self.intent.as_ref()).ok_or("refine needs a file")?;
+            std::fs::write(out, &text).map_err(|error| format!("{}: {error}", out.display()))?;
+            verdict.answers().iter().for_each(|answer| println!("{answer}"));
+            println!("refine: {rounds} rounds; written to {}", out.display());
+            println!("{}", verdict.result_line());
+            return Ok(verdict.accepted());
         }
     }
 

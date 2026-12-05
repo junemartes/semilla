@@ -167,6 +167,15 @@ impl Verdict<'_> {
             || (head.starts_with("statement ") && (head.contains(": FALSE: ") || block.contains("\n    COARSE: ")))
     }
 
+    /// The intent text with each coarse statement that has a finer form that the check
+    /// accepts replaced by that form, at its place, with each other byte kept. `None` when no
+    /// statement has such a form.
+    #[must_use]
+    pub fn refined(&self) -> Option<String> {
+        let edits = &self.checked.refined;
+        (!edits.is_empty()).then(|| crate::refine::Refine { text: self.mapping.text }.apply(edits))
+    }
+
     /// The measure of the mapping, when the result equals the new tree.
     #[must_use]
     pub fn measure(&self) -> Option<String> {

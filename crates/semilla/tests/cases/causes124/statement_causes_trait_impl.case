@@ -81,7 +81,7 @@ impl Basket for Cart {
 === new .semilla/intent/step.intent
 step "Move the methods of Cart into the new trait Basket, with tax and price." {
     add trait Basket
-    replace { impl Cart } => { impl Basket for Cart }
+    replace { impl $keep1 } => { impl Basket for $keep1 }
     in impl { Cart } {
         rewrite { pub } => { }
         in fn total {
@@ -104,9 +104,9 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 7 statements, 0 false, 1 possibly coarse; 0 errors of the intent file; 0 files differ
   measure: changed one to one 6 (own tokens 6); groups 2 (1 to 1, 1 to 1); added 4; removed 0; moved 1; copied 0
-  changed lines by unit: added 8, group 7, one to one 7; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  changed lines by unit: added 8, group 7, one to one 7; tokens outside a unit that is not kept: 0; coarse units 1 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
@@ -116,7 +116,7 @@ flags: none
 contents:
 step "Move the methods of Cart into the new trait Basket, with tax and price."
   [1] add trait Basket  (new 6)
-  [2] replace { impl Cart } => { impl Basket for Cart }  (changed -9 +13)
+  [2] replace { impl $keep1 } => { impl Basket for $keep1 }  (changed -9 +13)
   [3] rewrite { pub } => { }  (see [2])
   [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + …  (see [2])
   [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }  (see [2])
@@ -132,7 +132,7 @@ step "Move the methods of Cart into the new trait Basket, with tax and price."
       +   16      fn first(&self) -> u32;
       +   17      fn last(&self) -> u32;
       +   18  }
-  [2] replace { impl Cart } => { impl Basket for Cart }
+  [2] replace { impl $keep1 } => { impl Basket for $keep1 }
       by [2], [3], [4], [5], [6], [7]
       src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
       -   13  impl Cart {
@@ -189,13 +189,13 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 7 statements, 0 false, 1 possibly coarse; 0 errors of the intent file; 0 files differ
   review: 1 files; 7 statements (add 1, replace 3, rewrite 1, wrap 2); lines: new 6, removed 0, changed -9 +13, moved 0, copied 0
   flags: none
   contents:
   step "Move the methods of Cart into the new trait Basket, with tax and price."
     [1] add trait Basket  (new 6)
-    [2] replace { impl Cart } => { impl Basket for Cart }  (changed -9 +13)
+    [2] replace { impl $keep1 } => { impl Basket for $keep1 }  (changed -9 +13)
     [3] rewrite { pub } => { }  (see [2])
     [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + …  (see [2])
     [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }  (see [2])
@@ -347,7 +347,7 @@ result: accepted · 1 step · 7 statements
 └─ ~ step 0 "Move the methods of Cart into the new trait Basket, with tax and price."
    ├─ ~ [1] add trait Basket   (no body: no pair of the statement is in a body or holds one)
    │  └─ + added src/lib.rs:13-18 trait Basket
-   ├─ ~ [2] replace { impl Cart } => { impl Basket for Cart }   (no body: no pair of the statement is in a body or holds one)
+   ├─ ~ [2] replace { impl $keep1 } => { impl Basket for $keep1 }   (no body: no pair of the statement is in a body or holds one)
    │  └─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
    ├─ ~ [3] rewrite { pub } => { }   (4 bodies: 0 with equal compiled code, 4 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
