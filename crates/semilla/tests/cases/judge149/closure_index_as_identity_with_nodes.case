@@ -125,22 +125,12 @@ step 0  "the change"
         equal: `shop::check::{closure#2}` (src/lib.rs:12): equal MIR text at n0
         equal: `shop::check::{closure#5}` (src/lib.rs:19): equal MIR text at n0
         differs: `shop::check` (src/lib.rs:5): graph changes: +1 branch, +1 panic, −1 branch, −1 panic, 2 changed conditions, 1 changed `drop` point, 2 changed panic calls, +3 arrows, −3 arrows; MIR changes
-              + branch `r.is_ok()` (src/lib.rs:22)
-              + arrow branch `r.is_ok()` (src/lib.rs:22) → panic `assert!(r.is_ok())` (src/lib.rs:22) (false)
-              + arrow branch `r.is_ok()` (src/lib.rs:22) → drop `r: core::result::Result<alloc::vec::Vec<char>, ()>` (src/lib.rs:23) (true)
-              + panic `assert!(r.is_ok())` (src/lib.rs:22); callees `core::panicking::panic`
-              − branch `pick(&xs, |x| x.1 * 2).is_ok()` (src/lib.rs:-19)
-              − arrow branch `pick(&xs, |x| x.1 * 2).is_ok()` (src/lib.rs:-19) → panic `assert!(pick(&xs, |x| x.1 * 2).is_ok())` (src/lib.rs:-19) (false)
-              − arrow branch `pick(&xs, |x| x.1 * 2).is_ok()` (src/lib.rs:-19) → drop `core::result::Result<alloc::vec::Vec<char>, ()>` (src/lib.rs:-19) (true)
-              − panic `assert!(pick(&xs, |x| x.1 * 2).is_ok())` (src/lib.rs:-19); callees `core::panicking::panic`
               ~ branch `assert_eq!(pick(&xs, |x| x.1).unwrap_err(), ())` → `assert_eq!(r.unwrap_err(), ())` (src/lib.rs:-12, src/lib.rs:13)
               ~ panic `assert_eq!(pick(&xs, |x| x.1).unwrap_err(), ())` → `assert_eq!(r.unwrap_err(), ())` (src/lib.rs:-12, src/lib.rs:13)
               ~ branch `assert_eq!(pick(&xs, |x| x.1 - 1).unwrap_err(), ())` → `assert_eq!(r.unwrap_err(), ())` (src/lib.rs:-18, src/lib.rs:20)
               ~ panic `assert_eq!(pick(&xs, |x| x.1 - 1).unwrap_err(), ())` → `assert_eq!(r.unwrap_err(), ())` (src/lib.rs:-18, src/lib.rs:20)
-              ~ drop `core::result::Result<alloc::vec::Vec<char>, ()>` → `r: core::result::Result<alloc::vec::Vec<char>, ()>` (src/lib.rs:-19, src/lib.rs:23)
-              + arrow call `core::result::Result::<alloc::vec::Vec<char>, ()>::is_ok` (src/lib.rs:22) → branch `r.is_ok()` (src/lib.rs:22) (return)
-              − arrow call `core::result::Result::<alloc::vec::Vec<char>, ()>::is_ok` (src/lib.rs:-19) → branch `pick(&xs, |x| x.1 * 2).is_ok()` (src/lib.rs:-19) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            11 more under [2]
         macro call `assert_eq!` at src/lib.rs:13 (old: src/lib.rs:12): expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:13 --step 0`
         macro call `assert_eq!` at src/lib.rs:20 (old: src/lib.rs:18): expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:20 --step 0`
     [2] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
@@ -154,14 +144,10 @@ step 0  "the change"
               − arrow branch `pick(&xs, |x| x.1 * 2).is_ok()` (src/lib.rs:-19) → panic `assert!(pick(&xs, |x| x.1 * 2).is_ok())` (src/lib.rs:-19) (false)
               − arrow branch `pick(&xs, |x| x.1 * 2).is_ok()` (src/lib.rs:-19) → drop `core::result::Result<alloc::vec::Vec<char>, ()>` (src/lib.rs:-19) (true)
               − panic `assert!(pick(&xs, |x| x.1 * 2).is_ok())` (src/lib.rs:-19); callees `core::panicking::panic`
-              ~ branch `assert_eq!(pick(&xs, |x| x.1).unwrap_err(), ())` → `assert_eq!(r.unwrap_err(), ())` (src/lib.rs:-12, src/lib.rs:13)
-              ~ panic `assert_eq!(pick(&xs, |x| x.1).unwrap_err(), ())` → `assert_eq!(r.unwrap_err(), ())` (src/lib.rs:-12, src/lib.rs:13)
-              ~ branch `assert_eq!(pick(&xs, |x| x.1 - 1).unwrap_err(), ())` → `assert_eq!(r.unwrap_err(), ())` (src/lib.rs:-18, src/lib.rs:20)
-              ~ panic `assert_eq!(pick(&xs, |x| x.1 - 1).unwrap_err(), ())` → `assert_eq!(r.unwrap_err(), ())` (src/lib.rs:-18, src/lib.rs:20)
               ~ drop `core::result::Result<alloc::vec::Vec<char>, ()>` → `r: core::result::Result<alloc::vec::Vec<char>, ()>` (src/lib.rs:-19, src/lib.rs:23)
               + arrow call `core::result::Result::<alloc::vec::Vec<char>, ()>::is_ok` (src/lib.rs:22) → branch `r.is_ok()` (src/lib.rs:22) (return)
               − arrow call `core::result::Result::<alloc::vec::Vec<char>, ()>::is_ok` (src/lib.rs:-19) → branch `pick(&xs, |x| x.1 * 2).is_ok()` (src/lib.rs:-19) (return)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            4 more under [1]
         macro call `assert!` at src/lib.rs:22 (added): expansion added, after [2] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:22 --step 0`
         macro call `assert!` at src/lib.rs:19 (removed): expansion removed, after [2] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:-19 --step 0`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

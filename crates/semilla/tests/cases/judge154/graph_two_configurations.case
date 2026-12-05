@@ -1,0 +1,125 @@
+note: design 85: the rule of this case needs more than one configuration, so the case has the full list
+option: --configuration=full
+note: R154-3: two statements change one body, and the body has a result in `dev` and a different result in `release`: under each statement, each configuration group with a line for it starts with its head line (`(in dev)`, `(in release)`) and ends with its own count line, so the second statement also tells the configuration of each change
+must_match: accepted: step 0
+must_match: (?s)\[2\] 1 body.*graph changes: [^\n]*\(in release\)\n.*map check
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn next(x: u32) -> u32 {
+    let a = x.wrapping_add(1);
+    let b = a.wrapping_mul(3);
+    b
+}
+=== new src/lib.rs
+pub fn next(x: u32) -> u32 {
+    let a = x + 1;
+    let b = a * 3;
+    b
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Use plain operators." {
+    replace { x.wrapping_add(1) } => { x + 1 }
+    replace { a.wrapping_mul(3) } => { a * 3 }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Use plain operators."
+  [1] replace { x.wrapping_add(1) } => { x + 1 }  (changed -1 +1)
+  [2] replace { a.wrapping_mul(3) } => { a * 3 }  (changed -1 +1)
+
+step "Use plain operators."
+  [1] replace { x.wrapping_add(1) } => { x + 1 }
+      src/lib.rs:2 -> 2 fn next
+      -    2  let a = x.wrapping_add(1);
+      +    2  let a = x + 1;
+  [2] replace { a.wrapping_mul(3) } => { a * 3 }
+      src/lib.rs:3 -> 3 fn next
+      -    3  let b = a.wrapping_mul(3);
+      +    3  let b = a * 3;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`, `release`
+not in the list, because the features are the same (also for `release`): `dev, no default features` = `dev`, `dev, all features` = `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Use plain operators."
+    [1] replace { x.wrapping_add(1) } => { x + 1 }  (changed -1 +1)
+    [2] replace { a.wrapping_mul(3) } => { a * 3 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::next` (src/lib.rs:1): graph changes: +2 checks, +2 panics, −2 calls, +5 arrows, −3 arrows (in dev; 1 more result(s) in other configurations: semilla expand --step 0); MIR changes
+            graph changes: +2 checks, +2 panics, −2 calls, +5 arrows, −3 arrows (in dev)
+              + check `overflow: x + 1` (src/lib.rs:2)
+              + arrow check `overflow: x + 1` (src/lib.rs:2) → check `overflow: a * 3` (src/lib.rs:3) (ok)
+              + arrow check `overflow: x + 1` (src/lib.rs:2) → panic `overflow` (src/lib.rs:2) (fail)
+              + panic `overflow` (src/lib.rs:2)
+              − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2)
+              − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3) (return)
+              + arrow entry (src/lib.rs:1) → check `overflow: x + 1` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2)
+            6 more under [2]
+            graph changes: −2 calls, +1 arrow, −3 arrows (in release)
+              − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2)
+              − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3) (return)
+              + arrow entry (src/lib.rs:1) → return (src/lib.rs:5) (with [2])
+              − arrow entry (src/lib.rs:-1) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-2)
+            2 more under [2]
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            equivalence (in release): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::next` (src/lib.rs:1): graph changes: +2 checks, +2 panics, −2 calls, +5 arrows, −3 arrows (in dev; 1 more result(s) in other configurations: semilla expand --step 0); MIR changes
+            graph changes: +2 checks, +2 panics, −2 calls, +5 arrows, −3 arrows (in dev)
+              + check `overflow: a * 3` (src/lib.rs:3)
+              + arrow check `overflow: a * 3` (src/lib.rs:3) → return (src/lib.rs:5) (ok)
+              + arrow check `overflow: a * 3` (src/lib.rs:3) → panic `overflow` (src/lib.rs:3) (fail)
+              + panic `overflow` (src/lib.rs:3)
+              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3)
+              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3) → return (src/lib.rs:-5) (return)
+            8 more under [1]
+            graph changes: −2 calls, +1 arrow, −3 arrows (in release)
+              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3)
+              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-3) → return (src/lib.rs:-5) (return)
+            4 more under [1]
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ change set
+└─ ~ step 0 "Use plain operators."
+   ├─ ~ [1] replace { x.wrapping_add(1) } => { x + 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-5 fn next -> src/lib.rs:1-5 fn next
+   │  └─ ~ changed src/lib.rs:2-2 stmt `let a = x.wrapping_add …` -> src/lib.rs:2-2 stmt `let a = x + 1 …`
+   └─ ~ [2] replace { a.wrapping_mul(3) } => { a * 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 fn next -> src/lib.rs:1-5 fn next
+      └─ ~ changed src/lib.rs:3-3 stmt `let b = a.wrapping_mul …` -> src/lib.rs:3-3 stmt `let b = a * 3 …`
+

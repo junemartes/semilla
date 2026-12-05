@@ -80,8 +80,9 @@ step 0  "the change"
               − arrow check `overflow: a * 3 + b` (src/lib.rs:-7) → return (src/lib.rs:-8) (ok)
               − arrow check `overflow: a * 3 + b` (src/lib.rs:-7) → panic `overflow` (src/lib.rs:-7) (fail)
               − panic `overflow` (src/lib.rs:-7)
-              − return (src/lib.rs:-8)
               − panic `overflow` (src/lib.rs:-7)
+            1 outside the changed lines:
+              − return (src/lib.rs:-8)
         differs: `depot::total` (src/lib.rs:1): graph changes: +2 checks, +2 panics, −1 call, +5 arrows, −2 arrows; MIR changes
               + check `overflow: a * 3` (src/lib.rs:2)
               + arrow check `overflow: a * 3` (src/lib.rs:2) → check `overflow: a * 3 + b` (src/lib.rs:2) (ok)

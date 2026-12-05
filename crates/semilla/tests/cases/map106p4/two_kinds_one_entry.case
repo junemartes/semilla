@@ -117,15 +117,12 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::sum` (src/lib.rs:20): same structure: 3 changed checks; MIR changes
               ~ check `overflow: part + 1` → `overflow: base + 1` (src/lib.rs:-22, src/lib.rs:22)
-              ~ check `overflow: part * 2` → `overflow: base * 3` (src/lib.rs:-23, src/lib.rs:23)
-              ~ check `overflow: more + part * 2` → `overflow: more + base * 3` (src/lib.rs:-23, src/lib.rs:23)
+              ~ check `overflow: part * 2` → `overflow: base * 3` (src/lib.rs:-23, src/lib.rs:23) (with [2])
+              ~ check `overflow: more + part * 2` → `overflow: more + base * 3` (src/lib.rs:-23, src/lib.rs:23) (with [2])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::sum` (src/lib.rs:20): same structure: 3 changed checks; MIR changes
-              ~ check `overflow: part + 1` → `overflow: base + 1` (src/lib.rs:-22, src/lib.rs:22)
-              ~ check `overflow: part * 2` → `overflow: base * 3` (src/lib.rs:-23, src/lib.rs:23)
-              ~ check `overflow: more + part * 2` → `overflow: more + base * 3` (src/lib.rs:-23, src/lib.rs:23)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            3 more under [1]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

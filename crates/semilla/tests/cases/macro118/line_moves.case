@@ -88,6 +88,7 @@ step 0  "the change"
         differs: `probe::other` (src/lib.rs:7): graph added: 2 points, 1 arrow
               + entry (src/lib.rs:7)
               + arrow entry (src/lib.rs:7) → return (src/lib.rs:7)
+            1 outside the changed lines:
               + return (src/lib.rs:7)
         public API: `probe::other` changes, and a different crate can use it (in `probe::other`)
   map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch(es)

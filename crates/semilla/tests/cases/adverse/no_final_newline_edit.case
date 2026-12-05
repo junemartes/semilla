@@ -93,8 +93,9 @@ step 0  "the change"
               + arrow check `overflow: m + 0` (src/list.rs:13) → panic `overflow` (src/list.rs:13) (fail)
               + panic `overflow` (src/list.rs:13)
               + arrow call `core::cmp::max::<u32>` (src/list.rs:12) → check `overflow: m + 0` (src/list.rs:13) (return)
-              − arrow call `core::cmp::max::<u32>` (src/list.rs:-12) → return (src/list.rs:-14) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            1 outside the changed lines:
+              − arrow call `core::cmp::max::<u32>` (src/list.rs:-12) → return (src/list.rs:-14) (return)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

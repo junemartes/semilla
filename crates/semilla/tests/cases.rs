@@ -28,6 +28,7 @@ const CHECKS: &[&str] = &[
     "reader",
     "typed_reader",
     "review_lines",
+    "graph_lines",
     "index",
     "stored_path",
     "empty_store",
@@ -1142,12 +1143,15 @@ fn tree_case(work: &mut Work, case: &Case, (first, step): (&Path, &Run), mut tex
             first,
             step: &output,
         };
-        let (readers, review) = tree.reader_problems()?;
-        for problem in readers {
+        let problems = tree.reader_problems()?;
+        for problem in problems.typed {
             work.fail("typed_reader", problem);
         }
-        for problem in review {
+        for problem in problems.review {
             work.fail("review_lines", problem);
+        }
+        for problem in problems.graph {
+            work.fail("graph_lines", problem);
         }
     }
     if !case.next.is_empty() && step.code == 0 {

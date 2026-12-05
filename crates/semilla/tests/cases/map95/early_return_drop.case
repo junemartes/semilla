@@ -96,78 +96,44 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::part` (src/lib.rs:7): graph added: 6 points, 6 arrows
-              + entry (src/lib.rs:7)
-              + arrow entry (src/lib.rs:7) → branch `a > 9` (src/lib.rs:8)
-              + branch `a > 9` (src/lib.rs:8)
-              + arrow branch `a > 9` (src/lib.rs:8) → call `alloc::string::String::len` (src/lib.rs:11) (false)
-              + arrow branch `a > 9` (src/lib.rs:8) → drop `s: alloc::string::String` (src/lib.rs:12) (true)
+              + entry (src/lib.rs:7) (with [2])
+              + arrow entry (src/lib.rs:7) → branch `a > 9` (src/lib.rs:8) (with [2])
+              + branch `a > 9` (src/lib.rs:8) (with [2])
+              + arrow branch `a > 9` (src/lib.rs:8) → call `alloc::string::String::len` (src/lib.rs:11) (false) (with [2])
+              + arrow branch `a > 9` (src/lib.rs:8) → drop `s: alloc::string::String` (src/lib.rs:12) (true) (with [2])
               + call `alloc::string::String::len` (src/lib.rs:11)
               + arrow call `alloc::string::String::len` (src/lib.rs:11) → drop `s: alloc::string::String` (src/lib.rs:12) (return)
-              + drop `s: alloc::string::String` (src/lib.rs:12)
-              + arrow drop `s: alloc::string::String` (src/lib.rs:12) → return (src/lib.rs:12)
-              + drop `s: alloc::string::String` (src/lib.rs:12)
-              + arrow drop `s: alloc::string::String` (src/lib.rs:12) → return (src/lib.rs:12)
+              + drop `s: alloc::string::String` (src/lib.rs:12) (with [2])
+              + arrow drop `s: alloc::string::String` (src/lib.rs:12) → return (src/lib.rs:12) (with [2])
+              + drop `s: alloc::string::String` (src/lib.rs:12) (with [2])
+              + arrow drop `s: alloc::string::String` (src/lib.rs:12) → return (src/lib.rs:12) (with [2])
+            1 outside the changed lines:
               + return (src/lib.rs:12)
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 branch, −2 calls, +3 arrows, −6 arrows; MIR changes
-              + call `depot::part` (src/lib.rs:2)
-              + arrow call `depot::part` (src/lib.rs:2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:3) (return)
-              − branch `a > 9` (src/lib.rs:-2)
-              − arrow branch `a > 9` (src/lib.rs:-2) → call `alloc::string::String::len` (src/lib.rs:-2) (false)
-              − arrow branch `a > 9` (src/lib.rs:-2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-3) (true)
+              + call `depot::part` (src/lib.rs:2) (with [2])
+              + arrow call `depot::part` (src/lib.rs:2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:3) (return) (with [2])
+              − branch `a > 9` (src/lib.rs:-2) (with [2])
+              − arrow branch `a > 9` (src/lib.rs:-2) → call `alloc::string::String::len` (src/lib.rs:-2) (false) (with [2])
+              − arrow branch `a > 9` (src/lib.rs:-2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-3) (true) (with [2])
               − call `alloc::string::String::len` (src/lib.rs:-2)
               − arrow call `alloc::string::String::len` (src/lib.rs:-2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-3) (return)
-              − call `core::mem::drop::<alloc::string::String>` (src/lib.rs:-4)
-              − arrow call `core::mem::drop::<alloc::string::String>` (src/lib.rs:-4) → return (src/lib.rs:-6) (return)
-              + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:2)
-              + arrow call `core::num::<impl usize>::wrapping_add` (src/lib.rs:3) → return (src/lib.rs:5) (return)
-              − arrow entry (src/lib.rs:-1) → branch `a > 9` (src/lib.rs:-2)
-              − arrow call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-3) → call `core::mem::drop::<alloc::string::String>` (src/lib.rs:-4) (return)
+              + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:2) (with [2])
+              − arrow entry (src/lib.rs:-1) → branch `a > 9` (src/lib.rs:-2) (with [2])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            1 outside the changed lines:
+              + arrow call `core::num::<impl usize>::wrapping_add` (src/lib.rs:3) → return (src/lib.rs:5) (return)
+            3 more under [3]
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::part` (src/lib.rs:7): graph added: 6 points, 6 arrows
-              + entry (src/lib.rs:7)
-              + arrow entry (src/lib.rs:7) → branch `a > 9` (src/lib.rs:8)
-              + branch `a > 9` (src/lib.rs:8)
-              + arrow branch `a > 9` (src/lib.rs:8) → call `alloc::string::String::len` (src/lib.rs:11) (false)
-              + arrow branch `a > 9` (src/lib.rs:8) → drop `s: alloc::string::String` (src/lib.rs:12) (true)
-              + call `alloc::string::String::len` (src/lib.rs:11)
-              + arrow call `alloc::string::String::len` (src/lib.rs:11) → drop `s: alloc::string::String` (src/lib.rs:12) (return)
-              + drop `s: alloc::string::String` (src/lib.rs:12)
-              + arrow drop `s: alloc::string::String` (src/lib.rs:12) → return (src/lib.rs:12)
-              + drop `s: alloc::string::String` (src/lib.rs:12)
-              + arrow drop `s: alloc::string::String` (src/lib.rs:12) → return (src/lib.rs:12)
-              + return (src/lib.rs:12)
+            12 more under [1]
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 branch, −2 calls, +3 arrows, −6 arrows; MIR changes
-              + call `depot::part` (src/lib.rs:2)
-              + arrow call `depot::part` (src/lib.rs:2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:3) (return)
-              − branch `a > 9` (src/lib.rs:-2)
-              − arrow branch `a > 9` (src/lib.rs:-2) → call `alloc::string::String::len` (src/lib.rs:-2) (false)
-              − arrow branch `a > 9` (src/lib.rs:-2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-3) (true)
-              − call `alloc::string::String::len` (src/lib.rs:-2)
-              − arrow call `alloc::string::String::len` (src/lib.rs:-2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-3) (return)
-              − call `core::mem::drop::<alloc::string::String>` (src/lib.rs:-4)
-              − arrow call `core::mem::drop::<alloc::string::String>` (src/lib.rs:-4) → return (src/lib.rs:-6) (return)
-              + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:2)
-              + arrow call `core::num::<impl usize>::wrapping_add` (src/lib.rs:3) → return (src/lib.rs:5) (return)
-              − arrow entry (src/lib.rs:-1) → branch `a > 9` (src/lib.rs:-2)
-              − arrow call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-3) → call `core::mem::drop::<alloc::string::String>` (src/lib.rs:-4) (return)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            13 more under [1], [3]
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 branch, −2 calls, +3 arrows, −6 arrows; MIR changes
-              + call `depot::part` (src/lib.rs:2)
-              + arrow call `depot::part` (src/lib.rs:2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:3) (return)
-              − branch `a > 9` (src/lib.rs:-2)
-              − arrow branch `a > 9` (src/lib.rs:-2) → call `alloc::string::String::len` (src/lib.rs:-2) (false)
-              − arrow branch `a > 9` (src/lib.rs:-2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-3) (true)
-              − call `alloc::string::String::len` (src/lib.rs:-2)
-              − arrow call `alloc::string::String::len` (src/lib.rs:-2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-3) (return)
               − call `core::mem::drop::<alloc::string::String>` (src/lib.rs:-4)
               − arrow call `core::mem::drop::<alloc::string::String>` (src/lib.rs:-4) → return (src/lib.rs:-6) (return)
-              + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:2)
-              + arrow call `core::num::<impl usize>::wrapping_add` (src/lib.rs:3) → return (src/lib.rs:5) (return)
-              − arrow entry (src/lib.rs:-1) → branch `a > 9` (src/lib.rs:-2)
               − arrow call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-3) → call `core::mem::drop::<alloc::string::String>` (src/lib.rs:-4) (return)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            10 more under [1]
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

@@ -112,7 +112,6 @@ step 0  "the change"
         public API: `shop::start` changes, and a different crate can use it (in `shop::start`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::start` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         public API: `shop::start` changes, and a different crate can use it (in `shop::start`)
   map check: 4 compiled difference(s): 3 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `shop::run` (src/lib.rs:11): possible cause [1], [2], [3] (the body names a changed definition); same graph; no edit in the body; MIR changes

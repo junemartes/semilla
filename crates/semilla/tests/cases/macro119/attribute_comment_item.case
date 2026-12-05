@@ -71,9 +71,7 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::check` (src/lib.rs:3): same structure: 1 changed condition, 1 changed panic call; MIR changes
-              ~ branch `value > 1` → `value > 2` (src/lib.rs:-3, src/lib.rs:4)
-              ~ panic `assert!(value > 1)` → `assert!(value > 2)` (src/lib.rs:-3, src/lib.rs:4)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            2 more under [2]
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::check` (src/lib.rs:3): same structure: 1 changed condition, 1 changed panic call; MIR changes
               ~ branch `value > 1` → `value > 2` (src/lib.rs:-3, src/lib.rs:4)

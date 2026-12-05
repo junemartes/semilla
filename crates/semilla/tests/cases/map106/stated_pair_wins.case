@@ -88,13 +88,8 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::sum_b` (src/lib.rs:5): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
-              + check `overflow: v.iter().sum::<u32>() + 1` (src/lib.rs:6)
-              + arrow check `overflow: v.iter().sum::<u32>() + 1` (src/lib.rs:6) → return (src/lib.rs:7) (ok)
-              + arrow check `overflow: v.iter().sum::<u32>() + 1` (src/lib.rs:6) → panic `overflow` (src/lib.rs:6) (fail)
-              + panic `overflow` (src/lib.rs:6)
-              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) → check `overflow: v.iter().sum::<u32>() + 1` (src/lib.rs:6) (return)
-              − arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2) → return (src/lib.rs:-3) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            6 more under [2]
         public API: `shop::sum_b` changes, and a different crate can use it (in `shop::sum_b`)
         public API: `shop::total` changes, and a different crate can use it (in `shop::sum_b`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
@@ -105,7 +100,6 @@ step 0  "the change"
               + panic `overflow` (src/lib.rs:6)
               + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) → check `overflow: v.iter().sum::<u32>() + 1` (src/lib.rs:6) (return)
               − arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2) → return (src/lib.rs:-3) (return)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         public API: `shop::sum_b` changes, and a different crate can use it (in `shop::sum_b`)
         public API: `shop::total` changes, and a different crate can use it (in `shop::sum_b`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
@@ -116,6 +110,7 @@ step 0  "the change"
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:2) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2) (return)
               + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2)
               + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2) → return (src/lib.rs:3) (return)
+            1 outside the changed lines:
               + return (src/lib.rs:3)
         public API: `shop::sum_all` changes, and a different crate can use it (in `shop::sum_all`)
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

@@ -72,6 +72,7 @@ step 0  "the change"
         differs: `depot::part` (src/lib.rs:5): graph added: 2 points, 1 arrow
               + entry (src/lib.rs:5)
               + arrow entry (src/lib.rs:5) → return (src/lib.rs:7)
+            1 outside the changed lines:
               + return (src/lib.rs:7)
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
               + call `depot::part` (src/lib.rs:2)

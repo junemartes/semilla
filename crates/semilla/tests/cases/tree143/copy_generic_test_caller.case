@@ -160,23 +160,20 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::b::Bag::<T>::first` (src/lib.rs:26): graph added: 5 points, 4 arrows
-              + entry (src/lib.rs:26)
-              + arrow entry (src/lib.rs:26) → call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27)
-              + call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27)
-              + arrow call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27) → call `core::slice::<impl [T]>::last` (src/lib.rs:27) (return)
-              + call `core::slice::<impl [T]>::last` (src/lib.rs:27)
-              + arrow call `core::slice::<impl [T]>::last` (src/lib.rs:27) → call `core::option::Option::<&T>::cloned` (src/lib.rs:27) (return)
-              + call `core::option::Option::<&T>::cloned` (src/lib.rs:27)
-              + arrow call `core::option::Option::<&T>::cloned` (src/lib.rs:27) → return (src/lib.rs:28) (return)
-              + return (src/lib.rs:28)
+              + entry (src/lib.rs:26) (with [3])
+              + arrow entry (src/lib.rs:26) → call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27) (with [3])
+              + call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27) (with [3])
+              + arrow call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27) → call `core::slice::<impl [T]>::last` (src/lib.rs:27) (return) (with [3])
+              + call `core::slice::<impl [T]>::last` (src/lib.rs:27) (with [3])
+              + arrow call `core::slice::<impl [T]>::last` (src/lib.rs:27) → call `core::option::Option::<&T>::cloned` (src/lib.rs:27) (return) (with [3])
+              + call `core::option::Option::<&T>::cloned` (src/lib.rs:27) (with [3])
+              + arrow call `core::option::Option::<&T>::cloned` (src/lib.rs:27) → return (src/lib.rs:28) (return) (with [3])
+              + return (src/lib.rs:28) (with [3])
         differs: `depot::b::Bag::<T>::size` (src/lib.rs:29): graph added: 4 points, 3 arrows
-              + entry (src/lib.rs:29)
-              + arrow entry (src/lib.rs:29) → call `alloc::vec::Vec::<T>::len` (src/lib.rs:30)
-              + call `alloc::vec::Vec::<T>::len` (src/lib.rs:30)
-              + arrow call `alloc::vec::Vec::<T>::len` (src/lib.rs:30) → call `depot::helper` (src/lib.rs:30) (return)
-              + call `depot::helper` (src/lib.rs:30)
-              + arrow call `depot::helper` (src/lib.rs:30) → return (src/lib.rs:31) (return)
-              + return (src/lib.rs:31)
+              + entry (src/lib.rs:29) (with [4])
+              + arrow entry (src/lib.rs:29) → call `alloc::vec::Vec::<T>::len` (src/lib.rs:30) (with [4])
+              + return (src/lib.rs:31) (with [4])
+            4 more under [4]
         public API: `depot::b::Bag::<T>::first` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`)
         public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::size`)
         public API: `depot::b::Bag<T>` changes, and a different crate can use it (src/lib.rs:25)
@@ -187,27 +184,17 @@ step 0  "the change"
         public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::size`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::b::Bag::<T>::first` (src/lib.rs:26): graph added: 5 points, 4 arrows
-              + entry (src/lib.rs:26)
-              + arrow entry (src/lib.rs:26) → call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27)
-              + call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27)
-              + arrow call `<alloc::vec::Vec<T> as core::ops::deref::Deref>::deref` (src/lib.rs:27) → call `core::slice::<impl [T]>::last` (src/lib.rs:27) (return)
-              + call `core::slice::<impl [T]>::last` (src/lib.rs:27)
-              + arrow call `core::slice::<impl [T]>::last` (src/lib.rs:27) → call `core::option::Option::<&T>::cloned` (src/lib.rs:27) (return)
-              + call `core::option::Option::<&T>::cloned` (src/lib.rs:27)
-              + arrow call `core::option::Option::<&T>::cloned` (src/lib.rs:27) → return (src/lib.rs:28) (return)
-              + return (src/lib.rs:28)
+            9 more under [2]
         public API: `depot::b::Bag::<T>::first` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`)
         public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`, `depot::b::Bag::<T>::size`)
         public API: `depot::b::Bag<T>` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`, `depot::b::Bag::<T>::size`)
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::b::Bag::<T>::size` (src/lib.rs:29): graph added: 4 points, 3 arrows
-              + entry (src/lib.rs:29)
-              + arrow entry (src/lib.rs:29) → call `alloc::vec::Vec::<T>::len` (src/lib.rs:30)
               + call `alloc::vec::Vec::<T>::len` (src/lib.rs:30)
               + arrow call `alloc::vec::Vec::<T>::len` (src/lib.rs:30) → call `depot::helper` (src/lib.rs:30) (return)
               + call `depot::helper` (src/lib.rs:30)
               + arrow call `depot::helper` (src/lib.rs:30) → return (src/lib.rs:31) (return)
-              + return (src/lib.rs:31)
+            3 more under [2]
         public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`, `depot::b::Bag::<T>::size`)
         public API: `depot::b::Bag<T>` changes, and a different crate can use it (in `depot::b::Bag::<T>::first`, `depot::b::Bag::<T>::size`)
         public API: `depot::b::Bag::<T>::size` changes, and a different crate can use it (in `depot::b::Bag::<T>::size`)

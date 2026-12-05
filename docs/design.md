@@ -17859,3 +17859,67 @@ Date: 2026-12-05.
 - The line of the macro call `#[test]` still says "only the context of the call changes: a value that the macro makes at the call" when a statement writes a token in the attributes of the item (the class of the call does not read R153-1).
 - An attribute macro whose made body reads a doc comment is not covered: a doc comment is no `#[…]` attribute of the syntax tree, so a statement that writes only a doc comment does not change the attributes.
 - Not built in this part, in this order: the sites of a changed order of generic parameters (the two ignored end-to-end tests stay ignored; the mechanism is in the report of the part: the caller with explicit generic arguments has an equal MIR text and no equal-MIR verdict that names the changed callee), the causes of a `use` line and of a reused name and the "public API" line by the resolved paths, the records of the driver of design 151.3 (the `cfg` that selects a body, the version of a crate, the position values that are texts), the rest of the partner rule (149.3), and the removal of the lint level places of the name record (R123-7: no code reads `Record::l`).
+
+## 154. Judgment part 5: each graph change under its statement
+
+Date: 2026-12-05.
+
+**The defect.** The judgment of a statement was by body. When two statements of a tree intent file change one body, the review printed the full list of the graph changes of the body under each of the two statements. A finer intent file gave more lines and no finer fact: on three real pull requests, 117 statements became 160, the same 94 bodies differ, and the lines of graph changes went from 551 to 896.
+
+### 154.1 The definition as built
+
+1. [R154-1] **Each graph change has places.** A graph change is a line of the full diff of a body: a point that the graph compare adds, removes, changes, or moves, or an arrow that one graph has and the other does not. Its places come from the driver:
+   - a point has the span of its MIR statement or terminator on its side (old or new tree);
+   - when that span is in a macro expansion and outside the macro call (the tokens of a macro definition, or no tokens in the workspace), the place is the outermost macro call: the call site;
+   - a changed point and a moved point have the places of the old point and of the new point;
+   - an arrow that a point line shows has the place of that point (its first end); an arrow alone has the places of its ends with no pair, or of its two ends when both ends pair.
+
+   The flow report keeps these places for each line of the full diff (`FlowBody::at`, byte ranges; one function gives each line of the diff with its places, so the two lists stay in line).
+2. [R154-2] **The owners of a graph change are the statements that change a token inside its place** (`treegraph::BodyLines`). The pairs of the body are the changed pairs of code (no `comment`, `text`, or `doc` statement, no container pair) of a statement of the body whose lines share a line with a place of the body. For one place, on its side and in its file (the two paths compare as paths, not as texts):
+   - (a) when a pair of the body holds the whole place, the owners are the statements of the smallest such pairs: a tie of two pairs of one size gives the statements of each, and a pair with more than one statement gives each of them;
+   - (b) else the owners are the statements of each pair of the body that lies inside the place (a call `f(g(x))` whose `f` one statement changes and whose `x` a second statement changes; a macro call whose arguments two statements change: each change of the expansion has the place of the whole call);
+   - (c) else the place has no owner.
+
+   An added point has a new place, a removed point has an old place, and a changed or a moved point has the two: the owners by the old place come from the old ranges of the pairs, the owners by the new place from the new ranges, and a change with two places has the union. A place with an empty span is the byte at its start. A change with no owner is outside the changed lines (kept code whose compiled form changes because of a change at a different place: an arrow between two kept calls).
+3. [R154-3] **Each line of the diff of a body shows one time in the judgment of the step.**
+   - A change with owners shows under its first owner that the judgment prints; its line names the other printed owners (`(with [2])`). Each other statement of the body counts it in its line `N more under [S], …`.
+   - The first statement of a body is the first printed statement with a pair of the body. The result lines of the full diff (the equivalence line, the line of a different configuration) are facts of the body, and the changes outside the changed lines show after a line `N outside the changed lines:`: both under the first statement. A body with no statement with a pair of the body (an indirect difference that the place gives a statement: no pair of code of its statements is in it) shows as before this rule: the first printed statement of the body is its first statement, it shows the result lines and each change as outside the changed lines, and each other statement counts them.
+   - A diff with more than one configuration group (a result line with its graph changes, for each configuration) shows by group: under each statement, each group with a line for the statement starts with its head line (the result line with `(in CONFIGURATION)`) and ends with its own line `N more under [S]`, so each count is by configuration. A diff with one group keeps one list and one count line.
+   - The lines of a body are given out to the statements that the judgment prints (`treegraph::Shares`): each printed statement takes its part, and what is left (a change whose owners are not printed, or each line of a body with no printed statement) prints after the map check, under the line `under no printed statement: BODY (PLACE): N line(s) of its diff`. So no line of a diff can show nowhere.
+4. [R154-1] **A property of the case runner** (`casetree`, check `graph_lines`): for each body with a compiled difference in a statement, the graph change lines under the statements of the body and in the group of the left lines, with no mark `(with [S])`, are the full list of the graph changes of the body, each one time. The full list is the new field `differences[].graph` of the judgment in `semilla verify --json`: the graph change lines of the flow body that the judgment reads (no text of a tree step prints the full diff of a body; the field `pairs[].graph` is a different list for a generic body, whose line names its instances). So the property fails when a line is lost from each statement and from each count together, and when a list shows under two statements.
+
+### 154.2 The cases
+
+`crates/semilla/tests/cases/judge154/` (each first run on the start tree; start → now):
+
+- Positive: `graph_two_statements_one_body` (two `replace` statements change two calls of one body: the full list under each statement, property `graph_lines` fails → one change under each statement and `1 more under [2]`, `1 more under [1]`), `graph_macro_call_site` (two statements change two assertion macro calls of one test: the points of each expansion have the place of the call and go to the statement of the call), `graph_outside_changed_lines` (a removed call between two kept calls: the new arrow between the kept calls is `1 outside the changed lines`).
+- Controls (the same facts on the start tree and now): `graph_one_statement_control` (one statement: the full list, no count line), `graph_two_bodies_control` (two statements in two bodies: each body has its full list), `graph_equal_body_control` (two renames, equal compiled code: no list).
+- The start tree fails the property on 103 cases of the set (121 bodies).
+- R154-2 and R154-3, positive (each first run on the tree of R154-1): `graph_outer_call_two_statements` (`f(g(x))`: [2] changes `f`, [1] changes `x`; the change of the outer call went to [1] alone → it shows under [1] with `(with [2])`), `graph_macro_two_arguments` (two statements change the two arguments of one `assert_eq!`; the change of the expansion went to [1] alone → `(with [2])`), `graph_two_configurations` (two statements in one body with a result in `dev` and a different one in `release`: the lines of `release` under [2] had no head, and one count mixed the two configurations → each group with its head and its count).
+- With R154-2 and R154-3, 51 older expected texts change, each line by one kind: 219 graph change lines get a mark `(with [S])` (most move to the first owner), 2 graph change lines move to a different statement, 27 count lines change and 1 comes (a count of a second owner or of a second configuration), and 8 result lines move in their list; no fact, class, or count of compiled differences changes.
+- Control: `graph_removed_and_added_call_control` (a removed call and an added call at one place: each under its own statement, also on the tree of R154-1).
+- Unit tests: `treegraph_tests.rs` (old and new places, a tie, a pair with two statements, an empty place, a place in a second file and a path with `./`, the first statement with a pair of code, a body with no such statement, a line left over, the groups of two configurations), `treejudge.rs` (a line of a statement that the judgment does not print shows after the map check), `flow/graphs.rs` (each detail line has the places of its element), `casetree` (the property finds a lost line and a list under two statements).
+
+### 154.3 The measure
+
+The open set (7 real pull requests, `semilla status --wait --verbose`), before → after:
+
+- the lines of graph changes in the judgment: 4,779 → 3,636 (−24 %); each body of a statement with more than one statement in the body lost its repeated lines;
+- the statements with a list of graph changes: 114 → 97 (a statement whose changes are all under other statements has only the count line);
+- the largest list: 497 → 497 (one statement owns each change of that body);
+- the share of the changes outside the changed lines: 55 of 3,636 (1.5 %);
+- the map check line of each pull request: equal (no class and no mismatch changes).
+- with R154-2 and R154-3 (the same 3,636 lines): 3,401 changes with one owner, 180 with more than one owner (154 of them in one pull request, mostly where an inner statement, such as a `rename` inside a `move`, and its outer statement share a pair, or where the place of a change holds the pairs of two statements), 55 outside the changed lines, 0 under no printed statement; the summary line of each pull request is equal.
+
+In the case set, 272 older expected texts change, each by one kind of line: 1,209 repeated graph change lines go; 180 lines `N more under` and 202 lines `N outside the changed lines:` come; 91 graph change lines move into the group outside the changed lines; 225 result lines (the equivalence line, the lines of a different configuration) leave the second and later statements of a body (54 of them move below the list of the first statement).
+
+### 154.4 Limits
+
+- A pair that two statements change (a `replace` inside the node of a `rewrite`) gives its changes to each of its statements (R154-2): the first one shows them and names the others. The token origins (which statement writes each token of the new tree) can split such a pair; the rule does not read them.
+- A statement that changes a string literal with `text` has no pair of code: a change at that literal is outside the changed lines, or goes to a statement of code whose pair holds it.
+- The places of a body are lines (the records of the driver), so a pair of a different item on a line of the body is a pair of the body.
+- A change with no place from the driver (a point with no span) is outside the changed lines.
+
+### 154.5 What is left
+
+Not built in this part, in this order: the rest of the attribute rule R153-1 (definition 1b of the part: the six inputs of the reviewer, the token sequence of the outer attributes, the old item by the node map, `attribute_bytes` with the last attribute, one `tree_map` call), the sites of a changed order of generic parameters (the two ignored end-to-end tests), the causes of a `use` line, of a reused name, and the "public API" line by the resolved paths, the records of the driver of design 151.3 (the `cfg` that selects a body, the version of a crate, the position values that are texts), and the small leftovers (the class of the `#[test]` call line with R153-1, the "moved in from" line of a removed body, the partner owner of a closure in a macro input, a statement that only removes tokens of a macro input, the write of the lint level places in the name record).

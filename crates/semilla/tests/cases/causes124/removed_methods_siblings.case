@@ -191,8 +191,9 @@ step 0  "the change"
               − check `overflow: self.side() * self.side()` (src/lib.rs:-4)
               − arrow check `overflow: self.side() * self.side()` (src/lib.rs:-4) → return (src/lib.rs:-5) (ok)
               − arrow check `overflow: self.side() * self.side()` (src/lib.rs:-4) → panic `overflow` (src/lib.rs:-4) (fail)
-              − return (src/lib.rs:-5)
               − panic `overflow` (src/lib.rs:-4)
+            1 outside the changed lines:
+              − return (src/lib.rs:-5)
         public API: `k::Shape::area` changes, and a different crate can use it (in `k::Shape::area`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::Shape::round` (src/lib.rs:6): graph removed: 5 points, 4 arrows
@@ -203,8 +204,9 @@ step 0  "the change"
               − check `overflow: self.side() * 4` (src/lib.rs:-7)
               − arrow check `overflow: self.side() * 4` (src/lib.rs:-7) → return (src/lib.rs:-8) (ok)
               − arrow check `overflow: self.side() * 4` (src/lib.rs:-7) → panic `overflow` (src/lib.rs:-7) (fail)
-              − return (src/lib.rs:-8)
               − panic `overflow` (src/lib.rs:-7)
+            1 outside the changed lines:
+              − return (src/lib.rs:-8)
         public API: `k::Shape::round` changes, and a different crate can use it (in `k::Shape::round`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::Shape::half` (src/lib.rs:9): graph removed: 3 points, 2 arrows
@@ -212,6 +214,7 @@ step 0  "the change"
               − arrow entry (src/lib.rs:-9) → call `<Self as k::Shape>::side` (src/lib.rs:-10)
               − call `<Self as k::Shape>::side` (src/lib.rs:-10)
               − arrow call `<Self as k::Shape>::side` (src/lib.rs:-10) → return (src/lib.rs:-11) (return)
+            1 outside the changed lines:
               − return (src/lib.rs:-11)
         public API: `k::Shape::half` changes, and a different crate can use it (in `k::Shape::half`)
     [4] no body: no pair of the statement is in a body or holds one

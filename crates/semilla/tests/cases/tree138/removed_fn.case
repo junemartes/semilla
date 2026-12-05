@@ -72,8 +72,9 @@ step 0  "the change"
               − check `overflow: a * 3` (src/lib.rs:-6)
               − arrow check `overflow: a * 3` (src/lib.rs:-6) → return (src/lib.rs:-7) (ok)
               − arrow check `overflow: a * 3` (src/lib.rs:-6) → panic `overflow` (src/lib.rs:-6) (fail)
-              − return (src/lib.rs:-7)
               − panic `overflow` (src/lib.rs:-6)
+            1 outside the changed lines:
+              − return (src/lib.rs:-7)
         public API: `shop::old_total` changes, and a different crate can use it (in `shop::old_total`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

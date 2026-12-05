@@ -391,6 +391,7 @@ pub(crate) fn instance_lines(outcome: &mut crate::StepOutcome, lines: &[Instance
             place: "no place".into(),
             line: line.text.clone(),
             details: Vec::new(),
+            at: Vec::new(),
             chart: None,
             list: Vec::new(),
         });

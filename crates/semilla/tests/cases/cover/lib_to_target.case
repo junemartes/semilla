@@ -132,6 +132,7 @@ step 0  "the change"
               + arrow branch `assert_eq!(first(&v), 1)` (tests/checks.rs:6) → panic `assert_eq!(first(&v), 1)` (tests/checks.rs:6) (false)
               + arrow branch `assert_eq!(first(&v), 1)` (tests/checks.rs:6) → return (tests/checks.rs:7) (true)
               + panic `assert_eq!(first(&v), 1)` (tests/checks.rs:6); callees `core::panicking::assert_failed::<u32, u32>`
+            1 outside the changed lines:
               + return (tests/checks.rs:7)
         differs: `checks::two` (tests/checks.rs:10): graph added: 5 points, 4 arrows
               + entry (tests/checks.rs:10)
@@ -142,6 +143,7 @@ step 0  "the change"
               + arrow branch `assert_eq!(first(&v), 2)` (tests/checks.rs:12) → panic `assert_eq!(first(&v), 2)` (tests/checks.rs:12) (false)
               + arrow branch `assert_eq!(first(&v), 2)` (tests/checks.rs:12) → return (tests/checks.rs:13) (true)
               + panic `assert_eq!(first(&v), 2)` (tests/checks.rs:12); callees `core::panicking::assert_failed::<u32, u32>`
+            1 outside the changed lines:
               + return (tests/checks.rs:13)
         differs: `depot::checks::one` (src/checks.rs:4): graph removed: 5 points, 4 arrows
               − entry (src/checks.rs:-4)
@@ -152,6 +154,7 @@ step 0  "the change"
               − arrow branch `assert_eq!(first(&v), 1)` (src/checks.rs:-6) → panic `assert_eq!(first(&v), 1)` (src/checks.rs:-6) (false)
               − arrow branch `assert_eq!(first(&v), 1)` (src/checks.rs:-6) → return (src/checks.rs:-7) (true)
               − panic `assert_eq!(first(&v), 1)` (src/checks.rs:-6); callees `core::panicking::assert_failed::<u32, u32>`
+            1 outside the changed lines:
               − return (src/checks.rs:-7)
         differs: `depot::checks::two` (src/checks.rs:10): graph removed: 5 points, 4 arrows
               − entry (src/checks.rs:-10)
@@ -162,6 +165,7 @@ step 0  "the change"
               − arrow branch `assert_eq!(first(&v), 2)` (src/checks.rs:-12) → panic `assert_eq!(first(&v), 2)` (src/checks.rs:-12) (false)
               − arrow branch `assert_eq!(first(&v), 2)` (src/checks.rs:-12) → return (src/checks.rs:-13) (true)
               − panic `assert_eq!(first(&v), 2)` (src/checks.rs:-12); callees `core::panicking::assert_failed::<u32, u32>`
+            1 outside the changed lines:
               − return (src/checks.rs:-13)
         macro call `#[test]` at src/checks.rs:3 (removed): expansion removed, after [1] the input of the call changes; makes 0 item(s); removed `depot::checks::one`, `depot::checks::test`; texts: `semilla expand src/checks.rs:-3 --step 0`
         macro call `#[test]` at src/checks.rs:9 (removed): expansion removed, after [1] the input of the call changes; makes 0 item(s); removed `depot::checks::test`, `depot::checks::two`; texts: `semilla expand src/checks.rs:-9 --step 0`
