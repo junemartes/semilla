@@ -1,0 +1,1510 @@
+step "The edit list goes: no syntax diff fills it, so each field, parameter, and argument that only carries the edits or the fact of an edit goes." {
+  file "crates/semilla-verify/src/checks.rs" {
+    in use semilla_syntax { remove { Edit } remove { EditKind } remove { Node } }
+    in struct Context { remove { pub edits: … } }
+    in struct Outcome { remove { pub explains: … } }
+    in fn new in impl { Outcome } { remove { explains: Vec::new() } }
+    in fn verified in impl { Outcome } {
+      remove { explains: Vec<usize> }
+      replace { let mut outcome = $e; outcome.explains = explains; outcome } => { $e }
+    }
+    rewrite { Outcome::verified($p, $e) } => { Outcome::verified($p) }
+  }
+  file "crates/semilla-verify/src/checks/property.rs" {
+    rewrite { Outcome::verified($p, Vec::new()) } => { Outcome::verified($p) }
+  }
+  file "crates/semilla-verify/src/edits.rs" {
+    rewrite { fact_of: &mut [Option<usize>] } => { }
+    rewrite { let mut target: Vec<usize> = (0..facts.len()).collect(); } => { }
+    rewrite { target[other] = $x; } => { }
+    rewrite { drop_facts(facts, fact_of, &target, &drop) } => { drop_facts(facts, &drop) }
+    doc fn drop_facts
+    in fn drop_facts {
+      remove { target: &[usize] }
+      remove { let mut new_index = …; }
+      remove { let mut next = 0; }
+      remove { for index in 0..facts.len() { … } }
+      remove { for slot in fact_of.iter_mut() { … } }
+    }
+  }
+  file "crates/semilla-verify/src/flow/graphs.rs" {
+    in fn apply_graphs { remove { &outcome.edits } }
+  }
+}
+step "The readers of an edit go: the check of a step has no edit list, so each reader keeps only its result for a step with no edit." {
+  file "crates/semilla-verify/src/causes.rs" {
+    in struct Causes { remove { by_macro: … } remove { by_element: … } remove { comments: … } }
+    doc struct Changed
+    in struct Changed { remove { fields: … } remove { comment: … } remove { members: … } }
+    doc fn of in impl { Changed }
+    in fn of in impl { Changed } {
+      remove { sides: … }
+      remove { let edits: … ; }
+      remove { let counted = …; }
+      remove { let items = …; }
+      remove { let fields = …; }
+      remove { let members = …; }
+      remove { let comment = …; }
+      replace { Changed { items, fields, comment, members, } } => { Changed { items: pair.map(|item| item.into_iter().collect()), } }
+    }
+    remove fn assoc_type_container
+    in struct Key { remove { fields: … } }
+    in struct Found { remove { <'s> } remove { comments: … } }
+    rewrite { impl Found<'_> } => { impl Found }
+    text "one entry). [R124-1] An entry whose\nedits are each a plain comment is no cause on any dependence." => "one entry)."
+    in fn add in impl { Found<'_> } { remove { let ids: … ; } }
+    doc fn names
+    in fn names {
+      remove { &self }
+      remove { if changed.members { … } }
+      remove { let function = …; }
+      remove { let evaluated = …; }
+      inline let typed
+      replace { evaluated || ($t && changed.fields.reach(&key.fields)) } => { $t }
+    }
+    rewrite { self.names($..a) } => { Self::names($..a) }
+    remove { comments: &self.comments }
+    remove { add(self.record(name).map_or_default(|at| self.by_element[at].clone()), …); }
+    remove { let by_macro = self.record(name) … ; }
+    remove { let [definition, call] = by_macro; }
+    remove { add(definition, …); }
+    remove { add(call, …); }
+    remove { fields: fields::BodyFields::default() }
+    remove { fields: fields::BodyFields::of(…) }
+    remove struct Holders
+    remove impl { Holders<'_> }
+    in fn apply {
+      remove { let mut holders = …; }
+      remove { let trees = …; }
+      remove { let in_definition = …; }
+      remove { let by_macro: … ; }
+      remove { let by_element: … ; }
+      remove { let comments = …; }
+      in let changed { remove { [input.before, input.after] } }
+      in let causes { remove { by_macro } remove { by_element } remove { comments } }
+    }
+  }
+  file "crates/semilla-verify/src/checks.rs" {
+    remove fn without_twin
+    in fn check {
+      remove { "add-item" => check_item_edit(…) }
+      remove { "remove-item" => check_item_edit(…) }
+      remove { "change-signature" => check_signature(…) }
+      remove { "edit-doc" => check_attribute(…) }
+      add { "add-item" | "remove-item" | "change-signature" | "edit-doc" | "swap-operands" => Outcome::new(ClaimStatus::Empty) }
+      in arm { "extract-function" | "inline-function" } { remove { context } }
+      in arm { "add-else" | … } {
+        add { | "delete-statement" } after { "change-loop-kind" }
+        replace { check_compound(context, claim) } => { { check_node(context, claim, "statement") } }
+      }
+      remove { "delete-statement" => check_statement_edit(…) }
+      in arm { "move-statement" } { remove { context } }
+      in arm { "wrap-statements" } { add { | "unwrap-statements" } after { "wrap-statements" } remove { context } remove { true } }
+      remove { "unwrap-statements" => check_wrap(…) }
+      in arm { "extract-variable" | … } {
+        add { | "change-literal" … | "remove-alternative" } after { "question-mark" }
+        replace { check_neutral_region(context, claim) } => { check_node(context, claim, "node") }
+      }
+      remove { "change-literal" => check_expression(…) }
+      remove { "change-path" => check_expression(…) }
+      remove { "change-operator" => check_operator(…) }
+      in arm { "change-condition" } { remove { context } }
+      remove { "negate" => check_expression(…) }
+      remove { "swap-operands" => check_swap(…) }
+      remove { "wrap-expression" | "chain-method" | "add-clone" => check_wrap_expression(…) }
+      remove { "unwrap-expression" => check_wrap_expression(…) }
+      in arm { "rewrite-pattern" } { remove { context } }
+      remove { "add-alternative" => check_expression(…) }
+      remove { "remove-alternative" => check_expression(…) }
+    }
+    remove fn texts
+    remove fn edits_inside
+    remove fn module_imports
+    remove fn use_line_names
+    remove fn owner_path
+    remove fn mapped_target
+    remove fn scope_target
+    remove fn imports_follow_map
+    remove type ImportNames
+    remove struct ImportMap
+    remove impl { ImportMap }
+    remove struct PathSide
+    remove impl { PathSide<'_, F> }
+    remove fn path_tokens
+    remove fn forced_path
+    in fn check_rename {
+      remove { let (old_name, new_name) = …; }
+      remove { let (old_owner, new_owner) = …; }
+      remove { let mut import_modules: … ; }
+      remove { let explains: … ; }
+      add comment "// The compare of the step applies the rename map first: the claim explains no edit of its own." before { let mut outcome = Outcome::verified("N1", explains); }
+    }
+    remove fn check_item_edit
+    remove fn check_signature
+    remove fn check_attribute
+    text "function changes. The body proof shows that the function keeps its behavior." => "function changes. The step has no edit, so the claim explains nothing."
+    in fn check_across {
+      remove { context: … }
+      remove { let count = …; }
+      remove { let mut explains = …; }
+      replace { match context … { Some(index) => explains.push(index), None => $r, } } => { $r; }
+      remove { else if let Some(callee) = claim.arg_str("removes") { … } }
+      remove { let region = …; }
+      replace { if region.is_empty() { return $e; } } => { $e }
+      remove { explains.extend(region); }
+      remove { texts(…) }
+    }
+    remove fn region_edits
+    remove fn region_edits_with
+    remove fn tail_position
+    remove fn add_kinds
+    in fn check_add_statement {
+      replace { let Some(index) = … else { return $m; }; } => { $m }
+      remove { let edit = &context.edits[index]; … texts(context, &[index], Outcome::verified("shape", vec![index])) }
+    }
+    in fn check_remove_if {
+      replace { let explains = edits_inside(context, at, false); if explains.is_empty() { return $e; } return texts(…); } => { return $e; }
+      replace { let explains = edits_inside(context, &block_anchor, false); if explains.is_empty() { return $e; } texts(…) } => { $e }
+    }
+    rewrite { let explains = edits_inside($..a); if explains.is_empty() { return $e; } … outcome } => { $e } except in fn check_remove_if
+    remove fn check_compound
+    rename fn check_statement_edit => check_node
+    doc fn check_statement_edit
+    in fn check_statement_edit {
+      replace { kind: EditKind } => { what: &str }
+      replace { match context … { … } } => { match semilla_syntax::resolve_node(context.before, at) { Some(_) => Outcome::new(ClaimStatus::Empty), None => Outcome::malformed(format!("no {what} at `{at}` before the step")), } }
+    }
+    in fn check_move_statement {
+      remove { context: … }
+      remove { let at = claim.at.as_ref().unwrap(); }
+      replace { let Some(to) = to else { return $r; }; match … { … } } => { match to { Some(_) => Outcome::new(ClaimStatus::Empty), None => $r, } }
+    }
+    in fn check_wrap {
+      remove { context: … }
+      remove { wrap: bool }
+      replace { let Some((parent, first)) = split_statement(at) else { return $r; }; … texts(context, &[holder], Outcome::verified("shape", explains)) } => { match split_statement(at) { Some(_) => Outcome::new(ClaimStatus::Empty), None => $r, } }
+    }
+    remove fn check_neutral_region
+    remove fn check_expression
+    remove fn check_operator
+    in fn check_condition { remove { context: … } }
+    remove fn add_effect
+    remove fn plain_negation
+    remove fn local_types
+    remove fn check_swap
+    remove fn check_wrap_expression
+    in fn check_argument {
+      replace { let before = semilla_syntax::resolve_node(context.before, at); … texts(…) } => { match semilla_syntax::resolve_node(context.before, at).filter(|n| matches!(n.kind, "call" | "method_call")) { Some(_) => Outcome::new(ClaimStatus::Empty), None => Outcome::malformed("the anchor is not a call"), } }
+    }
+    remove fn alternatives
+    remove fn alternatives_added
+    remove fn strip_paren
+    remove fn normalize_expr
+    remove fn in_item
+    remove fn is_owner_members
+    in fn check_rewrite {
+      replace { let Some(old_item) = context.before.items.get(&at.item) else { $..b }; } => { if !context.before.items.contains_key(&at.item) { $..b } }
+      replace { let Some(new_item) = context.after.items.get(&new) else { $..b }; } => { if !context.after.items.contains_key(&new) { $..b } }
+      remove { let explains: … ; }
+      replace { if explains.is_empty() { $..b return outcome; } } => { $..b }
+      remove { let mut outcome = Outcome::verified("rewrite", explains); }
+      remove { outcome.before = Some(old_item.source.clone()); }
+      remove { outcome.after = Some(new_item.source.clone()); }
+      remove { outcome.category = Some(Category::Semantics); }
+    }
+  }
+  file "crates/semilla-verify/src/codemap.rs" {
+    remove { use crate::StepOutcome; }
+    remove fn finish
+  }
+  file "crates/semilla-verify/src/comments/pass.rs" {
+    in fn apply {
+      rewrite { $a.enumerate().map(|(index, fact)| pass.comments_of(index, fact)) } => { $a.map(|fact| pass.comments_of(fact)) }
+    }
+    remove { for edit in &outcome.edits { … } }
+    in fn comments_of {
+      remove { index: usize }
+      in let places { remove { index } }
+    }
+    doc fn places_of
+    in fn places_of {
+      remove { index: usize }
+      remove { let own: … ; }
+      remove { let mut one_tree: … ; }
+      remove { let edits = …; }
+      remove { let full_item = …; }
+      remove { let pair = …; }
+      remove { if fact.category != Category::Rename { … } }
+      remove { &one_tree }
+    }
+    in fn add_at_places {
+      remove { one_tree: &[&str] }
+      remove { if at.path.is_empty() && one_tree.contains(&at.item.as_str()) { … } }
+    }
+  }
+  file "crates/semilla-verify/src/diffmap.rs" {
+    doc file "crates/semilla-verify/src/diffmap.rs"
+    in use std::collections { remove { BTreeMap } }
+    remove { use std::fmt::Write as _; }
+    remove { use semilla_core::front::WAITS; }
+    in use semilla_core { remove { AstEntry } remove { AstState } remove { NodeMir } }
+    remove { use semilla_syntax::{Edit, EditKind, ItemKind, Workspace}; }
+    remove const RULE_SAME
+    remove const RULE_REPLACE
+    remove const RULE_ADD
+    remove const RULE_TYPE
+    remove const RULE_SYNTAX
+    remove const RULE_OPEN
+    remove const RULE_NO_PARTNER
+    in impl { NodeKind } { remove fn new }
+    remove fn transformed
+    remove fn item_kind
+    remove fn declared
+    remove fn same_value_type
+    remove fn value_item
+    remove fn value_type_waits
+    remove fn owner_type
+    remove fn is_type_change
+    remove fn elements
+    remove fn node_kind
+    remove fn syntax_kind
+    remove fn priority
+    remove fn node_kinds
+    remove fn joined_facts
+    remove fn fact_kinds
+    remove fn one_change
+    remove const RULE_ONE_CHANGE
+    remove const RULE_VALUE
+    remove const RULE_VALUE_WAITS
+    remove const RULE_SPELLING
+    remove const RULE_ONE_SIDE
+    remove const RULE_CALL
+    remove fn call_parts
+    remove fn subsequence
+    remove fn call_does_more
+    remove fn call_texts_do_more
+    remove const MERGED
+    in fn entries {
+      remove { trees: … }
+      replace { let Some(map) = outcome.report.ast.clone() else { return }; } => { if outcome.report.ast.is_none() { return; } }
+      remove { let indices: … ; }
+      remove { let count = …; }
+      remove { let kinds = …; }
+      remove { let one_element = …; }
+      remove { let mut held: … ; }
+      remove { for (place, ((entry, index), found)) in … { … } }
+      remove { for nodes in &mut held { … } }
+      remove { let ids: … ; }
+      remove { let joined = …; }
+      remove { let derived: … ; }
+      remove { let mut files: … ; }
+      remove { for (index, edit) in … { … } }
+      add comment "// The check of a step has no edit list: no node of the map belongs to a fact." before { let agents = … ; }
+      remove { let reordered = …; }
+      remove { let changed_bodies: … ; }
+      replace { (fact_index, fact) } => { fact }
+      replace { outcome.report.facts.iter_mut().enumerate() } => { &mut outcome.report.facts }
+      remove { let nodes = &held[fact_index]; }
+      replace { fact.nodes = …; } => { fact.nodes = Vec::new(); }
+      remove { let explained_by_check = …; }
+      replace { let (kind, syntax_only, check, start) = match … { … }; } => { let (kind, syntax_only, check) = match fact.kind { … }; }
+      in stmt { fact.check_head = start; } { replace { start } => { 0 } }
+      remove { fact.order = nodes.iter() … ; } keep comment
+      replace { if fact.order.is_none() && nodes.is_empty() { $..b } } => { $..b }
+      in stmt { fact.order = no_node_order(…); } { remove { &reordered } remove { &changed_bodies } }
+      remove { fact.check_head = 0; }
+      remove { for (_, _, entry) in nodes.iter() … { … } }
+    }
+    remove fn shared_facts
+    remove fn labels
+    remove fn statement_parts
+    remove fn joined_label
+    doc fn no_node_order
+    in fn no_node_order {
+      remove { reordered: … } remove { changed: … }
+      replace { if fact.part == "macro scope" { return Some($m); } let _ = reordered; changed.iter() … } => { (fact.part == "macro scope").then(|| $m) }
+    }
+    doc fn no_node_kind
+    in fn no_node_kind {
+      remove { file: Option<EditKind> }
+      rewrite { (file, $k) } => { $k }
+      remove { (Some(EditKind::FileAdded), _) | }
+      remove { (Some(EditKind::FileRemoved), _) | }
+      rewrite { (None, $p) } => { $p }
+      replace { (Some(_) | None, _) } => { _ }
+      remove { (Some(_), _) => … }
+    }
+  }
+  file "crates/semilla-verify/src/edits.rs" {
+    remove { use std::fmt::Write as _; }
+    remove { use semilla_syntax::tree::one_line; }
+    replace { use semilla_syntax::{Edit, EditKind, $keep1}; } => { use semilla_syntax::$keep1; }
+    remove { use crate::ExprOracle; }
+    remove { use crate::checks::Context; }
+    remove fn is_node
+    remove fn words
+    remove fn display_text
+    remove fn operand_note
+    remove fn short
+    remove fn moved_text
+    remove fn stale_site
+    remove fn short_pair
+    remove fn short_texts
+    remove fn sides
+    remove fn sides_text
+    remove fn full_pair
+    remove fn inserted
+    remove fn use_prefix
+    remove fn names_text
+    remove fn category
+    remove fn derive
+    remove fn in_module
+    remove fn different_entities
+    remove fn local_const_change
+    remove fn local_member_order
+    remove fn condition
+    remove fn fact_base
+    remove fn push
+  }
+  file "crates/semilla-verify/src/equiv.rs" {
+    in use std::collections { remove { BTreeSet } }
+    remove { use std::fmt::Write as _; }
+    remove { use semilla_core::Category; }
+    doc field item
+    in struct BodyCheck { remove { pub old_item: … } remove { pub shown: … } remove { pub equal: … } }
+    in fn instance_lines {
+      remove { input: &crate::StepInput }
+      remove { let mut map = …; }
+      remove { let callers = …; }
+      inline let cause
+      replace { if callers.is_empty() { $c } else { … } } => { $c }
+    }
+    remove fn instance_callers
+    remove const MAX_VARIANTS
+    remove fn code_fact
+    remove fn in_item
+    remove const REACH_NAMES
+    in fn reach_lines {
+      remove { checks: &[BodyCheck] }
+      remove { facts_of: &[Vec<usize>] }
+      remove { let public = …; }
+      remove { let full_step = …; }
+      remove { for (check, facts) in checks.iter().zip(facts_of) { … } }
+    }
+    remove fn groups
+    remove fn is_identifier
+    remove fn replace_word
+    remove type EditRangeRefs
+    remove type EditRanges
+    remove type MaybeEditRange
+    remove fn variant
+    remove fn full_rename
+    remove fn outermost
+  }
+  file "crates/semilla-verify/src/equiv/run.rs" {
+    text "of each body and of each fact alone, and" => "of each body, and"
+    in use super { remove { MAX_VARIANTS } remove { code_fact } remove { groups } remove { in_item } remove { variant } }
+    in fn apply {
+      in let run { remove { input } remove { outcome } }
+      in let { (queries, owner) } { remove { input } remove { outcome } }
+      rewrite { reach_lines($..a, checks, &run.facts_of) } => { reach_lines($..a) }
+      replace { flow.equivalence = $c; } => { flow.equivalence = BTreeMap::new(); $c; }
+    }
+    in struct EquivRun { remove { facts_of: … } remove { groups_of: … } remove { variant_cause: … } remove { fact_results: … } }
+    doc fn new
+    in fn new {
+      remove { input: &crate::StepInput }
+      remove { outcome: &crate::StepOutcome }
+      remove { let (before, after) = …; }
+      remove { let has_edit = …; }
+      remove { let facts_of: … ; }
+      remove { let groups_of: … ; }
+      remove { facts_of } remove { groups_of } remove { variant_cause: BTreeMap::new() } remove { fact_results: BTreeMap::new() }
+    }
+    rewrite { (usize, Option<usize>) } => { usize }
+    doc fn queries
+    in fn queries {
+      replace { &mut self } => { &self }
+      remove { input: &crate::StepInput }
+      remove { outcome: &crate::StepOutcome }
+      replace { owner.push((index, None)); } => { owner.push(index); }
+      remove { let mut variants = 0; }
+      remove { for (index, check) in self.checks.iter().enumerate() { if self.groups_of … } }
+    }
+    doc fn take_answers
+    in fn take_answers {
+      replace { (index, fact) } => { index }
+      replace { match fact { None => $b, … } } => { $b; }
+    }
+    doc fn body_lines
+    in fn body_lines {
+      remove { -> BTreeMap<String, Vec<String>> }
+      remove { let mut fact_lines: … ; }
+      remove { self.add_fact_lines(…); }
+      remove { fact_lines }
+    }
+    remove fn add_fact_lines
+    in fn stop_lines {
+      replace { let (body_results, fact_results) = (&self.body_results, &self.fact_results); } => { let body_results = &self.body_results; }
+      in let by_safety { replace { $a + $b } => { $a } }
+      remove { let alone = …; }
+      replace { bodies + alone } => { bodies }
+      remove { let mut parts = …; }
+      remove { if bodies > 0 { … } }
+      remove { if alone > 0 { … } }
+      text ": {}; {}" => ": {bodies} bod{} not checked; {}"
+      replace { parts.join(", ") } => { if bodies == 1 { "y" } else { "ies" } }
+    }
+    doc fn add_tests
+    in fn add_tests {
+      replace { for (index, _) in self.checks.iter().enumerate() { for (_, verdict, _) in &self.body_results[index] { $..b } … } } => { for results in &self.body_results { for (_, verdict, _) in results { $..b } } }
+    }
+  }
+  file "crates/semilla-verify/src/expand.rs" {
+    in impl { ExpansionUnit } { remove fn same_kind remove fn same_target }
+  }
+  file "crates/semilla-verify/src/facts.rs" {
+    remove { use std::collections::BTreeMap; }
+    remove { use semilla_core::{Anchor, Category, Fact, Step}; }
+    remove { use semilla_syntax::rs::{AstNode, ast}; }
+    remove { use semilla_syntax::{Edit, EditKind, ItemKind, Workspace}; }
+    remove { use crate::BodyComparison; }
+    remove struct Derived
+    remove type Key
+    remove struct DeriveInput
+    remove fn tuple_description
+    remove fn tuple_fields
+    remove fn param_parts
+    remove fn doc_test_change
+    remove fn doc_test_fact
+    remove fn doc_test_text
+    remove fn is_parameter_rename
+    remove fn merge_parameter_renames
+    remove fn uses
+    remove fn call_parts
+    remove fn tokens
+    remove fn plain
+    remove fn last_name
+    remove fn call_site
+    remove fn member_names
+    remove fn literal_site
+    remove fn pattern_site
+    remove fn short
+    remove fn owner_of
+    remove fn tuple_owner
+    remove fn members_fact
+    remove fn impl_member
+    remove fn assoc_path
+    remove fn assoc_label
+    remove const SOURCE_TEXT
+    remove const BODY_ADDED
+    remove const BODY_REMOVED
+    remove fn bounds_form
+    remove const HEAD_SPELLING
+    remove fn impl_head_spelling
+    remove fn signature_part
+    remove fn const_parts
+    remove fn long_value_description
+    remove { use semilla_core::budget::array_elements; }
+    remove fn is_fact_edit
+    remove fn parameter_description
+    remove fn align
+    remove fn where_predicates
+    remove fn list_change
+    remove fn no_derive
+    remove fn list_sides
+    remove struct AttributeChange
+    remove fn attribute_change
+    remove fn one_side_attributes
+    remove fn derive_short
+    remove type DeriveSides
+    remove fn cfg_attr_derive_sides
+    remove fn derive_changed
+    remove fn attribute_description
+    remove fn trait_impl_name
+    remove fn replaced_derive
+    remove fn harmless_attribute_name
+    remove fn changed_attributes
+    remove fn harmless_attribute_edit
+    remove fn part_category
+    remove fn order_reader
+    remove fn attribute_macro
+    remove fn attribute_macro_moves
+    remove fn spotlight
+    remove fn member_order_spotlight
+    remove fn attribute_spotlight
+  }
+  file "crates/semilla-verify/src/files.rs" {
+    replace { use semilla_core::{Category, $keep1}; } => { use semilla_core::$keep1; }
+    replace { use semilla_syntax::{Edit, EditKind, $keep1}; } => { use semilla_syntax::$keep1; }
+    remove fn code_file
+    remove fn spotlight
+    remove fn lookup
+    remove fn describe
+    remove fn is_workspace_path_dependency
+    remove fn doc_include
+    remove const DOC_INCLUDE
+    remove const MODE_WHY
+    remove const LINK_WHY
+    remove const SUBMODULE_WHY
+    remove fn file_cause
+    remove const PARSE_ERROR
+    remove fn file_spotlight
+    remove fn file_facts
+  }
+  file "crates/semilla-verify/src/flow.rs" {
+    remove fn edit_in_body
+    in struct BodyResult { remove { equal: bool } }
+    in struct NestedSide { remove { node: … } remove { end: … } }
+    in stmt { crate::equiv::instance_lines(…); } { remove { input } }
+  }
+  file "crates/semilla-verify/src/flow/graphs.rs" {
+    in use super { remove { edit_in_body } }
+    in fn apply_graphs {
+      remove { (Some(item), Some(old)) => edit_in_body(…) }
+    }
+    remove { let equal = …; }
+    remove { equal }
+    in fn body_checks {
+      remove { old_item: result.old_item.clone() }
+      remove { shown: result.shown.clone() }
+      remove { equal: result.equal }
+    }
+  }
+  file "crates/semilla-verify/src/flow/works.rs" {
+    replace { use semilla_syntax::{NodePair, $keep1}; } => { use semilla_syntax::$keep1; }
+    in use super { remove { edit_in_body } }
+    in let set { remove { outcome } }
+    in struct BodySet { remove { outcome: … } }
+    in fn group_works {
+      remove { let empty: … ; }
+      remove { let pairs = …; }
+      replace { let edit = match … { … }; } => { let edit = item.is_none() || old_item.is_none(); }
+      add comment "// The step has no edit list: only an item with no path on a side counts as edited." before { let edit = match … { … }; }
+      replace { pairs.is_empty() && ($e) } => { $e }
+      in let { (partner, weak) } { remove { pairs } }
+    }
+    in fn nested_sides {
+      replace { let node = place.as_ref().and_then(|place| map.node(side, place)); } => { if let Some(place) = &place { map.node(side, place); } }
+      add comment "// The node of the place: a map error of the place counts." before { let node = … ; }
+      remove { node: … } remove { end: … }
+    }
+    doc fn pair_nested
+    in fn pair_nested {
+      remove { pairs: &[NodePair] }
+      in let thing { remove { side: usize } }
+      in let identity { replace { if $c { $..a } else if let Some(pair) = found.holder(side, pairs) { $..p } else { $..z } } => { if $c { $..a } else { $..z } } }
+      rewrite { |found| thing($s, found) } => { thing }
+    }
+    in impl { NestedSide } { remove fn holder }
+  }
+  file "crates/semilla-verify/src/flowmap.rs" {
+    doc file "crates/semilla-verify/src/flowmap.rs"
+    remove fn best
+    in fn apply {
+      remove { input: &crate::StepInput }
+      in let placed { remove { input } }
+    }
+  }
+  file "crates/semilla-verify/src/flowmap/entries.rs" {
+    in use super { remove { best } }
+    remove struct FactOf
+    remove impl { FactOf<'_> }
+    in struct Placing { remove { of: … } remove { owners: … } remove { map: … } }
+    in fn new {
+      remove { input: &'a crate::StepInput }
+      remove { let mut owners: … ; }
+      remove { for (edit, mir) in &outcome.report.node_mir { … } }
+      remove { let of = …; }
+      remove { let map = …; }
+      remove { of } remove { owners } remove { map }
+    }
+    rewrite { self.place_element($..a) } => { Self::place_element($..a) }
+    doc fn place_element
+    in fn place_element {
+      remove { &mut self }
+      remove { let of = self.of; }
+      remove { let implicit = element.anchor.implicit; }
+      remove { if !body.edit { … } }
+      remove { let projected: … ; }
+      remove { let mut found = …; }
+      remove { let unowned = …; }
+      remove { if found.is_none() { … } }
+      replace { found.unwrap_or($p) } => { $p }
+      replace { implicit: true } => { implicit: body.edit || element.anchor.implicit }
+    }
+  }
+  file "crates/semilla-verify/src/followers.rs" {
+    doc file "crates/semilla-verify/src/followers.rs"
+    in use std::collections { remove { BTreeSet } }
+    remove { use semilla_syntax::{Edit, EditKind}; }
+    remove struct Rule
+    replace { impl<'a> Rule<'a> } => { impl Followers }
+    add comment "/// The rule of the module text on the bodies of a step." before { impl<'a> Rule<'a> … }
+    in impl { Rule<'a> } {
+      remove fn new
+      remove fn attributes_change
+      text "(the two cases of the module text)." => "(the cases of the module text). The step has no\nedit of an attribute, so a changed made body follows its item."
+      in fn follows {
+        remove { &self }
+        replace { match $t { $a | $b | (BodyStatus::Equal { .. }, _) => true, … } } => { matches!($t, $a | $b | (BodyStatus::Equal { .. } | BodyStatus::Different { .. }, _)) }
+      }
+      in fn split { remove { &self } }
+    }
+    rewrite { self.follows($..a) } => { Self::follows($..a) }
+  }
+}
+step "The modules with no code left go; the one constant of the control rule that the inner compare reads moves into the inner compare." {
+  file "crates/semilla-verify/src/causes.rs" {
+    remove { #[path = "causes_fields.rs"] mod fields; }
+  }
+  file "crates/semilla-verify/src/diffmap.rs" {
+    remove { mod control; }
+  }
+  file "crates/semilla-verify/src/edits.rs" {
+    remove { mod derive; }
+  }
+  file "crates/semilla-verify/src/facts.rs" {
+    remove { mod derive_facts; }
+    remove { mod fact_texts; }
+    remove { pub use derive_facts::derive; }
+  }
+  file "crates/semilla-verify/src/diffmap/inner.rs" {
+    remove { use super::control::OWN_CODE_WORDS; }
+  }
+  file "crates/semilla-verify/src/diffmap/control.rs" {
+    move { pub(crate) const OWN_CODE_WORDS: &str = …; } to file "crates/semilla-verify/src/diffmap/inner.rs" { remove { pub(crate) } }
+  }
+  remove file "crates/semilla-verify/src/bounds.rs"
+  remove file "crates/semilla-verify/src/causes_fields.rs"
+  remove file "crates/semilla-verify/src/edits/derive.rs"
+  remove file "crates/semilla-verify/src/edits/derive/general.rs"
+  remove file "crates/semilla-verify/src/facts/derive_facts.rs"
+  remove file "crates/semilla-verify/src/facts/fact_texts.rs"
+  remove file "crates/semilla-verify/src/diffmap/control.rs"
+}
+step "The unit tests of the removed behavior go, and the test of the followers calls the rule with no edit list." {
+  file "crates/semilla-verify/src/edits.rs" {
+    remove mod tests
+  }
+  file "crates/semilla-verify/src/equiv.rs" {
+    in mod tests { remove fn a_rename_replaces_only_whole_identifiers }
+  }
+  file "crates/semilla-verify/src/expand.rs" {
+    in mod tests { remove fn a_unit_pairs_with_the_unit_of_its_root_file }
+  }
+  file "crates/semilla-verify/src/followers.rs" {
+    in mod tests {
+      in use { super::{Made, Rule} } { add { Followers } before { Made } replace { $keep1 Rule } => { $keep1 } }
+      remove { body("k::ignored::{#[test]}", changed()) }
+      remove { let rule = …; }
+      replace { rule.split(bodies) } => { Followers::split(bodies) }
+      remove { "k::ignored::{#[test]}" }
+    }
+  }
+}
+step "The edit list of the check of a step goes: no syntax diff fills it, so its types and the MIR evidence of each edit go." {
+    file "crates/semilla-syntax/src/diff.rs" {
+        remove { use semilla_core::{Anchor, View}; }
+        remove { use serde::Serialize; }
+        remove { use crate::tree::Pos; }
+        remove enum EditKind
+        remove struct Edit
+        remove struct EditRead
+        remove impl { serde::Deserialize<'de> for Edit }
+        remove impl { From<EditRead> for Edit }
+        remove enum Refactor
+        remove struct StatementMap
+        remove struct BodyMaps
+        remove struct NodePair
+        remove impl { Edit }
+    }
+    file "crates/semilla-syntax/src/lib.rs" {
+        in use diff { remove { BodyMaps } remove { Edit } remove { EditKind } remove { NodePair } remove { Refactor } remove { StatementMap } }
+    }
+    file "crates/semilla-core/src/report.rs" {
+        in struct StepReport { remove { pub node_mir: … } }
+        remove struct NodeMir
+    }
+    file "crates/semilla-core/src/lib.rs" {
+        in use report { remove { NodeMir } }
+    }
+}
+
+step "The helpers that only the readers of an edit used go." {
+    file "crates/semilla-core/src/anchor.rs" {
+        in impl { Anchor } { remove fn depth_to }
+        in mod tests { in fn contains_and_depth { remove { assert_eq!(outer.depth_to(&inner), Some(2)); } } }
+    }
+    file "crates/semilla-core/src/names.rs" {
+        remove const IMPLICIT_TRAITS
+        remove fn is_implicit_trait
+        in mod tests { in fn assert_trait_views_and_names_in_no_list {
+            remove { for name in ["Drop", "Deref", "DerefMut"] { … } }
+            remove { && !is_implicit_trait(name) }
+        } }
+        doc fn assert_trait_views_and_names_in_no_list
+    }
+    file "crates/semilla-core/src/stored.rs" {
+        remove fn read_static_pair
+    }
+    file "crates/semilla-syntax/src/rs.rs" {
+        remove fn parse_pat
+        remove fn parse_signature
+        remove fn parse_block
+        in use ast { remove { HasAttrs } }
+        in mod tests {
+            add { use super::ast::HasAttrs; }
+            in fn fragments_parse_with_the_full_text_only {
+                remove { assert!(parse_signature(…).is_some()); }
+                remove { assert!(parse_pat("Some(x)").is_some()); }
+                remove { assert!(parse_pat("A | B").is_none()); }
+            }
+        }
+    }
+    file "crates/semilla-syntax/src/tt.rs" {
+        remove fn text_without
+    }
+}
+
+step "The suggestions for an uncovered edit, the twin text of an edit, the identity look-ups of an item, and the inner compare of a restructured body go: each one only served an edit." {
+    file "crates/semilla-verify/src/hints.rs" {
+        remove { use semilla_core::{Anchor, Claim, Segment}; }
+        remove { use semilla_syntax::{Edit, EditKind}; }
+        remove { use crate::checks; }
+        remove fn describe
+        remove fn arm_op
+        remove fn suggest
+        remove fn suggest_claims
+        remove fn suggest_claims_with_renames
+        remove fn checks_file_level
+        remove fn likely_local_renames
+        remove fn locals_explain
+        remove fn only_local_uses
+        remove fn code_words
+        remove fn local_renames_with_edits
+        remove fn one_name_change
+        remove fn pattern_name_change
+        remove fn only_names_change
+    }
+    file "crates/semilla-verify/src/identity.rs" {
+        in use { paths::{OwnPaths, head_change, one_item, same_identity, same_impl_head} } { remove { same_identity } remove { same_impl_head } }
+        remove fn twin_text
+        remove const BODY_TEXT
+    }
+    file "crates/semilla-verify/src/identity/paths.rs" {
+        remove fn same_identity
+        remove fn same_impl_head
+    }
+    remove file "crates/semilla-verify/src/inner.rs"
+    file "crates/semilla-verify/src/lib.rs" {
+        remove mod inner
+    }
+}
+
+step "The core check of a step keeps no edit list, no claim owner of an edit, and no fact of an edit: no syntax diff fills them." {
+    file "crates/semilla-verify/src/lib.rs" {
+        in use { semilla_syntax::{Edit, Workspace} } { remove { Edit } }
+        remove const CORE_DERIVE
+        in struct StepOutcome {
+            remove { pub edits: … }
+            remove { pub owners: … }
+            remove { pub fact_of: … }
+            remove { pub node_pairs: … }
+            remove { pub edit_lines: … }
+        }
+        in fn verify_core {
+            text ", then the syntax edits." => "."
+            remove { let diff_span = …; } keep comment
+            remove { let (edits, body_maps): … ; }
+            remove { drop(diff_span); }
+            rewrite { edits: &edits } => { }
+            remove { let mut owners: … ; }
+            replace { (index, claim) } => { claim }
+            replace { step.claims.iter().enumerate() } => { &step.claims }
+            remove { for &edit in &outcome.explains { … } }
+            remove { &mut owners }
+            replace { $a && outcome.explains.is_empty() } => { $a }
+            remove { let derived = … let mut fact_of = derived.fact_of; }
+            remove { if derive_edits { edits::derive(…); } }
+            rewrite { owners: &owners } => { }
+            rewrite { fact_of: &fact_of } => { }
+            remove { maps: &body_maps }
+            in stmt { uncompiled::apply(…); } { remove { &edits } remove { &fact_of } }
+            rewrite { &mut fact_of } => { }
+            remove { edits, owners, fact_of, }
+            remove { node_pairs: body_maps.pairs }
+            remove { edit_lines: crate::positions::EditLines::default() }
+        }
+        in fn verify_changeset_shared {
+            remove { edits: Vec::new() }
+            remove { owners: Vec::new() }
+            remove { fact_of: Vec::new() }
+            remove { node_pairs: BTreeMap::new() }
+            remove { edit_lines: crate::positions::EditLines::default() }
+        }
+    }
+}
+
+step "The identity check of a step gives each body and each claim its result with no edit: the rules for an edit that no claim owns go." {
+    file "crates/semilla-verify/src/lib.rs" {
+        in struct IdentityInputs { remove { edits: &'a [Edit] } }
+        in fn identity_step in impl { IdentityInputs<'_> } {
+            remove { owners: &mut [Option<usize>] }
+            remove { use semilla_syntax::EditKind; }
+            in let { IdentityInputs { … } } { remove { edits } }
+            remove { let edited: … ; } keep comment
+            comment "1. a body with no text edit" => "// The rules of design 22.4 for each body:\n// 1. a body can be equal at each level (N0 to N4);\n// 2. a derived body of a type that a claim names (or owns a renamed member of) can differ;\n// 3. every other body that differs rejects the step."
+            replace { { let item = …; $m } } => { $m }
+            remove { BodyStatus::Equal { level, .. } if level == "n0" || level == "n1" => false }
+            replace { edited.contains(&item) } => { false }
+            remove { let equal_body = …; }
+            remove { { for (index, edit) in edits.iter().enumerate() { … } } }
+            remove { let cross_crate = …; }
+            remove { if cross_crate { … } }
+            remove { let moved_item = …; }
+            remove { let wider = …; }
+            remove { for (index, edit) in edits.iter().enumerate() { … } }
+            remove { let attribute_lines = …; }
+            remove { let allowed = …; }
+            remove { let other_edit = …; }
+            replace { $a || other_edit.is_some() } => { $a }
+            remove { let others: Vec<&Edit> = …; }
+            remove { let public_module = …; }
+            remove { if let Some(module) = public_module … }
+            replace { other_claim.or(other_edit) } => { other_claim }
+        }
+        remove fn visibility_rank
+        remove fn new_module_of_move
+    }
+}
+
+step "The readers of an edit in the core check go: the derived facts, the self type text, the containers of a span, the leaves of a use tree, and the public API notes of an edit." {
+    file "crates/semilla-verify/src/lib.rs" {
+        remove fn self_type_text
+        remove fn containers
+        remove fn use_leaves
+        remove fn visibility_api_change
+        remove fn unseen_note
+        remove fn declaration_reach
+        remove fn assoc_reach
+        remove fn reach_note
+        remove fn assoc_api_note
+        remove fn is_auto_trait_impl
+        remove fn impl_api_note
+        remove const AUTO_TRAIT_NOTE
+        remove fn derive_api_note
+        remove fn item_api_note
+        remove fn other_reach
+        remove fn impl_members_text
+        remove fn declaration_part
+        remove fn declaration_api_change
+    }
+}
+
+step "The map passes of a step read no workspace and no step input, the end of the code map goes, and the follower rule of a made body needs no edit list: each one only read an edit." {
+    file "crates/semilla-verify/src/lib.rs" {
+        in fn verify_step_records {
+            in stmt { diffmap::entries(…); } { remove { [input.before, input.after] } }
+            in stmt { semilla_core::timing::phase(flowmap::PHASE, …); } { remove { input } }
+            remove { codemap::finish(&mut plain); }
+        }
+        in fn verify_core {
+            replace { followers::Rule::new(…).split(bodies) } => { followers::Followers::split(bodies) }
+        }
+    }
+}
+
+step "The modules with no code left go." {
+    file "crates/semilla-verify/src/lib.rs" {
+        remove mod bounds
+        remove mod overrides
+    }
+    remove file "crates/semilla-verify/src/overrides.rs"
+}
+
+step "The symbol links of the edits go: the links of a changed definition to the edits that change it only read an edit." {
+    file "crates/semilla-verify/src/links.rs" {
+        replace { std::collections::{$keep1, BTreeSet, HashMap} } => { std::collections::$keep1 }
+        in use { semilla_syntax::{Edit, EditKind, ItemKind, Workspace} } { remove { Edit } remove { EditKind } }
+        in use { crate::{DefMap, Sym} } { remove { DefMap } }
+        remove struct Change
+        remove type LinkMemo
+        remove struct Links
+        remove fn counts
+        remove fn derive_only
+        remove fn is_impl
+        remove fn use_module
+        remove fn in_body
+        remove fn parents
+        remove impl { Links<'a> }
+    }
+}
+
+step "The MIR map keeps no edit owner: an element that differs gets the cause of a kept rule (a jump, glue) or no cause, as before with no edit." {
+    file "crates/semilla-verify/src/mirmap.rs" {
+        doc file "crates/semilla-verify/src/mirmap.rs"
+        move { use semilla_syntax::{Edit, EditKind, ItemKind, Workspace}; } to before { use semilla_syntax::rs::{self, AstNode, TextRange, TextSize}; } {
+            replace { semilla_syntax::{Edit, EditKind, ItemKind, $keep1} } => { semilla_syntax::$keep1 }
+        }
+        in use { crate::{MirDiff, MirElement, MirPlace} } { remove { MirElement } }
+        in struct EditPlace { remove { wide: bool } }
+        in struct MirMap {
+            remove { pub owning: … }
+            remove { pub idle_equal: … }
+            remove { pub idle_doubt: … }
+            remove { links: … }
+        }
+        doc enum Cause
+        in enum Cause {
+            remove { Rule1 }
+            remove { Rule1b }
+            remove { Link }
+            remove { Dependence }
+            remove { Region }
+            remove { Counterpart }
+            doc variant Jump
+            doc variant Nothing
+        }
+        in fn name in impl { Cause } {
+            remove { Cause::Rule1 => 0 }
+            remove { Cause::Rule1b => 1 }
+            remove { Cause::Link => 2 }
+            remove { Cause::Dependence => 3 }
+            remove { Cause::Region => 6 }
+            remove { Cause::Counterpart => 7 }
+        }
+        remove struct Item
+        in struct Ownership {
+            remove { pub owns: … }
+            remove { pub by_region: … }
+            remove { pub linked: … }
+            remove { pub through: … }
+            remove { pub positional: … }
+            remove { pub other_links: … }
+        }
+        remove impl { Ownership }
+        remove type ResolvedOwners
+        remove fn edit_file
+        remove type LinkedAt
+        remove type ByPlace
+        in impl { MirMap<'a> } {
+            in fn new {
+                remove { edits: &[Edit] }
+            }
+            doc fn new
+            inline fn with_refactoring into { Self::with_refactoring(before, after, edits, &BTreeSet::new()) } {
+                remove { let mut places = …; }
+                remove { Self::add_passed_places(…); }
+                remove { let sides = [before, after]; }
+                rewrite { sides } => { sides: [before, after] }
+                rewrite { places } => { places: [BTreeMap::new(), BTreeMap::new()] }
+                remove { owning: BTreeSet::new() }
+                remove { idle_equal: BTreeSet::new() }
+                remove { idle_doubt: BTreeSet::new() }
+                remove { links: None }
+            }
+            remove fn edit_places
+            remove fn add_passed_places
+            remove fn with_links
+            remove fn jump_owner
+            doc fn own
+            in fn own {
+                remove { let mut items: Vec<Item> = Vec::new(); } keep comment
+                comment "Pass 1: the causes by place" => ""
+                remove { let linked_at = …; }
+                remove { self.depend(&mut items); }
+                remove { let mut counterparts = false; }
+                remove { for item in items.iter_mut() … }
+                remove { if counterparts { … } }
+                remove { let mut deferred: … ; }
+                remove { for item in items { … } }
+                remove { if ( … ) && let Some(links) = self.links { … } }
+                remove { for (side, _, node) in deferred { … } }
+            }
+            inline fn local_item into { items.push(self.local_item(side, element, &mut out)); } {
+                remove { let first = …; }
+                remove { let mut owners: … ; }
+                remove { if let (Some((edit, true)), Some(node)) = (first, &node) { … } }
+                remove { let mut cause = …; }
+                comment "rule 1b does not give it" => "// A glue element (a `goto`, a `return`, a `drop`) whose node is a block or the\n// body follows a change at a different place."
+                replace { owners.is_empty() && element.glue } => { element.glue }
+                remove { if owners.is_empty() && !glue … }
+                remove { let jump = …; }
+                remove { let mut at_edit = first.is_some(); }
+                add comment "// The node of the tokens of an element from a definition: a map error counts." before { if owners.is_empty() && !jump … }
+                replace { if owners.is_empty() && !jump && let Some(place) = definition && let Some(found) = self.node(side, place) { … } } => { if !element.jump && let Some(place) = definition { self.node(side, place); } }
+                remove { let region = …; }
+                remove { if let Some(edit) = region { … } }
+                remove { out.positional.extend(…); }
+                replace { Item { … } } => { let cause = if element.jump { Cause::Jump } else if glue { Cause::Glue } else { Cause::Nothing }; *out.causes.entry(cause.name()).or_default() += 1; match (cause, node) { (Cause::Jump | Cause::Glue, _) => out.glue += 1, (_, Some(node)) => { out.unowned.insert((side, node)); } (_, None) => out.lost += 1, } }
+            }
+            move comment "A jump with no value has no value of the source: its target" to before { Item { … } } { comment "A jump with no value has no value of the source: its target" => "// A jump with no value has no value of the source: its target follows a change\n// at a different place, and that change has its own elements (fix round 2)." }
+            remove fn add_links
+            remove fn depend
+        }
+        remove type PlacePairRefs
+        remove type PlacePairs
+        in impl { MirMap<'_> } {
+            remove fn positions
+            remove fn check_maps
+        }
+        remove fn attribute_places
+        remove fn bare
+        remove fn branch_mark
+    }
+    file "crates/semilla-verify/src/mirmap/pairs.rs" {
+        remove { wide: false }
+        in fn of_pairs { remove { &[] } }
+    }
+}
+
+step "The owner pass gives no body to an edit: the owner of an edit, the text edits of a body, and the MIR evidence of each node go." {
+    file "crates/semilla-verify/src/owners.rs" {
+        in use { semilla_syntax::{Edit, EditKind, ItemKind, Workspace} } { remove { Edit } remove { EditKind } }
+        in struct Input {
+            remove { pub edits: … }
+            remove { pub owners: … }
+            remove { pub fact_of: … }
+            remove { pub maps: … }
+        }
+        in enum Owner { remove { Uncovered } }
+        remove type Unowned
+        remove fn node_states
+        remove fn remote_form
+        remove fn binding_form
+        remove fn place_init
+        remove fn note_through
+        in fn record { remove { Owner::Uncovered => return } }
+        remove fn text_edits
+        in impl { Evidence<'_> } {
+            in fn find { remove { if let Some(facts) = input.callees … } }
+            in fn included_owner { remove { if let Some(index) = input.edits.iter().position(…) { … } } }
+            in fn expansion_owner {
+                comment "The edit of the item at the place of the definition." => "// The definition is an item of the tree: the step has no edit of it."
+                replace { if let Some(item) = $c { … if !proc $keep1 } } => { if $c.is_some() && !proc $keep1 }
+                remove { if let Some(index) = input.edits.iter().position(…) { … } }
+            }
+        }
+        remove fn assoc_text_owners
+        remove fn owner_of_edit
+    }
+    file "crates/semilla-verify/src/owners/assign.rs" {
+        in use { semilla_core::{Category, StepReport} } { remove { Category } }
+        remove { use semilla_syntax::{EditKind, ItemKind, Workspace}; }
+        in use super { remove { Unowned } remove { assoc_text_owners } remove { binding_form } remove { note_through } remove { owner_of_edit } remove { remote_form } remove { text_edits } }
+        in use crate::mirmap { remove { Ownership } }
+        in use { crate::{BodyComparison, BodyStatus, MirDiff} } { remove { MirDiff } }
+        remove type Through
+        in struct Assign {
+            remove { refactoring: … }
+            remove { through_of: … }
+            remove { branch_of: … }
+            remove { unowned_of: … }
+        }
+        remove fn unique_owners
+        remove fn refactoring_edits
+        remove fn no_change_edits
+        in fn run {
+            remove { let refactoring = …; } keep comment
+            text "to the edits (design 40.3)" => "to the nodes of the trees (design 40.3)"
+            remove { let no_change = …; }
+            remove { let mut renames = …; }
+            remove { for (_, old, new) in input.identity_pairs { … } }
+            remove { let links = …; }
+            replace { MirMap::with_refactoring(input.before, input.after, input.edits, &refactoring).with_links(&links) } => { MirMap::new(input.before, input.after) }
+            in let { mut assign } {
+                remove { refactoring }
+                remove { through_of: BTreeMap::new() }
+                remove { branch_of: BTreeMap::new() }
+                remove { unowned_of: BTreeMap::new() }
+            }
+            remove { let outside = …; }
+            remove { assign.unowned_notes(outside); }
+            in stmt { assign.crate_facts(…); } { remove { outside } }
+        }
+        in impl { Assign<'_> } {
+            doc fn text_owner
+            in fn text_owner {
+                remove { let text_edits = …; }
+                remove { let mut found: … ; }
+                remove { for edit in &text_edits { … } }
+                remove { if let Some((parent, _)) = … }
+                remove { if let (BodyStatus::Different { .. }, Some(diff), false) = … }
+                comment "A body with no edit of its text (design 44)" => "// A body with no edit of its text keeps the rules of the evidence below (a changed macro\n// needs its reason). The cause counts of its elements go to the counts of the map."
+                replace { if text_edits.is_empty() && symbols && found.is_empty() && self.link_owners(body, &name) { return None; } } => { if symbols && let Some(diff) = &body.elements { self.count_causes(diff); } }
+                remove { self.drop_local_renames(…); }
+                remove { if !found.is_empty() { … } }
+            }
+            remove fn element_owners
+            remove fn note_owned
+            remove fn note_branches
+            rename fn link_owners => count_causes
+            doc fn link_owners
+            in fn link_owners {
+                replace { body: &BodyComparison, name: &str } => { diff: &crate::MirDiff }
+                remove { -> bool }
+                remove { let input = self.input; }
+                remove { let is_macro = …; }
+                remove { let diff_own = …; }
+                replace { let Some((diff, mut own)) = diff_own else { return false }; } => { let own = self.map.own(diff); }
+                remove { self.map.counts.linked += own.linked; }
+                remove { let other_owned = …; }
+                remove { for (edit, symbols) in std::mem::take(&mut own.other_links) { … } }
+                remove { note_through(…); … false }
+            }
+            remove fn drop_local_renames
+        }
+    }
+    file "crates/semilla-verify/src/owners/assign/causes.rs" {
+        in use super::super { remove { node_states } }
+        in impl { Assign<'m> } {
+            remove fn expanded_at
+            remove fn unowned_notes
+            doc fn crate_facts
+            in fn crate_facts {
+                remove { outside: bool }
+                remove { let causes: … ; }
+                remove { if !causes.is_empty() … }
+            }
+            doc fn finish
+            in fn finish {
+                in let { Assign { … } } { remove { input } remove { through_of } remove { branch_of } }
+                remove { for (fact, symbols) in through_of { … } }
+                remove { for (fact, elements) in branch_of { … } }
+                remove { node_states(input, report); }
+                remove { map.counts.owners = …; }
+                remove { map.counts.doubt = …; }
+                remove { map.counts.equal = …; }
+                remove { map.counts.mapper_skipped.clone_from(…); }
+                remove { (map.counts.round3, … ) = …; }
+            }
+        }
+    }
+}
+
+step "A rewrite-pattern claim rewrites no site in a step with no edit: it checks its two patterns and is empty." {
+    file "crates/semilla-verify/src/pattern.rs" {
+        remove { use std::collections::BTreeMap; }
+        in use { semilla_core::{Anchor, Claim, ClaimStatus, Segment} } { remove { Anchor } remove { Segment } }
+        remove { use crate::ExprOracle; }
+        in use { crate::checks::{Context, Outcome} } { remove { Context } }
+        remove fn matches
+        remove fn instantiate
+        remove fn strip_parens
+        remove fn canonical
+        remove fn sites
+        remove fn to_anchor
+        add { #[must_use] } before { pub fn check … }
+        in fn check {
+            remove { context: &Context<'_, impl ExprOracle + ?Sized> }
+            replace { let Some(pattern) = parse_pattern(from) else { $..e }; } => { if parse_pattern(from).is_none() { $..e } }
+            remove { let rewrite = …; }
+            remove { let listed: … ; }
+            remove { let all_sites = …; }
+            remove { let mut explains = Vec::new(); }
+            remove { let mut rewritten = Vec::new(); }
+            remove { for (index, edit) in context.edits.iter().enumerate() { … } }
+            add comment "// The step has no edit: the claim rewrites no site." before { if explains.is_empty() { … } }
+            replace { if explains.is_empty() { return outcome(ClaimStatus::Empty, explains); } } => { outcome(ClaimStatus::Empty) }
+            remove { if all_sites { … } }
+            remove { if let Some(listed) = &listed { … } }
+            remove { let mut result = …; }
+            remove { result.before = …; }
+            remove { result.after = …; }
+            remove { result }
+        }
+        rewrite { outcome($s, Vec::new()) } => { outcome($s) }
+        remove struct Rewrite
+        remove impl { Rewrite<'_, '_, E> }
+        in fn outcome {
+            remove { explains: Vec<usize> }
+            remove { explains }
+        }
+        remove mod tests
+    }
+}
+
+step "The positions pass gives no lines to an edit: the edit scopes, the edit lines, and the node pairs of a body go, and a body token is never an equal token." {
+    file "crates/semilla-verify/src/positions.rs" {
+        in use { semilla_syntax::{Edit, EditKind, Item, ItemKind, Node, NodePair, Refactor, Renames, Workspace} } { remove { Edit } remove { EditKind } remove { Node } remove { NodePair } remove { Refactor } }
+        remove struct EditLines
+        remove struct Scope
+        in impl { ItemIndex<'a> } { remove fn nested }
+        remove fn item_range
+        remove fn span
+        remove fn item_scope
+        remove fn node_scope
+        remove fn edit_scopes
+        remove fn wider_ranges
+        doc fn equal_token
+        in fn equal_token {
+            remove { node_pairs: … }
+            remove { let old_item = …; }
+            comment "The name of an item is not in the signature" => "// The name of an item is not in the signature of each kind (a field): a pair by a rename has\n// two names."
+            add comment "// The check of a step has no node pair of a body: a token in a body is not equal." before { let Some(body) = … }
+            replace { let Some(body) = item.body.as_ref().filter(|body| $c) else { $l:stmt return $r; }; if other.body.is_none() { $k } } => { if item.body.as_ref().is_some_and(|body| $c) { $k } $l $r }
+            remove { let mut chain: … ; }
+            remove { while let Some(child) = … }
+            remove { let Some(pairs) = …; }
+            remove { for (depth, node) in … false }
+        }
+        remove type RangePairs
+        in struct Trees { remove { node_pairs: … } }
+        remove struct EditScopes
+        in struct Assign {
+            remove { edits: … }
+            remove { edit_lines: … }
+            remove { scopes: … }
+            remove { own_lines: … }
+        }
+        in fn assign {
+            in let { StepOutcome { … } } { remove { edits } remove { fact_of } remove { node_pairs } remove { edit_lines } }
+            in let trees { remove { node_pairs } }
+            remove { let scopes = …; }
+            replace { scopes.slide(&mut diffs, &moves) } => { Trees::slide(&mut diffs, &moves) }
+            in let { mut state } { remove { edits } remove { edit_lines } remove { scopes } }
+            remove { state.edit_positions(); }
+            remove { state.wider_lines(); }
+        }
+    }
+    file "crates/semilla-verify/src/positions/facts.rs" {
+        remove { self.edit_lines.lines = …; }
+        remove { self.edit_lines.facts = …; }
+    }
+    file "crates/semilla-verify/src/positions/pairs.rs" {
+        in use super { remove { Lines } remove { RangePairs } remove { wider_ranges } }
+        remove { trees.node_pairs }
+        in impl { Assign<'a> } {
+            remove fn wider_lines
+            remove fn level_lines
+        }
+    }
+    file "crates/semilla-verify/src/positions/state.rs" {
+        in use { semilla_syntax::{Edit, Item, ItemKind, NodePair, Renames} } { remove { Edit } remove { NodePair } }
+        in use super { remove { EditScopes } remove { Scope } remove { edit_scopes } }
+        remove { use crate::positions::EditLines; }
+        in fn new in impl { Trees<'a> } {
+            remove { node_pairs: … }
+            remove { node_pairs }
+        }
+        replace { impl EditScopes { $..b } } => { impl Trees<'_> { $..b } }
+        text "`good` has each line of an edit. `exact` has only the lines of the changed tokens of an\nedit: a changed line in `exact` gets a fact. The lines of a moved item are good lines." => "`good` has the lines of each moved item. The check of a step has no edit list, so no line\nis an exact line of an edit."
+        in impl { EditScopes } {
+            remove fn new
+            in fn slide {
+                remove { &self }
+                remove { let mut exact: … ; }
+                remove { for scope in self.scopes.iter() … }
+                replace { exact.get(file.as_str()).unwrap_or(&none) } => { &none }
+            }
+        }
+        in fn new in impl { Assign<'a> } {
+            remove { edits: … }
+            remove { edit_lines: … }
+            remove { scopes: EditScopes }
+            remove { edits }
+            remove { edit_lines }
+            remove { scopes }
+            remove { own_lines: BTreeMap::new() }
+        }
+        in impl { Assign<'a> } { remove fn edit_positions }
+    }
+}
+
+step "The readers of the name records, the export tables, the name scopes, and the source configuration that only an edit called go." {
+    file "crates/semilla-verify/src/records.rs" {
+        remove { use semilla_core::Anchor; }
+        remove fn member_public
+        remove fn trait_item_of
+        remove fn inert_attributes
+        remove fn trait_default
+        remove fn item_of_def
+    }
+    file "crates/semilla-verify/src/reexport.rs" {
+        in use { semilla_syntax::{Item, ItemKind, Workspace} } { remove { ItemKind } }
+        remove struct NameChange
+        in impl { Exports<'a> } {
+            remove fn public_given
+            remove fn changes
+            remove fn change
+        }
+    }
+    file "crates/semilla-verify/src/sites.rs" {
+        remove fn bare_name
+        remove fn block_path
+        remove fn path_item
+        remove fn macro_call_with
+        remove fn path_name_free
+    }
+    file "crates/semilla-verify/src/srcconfig.rs" {
+        remove fn token_reader
+    }
+}
+
+step "The unit tests of the removed behavior go, and the other tests build their inputs with no edit list." {
+    file "crates/semilla-verify/src/tests.rs" {
+        remove fn each_file_spotlight_text_fits_its_fact
+        remove fn the_type_map_has_the_fields_of_a_struct_parameter
+        in fn the_final_assertion_finds_a_changed_body_with_no_owner {
+            remove { let maps = …; }
+            remove { maps: &maps }
+            remove { edits: &[] }
+            remove { owners: &[] }
+            remove { fact_of: &[] }
+        }
+        remove fn the_branch_mark_counts_the_branch_points_the_targets_and_the_exits
+        in fn the_fold_key_has_no_compiled_data_and_the_folded_fact_joins_the_compiled_labels {
+            remove { let mut fact_of = …; }
+            remove { &mut fact_of }
+            remove { assert_eq!(fact_of, …); }
+        }
+        rewrite { mirmap::MirMap::new($a, $b, &[]) } => { mirmap::MirMap::new($a, $b) }
+        remove fn a_changed_type_in_a_pattern_is_no_new_name_of_a_local
+    }
+    file "crates/semilla-verify/src/tests104.rs" {
+        remove { use crate::diffmap::call_texts_do_more; }
+        remove fn a_call_that_only_passes_the_new_argument_follows_and_a_call_that_does_more_does_not
+    }
+    file "crates/semilla-verify/src/tests120.rs" {
+        in struct Check { remove { comments: … } }
+        in fn run in impl { Check } {
+            remove { by_macro: Vec::new() }
+            remove { by_element: Vec::new() }
+            remove { comments: self.comments.clone() }
+            remove { fields: fields::BodyFields::default() }
+        }
+        in fn changed {
+            remove { fields: fields::FieldChange::default() }
+            remove { comment: false }
+            remove { members: false }
+        }
+        remove fn an_entry_whose_edits_are_each_a_plain_comment_is_no_cause_on_any_dependence
+        remove fn an_added_or_a_removed_member_is_a_cause_only_of_a_body_that_names_the_member
+    }
+    file "crates/semilla-verify/src/tests68.rs" {
+        remove { use crate::facts::const_parts; }
+        remove fn parts
+        remove fn the_value_of_a_constant_starts_after_the_top_level_equal_sign
+        remove fn a_constant_with_no_attribute_keeps_its_value_text
+    }
+    file "crates/semilla-verify/src/tests70.rs" {
+        remove const HELPER_OLD
+        remove const HELPER_NEW
+        remove const TRAIT_IMPL_OLD
+        remove const TRAIT_IMPL_NEW
+        remove const SPEAK_OLD
+        remove const SPEAK_NEW
+        remove const SPEAK_REQUIRED
+        remove fn an_attribute_that_the_compiler_keeps_on_the_item_is_no_macro
+        remove fn an_override_of_a_default_method_of_a_trait_of_another_crate_is_a_change_of_the_impl
+        remove fn an_override_with_no_record_uses_the_text_rule_and_the_record_decides_where_it_has_the_method
+        remove fn a_removed_method_whose_trait_gets_a_default_in_the_step_is_an_override_that_goes
+    }
+    file "crates/semilla-verify/src/tests98.rs" {
+        in use { semilla_core::{EntryKind, Fact, NodeMir, Position, Step} } { remove { NodeMir } remove { Step } }
+        remove { use semilla_syntax::Workspace; }
+        in fn mapped {
+            remove { let mut report = report; }
+            rewrite { report.node_mir.insert($..a); } => { }
+            remove { outcome.fact_of = …; }
+        }
+        in fn verify_empty {
+            remove { edits: Vec::new() }
+            remove { owners: Vec::new() }
+            remove { fact_of: Vec::new() }
+            remove { node_pairs: BTreeMap::default() }
+            remove { edit_lines: crate::positions::EditLines::default() }
+        }
+        in fn apply {
+            remove { let step = …; }
+            remove { let (before, after) = …; }
+            remove { &StepInput { … } }
+        }
+        remove fn each_graph_change_goes_to_the_entry_of_the_node_that_owns_its_element
+        in fn a_change_of_a_body_with_no_edit_goes_to_the_section_of_the_compiled_code_with_no_edit {
+            remove { let (mut edited, _) = …; }
+            remove { apply(&mut edited); }
+            remove { let flow = edited.report.flow.unwrap(); }
+            remove { assert_eq!(flow.no_entry, …); }
+            remove { assert_eq!(flow.cover.map(…), Some((1, 0))); }
+        }
+        remove fn a_change_with_no_owner_in_an_aligned_body_is_implicit
+    }
+}
+
+step "The reorder readers of an edit and the dead-line spans of an edit go: a fact has the ranges of its anchor." {
+    file "crates/semilla-verify/src/transforms.rs" {
+        remove { use semilla_core::EntryKind; }
+        in use { semilla_syntax::{EditKind, Workspace} } { remove { EditKind } }
+        move { use crate::{BodyComparison, BodyStatus, MirPlace, StepOutcome}; } to before { use crate::diffmap::NodeKind; } {
+            replace { crate::{BodyComparison, BodyStatus, $keep1, StepOutcome} } => { crate::$keep1 }
+        }
+        remove fn changed_by
+        remove fn reordered_types
+    }
+    file "crates/semilla-verify/src/uncompiled/spotlight.rs" {
+        in use { semilla_syntax::{Edit, Renames, Workspace} } { remove { Edit } }
+        in fn apply {
+            remove { edits: &[Edit] }
+            remove { fact_of: &[Option<usize>] }
+            in let spans { remove { edits } remove { fact_of } }
+        }
+        text "A fact with no edit has the" => "A fact has the"
+        in fn fact_spans {
+            remove { edits: &[Edit] }
+            remove { fact_of: &[Option<usize>] }
+            remove { for (edit, fact) in edits … }
+            remove { if spans.iter().any(…) { continue; } }
+        }
+    }
+}
+
+step "The views of the edits go: the flow views, the sources of the changed anchors, and the statuses of the workspace graph only read an edit." {
+    file "crates/semilla-verify/src/views.rs" {
+        replace { semilla_core::view::{FlowGraph, Status, $keep1} } => { semilla_core::view::$keep1 }
+        replace { semilla_syntax::{Edit, EditKind, $keep1} } => { semilla_syntax::$keep1 }
+        remove { use crate::StepOutcome; }
+        remove fn edit_status
+        remove fn flows
+        remove fn flow_inputs
+        doc fn graph
+        in fn graph {
+            remove { outcomes: &[StepOutcome] }
+            remove { let mut statuses: … ; }
+            remove { let mut changes: … ; }
+            remove { for outcome in outcomes { … } }
+            replace { &statuses } => { &BTreeMap::new() }
+            replace { &changes } => { &BTreeMap::new() }
+        }
+        remove fn sources
+        remove fn sources_of
+        remove fn fact_id
+    }
+    file "crates/semilla/src/app.rs" {
+        in struct CheckResult { remove { pub outcomes: … } }
+        in fn check_set_with in impl { App } {
+            replace { CheckResult { $keep1, outcomes, $keep2, $keep3 } } => { CheckResult { $keep1, $keep2, $keep3 } }
+        }
+        in fn review_parts in impl { App } {
+            remove { let mut fact_sources = …; }
+            remove { for (step, outcome) in set.steps.iter().zip(&result.outcomes) { … } }
+            remove { &result.outcomes }
+            replace { fact_sources } => { fact_sources: BTreeMap::new() }
+        }
+    }
+}
+
+step "The stored step result has a new format key: it has no edit list, no owner and no fact of an edit, no node pairs, and no MIR evidence of a node." {
+    file "crates/semilla/src/recstore.rs" {
+        text "semilla-step-1" => "semilla-step-2"
+    }
+    file "docs/design.md" changed
+}
+
+step "The time line of a step has no task for the syntax diff, and the name list of the audit loses the rows of the removed lists." {
+    file "crates/semilla/tests/pipeline99.rs" {
+        remove { "the syntax diff of the step" }
+    }
+    file "docs/name-lists.md" changed
+}

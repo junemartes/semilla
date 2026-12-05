@@ -1,0 +1,217 @@
+step "A new module defines the review view as data, and the crate exports its types so that a caller can read the view with no parse of its text." {
+    file "crates/semilla-transform/src/viewdata.rs" {
+        doc file "crates/semilla-transform/src/viewdata.rs"
+        // The data: the head and the steps; a step with its statements; a statement with its
+        // blocks and the outline of a new file; a block with its place and lines.
+        add { use std::collections::BTreeSet; … pub enum ReviewLine }
+        // The print of the data, step by step and statement by statement.
+        add { impl ReviewData … impl ReviewStatement }
+        add impl { ReviewBlock }
+        add impl { ReviewPlace }
+        add impl { LineSide }
+    }
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod viewdata; } after { mod viewcover; }
+        add { pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep}; } after { pub use viewcover::{SideLine, ViewLines}; }
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        // The view as data, in the fold mode that the caller asks for.
+        add fn review_data
+    }
+}
+
+step "The print code of the view text moves from the view into the data: the code lines of a block, the place line of a pair, and the marks of a line." {
+    move fn text in impl { Line } in file "crates/semilla-transform/src/viewlines.rs" to impl { ReviewBlock } in file "crates/semilla-transform/src/viewdata.rs" {
+        doc fn text
+        replace { pub(crate) fn text(lines: &[Line], marks: &[String], indent: usize, out: &mut String) } => { fn text(&self) -> String }
+        move { let pad = " ".repeat(indent); } to before { let margin = … } {
+            replace { indent } => { self.indent }
+        }
+        add { let place = …; let codes = …; } after { let pad = … }
+        replace { lines.iter().filter_map(|line| match line { Line::Code(_, _, text) if !text.trim().is_empty() => Some(text.len() - text.trim_start().len()), _ => None, }) } => { codes.clone().filter(|(text, _)| !text.trim().is_empty()).map(|(text, _)| text.len() - text.trim_start().len()) }
+        // The marks print only when the code lines of the block have more than one statement.
+        add { let all: BTreeSet<usize> = …; } after { let margin = … }
+        add { let marks = |marks: &[usize]| { … }; } after { let margin = … }
+        replace { let width = marks.iter().map(|mark| mark.chars().count()).max().unwrap_or(0); } => { let width = codes.map(|(_, list)| marks(list).chars().count()).max().unwrap_or(0); }
+        // The lines come from the data of the block: each kind of line of the data prints.
+        replace { let text: String = lines.iter().enumerate().map(|(k, line)| match line { $..arms }).collect(); } => { let lines: String = self.lines.iter().map(|line| match line { $..arms, ReviewLine::See { target, places } => format!("{pad}see [{target}]: {}\n", places.join(", ")), ReviewLine::Flag(flag) => format!("{pad}! {flag}\n"), }).collect(); } {
+            replace { Line::Code(sign, spot, text) } => { ReviewLine::Code { side, line, text, marks: list, .. } }
+            replace { let mark = marks.get(k).map_or_else(String::new, |mark| format!(" {mark:<width$}")); } => { let mark = if all.len() < 2 { String::new() } else { format!(" {:<width$}", marks(list)) }; }
+            replace { format!("{pad}{sign}{:>5}{mark}  {code}\n", spot.line) } => { format!("{pad}{}{line:>5}{mark}  {code}\n", side.sign()) }
+            replace { Line::Note(note) | Line::Fold(note, ..) | Line::Same(note, ..) } => { ReviewLine::Note(text) | ReviewLine::Fold { text, .. } | ReviewLine::Same { text, .. } }
+            text "{note}" => "{text}"
+        }
+        add { ReviewLine::Gap => … } before { Line::Note(note) | … }
+        replace { out.push_str(&text); } => { place + &lines }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        in fn pair_place {
+            replace { -> String } => { -> ReviewPlace }
+            remove { let (old, new) = (self.place(&record.old, true), self.place(&record.new, false)); }
+            move { let split = … else { format!("{old} -> {new}") } } => { ReviewPlace { kind: PlaceKind::Changed, old: Some(self.place(&record.old, true)), new: Some(self.place(&record.new, false)), } } to fn pair in impl { ReviewPlace } in file "crates/semilla-transform/src/viewdata.rs" {
+                rewrite { split(&$x) } => { split($x) }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/viewstmts.rs" {
+        // A line gives the numbers of its statements; the block prints them.
+        rename fn marks => line_marks
+        doc fn marks
+        in fn marks {
+            replace { lines: &[Line] } => { line: &Line }
+            replace { Vec<String> } => { Vec<usize> }
+            move { stmts.iter().fold(…) } to fn text in impl { ReviewBlock } in file "crates/semilla-transform/src/viewdata.rs" {
+                replace { stmts } => { marks }
+            }
+            rewrite { |line: &Line| $m } => { $m }
+            remove { let all: BTreeSet<usize> = …; }
+            remove { if all.len() < 2 { return Vec::new(); } }
+            replace { lines.iter().map(|line| { $..b stmts.iter().fold(…) }).collect() } => { $..b stmts } {
+                replace { of(line) } => { of }
+            }
+        }
+    }
+}
+
+step "The view writes into a builder of the data in place of a string, so that each place line and each code line keeps its kind and its numbers." {
+    add file "crates/semilla-transform/src/viewsink.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod viewsink; } after { mod viewplan; }
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        add { use crate::viewdata::ReviewLine; } after { use crate::trace::Prov; }
+        in struct View {
+            replace { pub(crate) out: String } => { pub(crate) out: crate::viewsink::Sink }
+            doc field out
+            add { pub(crate) step_of: Vec<usize> } after { pub(crate) out: String }
+        }
+        in fn written {
+            in stmt { let mut view = … } {
+                replace { String::new() } => { crate::viewsink::Sink::default() }
+            }
+            add { step_of: Vec::new() } after { out: String::new() }
+            replace { view.entry(entry, 0) } => { view.top(entry) }
+        }
+        in fn text_with {
+            replace { let (frame, out) = self.parts($f); frame + &out } => { self.data($f).text() }
+        }
+        in fn frame {
+            replace { self.parts($f).0 } => { self.data($f).frame() }
+        }
+        // The frame and the code of the view become one value: the data, with the head and the
+        // contents of each step.
+        move { fn parts … } to after { fn written … } {
+            doc fn data
+            replace { fn parts($..p) -> (String, String) } => { pub(crate) fn data($..p) -> crate::viewdata::ReviewData }
+            replace { let mut contents = String::from("\ncontents:\n"); self.entries.iter().for_each(|entry| view.contents(entry, 1, &mut contents)); (view.head() + &contents, view.out) } => { let mut data = … data }
+        }
+        // A step at the top of the intent file starts a step of the data; the entries outside
+        // each step go into one step with no text.
+        add fn top before { fn entry … }
+        in fn entry {
+            add { Entry::Step { body, .. } if depth == 0 => { … } } before { Entry::Step { text, body, .. } => … }
+            replace { let _ = writeln!(self.out, "{head}"); } => { self.out.scope(head); }
+        }
+        in fn stmt {
+            remove { let pad = "  ".repeat(depth); }
+            replace { text.iter().enumerate().for_each(…); } => { self.out.statement(stmt.id, depth, text); }
+            // The label of the first head line moves to the print of a statement.
+            move { if k == 0 { label.clone() } else { " ".repeat(label.len()) } } to fn text in impl { ReviewStatement } in file "crates/semilla-transform/src/viewdata.rs"
+        }
+        in fn removed_node {
+            replace { let _ = writeln!(self.out, "{}- {}", " ".repeat(indent), self.place(std::slice::from_ref(at), true)); } => { let place = …; self.out.place(indent, place); }
+        }
+        rewrite { let lines = by_owner.into_iter().fold(String::new(), |mut lines, (owner, $p)| { $..b let _ = writeln!(lines, "{pad}see [{owner}]: {}", places.join(", ")); lines }); self.out.push_str(&lines); } => { for (target, $p) in by_owner { $..b self.out.line(indent, ReviewLine::See { target, places }); } }
+        in fn write {
+            replace { let marks = self.line_stmts.marks(lines); Line::text(lines, &marks, indent, &mut self.out); } => { let data = lines.iter().map(|line| line.data(self.line_stmts.line_marks(line))).collect(); self.out.code(indent, data); }
+        }
+    }
+    file "crates/semilla-transform/src/viewmove.rs" {
+        replace { let _ = writeln!(self.out, "{pad}{word} {} -> {}", self.place(&record.old, true), self.place(&record.new, false)); } => { let place = …; self.out.place(indent, place); }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        add { use crate::viewdata::{PlaceKind, ReviewPlace}; } after { use crate::review::View; }
+        rewrite { let _ = writeln!(self.out, "{pad}{} {}", if old { '-' } else { '+' }, self.place(run, old)); } => { self.side_place(run, old, indent); }
+        // The place line of new or removed code, by its side.
+        add fn side_place after { fn pair_place … }
+        in fn same_site {
+            add { let text = place.text(); } after { let place = self.pair_place(record); }
+            replace { place.split(' ') } => { text.split(' ') }
+            rewrite { let _ = writeln!(self.out, "{pad}{place}"); } => { self.out.place(indent, place); }
+        }
+        replace { let _ = writeln!(self.out, "{}! {flag}", " ".repeat(indent)); } => { self.out.line(indent, crate::viewdata::ReviewLine::Flag(flag.clone())); }
+        replace { let _ = writeln!(self.out, "{}{path}", " ".repeat(indent)); } => { let place = ReviewPlace { kind: PlaceKind::File, … }; self.out.place(indent, place); }
+    }
+}
+
+step "The helpers of the view take the indent as a number in place of a pad string, because the builder keeps the indent of each block." {
+    rewrite { pad: &str } => { indent: usize }
+    rewrite { &pad } => { indent }
+    file "crates/semilla-transform/src/review.rs", "crates/semilla-transform/src/viewunit.rs", "crates/semilla-transform/src/viewcarry.rs" {
+        rewrite { let pad = " ".repeat(indent); } => { }
+    }
+}
+
+step "The view text is now written only by the print of the data, so three modules lose the import of the text writer." {
+    file "crates/semilla-transform/src/viewmove.rs", "crates/semilla-transform/src/viewstmts.rs", "crates/semilla-transform/src/viewunit.rs" {
+        rewrite { use std::fmt::Write as _; } => { }
+    }
+}
+
+step "A new Rust file in the view starts with an outline of its items and prints each of its lines, also the empty lines between two new nodes." {
+    file "crates/semilla-transform/src/review.rs" {
+        add { use semilla_syntax::rs::SyntaxKind; } after { use crate::viewplan::Plan; }
+        in fn stmt {
+            add { if let Op::AddFile { path, .. } = &stmt.op { … } }
+        }
+        // Each item at the top of a new Rust file: its kind, its name, its lines, and the
+        // first line of its doc text.
+        add fn outline
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        // Two new nodes of one statement that print as one run also print the lines between them.
+        add fn gap_lines after { fn same_site … }
+        // `last` is used again below, so the test borrows it.
+        in let next {
+            replace { last } => { last.as_ref() }
+            rewrite { $v == $b } => { *$v == $b }
+        }
+        add { let gap = last.filter(|_| next && !old).map_or(0..0, |(.., line)| line + 1..first); } after { if !next { … } }
+        in let full {
+            add { : Vec<Line> }
+            wrap { self.full(&run[0], old) } => { self.gap_lines(&run[0].0, gap).into_iter().chain(…).collect() }
+        }
+    }
+}
+
+step "The test helper of part 37 is visible to the crate and gives the verdict too, so that the new tests of part 40 compare the data with the text." {
+    file "crates/semilla-transform/src/tests_view37.rs" {
+        add { pub(crate) } before { struct Lib { … } }
+        in impl { Lib } {
+            add { pub(crate) } before { fn of … }
+            add { pub(crate) } before { fn view … }
+            move { let verdict = … view } => { self.verdict(text, fold).1 } to fn verdict in impl { Lib } after { fn view … } {
+                wrap { view } => { (verdict, …) }
+            }
+        }
+    }
+    add file "crates/semilla-transform/src/tests_part40.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part40; } after { mod tests_part39; }
+    }
+}
+
+step "The README and the GUIDE of the crate describe part 40: the view as data and the outline of a new file." {
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+}
+step "The expected texts of eight cases get the outline of a new file and the empty lines of a run of new code." {
+    file "crates/semilla/tests/cases/adverse/move_and_dead_file_stays.case" changed
+    file "crates/semilla/tests/cases/causes120/added_macro_makes_impl.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_new_bench.case" changed
+    file "crates/semilla/tests/cases/judge148/shared_file_move.case" changed
+    file "crates/semilla/tests/cases/judge148/shared_file_move_one_crate_control.case" changed
+    file "crates/semilla/tests/cases/macro_module/new_line_and_file.case" changed
+    file "crates/semilla/tests/cases/map102/macro_call_scope.case" changed
+    file "crates/semilla/tests/cases/sound111/no_std_paths.case" changed
+}
