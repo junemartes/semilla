@@ -1,0 +1,170 @@
+step "The form of a tree step keeps the review view of the library, cut at each statement, so that each reader can show the lines of a statement under it." {
+    file "crates/semilla-core/src/treeform.rs" {
+        add { pub view: Vec<ViewBlock> }
+        // ViewBlock: the lines before one statement and the lines of the statement, as the library prints them.
+        add struct ViewBlock
+        // cut: finds the head line `[N] ` of each statement of the contents and gives the blank,
+        // step, and scope lines between two statements to the second one.
+        add impl { ViewBlock } after { impl TreeForm { /// The lines of the form in the output of a reader, with no indent.
+ … } }
+        in fn the_form_has_the_result_line_the_frame_and_no_proposal {
+            add { view: Vec::new() }
+        }
+        add const VIEW
+        add fn the_view_is_cut_at_each_statement_and_keeps_each_line
+    }
+}
+
+step "The judgment gives its tail and the details of a statement as separate methods, so that the review can put them under each statement." {
+    file "crates/semilla-core/src/treejudge.rs" {
+        in fn lines in impl { Judgment } {
+            remove { let count = … ; }
+            move { out.push(format!( … )); … out } => { out.extend(self.tail()); out } to fn tail in impl { Judgment } after { pub fn lines … } {
+                add { let count = |class: CauseClass| self.differences.iter().filter(|difference| difference.class == class).count(); } before { out.push( … ); }
+                replace { out.push($f); } => { let mut out = vec![$f]; }
+            }
+        }
+        in fn lines in impl { StatementJudgment } {
+            move { let equal = … ; … std::iter::once(head).chain(equal).chain(differs).chain(notes).collect() } => { std::iter::once(head).chain(self.details().into_iter().map(|line| format!("      {line}"))).collect() } to fn details in impl { StatementJudgment } after { fn lines(&self) -> Vec<String> { let head = … } } {
+                text "      equal: " => "equal: "
+                text "      differs: " => "differs: "
+                replace { |line| format!("      {line}") } => { str::to_string }
+                remove { let notes = … ; }
+                replace { std::iter::once(head).chain(equal) } => { equal }
+                rewrite { $a.chain(notes) } => { $a.chain(self.notes.iter().cloned()) }
+            }
+        }
+    }
+}
+
+step "The form gives the review of a step: each statement with its lines and its judgment, then the map check." {
+    file "crates/semilla-core/src/treeform.rs" {
+        // review_lines: the frame, then each block with the judgment under its lines, then the tail.
+        add fn review_lines
+        add fn judgment_of
+        // tail: the tail of the judgment, or the line of a result with no compiled level.
+        add fn tail
+        // StepsReview::text: the terminal text of each step with a tree intent file.
+        add { pub struct StepsReview … impl StepsReview<'_> } before { pub struct FormTree … }
+    }
+}
+
+step "The command `semilla review` prints the review of each statement on the terminal; `--full` and the new `--folded` choose the fold, and a fold other than the default checks the stored trees again." {
+    file "crates/semilla/src/main.rs" {
+        text "With `--md`: add the change tree" => "Print each removed line of the review of each statement too (no fold of removed\ncode). With `--md`: also add the change tree"
+        add { folded: bool }
+    }
+    file "crates/semilla/src/commands_result.rs" {
+        add { fold: semilla_transform::ViewFold }
+        in fn result_command {
+            in arm { Command::Review { … } } {
+                rewrite { Command::Review { $t, $m, $h, $f, $..r } } => { Command::Review { $t, $m, $h, $f, folded, $..r } }
+                // --full folds no removed line; --folded folds large new code; else the default fold.
+                add { let fold = match (full, folded) { … }; } before { let options = … ; }
+                in let options {
+                    add { fold } after { full }
+                }
+            }
+        }
+        in fn review_command {
+            in let { ReviewOptions { … } } {
+                add { fold } after { full }
+            }
+            in let data {
+                add { mut }
+            }
+            add { if fold != semilla_transform::ViewFold::default() … print!("{}", semilla_core::treeform::StepsReview { steps: &data.report.steps }.text()); }
+        }
+    }
+    file "crates/semilla/src/app_treeform.rs" {
+        in use semilla_core::treeform {
+            add { ViewBlock } after { TreeStatement }
+        }
+        in fn tree_form {
+            add { view: ViewBlock::cut(&verdict.review().unwrap_or_default(), &frame) }
+        }
+        // put_tree_views: puts the view with the fold in each tree step of the report.
+        add fn put_tree_views
+        // tree_view: runs the check on the stored trees again and cuts its view with the fold.
+        add fn tree_view
+    }
+}
+
+step "The check of a stored step loads its trees with the method `tree_files` and builds the error of a store that is not valid in one function, because the new method `tree_view` needs both too." {
+    file "crates/semilla/src/app_treeform.rs" {
+        in use anyhow {
+            replace { {Context, $keep1, bail} } => { $keep1 }
+        }
+        in fn tree_form {
+            remove { let load = … ; }
+            rewrite { load($t) } => { self.tree_files($t) }
+            move { bail!( … ); } => { return Err(TreeStep::not_valid(step, file, &verdict)); } to fn not_valid in impl { TreeStep<'_> } before { fn reduced … } {
+                replace { bail!($..a); } => { anyhow::anyhow!($..a) }
+            }
+        }
+    }
+}
+
+step "The Markdown report has the part \"Review by statement\" before the groups: the contents with a link to each statement, and each statement with its lines in a `diff` block and its judgment." {
+    file "crates/semilla-ui/src/export.rs" {
+        add { mod md_review; }
+        add { use md_review::MdReview; }
+        add { MdReview::all(&mut out, &model); }
+    }
+    add file "crates/semilla-ui/src/export/md_review.rs"
+}
+
+step "The UI data gives each statement with its lines and its judgment, and the page shows them first in the view of the change set." {
+    file "crates/semilla-ui/src/lib.rs" {
+        add { pub mod statements; }
+    }
+    // StatementView and ViewLine: each line of the view with its sign, side, file, number, and marks.
+    add file "crates/semilla-ui/src/statements.rs"
+    file "crates/semilla-ui/src/summary.rs" {
+        add { pub statements: Vec<crate::statements::StatementView> }
+        add { statements: crate::statements::StatementView::of(report) }
+    }
+    file "crates/semilla-ui/assets/app.js" changed
+    file "crates/semilla-ui/assets/app.css" changed
+    add file "crates/semilla-ui/tests/statements.rs"
+}
+
+step "The case runner checks that the terminal text and the Markdown of `semilla review` print each signed line of the view of the step, as many times as the view." {
+    file "crates/semilla/tests/cases.rs" {
+        in const CHECKS {
+            add { "review_lines" }
+        }
+        in fn tree_case {
+            add { let output = step.all(); }
+            in let tree {
+                add { step: &output }
+            }
+            in let { (readers, matched) } {
+                replace { readers } => { (readers, review) }
+            }
+            add { for problem in review { … } }
+        }
+    }
+    file "crates/semilla/tests/casetree/mod.rs" {
+        doc file "crates/semilla/tests/casetree/mod.rs"
+        add { pub(super) step: &'w str }
+        in fn reader_problems {
+            doc fn reader_problems
+            replace { Result<Vec<String>, String> } => { Result<(Vec<String>, Vec<String>), String> }
+            replace { let mut problems = Vec::new(); } => { let (mut problems, mut review) = (Vec::new(), Vec::new()); }
+            move { std::fs::read_to_string(&md).unwrap_or_default() } => { markdown } to let markdown
+            add { review.extend(TreeCase::review_problems(self.step, &text, &markdown)); } before { text.push_str( … ); }
+            replace { Ok(problems) } => { Ok((problems, review)) }
+        }
+        // review_problems: compares the signed lines of the terminal and of the `diff` blocks with the view, as multisets.
+        add fn review_problems
+        add fn signed
+        add fn the_review_property_finds_a_missing_and_an_extra_line
+    }
+}
+
+step "The README, the agent guide, and the design describe the review of each statement." {
+    file "README.md" changed
+    file "docs/agent-guide.md" changed
+    file "docs/design.md" changed
+}

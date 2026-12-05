@@ -1,0 +1,141 @@
+step "The range of the doc lines and attributes at the start of an element moves from `Pairs` to `Els` as `head_range`, so that the pairs can get it for an old element and for a new element." {
+    file "crates/semilla-transform/src/pairs.rs" {
+        move fn head_elems in impl { Pairs } to impl { Els } in file "crates/semilla-transform/src/elems.rs" {
+            rename fn head_elems => head_range
+            add { pub(crate) } before { fn head_elems … }
+            doc fn head_range
+            remove { file: &String }
+            remove { let els = &self.old_els[file]; }
+            rewrite { els } => { self }
+            rename local at => end
+            rename local o => at
+        }
+        in fn targets in impl { Pairs } {
+            replace { self.head_elems(ofile, o) } => { self.old_els[ofile].head_range(o) }
+        }
+        remove { use semilla_syntax::rs::SyntaxKind; }
+    }
+}
+
+step "A doc line that a statement moves away from a removed element is no link of that element, and the carry of a new element starts after its leading doc lines, so that the removed item is `removed` and the item that gets the doc line is `changed`." {
+    file "crates/semilla-transform/src/pairs.rs" {
+        in fn targets in impl { Pairs } {
+            add { let moved = …; }
+            in let own {
+                replace { (file, tok) } => { image }
+                add { let (file, tok) = image; }
+                // With no image of the head, only a doc line that no statement moves is a link.
+                replace { head_child.is_none() || $c } => { match (head, head_child) { (None, _) => !moved(image), (Some(_), None) => true, (Some(_), Some(_)) => $c, } }
+            }
+        }
+        in fn carry in impl { Pairs } {
+            doc fn carry
+            replace { let el = &self.new_els[file].list[*n]; } => { let els = &self.new_els[file]; let (el, (_, body)) = (&els.list[*n], els.head_range(*n)); }
+            // The first carry after the head of the element, else the first carry of the element.
+            move { self.map.toks[file].0[el.lo..el.hi].iter().find_map(…) } => { first(body..el.hi).or_else(|| first(el.lo..el.hi)) } to let first {
+                rewrite { el.lo..el.hi } => { range }
+                wrap { self.map.toks[file].0[el.lo..el.hi].iter().find_map(…) } => { |range: std::ops::Range<usize>| { … } }
+            }
+        }
+    }
+}
+
+step "The kept-comment rule holds also when the plain comment lines above an added node are exactly the old lines, so that a different statement that changes the owner of the comment does not give it two times." {
+    file "crates/semilla-transform/src/keptcomment.rs" {
+        replace { lines.len() <= olds.len() } => { lines.len() < olds.len() }
+    }
+}
+
+step "A local scope whose name an inner statement changes finds its new node between the new twins of its old neighbors when the two places have different counts of nodes of its kind." {
+    file "crates/semilla-transform/src/eval.rs" {
+        in fn items_of in impl { Eval<'a> } {
+            comment "A local scope whose name an inner statement changes" => "// A local scope whose name an inner statement changes (the pattern of a `let`, the tree\n// of a `use`) has no new node of that name: its new node is the node of its kind at the\n// same index in the new place, when the two places have equal counts of such nodes; else\n// the one node that `Eval::between_twins` gives."
+            wrap { Scope::of_item(src, &item) } => { (ItemScope::normal_name(&name.kind, &item.name), …) }
+            replace { Vec<Scope> } => { Vec<(String, Scope)> }
+            in let j {
+                replace { |other| } => { |(_, other)| }
+            }
+            replace { (olds.len() == news.len()).then(|| news[j]) } => { if olds.len() == news.len() { return Some(news[j].1); } Eval::between_twins(&olds, &news, j) }
+        }
+        // The one new node between the twins of the old neighbors whose name holds the old name, or the reverse.
+        add fn between_twins
+    }
+}
+
+step "An `in use` scope takes a path of more than one segment, so that `in use crate::intent` names the `use` item whose tree starts with that path." {
+    file "crates/semilla-transform/src/intent.rs" {
+        // The names of a `use` path joined by `::`.
+        add fn use_path
+        in fn local_or_target in impl { Parser } {
+            replace { matches!(kind, "let" | "use") } => { kind == "let" }
+            wrap { if matches!(kind, "let" | "use") … } => { if kind == "use" && !self.is(i + 1, "{") { self.use_path(i + 1)? } else … }
+        }
+    }
+}
+
+step "An `add` with no anchor that adds a part of the node of its scope goes after the first tokens of the old scope when the new scope starts with the same tokens." {
+    file "crates/semilla-transform/src/place.rs" {
+        in fn add_found in impl { Eval<'_> } {
+            replace { { let (point, found) = self.place_and_partner(place, src, (lo, hi))?; $..r } } => { match self.place_and_partner(place, src, (lo, hi)) { Ok((point, found)) => { $..r } Err(message) => (added.place, self.prefix_point(place, src, (lo, hi)).ok_or(message)?), } }
+        }
+        // The point after the equal first tokens of the old scope, when the part is in the node of the scope.
+        add fn prefix_point after { pub(crate) fn moved_place … }
+        in fn part_of_element in impl { Eval<'_> } {
+            rewrite { let element = $e; element.map_or_else($..a) } => { $e.map_or_else($..a) }
+            move { match new.covering(lo, hi) { … }.and_then(…) } => { Eval::element_of(new, (lo, hi)) } to fn element_of in impl { Eval<'_> } before { fn part_of_element … }
+        }
+    }
+}
+
+step "The review view names the lines that a statement writes in a `see` line, and it gives one line to the data files of a step." {
+    file "crates/semilla-transform/src/review.rs" {
+        in use crate::pairs { add { At } before { Pairs } }
+        add { use crate::trace::Prov; }
+        add fn plus
+        in fn contents in impl { View<'_> } {
+            in arm { Entry::Step { text, body } } {
+                replace { (body.as_slice(), depth) } => { return self.step_contents(body, depth, out); }
+            }
+        }
+        // One line for more than one `file "P" changed` of a step: the numbers, the folder, the sum of the counts.
+        add fn step_contents
+        // The new lines of the tokens that the statement writes, moves, or copies.
+        add fn stmt_place
+        in fn see in impl { View<'_> } {
+            // A see line keeps each run of the lines of its statement: only the place of a pair has a label to cut.
+            add {
+                // The place of a pair has a label after its lines; the lines of a statement have none.
+                let lines = |place: String| place.split(' ').next().unwrap_or_default().to_string();
+            } before { let side = …; }
+            remove { let place = side … .join(" "); }
+            rename local side => place
+            wrap { self.place(&record.old, true) } => { lines(…) }
+            wrap { self.place(&record.new, false) } => { self.stmt_place(&record.new, stmt).unwrap_or_else(|| lines(…)) }
+        }
+    }
+}
+
+step "The tests of part 38 are in a new test file, and the guide and the README describe the new rules." {
+    add file "crates/semilla-transform/src/tests_part38.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod tests_part38; }
+    }
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
+
+step "The expected texts of eleven cases follow the new pairs and the new `see` lines; the dogfood set gets the row of one more pull request." {
+    add file "crates/semilla-transform/tests/dogfood/286.intent"
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed
+    file "crates/semilla/tests/cases/adverse/o_attr_macro_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_derive_order.case" changed
+    file "crates/semilla/tests/cases/causes124/removed_methods_siblings.case" changed
+    file "crates/semilla/tests/cases/expand_default/attr_macro_moves.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_moved_into_new_function.case" changed
+    file "crates/semilla/tests/cases/map92/pair_fails_check.case" changed
+    file "crates/semilla/tests/cases/map92/pair_passes_check.case" changed
+    file "crates/semilla/tests/cases/r72/g2_attr_macro_after_derive.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target_inner.case" changed
+    file "crates/semilla/tests/cases/tree142/method_moves_renamed.case" changed
+}
