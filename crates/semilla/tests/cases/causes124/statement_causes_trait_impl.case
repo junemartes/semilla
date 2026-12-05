@@ -85,7 +85,8 @@ step "Move the methods of Cart into the new trait Basket, with tax and price." {
     in impl { Cart } {
         rewrite { pub } => { }
         in fn total {
-            wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + tax(sum) }
+            wrap { self.items.iter() … () } => { let sum: u32 = … ; }
+            add { sum + tax(sum) } after { self.items.iter() … () }
         }
         in fn count {
             wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }
@@ -104,13 +105,13 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 7 statements, 0 false, 1 possibly coarse; 0 errors of the intent file; 0 files differ; 1 quality note
+  result: EQUAL: 8 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
   measure: changed one to one 6 (own tokens 6); groups 2 (1 to 1, 1 to 1); added 4; removed 0; moved 1; copied 0
-  changed lines by unit: added 8, group 7, one to one 7; tokens outside a unit that is not kept: 0; coarse units 1 (unique alignment 0)
+  changed lines by unit: added 8, group 7, one to one 7; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 7 statements (add 1, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -9 +11, moved 0, copied 0
+review: 1 files; 8 statements (add 2, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -9 +11, moved 0, copied 0
 flags: none
 
 contents:
@@ -118,10 +119,11 @@ step "Move the methods of Cart into the new trait Basket, with tax and price."
   [1] add trait Basket  (new 6)
   [2] replace { impl $keep1 } => { impl Basket for $keep1 }  (changed -3 +5)
   [3] rewrite { pub } => { }  (changed -4 +0)
-  [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + …  (new 1, changed -0 +1)
-  [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }  (new 1)
-  [6] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first …  (changed -1 +4)
-  [7] replace { self.items.last().copied().unwrap_or(0) } => { tax(self.items.iter().c …  (changed -1 +1)
+  [4] wrap { self.items.iter() … () } => { let sum: u32 = … ; }  (changed -0 +1)
+  [5] add { sum + tax(sum) } after { self.items.iter() … () }  (new 1)
+  [6] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }  (new 1)
+  [7] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first …  (changed -1 +4)
+  [8] replace { self.items.last().copied().unwrap_or(0) } => { tax(self.items.iter().c …  (changed -1 +1)
 
 step "Move the methods of Cart into the new trait Basket, with tax and price."
   [1] add trait Basket
@@ -179,17 +181,18 @@ step "Move the methods of Cart into the new trait Basket, with tax and price."
             38      tax(self.items.iter().copied().max().unwrap_or(0))
             39  }
     in fn total
-      [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + tax(sum) }
+      [4] wrap { self.items.iter() … () } => { let sum: u32 = … ; }
           src/lib.rs:15 impl Cart > fn total -> src/lib.rs:22 impl Basket for Cart > fn total
           +   22  let sum: u32 = self.items.iter().map(|n| price(*n)).sum();
+      [5] add { sum + tax(sum) } after { self.items.iter() … () }
           + src/lib.rs:23 impl Basket for Cart > fn total
           +   23  sum + tax(sum)
     in fn count
-      [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }
+      [6] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }
           + src/lib.rs:27 impl Basket for Cart > fn count
           +   27  if self.items.is_empty() { 0 } else { self.items.len() }
     in fn first
-      [6] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first() { Some(n) =>
+      [7] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first() { Some(n) =>
           price(*n), None => 0, } }
           src/lib.rs:23 impl Cart > fn first -> src/lib.rs:31-34 impl Basket for Cart > fn first
           -   23  self.items.first().copied().unwrap_or(0)
@@ -198,7 +201,7 @@ step "Move the methods of Cart into the new trait Basket, with tax and price."
           +   33      None => 0,
           +   34  }
     in fn last
-      [7] replace { self.items.last().copied().unwrap_or(0) } => {
+      [8] replace { self.items.last().copied().unwrap_or(0) } => {
           tax(self.items.iter().copied().max().unwrap_or(0)) }
           src/lib.rs:27 impl Cart > fn last -> src/lib.rs:38 impl Basket for Cart > fn last
           -   27  self.items.last().copied().unwrap_or(0)
@@ -210,18 +213,19 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 7 statements, 0 false, 1 possibly coarse; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 7 statements (add 1, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -9 +11, moved 0, copied 0
+  result: EQUAL: 8 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
+  review: 1 files; 8 statements (add 2, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -9 +11, moved 0, copied 0
   flags: none
   contents:
   step "Move the methods of Cart into the new trait Basket, with tax and price."
     [1] add trait Basket  (new 6)
     [2] replace { impl $keep1 } => { impl Basket for $keep1 }  (changed -3 +5)
     [3] rewrite { pub } => { }  (changed -4 +0)
-    [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + …  (new 1, changed -0 +1)
-    [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }  (new 1)
-    [6] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first …  (changed -1 +4)
-    [7] replace { self.items.last().copied().unwrap_or(0) } => { tax(self.items.iter().c …  (changed -1 +1)
+    [4] wrap { self.items.iter() … () } => { let sum: u32 = … ; }  (changed -0 +1)
+    [5] add { sum + tax(sum) } after { self.items.iter() … () }  (new 1)
+    [6] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }  (new 1)
+    [7] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first …  (changed -1 +4)
+    [8] replace { self.items.last().copied().unwrap_or(0) } => { tax(self.items.iter().c …  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 29 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
@@ -305,6 +309,22 @@ step 0  "the change"
         public API: `shop::Cart::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
         public API: `<shop::Cart as shop::Basket>::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
     [5] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `<shop::Cart as shop::Basket>::total` (src/lib.rs:21): graph changes: +1 call, +1 check, +1 panic, +4 arrows, −1 arrow; MIR changes
+              + call `shop::tax` (src/lib.rs:23)
+              + arrow call `shop::tax` (src/lib.rs:23) → check `overflow: sum + tax(sum)` (src/lib.rs:23) (return)
+              + check `overflow: sum + tax(sum)` (src/lib.rs:23)
+              + arrow check `overflow: sum + tax(sum)` (src/lib.rs:23) → return (src/lib.rs:24) (ok)
+              + arrow check `overflow: sum + tax(sum)` (src/lib.rs:23) → panic `overflow` (src/lib.rs:23) (fail)
+              + panic `overflow` (src/lib.rs:23)
+              + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, <shop::Cart as shop::Basket>::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:22) → call `shop::tax` (src/lib.rs:23) (return)
+              − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, <shop::Cart as shop::Basket>::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-15) → return (src/lib.rs:-16) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `<shop::Cart as shop::Basket>::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `shop::Cart::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `<shop::Cart as shop::Basket>::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`)
+    [6] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<shop::Cart as shop::Basket>::count` (src/lib.rs:26): graph changes: +1 branch, +1 call, +4 arrows, −1 arrow; MIR changes
               + call `alloc::vec::Vec::<u32>::is_empty` (src/lib.rs:27)
               + arrow call `alloc::vec::Vec::<u32>::is_empty` (src/lib.rs:27) → branch `self.items.is_empty()` (src/lib.rs:27) (return)
@@ -319,7 +339,7 @@ step 0  "the change"
         public API: `<shop::Cart as shop::Basket>::count` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`)
         public API: `shop::Cart::count` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`)
         public API: `<shop::Cart as shop::Basket>::count` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`)
-    [6] 1 body: 0 with equal compiled code, 1 with a compiled difference
+    [7] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<shop::Cart as shop::Basket>::first` (src/lib.rs:30): graph changes: +1 branch, +1 call, −2 calls, +4 arrows, −3 arrows; MIR changes
               + branch `self.items.first()` (src/lib.rs:31)
               + arrow branch `self.items.first()` (src/lib.rs:31) → return (src/lib.rs:35) (core::option::Option::None)
@@ -338,7 +358,7 @@ step 0  "the change"
         public API: `<shop::Cart as shop::Basket>::first` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::first`)
         public API: `shop::Cart::first` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::first`)
         public API: `<shop::Cart as shop::Basket>::first` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::first`)
-    [7] 1 body: 0 with equal compiled code, 1 with a compiled difference
+    [8] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<shop::Cart as shop::Basket>::last` (src/lib.rs:37): graph changes: +3 calls, −1 call, 1 changed call target, +5 arrows, −3 arrows; MIR changes
               + call `core::slice::<impl [u32]>::iter` (src/lib.rs:38)
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:38) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:38) (return)
@@ -362,7 +382,7 @@ step 0  "the change"
   map check: 4 compiled difference(s): 4 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-result: accepted · 1 step · 7 statements
+result: accepted · 1 step · 8 statements
 
 ~ change set
 └─ ~ step 0 "Move the methods of Cart into the new trait Basket, with tax and price."
@@ -376,22 +396,25 @@ result: accepted · 1 step · 7 statements
    │  ├─ ~ changed src/lib.rs:18-20 fn count -> src/lib.rs:26-28 fn count
    │  ├─ ~ changed src/lib.rs:22-24 fn first -> src/lib.rs:30-35 fn first
    │  └─ ~ changed src/lib.rs:26-28 fn last -> src/lib.rs:37-39 fn last
-   ├─ ~ [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + tax(sum) }   (2 bodies: 1 with equal compiled code, 1 with a compiled difference)
+   ├─ ~ [4] wrap { self.items.iter() … () } => { let sum: u32 = … ; }   (2 bodies: 1 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
    │  ├─ ~ changed src/lib.rs:14-16 fn total -> src/lib.rs:21-24 fn total
-   │  ├─ ~ changed src/lib.rs:15-15 expr `self.items.iter( …` -> src/lib.rs:22-22 stmt `let sum: u32 = self …`
+   │  └─ ~ changed src/lib.rs:15-15 expr `self.items.iter( …` -> src/lib.rs:22-22 stmt `let sum: u32 = self …`
+   ├─ ~ [5] add { sum + tax(sum) } after { self.items.iter() … () }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
+   │  ├─ ~ changed src/lib.rs:14-16 fn total -> src/lib.rs:21-24 fn total
    │  └─ + added src/lib.rs:23-23 expr `sum + tax(sum)`
-   ├─ ~ [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   ├─ ~ [6] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
    │  ├─ ~ changed src/lib.rs:18-20 fn count -> src/lib.rs:26-28 fn count
    │  ├─ + added src/lib.rs:27-27 expr `if self.items.is_empty …`
    │  ├─ + added src/lib.rs:27-27 expr `0`
    │  └─ → moved src/lib.rs:19-19 expr `self.items.len( …` -> src/lib.rs:27-27 expr `self.items.len( …`
-   ├─ ~ [6] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first() { Some(n) => price(*n), None => 0, } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   ├─ ~ [7] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first() { Some(n) => price(*n), None => 0, } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
    │  ├─ ~ changed src/lib.rs:22-24 fn first -> src/lib.rs:30-35 fn first
    │  └─ ~ group src/lib.rs:23-23 expr `self.items.first( …` -> src/lib.rs:31-34 expr `match self.items.first …`
-   └─ ~ [7] replace { self.items.last().copied().unwrap_or(0) } => { tax(self.items.iter().copied().max().unwrap_or(0)) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   └─ ~ [8] replace { self.items.last().copied().unwrap_or(0) } => { tax(self.items.iter().copied().max().unwrap_or(0)) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
       ├─ ~ changed src/lib.rs:26-28 fn last -> src/lib.rs:37-39 fn last
       └─ ~ group src/lib.rs:27-27 expr `self.items.last( …` -> src/lib.rs:38-38 expr `tax(self.items. …`
