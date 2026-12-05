@@ -1,0 +1,82 @@
+note: R150-1: the build script gives the crate a variable with the path of its output folder; a body reads it with `env!`; the step changes only the build script; the two versions build at one place, so the body has equal compiled code
+must_match: map check: 0 compiled difference\(s\)
+must_not_match: `place::made_dir`
+command: verify
+=== both Cargo.toml
+[package]
+name = "place"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+=== old build.rs
+fn main() {
+    let out = std::env::var("OUT_DIR").unwrap();
+    println!("cargo:rustc-env=MADE_DIR={out}");
+}
+=== new build.rs
+fn main() {
+    let out = std::env::var("OUT_DIR").unwrap();
+    println!("cargo:rustc-env=MADE_DIR={out}");
+    println!("cargo:rerun-if-changed=build.rs");
+}
+=== both src/lib.rs
+pub fn made_dir() -> &'static str {
+    env!("MADE_DIR")
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The build script runs again only when it changes." {
+    add { println!("cargo:rerun-if-changed=build.rs"); }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "The build script runs again only when it changes."
+  [1] add { println!("cargo:rerun-if-changed=build.rs"); }  (new 1)
+
+step "The build script runs again only when it changes."
+  [1] add { println!("cargo:rerun-if-changed=build.rs"); }
+      + build.rs:4 fn main
+      +    4  println!("cargo:rerun-if-changed=build.rs");
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+! build code changed in step 0 (build.rs). The check ran it in the sandbox. It can change each result from step 0 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "The build script runs again only when it changes."
+    [1] add { println!("cargo:rerun-if-changed=build.rs"); }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement · build code changed from step 0
+
+~ change set
+└─ ~ step 0 "The build script runs again only when it changes."
+   └─ ~ [1] add { println!("cargo:rerun-if-changed=build.rs"); }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed build.rs:1-4 fn main -> build.rs:1-5 fn main
+      └─ + added build.rs:4-4 stmt `println!("cargo:rerun-if-changed=build.rs");`
+

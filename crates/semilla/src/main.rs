@@ -26,6 +26,7 @@ mod mcp;
 mod num;
 mod onestep;
 mod oracle;
+mod place;
 mod recstore;
 mod relocate;
 mod store;

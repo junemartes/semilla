@@ -1006,12 +1006,12 @@ impl NormalOracle {
             note_sandbox(&cache);
             return read_cached(&cache);
         }
-        let build_dir = base.join(&name);
         let records = base.join(format!("{name}-records"));
         // The sandbox write set of the build is the target folder and the records folder. For a
         // tree with changed build code, the two are in the separate folder set.
-        let target = root.join("target").join(&name);
-        std::fs::create_dir_all(root.join("target"))?;
+        // [R150-1] The build folder and the target folder of the set build at one place.
+        let place = crate::place::Place::take(&self.repo.cache_dir(), &name, &base.join(&name), &root.join("target").join(&name))?;
+        let (build_dir, target) = (place.build(), place.target());
         let started = std::time::Instant::now();
         self.repo.checkout_build(&build_dir, tree)?;
         let keys = base.join(format!("{name}-records.bodies"));
@@ -1044,6 +1044,7 @@ impl NormalOracle {
         if let Some(split) = semilla_normal::cargo::take_driver_split(&target) {
             split_line(&format!("cargo check {name} of tree {}", &tree[..8.min(tree.len())]), &split);
         }
+        place.end()?;
         remove_cache(&cache);
         store.create(&cache)?;
         // The cache gets only the record file of each unit of this build (design 28.8). Each
