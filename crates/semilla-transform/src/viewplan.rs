@@ -81,23 +81,31 @@ impl<'a> Plan<'a> {
     /// True if the plain comments of a pair outside its child elements differ.
     fn own_comments_change(pairs: &Pairs, record: &Record) -> bool {
         let ((ofile, o), (nfile, n)) = (&record.old[0], &record.new[0]);
-        let own = |old: bool, file: &str, i: usize| {
-            let els = if old { &pairs.old_els[file] } else { &pairs.new_els[file] };
+        let texts = |old: bool, file: &str, i: usize| {
             let src = if old { &pairs.map.old[file] } else { &pairs.map.new[file] };
-            let el = &els.list[i];
-            let children: Vec<(usize, usize)> = (i + 1..els.list.len())
-                .take_while(|k| els.list[*k].start < el.end)
-                .filter(|k| els.list[*k].parent == Some(i))
-                .map(|k| (els.list[k].start, els.list[k].end))
-                .collect();
-            src.tokens
-                .comments
-                .iter()
-                .filter(|c| el.start <= c.start && c.end <= el.end && !children.iter().any(|(a, b)| *a <= c.start && c.end <= *b))
-                .map(|c| c.text.clone())
+            Plan::own_spans(pairs, (old, file, i), src.tokens.comments.iter().map(|c| (c.start, c.end)))
+                .into_iter()
+                .map(|k| src.tokens.comments[k].text.clone())
                 .collect::<Vec<String>>()
         };
-        own(true, ofile, *o) != own(false, nfile, *n)
+        texts(true, ofile, *o) != texts(false, nfile, *n)
+    }
+
+    /// The indexes of the byte ranges of `spans` that lie inside element `i` of a side and
+    /// inside no child element of it.
+    fn own_spans(pairs: &Pairs, (old, file, i): Side<'_>, spans: impl Iterator<Item = (usize, usize)>) -> Vec<usize> {
+        let els = if old { &pairs.old_els[file] } else { &pairs.new_els[file] };
+        let el = &els.list[i];
+        let children: Vec<(usize, usize)> = (i + 1..els.list.len())
+            .take_while(|k| els.list[*k].start < el.end)
+            .filter(|k| els.list[*k].parent == Some(i))
+            .map(|k| (els.list[k].start, els.list[k].end))
+            .collect();
+        spans
+            .enumerate()
+            .filter(|(_, (start, end))| el.start <= *start && *end <= el.end && !children.iter().any(|(a, b)| a <= start && end <= b))
+            .map(|(k, _)| k)
+            .collect()
     }
 
     fn stmts_of(pairs: &Pairs, record: &Record) -> BTreeSet<usize> {
@@ -123,7 +131,27 @@ impl<'a> Plan<'a> {
                 Prov::Made(stmt) if stmt != 0 => Some(stmt),
                 _ => None,
             });
-        let own: BTreeSet<usize> = removed.chain(made).collect();
+        // The statements that remove or write a plain comment unit of the pair outside its
+        // children and no token of the pair: a `text` or a `comment` statement on such a
+        // comment. A statement that adds or removes code with its comments shows that code.
+        let token_stmts: BTreeSet<usize> = (oe.list[*o].lo..oe.list[*o].hi)
+            .filter_map(|k| pairs.map.deleters[ofile].0[k])
+            .chain((ne.list[*n].lo..ne.list[*n].hi).filter_map(|k| match pairs.map.toks[nfile].0[k] {
+                Prov::Made(stmt) => Some(stmt),
+                _ => None,
+            }))
+            .collect();
+        let units = |old: bool, file: &str, i: usize| {
+            let src = if old { &pairs.map.old[file] } else { &pairs.map.new[file] };
+            Plan::own_spans(pairs, (old, file, i), src.tokens.comment_units().into_iter())
+        };
+        let removed_units = units(true, ofile, *o).into_iter().filter_map(|k| pairs.map.deleters[ofile].1[k]);
+        let made_units = units(false, nfile, *n).into_iter().filter_map(|k| match pairs.map.toks[nfile].1[k] {
+            Prov::Made(stmt) if stmt != 0 => Some(stmt),
+            _ => None,
+        });
+        let comment_only = removed_units.chain(made_units).filter(|stmt| !token_stmts.contains(stmt));
+        let own: BTreeSet<usize> = removed.chain(made).chain(comment_only).collect();
         if own.is_empty() { stmts } else { own }
     }
 

@@ -279,6 +279,17 @@ impl ReviewBlock {
 }
 
 impl ReviewPlace {
+    /// The place of removed code (`old`) or of new code: `FILE:LINES LABEL` on its side.
+    #[must_use]
+    pub fn side(at: String, old: bool) -> ReviewPlace {
+        let (kind, old, new) = if old {
+            (PlaceKind::Removed, Some(at), None)
+        } else {
+            (PlaceKind::Added, None, Some(at))
+        };
+        ReviewPlace { kind, old, new }
+    }
+
     /// The text of the place line with no indent.
     #[must_use]
     pub fn text(&self) -> String {

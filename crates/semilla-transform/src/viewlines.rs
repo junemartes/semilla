@@ -1,14 +1,13 @@
 //! The lines of code of the review view: a line diff of two runs of lines with a context of
 //! kept lines, and the text of the lines with a sign and a line number.
 
+use std::collections::BTreeMap;
+
 use crate::pairs::Lcs;
+use crate::textdiff::TextDiff;
 
 /// The kept lines that the view shows on each side of a changed line.
 const CONTEXT: usize = 2;
-
-/// The largest product of the line counts that the diff aligns. Above it, each line between
-/// the equal start and the equal end of the two runs is removed and added.
-const ALIGN_LIMIT: usize = 4_000_000;
 
 /// One line of the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,14 +85,24 @@ impl LineDiff<'_> {
             .take_while(|k| eq(a.len() - k, b.len() - k))
             .count();
         let (mid_a, mid_b) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
-        let matched = if mid_a.len() * mid_b.len() <= ALIGN_LIMIT {
+        let matched = if mid_a.len() * mid_b.len() <= crate::textdiff::ALIGN_LIMIT {
             Lcs {
                 k: mid_a.len(),
                 m: mid_b.len(),
             }
             .run(|i, j| eq(head + i, head + j))
         } else {
-            Vec::new()
+            let mut ids: BTreeMap<&str, usize> = BTreeMap::new();
+            let lines: Vec<usize> = mid_a
+                .iter()
+                .chain(mid_b)
+                .map(|line| {
+                    let next = ids.len();
+                    *ids.entry(line.trim()).or_insert(next)
+                })
+                .collect();
+            let (ia, ib) = lines.split_at(mid_a.len());
+            TextDiff::matched_by(ia, ib, |i, j| eq(head + i, head + j))
         };
         let kept = |j: usize| (' ', b0 + j, b[j].as_str());
         let mut at = (head, head);

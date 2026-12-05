@@ -2389,3 +2389,54 @@ by chance.
 
 - Point 5 (sites in code that goes or comes), the view points 6 to 8d, and the forms of group C:
   the part stopped at the limit of its context.
+
+## Part 42
+
+### A changed text file prints its minimal line diff
+
+- **Rule:** the lines of a `file "P" changed` statement (and of each diff of the view) are the
+  changed lines of a minimal line diff of the two texts, with the folds of the view. The view
+  uses the split of the text diff of the property "the view prints each changed line"
+  (`textdiff.rs`, `TextDiff::matched_by`) with its own equality of two lines (equal text with no
+  spaces at the start and at the end). Before, a part above the limit of one common run
+  (4,000,000 for the product of the line counts) printed each line between the equal start and
+  the equal end as removed and added.
+- **Example:** a change of 36 lines in a text file of 17,800 lines prints 36 signed lines (before:
+  6,353 removed and 6,452 added lines).
+
+### The comment lines that a `text` statement writes print under it
+
+- **Rule:** the statements of a changed pair are the statements that make or remove its own
+  tokens, and the statements that make or remove its own plain comment units (outside its
+  children) and no token of the pair. A statement that adds code with its comments shows that
+  code as new. So a `text` statement that
+  changes the comment above a match arm that two other statements change is a statement of the
+  pair, and its comment lines print under it with a sign (before: "no own lines", the lines
+  printed as kept lines under a different statement, and the property of the view lines failed).
+
+### Code that moves out of a pair prints one time
+
+- **Rule:** a moved or a copied unit whose old side lies inside a changed pair and whose new side
+  lies outside the pair, or the reverse, is a carried unit of the pair when the other side is in
+  a different file, or when the unit moves with the same text (it does not change on the way, and
+  no line of it is a line of the text diff): the diff of the pair leaves out its lines. When a
+  different statement carries a unit with the same text, that statement prints it at its new
+  place, and the pair prints one line for each such statement:
+  `… 10 lines, moved to FILE:LINES LABEL under [92] …`. A unit that changes on the way stays in
+  the diff of the pair, so each of its changed lines prints one time. Before, a carried unit had to
+  be in a different file, so the old lines of a run of statements that moves into a new function
+  of the same file printed as removed lines under the statement of the pair.
+
+### The review data
+
+- `ReviewPlace::side(at, old)` is the one constructor of the place of removed code (`old`) or of
+  new code.
+
+### Not built in this part
+
+- The doc line that a `remove fn` takes away and a `doc fn` writes again at the same text place
+  prints as removed and as new: the view follows the statements, and a form that moves one line
+  of a doc run does not exist.
+- Point 3b in part: moved lines that change on the way into an added `impl`, the "kept inside"
+  fragments, and the outline of a new file; points 4, 5, 5a, 5b (iii); groups B and C: the part
+  stopped at the limit of its context.
