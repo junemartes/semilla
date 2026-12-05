@@ -1,8 +1,6 @@
 //! The tests of the review view: each new line prints, each changed line prints under the
 //! statement that changes it, and each place of a statement prints its lines.
 
-use std::collections::BTreeMap;
-
 use crate::files::Files;
 use crate::mapping::Mapping;
 use crate::viewfold::ViewFold;
@@ -15,7 +13,12 @@ pub(crate) struct Lib {
 
 impl Lib {
     pub(crate) fn of(old: &str, new: &str) -> Lib {
-        let files = |text: &str| Files::from_texts(BTreeMap::from([("src/lib.rs".to_string(), text.to_string())]));
+        Lib::trees(&[("src/lib.rs", old)], &[("src/lib.rs", new)])
+    }
+
+    /// Two trees with the files of each list: the path and the text of each file.
+    pub(crate) fn trees(old: &[(&str, &str)], new: &[(&str, &str)]) -> Lib {
+        let files = |list: &[(&str, &str)]| Files::from_texts(list.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())).collect());
         Lib {
             old: files(old),
             new: files(new),

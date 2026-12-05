@@ -343,11 +343,7 @@ impl View<'_> {
     /// The place and the lines of one removed node, with each line that the view shows already
     /// left out.
     fn removed_node(&mut self, at: &(String, usize), indent: usize) {
-        let place = crate::viewdata::ReviewPlace {
-            kind: crate::viewdata::PlaceKind::Removed,
-            old: Some(self.place(std::slice::from_ref(at), true)),
-            new: None,
-        };
+        let place = crate::viewdata::ReviewPlace::side(self.place(std::slice::from_ref(at), true), true);
         self.out.place(indent, place);
         let lines = self.full(at, true);
         let lines = self.once(lines);

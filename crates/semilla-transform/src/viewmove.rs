@@ -38,11 +38,11 @@ const HEADS: &[&str] = &["fn", "for", "while", "loop", "|", "||"];
 impl View<'_> {
     /// The header and the code of a moved or a copied unit.
     pub(crate) fn moved(&mut self, record: &Record, stmt: usize, indent: usize) -> Vec<Line> {
-        let word = if record.kind == crate::pairs::Kind::Moved { "moved" } else { "copied" };
+        let moved = record.kind == crate::pairs::Kind::Moved;
         let paths = (self.flags.place(&record.old[0], true), self.flags.place(&record.new[0], false));
         if self.last_move.as_ref() != Some(&(stmt, paths.clone())) {
             let place = crate::viewdata::ReviewPlace {
-                kind: if word == "moved" {
+                kind: if moved {
                     crate::viewdata::PlaceKind::Moved
                 } else {
                     crate::viewdata::PlaceKind::Copied
@@ -54,7 +54,7 @@ impl View<'_> {
         }
         self.last_move = Some((stmt, paths));
         let count = self.span(&record.old, true).len();
-        if word == "moved" {
+        if moved {
             self.counts.moved += count;
         } else {
             self.counts.copied += count;

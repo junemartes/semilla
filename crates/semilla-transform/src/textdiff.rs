@@ -8,6 +8,8 @@
 //!   above the limit is split at the lines that occur one time on each side and
 //!   whose order both sides keep (the longest such chain), and each part between two such lines
 //!   is a diff of its own. A part above the limit with no such line is changed whole.
+//! - The view uses the same split with its own equality of two lines (`TextDiff::matched_by`),
+//!   so a small change of a large text file is a small diff in the view too.
 
 use std::collections::BTreeMap;
 
@@ -22,10 +24,12 @@ pub(crate) struct TextDiff {
     pub(crate) new: Vec<bool>,
 }
 
-/// The line ids of the two texts: equal lines have equal ids.
-struct Part<'a> {
+/// The line ids of the two texts (equal lines have equal ids), and the rule that two lines
+/// with equal ids must also meet to be a pair (by their indexes).
+struct Part<'a, F> {
     a: &'a [usize],
     b: &'a [usize],
+    eq: F,
 }
 
 impl TextDiff {
@@ -44,26 +48,34 @@ impl TextDiff {
             old: vec![true; a.len()],
             new: vec![true; b.len()],
         };
-        let part = Part { a: &a, b: &b };
-        for (i, j) in part.matched((0, a.len()), (0, b.len())) {
+        for (i, j) in TextDiff::matched_by(&a, &b, |_, _| true) {
             diff.old[i] = false;
             diff.new[j] = false;
         }
         diff
     }
+
+    /// The pairs of equal lines of two lists of line ids, in order: two lines are equal when
+    /// their ids are equal and `eq` holds for their indexes.
+    pub(crate) fn matched_by(a: &[usize], b: &[usize], eq: impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
+        Part { a, b, eq }.matched((0, a.len()), (0, b.len()))
+    }
 }
 
-impl Part<'_> {
+impl<F: Fn(usize, usize) -> bool> Part<'_, F> {
+    /// True if line `i` of the old side and line `j` of the new side are equal.
+    fn same(&self, i: usize, j: usize) -> bool {
+        self.a[i] == self.b[j] && (self.eq)(i, j)
+    }
+
     /// The pairs of equal lines of the two ranges, in order.
     fn matched(&self, (alo, ahi): (usize, usize), (blo, bhi): (usize, usize)) -> Vec<(usize, usize)> {
         if (ahi - alo) * (bhi - blo) <= ALIGN_LIMIT {
             return self.middle((alo, ahi), (blo, bhi));
         }
-        let head = (0..(ahi - alo).min(bhi - blo)).take_while(|k| self.a[alo + k] == self.b[blo + k]).count();
+        let head = (0..(ahi - alo).min(bhi - blo)).take_while(|k| self.same(alo + k, blo + k)).count();
         let (alo, blo) = (alo + head, blo + head);
-        let tail = (1..=(ahi - alo).min(bhi - blo))
-            .take_while(|k| self.a[ahi - k] == self.b[bhi - k])
-            .count();
+        let tail = (1..=(ahi - alo).min(bhi - blo)).take_while(|k| self.same(ahi - k, bhi - k)).count();
         let (ahi, bhi) = (ahi - tail, bhi - tail);
         let start = (0..head).map(|k| (alo - head + k, blo - head + k));
         let end = (0..tail).map(|k| (ahi + k, bhi + k));
@@ -79,7 +91,7 @@ impl Part<'_> {
             return Vec::new();
         }
         if k * m <= ALIGN_LIMIT {
-            let lcs = Lcs { k, m }.run(|i, j| self.a[alo + i] == self.b[blo + j]);
+            let lcs = Lcs { k, m }.run(|i, j| self.same(alo + i, blo + j));
             return lcs.into_iter().map(|(i, j)| (alo + i, blo + j)).collect();
         }
         let anchors = self.anchors((alo, ahi), (blo, bhi));
@@ -116,10 +128,11 @@ impl Part<'_> {
                 let (nb, j) = cb.get(id)?;
                 (*n == 1 && *nb == 1).then_some((alo + i, blo + j))
             })
+            .filter(|(i, j)| (self.eq)(*i, *j))
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect();
-        Part::chain(&unique)
+        Self::chain(&unique)
     }
 
     /// The longest chain of pairs, sorted by the old line, whose new lines grow.

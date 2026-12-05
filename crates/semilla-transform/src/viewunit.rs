@@ -194,20 +194,7 @@ impl View<'_> {
 
     /// Writes the place line of new (`+`) or removed (`-`) code.
     fn side_place(&mut self, run: &[At], old: bool, indent: usize) {
-        let at = Some(self.place(run, old));
-        let place = if old {
-            ReviewPlace {
-                kind: PlaceKind::Removed,
-                old: at,
-                new: None,
-            }
-        } else {
-            ReviewPlace {
-                kind: PlaceKind::Added,
-                old: None,
-                new: at,
-            }
-        };
+        let place = ReviewPlace::side(self.place(run, old), old);
         self.out.place(indent, place);
     }
 
