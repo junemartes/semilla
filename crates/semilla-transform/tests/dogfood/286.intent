@@ -1,0 +1,136 @@
+step "The review data of a change set comes from `NetMap`, the composed token origins of the tree intent files of its steps (R144-7)." {
+    add file "crates/semilla-verify/src/views/netmap.rs"   // NetMap: traces a head range back through the origins of each step; gives the flow inputs and the sources
+    file "crates/semilla-verify/src/views.rs" {
+        add { mod netmap; }
+        add { pub use netmap::{FlowInputs, NetMap, Sources}; }
+    }
+    file "crates/semilla/src/app.rs" {
+        in fn review_parts in impl { App } {
+            comment "come from one diff from the base tree" => "// The flow view of a function uses the head tree, so it shows the final names. The statuses\n// come from one map from the base tree to the head tree: a statement path of an early step\n// can name a different statement in the head tree."
+            remove { let finals = …; }
+            add { let origins = …; }
+            add { let net = …; }
+            replace { semilla_verify::views::final_flow_inputs(&finals) } => { net.flow_inputs() }
+            replace { semilla_verify::views::final_sources(&finals, &base_ws, &head_ws) } => { net.sources() }
+        }
+    }
+}
+
+step "The change tree of each change set is the tree of the tree intent files, so the change tree of the syntax diff and its helpers and tests go." {
+    remove file "crates/semilla-verify/src/views/tree.rs"
+    file "crates/semilla-verify/src/views.rs" {
+        doc file "crates/semilla-verify/src/views.rs"
+        remove { TreeNode }
+        remove { Category }
+        remove { Compare }
+        remove { Renames }
+        remove type Mark
+        doc const THROUGH_LIMIT
+        remove fn merge_marks
+        remove { mod tree; }
+        remove { use tree::TreeBuild; }
+        remove fn change_tree
+        remove struct FinalEdit
+        remove struct Names
+        remove impl { Names<'_> }
+        remove fn composed_renames
+        remove struct StepEdit
+        remove fn step_edits
+        remove fn makers
+        remove fn final_edits
+        remove fn final_edits_with
+        remove fn new_node
+        remove fn change_tree_with
+        remove fn literal_forms
+        remove fn clear_steps
+        remove fn outcome_claim_id
+        remove fn item_label
+        remove fn short
+        remove fn insert
+        remove fn summarize
+        remove fn final_flow_inputs
+        remove fn final_sources
+    }
+    file "crates/semilla-verify/src/tests.rs" {
+        remove const TREE_V0
+        remove fn outcomes_of
+        remove fn the_change_tree_of_two_steps_is_one_diff_with_the_step_numbers
+        move comment "Batch 7b, part 5.6" to before { fn a_removed_test_target_has_no_attribute_fact … }
+        remove fn the_tree_diff_of_a_long_line_shows_the_changed_part
+    }
+    file "crates/semilla/src/app.rs" {
+        in fn check_set_with in impl { App } {
+            remove { let (base, head) = … let step_trees: … ; }
+            comment "[R142-4] The change tree of a change set whose" => "// [R142-4] [R144-7] The change tree of a change set is the tree of the tree intent files of\n// its steps: no syntax diff of Semilla. Each stored step has a file (R144-1)."
+            in let { mut tree } { rewrite { if $c { $x } else { $y } } => { $x } }
+        }
+    }
+}
+
+step "The caller decides if the head tree differs from the last step only in formatting, by the library check on the empty mapping, and gives the answer in `Options::head_formatting_only` (R146-1)." {
+    file "crates/semilla-verify/src/lib.rs" {
+        in struct Options { add { pub head_formatting_only: bool } }
+        in fn verify_changeset_shared {
+            remove { let same = …; } keep comment
+            comment "A difference in formatting only is allowed: the syntax" => "// [R146-1] A difference in formatting only is allowed."
+            replace { same } => { options.head_formatting_only }
+        }
+    }
+    file "crates/semilla-verify/src/tests.rs", "crates/semilla-verify/src/tests99.rs" {
+        add { head_formatting_only: false }
+    }
+    file "crates/semilla-verify/src/tests.rs" {
+        in fn a_formatting_only_head_tree_is_accepted {
+            add comment "// [R146-1] The caller gives the answer of the check of the library on the empty mapping." before { let (report, _) = …; }
+            replace { let (report, _) = verify_changeset($a, $b, $c, $d); } => { let check = |head_formatting_only: bool| { verify_changeset($a, $b, $c, Options { head_formatting_only, ..$d }).0 }; let report = check(true); }
+            add { let report = check(false); … assert!(!report.warnings.iter().any(|w| w.contains("only in formatting"))); }
+        }
+    }
+    file "crates/semilla/src/app.rs" {
+        in fn check_set_with in impl { App } {
+            add { let head_formatting_only = …; }   // true when the library check accepts the empty mapping from the last step tree to the head tree
+            add { head_formatting_only }
+        }
+    }
+}
+
+step "The re-key of twins and of impls by their trait path text moves into the new `Rekey::trees`, which skips a step with a tree intent file (R144-9)." {
+    file "crates/semilla-verify/src/lib.rs" {
+        add struct Rekey
+        in fn verify_step_records {
+            move { let twins = … if let Some((_, _, listed)) = &twins { … } }
+                => { let (rekeyed, twin_moves) = Rekey { input }.trees(); }
+                to fn trees in impl { Rekey<'_, '_, '_> } {
+                    add { let input = self.input; … let phase = …; } before { let twins = …; }   // R144-9: a tree step re-keys no item
+                    rewrite { "the identity pairs of the trees" } => { phase }
+                    replace { let twins = $e; } => { let (mut trees, listed) = match $e { … }; }
+                    replace { let input = match &twins { … }; } => { let (before, after) = trees.as_ref().map_or((input.before, input.after), |(before, after)| (before, after)); }
+                    move comment "Design 59, part C" to before { let input = match &twins { … }; }
+                    rename local twin_moves => moves
+                    replace { identity::twin_pairs(input.before, input.after) } => { identity::twin_pairs(before, after) }
+                    rewrite { if let Some((_, _, listed)) = &twins { $s } } => { $s trees = twin_trees.or(trees); }
+                    replace { listed.iter().cloned() } => { listed }
+                }
+            move { let input = match &twin_trees { … }; … let trait_pairs = …; } to after { if let Some((_, _, listed)) = &twins { … } } {
+                move comment "R70.2-1 (d)" to before { let input = match &twin_trees { … }; } {
+                    comment "R70.2-1 (d)" => "// R70.2-1 (d): an impl keeps its key when the text of its trait path changes and the\n// compiler gives the same trait and self type."
+                }
+                replace { let input = match &twin_trees { … }; } => { let (before, after) = trees.as_ref().map_or((input.before, input.after), |(before, after)| (before, after)); }
+                replace { let trait_pairs = …; } => { let trait_trees = semilla_core::timing::phase(phase, || identity::trait_path_pairs(before, after)); (trait_trees.or(trees), moves) }   // the tail: an `add` of it here is false (see the notes)
+            }
+            replace { &trait_pairs } => { &rekeyed }
+        }
+    }
+}
+
+step "The design gets section 144.7 and a line in section 149, and the table of hand-made parts says that the re-key runs only for a step with no tree intent file." {
+    file "docs/design.md" changed
+    file "docs/hand-made.md" changed
+}
+
+step "The expected texts of four cases name the root of the change tree `change set`." {
+    file "crates/semilla/tests/cases/adverse/move_and_dead_file_stays.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_wrong.case" changed
+    file "crates/semilla/tests/cases/macro119/param_added_wrong.case" changed
+    file "crates/semilla/tests/cases/map94/statement_extract_fails.case" changed
+}

@@ -254,11 +254,13 @@ impl Eval<'_> {
             }
             Some(anchor) => self.anchor_point(anchor, ctx)?,
             None if src.is_visibility(lo, hi) => (added.place, self.head_point(place, src, lo)?),
-            None => {
-                let (point, found) = self.place_and_partner(place, src, (lo, hi))?;
-                partner = found;
-                (added.place, point)
-            }
+            None => match self.place_and_partner(place, src, (lo, hi)) {
+                Ok((point, found)) => {
+                    partner = found;
+                    (added.place, point)
+                }
+                Err(message) => (added.place, self.prefix_point(place, src, (lo, hi)).ok_or(message)?),
+            },
         };
         let claim = match at {
             Some(anchor) if !self.trees.added.contains(&place.file) => self.anchor_claim(anchor, ctx),
@@ -646,16 +648,37 @@ impl Eval<'_> {
         self.neighbor_place(place, new, (lo, hi), true)
     }
 
+    /// The place of an added part of the node of its scope (the type of a `let` in `in let
+    /// known { add { : u8 } }`): the smallest list element that holds the part is the node of
+    /// the scope or holds it. When the tokens of the new scope before the part equal the first
+    /// tokens of the old scope, one for one, the part goes after them.
+    fn prefix_point(&self, place: &Place, new: &Source, (lo, hi): (usize, usize)) -> Option<usize> {
+        let scope = place.new.as_ref()?;
+        let element = Eval::element_of(new, (lo, hi))?;
+        let (a, b) = new.tok_range(&NodeOrToken::Node(element));
+        (a <= scope.lo && scope.hi <= b).then_some(())?;
+        let old = self.old_src(place);
+        let count = lo
+            .checked_sub(scope.lo)
+            .filter(|count| *count > 0 && lo <= scope.hi && place.old.lo + count <= place.old.hi)?;
+        let (olds, news) = (&old.tokens.toks[place.old.lo..place.old.lo + count], &new.tokens.toks[scope.lo..lo]);
+        olds.iter().zip(news).all(|(a, b)| a.text == b.text).then(|| olds[count - 1].end)
+    }
+
+    /// The smallest list element of the new tree that holds new tokens `lo..hi`.
+    fn element_of(new: &Source, (lo, hi): (usize, usize)) -> Option<semilla_syntax::rs::SyntaxNode> {
+        match new.covering(lo, hi) {
+            NodeOrToken::Node(node) => Some(node),
+            NodeOrToken::Token(tok) => tok.parent(),
+        }
+        .and_then(|node| node.ancestors().find(|up| up.parent().is_some_and(|parent| Source::is_list(&parent))))
+    }
+
     /// The answer for an added node that is no whole list element. A part of a list element
     /// (the payload of a variant, the type of a field) belongs to the element: the answer names
     /// the element and the form that changes it.
     fn part_of_element(new: &Source, (lo, hi): (usize, usize)) -> String {
-        let element = match new.covering(lo, hi) {
-            NodeOrToken::Node(node) => Some(node),
-            NodeOrToken::Token(tok) => tok.parent(),
-        }
-        .and_then(|node| node.ancestors().find(|up| up.parent().is_some_and(|parent| Source::is_list(&parent))));
-        element.map_or_else(
+        Eval::element_of(new, (lo, hi)).map_or_else(
             || "the added node is not a whole list element".to_string(),
             |element| {
                 let (a, b) = new.tok_range(&NodeOrToken::Node(element));

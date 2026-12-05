@@ -2125,3 +2125,81 @@ fate of the old unit at one place, for a person who reads a pair.
   `lines` prints `view lines: complete` only when the three parts hold.
 - **Not built in this part:** moved code that prints as removed and again as added (point 4),
   one line for each step of data files in the contents (point 7).
+
+## Part 38
+
+### A doc line that moves from a removed item
+
+- **The definition** (`pairs.rs` `Pairs::targets`): a doc line or an attribute at the start of
+  an old element links the element to the new child that holds its image only when the head of
+  the element (its first token after them) has an image there. When the head has no image (a
+  statement removes the element), a doc line or an attribute that a statement moves (`move
+  comment … to before { … }`) goes to a different element: it is no link. So the removed item
+  is `removed`, and the item that gets the doc line is its own pair, not a group of the two.
+- **The carry of a new element** (`Pairs::carry`) is the carry of its first old token after
+  its leading doc lines and attributes (else of its first old token): an item that gets a moved
+  doc line is `changed`, not `moved and changed`. `Els::head_range` gives the range of those
+  leading doc lines and attributes for the two sides.
+- **Example:** old `/// Doc of a.`, `fn a() { … }`, `#[test] fn b() { … }`; new `/// Doc of
+  a.`, `#[test] fn b() { … }`. `move comment "Doc of a." to before { fn b … }` and `remove fn
+  a` give `removed fn a` and `changed (in parts) fn b`; before, a `group 2 to 1`, and the image
+  map gave the old `fn b` the fate `Removed`, so "node images agree" failed.
+
+### A kept comment above a node that a different statement changes
+
+- **The definition** (`keptcomment.rs` `Head::of`): the rule of part 36 holds also when the
+  plain comment lines above the added node in the new tree are exactly the old lines (no new
+  line): the old lines stay at their place, the node goes under them, and the `add` writes no
+  comment line. Before, only an `add` with new lines after the old ones took this rule, and an
+  owner of the comment that a different statement changes (`wrap`, `replace`) gave the comment
+  two times.
+- **Example:** old `// A`, `let b = g(x);`; new `// A`, `let t = 2;`, `let b = g((x, t));`:
+  `add { let t = 2; }` with `wrap { x } => { (…, t) }` (or a `replace` of `g(x)` or of the whole
+  `let b`) gives the new file. A `remove` of the old node takes the comment with it, and a new
+  tree that has the comment above the two nodes has two comments (controls).
+
+### The new node of a local scope
+
+- **The definition** (`eval.rs` `Eval::items_of`, `Eval::between_twins`): a local scope (`in
+  let`, `in use`) whose name an inner statement changes has no new node of that name. Its new
+  node is the node of its kind at the same index when the two places have equal counts of such
+  nodes; else the one new node of its kind between the new twins (the one new node of an equal
+  name) of its nearest old neighbors with a twin, that is no twin of an old node, and whose
+  name holds the tokens of the old name in their order, or the reverse. With no such node or
+  more than one, the scope has no new node.
+- **A path in a `use` scope** (`intent.rs` `use_path`): `in use crate::intent { … }` and `in use
+  std::collections { … }` name the `use` item whose tree starts with the path.
+
+### The place of an added part of a node
+
+- **The definition** (`place.rs` `Eval::prefix_point`): an `add` with no anchor whose node has
+  no place by its neighbors, and whose smallest list element in the new tree is the node of its
+  scope or holds it (a part of that node, not of an element inside it), goes after the first
+  tokens of the old scope when the tokens of the new scope before the node equal them, one for
+  one. A part of an element inside the scope (the fields of a variant) keeps the answer of part
+  14. So `in let known { add { : u8 } }` and `in let { (a, b) } { add { : (A, B) } }` are true;
+  a scope whose first tokens change too (`let mut known: u8`) keeps the answer of part 14.
+
+### The review view
+
+- **The place of a `see` line** (`review.rs` `View::stmt_place`): a statement whose unit an
+  earlier statement prints says `see [S]: FILE:LINES`, where LINES are the new lines of the
+  tokens of the unit that the statement writes, moves, or copies (with none there, the lines of
+  the unit, as before). So a move into a new function of an `add impl` names the lines of the
+  moved code, not the whole impl.
+- **The data files of a step** (`review.rs` `View::step_contents`): when a step has more than
+  one statement `file "P" changed`, the contents give them one line at the place of the first
+  one: `[164] … [302] 139 data files changed in "FOLDER"  (COUNTS)`, with the folder that holds
+  each of them and the sum of their counts. One such statement keeps its own line. The code part
+  of the view does not change.
+- **Not built in this part:** several `text` statements in one string literal (each changed
+  line prints under the first statement), three statements on one line (a new line prints as
+  kept under the first one), moved code that prints as removed at its old place, the removed
+  comment lines inside a unit that a different statement prints (dogfood row 218), and the
+  forms of point 6 of the task (a closure scope, a hole in the new side of a `wrap`, `except
+  in` on `add`, the shorthand field, a list `remove fn a, b`, an unwrap, a variant scope).
+
+### On real files
+
+- No closed file and no open file changes its result. The dogfood row 286 is new in the set:
+  its file is accepted, and its origin properties hold now (before: "node images agree: no").

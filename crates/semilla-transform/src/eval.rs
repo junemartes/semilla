@@ -499,23 +499,27 @@ impl<'a> Eval<'a> {
             (Some(src), Some(scope)) => Eval::items(src, scope, &new_name),
             _ => Vec::new(),
         };
-        // A local scope whose name an inner statement changes (the pattern of a `let`) has no
-        // new node of that name: its new node is the node of its kind at the same index in the
-        // new place, when the two places have equal counts of such nodes.
+        // A local scope whose name an inner statement changes (the pattern of a `let`, the tree
+        // of a `use`) has no new node of that name: its new node is the node of its kind at the
+        // same index in the new place, when the two places have equal counts of such nodes; else
+        // the one node that `Eval::between_twins` gives.
         let local = crate::intent::LOCAL_KINDS.contains(&name.kind.as_str());
         let kind_items = |src: &Source, scope: &Scope| {
             ItemScope::all_of(src, &name.kind)
                 .into_iter()
                 .filter(|item| item.kind == name.kind && scope.holds(item.range(src)))
-                .map(|item| Scope::of_item(src, &item))
-                .collect::<Vec<Scope>>()
+                .map(|item| (ItemScope::normal_name(&name.kind, &item.name), Scope::of_item(src, &item)))
+                .collect::<Vec<(String, Scope)>>()
         };
         let by_index = |scope: &Scope| -> Option<Scope> {
             let (src, at) = (self.new_src(place)?, place.new.as_ref()?);
             let olds = kind_items(self.old_src(place), &place.old);
             let news = kind_items(src, at);
-            let j = olds.iter().position(|other| (other.lo, other.hi) == (scope.lo, scope.hi))?;
-            (olds.len() == news.len()).then(|| news[j])
+            let j = olds.iter().position(|(_, other)| (other.lo, other.hi) == (scope.lo, scope.hi))?;
+            if olds.len() == news.len() {
+                return Some(news[j].1);
+            }
+            Eval::between_twins(&olds, &news, j)
         };
         let found = old.len() == new.len();
         old.into_iter()
@@ -527,6 +531,32 @@ impl<'a> Eval<'a> {
                 old: scope,
             })
             .collect()
+    }
+
+    /// The new node of old local node `j` (of `olds`, each with its name) when the new place has
+    /// a different count of nodes of its kind: the one node of `news` between the new twins (the
+    /// one new node of an equal name) of its nearest old neighbors with a twin, that is no twin
+    /// of an old node, and whose name holds the tokens of the old name in their order, or the
+    /// reverse. `None` when no such node or more than one is there.
+    fn between_twins(olds: &[(String, Scope)], news: &[(String, Scope)], j: usize) -> Option<Scope> {
+        let twin = |name: &String| {
+            let mut at = news.iter().enumerate().filter(|(_, (new, _))| new == name).map(|(k, _)| k);
+            at.next().filter(|_| at.next().is_none())
+        };
+        let lo = olds[..j].iter().rev().find_map(|(name, _)| twin(name)).map_or(0, |k| k + 1);
+        let hi = olds[j + 1..].iter().find_map(|(name, _)| twin(name)).unwrap_or(news.len());
+        let holds = |long: &str, short: &str| {
+            let mut tokens = long.split(' ');
+            short.split(' ').all(|token| tokens.any(|other| other == token))
+        };
+        let old = &olds[j].0;
+        let mut fits = news
+            .get(lo..hi)?
+            .iter()
+            .filter(|(name, _)| !olds.iter().any(|(other, _)| other == name))
+            .filter(|(name, _)| holds(name, old) || holds(old, name))
+            .map(|(_, scope)| *scope);
+        fits.next().filter(|_| fits.next().is_none())
     }
 
     fn candidates(&self, name: &ScopeName, ctx: &[Place]) -> String {

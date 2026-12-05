@@ -23,7 +23,7 @@ file differs. It names the equal elements, and it shows a finer form only when i
 
 - Keep equal code with a hole, also at a new depth: `rewrite { { let g = $e; $..b } } => { let g = $e; $..b }`.
   One statement that becomes two (`a()` to `a()?; b()`) is coarse too, also when a hole keeps `a()`: `wrap { a() } => { …?; }` and `add { b() } after { a() }`.
-  A statement that adds or removes a part of a node and writes an equal pattern, type, operand, or condition of it again is coarse: say only the part, in its scope (`in let known { remove { : T } }`, `in arm { None } { wrap … }`, `in let { (a, b) } { add { _ } after { b } }`), or keep the equal part with a hole.
+  A statement that adds or removes a part of a node and writes an equal pattern, type, operand, or condition of it again is coarse: say only the part, in its scope (`in let known { remove { : T } }`, `add { : T }`, `in arm { None } { wrap … }`, `in let { (a, b) } { add { _ } after { b } }`), or keep the equal part with a hole.
   These two rules make a statement coarse only when the check accepts a finer form that writes fewer old tokens again; else the answer is `note: possibly coarse: …` and the file can be `EQUAL`; `spike-transform refine OLD NEW FILE [OUT]` writes each accepted form in place of its statement (each other byte stays; also with false statements).
 - A swap, an item that leaves its file or goes into a new item, and an equal definition (an item
   with a name, an impl, a `mod m { … }`) that one statement removes and a different one adds are a
@@ -65,7 +65,7 @@ step "Why the change is made." {                 // a step holds statements for 
     move comment "part" to before { fn b … } { text "a" => "b" }   // the one plain comment or run of `///` lines that holds it (`in fn x { … }` chooses); inner `text`/`comment` change it (`comment "// x" => "/// x"`: it becomes a doc)
     file "src/a.rs", "src/b.rs" { … }   in fn get { … }   in fn f in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // these files only; a scope
     in let known { … }   in let { (a, b) } { … }   in stmt { v.push(…) } { … }   in arm { Carry::None } { … }   // one `let` by its pattern, one statement by its first tokens, one arm
-    in use a { add { C } after { B } }   in use { a::{B, C} } { remove { C } }   // a `use` item by its path; `use a::B;` gets braces, and loses them with the second-last leaf
+    in use a::b { add { C } after { B } }   in use { a::{B, C} } { remove { C } }   // a `use` item by its path; `use a::B;` gets braces, and loses them with the second-last leaf
 }
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
 file "src/a.rs" => mod a { … }   mod a => file "src/a.rs" { … }   // a module file becomes `mod a { … }`, and back
