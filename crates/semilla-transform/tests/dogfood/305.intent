@@ -1,0 +1,7 @@
+step "Four more pull requests of this repository join the dogfood set: their accepted intent files and their rows in the list." {
+    add file "crates/semilla-transform/tests/dogfood/298.intent"
+    add file "crates/semilla-transform/tests/dogfood/299.intent"
+    add file "crates/semilla-transform/tests/dogfood/300.intent"
+    add file "crates/semilla-transform/tests/dogfood/302.intent"
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed
+}
