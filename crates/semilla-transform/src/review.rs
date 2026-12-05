@@ -523,25 +523,20 @@ impl View<'_> {
     /// name, its lines, and the first line of its doc text. Empty for a file that is not Rust.
     fn outline(&self, path: &str) -> Vec<crate::viewdata::ReviewOutline> {
         let pairs = self.review.pairs;
-        let (Some(els), Some(src)) = (pairs.new_els.get(path), pairs.map.new.get(path)) else {
+        let texts = self.lines.get(&(false, path.to_string()));
+        let (Some(els), Some(src), Some(texts)) = (pairs.new_els.get(path), pairs.map.new.get(path), texts) else {
             return Vec::new();
         };
-        let texts = &self.lines[&(false, path.to_string())];
         let other = |el: &crate::elems::El| {
-            let word = match el.kind {
-                SyntaxKind::USE => "use",
-                SyntaxKind::MACRO_CALL => "macro",
-                SyntaxKind::EXTERN_CRATE => "extern crate",
+            let (word, part) = match el.kind {
+                SyntaxKind::USE => ("use", SyntaxKind::USE_TREE),
+                SyntaxKind::MACRO_CALL => ("macro", SyntaxKind::PATH),
+                SyntaxKind::EXTERN_CRATE => ("extern crate", SyntaxKind::NAME_REF),
                 _ => return None,
             };
-            // The name is the code of the item: its comment lines and attribute lines do not count.
-            let text = el.node.as_ref()?.text().to_string();
-            let code = text
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.starts_with("//") && !line.starts_with("#["));
-            let text = code.flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ");
-            let name = text.strip_prefix(word).unwrap_or(&text).trim().trim_end_matches(';').to_string();
+            // The name is the node that names the item: no visibility, attribute, or comment.
+            let name = el.node.as_ref()?.children().find(|child| child.kind() == part)?;
+            let name = name.text().to_string().split_whitespace().collect::<Vec<_>>().join(" ");
             Some((word.to_string(), name))
         };
         let named = |el: &crate::elems::El| {

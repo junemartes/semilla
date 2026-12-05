@@ -105,6 +105,22 @@ fn a_new_rust_file_prints_its_outline_and_each_line() {
     assert_eq!(outline.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(), ["std::fmt", "A", "f"]);
 }
 
+/// The name of an item in an outline is the node that names it: a visibility, an attribute on
+/// the line of the item, and the input of a macro call are no part of the name.
+#[test]
+fn an_outline_name_is_the_node_that_names_the_item() {
+    let b = "pub use a::b;\n#[cfg(test)] use c::{d, e};\nextern crate f as g;\nmake!(B, 2);\n";
+    let trees = files("mod b;\n", &[("src/lib.rs", "mod b;\n"), ("src/b.rs", b)]);
+    let (view, data) = view_of(&trees, "add file \"src/b.rs\"\n");
+    let outline = &data.steps[0].statements[0].outline;
+    let names: Vec<(&str, &str)> = outline.iter().map(|item| (item.kind.as_str(), item.name.as_str())).collect();
+    assert_eq!(
+        names,
+        [("use", "a::b"), ("use", "c::{d, e}"), ("extern crate", "f"), ("macro", "make")],
+        "{view}"
+    );
+}
+
 /// Controls: a file that is not Rust has no outline; two new functions in an old file print
 /// with the empty line between them and no outline.
 #[test]
