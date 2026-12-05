@@ -1,0 +1,192 @@
+step "Each entry of an intent file gets an answer: one walk visits each entry, and the parse errors in a body that no evaluation reads become errors of the result." {
+    file "crates/semilla-transform/src/intent.rs" {
+        in impl { Entry } {
+            // `walk` visits each entry and the entries of its body or inner statements; `stmts` keeps only the statements.
+            move { for entry in entries { entry.stmts_of(out); } } => { Entry::walk(entries, &mut |entry| { if let Entry::Stmt(stmt) = entry { out.push(stmt); } }); } to fn walk in impl { Entry } {
+                add { visit(entry); } before { entry.stmts_of(out); }
+            }
+            // The match of `stmts_of` goes into the loop of `walk`: it visits the entry, then walks its body or its inner statements.
+            inline fn stmts_of into { entry.stmts_of(out); } {
+                rewrite { Entry::stmts($b, out) } => { Entry::walk($b, visit) }
+                // The push of a statement leaves the match: the closure of `stmts` does it.
+                replace { { out.push(stmt); $c; } } => { $c }
+                replace { match self } => { match entry }
+            }
+            // `errors` lists the text of each parse error, also in the bodies and the inner statements.
+            add fn errors after { pub(crate) fn stmts … }
+        }
+    }
+    file "crates/semilla-transform/src/eval.rs" {
+        // `report_errors` adds each parse error of the file that no evaluation reported.
+        add fn report_errors
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        add { eval.report_errors(entries); } after { eval.run_deferred(); }
+    }
+}
+
+step "The parse goes on after an error only at a `;` or at a start word that starts a line or follows a `}`, so a start word inside an entry stays a part of it." {
+    file "crates/semilla-transform/src/intent.rs" {
+        in fn recover {
+            remove { let first = …; }
+            // A start word is the start of an entry only at the start of a line or after a `}`.
+            move { STARTS.contains(&toks.toks[*at].text.as_str()) } => { starts(*at) } to let starts before { let after = …; } {
+                replace { *at } => { at }
+                wrap { STARTS.contains(&toks.toks[*at].text.as_str()) } => { |at: usize| … && (self.line(at) != self.line(at - 1) || self.is(at - 1, "}")) }
+            }
+            replace { Some(first) } => { Some(next(i)) }
+        }
+        doc fn recover
+    }
+}
+
+step "`in let mut NAME` names the `let` of the binding NAME, as `in let NAME` does." {
+    file "crates/semilla-transform/src/intent.rs" {
+        in fn local_or_target {
+            replace { self.name(i + 1)? } => { self.name(i + 1 + usize::from(self.is(i + 1, "mut")))? }
+            add comment "// `let mut NAME` names the `let` of the binding NAME, as `let NAME` does." before { self.name(i + 1)? }
+        }
+    }
+}
+
+step "A move of an item by its kind and name to the top level of a file is an error that names the right form." {
+    file "crates/semilla-transform/src/intent.rs" {
+        in fn move_into {
+            add { if self.is(i, "file") { … } } before { let (target, next) = self.scoped(i)?; }
+        }
+    }
+}
+
+step "A scope names old code: an item scope whose head a statement changes finds its new node by its kind and index, and a place with no new node gives a message that names the scope." {
+    file "crates/semilla-transform/src/eval.rs" {
+        in fn find_in {
+            replace { self.items_of(place, name) } => { self.scope_items_of(place, name) }
+        }
+        // `items_with_twins` takes the body of `items_of`; with `as_scope`, an item with no new item of its name takes the node of its kind at its index.
+        move { let old = … .collect() } => { self.items_with_twins(place, name, false) } to fn items_with_twins in impl { Eval<'a> } {
+            comment "A local scope whose name" => "// A scope names old code. A local scope whose name an inner statement changes (the\n// pattern of a `let`, the tree of a `use`), and an item scope whose head a statement\n// changes, have no new node of that name: the new node is\n// the node of its kind at the same index in the new place, when the two places have\n// equal counts of such nodes; else the one node that `Eval::between_twins` gives."
+            replace { if local && !found $keep1 else $keep2 } => { if (local && !found) || (as_scope && new.is_empty()) $keep1 else $keep2 }
+        }
+        add fn scope_items_of
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        // `new_side` gives the new source and the new node of a place, or a message that names the file or the scope and its old line.
+        add fn new_side
+    }
+    rewrite { self.src($p, Side::New).ok_or("the new tree has no such file")? } => { self.new_side($p)? }
+}
+
+step "The alternatives of an or-pattern are list elements with the separator `|`: an `add` writes the `|`, a `remove` takes one `|`, and an anchor on an alternative has no `|`." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        // `or_pattern` finds the or-pattern of an alternative, `alternative` tests for one, `alternative_bytes` gives its bytes with one `|`,
+        // and `alternative_join` puts a `|` around a new alternative.
+        add { fn or_pattern … pub(crate) fn alternative_join }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn elem_bytes {
+            add { if comma && src.alternative(lo, hi) { … } } before { if src.list_of(lo, hi).is_none() { … } }
+        }
+        in fn anchor_point {
+            replace { let (whole, _) = $e; } => { let whole = if src.alternative(found.site.lo, found.site.hi) { src.tokens.bytes(found.site.lo, found.site.hi) } else { $e.0 }; }
+            add comment "// An anchor on an alternative of an or-pattern is the alternative with no `|`: the\n// added alternative writes its `|`." before { let (whole, _) = Eval::elem_bytes(src, &found.site, true); }
+        }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        in fn add_found {
+            // An added alternative takes the `|` of `alternative_join` unless its text writes its own `|`.
+            add { None if comma.is_none() && … => { … } } before { None => (Eval::join(old, point, comma, Part::Text(text)), None) }
+        }
+    }
+}
+
+step "The braces of a `use` group follow the count of the leaves of the result after all statements of the scope, so two `remove` statements in one group give the right braces." {
+    file "crates/semilla-transform/src/usegroup.rs" {
+        add { use std::collections::BTreeMap; } before { use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode}; }
+        add { use crate::eval::Eval; } after { use crate::elems::Els; }
+        add { use crate::scope::Place; } after { use crate::elems::Els; }
+        // `UseLeaf` records each leaf that a `remove` takes from or an `add` writes into a group; `use_braces` cuts the braces when the result keeps one plain leaf.
+        add { pub(crate) struct UseLeaf … }
+        add impl { Eval<'_> }
+        // `plain_leaf` takes the plain-path test of the old `lone_group_cuts`, so `lone_braces` can use it on the leaf that stays.
+        move { other.children() … .any(|segment| segment.trim() == "self") } => { Source::plain_leaf(leaf) } to fn plain_leaf in impl { Source } after { fn leaf_of_tok … } {
+            rewrite { other } => { leaf }
+        }
+        // `group_of_leaf` gives the `{` of the group of a leaf, `group_at` the group around a point, and `sep_before_leaf` the `,` before a last leaf.
+        add { pub(crate) fn group_of_leaf … pub(crate) fn sep_before_leaf } before { pub(crate) fn lone_group_cuts … }
+        // `group_of_leaf` takes the first line of the old `lone_group_cuts`.
+        move { let list = self.list_of(lo, hi).filter(|list| list.kind() == SyntaxKind::USE_TREE_LIST)?; } to fn group_of_leaf in impl { Source }
+        // `lone_braces` is `lone_group_cuts` for the result of all `remove` statements of a group: the leaves
+        // that stay are the leaves that no removed cut takes, and the cuts of the braces leave out the removed cuts.
+        // The module doc says that the braces follow the leaves after each statement of a scope.
+        doc file "crates/semilla-transform/src/usegroup.rs"
+        rename fn lone_group_cuts => lone_braces
+        doc fn lone_group_cuts
+        in fn lone_group_cuts {
+            replace { (lo, hi): (usize, usize) } => { open: usize, removed: &[(usize, usize)] }
+            replace { Option<[(usize, usize); 2]> } => { Option<Vec<(usize, usize)>> }
+            // `at` and `tok` find the `{` at byte `open`, `list` is its group, and `gone` says if a removed cut takes a byte.
+            add { let at = … let gone = |byte: usize| removed.iter().any(|(start, end)| *start <= byte && byte < *end); } before { let leaves: … ; }
+            rename local leaves => stays
+            replace { node.kind() == SyntaxKind::USE_TREE } => { node.kind() == SyntaxKind::USE_TREE && !gone(usize::from(node.text_range().start())) }
+            replace { [one, two] } => { [leaf] }
+            remove { let own = …; }
+            remove { let other = …; }
+            remove { let plain = …; }
+            remove { let braces: … ; }
+            remove { let [open, close] = …; }
+            replace { other.text_range() } => { leaf.text_range() }
+            // `outside` gives the parts of a byte range that no removed cut takes: `cuts` are those parts on the two sides of the leaf.
+            add { let close = … let cuts = … ; } after { let range = other.text_range(); }
+            replace { plain.then_some(…) } => { Source::plain_leaf(leaf).then(|| cuts.collect()) }
+        }
+
+    }
+    file "crates/semilla-transform/src/eval.rs" {
+        add { pub(crate) use_leaves: Vec<crate::usegroup::UseLeaf>, }
+        add { use_leaves: Vec::new(), }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        add { eval.use_braces(); } after { eval.run_deferred(); }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn remove {
+            remove { let cuts = …; }
+            add { if let Some(open) = src.group_of_leaf(found.site.lo, found.site.hi) { … } }
+            replace { cuts.into_iter().map(|range| $f(place, range, id)).collect() } => { vec![$f(place, (start, end), id)] }
+        }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        in fn add_found {
+            add { if let Some(open) = comma.and_then(|_| old.group_at(point)) { … } } after { self.heads.extend(kept_head); }
+        }
+    }
+}
+
+step "A new test file holds the tests of part 41." {
+    add file "crates/semilla-transform/src/tests_part41.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part41; }
+    }
+}
+
+step "The README and the GUIDE of the crate say the rules of part 41." {
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+}
+
+step "One case takes the finer form of its wrap, which the check now finds inside a block whose head changes." {
+    file "crates/semilla/tests/cases/causes124/statement_causes_trait_impl.case" changed
+}
+
+step "An error names the range that it does not check: the message ends with the place where the parse goes on, so each token of the file is in an entry with an answer or in that range." {
+    file "crates/semilla-transform/src/intent.rs" {
+        in fn one {
+            add comment "// Each token of the file is in an entry with an answer or in the range that an\n// error names." before { None => (next, message) }
+            in arm { None } {
+                replace { message } => { format!("{message}; no statement is checked from there to {}", self.resume(next, hi)) }
+            }
+        }
+        // `resume` names the token where the parse goes on, or the end of the block.
+        add fn resume after { fn recover … }
+    }
+}

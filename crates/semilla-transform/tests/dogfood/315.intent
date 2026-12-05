@@ -1,0 +1,383 @@
+step "The stored form of a step holds the review data of the library for each fold of the view, so that no reader cuts the view text at each statement." {
+    file "crates/semilla-core/src/lib.rs" {
+        add { pub mod treereview; }
+    }
+    // The new module: the stored review of each fold, statement, row, outline item, and note, and the accessors of `TreeForm` for it.
+    doc file "crates/semilla-core/src/treereview.rs"
+    in file "crates/semilla-core/src/treereview.rs" {
+        add { use serde::{Deserialize, Serialize}; … pub struct FoldReview }
+        add { pub struct StatementReview … impl StatementReview }
+        add impl { crate::treeform::TreeForm }
+    }
+    file "crates/semilla-core/src/treeform.rs" {
+        in struct TreeForm {
+            rename field view => review
+            // The field holds a `Review`; serde skips it when the review is missing.
+            replace { #[serde($..a "Vec::is_empty")] pub $f: Vec<ViewBlock> } => { #[serde($..a "crate::treereview::Review::is_missing")] pub $f: crate::treereview::Review }
+            doc field view
+        }
+        remove struct ViewBlock
+        remove impl { ViewBlock }
+        in fn review_lines in impl { TreeForm } {
+            // The view of the step goes into `view_lines` (also for `semilla step`); `review_lines` adds the map check to it.
+            move { let blocks = …; self.frame.lines() … .collect() } => { self.view_lines().into_iter().chain(self.tail()).collect() } to fn view_lines in impl { crate::treeform::TreeForm } in file "crates/semilla-core/src/treereview.rs" {
+                rename local blocks => statements
+                replace { self.view.iter() } => { self.statements_view().iter() }
+                // The judgment of a statement goes into `after_lines`, which also gives its notes.
+                move { let pad = …; let judgment = …; block.before.iter().chain(&block.lines).cloned().chain(judgment) } => { statement.print.iter().cloned().chain(self.after_lines(statement)) } to fn after_lines in impl { crate::treeform::TreeForm } in file "crates/semilla-core/src/treereview.rs" {
+                    replace { block.indent() } => { statement.indent }
+                    replace { block.number } => { statement.number }
+                    replace { block.before.iter().chain(&block.lines).cloned().chain(judgment) } => { let notes = …; judgment.into_iter().chain(notes).collect() }
+                }
+                replace { |block| { $..e } } => { |statement| $..e }
+                // A step with no stored review has its message in place of the statements.
+                replace { self.frame.lines().map(str::to_string).chain(blocks).chain(self.tail()) } => { self.head_lines().into_iter().chain(self.review_message().map(str::to_string)).chain(statements).chain(self.view_after().iter().cloned()) }
+            }
+        }
+        doc fn review_lines in impl { TreeForm }
+        in mod tests {
+            replace { $t { $..a view: Vec::new(), } } => { $t { $..a ..TreeForm::default() } }
+            replace { const VIEW: &str = …; } => { fn statement … }
+            rename fn the_view_is_cut_at_each_statement_and_keeps_each_line => the_review_puts_the_judgment_and_the_notes_under_the_print_of_each_statement
+            in fn the_view_is_cut_at_each_statement_and_keeps_each_line {
+                replace { let frame = …; … assert_eq!(blocks[2].under(), …); } => { use crate::treereview::{FoldReview, Folds, Review, ReviewNote}; let removed = FoldReview { … }; }
+                replace { frame: frame.to_string(), view: blocks } => { frame: …, review: …, notes: …, notes_line: … }
+                add { assert_eq!(lines[..3], …); } after { let at = …; }
+                replace { assert_eq!(lines.first().map(String::as_str), Some("review: 1 files; 3 statements")); } => { assert!(at("      +    6  fn b() {}") < at("      note: hidden name: statement 2 (intent line 4): b"), "{lines:#?}"); }
+                comment "// The review: each statement with its lines, then its judgment, then the map check." => ""
+                text "gets no judgment line." => "gets no judgment line; with no note, the head is the frame."
+                add { let plain = …; assert_eq!(plain.review_lines() … ); }
+            }
+        }
+    }
+}
+
+step "The semilla binary fills the stored review from the review data of the library; a fold option puts the stored fold first, so that no second check runs." {
+    file "crates/semilla/src/app.rs" {
+        add { #[path = "app_treereview.rs"] pub(crate) mod treereview; }
+    }
+    // The new module: `StoredReview` copies the fields of `Verdict::review_data` for each fold and gives the print of each statement.
+    doc file "crates/semilla/src/app_treereview.rs"
+    in file "crates/semilla/src/app_treereview.rs" {
+        // `NO_VIEW` is the message of a check that gives no review view.
+        add { use semilla_core::treereview::{…}; … struct Body(Vec<String>); }
+        add impl { StoredReview<'_, '_> }
+        // The module of the tests, `app_treereview_tests.rs`, checks the print and the data of each fold.
+        add { struct Printed<'t> … mod tests; }
+    }
+    file "crates/semilla/src/app_treeform.rs" {
+        in use semilla_core::treeform { remove { ViewBlock } }
+        in fn tree_form in impl { App } {
+            add { let review = super::treereview::StoredReview { verdict: &verdict }; let (notes, notes_line) = review.notes(); } after { let (true, Some(frame), Some(pairs)) = … else { … }; }
+            replace { statements: TreeStep::numbers(&frame), view: ViewBlock::cut(&verdict.review().unwrap_or_default(), &frame) } => { statements: review.numbers(), review: review.review(), notes, notes_line }
+        }
+        remove fn put_tree_views
+        remove fn tree_view
+        // The numbers of the statements come from the review data, not from the frame text.
+        move fn numbers in impl { TreeStep<'_> } to impl { StoredReview<'_, '_> } in file "crates/semilla/src/app_treereview.rs" {
+            replace { fn numbers(frame: &str) } => { pub(crate) fn numbers(&self) }
+            replace { let numbers: std::collections::BTreeSet<usize> = frame.lines().filter_map(…).collect(); } => { let data = …; let numbers: std::collections::BTreeSet<usize> = …; }
+            doc fn numbers
+        }
+    }
+    file "crates/semilla/src/onestep_tree.rs" {
+        replace { verdict.review() } => { (crate::app::treereview::StoredReview { verdict: &verdict }).step_view() }
+    }
+}
+
+step "The stored form holds the quality notes of the intent file, and the review of a step prints their count in its head and each note under its statement." {
+    file "crates/semilla-core/src/treeform.rs" {
+        in struct TreeForm {
+            add { pub notes: … pub notes_line: String } after { pub view: Vec<ViewBlock> }
+        }
+    }
+    file "crates/semilla-ui/src/statements.rs" {
+        in struct StatementView {
+            add { pub notes: Vec<String> }
+        }
+        in fn one in impl { StatementView } {
+            add { notes: form.notes_of(Some(statement.number)).map(str::to_string).collect() } after { details: … }
+        }
+        // The count line and each note on a step, for the head of the UI.
+        in impl { StatementView } { add fn notes }
+    }
+    file "crates/semilla-ui/src/summary.rs" {
+        in struct ChangeSetSummary {
+            add { pub review_notes: Vec<crate::statements::StepNotes> }
+        }
+        in fn changeset {
+            add { review_notes: crate::statements::StatementView::notes(report) }
+        }
+    }
+}
+
+step "The UI data reads each field of a line from the stored data of the library, so that the heuristic that read a line from its text goes." {
+    file "crates/semilla-ui/src/statements.rs" {
+        doc file "crates/semilla-ui/src/statements.rs"
+        in use semilla_core::treeform::ViewBlock { replace { ViewBlock } => { TreeForm } }
+        replace { use semilla_core::treejudge::StatementJudgment; } => { use semilla_core::treereview::{OutlineItem, ReviewNote, ReviewRow, StatementReview}; }
+        in struct StatementView {
+            // The sentence of the step and the scopes come from the data, not from the lines before the statement.
+            remove { pub before: Vec<String> }
+            add { pub step_text: … pub new_file: bool }
+            replace { Vec<ViewLine> } => { Vec<ReviewRow> }
+        }
+        remove struct ViewLine
+        remove struct Sides
+        remove impl { Sides }
+        remove impl { ViewLine }
+        remove mod tests
+        in fn of in impl { StatementView } {
+            replace { form.view.iter() } => { form.statements_view().iter() }
+            replace { move |block| { $..e } } => { move |statement| $..e }
+            replace { block, judgment } => { form, statement }
+        }
+        // The judgment of the statement is now read in `one`, which gets the form.
+        move { let judgment = form.judgment_of(block.number); } to before { let lines = …; } {
+            replace { block.number } => { statement.number }
+        }
+        in fn one in impl { StatementView } {
+            replace { block: &ViewBlock, judgment: Option<&StatementJudgment> } => { form: &TreeForm, statement: &StatementReview }
+            remove { let lines = …; }
+            replace { block.number } => { statement.number }
+            replace { block.head() } => { statement.title() }
+            replace { before: …, lines } => { step_text: statement.step.clone(), scopes: statement.scopes.clone(), outline: statement.outline.clone(), new_file: statement.new_file(), lines: statement.lines.clone() }
+            rewrite { StatementJudgment::$m } => { semilla_core::treejudge::StatementJudgment::$m }
+        }
+    }
+    file "crates/semilla-ui/assets/app.js" changed
+}
+
+step "The Markdown and the HTML report print the review of each statement from the same stored data: the head with the notes, the contents, the outline of a new file, the lines, the judgment, and the notes." {
+    file "crates/semilla-ui/src/export.rs" {
+        in fn render_html {
+            add { let statements = if … else { "" }; }
+            replace { "<nav class=\"toc\"><a href=\"#summary\">Summary</a><a href=\"#groups\">Groups</a>{uncovered}\
+         <a href=\"#tree\">Change tree</a><a href=\"#flows\">Flow views</a><a href=\"#sources\">Sources</a></nav>" } => { "<nav class=\"toc\"><a href=\"#summary\">Summary</a>{statements}<a href=\"#groups\">Groups</a>{uncovered}\
+         <a href=\"#tree\">Change tree</a><a href=\"#flows\">Flow views</a><a href=\"#sources\">Sources</a></nav>" }
+            add { MdReview::all_html(&mut out, &model); } after { html_summary(&mut out, &model); }
+        }
+    }
+    file "crates/semilla-ui/src/export/md_review.rs" {
+        doc file "crates/semilla-ui/src/export/md_review.rs"
+        in use semilla_core::treeform { remove { ViewBlock } }
+        add { use semilla_core::treereview::{OutlineItem, RowKind, RowSide, StatementReview}; } after { use semilla_core::treeform::{TreeForm, ViewBlock}; }
+        in use super { add { esc, esc_block } after { code } }
+        // Both reports take the steps with a stored review from one function.
+        doc fn all
+        add impl { MdReview<'r> }
+        move { model … .collect() } => { MdReview::steps(model) } to fn steps in impl { MdReview<'r> } {
+            // A step with no stored review keeps its line in the reports.
+            replace { !review.form.view.is_empty() } => { !review.form.statements_view().is_empty() || review.form.review_message().is_some() }
+        }
+        in fn all {
+            in let steps { remove { : Vec<MdReview> } }
+        }
+        add fn all_html
+        add fn head
+        add fn title
+        in fn write {
+            replace { "### Step {}: {}\n", self.step.step, md(&semilla_core::text::quoted(&self.step.intent)) } => { "### {}\n", md(&self.title()) }
+            remove { let head: Vec<&str> = …; }
+            replace { head.join("\n").trim_end() } => { &self.head().join("\n") }
+            replace { self.form.frame.lines() … .for_each(|line| self.contents_line(out, line)); } => { out.push_str(&self.contents().iter().map(Contents::markdown).collect::<String>()); }
+            replace { for block in &self.form.view { … } } => { self.form.statements_view().iter().for_each(|statement| self.statement(out, statement)); }
+            inline let tail
+        }
+        remove fn contents_line
+        doc fn statement in impl { MdReview<'_> }
+        in fn statement {
+            replace { block: &ViewBlock, judgment … > } => { statement: &StatementReview }
+            replace { block.before.iter().map(|line| line.trim()).filter(|line| !line.is_empty()) } => { statement.before_lines().iter() }
+            rewrite { block.number } => { statement.number }
+            replace { block.head() } => { statement.title() }
+            add { if statement.head.len() > 1 { … } if statement.new_file() { … } } after { let _ = writeln!(out, "#### {}\n", …); }
+            replace { let under = block.under(); if !under.is_empty() { … } } => { let lines: Vec<&str> = …; if !lines.is_empty() { … } }
+            replace { if let Some(judgment) = judgment } => { if let Some(judgment) = self.form.judgment_of(statement.number) }
+            add { self.form.notes_of(Some(statement.number)).for_each(|note| { … }); out.push('\n'); } after { if let Some(judgment) = judgment { … } }
+        }
+        add fn write_html
+        add fn statement_html
+        add { struct Outline<'o>(&'o OutlineItem); impl Outline<'_> … }
+    }
+}
+
+step "`semilla review --md` and `--html` print only the summary lines and the path of the file; the new option `--print` also prints the review of each statement." {
+    file "crates/semilla/src/main.rs" {
+        add { #[arg(long)] print: bool } after { folded: bool }
+    }
+    file "crates/semilla/src/commands_result.rs" {
+        in struct ReviewOptions {
+            add { print: bool }
+        }
+        rewrite { semilla_transform::ViewFold } => { semilla_core::treereview::ReviewFold }
+        in fn result_command in impl { App } { add { print } }
+        in let { ReviewOptions { … } } in fn review_command in impl { App } { add { print } after { full } }
+        // The fold option puts the stored fold first: no second check runs.
+        replace { if fold != semilla_transform::ViewFold::default() { … } } => { data.report.steps.iter_mut().filter_map(|step| step.tree.as_mut()).for_each(|form| form.show_fold(fold)); }
+        wrap { print!("{}", semilla_core::treeform::StepsReview { steps: &data.report.steps }.text()); } => { if print || !files { … } }
+        comment "// [R152-3] The review of each statement with the folds of the command, then its terminal" => "// [R152-3] The stored review of each statement with the folds of the command."
+        // The test for a file option is now one local, `files`, before the print of the review.
+        move { (md.is_some() || html.is_some()) } => { files } to let files before { print!("{}", semilla_core::treeform::StepsReview { steps: &data.report.steps }.text()); } {
+            replace { ($e) } => { $e }
+        }
+        replace { md.is_none() && html.is_none() } => { !files }
+    }
+}
+
+step "The tests build the stored review data in place of a view text, and check the new fields, the notes, the outline, and the HTML report." {
+    file "crates/semilla-ui/tests/statements.rs" {
+        in use semilla_core::treeform { remove { ViewBlock } }
+        add { use semilla_core::treereview::{FoldReview, Folds, OutlineItem, Review, ReviewNote, ReviewRow, RowKind, RowSide, StatementReview}; }
+        remove { const VIEW: &str = …; }
+        add fn code
+        in fn data {
+            remove { let frame = …; }
+            move { TreeForm { … } } => { form() } to fn form before { fn data … } {
+                replace { frame: frame.to_string(), view: ViewBlock::cut(VIEW, frame) } => { frame: …, review: …, notes: …, notes_line: … }
+                add { let place = …; let first = …; let second = …; } before { TreeForm { frame: frame.to_string(), … } }
+            }
+            inline let form
+        }
+        in fn the_changeset_data_gives_each_statement_with_its_lines_and_its_judgment {
+            replace { assert_eq!(first["before"], serde_json::json!(["step \"Use load.\""])); } => { assert_eq!(first["step_text"], "Use load."); }
+            replace { line(1, "sign") } => { line(1, "kind") }
+            replace { line(1, "old") } => { line(1, "side") }
+            replace { "-".into(), true.into() } => { "code".into(), "old".into() }
+            replace { "+    4 [1][2]  load(a).expect(\"e\")".into() } => { "load(a).expect(\"e\")".into() }
+            add { assert_eq!((line(3, "text"), line(3, "marks")), …); … assert_eq!(statements[1]["lines"][1]["marks"], Value::Null); } after { assert_eq!((line(2, "text"), line(2, "file"), line(2, "marks")), …); }
+            replace { assert_eq!((line(0, "line"), line(0, "sign")), (0.into(), "".into())); assert_eq!(statements[1]["lines"][0]["text"], "see [1]: src/util.rs:4, old src/lib.rs:3"); } => { assert_eq!((line(0, "kind"), line(0, "line")), ("place".into(), 0.into())); assert_eq!((&statements[1]["lines"][0]["kind"], &statements[1]["lines"][0]["target"]), (&Value::from("see"), &Value::from(1))); }
+            add { assert_eq!(statements[1]["notes"], …); … assert_eq!(changeset["review_notes"], …); } after { assert_eq!(statements[1]["judgment"], ""); }
+        }
+        in fn the_page_script_shows_the_statements_first_with_their_lines {
+            add { "cs.review_notes" } after { "cs.statements" }
+            replace { "line.sign", "line.text" } => { "line.side", "line.print", "line.file", "line.target" }
+            replace { "st.before" } => { "st.step_text", "st.scopes", "st.outline", "st.new_file", "st.notes" }
+            text "renderStatements(cs.statements)" => "renderStatements(cs.statements"
+            add { assert!(!js.contains("line.sign") && !js.contains("line.text")); } after { assert!(at("renderStatements(cs.statements)") < at("root.appendChild(h('h3', {}, 'Derived facts'));")); }
+        }
+        in fn the_markdown_has_each_statement_with_its_lines_in_a_diff_block {
+            add { "quality notes: 1 (a note does not change the result)\nreview: 1 files; 2 statements" } before { "- [`[1] rename fetch => load`](#step-1-statement-1) (changed -1 +1)" }
+            replace { "- [`[1] rename fetch => load`](#step-1-statement-1) (changed -1 +1)" } => { "Contents:\n\n- step \"Use load.\"\n  - [`[1] rename fetch => load`](#step-1-statement-1) (changed -1 +1)" }
+            replace { "<a id=\"step-1-statement-2\"></a>\n\n#### `[2] rewrite { $a.unwrap() } => { $a.expect(\"e\") }`" } => { "<a id=\"step-1-statement-2\"></a>\n\n#### `[2] add file \"src/b.rs\"`" }
+            replace { "```diff\nsrc/lib.rs:3 -> src/util.rs:4 fn twice\n-    3  fetch(a).unwrap()\n+    4 [1][2]  load(a).expect(\"e\")\n```" } => { "```diff\nsrc/lib.rs:3 -> src/util.rs:4 fn twice\n-    3  fetch(a).unwrap()\n+    4 [1][2]  load(a).expect(\"e\")\n" }
+            add { "Outline:\n\n- fn f (lines 1-1)", "<details>\n<summary>2 lines of the new file</summary>", "- note: hidden name: statement 2 (intent line 3): f" } after { "```text\nequal: `shop::twice` (src/util.rs:3): equivalent (proved by equal MIR)\n```" }
+        }
+        // The HTML report has the same test as the Markdown, with the texts of the HTML.
+        copy fn the_markdown_has_each_statement_with_its_lines_in_a_diff_block to the_html_report_has_the_review_by_statement_from_the_same_data {
+            rename local md => html
+            rewrite { semilla_ui::export::render_markdown($d, false) } => { semilla_ui::export::render_html($d) }
+            replace { render_markdown(&demo_data(), false) } => { render_html(&demo_data()) }
+            replace { md.find("## Review by statement").expect("the review part") } => { html.find("<h2 id=\"statements\">Review by statement</h2>").expect("the review part") }
+            replace { "- [`[1] rename fetch => load`](#step-1-statement-1) (changed -1 +1)", … "map check: 0 compiled difference(s)" } => { "<li>step &quot;Use load.&quot;</li>\n<li><a href=\"#step-1-statement-1\"><code>[1] rename fetch =&gt; load</code></a> (changed -1 +1)</li>", … "<li>note: hidden name: statement 2 (intent line 3): f</li>" }
+            add { assert!(html.contains("<a href=\"#statements\">Review by statement</a>"), "{html}"); } before { assert!(md.find("## Review by statement") < md.find("## Groups"), "{md}"); }
+            comment "// The review of the statements comes before the groups." => ""
+            replace { md.find("## Review by statement") < md.find("## Groups"), "{md}" } => { html.find("Review by statement</h2>") < html.find("id=\"groups\""), "{html}" }
+        }
+    }
+    file "crates/semilla/tests/casetree/mod.rs" {
+        text "review --md MD" => "review --md MD --print"
+    }
+}
+
+step "The docs describe the stored review, the quality notes in each form, and the option `--print`." {
+    file "README.md" changed
+    file "docs/design.md" changed
+    file "docs/agent-guide.md" changed
+}
+
+step "The view of 45 cases gets the count of the quality notes and each note under its statement." {
+    file "crates/semilla/tests/cases/adverse/manifest_targets_edit.case" changed
+    file "crates/semilla/tests/cases/causes124/statement_causes_trait_impl.case" changed
+    file "crates/semilla/tests/cases/comments/declaration.case" changed
+    file "crates/semilla/tests/cases/comments/fold_two_items.case" changed
+    file "crates/semilla/tests/cases/compiled/const_assoc_value.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_proc_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_extract_var.case" changed
+    file "crates/semilla/tests/cases/cover/assert_args.case" changed
+    file "crates/semilla/tests/cases/front112/cfg_inner_use_test.case" changed
+    file "crates/semilla/tests/cases/graph125/drop_label.case" changed
+    file "crates/semilla/tests/cases/graph125/drop_label_kept_control.case" changed
+    file "crates/semilla/tests/cases/graph125/loop_gone.case" changed
+    file "crates/semilla/tests/cases/graph125/panic_moves.case" changed
+    file "crates/semilla/tests/cases/handmade114/public_root_and_test_module.case" changed
+    file "crates/semilla/tests/cases/judge148/trait_call_impl_same_control.case" changed
+    file "crates/semilla/tests/cases/judge148/trait_call_of_a_foreign_type.case" changed
+    file "crates/semilla/tests/cases/judge148/two_functions_replaced_in_one_pair.case" changed
+    file "crates/semilla/tests/cases/judge149/both_runs_closure_out_of_macro.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_as_identity2.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_as_identity_with_nodes.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift_control_all_rewrites.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift_control_node.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift_control_one_closure.case" changed
+    file "crates/semilla/tests/cases/judge149/hand_written_to_macro.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_names_change_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered_inner.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered_inner_body_edit.case" changed
+    file "crates/semilla/tests/cases/macro119/added_tests_five.case" changed
+    file "crates/semilla/tests/cases/map100/removed_and_added_calls.case" changed
+    file "crates/semilla/tests/cases/map106/borrow_view_moves.case" changed
+    file "crates/semilla/tests/cases/map106/stated_pair_wins.case" changed
+    file "crates/semilla/tests/cases/map106p4/sugar_equal_code.case" changed
+    file "crates/semilla/tests/cases/map92/use_line_two_kinds.case" changed
+    file "crates/semilla/tests/cases/map94/extract_variable_effect.case" changed
+    file "crates/semilla/tests/cases/map95/region_variable.case" changed
+    file "crates/semilla/tests/cases/map95/region_variable_value_changes.case" changed
+    file "crates/semilla/tests/cases/map98/bounds_check.case" changed
+    file "crates/semilla/tests/cases/names70/block_alias_like_simd_crate.case" changed
+    file "crates/semilla/tests/cases/sound111/no_std_paths.case" changed
+    file "crates/semilla/tests/cases/sound111/std_to_core_and_real_change.case" changed
+    file "crates/semilla/tests/cases/store91/next_type.case" changed
+    file "crates/semilla/tests/cases/tree139/generic_impl.case" changed
+}
+
+step "Corrections from the review: the stored review holds each fold in a named field and a message when it is missing or does not cut, one view function serves each reader, the notes of the UI keep their step, and the contents of the two reports have the same lines." {
+    in file "crates/semilla-core/src/treereview.rs" {
+        // `Folds` holds the review of each fold by name; `Review` is that review, a step of an older
+        // version with no review, or the message of a print that does not cut.
+        // `MISSING` is the line of a missing review, and `is_missing` tests for one.
+        add { pub struct Folds … impl Review }
+        // `before_lines` gives the sentence of the step and the scopes to the two reports.
+        // `step_line` gives the sentence alone.
+        add { impl StatementReview {
+            /// The lines that the reports print before the heading of the statement: the sentence of
+            … } }
+    }
+    file "crates/semilla-core/src/treeform.rs" {
+        in struct TreeForm {
+            // The fold that the readers print is a field that serde skips.
+            add { pub fold: crate::treereview::ReviewFold } after { pub view: Vec<ViewBlock> }
+        }
+        in mod tests {
+            add fn each_fold_prints_its_own_review_and_a_step_with_no_review_prints_one_line after { fn the_view_is_cut_at_each_statement_and_keeps_each_line … }
+        }
+    }
+    in file "crates/semilla/src/app_treereview.rs" {
+        // `Cut` checks that the prints of the steps and the statements, each alone, join into the
+        // print of the library. `error` gives the message of a print that does not cut.
+        add { enum Part<'d> … impl<'d> Cut<'d> }
+    }
+    // The tests of `app_treereview.rs` go into their own file, with a test of the cut of each kind of statement and a test of a cut with a wrong count.
+    add file "crates/semilla/src/app_treereview_tests.rs"
+    file "crates/semilla-ui/src/statements.rs" {
+        // `StepNotes` holds the notes of one step with its number, so the page shows them under the heading of the step.
+        add { pub struct StepNotes … } after { pub struct StatementView … }
+    }
+    file "crates/semilla-ui/src/export/md_review.rs" {
+        // `Contents` is one line of the contents; the Markdown and the HTML report print the same lines.
+        add { enum Contents … } after { pub(super) struct MdReview … }
+        add fn contents
+        add impl { Contents }
+    }
+    file "crates/semilla-ui/tests/statements.rs" {
+        add fn each_note_of_the_ui_data_has_its_step_and_its_statement
+        add fn the_link_to_the_review_shows_only_with_a_part_that_has_content
+    }
+    file "crates/semilla/tests/e2e.rs" {
+        in fn agent_flow_review {
+            replace { assert!(review.contains("wrote"), "{review}"); } => { assert!(review.lines().any(…), "{review}"); … assert!(printed.contains("contents:") && printed.contains("[1] rename s => sum"), "{printed}"); }
+        }
+    }
+}
