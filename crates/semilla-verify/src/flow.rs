@@ -784,43 +784,6 @@ fn no_body_node(item: &str, old_item: &str, sides: [&Workspace; 2]) -> bool {
     found.iter().any(Option::is_some) && found.iter().flatten().all(|found| found.body.is_none())
 }
 
-/// True if an edit of the step is in the body of an item, on one side.
-///
-/// An item with no body node (a `const`, a `static`, an associated constant) has its MIR bodies
-/// in its declaration: each edit of the item, except a doc, a comment, an attribute, and the
-/// visibility, is an edit of each of its bodies (R71.2-1; R61.15-1 before batch 11c).
-fn edit_in_body(edits: &[semilla_syntax::Edit], item: &str, old_item: &str, sides: [&Workspace; 2]) -> bool {
-    use semilla_syntax::EditKind;
-    edits.iter().any(|edit| {
-        if matches!(
-            edit.kind,
-            EditKind::FileAdded | EditKind::FileRemoved | EditKind::FileChanged | EditKind::Docs | EditKind::Comment | EditKind::Attrs
-        ) {
-            return false;
-        }
-        [(&edit.before, 0usize, old_item), (&edit.after, 1usize, item)]
-            .into_iter()
-            .any(|(anchor, side, path)| {
-                let Some(anchor) = anchor.as_ref().filter(|anchor| anchor.item == path) else {
-                    return false;
-                };
-                // An added or a removed item is an edit of each body of the item.
-                if matches!(edit.kind, EditKind::ItemAdded | EditKind::ItemRemoved) {
-                    return true;
-                }
-                let Some(found) = sides[side].items.get(path) else { return false };
-                // The declaration of an item with no body node holds its bodies (R71.2-1).
-                let Some(body) = &found.body else {
-                    return edit.kind != EditKind::Visibility;
-                };
-                match semilla_syntax::resolve(sides[side], anchor) {
-                    Some(semilla_syntax::Resolved::Node(_, node)) => body.start <= node.start && node.end <= body.end,
-                    _ => false,
-                }
-            })
-    })
-}
-
 /// One result of a body in one or more configurations.
 struct Outcome {
     /// `same graph`, `same structure`, `graph changes`, `graph added`, …
@@ -853,8 +816,6 @@ struct BodyResult {
     old_item: Option<String>,
     /// The record keys of each configuration and pair of targets with a graph on each side.
     pairs: TypePairs,
-    /// True if the MIR texts are equal at `n0` (design 61: a proof with no solver).
-    equal: bool,
     name: String,
     /// The name in the output (a nested body has its short source text).
     shown: String,
@@ -1113,8 +1074,6 @@ struct NestedSide {
     body: usize,
     sides: Vec<(String, FlowSide)>,
     place: Option<MirPlace>,
-    node: Option<semilla_syntax::tree::Pos>,
-    end: Option<semilla_syntax::tree::Pos>,
     source: String,
     kind: String,
 }
@@ -1166,7 +1125,7 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle +
     // The changed instances of the generic bodies (design 61, part B).
     let renames: BTreeMap<String, String> = outcome.renames.items.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
     let lines = oracle.instances(input.step, &renames);
-    crate::equiv::instance_lines(input, outcome, &lines);
+    crate::equiv::instance_lines(outcome, &lines);
 }
 
 /// [R98.1-1] The diff of the two graphs of a body (design 98), the places of the MIR elements of

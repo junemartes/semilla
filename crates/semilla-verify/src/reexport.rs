@@ -9,14 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use semilla_core::front::{Export, FrontIndex, FrontState};
-use semilla_syntax::{Item, ItemKind, Workspace};
+use semilla_syntax::{Item, Workspace};
 
 use crate::{Reach, api_reach, records};
-
-/// One change of a public name of a module.
-pub(crate) struct NameChange {
-    pub text: String,
-}
 
 /// The public names of one module: each name with the def paths of its items.
 type Table = BTreeMap<String, BTreeSet<String>>;
@@ -112,57 +107,6 @@ impl<'a> Exports<'a> {
             paths.retain(|path| !outer.iter().any(|other| path.starts_with(&format!("{other}::"))));
         }
         table
-    }
-
-    /// The public names that the import of the item `path` gives, with the glob mark; `None`
-    /// when the import gives no name to a different crate, or when the tree has no record.
-    fn public_given(&self, path: Option<&str>) -> Option<BTreeMap<String, bool>> {
-        let item = self.workspace.items.get(path?)?;
-        if !matches!(item.kind, ItemKind::Use | ItemKind::Macro) || self.line_reach(item) != Reach::Yes {
-            return None;
-        }
-        let index = self.index().ok()?;
-        Some(
-            Self::given(index, item)
-                .into_iter()
-                .filter(|export| export.public == Some(true))
-                .map(|export| (export.name.clone(), export.glob))
-                .collect(),
-        )
-    }
-
-    /// [R114-6] The changes of the public names that a removed import (`old`, in `before`) and
-    /// an added import (`new`, in `after`) of one module make: for each public name of the two
-    /// imports, the items of the name in the export tables of the two versions. `None` if no
-    /// import gives a name to a different crate.
-    pub(crate) fn changes(before: &Workspace, after: &Workspace, old: Option<&str>, new: Option<&str>) -> Option<Vec<NameChange>> {
-        let (before, after) = (Exports::of(before), Exports::of(after));
-        let (old_names, new_names) = (before.public_given(old), after.public_given(new));
-        if old_names.is_none() && new_names.is_none() {
-            return None;
-        }
-        let module = old.or(new)?.rsplit_once("::").map(|(owner, _)| owner)?;
-        let tables = [&before, &after].map(|side| side.index().map_or_else(|_| Table::new(), |index| Self::table(index, module)));
-        let mut seen = BTreeSet::new();
-        let names = old_names.into_iter().flatten().chain(new_names.into_iter().flatten());
-        let changes = names
-            .filter(|(name, _)| seen.insert(name.clone()))
-            .filter_map(|(name, glob)| Self::change(module, &name, glob, [tables[0].get(&name), tables[1].get(&name)]))
-            .collect();
-        Some(changes)
-    }
-
-    /// The change of one public name of a module between its items in the two versions.
-    fn change(module: &str, name: &str, glob: bool, sides: [Option<&BTreeSet<String>>; 2]) -> Option<NameChange> {
-        let list = |paths: &BTreeSet<String>| paths.iter().map(|path| format!("`{path}`")).collect::<Vec<_>>().join(", ");
-        let how = if glob { " through a glob import" } else { "" };
-        let text = match sides {
-            [None, Some(new)] => format!("added the public name `{module}::{name}` ({}){how}", list(new)),
-            [Some(old), None] => format!("removed the public name `{module}::{name}` ({}){how}", list(old)),
-            [Some(old), Some(new)] if old != new => format!("the public name `{module}::{name}` now is {} (before: {}){how}", list(new), list(old)),
-            _ => return None,
-        };
-        Some(NameChange { text })
     }
 
     /// [R114-6] The items that the old path `path` names in this tree through a public import,

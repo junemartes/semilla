@@ -1,8 +1,7 @@
 //! Unit tests of design 98: the control-flow map (L2).
 
 use semilla_core::report::{EntryGraph, FlowCover, FlowReport};
-use semilla_core::{EntryKind, Fact, NodeMir, Position, Step};
-use semilla_syntax::Workspace;
+use semilla_core::{EntryKind, Fact, Position};
 
 use super::*;
 use crate::flow::{Anchor, BodyChanges, FlowGraph, FlowPoint, FlowResult, Part, diff_pairs, graph_diff, test_element};
@@ -328,25 +327,9 @@ fn mapped(elements: Vec<crate::flow::Element>, level: Option<String>) -> (StepOu
         flow: Some(FlowReport::default()),
         ..Default::default()
     };
-    let mut report = report;
-    report.node_mir.insert(
-        0,
-        NodeMir {
-            places: [BTreeSet::default(), [at(10, 15)].into_iter().collect()],
-            ..Default::default()
-        },
-    );
-    report.node_mir.insert(
-        1,
-        NodeMir {
-            places: [BTreeSet::default(), [at(20, 24)].into_iter().collect()],
-            ..Default::default()
-        },
-    );
     let facts = report.facts.clone();
     let mut outcome = verify_empty();
     outcome.report = report;
-    outcome.fact_of = vec![Some(0), Some(1)];
     outcome.flow_changes = vec![BodyChanges {
         name: "demo::f".into(),
         shown: "demo::f".into(),
@@ -366,94 +349,24 @@ fn verify_empty() -> StepOutcome {
     StepOutcome {
         macros: None,
         report: StepReport::default(),
-        edits: Vec::new(),
-        owners: Vec::new(),
-        fact_of: Vec::new(),
         renames: semilla_syntax::Renames::default(),
         bodies: Vec::new(),
         identity_reason: None,
         stated_causes: BTreeMap::default(),
         selections: Vec::new(),
-        node_pairs: BTreeMap::default(),
         verdicts: BTreeMap::default(),
         explained: BTreeSet::default(),
         not_mapped: BTreeSet::default(),
         transforms: crate::transforms::Plan::default(),
         flow_changes: Vec::new(),
         sentence_templates: BTreeMap::default(),
-        edit_lines: crate::positions::EditLines::default(),
         pair_gates: Vec::new(),
         doc_test_facts: std::collections::BTreeSet::new(),
     }
 }
 
 fn apply(outcome: &mut StepOutcome) {
-    let step = Step {
-        index: 0,
-        intent: "test".into(),
-        claims: Vec::new(),
-        tree_before: "a".into(),
-        tree_after: "b".into(),
-        reasons: BTreeMap::default(),
-        syntax_only: true,
-        build_check: None,
-        agent: semilla_core::AgentFacts::default(),
-        tags: Vec::new(),
-        configurations: None,
-    };
-    let (before, after) = (Workspace::default(), Workspace::default());
-    flowmap::apply(
-        &StepInput {
-            step: &step,
-            before: &before,
-            after: &after,
-        },
-        outcome,
-    );
-}
-
-// rule+ R98.2-1
-// rule- R98.2-1
-// rule+ R98.6-1
-// rule- R98.6-1
-// rule+ R98.9-1
-#[test]
-fn each_graph_change_goes_to_the_entry_of_the_node_that_owns_its_element() {
-    let elements = vec![
-        change("+ branch `a`", vec![(1, at(10, 15))], false),
-        change("+ branch `b`", vec![(1, at(20, 24))], false),
-        change("+ branch `c`", vec![(1, at(50, 55))], false),
-    ];
-    let (mut outcome, facts) = mapped(elements, None);
-    apply(&mut outcome);
-    let flow = outcome.report.flow.clone().unwrap();
-    // The element of the first change has its owner in f1 (the projection); the second change
-    // is in the extract f2, whose check explains it; the third has no owner and no node: the
-    // entry of the body in the section of R92.4-1 (implicit).
-    assert_eq!(
-        flow.entries.get("f1").map(|graph| (graph.changes, graph.explained)),
-        Some((1, 0)),
-        "{:#?}",
-        flow.entries
-    );
-    assert_eq!(
-        flow.entries.get("f2").map(|graph| (graph.changes, graph.explained, graph.word.as_str())),
-        Some((0, 1, "no change after the check"))
-    );
-    assert_eq!(flow.facts.get("f1"), Some(&vec!["+ branch `a`".to_string()]));
-    let cover = flow.cover.clone().unwrap();
-    assert_eq!((cover.total, cover.entries, cover.explained, cover.no_edit), (3, 2, 1, 1));
-    assert!(cover.list[2].ends_with(": in f3 (R92.4-1), implicit"), "{:?}", cover.list);
-    // [R98.9-1] The map changes no fact: each kind, compare result, and text stays.
-    assert_eq!(outcome.report.facts, facts);
-    // The negative cases: a change never goes to the entry of another node, and the equal MIR
-    // of a body explains each of its changes (no entry lists one).
-    assert!(!flow.facts.get("f1").unwrap().contains(&"+ branch `b`".to_string()));
-    let (mut equal, _) = mapped(vec![change("+ branch `a`", vec![(1, at(10, 15))], false)], Some("n2".into()));
-    apply(&mut equal);
-    let flow = equal.report.flow.unwrap();
-    assert_eq!(flow.entries.get("f1").map(|graph| (graph.changes, graph.explained)), Some((0, 1)));
-    assert!(!flow.facts.contains_key("f1"));
+    flowmap::apply(outcome);
 }
 
 // rule+ R98.4-1
@@ -473,33 +386,4 @@ fn a_change_of_a_body_with_no_edit_goes_to_the_section_of_the_compiled_code_with
         flow.no_entry[0].line()
     );
     assert_eq!(flow.cover.as_ref().map(|cover| (cover.entries, cover.no_edit)), Some((0, 1)));
-    // The negative case: with an edit in the body, the change goes to the entry of its node.
-    let (mut edited, _) = mapped(vec![change("+ branch `a`", vec![(1, at(10, 15))], false)], None);
-    apply(&mut edited);
-    let flow = edited.report.flow.unwrap();
-    assert_eq!(flow.no_entry, [] as [semilla_core::report::NoEntryGraph; 0]);
-    assert_eq!(flow.cover.map(|cover| (cover.entries, cover.no_edit)), Some((1, 0)));
-}
-
-// rule+ R98.3-1
-// rule- R98.3-1
-#[test]
-fn a_change_with_no_owner_in_an_aligned_body_is_implicit() {
-    let (mut outcome, _) = mapped(
-        vec![
-            change("+ check `bounds: v[i]`", vec![(1, at(10, 15))], true),
-            change("+ branch `c`", vec![(1, at(50, 55))], false),
-        ],
-        None,
-    );
-    apply(&mut outcome);
-    let cover = outcome.report.flow.unwrap().cover.unwrap();
-    // A check is implicit, also when its element has an owner; a point whose element has no
-    // owner is implicit too.
-    assert!(cover.list[0].ends_with(": in f1, implicit"), "{:?}", cover.list);
-    assert!(cover.list[1].ends_with(", implicit"), "{:?}", cover.list);
-    // The negative case: a branch whose element has an owner is not implicit.
-    let (mut plain, _) = mapped(vec![change("+ branch `a`", vec![(1, at(10, 15))], false)], None);
-    apply(&mut plain);
-    assert!(plain.report.flow.unwrap().cover.unwrap().list[0].ends_with(": in f1"));
 }

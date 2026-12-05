@@ -30,7 +30,7 @@ pub mod tree;
 pub mod tt;
 
 pub use compiled::own_name;
-pub use diff::{BodyMaps, Edit, EditKind, NodePair, Refactor, Renames, SiteCount, StatementMap};
+pub use diff::{Renames, SiteCount};
 pub use load::{BodyItem, BodyItems, CodeFile, CrateInfo, Item, ItemKind, MacroModule, Target, Workspace};
 pub use tree::Node;
 

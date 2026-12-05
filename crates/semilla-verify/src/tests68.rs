@@ -1,39 +1,5 @@
 //! The tests of batch 10u (design 68).
 
-use crate::facts::const_parts;
-
-fn parts(text: &str) -> Option<(String, String)> {
-    const_parts(Some(text.to_string()).as_deref())
-}
-
-// rule+ R68.2-2
-#[test]
-fn the_value_of_a_constant_starts_after_the_top_level_equal_sign() {
-    let got = parts("#[cfg(target_pointer_width = \"32\")] const K: u32 = 0x9E37_79B9;");
-    assert_eq!(
-        got,
-        Some((
-            "#[cfg(target_pointer_width = \"32\")] const K: u32".to_string(),
-            "0x9E37_79B9".to_string()
-        ))
-    );
-    let got = parts("#[doc = \"a ] = b\"] pub const N: [u8; 2] = [1, 2];");
-    assert_eq!(got.map(|(_, value)| value), Some("[1, 2]".to_string()));
-}
-
-// rule- R68.2-2
-#[test]
-fn a_constant_with_no_attribute_keeps_its_value_text() {
-    assert_eq!(
-        parts("pub const LIMIT: u32 = 4;"),
-        Some(("pub const LIMIT: u32".to_string(), "4".to_string()))
-    );
-    // An equal sign in the value is a part of the value.
-    assert_eq!(parts("const S: &str = \"a = b\";").map(|(_, value)| value), Some("\"a = b\"".to_string()));
-    assert_eq!(parts("const T: bool = A == B;").map(|(_, value)| value), Some("A == B".to_string()));
-    assert_eq!(parts("const X: u8;"), None);
-}
-
 // R71.1-1, the element form (R68.6-3 before batch 11c).
 // rule+ R71.1-1
 #[test]

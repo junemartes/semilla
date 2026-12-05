@@ -740,23 +740,6 @@ impl<'a> Scope<'a> {
     }
 }
 
-/// The thing that a bare name gives in the body of an item: `Some(true)` for the item
-/// `target`, `Some(false)` for a different item, a local, or an external crate, and `None` if
-/// the syntax tree cannot resolve the name.
-pub(crate) fn bare_name(workspace: &Workspace, item: &str, name: &str, target: &str) -> Option<bool> {
-    let item = workspace.items.get(item)?;
-    let mut scope = Scope::new(item, workspace);
-    if scope.bound().names.contains(name) {
-        return Some(false);
-    }
-    let module = scope.module?;
-    match scope.in_blocks(name).unwrap_or_else(|| scope.in_module(module, name, 4)) {
-        Lookup::Item(path) => Some(path == target),
-        Lookup::External | Lookup::Mixed => Some(false),
-        Lookup::Unknown => None,
-    }
-}
-
 /// True for an item that an identifier pattern can name: a constant, a static, a variant, a
 /// unit struct, or a tuple struct (design 52.2).
 fn pattern_item(item: &Item) -> bool {
@@ -797,64 +780,10 @@ pub(crate) fn sure_binding(workspace: &Workspace, item: &Item, name: &str) -> bo
     }
 }
 
-/// The item of a path whose first name comes from a `use` line in a block of the body of an
-/// item (design 52.3). `None`: no such line gives the first name at a place of the body.
-/// `Some(None)`: a line gives the name, and the syntax tree cannot resolve the path.
-// The doc comment gives the meaning of each of the three states.
-#[allow(clippy::option_option)]
-pub(crate) fn block_path(workspace: &Workspace, item: &str, segments: &[&str]) -> Option<Option<String>> {
-    let item = workspace.items.get(item)?;
-    let mut scope = Scope::new(item, workspace);
-    let first = segments.first().copied()?;
-    if matches!(first, "crate" | "self" | "super") || scope.bound().names.contains(first) {
-        return None;
-    }
-    scope.in_blocks(first)?;
-    Some(match scope.resolve(segments) {
-        Lookup::Item(path) => Some(path),
-        _ => None,
-    })
-}
-
-/// The item that a path gives in an item of a tree. `None` if the syntax tree cannot resolve
-/// the path to an item of the workspace.
-pub(crate) fn path_item(workspace: &Workspace, item: &str, segments: &[&str]) -> Option<String> {
-    let item = workspace.items.get(item)?;
-    match Scope::new(item, workspace).resolve(segments) {
-        Lookup::Item(path) => Some(path),
-        _ => None,
-    }
-}
-
-/// The name of a macro whose call in a module of the tree has the word `name` in its input.
-/// The call can make an item with the name, and the syntax phase cannot list this item.
-pub(crate) fn macro_call_with<'a>(workspace: &'a Workspace, name: &str) -> Option<&'a str> {
-    workspace.items.values().find_map(|item| {
-        let call = name_of_call(item)?;
-        places(&item.source, &|word| word == name)
-            .iter()
-            .any(|place| place.name == name)
-            .then_some(call)
-    })
-}
-
 /// The name of the macro of a macro call in a module. `None` for each other item.
 fn name_of_call(item: &Item) -> Option<&str> {
     let (call, _) = item.path.rsplit("::").next()?.split_once('!')?;
     (!crate::owners::is_macro_definition(item)).then_some(call.trim())
-}
-
-/// Rule R2 for a name in a path: true if no other declaration of a value or a type has the
-/// name of `old_path` or of `new_path`, in the tree before the step and in the tree after it.
-pub(crate) fn path_name_free(before: &Workspace, after: &Workspace, old_path: &str, new_path: &str) -> bool {
-    let (old, new) = (name_of(old_path), name_of(new_path));
-    let taken = |workspace: &Workspace, own: &str| {
-        workspace
-            .items
-            .values()
-            .any(|item| item.path != own && of_kind(NameKind::Path, item, workspace) && [old, new].contains(&name_of(&item.path)))
-    };
-    !taken(before, old_path) && !taken(after, new_path)
 }
 
 /// The path prefix of each glob import of a `use` tree.

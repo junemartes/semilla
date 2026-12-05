@@ -152,7 +152,6 @@ fn a_step_after_a_step_writes_its_tree_one_time_and_reads_the_old_records_while_
         "the build code test",
         "the end of a build",
         "read the records of a step",
-        "the syntax diff of the step",
         "the compare of the bodies of the step",
         "the facts of the core check",
         "the write of a step result",

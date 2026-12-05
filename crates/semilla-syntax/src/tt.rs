@@ -767,20 +767,6 @@ pub fn compare_text(node: &SyntaxNode) -> String {
     flat_text(&flat_tokens(node))
 }
 
-/// The compare text of a node without the tokens in the ranges.
-#[must_use]
-pub fn text_without(node: &SyntaxNode, skip: &[ra_ap_syntax::TextRange]) -> String {
-    let tokens: Vec<Flat> = flat_tokens(node)
-        .into_iter()
-        .filter(|token| {
-            !skip
-                .iter()
-                .any(|range| usize::from(range.start()) <= token.start && token.end <= usize::from(range.end()))
-        })
-        .collect();
-    flat_text(&tokens)
-}
-
 /// The display text of a list of tokens (design 39.2): the source text of each token, with one
 /// space where the source has space or a comment between two tokens. So a list of the tokens
 /// of one node is its source text on one line, without its plain comments.

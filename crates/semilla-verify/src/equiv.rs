@@ -11,10 +11,8 @@
 //! of a different fact inside it keeps its old text). The oracle builds the variant and checks
 //! the old body against the variant body.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
+use std::collections::BTreeMap;
 
-use semilla_core::Category;
 pub use semilla_core::run::TestNote;
 use semilla_syntax::Workspace;
 
@@ -334,17 +332,12 @@ type TypePairs = Vec<(String, (String, String), (String, String))>;
 pub(crate) struct BodyCheck {
     /// The index of the body in the step section.
     pub index: usize,
-    /// The new item and the old item of the body.
+    /// The new item of the body.
     pub item: Option<String>,
-    pub old_item: Option<String>,
     /// The MIR name of the body.
     pub name: String,
-    /// The name in the output.
-    pub shown: String,
     /// Each configuration and pair of targets: the record keys of the two sides.
     pub pairs: TypePairs,
-    /// The configurations with an equal MIR text (level `n0`) for each pair: no solver query.
-    pub equal: bool,
 }
 
 /// A changed instance of a generic body, or a changed candidate set of a `dyn` call (part B).
@@ -386,15 +379,13 @@ pub fn type_names(text: &str) -> Vec<String> {
 
 /// Adds the lines of the changed instances (part B): a line under each fact that names an old
 /// type and a new type of the line (the cause), and a line in the step section.
-pub(crate) fn instance_lines(input: &crate::StepInput, outcome: &mut crate::StepOutcome, lines: &[InstanceLine]) {
+pub(crate) fn instance_lines(outcome: &mut crate::StepOutcome, lines: &[InstanceLine]) {
     if lines.is_empty() {
         return;
     }
     let mut flow = outcome.report.flow.take().unwrap_or_default();
     let word = |text: &str, name: &str| text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|part| part == name);
-    let mut map = crate::mirmap::MirMap::new(input.before, input.after, &outcome.edits);
     for line in lines {
-        let callers = instance_callers(&mut map, outcome, &line.body);
         flow.bodies.push(semilla_core::report::FlowBody {
             name: line.body.clone(),
             place: "no place".into(),
@@ -405,12 +396,7 @@ pub(crate) fn instance_lines(input: &crate::StepInput, outcome: &mut crate::Step
         });
         for fact in &outcome.report.facts {
             let text = &fact.description;
-            let cause = if callers.is_empty() {
-                line.names[0].iter().any(|name| word(text, name)) && line.names[1].iter().any(|name| word(text, name))
-            } else {
-                callers.contains(&fact.id)
-            };
-            if cause {
+            if line.names[0].iter().any(|name| word(text, name)) && line.names[1].iter().any(|name| word(text, name)) {
                 let found = flow.facts.entry(fact.id.clone()).or_default();
                 if !found.contains(&line.text) {
                     found.push(line.text.clone());
@@ -419,31 +405,6 @@ pub(crate) fn instance_lines(input: &crate::StepInput, outcome: &mut crate::Step
         }
     }
     outcome.report.flow = Some(flow);
-}
-
-/// [R124-7] The entries whose edits hold a changed MIR element that names the generic body (a
-/// call of an instance, by the symbols of the compiler): an instance of a generic body changes
-/// when a caller passes different type arguments. With no such entry, the caller of
-/// [`instance_lines`] reads the names of the types in the text of each entry.
-fn instance_callers(map: &mut crate::mirmap::MirMap<'_>, outcome: &crate::StepOutcome, generic: &str) -> BTreeSet<String> {
-    let places: Vec<(usize, &crate::MirPlace)> = outcome
-        .bodies
-        .iter()
-        .filter_map(|body| body.elements.as_ref())
-        .flat_map(|diff| {
-            let old = diff.old.iter().map(|element| (0usize, element));
-            old.chain(diff.new.iter().map(|element| (1usize, element)))
-        })
-        .filter(|(_, element)| element.symbols.iter().any(|symbol| symbol.path == generic))
-        .filter_map(|(side, element)| element.tokens.as_ref().map(|place| (side, place)))
-        .collect();
-    places
-        .into_iter()
-        .filter_map(|(side, place)| map.holder(side, place))
-        .filter_map(|edit| outcome.fact_of.get(edit).copied().flatten())
-        .filter_map(|fact| outcome.report.facts.get(fact))
-        .map(|fact| fact.id.clone())
-        .collect()
 }
 
 /// [R128-1] The first words of an equal-MIR verdict whose MIR texts are equal and whose named
@@ -535,35 +496,10 @@ fn semilla_smt_mark() -> &'static str {
     "@@"
 }
 
-/// The most variant builds of one step (part D).
-pub const MAX_VARIANTS: usize = 8;
-
-/// True if a fact can change the code of a body: each category but the docs and the layout.
-fn code_fact(fact: &semilla_core::Fact) -> bool {
-    !matches!(fact.category, Category::Docs | Category::Layout)
-}
-
-/// True if a position of a fact is in the lines of an item on one side.
-fn in_item(fact: &semilla_core::Fact, side: usize, workspace: &Workspace, item: &str) -> bool {
-    let Some(found) = workspace.items.get(item) else { return false };
-    fact.positions.iter().any(|position| {
-        position.old == (side == 0) && position.file == found.file && position.start <= found.line_end && found.line_start <= position.end
-    })
-}
-
-/// The most names of a `reaches:` line of a fact.
-const REACH_NAMES: usize = 3;
-
 /// Adds the lines of the walk of the reverse call graph (design 61.10, A5): the part `reached
 /// bodies:` of the step section, the `reaches:` line of each fact whose body is in the start
 /// set, and the reached public functions of each fact for the Markdown review.
-fn reach_lines(
-    input: &crate::StepInput,
-    oracle: &(impl crate::BodyOracle + ?Sized),
-    outcome: &mut crate::StepOutcome,
-    checks: &[BodyCheck],
-    facts_of: &[Vec<usize>],
-) {
+fn reach_lines(input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Sized), outcome: &mut crate::StepOutcome) {
     let renames: BTreeMap<String, String> = outcome.renames.items.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
     let Some(report) = oracle.reach(input.step, &renames) else { return };
     if report.bodies.is_empty() && report.stops.is_empty() {
@@ -587,7 +523,6 @@ fn reach_lines(
             |(item, new)| format!("{}:{}{}", item.file, if new { "" } else { "-" }, item.line_start),
         )
     };
-    let public = |name: &str| item_of(name).is_some_and(|(item, _)| item.vis == "pub" && matches!(item.kind, semilla_syntax::ItemKind::Fn));
     let place = |cause: &str| cause_text(cause, before, after);
     for body in &report.bodies {
         // [R75.1-1] The suggested test of a reached body.
@@ -602,286 +537,7 @@ fn reach_lines(
         });
     }
     flow.reach_stops.clone_from(&report.stops);
-    // R76.1-1: the part `reached bodies` of the full text of the step has each body.
-    let full_step = semilla_core::budget::step_text_command(outcome.report.step);
-    for (check, facts) in checks.iter().zip(facts_of) {
-        let Some(list) = report.from.get(&check.name) else { continue };
-        let shown: Vec<&String> = list.iter().filter(|name| public(name)).collect();
-        let line = if shown.is_empty() {
-            let names: Vec<&str> = list.iter().take(REACH_NAMES).map(String::as_str).collect();
-            let more = if list.len() > REACH_NAMES {
-                format!(", and {} more", list.len() - REACH_NAMES)
-            } else {
-                String::new()
-            };
-            format!(
-                "{} bod{}, no public function: {}{more} ({full_step})",
-                list.len(),
-                if list.len() == 1 { "y" } else { "ies" },
-                names.join(", ")
-            )
-        } else {
-            let names: Vec<&str> = shown.iter().take(REACH_NAMES).map(|name| name.as_str()).collect();
-            let more = if shown.len() > REACH_NAMES {
-                format!(", and {} more", shown.len() - REACH_NAMES)
-            } else {
-                String::new()
-            };
-            format!(
-                "{} public function{}: {}{more} ({full_step})",
-                shown.len(),
-                if shown.len() == 1 { "" } else { "s" },
-                names.join(", ")
-            )
-        };
-        let links: Vec<(String, String)> = shown.iter().map(|name| ((*name).clone(), place_of(name))).collect();
-        for fact in facts {
-            let id = outcome.report.facts[*fact].id.clone();
-            let entry = flow.reaches.entry(id).or_insert_with(|| (String::new(), Vec::new()));
-            if entry.0.is_empty() {
-                *entry = (line.clone(), links.clone());
-            } else if !entry.0.contains(&line) {
-                let _ = write!(entry.0, "; `{}`: {line}", check.shown);
-                entry.1.extend(links.iter().cloned());
-            }
-        }
-    }
     outcome.report.flow = Some(flow);
-}
-
-/// The edits of a body: each fact is one edit, but the facts that only add or only remove nodes
-/// with one parent node are one edit together (Decided by Claude: a replacement can give a
-/// deleted statement and an added statement).
-fn groups(outcome: &crate::StepOutcome, check: &BodyCheck, facts: &[usize]) -> Vec<Vec<usize>> {
-    let mut out: Vec<Vec<usize>> = Vec::new();
-    let mut by_parent: BTreeMap<String, usize> = BTreeMap::new();
-    for fact in facts {
-        let mut parents: BTreeSet<String> = BTreeSet::new();
-        let mut plain = true;
-        for (index, edit) in outcome.edits.iter().enumerate() {
-            if outcome.fact_of.get(index).copied().flatten() != Some(*fact) {
-                continue;
-            }
-            let in_body = [(&edit.before, &check.old_item), (&edit.after, &check.item)]
-                .iter()
-                .any(|(anchor, item)| anchor.as_ref().zip(item.as_ref()).is_some_and(|(anchor, item)| &anchor.item == item));
-            if !in_body {
-                continue;
-            }
-            match (&edit.before, &edit.after) {
-                (Some(anchor), None) | (None, Some(anchor)) => {
-                    let text = anchor.to_string();
-                    parents.insert(text.rsplit_once('/').map_or(text.clone(), |(parent, _)| parent.to_string()));
-                }
-                _ => plain = false,
-            }
-        }
-        let parent = (!plain || parents.len() != 1)
-            .then_some(())
-            .map_or_else(|| parents.into_iter().next(), |()| None);
-        match parent.and_then(|parent| {
-            by_parent
-                .get(&parent)
-                .copied()
-                .map(|at| (parent.clone(), at))
-                .or(Some((parent, usize::MAX)))
-        }) {
-            Some((_, at)) if at != usize::MAX => out[at].push(*fact),
-            Some((parent, _)) => {
-                by_parent.insert(parent, out.len());
-                out.push(vec![*fact]);
-            }
-            None => out.push(vec![*fact]),
-        }
-    }
-    out
-}
-
-/// True for the text of one identifier.
-fn is_identifier(text: &str) -> bool {
-    let mut chars = text.chars();
-    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_') && chars.all(|c| c.is_alphanumeric() || c == '_') && text != "_"
-}
-
-/// Replaces each whole identifier `from` in a text with `to`.
-fn replace_word(text: &str, from: &str, to: &str) -> String {
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    while let Some(found) = text[at..].find(from) {
-        let start = at + found;
-        let end = start + from.len();
-        let before = text[..start].chars().next_back().is_some_and(word);
-        let after = text[end..].chars().next().is_some_and(word);
-        out.push_str(&text[at..start]);
-        out.push_str(if before || after { from } else { to });
-        at = end;
-    }
-    out.push_str(&text[at..]);
-    out
-}
-
-/// References to the items and the byte ranges of the edits.
-type EditRangeRefs<'a> = Vec<&'a (String, (usize, usize), (usize, usize))>;
-
-/// The items and the byte ranges of the edits.
-type EditRanges = Vec<(String, (usize, usize), (usize, usize))>;
-
-/// The item of an edit and its byte ranges on each side, if the edit has them.
-type MaybeEditRange = Option<(String, (usize, usize), (usize, usize))>;
-
-/// The files of the variant of one fact: the old file with only the edits of the fact. An edit
-/// of a different fact inside an edit of the fact keeps its old text. `Err`: the cause when
-/// Semilla cannot isolate the edit.
-///
-/// The sites of one rename go together (Decided by Claude): an edit whose old node and new node
-/// are one identifier each is a rename site. The variant of a fact with only rename sites
-/// renames each whole identifier of the old body (the full rename). The variant of a different
-/// fact keeps the old name of each rename of the body in its new text.
-fn variant(input: &crate::StepInput, outcome: &crate::StepOutcome, fact: usize, check: &BodyCheck) -> Result<BTreeMap<String, String>, String> {
-    let (before, after) = (input.before, input.after);
-    // The old range, the new range, and the file of an edit.
-    let range = |edit: &semilla_syntax::Edit| -> MaybeEditRange {
-        let old = edit.before.as_ref()?;
-        let new = edit.after.as_ref()?;
-        let (Some(semilla_syntax::Resolved::Node(old_item, old_node)), Some(semilla_syntax::Resolved::Node(new_item, new_node))) =
-            (semilla_syntax::resolve(before, old), semilla_syntax::resolve(after, new))
-        else {
-            return None;
-        };
-        if old_item.file != new_item.file {
-            return None;
-        }
-        Some((old_item.file.clone(), old_node.span, new_node.span))
-    };
-    // The rename sites of the body: an old identifier and a new identifier.
-    let rename_of = |edit: &semilla_syntax::Edit| -> Option<(String, String)> {
-        let (Some(semilla_syntax::Resolved::Node(_, old)), Some(semilla_syntax::Resolved::Node(_, new))) = (
-            semilla_syntax::resolve(before, edit.before.as_ref()?),
-            semilla_syntax::resolve(after, edit.after.as_ref()?),
-        ) else {
-            return None;
-        };
-        (is_identifier(&old.text) && is_identifier(&new.text) && old.text != new.text).then(|| (old.text.clone(), new.text.clone()))
-    };
-    let mut own = Vec::new();
-    let mut others = Vec::new();
-    let mut own_renames: BTreeSet<(String, String)> = BTreeSet::new();
-    let mut own_other = false;
-    let mut renames: BTreeSet<(String, String)> = BTreeSet::new();
-    for (index, edit) in outcome.edits.iter().enumerate() {
-        let in_body = [(&edit.before, &check.old_item), (&edit.after, &check.item)]
-            .iter()
-            .any(|(anchor, item)| anchor.as_ref().zip(item.as_ref()).is_some_and(|(anchor, item)| &anchor.item == item));
-        if !in_body {
-            continue;
-        }
-        let rename = rename_of(edit);
-        if let Some(pair) = &rename {
-            renames.insert(pair.clone());
-        }
-        if outcome.fact_of.get(index).copied().flatten() == Some(fact) {
-            match &rename {
-                Some(pair) => {
-                    own_renames.insert(pair.clone());
-                }
-                None => own_other = true,
-            }
-            own.push(range(edit).ok_or_else(|| "an edit of the fact adds or removes a node".to_string())?);
-        } else if let Some(found) = range(edit) {
-            others.push(found);
-        }
-    }
-    if own.is_empty() {
-        return Err("the fact has no edit in the body".into());
-    }
-    // A fact with only rename sites: the full rename in the old body.
-    if !own_other {
-        return full_rename(before, check, &own_renames);
-    }
-    let kept = outermost(own);
-    let mut files: BTreeMap<String, String> = BTreeMap::new();
-    for (file, old, new) in kept.iter().rev() {
-        let old_text = files
-            .get(file)
-            .cloned()
-            .or_else(|| before.rust_files.get(file).cloned())
-            .ok_or_else(|| "the old file has no text".to_string())?;
-        let new_text = after.rust_files.get(file).ok_or_else(|| "the new file has no text".to_string())?;
-        // The new text of the edit, with each edit of a different fact inside it back to its
-        // old text.
-        let mut inner: EditRangeRefs<'_> = others
-            .iter()
-            .filter(|other| other.0 == *file && new.0 <= other.2.0 && other.2.1 <= new.1 && (other.2.0, other.2.1) != (new.0, new.1))
-            .collect();
-        inner.sort_by_key(|other| std::cmp::Reverse(other.2.0));
-        let mut piece = new_text
-            .get(new.0..new.1)
-            .ok_or_else(|| "a range outside the new file".to_string())?
-            .to_string();
-        let mut last_start = usize::MAX;
-        for other in inner {
-            if other.2.1 > last_start {
-                continue;
-            }
-            let back = before
-                .rust_files
-                .get(file)
-                .and_then(|text| text.get(other.1.0..other.1.1))
-                .ok_or_else(|| "a range outside the old file".to_string())?;
-            piece.replace_range(other.2.0 - new.0..other.2.1 - new.0, back);
-            last_start = other.2.0;
-        }
-        // Each rename of a different fact keeps its old name in the text of this fact.
-        for (from, to) in renames.difference(&own_renames) {
-            piece = replace_word(&piece, to, from);
-        }
-        let mut text = old_text;
-        if old.1 > text.len() {
-            return Err("a range outside the old file".into());
-        }
-        text.replace_range(old.0..old.1, &piece);
-        files.insert(file.clone(), text);
-    }
-    Ok(files)
-}
-
-/// The variant of a fact with only rename sites: the full rename in the old body.
-fn full_rename(before: &Workspace, check: &BodyCheck, own_renames: &BTreeSet<(String, String)>) -> Result<BTreeMap<String, String>, String> {
-    let item = check
-        .old_item
-        .as_ref()
-        .and_then(|item| before.items.get(item))
-        .ok_or_else(|| "the old item has no body".to_string())?;
-    let body = item.body.as_ref().ok_or_else(|| "the old item has no body".to_string())?;
-    let text = before.rust_files.get(&item.file).ok_or_else(|| "the old file has no text".to_string())?;
-    let (start, end) = body.span;
-    let mut piece = text
-        .get(start..end)
-        .ok_or_else(|| "a range outside the old file".to_string())?
-        .to_string();
-    for (from, to) in own_renames {
-        piece = replace_word(&piece, from, to);
-    }
-    let mut full = text.clone();
-    full.replace_range(start..end, &piece);
-    Ok(BTreeMap::from([(item.file.clone(), full)]))
-}
-
-/// The outermost edits of a fact: an edit inside an other edit of the list goes out.
-fn outermost(mut own: EditRanges) -> EditRanges {
-    own.sort_by_key(|(file, old, _)| (file.clone(), old.0, std::cmp::Reverse(old.1)));
-    let mut kept: EditRanges = Vec::new();
-    for edit in own {
-        if kept
-            .last()
-            .is_some_and(|last| last.0 == edit.0 && last.1.0 <= edit.1.0 && edit.1.1 <= last.1.1)
-        {
-            continue;
-        }
-        kept.push(edit);
-    }
-    kept
 }
 
 #[cfg(test)]
@@ -908,15 +564,6 @@ mod tests {
         assert_eq!(cause_text(&cause, &before, &after).0, "a closure value: |x| *x > 9 (src/lib.rs:2)");
         // A cause with no place stays.
         assert_eq!(cause_text("a loop", &before, &after), ("a loop".to_string(), "a loop".to_string()));
-    }
-
-    #[test]
-    fn a_rename_replaces_only_whole_identifiers() {
-        assert_eq!(
-            replace_word("if total >= 100 { total - 5 } else { totals }", "total", "t"),
-            "if t >= 100 { t - 5 } else { totals }"
-        );
-        assert!(is_identifier("t") && !is_identifier("t > 1") && !is_identifier("_"));
     }
 
     // rule+ R61.4-5

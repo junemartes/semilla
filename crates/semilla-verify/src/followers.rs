@@ -8,20 +8,17 @@
 //! own in a list of bodies or of compiled differences, when:
 //!
 //! 1. the made body and the body of its item are both added, or both removed;
-//! 2. the made body changes, and the step changes no attribute of its item: the change comes
-//!    from the place, the path, or the body of the item;
+//! 2. the made body changes: the check of a step has no edit list, so the change comes from
+//!    the place, the path, the body, or the attributes of the item;
 //! 3. the made body has the same MIR text: a later compare of its graph (a closure that calls
 //!    the changed item) shows only a change of the item.
 //!
 //! The entry of the item names the changed made bodies as a count, and the body of the item
 //! takes the uses of the build configuration of its made bodies (the note of design 35). A made body shows as its own line
 //! only when its code changes in a way that does not follow from the item: an added made body
-//! for an item of the two versions (a new attribute), or a change of the attributes of the
-//! item (`#[ignore]`, `#[should_panic]`).
+//! for an item of the two versions (a new attribute).
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use semilla_syntax::{Edit, EditKind};
+use std::collections::BTreeMap;
 
 use crate::{BodyComparison, BodyStatus};
 
@@ -48,47 +45,25 @@ impl<'a> Made<'a> {
     }
 }
 
-/// The data of the step that the rule reads.
-pub(crate) struct Rule<'a> {
-    /// The items whose attributes an edit of the step changes.
-    attributes: BTreeSet<String>,
-    index: &'a crate::checks::BodyIndex,
-}
-
-impl<'a> Rule<'a> {
-    /// The rule for the edits of a step.
-    pub(crate) fn new(edits: &[Edit], index: &'a crate::checks::BodyIndex) -> Rule<'a> {
-        let attributes = edits
-            .iter()
-            .filter(|edit| edit.kind == EditKind::Attrs)
-            .flat_map(|edit| [&edit.before, &edit.after].into_iter().flatten().map(|anchor| anchor.item.clone()))
-            .collect();
-        Rule { attributes, index }
-    }
-
-    /// True if an edit of the step changes the attributes of the item of a body.
-    fn attributes_change(&self, item: &str) -> bool {
-        self.attributes
-            .contains(&self.index.item_of_name(item).unwrap_or_else(|| item.to_string()))
-    }
-
-    /// True if the made body follows its item (the two cases of the module text).
-    fn follows(&self, made: &Made, body: &BodyComparison, statuses: &BTreeMap<&str, &BodyStatus>) -> bool {
-        match (&body.status, statuses.get(made.item)) {
+/// The rule of the module text on the bodies of a step.
+impl Followers {
+    /// True if the made body follows its item (the cases of the module text). The step has no
+    /// edit of an attribute, so a changed made body follows its item.
+    fn follows(made: &Made, body: &BodyComparison, statuses: &BTreeMap<&str, &BodyStatus>) -> bool {
+        matches!(
+            (&body.status, statuses.get(made.item)),
             (BodyStatus::AfterOnly, Some(BodyStatus::AfterOnly))
-            | (BodyStatus::BeforeOnly, Some(BodyStatus::BeforeOnly))
-            | (BodyStatus::Equal { .. }, _) => true,
-            (BodyStatus::Different { .. }, _) => !self.attributes_change(made.item),
-            _ => false,
-        }
+                | (BodyStatus::BeforeOnly, Some(BodyStatus::BeforeOnly))
+                | (BodyStatus::Equal { .. } | BodyStatus::Different { .. }, _)
+        )
     }
 
     /// Takes each made body that follows its item out of the bodies of the step.
-    pub(crate) fn split(&self, bodies: Vec<BodyComparison>) -> (Vec<BodyComparison>, Followers) {
+    pub(crate) fn split(bodies: Vec<BodyComparison>) -> (Vec<BodyComparison>, Followers) {
         let statuses: BTreeMap<&str, &BodyStatus> = bodies.iter().map(|body| (body.name.as_str(), &body.status)).collect();
         let follow: Vec<bool> = bodies
             .iter()
-            .map(|body| Made::of(&body.name).is_some_and(|made| self.follows(&made, body, &statuses)))
+            .map(|body| Made::of(&body.name).is_some_and(|made| Self::follows(&made, body, &statuses)))
             .collect();
         let (kept, made): (Vec<_>, Vec<_>) = bodies.into_iter().zip(follow).partition(|(_, follows)| !follows);
         // A made body with the same MIR text needs no count: it does not change.
@@ -178,7 +153,7 @@ impl Followers {
 
 #[cfg(test)]
 mod tests {
-    use super::{Made, Rule};
+    use super::{Followers, Made};
     use crate::{BodyComparison, BodyStatus};
 
     fn body(name: &str, status: BodyStatus) -> BodyComparison {
@@ -230,17 +205,11 @@ mod tests {
             // Negative: a new attribute on an item of the two versions makes a new body.
             body("k::kept", changed()),
             body("k::kept::{#[test]}", BodyStatus::AfterOnly),
-            // Negative: a changed attribute of the item changes the made body on its own.
-            body("k::ignored::{#[test]}", changed()),
         ];
-        let rule = Rule {
-            attributes: ["k::ignored".to_string()].into_iter().collect(),
-            index: &index,
-        };
-        let (kept, followers) = rule.split(bodies);
+        let (kept, followers) = Followers::split(bodies);
         let names: Vec<&str> = kept.iter().map(|body| body.name.as_str()).collect();
         assert_eq!(kept[0].stopped, ["`cfg!(test)`"]);
-        assert_eq!(names, ["k::added", "k::kept", "k::kept::{#[test]}", "k::ignored::{#[test]}"]);
+        assert_eq!(names, ["k::added", "k::kept", "k::kept::{#[test]}"]);
         let mut fact = semilla_core::Fact {
             affected: vec!["k::added".to_string(), "k::moved".to_string()],
             ..Default::default()

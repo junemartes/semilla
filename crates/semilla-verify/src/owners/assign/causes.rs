@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use semilla_core::{Anchor, Category, Fact};
 
-use super::super::{CRATE_BODIES, NoEdit, Owner, body_fact, build_inputs, changed_callee, evidence, is_derived, node_states, note_signature, record};
+use super::super::{CRATE_BODIES, NoEdit, Owner, body_fact, build_inputs, changed_callee, evidence, is_derived, note_signature, record};
 use super::{Assign, Pending};
 use crate::{BodyComparison, BodyStatus};
 
@@ -162,69 +162,6 @@ impl<'m> Assign<'m> {
         }
     }
 
-    /// True if a changed expansion is at the body: a call in the item, in an item around it, or
-    /// a call that makes it.
-    fn expanded_at(&self, name: &str) -> bool {
-        let input = self.input;
-        let inside = |link: &crate::expand::Link| {
-            [input.before, input.after].iter().enumerate().any(|(side, ws)| {
-                ws.items.get(name.split("::{").next().unwrap_or(name)).is_some_and(|item| {
-                    link.ranges
-                        .iter()
-                        .any(|(at, file, start, end)| *at == side && *file == item.file && *start <= item.line_start && item.line_end <= *end)
-                })
-            })
-        };
-        input
-            .expansions
-            .iter()
-            .any(|link| inside(link) || link.items.iter().any(|item| name == item || name.starts_with(&format!("{item}::"))))
-    }
-
-    /// Design 40.3: the elements with no owner in a body with an edit. The edits keep the doubt
-    /// rule, so the fact has no spotlight: it names the places of the change.
-    /// R73.2-1: the owner of such an element is the set of the changed inputs of the body that
-    /// reach it. With no changed input outside the text of the body (no symbol link of the body to
-    /// a changed definition, no changed expansion at the body, and no build input), the only
-    /// changed input is the text of the body: the fact names the places of its edits. Else the
-    /// fact keeps its text: the cause is not known.
-    pub(super) fn unowned_notes(&mut self, outside: bool) {
-        let input = self.input;
-        for (name, (nodes, edits)) in &self.unowned_of {
-            body_fact(input, self.report, name, nodes, false);
-            let linked = self
-                .through_of
-                .values()
-                .any(|symbols| symbols.values().any(|bodies| bodies.contains(name)));
-            let expanded = self.expanded_at(name);
-            if outside || linked || expanded {
-                continue;
-            }
-            let mut places: Vec<String> = Vec::new();
-            for edit in edits.iter().map(|index| &input.edits[*index]) {
-                let Some(file) = edit.file.as_deref() else { continue };
-                let place = format!("{file}:{}{}", if edit.after.is_none() { "-" } else { "" }, edit.line);
-                if !places.contains(&place) {
-                    places.push(place);
-                }
-            }
-            if places.is_empty() {
-                continue;
-            }
-            let text = format!(
-                "the cause: the edit{} of this body at {} (the step changes no other input of the body)",
-                if places.len() == 1 { "" } else { "s" },
-                places.join(", ")
-            );
-            if let Some(fact) = self.report.facts.last_mut() {
-                fact.note = Some(match fact.note.take() {
-                    Some(note) => format!("{note}; {text}"),
-                    None => text,
-                });
-            }
-        }
-    }
-
     /// The bodies with no edit and with nodes go to the list of their crate. No known cause: a new
     /// fact with the spotlight. Two bodies of one item (a function and its closure) give one fact
     /// (batch 6b, part 1). Gives the list of each crate.
@@ -338,36 +275,11 @@ impl<'m> Assign<'m> {
 
     /// The bodies with no edit and with nodes: one fact for each body, at most `CRATE_BODIES`
     /// in a crate; else one fact for the crate (design 40.3).
-    /// [R77.3-5] A body with no edit whose only changed inputs are changed definitions that it
-    /// names (the symbol links of design 44: a changed field type, a changed type definition), with
-    /// no changed expansion at the body and no build input: the change of each element with no
-    /// owner comes from those definitions (the dependence rule of R73.2-1), so the facts of the
-    /// definitions are the cause, and the fact has no spotlight.
-    pub(super) fn crate_facts(&mut self, no_edit: NoEdit, outside: bool) {
+    pub(super) fn crate_facts(&mut self, no_edit: NoEdit) {
         let input = self.input;
         for (krate, bodies) in no_edit {
             if bodies.len() <= CRATE_BODIES {
                 for (name, nodes) in &bodies {
-                    let causes: Vec<String> = self
-                        .through_of
-                        .iter()
-                        .filter(|(_, symbols)| symbols.values().any(|linked| linked.contains(name)))
-                        .filter_map(|(fact, _)| self.report.facts.get(*fact).map(|fact| fact.id.clone()))
-                        .collect();
-                    if !causes.is_empty() && !outside && !self.expanded_at(name) {
-                        body_fact(input, self.report, name, nodes, false);
-                        let text = format!(
-                            "the cause: a changed definition that the body uses ({}); the step changes no other input of the body",
-                            causes.join(", ")
-                        );
-                        if let Some(fact) = self.report.facts.last_mut() {
-                            fact.note = Some(match fact.note.take() {
-                                Some(note) => format!("{note}; {text}"),
-                                None => text,
-                            });
-                        }
-                        continue;
-                    }
                     body_fact(input, self.report, name, nodes, true);
                 }
                 continue;
@@ -396,48 +308,11 @@ impl<'m> Assign<'m> {
         }
     }
 
-    /// The symbols of the links and the branch mark of each fact, the node states, and the counts
-    /// of the map.
+    /// The counts of the map.
     pub(super) fn finish(self) {
-        let Assign {
-            input,
-            report,
-            mut map,
-            through_of,
-            branch_of,
-            ..
-        } = self;
-        // The symbols of the links (design 44): "through: `T` (2 bodies)".
-        for (fact, symbols) in through_of {
-            if let Some(fact) = report.facts.get_mut(fact) {
-                for (symbol, bodies) in symbols {
-                    let list = fact.through.entry(symbol).or_default();
-                    list.extend(bodies.into_iter().filter(|body| fact.affected.contains(body)));
-                    list.sort();
-                    list.dedup();
-                }
-                fact.through.retain(|_, bodies| !bodies.is_empty());
-            }
-        }
-        // The branch mark (design 40.4) of each fact whose elements change the branches.
-        for (fact, elements) in branch_of {
-            if let Some(fact) = report.facts.get_mut(fact) {
-                fact.branches = crate::mirmap::branch_mark(&elements);
-            }
-        }
-        node_states(input, report);
-        // Each edit counts one time: an edit with the doubt rule in one body is a doubt.
-        map.counts.owners = map.owning.len();
-        map.counts.doubt = map.idle_doubt.difference(&map.owning).count();
-        map.counts.equal = map
-            .idle_equal
-            .iter()
-            .filter(|edit| !map.owning.contains(edit) && !map.idle_doubt.contains(edit))
-            .count();
+        let Assign { report, mut map, .. } = self;
         map.counts.errors = map.errors;
         map.counts.examples = std::mem::take(&mut map.examples);
-        map.counts.mapper_skipped.clone_from(&input.maps.over_limit);
-        (map.counts.round3, map.counts.composites, map.counts.gap_pairs) = (input.maps.round3, input.maps.composites, input.maps.gap_pairs);
         report.mir_map = map.counts;
     }
 }

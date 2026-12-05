@@ -199,17 +199,6 @@ pub fn attribute_no_cfg(name: &str) -> bool {
     BUILTIN_ATTRIBUTES.iter().any(|entry| entry.name == name && entry.no_cfg)
 }
 
-/// The traits that the compiler calls with no call in the text and with no change of the MIR
-/// of the caller (lang items, a fact of the language): a new `Drop` runs at each scope end of
-/// the type, and a new `Deref` changes the method that a call on a value finds.
-pub const IMPLICIT_TRAITS: &[&str] = &["Drop", "Deref", "DerefMut"];
-
-/// True for a trait that the compiler calls with no call in the text.
-#[must_use]
-pub fn is_implicit_trait(name: &str) -> bool {
-    IMPLICIT_TRAITS.contains(&name)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,17 +344,11 @@ mod tests {
         }
     }
 
-    /// The implicit traits, and the names that no list has.
+    /// The names that no list has.
     fn assert_trait_views_and_names_in_no_list() {
-        for name in ["Drop", "Deref", "DerefMut"] {
-            assert!(is_implicit_trait(name), "{name}");
-        }
         // The negative case: names that no list has.
         for name in ["my_assert", "serde", "cfg_attr", "path", "Display", "hashbrown"] {
-            assert!(
-                !attribute_no_mir(name) && !attribute_no_cfg(name) && !is_implicit_trait(name) && !is_std_crate(name),
-                "{name}"
-            );
+            assert!(!attribute_no_mir(name) && !attribute_no_cfg(name) && !is_std_crate(name), "{name}");
         }
     }
 }

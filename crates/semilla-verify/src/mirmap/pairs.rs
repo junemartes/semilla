@@ -41,7 +41,6 @@ impl PairSides<'_> {
                         edit: index,
                         start,
                         end,
-                        wide: false,
                         jump: false,
                     },
                 ))
@@ -60,7 +59,7 @@ impl<'a> MirMap<'a> {
         };
         MirMap {
             places: sides.places(),
-            ..MirMap::new(before, after, &[])
+            ..MirMap::new(before, after)
         }
     }
 

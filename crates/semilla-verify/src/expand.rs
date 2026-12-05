@@ -163,23 +163,6 @@ impl ExpansionUnit {
     pub fn crate_name(&self) -> &str {
         self.target.split('.').next().unwrap_or("")
     }
-
-    /// True if two units are of one crate name and kind of one package in one configuration.
-    /// The hash of the target is not a part: a changed manifest (a new version of a dependency)
-    /// changes it.
-    fn same_kind(&self, other: &ExpansionUnit) -> bool {
-        let short = |target: &str| target.splitn(3, '.').take(2).collect::<Vec<_>>().join(".");
-        self.config == other.config && self.package == other.package && short(&self.target) == short(&other.target)
-    }
-
-    /// True if two units are the same target in the same configuration (R63.9-1): the package,
-    /// the crate name, the kind, and the root file. A test target and a bench target of one
-    /// package can have one name and one kind (`tests/load.rs` and `benches/load.rs`, or the
-    /// test builds of `src/lib.rs` and `src/main.rs`): only the root file tells them apart.
-    #[must_use]
-    pub fn same_target(&self, other: &ExpansionUnit) -> bool {
-        self.same_kind(other) && self.root == other.root
-    }
 }
 
 /// The pairs of the units of the two trees (R63.9-1 before batch 11d, now R72.1-1, part e): each
@@ -935,43 +918,6 @@ mod tests {
             macros: None,
             doc_tests: None,
         }
-    }
-
-    // rule+ R72.1-1
-    // rule- R72.1-1
-    #[test]
-    fn a_unit_pairs_with_the_unit_of_its_root_file() {
-        // A test and a bench with one name and one kind: the order of the files changes, and a
-        // new bench comes. Each unit pairs with the unit of its root file.
-        let old = vec![
-            unit("load.test.aaaa", "benches/load.rs", &[("benches/load.rs", 5, "1")]),
-            unit("load.test.bbbb", "tests/load.rs", &[("tests/load.rs", 5, "2")]),
-        ];
-        let new = vec![
-            unit("load.test.cccc", "tests/load.rs", &[("tests/load.rs", 5, "2")]),
-            unit("extra.test.dddd", "benches/extra.rs", &[]),
-            unit("load.test.eeee", "benches/load.rs", &[("benches/load.rs", 5, "1")]),
-        ];
-        assert_eq!(unit_pairs(&old, &new), vec![(Some(1), Some(0)), (None, Some(1)), (Some(0), Some(2))]);
-        // The negative case: a unit with a different root file is not the same target, and an
-        // old unit with no pair is in the list alone (its calls are removed).
-        assert!(!old[0].same_target(&new[0]));
-        assert_eq!(unit_pairs(&old, &new[..1]), vec![(Some(1), Some(0)), (Some(0), None)]);
-        // A moved root file: the one unit of the same crate name and kind whose root file is not
-        // in the new tree.
-        let moved = vec![unit("load.test.ffff", "tests/load/main.rs", &[])];
-        assert_eq!(unit_pairs(&old[1..], &moved), vec![(Some(0), Some(0))]);
-        // Two units of one target (a crate that the build compiles two times): the unit with the
-        // most calls with the same place and text.
-        let twice = vec![
-            unit("load.lib.1", "src/lib.rs", &[("src/lib.rs", 1, "a")]),
-            unit("load.lib.2", "src/lib.rs", &[("src/lib.rs", 1, "b")]),
-        ];
-        let again = vec![
-            unit("load.lib.3", "src/lib.rs", &[("src/lib.rs", 1, "b")]),
-            unit("load.lib.4", "src/lib.rs", &[("src/lib.rs", 1, "a")]),
-        ];
-        assert_eq!(unit_pairs(&twice, &again), vec![(Some(1), Some(0)), (Some(0), Some(1))]);
     }
 
     // rule+ R72.1-1

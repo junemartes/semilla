@@ -12,7 +12,7 @@ use super::elements::elements;
 use super::works::works;
 use super::{
     BodyChanges, BodyResult, CANNOT_COMPARE, FirstGraphs, FlowGraph, FlowResult, FlowSide, GraphPair, Lines, NOT_COMPARED, Outcome, STATIC_READ,
-    Work, chart, coroutine_rank, count, edit_in_body, graph_diff, summary, unit_moves, whole, whole_chart,
+    Work, chart, coroutine_rank, count, graph_diff, summary, unit_moves, whole, whole_chart,
 };
 
 /// The graph compare of the bodies of the step: the flow report, the graph changes, and the
@@ -24,7 +24,7 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
     // [R142-1] The changed nodes of a step with a tree intent file are the pairs of the file.
     let mut map = match &outcome.report.tree_pairs {
         Some(pairs) => crate::mirmap::MirMap::of_pairs(before, after, pairs),
-        None => crate::mirmap::MirMap::new(before, after, &outcome.edits),
+        None => crate::mirmap::MirMap::new(before, after),
     };
     let tree = outcome.report.tree_pairs.is_some();
     let mut lines = Lines::new(before, after);
@@ -37,7 +37,6 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
             .map(|item| reverse.get(item).map_or_else(|| item.clone(), |old| (*old).clone()));
         let edit = match (&item, &old_item) {
             (Some(item), Some(old)) if tree => map.pair_in_body(item, old),
-            (Some(item), Some(old)) => edit_in_body(&outcome.edits, item, old, [before, after]),
             _ => false,
         };
         let mut pass = BodyPass {
@@ -233,10 +232,6 @@ impl BodyPass<'_, '_> {
                 pairs.push((pair.config.clone(), a.clone(), b.clone()));
             }
         }
-        let equal = matches!(&body.status, crate::BodyStatus::Equal { level, .. } if level == "n0")
-            && consts.is_empty()
-            && layouts.is_empty()
-            && glue.is_empty();
         let first = outcomes[0].configs.first().and_then(|config| firsts.get(config)).cloned();
         let level = match &body.status {
             crate::BodyStatus::Equal { level, .. } => Some(level.clone()),
@@ -258,7 +253,6 @@ impl BodyPass<'_, '_> {
             item,
             old_item,
             pairs,
-            equal,
             name: body.name.clone(),
             shown: body.shown.clone(),
             place: body.place.clone(),
@@ -577,11 +571,8 @@ fn body_checks(results: &[BodyResult]) -> Vec<crate::equiv::BodyCheck> {
         .map(|(index, result)| crate::equiv::BodyCheck {
             index,
             item: result.item.clone(),
-            old_item: result.old_item.clone(),
             name: result.name.clone(),
-            shown: result.shown.clone(),
             pairs: result.pairs.clone(),
-            equal: result.equal,
         })
         .collect()
 }

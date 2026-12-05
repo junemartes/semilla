@@ -561,12 +561,6 @@ fn around_reader(item: &Item, workspace: &Workspace) -> bool {
     })
 }
 
-/// True if an attribute macro can read the tokens of the item: an attribute that Semilla does
-/// not know on the item, or on an item around it. A text that Semilla cannot read gives "yes".
-pub(crate) fn token_reader(item: &Item, workspace: &Workspace) -> bool {
-    item.text.parse::<TokenStream>().map_or(true, has_token_reader) || around_reader(item, workspace)
-}
-
 /// The text of the tokens of an item without the doc comments in the attributes before the
 /// item (`/// text` is the attribute `#[doc = "text"]`). Each other attribute stays.
 fn without_item_docs(stream: TokenStream) -> String {

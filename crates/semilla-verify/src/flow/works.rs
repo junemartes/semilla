@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use semilla_core::matcher::{Key, Ladder, Thing};
-use semilla_syntax::{NodePair, Workspace};
+use semilla_syntax::Workspace;
 
 use super::{
-    FlowGraph, FlowSide, GraphPair, Lines, NESTED_THRESHOLD, NestedSide, Work, body_tables, edit_in_body, nested_kind, nested_names, no_body_node,
-    same_shape, short_source, source_text,
+    FlowGraph, FlowSide, GraphPair, Lines, NESTED_THRESHOLD, NestedSide, Work, body_tables, nested_kind, nested_names, no_body_node, same_shape,
+    short_source, source_text,
 };
 use crate::MirPlace;
 
@@ -33,7 +33,6 @@ pub(super) fn works(
     let bodies: Vec<&crate::BodyComparison> = outcome.bodies.iter().filter(|body| !body.graphs.is_empty()).collect();
     let items: Vec<Option<String>> = bodies.iter().map(|body| index.item_of(body)).collect();
     let set = BodySet {
-        outcome,
         sides,
         reverse,
         bodies,
@@ -83,7 +82,6 @@ fn place_text(lines: &mut Lines, side: usize, place: Option<&MirPlace>) -> Optio
 
 /// The bodies of the step with a graph, the item of each body, and the inputs of the pairs.
 struct BodySet<'o, 'r> {
-    outcome: &'o crate::StepOutcome,
     sides: [&'o Workspace; 2],
     reverse: &'r BTreeMap<&'r String, &'r String>,
     bodies: Vec<&'o crate::BodyComparison>,
@@ -151,26 +149,19 @@ impl BodySet<'_, '_> {
 
     /// The works of the nested bodies of one root body.
     fn group_works(&self, top: usize, members: &[usize], map: &mut crate::mirmap::MirMap, lines: &mut Lines, out: &mut WorksOut) {
-        let empty: Vec<NodePair> = Vec::new();
         let item = self.items[top].clone();
         let old_item = item
             .as_ref()
             .map(|item| self.reverse.get(item).map_or_else(|| item.clone(), |old| (*old).clone()));
-        let pairs = old_item
-            .as_ref()
-            .and_then(|old| self.outcome.node_pairs.get(old))
-            .map_or(&empty[..], Vec::as_slice);
-        let edit = match (&item, &old_item) {
-            (Some(item), Some(old)) => edit_in_body(&self.outcome.edits, item, old, self.sides),
-            _ => true,
-        };
+        // The step has no edit list: only an item with no path on a side counts as edited.
+        let edit = item.is_none() || old_item.is_none();
         let lists = self.nested_sides(members, map);
         let no_node = match (&item, &old_item) {
             (Some(item), Some(old)) => no_body_node(item, old, self.sides),
             _ => false,
         };
-        let one_identity = pairs.is_empty() && (!edit || no_node);
-        let (partner, weak) = self.pair_nested(&lists, pairs, one_identity);
+        let one_identity = !edit || no_node;
+        let (partner, weak) = self.pair_nested(&lists, one_identity);
         let group = NestedGroup { item, lists, partner, weak };
         self.push_new_works(&group, lines, out);
         self.push_old_works(&group, lines, out);
@@ -194,14 +185,15 @@ impl BodySet<'_, '_> {
                     FlowSide::Graph(graph) => graph.points.first().and_then(|point| point.place().cloned()),
                     _ => None,
                 });
-                let node = place.as_ref().and_then(|place| map.node(side, place));
+                // The node of the place: a map error of the place counts.
+                if let Some(place) = &place {
+                    map.node(side, place);
+                }
                 let source = place.as_ref().and_then(|place| source_text(self.sides[side], place)).unwrap_or_default();
                 lists[side].push(NestedSide {
                     body: member,
                     sides: found,
                     place,
-                    node: node.as_ref().map(|node| node.start),
-                    end: node.as_ref().map(|node| node.end),
                     source,
                     kind: nested_kind(&self.bodies[member].name),
                 });
@@ -215,17 +207,13 @@ impl BodySet<'_, '_> {
 
     /// R72.1-1 (part f): the nested bodies pair by the one matcher. The identity: a body with
     /// no place on the two sides (a record with no graph) keeps its name: Semilla has no node
-    /// for it; else the smallest node pair of the tree compare that holds the node of the body
-    /// (the definition of the body in its item); an item with no edit in its body and no node
-    /// pair (a moved item), or with no body node (a `const`, a `static`: R71.2-1), is one
-    /// identity. Then an equal source text and an equal graph, then the best similarity of the
+    /// for it; an item with no edit in its body (a moved item), or with no body node (a `const`,
+    /// a `static`: R71.2-1), is one identity. Then an equal source text and an equal graph, then the best similarity of the
     /// source texts, then the source order.
-    fn pair_nested(&self, lists: &[Vec<NestedSide>; 2], pairs: &[NodePair], one_identity: bool) -> ([Vec<Option<usize>>; 2], Vec<Option<Key>>) {
-        let thing = |side: usize, found: &NestedSide| -> Thing {
+    fn pair_nested(&self, lists: &[Vec<NestedSide>; 2], one_identity: bool) -> ([Vec<Option<usize>>; 2], Vec<Option<Key>>) {
+        let thing = |found: &NestedSide| -> Thing {
             let identity = if found.place.is_none() {
                 Some(format!("name\u{0}{}", self.bodies[found.body].name))
-            } else if let Some(pair) = found.holder(side, pairs) {
-                Some(format!("holder\u{0}{pair}"))
             } else {
                 one_identity.then(|| "item".to_string())
             };
@@ -249,10 +237,7 @@ impl BodySet<'_, '_> {
                 content,
             }
         };
-        let things: [Vec<Thing>; 2] = [
-            lists[0].iter().map(|found| thing(0, found)).collect(),
-            lists[1].iter().map(|found| thing(1, found)).collect(),
-        ];
+        let things: [Vec<Thing>; 2] = [lists[0].iter().map(thing).collect(), lists[1].iter().map(thing).collect()];
         let words = |text: &str| -> Vec<String> {
             text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .filter(|word| !word.is_empty())
@@ -363,23 +348,6 @@ impl BodySet<'_, '_> {
 }
 
 impl NestedSide {
-    /// The smallest node pair of the tree compare that holds the node of the body.
-    fn holder(&self, side: usize, pairs: &[NodePair]) -> Option<usize> {
-        let (start, end) = (self.node?, self.end?);
-        pairs
-            .iter()
-            .enumerate()
-            .filter(|(_, pair)| pair.ranges[side].0 <= start && end <= pair.ranges[side].1)
-            .max_by(|(_, a), (_, b)| {
-                a.ranges[side]
-                    .0
-                    .cmp(&b.ranges[side].0)
-                    .then(b.ranges[side].1.cmp(&a.ranges[side].1))
-                    .then(a.equal.cmp(&b.equal))
-            })
-            .map(|(at, _)| at)
-    }
-
     /// The first graph of the body.
     fn first_graph(&self) -> Option<FlowGraph> {
         self.sides.iter().find_map(|(_, side)| match side {

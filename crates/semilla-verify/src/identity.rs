@@ -25,7 +25,7 @@ use semilla_syntax::rs::UseTree;
 use semilla_syntax::{ItemKind, Workspace};
 
 mod paths;
-pub(crate) use paths::{OwnPaths, head_change, one_item, same_identity, same_impl_head};
+pub(crate) use paths::{OwnPaths, head_change, one_item};
 
 /// [R104.3-4] The rule of a refusal of the agent.
 pub const RULE_REFUSED: &str = "R104.3-4";
@@ -146,49 +146,3 @@ pub(crate) fn twin_base(path: &str) -> Option<&str> {
     let (base, number) = path.rsplit_once('#')?;
     (!number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) && !base.is_empty()).then_some(base)
 }
-
-/// The text of a twin that a step adds or removes (design 38.3): "(a twin of `P` under
-/// `cfg(…)`) with the body: `{ … }`". `None` if `path` is not such a twin: the tree must have
-/// the plain path `P` too, which only [`twin_keys`] makes.
-pub(crate) fn twin_text(ws: &Workspace, path: &str) -> Option<(String, Option<String>)> {
-    let base = twin_base(path)?;
-    let item = ws.items.get(path)?;
-    // [R128-15] A type with the name of a function is no twin of it: the two are in two
-    // namespaces.
-    ws.items
-        .get(base)
-        .filter(|plain| plain.kind.is_type_space() == item.kind.is_type_space())?;
-    // The `cfg` attributes of the item, as the source writes them. They come from the
-    // attribute nodes of the item, and the body comes from the body node (design 57.2): a
-    // filter of the source lines is never the text of a fact.
-    let condition = |display: &String| {
-        let inner = display.trim().strip_prefix('#')?.trim_start().strip_prefix('[')?.strip_suffix(']')?;
-        Some(format!("`{}`", inner.trim()))
-    };
-    let conditions: Vec<String> = item
-        .attrs
-        .iter()
-        .zip(&item.display.attrs)
-        .filter(|(text, _)| crate::facts::attribute_name(text).as_deref() == Some("cfg"))
-        .filter_map(|(_, display)| condition(display))
-        .collect();
-    let under = if conditions.is_empty() {
-        String::new()
-    } else {
-        format!(" under {}", conditions.join(" and "))
-    };
-    let body = item.body.as_ref().map(|body| {
-        let source = ws.rust_files.get(&item.file).and_then(|file| file.get(body.span.0..body.span.1));
-        source.map_or_else(|| body.text.clone(), semilla_syntax::tree::one_line)
-    });
-    let (body_text, content) = match body {
-        // Design 54.7: a long body shows its full text, with its lines.
-        Some(body) if body.chars().count() > BODY_TEXT => (format!(" with the body: `{}`", semilla_syntax::tree::full(&body)), None),
-        Some(body) => (format!(" with the body: `{body}`"), None),
-        None => (String::new(), None),
-    };
-    Some((format!(" (a twin of `{base}`{under}){body_text}"), content))
-}
-
-/// The most characters of a twin body in a fact text. The report content has the full body.
-const BODY_TEXT: usize = 200;

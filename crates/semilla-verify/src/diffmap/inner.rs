@@ -35,7 +35,8 @@ use semilla_core::namerec::{Def, Target};
 use semilla_core::{Category, Compare, EntryKind, Fact, Position};
 use semilla_syntax::Workspace;
 
-use super::control::OWN_CODE_WORDS;
+/// [R111.2-1] The words of the check of a node that owns no MIR element (R123-1 reads them).
+const OWN_CODE_WORDS: &str = "no compare of its own code";
 
 mod imports;
 mod other;

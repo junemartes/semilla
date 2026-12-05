@@ -715,7 +715,7 @@ pub(crate) const STEP_PHASE: &str = "step";
 
 /// [R93.1-1] The format key of a stored step result: the JSON of the stored form (the result of
 /// the check, the configurations of the step, and the records folders that the check read).
-pub(crate) const STEP_FORMAT: &str = "semilla-step-1";
+pub(crate) const STEP_FORMAT: &str = "semilla-step-2";
 
 /// [R93.1-1] The key text of a stored step result: the pair of trees of the step (for the
 /// clean), the digest of each other input of the check, and the identity of the Semilla binary.

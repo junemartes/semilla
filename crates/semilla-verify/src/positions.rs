@@ -7,18 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use semilla_core::{Category, Position, StepReport};
 use semilla_syntax::cover::{self, LineToken, Shape, TokenClass};
 use semilla_syntax::tree::Pos;
-use semilla_syntax::{Edit, EditKind, Item, ItemKind, Node, NodePair, Refactor, Renames, Workspace};
+use semilla_syntax::{Item, ItemKind, Renames, Workspace};
 
 use crate::linediff::{self, GitHunk, Texts};
 use crate::{StepInput, StepOutcome};
-
-/// [R102.2-1] The changed lines of each edit, and of each fact of the positions pass with its
-/// edits (see `StepOutcome::edit_lines`).
-#[derive(Clone, Debug, Default)]
-pub struct EditLines {
-    pub lines: BTreeMap<usize, Vec<Position>>,
-    pub facts: Vec<(Vec<usize>, Vec<Position>)>,
-}
 
 mod facts;
 mod open;
@@ -494,16 +486,6 @@ impl FileDiff {
     }
 }
 
-/// The lines of one edit on one side of one file.
-struct Scope {
-    file: String,
-    side: usize,
-    /// The lines of the changed tokens: the node, the own tokens, or the tokens of a class.
-    lines: BTreeSet<usize>,
-    /// The lines to use if no line of `lines` is a changed line.
-    wide: BTreeSet<usize>,
-}
-
 /// The items of each file of one tree.
 struct ItemIndex<'a> {
     by_file: BTreeMap<&'a str, Vec<&'a Item>>,
@@ -517,228 +499,6 @@ impl<'a> ItemIndex<'a> {
         }
         ItemIndex { by_file }
     }
-
-    /// The ranges of the items in the lines of `item`.
-    fn nested(&self, item: &Item) -> Vec<(Pos, Pos)> {
-        let (start, end) = item_range(item);
-        self.by_file
-            .get(item.file.as_str())
-            .into_iter()
-            .flatten()
-            .filter(|other| other.path != item.path)
-            .map(|other| item_range(other))
-            .filter(|(other_start, other_end)| start <= *other_start && *other_end <= end && (start, end) != (*other_start, *other_end))
-            .collect()
-    }
-}
-
-fn item_range(item: &Item) -> (Pos, Pos) {
-    ((item.line_start, item.col_start), (item.line_end, item.col_end))
-}
-
-fn span(from: usize, to: usize) -> BTreeSet<usize> {
-    (from..=to).collect()
-}
-
-/// The lines of an item-level edit: the tokens of the class of the edit in the head of the
-/// item (the item without its body and without the items in it).
-fn item_scope(item: &Item, kind: EditKind, side: usize, diffs: &BTreeMap<String, FileDiff>, index: &ItemIndex) -> Option<Scope> {
-    let diff = diffs.get(&item.file)?;
-    let source = &diff.sides[side];
-    let (start, end) = item_range(item);
-    let full = span(item.line_start, item.line_end);
-    if matches!(kind, EditKind::ItemAdded | EditKind::ItemRemoved) || source.shape.is_none() {
-        return Some(Scope {
-            file: item.file.clone(),
-            side,
-            lines: full.clone(),
-            wide: full,
-        });
-    }
-    let mut skip = index.nested(item);
-    let body = item.body.as_ref().filter(|body| body.start.0 > 0).map(|body| (body.start, body.end));
-    if matches!(
-        kind,
-        EditKind::Inserted | EditKind::Deleted | EditKind::Moved | EditKind::Modified | EditKind::Replaced
-    ) {
-        // An edit of the full body, or of the value of an item with no body node.
-        let lines = match body {
-            Some((from, to)) => span(from.0, to.0),
-            None => source.token_lines(start, end, &skip, &|token| token.class == TokenClass::Code),
-        };
-        return Some(Scope {
-            file: item.file.clone(),
-            side,
-            lines,
-            wide: full,
-        });
-    }
-    if kind == EditKind::Comment {
-        // The plain comments of the lines of the item are in its `docs` (design 39.1, rule 4).
-        let lines = source.token_lines((item.line_start, 0), (item.line_end + 1, 0), &[], &|token| {
-            token.class == TokenClass::Comment
-        });
-        return Some(Scope {
-            file: item.file.clone(),
-            side,
-            lines,
-            wide: full,
-        });
-    }
-    skip.extend(body);
-    let class = match kind {
-        EditKind::Visibility => TokenClass::Visibility,
-        EditKind::Attrs => TokenClass::Attribute,
-        EditKind::Docs => TokenClass::Doc,
-        _ => TokenClass::Code,
-    };
-    let lines = source.token_lines(start, end, &skip, &|token| token.class == class);
-    let wide = source.token_lines(start, end, &skip, &|_| true);
-    Some(Scope {
-        file: item.file.clone(),
-        side,
-        lines,
-        wide,
-    })
-}
-
-/// The lines of a node edit: the range of the node, or the lines of its own tokens for an
-/// edit of the own tokens (design 52.1).
-fn node_scope(item: &Item, node: &Node, edit: &Edit, side: usize, diffs: &BTreeMap<String, FileDiff>, index: &ItemIndex) -> Option<Scope> {
-    if node.start.0 == 0 {
-        // A node that is not made from the tokens of one syntax node (a part of a signature).
-        return item_scope(item, EditKind::Signature, side, diffs, index);
-    }
-    let diff = diffs.get(&item.file)?;
-    let wide = span(node.start.0, node.end.0);
-    // Design 59, B-a: the position has each line of each node that the text of the fact
-    // shows. An edit of the own tokens shows the own tokens only (design 52.1). A `Modified`
-    // edit with the full text of the node shows the full node.
-    let text = if side == OLD {
-        edit.text_before.as_ref()
-    } else {
-        edit.text_after.as_ref()
-    };
-    let full_text = text == Some(&node.text);
-    let mut lines = if edit.kind == EditKind::Modified && !full_text && diff.sides[side].shape.is_some() {
-        let children: Vec<(Pos, Pos)> = node.children.iter().map(|child| (child.start, child.end)).collect();
-        diff.sides[side].token_lines(node.start, node.end, &children, &|_| true)
-    } else {
-        wide.clone()
-    };
-    // The statements that a move passes over, and the region of an extract or an inline.
-    match &edit.refactor {
-        // R72.1-1 (part d): an arm edit has the lines of the whole arm.
-        Some(Refactor::Moved { jumped: regions } | Refactor::Extract { region: regions, .. } | Refactor::Inline { region: regions, .. }) => {
-            for (from, to) in &regions[side] {
-                if from.0 > 0 {
-                    lines.extend(from.0..=to.0);
-                }
-            }
-        }
-        // The point where an arm comes in (a place of no length) has no line.
-        Some(Refactor::Arm { region, passed }) => {
-            for (from, to) in region[side].iter().chain(&passed[side]).filter(|(from, to)| from.0 > 0 && from != to) {
-                lines.extend(from.0..=to.0);
-            }
-        }
-        None => {}
-    }
-    Some(Scope {
-        file: item.file.clone(),
-        side,
-        lines,
-        wide,
-    })
-}
-
-/// The lines of an edit on each side.
-fn edit_scopes(edit: &Edit, input: &StepInput, diffs: &BTreeMap<String, FileDiff>, indexes: &[ItemIndex; 2]) -> Vec<Scope> {
-    // The lines of an edit of a file: an inner attribute, an inner doc comment, or the full
-    // file. `files` gives the file of each side.
-    let file_scopes = |files: [Option<&String>; 2]| -> Vec<Scope> {
-        let mut out = Vec::new();
-        for side in [OLD, NEW] {
-            let Some(file) = files[side] else { continue };
-            let Some(diff) = diffs.get(file) else { continue };
-            let source = &diff.sides[side];
-            let full = span(1, source.lines.len());
-            let class = match edit.kind {
-                EditKind::Docs => Some(TokenClass::Doc),
-                EditKind::Attrs => Some(TokenClass::Attribute),
-                _ => None,
-            };
-            out.push(match class {
-                Some(class) if source.shape.is_some() => {
-                    let end = (source.lines.len() + 1, 0);
-                    Scope {
-                        file: file.clone(),
-                        side,
-                        lines: source.token_lines((0, 0), end, &[], &|token| token.top && token.class == class),
-                        wide: source.token_lines((0, 0), end, &[], &|token| token.top),
-                    }
-                }
-                _ => Scope {
-                    file: file.clone(),
-                    side,
-                    lines: full.clone(),
-                    wide: full,
-                },
-            });
-        }
-        out
-    };
-    // The inner attributes and the inner doc lines of a module file: the edit names the
-    // module, and its lines are in the file of the module. The `mod` item of the module is in
-    // a different file. An edit of the outer attributes of the `mod` item has the file of the
-    // item.
-    if matches!(edit.kind, EditKind::Docs | EditKind::Attrs) {
-        let inner: [Option<&String>; 2] = [(input.before, &edit.before), (input.after, &edit.after)].map(|(workspace, anchor)| {
-            anchor
-                .as_ref()
-                .filter(|anchor| anchor.path.is_empty())
-                .and_then(|anchor| workspace.inner_attrs.get(&anchor.item))
-                .map(|(file, _)| file)
-        });
-        if edit.file.as_ref().is_some_and(|file| inner.iter().flatten().any(|inner| *inner == file)) {
-            return file_scopes(inner.map(|file| file.or(edit.file.as_ref())));
-        }
-    }
-    let mut out = Vec::new();
-    for (side, (anchor, workspace)) in [(&edit.before, input.before), (&edit.after, input.after)].into_iter().enumerate() {
-        let Some(anchor) = anchor else { continue };
-        let scope = match semilla_syntax::resolve(workspace, anchor) {
-            Some(semilla_syntax::Resolved::Item(item)) => item_scope(item, edit.kind, side, diffs, &indexes[side]).map(|mut scope| {
-                // Design 59, B-a: a body that a step adds to a function or removes from it is
-                // in the text of the fact ("body removed from …: `{ … }`"). The position has
-                // each line of the body.
-                let node = if side == OLD { edit.node_before } else { edit.node_after };
-                if edit.kind == EditKind::Signature
-                    && node == Some("body")
-                    && let Some(body) = item.body.as_ref().filter(|body| body.start.0 > 0)
-                {
-                    scope.lines.extend(body.start.0..=body.end.0);
-                }
-                scope
-            }),
-            Some(semilla_syntax::Resolved::Node(item, node)) => node_scope(item, node, edit, side, diffs, &indexes[side]),
-            // The node is not in the tree (a part of a signature with no node): the item.
-            None => workspace.items.get(&anchor.item).and_then(|item| {
-                item_scope(
-                    item,
-                    if anchor.path.is_empty() { edit.kind } else { EditKind::Signature },
-                    side,
-                    diffs,
-                    &indexes[side],
-                )
-            }),
-        };
-        out.extend(scope);
-    }
-    if out.is_empty() {
-        out = file_scopes([edit.file.as_ref(), edit.file.as_ref()]);
-    }
-    out
 }
 
 /// The line diff of each file with a different text in the two trees (design 55.8): the
@@ -882,66 +642,10 @@ pub(crate) fn one_segment_use(key: &str) -> bool {
     false
 }
 
-/// The ranges of lines of the nodes around an edit on one side, from the smallest one: each
-/// node above the node of the edit, the item, each item around it, and the file.
-fn wider_ranges(
-    edit: &Edit,
-    side: usize,
-    input: &StepInput,
-    diffs: &BTreeMap<String, FileDiff>,
-    indexes: &[ItemIndex; 2],
-) -> Vec<(String, (usize, usize))> {
-    let (anchor, workspace) = if side == OLD {
-        (&edit.before, input.before)
-    } else {
-        (&edit.after, input.after)
-    };
-    let mut out: Vec<(String, (usize, usize))> = Vec::new();
-    // An edit with a node on the other side only has no node on this side.
-    if anchor.is_none() && (edit.before.is_some() || edit.after.is_some()) {
-        return out;
-    }
-    let mut file = edit.file.clone();
-    if let Some(item) = anchor.as_ref().and_then(|anchor| workspace.items.get(&anchor.item)) {
-        let anchor = anchor.as_ref().unwrap();
-        for depth in (1..anchor.path.len()).rev() {
-            let above = semilla_core::Anchor {
-                item: anchor.item.clone(),
-                path: anchor.path[..depth].to_vec(),
-            };
-            if let Some(semilla_syntax::Resolved::Node(_, node)) = semilla_syntax::resolve(workspace, &above)
-                && node.start.0 > 0
-            {
-                out.push((item.file.clone(), (node.start.0, node.end.0)));
-            }
-        }
-        out.push((item.file.clone(), (item.line_start, item.line_end)));
-        let mut around: Vec<(usize, usize)> = indexes[side]
-            .by_file
-            .get(item.file.as_str())
-            .into_iter()
-            .flatten()
-            .filter(|other| other.line_start <= item.line_start && item.line_end <= other.line_end)
-            .map(|other| (other.line_start, other.line_end))
-            .collect();
-        around.sort_by_key(|(start, end)| end - start);
-        out.extend(around.into_iter().map(|lines| (item.file.clone(), lines)));
-        file = Some(item.file.clone());
-    }
-    if let Some(file) = file
-        && let Some(diff) = diffs.get(&file)
-    {
-        out.push((file, (1, diff.sides[side].lines.len())));
-    }
-    out.dedup();
-    out
-}
-
 /// True if the tree compare pairs a token with an equal token (design 59, B-b and B-d). The
 /// owner of the token is the smallest item that has it, and the item needs a partner of its
-/// kind. A token of the body is equal if the lowest node pair around it has equal tokens, or
-/// if the token is an own token of that pair (in no child) and the own tokens of the pair are
-/// equal. A token of the head of the item is equal if the head of the pair is equal: the
+/// kind. A token of the body is not equal: the check of a step has no node pair of a body. A
+/// token of the head of the item is equal if the head of the pair is equal: the
 /// name, the signature, and the list of the members for a code token, the attributes, the docs (with the
 /// plain comments of the item), or the visibility for a token of that class. The compare is
 /// strict: a rename map makes no token equal here. Each other token is not equal.
@@ -950,7 +654,6 @@ fn equal_token<'w>(
     file: &str,
     token: &LineToken,
     indexes: &[ItemIndex<'w>; 2],
-    node_pairs: &BTreeMap<String, Vec<semilla_syntax::NodePair>>,
     partner: &impl Fn(usize, &Item) -> Option<&'w Item>,
 ) -> bool {
     let at = token.start;
@@ -971,51 +674,29 @@ fn equal_token<'w>(
     let Some(other) = partner(side, item).filter(|other| other.kind == item.kind) else {
         return false;
     };
-    let old_item = if side == OLD { item } else { other };
     match token.class {
         TokenClass::Comment | TokenClass::Doc => return item.docs == other.docs,
         TokenClass::Attribute => return item.attrs == other.attrs,
         TokenClass::Visibility => return item.vis == other.vis,
         TokenClass::Code => {}
     }
-    let Some(body) = item.body.as_ref().filter(|body| body.start.0 > 0 && body.start <= at && at < body.end) else {
-        // The name of an item is not in the signature of each kind (a field): a pair by a
-        // rename has two names.
-        let name = |path: &str| path.rsplit(['.', ':']).next().unwrap_or("").to_string();
-        return name(&item.path) == name(&other.path) && item.signature == other.signature && item.members == other.members;
-    };
-    if other.body.is_none() {
+    // The check of a step has no node pair of a body: a token in a body is not equal.
+    if item
+        .body
+        .as_ref()
+        .is_some_and(|body| body.start.0 > 0 && body.start <= at && at < body.end)
+    {
         return false;
     }
-    // The nodes around the token, from the body down.
-    let mut chain: Vec<&Node> = vec![body];
-    while let Some(child) = chain.last().and_then(|node| {
-        node.children
-            .iter()
-            .find(|child| child.start.0 > 0 && child.start <= at && at < child.end)
-    }) {
-        chain.push(child);
-    }
-    let Some(pairs) = node_pairs.get(&old_item.path) else { return false };
-    for (depth, node) in chain.iter().enumerate().rev() {
-        // A pair only for the control flow graph (R60.3-10) does not count here.
-        let Some(pair) = pairs
-            .iter()
-            .find(|pair| !pair.graph_only && pair.ranges[side] == (node.start, node.end) && pair.kinds[side] == node.kind)
-        else {
-            continue;
-        };
-        return pair.equal || (depth + 1 == chain.len() && pair.own_equal);
-    }
-    false
+    // The name of an item is not in the signature of each kind (a field): a pair by a rename has
+    // two names.
+    let name = |path: &str| path.rsplit(['.', ':']).next().unwrap_or("").to_string();
+    name(&item.path) == name(&other.path) && item.signature == other.signature && item.members == other.members
 }
 
 fn count(value: usize, noun: &str) -> String {
     format!("{value} {noun}{}", if value == 1 { "" } else { "s" })
 }
-
-/// The ranges of the two sides of each pair.
-type RangePairs = Vec<[Vec<(String, (usize, usize))>; 2]>;
 
 /// The equal places and their partners.
 type EqualPlaces<'a> = Vec<(&'a (String, usize, usize), Option<usize>)>;
@@ -1040,20 +721,9 @@ struct Words(BTreeMap<(String, String), usize>);
 struct Trees<'a> {
     input: &'a StepInput<'a, 'a>,
     renames: &'a Renames,
-    node_pairs: &'a BTreeMap<String, Vec<NodePair>>,
     indexes: [ItemIndex<'a>; 2],
     /// The map of the paths, from the new path to the old path.
     back: BTreeMap<&'a String, &'a String>,
-}
-
-/// The lines of the edits that have a fact (step 1 of [`assign`]).
-struct EditScopes {
-    /// The fact of each edit with a fact, and the lines of the edit.
-    scopes: Vec<(usize, Vec<Scope>)>,
-    /// The edit of each entry of `scopes`.
-    scope_edit: Vec<usize>,
-    /// The edits of each fact.
-    edits_of: Vec<Vec<usize>>,
 }
 
 /// The state of [`assign`] on the final line diffs: the lines of each fact, the open lines,
@@ -1061,12 +731,9 @@ struct EditScopes {
 struct Assign<'a> {
     trees: Trees<'a>,
     report: &'a mut StepReport,
-    edits: &'a [Edit],
-    edit_lines: &'a mut EditLines,
     diffs: &'a BTreeMap<String, FileDiff>,
     /// The count of the facts before the facts of the cover check.
     fact_count: usize,
-    scopes: EditScopes,
     /// The items of each move fact (step 2).
     moves: Vec<(usize, &'a Item, &'a Item)>,
     /// The changed lines of each file (step 3).
@@ -1076,8 +743,6 @@ struct Assign<'a> {
     claims: Claims,
     /// The lines of each fact.
     lines_of: Vec<Lines>,
-    /// [R102.2-1] The changed lines of each edit.
-    own_lines: BTreeMap<usize, Lines>,
     words: Words,
     /// The facts of the modules with a new source place (step 6a).
     place_facts: Vec<PlaceFact>,
@@ -1103,27 +768,17 @@ struct Assign<'a> {
 /// Gives each fact its position, adds the facts of the cover check (layout, line endings, a
 /// comment that is in no item), and writes the changed lines with no fact into the report.
 pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
-    let StepOutcome {
-        report,
-        edits,
-        fact_of,
-        renames,
-        node_pairs,
-        edit_lines,
-        ..
-    } = outcome;
+    let StepOutcome { report, renames, .. } = outcome;
     let (mut diffs, own) = file_diffs(input);
     if diffs.is_empty() {
         return;
     }
-    let trees = Trees::new(input, renames, node_pairs);
+    let trees = Trees::new(input, renames);
     trees.report_diff(report, &diffs, own);
-    let scopes = EditScopes::new(&trees, edits, fact_of, &diffs, report.facts.len());
     let moves = trees.moved_items(report);
-    scopes.slide(&mut diffs, &moves);
-    let mut state = Assign::new(trees, report, edits, edit_lines, &diffs, scopes, moves);
+    Trees::slide(&mut diffs, &moves);
+    let mut state = Assign::new(trees, report, &diffs, moves);
     state.changed_lines();
-    state.edit_positions();
     state.move_pair_lines();
     state.unparsed_files();
     state.removed_file_attributes();
@@ -1136,7 +791,6 @@ pub(crate) fn assign(input: &StepInput, outcome: &mut StepOutcome) {
     state.item_pairs();
     state.equal_tree_tokens();
     state.pending_lines();
-    state.wider_lines();
     state.fact_positions();
     state.place_and_scope_facts();
     state.layout_facts();

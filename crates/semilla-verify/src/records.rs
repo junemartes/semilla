@@ -7,7 +7,6 @@
 //! with no record) has no answer of the record: the text rules decide there (R70.1-1). When the
 //! record and the text disagree, the line shows (the safe side), with the cause.
 
-use semilla_core::Anchor;
 use semilla_core::namerec::{Def, NameIndex, PlaceUnits, Target};
 use semilla_syntax::{Item, Workspace, own_name};
 
@@ -107,78 +106,6 @@ pub(crate) fn built(workspace: &Workspace, item: &Item) -> bool {
         .get()
         .zip(workspace.item_place(item))
         .is_some_and(|(names, (file, start, end))| names.built(&file, start, end))
-}
-
-/// The effective visibility of an associated constant or type of an impl, by the compiler: the
-/// member with the name whose name is in the place of the impl. Two members with one name (two
-/// twins of the impl) give `true` if one of them is public.
-pub(crate) fn member_public(workspace: &Workspace, impl_path: &str, name: &str) -> Result<bool, Missing> {
-    let item = workspace.items.get(impl_path).ok_or(Missing::NoRecord)?;
-    let names = workspace.names.get();
-    names
-        .as_deref()
-        .zip(workspace.item_place(item))
-        .and_then(|(names, (file, start, end))| {
-            names
-                .defs_in(&file)
-                .filter(|def| def.name == name && def.kind.starts_with("associated") && def.ident.is_some_and(|(s, e)| start <= s && e <= end))
-                .map(|def| def.public)
-                .reduce(|one, other| one || other)
-        })
-        .ok_or_else(|| unseen(workspace, names.as_deref(), item))
-}
-
-/// R70.2-1 (e): the item of the trait that an item of a trait impl gives, by the compiler: the
-/// path of the item of the trait, and true if it has a default. `Ok(None)`: the item is not an
-/// item of a trait impl. `Err`: the tree has no record of the item (the text rule decides).
-pub(crate) fn trait_item_of(workspace: &Workspace, path: &str) -> Result<Option<(String, bool)>, ()> {
-    let names = workspace.names.get().ok_or(())?;
-    let def = workspace.item_def(&names, path).ok_or(())?;
-    Ok(def.of.map(|of| (of, def.of_default)))
-}
-
-/// R70.2-1 (f): the last names of the attributes that the compiler keeps on the item of each anchor
-/// with no meaning of its own (a derive helper attribute, a tool attribute): such an attribute
-/// is no macro call. `None`: no tree has a record of the item (the name list decides).
-pub(crate) fn inert_attributes(trees: [&Workspace; 2], anchors: [Option<&Anchor>; 2]) -> Option<std::collections::BTreeSet<String>> {
-    let mut found = std::collections::BTreeSet::new();
-    let mut answered = false;
-    for (workspace, anchor) in trees.into_iter().zip(anchors) {
-        let Some(anchor) = anchor else { continue };
-        let Some(names) = workspace.names.get() else { continue };
-        let Some(def) = workspace.item_def(&names, &anchor.item) else {
-            continue;
-        };
-        answered = true;
-        found.extend(def.inert);
-    }
-    answered.then_some(found)
-}
-
-/// R70.2-1 (e): true if the item of a trait with the def path has a default in the tree, by the
-/// record. `None`: the record has no such definition with a place (a trait of another crate).
-pub(crate) fn trait_default(workspace: &Workspace, def_path: &str) -> Option<bool> {
-    let names = workspace.names.get()?;
-    names
-        .defs
-        .iter()
-        .find(|def| def.path == def_path && def.span.is_some())
-        .map(|def| def.of_default)
-}
-
-/// The item of the syntax tree of a definition of the record, by its def path: the smallest item
-/// with the name of the definition whose place has the name of the definition.
-pub(crate) fn item_of_def(workspace: &Workspace, def_path: &str) -> Option<String> {
-    let names = workspace.names.get()?;
-    let def = names.defs.iter().find(|def| def.path == def_path && def.ident.is_some())?;
-    let (file, (start, end)) = (def.file.as_ref()?, def.ident?);
-    workspace
-        .items
-        .values()
-        .filter(|item| &item.file == file && own_name(&item.path) == def.name)
-        .filter(|item| workspace.item_place(item).is_some_and(|(_, s, e)| s <= start && end <= e))
-        .min_by_key(|item| item.line_end - item.line_start)
-        .map(|item| item.path.clone())
 }
 
 /// The count of the identifier tokens `word` in a token text (a comment and a doc comment are
