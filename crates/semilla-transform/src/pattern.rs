@@ -443,6 +443,8 @@ impl<'a> Matcher<'a> {
         } else {
             self.src.is_node_run(lo, hi)
         };
+        // The leaf of a `use` tree with no braces is a list element (`B as X` in `use a::B as X;`).
+        let shape = shape || self.src.is_bare_use_leaf(lo, hi);
         (shape && self.has_comments(self.src.lead(start), self.src.tokens.bytes(lo, hi).1)).then_some(hi)
     }
 

@@ -66,7 +66,7 @@ fn two() {
 === new .semilla/intent/step.intent
 step "Move the test module of the library to an integration test target." {
     file "src/checks.rs" => "tests/checks.rs" {
-        replace { use crate::list::first; } => { use depot::list::first; }
+        replace { use crate::list::$keep1; } => { use depot::list::$keep1; }
     }
     file "src/lib.rs" {
         remove { #[cfg(test)] mod checks; }

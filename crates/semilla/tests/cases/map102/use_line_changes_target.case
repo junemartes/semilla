@@ -46,7 +46,7 @@ pub fn get() -> u32 {
 /.semilla/
 === new .semilla/intent/step.intent
 step "Use val of the module b." {
-    replace { use a::val; } => { use b::val; }
+    replace { use a::$keep1; } => { use b::$keep1; }
 }
 === expected
 exit: 0

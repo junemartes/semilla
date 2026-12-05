@@ -42,7 +42,7 @@ pub struct Proxy<'a> {
 step "Move `Proxy` to the module `proxy` of the crate root, and remove the module `kit`." {
     file "src/lib.rs" {
         replace { mod kit; } => { mod proxy; }
-        replace { crate::kit::proxy::Proxy } => { crate::proxy::Proxy }
+        replace { crate::kit::proxy::$keep1 } => { crate::proxy::$keep1 }
     }
     remove file "src/kit/mod.rs"
     file "src/kit/proxy.rs" => "src/proxy.rs" { }

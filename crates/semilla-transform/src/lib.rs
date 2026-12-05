@@ -133,6 +133,8 @@ mod tests_part33;
 #[cfg(test)]
 mod tests_part34;
 #[cfg(test)]
+mod tests_part35;
+#[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
 mod tests_part5c;
@@ -175,6 +177,7 @@ mod tests_review3;
 mod textdiff;
 mod texts;
 mod trace;
+mod usegroup;
 mod viewcarry;
 mod viewcover;
 mod viewflags;

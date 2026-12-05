@@ -107,7 +107,7 @@ step "A comment that a `comment \"FROM\" => \"\"` removes is not the comment of 
 
 step "A visibility of the old tree that stays is no site of a `remove` or a `replace`." {
     in file "crates/semilla-transform/src/place.rs" {
-        replace { crate::ops::Side } => { crate::ops::{Found, Side} }
+        replace { crate::ops::$keep1 } => { crate::ops::{Found, $keep1} }
         // changed_visibilities: the sites of an old pattern with no visibility that stays.
         add fn changed_visibilities
         add fn new_visibility_equal

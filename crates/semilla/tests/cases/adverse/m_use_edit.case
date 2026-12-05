@@ -46,7 +46,7 @@ pub fn larger(a: u32, b: u32) -> u32 {
 step "Move the list module to `list/mod.rs` and import `max` from `core`." {
 }
 file "src/list.rs" => "src/list/mod.rs" {
-    replace { std::cmp::max } => { core::cmp::max }
+    replace { std::cmp::$keep1 } => { core::cmp::$keep1 }
 }
 === expected
 exit: 0

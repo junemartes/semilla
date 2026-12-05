@@ -40,7 +40,9 @@ pub fn e(x: u32) { println!("{} {}", x, x); let _ = b(); }
 /.semilla/
 === new .semilla/intent/step.intent
 step "Change an attribute, a visibility, an import, a text, and a macro input." {
-    replace { use std::collections::BTreeMap; } => { use std::collections::{BTreeMap, BTreeSet}; }
+    in use { std::collections::BTreeMap } {
+        add { BTreeSet } after { BTreeMap }
+    }
     add { #[inline] }
     add { let _: BTreeSet<u32> = BTreeSet::new(); }
     replace { fn b() -> u32 } => { pub fn b() -> u32 }

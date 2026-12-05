@@ -40,7 +40,7 @@ pub mod outer {
 === new .semilla/intent/step.intent
 step "The crate root exports base, and outer uses that path." {
     add { pub use inner::base; }
-    replace { use crate::inner::base; } => { use crate::base; }
+    replace { use crate::inner::$keep1; } => { use crate::$keep1; }
 }
 === expected
 exit: 0

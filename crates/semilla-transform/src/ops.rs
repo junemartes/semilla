@@ -635,8 +635,12 @@ impl Eval<'_> {
         } else {
             cut
         };
+        // A `use` group of two leaves loses its braces with one of them.
+        let cuts = src
+            .lone_group_cuts((found.site.lo, found.site.hi))
+            .map_or_else(|| vec![(start, end)], Vec::from);
         Ok((
-            vec![Eval::cut(place, (start, end), id)],
+            cuts.into_iter().map(|range| Eval::cut(place, range, id)).collect(),
             vec![self.site_line(place, Side::Old, found.site.lo)],
         ))
     }

@@ -64,7 +64,9 @@ step "The typed path of a step goes away: its files, the run state, the claim an
         remove { use semilla_core::text::put_line; }
         remove { use std::collections::BTreeMap; }
         remove { use std::fmt::Write as _; }
-        replace { use crate::app::{App, Session}; } => { use crate::app::App; }
+        in use { crate::app::{App, Session} } {
+            remove { Session }
+        }
         remove { #[path = "onestep_accept.rs"] mod accept; }
         remove { #[path = "onestep_end.rs"] mod end; }
         remove { #[path = "onestep_reject.rs"] mod reject; }
@@ -89,7 +91,7 @@ step "The typed path of a step goes away: its files, the run state, the claim an
         doc file "crates/semilla/src/onestep_run.rs"
         remove { use std::collections::{BTreeMap, BTreeSet}; }
         remove { use semilla_core::{Anchor, Claim}; }
-        replace { use super::{CLAIMS, … }; } => { use super::StepRequest; }
+        replace { use super::{CLAIMS, EarlyTask, ReasonSplit, $keep1, reason_splits, retired_claim, split_words}; } => { use super::$keep1; }
         remove { CheckResult, OpenStep }
         remove struct StepRun
         remove struct StepInput

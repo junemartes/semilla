@@ -29,7 +29,9 @@ pub fn top(n: u32) -> u32 {
 /.semilla/
 === new .semilla/intent/step.intent
 step "Import only `min`, and call `max` by its full path." {
-    replace { {max, min} } => { min }
+    in use { core::cmp::{max, min} } {
+        remove { max }
+    }
     replace { max(n, 4) } => { core::cmp::max(n, 4) }
 }
 === expected

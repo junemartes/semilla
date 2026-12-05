@@ -77,7 +77,7 @@ pub fn total(s: &Shop) -> u32 {
 }
 === new .semilla/intent/step.intent
 step "Use the trait of the module second." {
-    replace { use first::Fill; } => { use second::Fill; }
+    replace { use first::$keep1; } => { use second::$keep1; }
 }
 === expected
 exit: 0

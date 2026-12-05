@@ -69,7 +69,7 @@ pub fn f(s: &[u32], r: &mut u32) -> u32 {
 /.semilla/
 === new .semilla/intent/step.intent
 step "Import the trait `First` by its re-export." {
-    replace { use crate::seq::First; } => { use crate::again::First; }
+    replace { use crate::seq::$keep1; } => { use crate::again::$keep1; }
 }
 === expected
 exit: 0

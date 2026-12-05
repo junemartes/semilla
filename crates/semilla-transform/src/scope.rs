@@ -139,9 +139,14 @@ impl ItemScope {
             "arm" => ast::MatchArm::cast(node.clone())
                 .and_then(|arm| arm.pat())
                 .map(|pat| pat.syntax().clone()),
+            "use" => ast::Use::cast(node.clone())
+                .and_then(|item| item.use_tree())
+                .map(|tree| tree.syntax().clone()),
+            // A `use` item is a statement of this kind also outside a block.
             _ => ast::Stmt::cast(node.clone())
                 .filter(|stmt| !matches!(stmt, ast::Stmt::Item(_)))
-                .map(|_| node.clone()),
+                .map(|_| node.clone())
+                .or_else(|| ast::Use::cast(node.clone()).map(|_| node.clone())),
         };
         src.root
             .descendants()
@@ -159,6 +164,13 @@ impl ItemScope {
         let name = ItemScope::normal_name(self.kind, &self.name);
         if !crate::intent::LOCAL_KINDS.contains(&self.kind) {
             return name == wanted;
+        }
+        if self.kind == "use" || name.starts_with("use ") {
+            // The braces of a `use` tree do not count: `a::B` names `use a::{B, C};`, so the
+            // scope names one `use` item before and after a leaf goes into a group.
+            let flat = |text: &str| text.split(' ').filter(|tok| !matches!(*tok, "{" | "}")).collect::<Vec<_>>().join(" ");
+            let (name, wanted) = (flat(&name), flat(wanted));
+            return name == wanted || name.starts_with(&format!("{wanted} "));
         }
         let bare = name.strip_prefix("mut ").unwrap_or(&name);
         match wanted.split_once('$') {
@@ -208,7 +220,7 @@ impl ItemScope {
     pub(crate) fn label(&self) -> String {
         if self.kind == "impl" {
             format!("in impl {{{}}}", self.name)
-        } else if self.kind != "let" && crate::intent::LOCAL_KINDS.contains(&self.kind) || self.name.contains(' ') {
+        } else if !matches!(self.kind, "let" | "use") && crate::intent::LOCAL_KINDS.contains(&self.kind) || self.name.contains(' ') {
             format!("in {} {{ {} }}", self.kind, self.name)
         } else {
             format!("in {} {}", self.kind, self.name)

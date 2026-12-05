@@ -282,7 +282,14 @@ impl Eval<'_> {
         } else {
             point
         };
-        let parts = Eval::join(old, point, comma, Part::Text(text));
+        // A leaf next to a leaf of a `use` tree with no braces makes a group of the two.
+        let group = comma
+            .and_then(|_| old.bare_use_leaf(point))
+            .map(|leaf| Source::group_parts(leaf, Part::Text(text.clone())));
+        let (parts, brace) = match group {
+            Some((parts, brace)) => (parts, Some(brace)),
+            None => (Eval::join(old, point, comma, Part::Text(text)), None),
+        };
         let origin = Eval::origin(place, src, (lo, hi));
         if let (Some((_, message)), true) = (&taken, origin.is_none() || ctx[k].file != place.file) {
             return Err(message.clone());
@@ -290,7 +297,8 @@ impl Eval<'_> {
         let origin = origin.map(|origin| Origin { taken, ..origin });
         let mut edit = Eval::insert(&ctx[k], point, (parts, Some(Edit::node_order(lo)), origin), id);
         edit.claim = claim;
-        Ok((vec![edit], vec![self.site_line(place, Side::New, lo)]))
+        let braces = brace.map(|(at, text)| Eval::insert(&ctx[k], at, (vec![Part::Text(text.to_string())], None, None), id));
+        Ok((std::iter::once(edit).chain(braces).collect(), vec![self.site_line(place, Side::New, lo)]))
     }
 
     /// True if the old node that starts at the first token at or after byte `point` has a

@@ -1,5 +1,4 @@
 # Guide for a writer of a transformation file
-
 You explain a change from an old tree to a new tree: for each node that changed, you say what happened to it. An added or a removed node is only named. You need only the git diff.
 
 ```
@@ -66,6 +65,7 @@ step "Why the change is made." {                 // a step holds statements for 
     move comment "part" to before { fn b … } { text "a" => "b" }   // the one plain comment or run of `///` lines that holds it (`in fn x { … }` chooses); inner `text`/`comment` change it (`comment "// x" => "/// x"`: it becomes a doc)
     file "src/a.rs", "src/b.rs" { … }   in fn get { … }   in fn f in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // these files only; a scope
     in let known { … }   in let { (a, b) } { … }   in stmt { v.push(…) } { … }   in arm { Carry::None } { … }   // one `let` by its pattern, one statement by its first tokens, one arm
+    in use a { add { C } after { B } }   in use { a::{B, C} } { remove { C } }   // a `use` item by its path; `use a::B;` gets braces, and loses them with the second-last leaf
 }
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
 file "src/a.rs" => mod a { … }   mod a => file "src/a.rs" { … }   // a module file becomes `mod a { … }`, and back
