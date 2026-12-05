@@ -483,16 +483,14 @@ impl View<'_> {
     fn see(&mut self, seen: &[usize], stmt: usize, indent: usize) {
         let by_owner = seen.iter().fold(BTreeMap::new(), |mut map: BTreeMap<usize, Vec<String>>, i| {
             let record = &self.review.pairs.records[*i];
-            let side = if record.new.is_empty() {
-                format!("old {}", self.place(&record.old, true))
+            // The place of a pair has a label after its lines; the lines of a statement have none.
+            let lines = |place: String| place.split(' ').next().unwrap_or_default().to_string();
+            let place = if record.new.is_empty() {
+                format!("old {}", lines(self.place(&record.old, true)))
             } else {
-                self.stmt_place(&record.new, stmt).unwrap_or_else(|| self.place(&record.new, false))
+                self.stmt_place(&record.new, stmt)
+                    .unwrap_or_else(|| lines(self.place(&record.new, false)))
             };
-            let place = side
-                .split(' ')
-                .take(if record.new.is_empty() { 2 } else { 1 })
-                .collect::<Vec<_>>()
-                .join(" ");
             let places = map.entry(self.owner[i]).or_default();
             if !places.contains(&place) {
                 places.push(place);

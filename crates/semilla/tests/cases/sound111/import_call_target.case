@@ -89,7 +89,7 @@ step "Move pick to a new trait Pick as a default method that gives 7; the caller
                … kept inside: 1 moved with it (param `&self`), 1 line …
         +    8  }
     [3] move fn pick in impl { Slice for [u32] } to trait Pick {
-        see [2]: src/lib.rs:5,
+        see [2]: src/lib.rs:5, 7
         [4] replace { self[0] } => { 7 }
             src/lib.rs:7 mod seq > impl Slice for [u32] > fn pick -> src/lib.rs:6 mod seq > trait Pick > fn pick
             -    7  self[0]
