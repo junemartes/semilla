@@ -1,0 +1,876 @@
+step "The check of a step with no tree intent file goes: each step pairs its items by its tree intent file, so the identity search, the twin keys, the item states, and the facts of the expanded code of such a step have no user." {
+    file "crates/semilla-verify/src/identity.rs" {
+        remove { use std::collections::{BTreeMap, BTreeSet}; }
+        remove { use semilla_core::matcher::{Key, Ladder, Thing}; }
+        remove { use semilla_core::{Anchor, Category, Claim, ClaimStatus, Compare, Fact}; }
+        in use semilla_syntax { remove { EditKind } }
+        remove { use crate::{BodyOracle, ExprOracle, StepInput, StepOutcome}; }
+        remove { pub const RULE_LIMITED_TIE … pub struct Candidate }
+        remove { pub(crate) fn kind_name … fn convert }
+        remove { pub(crate) fn twin_keys … fn impl_items_key }
+    }
+    file "crates/semilla-verify/src/identity/paths.rs" {
+        in use super { remove { Candidate } }
+        remove fn owner_type
+        remove fn self_type
+        remove fn path_pairs
+        remove fn other_types
+    }
+    file "crates/semilla-verify/src/itempairs.rs" {
+        remove mod state
+        remove { pub(crate) use state::apply; }
+        remove { pub const RULE_GATE: &str = "R104.1-2"; }
+        remove { pub(crate) const RULE_PASS_A: &str = "R106.14-1"; }
+        remove fn under
+        remove fn owners
+    }
+    remove file "crates/semilla-verify/src/itempairs/state.rs"
+    file "crates/semilla-verify/src/checks.rs" {
+        remove fn renamed_impls
+        remove fn replace_word
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        in fn verify_step_records {
+            remove { let (rekeyed, twin_moves) … let input = match &rekeyed { … }; }
+            // The path of a step with a tree intent file is now the one path of the function.
+            rewrite { if $c { $..b return plain; } } => { $..b plain }
+            remove { twin_notes(twin_moves, &mut plain.report); }
+            remove { let plan … semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut outcome)); outcome }
+        }
+        remove struct Rekey
+        remove impl { Rekey<'_, '_, '_> }
+        remove fn twin_notes
+        remove { pub const IDENTITY_PHASE … ; }
+        in fn verify_core {
+            remove { if step.agent.tree_intent.is_none() { … } }
+        }
+    }
+    file "crates/semilla-verify/src/expand.rs" {
+        in use { crate::inputs::{self, State} } { remove { State } }
+        remove { use crate::{StepInput, StepOutcome}; }
+        remove { mod docs; }
+        remove { mod lines; }
+        remove { pub(crate) fn apply … fn macro_text }
+        remove { pub const NO_CHANGED_INPUT … ; }
+        remove fn inner_call
+        remove fn moves_with_call
+        remove fn made_text
+        remove { struct Chain … fn input_facts }
+        remove { pub const DIFF_LIMIT: usize = 40; }
+        remove fn cut_diff
+    }
+    remove file "crates/semilla-verify/src/expand/docs.rs"
+    remove file "crates/semilla-verify/src/expand/lines.rs"
+}
+
+step "Semilla has no syntax diff of two trees: the diff, the statement mapper, and the net of changed tokens go, and the core check gets an empty edit list." {
+    file "crates/semilla-syntax/src/diff.rs" {
+        doc file "crates/semilla-syntax/src/diff.rs"
+        in use { std::collections::{BTreeMap, BTreeSet, HashMap, HashSet} } { remove { HashMap } remove { HashSet } }
+        remove { use semilla_core::matcher::{Key, Ladder, Thing, token_similarity}; }
+        in use { crate::load::{Item, ItemKind, Workspace} } { remove { Item } }
+        remove { use crate::mapper::{BodyMap, at}; }
+        in use { crate::tree::{Node, Pos} } { remove { Node } }
+        remove mod arms
+        remove { use arms::{ArmSide, child_path, pair_gaps}; }
+        in impl { Edit } { remove fn file_edit }
+        remove { pub fn diff … fn inner_attr_edits }
+        remove fn file_edits
+        remove { fn uses_by_module … fn item_edit }
+        remove { fn part_edit … fn detect_moves }
+    }
+    remove file "crates/semilla-syntax/src/diff/arms.rs"
+    remove file "crates/semilla-syntax/src/mapper.rs"
+    remove file "crates/semilla-syntax/src/mapper/renames.rs"
+    remove file "crates/semilla-syntax/src/mapper/variables.rs"
+    remove file "crates/semilla-syntax/src/net.rs"
+    file "crates/semilla-syntax/src/lib.rs" {
+        remove { mod mapper; }
+        remove { mod net; }
+        in use diff { remove { diff } remove { diff_expanded_maps } remove { diff_maps } }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        in fn verify_core {
+            rewrite { let $p = if step.agent.tree_intent.is_some() { $v } else …; } => { let $p: (Vec<Edit>, semilla_syntax::BodyMaps) = $v; }
+        }
+    }
+    file "crates/semilla/tests/casetree/mod.rs" {
+        text "The words of the timing line of the syntax match of Semilla (`semilla_syntax::MATCH_RUNS`)." => "The words of a timing line of a syntax match of Semilla: no check of a step prints them."
+    }
+}
+
+step "Each block that reads only the edit list goes, because the list is now empty: the hints, the attribute and order facts, the spotlight and API level of the edits, the line counts, and the items that a macro call makes." {
+    file "crates/semilla-verify/src/lib.rs" {
+        in use semilla_core { remove { Uncovered } }
+        remove { const CORE_MADE … ; }
+        in impl { StepOutcome } { remove fn doc_test_owners }
+        in fn verify_core {
+            remove { for result in report.claims.iter_mut() … }
+            remove { let mut attribute_facts … for (item, old, new) in hints::likely_local_renames(…) { … } }
+            remove { let macro_edit … let made_outcome … ; }
+            remove { made: made.as_ref() }
+            remove { made_listed: &made_outcome.listed }
+            remove { tests: tests.as_ref() }
+            remove { let same_impl = … ; for (index, edit) in edits … }
+            remove { for (edit, fact) in edits.iter().zip(&fact_of) … }
+            remove { report.spotlight = spotlight(&edits, input.before, input.after); report.spotlight.extend(made_outcome …); }
+            remove { if body_index.available { let mut inactive … } }
+            remove { report.lines = line_counts(…); }
+            rewrite { let $p = api_level(&edits, input.before, input.after); } => { let $p: (&str, Vec<String>) = ("patch", Vec::new()); }
+            remove { if !made_outcome.major.is_empty() … api_changes.extend(made_outcome …); }
+        }
+        remove { fn edit_lines … pub fn line_counts }
+        remove { pub fn api_level … fn in_unsafe_sides }
+    }
+    file "crates/semilla-verify/src/made.rs" {
+        in use { std::collections::{BTreeMap, BTreeSet} } { remove { BTreeSet } }
+        remove { use std::fmt::Write as _; }
+        remove { use semilla_syntax::{Item, ItemKind, Workspace}; }
+        remove { mod calls; }
+        remove { pub(crate) use calls::apply; }
+        remove { struct Shown … fn list_text }
+    }
+    remove file "crates/semilla-verify/src/made/calls.rs"
+    file "crates/semilla-verify/src/owners.rs" {
+        in struct Input {
+            remove { pub tests: … }
+            remove { pub made: … }
+            remove { pub made_listed: … }
+        }
+        remove fn site_call
+        remove fn site_holder
+        in fn macro_cause {
+            remove { let site_call = site_call(input, body, name); }
+            remove { if let Some(index) = site_call.flatten() … }
+            remove { if matches!(site_call, Some(None)) … }
+            rewrite { site_call.is_none() && $c } => { $c }
+        }
+        in fn macro_bodies {
+            remove { if input.made_listed.contains(&index) { … } }
+            remove { if let Some([before, after]) = input.tests { … } }
+        }
+        in fn expansion_owner {
+            in let { Evidence { … } } { remove { body } }
+            remove { let call = site_call(…)…; }
+            in let at_body { rewrite { { $a || call.as_ref() … } } => { $a } }
+        }
+    }
+    file "crates/semilla-verify/src/owners/assign.rs" {
+        in use super { remove { call_fact } remove { site_call } }
+        remove { if let Some(index) = site_call(input, body, &name) … }
+    }
+    file "crates/semilla-verify/src/hints.rs" {
+        remove fn likely_renames
+    }
+    file "crates/semilla-verify/src/facts.rs" {
+        remove fn generic_order_changed
+        remove fn positional_sites
+        remove struct OrderInputs
+        remove fn order_inputs
+    }
+    file "crates/semilla-verify/src/records.rs" {
+        in use semilla_syntax { remove { Edit } }
+        remove { pub(crate) fn anchor_place … pub(crate) fn cfg_at }
+        remove fn impl_trait_ref
+    }
+    file "crates/semilla-verify/src/reexport.rs" {
+        in struct NameChange { remove { pub breaking: bool } }
+        in fn change {
+            replace { (text, breaking) } => { text }
+            rewrite { ($e:expr, $b:literal) } => { $e }
+            rewrite { NameChange { $keep1, breaking } } => { NameChange { $keep1 } }
+        }
+    }
+}
+
+step "The dead code that the cuts left goes: each helper, field, and import with no user." {
+    file "crates/semilla-core/src/names.rs" {
+        remove fn is_std_macro
+    }
+    file "crates/semilla-syntax/src/num.rs" {
+        remove fn count_f64
+        remove fn permille
+    }
+    file "crates/semilla-syntax/src/rs.rs" {
+        remove fn parse_generics
+    }
+    file "crates/semilla-syntax/src/doc.rs" {
+        remove fn has_tests
+    }
+    file "crates/semilla-verify/src/cfgcond.rs" {
+        remove fn has_cfg_attribute
+    }
+    file "crates/semilla-verify/src/checks.rs" {
+        remove fn stopped_items
+    }
+    file "crates/semilla-verify/src/expand.rs" {
+        in struct Site {
+            remove { crate_name: String }
+            remove { key: Option<Key> }
+        }
+        in fn pair_sites {
+            replace { (x, y, key) } => { (x, y, _) }
+            rewrite { push_site($..a, key) } => { push_site($..a) }
+        }
+        in fn push_site {
+            remove { key: Option<Key> }
+            remove { crate_name: unit.crate_name().to_string() }
+            remove { key }
+        }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        remove { use std::fmt::Write as _; }
+    }
+    file "crates/semilla-verify/src/sites.rs" {
+        in use semilla_syntax { remove { Renames } }
+        remove fn name_places
+        remove fn count_line
+    }
+    file "crates/semilla-verify/src/records.rs" {
+        in mod testing {
+            remove { pub(crate) struct Compiled … impl Compiled<'_> }
+            remove { pub(crate) fn give_units … pub(crate) fn give_exports }
+        }
+    }
+    file "crates/semilla-verify/src/inputs.rs" {
+        in use { std::collections::{BTreeMap, BTreeSet} } { remove { BTreeMap } }
+        remove { use std::fmt::Write as _; }
+        remove fn lock_entries
+        remove fn outside_kind
+        remove fn tool_facts
+        remove fn no_owner_cause
+        remove { pub const NOT_KNOWN … ; }
+    }
+    file "crates/semilla-verify/src/num.rs" {
+        // The one user of `count_i64` that stays is a test.
+        add { #[cfg(test)] }
+    }
+}
+
+step "The unit tests of the removed behavior go, with their helpers and their modules." {
+    file "crates/semilla-core/src/names.rs" {
+        remove { assert!(is_std_macro(name), "{name}"); }
+        rewrite { !is_std_macro(name) && $..rest } => { $..rest }
+    }
+    file "crates/semilla-syntax/src/doc.rs" {
+        in mod tests {
+            remove fn edits
+            remove fn a_doc_text_of_an_attribute_and_of_a_re_export_reads_the_record
+        }
+    }
+    file "crates/semilla-syntax/src/lib.rs" {
+        in mod tests {
+            remove fn a_long_literal_change_is_a_change_not_a_new_statement
+            remove fn diff_finds_the_lowest_node
+            remove fn renames_remove_edits
+            remove fn a_rename_of_a_method_gives_no_edit_for_a_different_method_with_the_same_name
+            remove fn moves_and_deletes
+            remove fn item_level_edits
+            remove fn set_mode
+            remove fn summary
+            remove fn each_changed_file_gives_an_edit
+            remove fn cfg_twins_get_distinct_paths
+            remove fn a_changed_impl_header_is_an_edit_of_the_impl
+            remove { const TYPES … ; }
+            remove fn members_are_items
+            remove fn inner_attributes_give_an_edit
+            remove fn signature_parts_are_nodes
+            remove { use std::collections::BTreeSet; }
+        }
+    }
+    file "crates/semilla-verify/src/cfgcond.rs" {
+        in mod tests {
+            rewrite { assert_eq!(has_cfg_attribute($..a), $..b); } => { }
+            remove { let docs = …; }
+            comment "A text that does not parse: the caller uses the text match." => ""
+            comment "A function with the name `cfg` is not an attribute." => ""
+        }
+    }
+    file "crates/semilla-verify/src/expand.rs" {
+        in mod tests {
+            remove { use crate::NoOracle; }
+            remove { use semilla_core::report::ExpansionSite; }
+            remove fn a_value_that_moves_with_the_call_is_a_move_and_another_value_is_not
+            remove fn a_value_that_the_input_gives_is_not_a_move
+            remove struct Records
+            remove impl { crate::BodyOracle for Records }
+            remove fn lock
+            remove fn dependency_tree
+            remove fn dependency_units
+            remove fn dependency_outcome
+            remove fn the_identity_of_a_dependency_is_its_entry_in_the_lock_file
+            remove fn a_dependency_expansion_is_a_full_fact_only_when_its_identity_or_its_input_changes
+            remove fn identity_sites
+            remove fn a_negative_sentence_needs_the_hash_of_each_input
+            remove fn a_large_expansion_gives_its_size_and_the_command_and_no_compare
+        }
+    }
+    file "crates/semilla-verify/src/positions.rs" {
+        in mod tests {
+            remove fn tree
+            remove fn a_token_is_equal_only_in_a_pair_of_the_tree_compare
+            remove fn the_arms_of_a_match_pair_by_their_pattern_and_compare_their_parts
+        }
+    }
+    file "crates/semilla-verify/src/diffmap/control.rs" {
+        remove mod tests
+    }
+    remove file "crates/semilla-verify/src/diffmap/control/tests.rs"
+    file "crates/semilla-verify/src/lib.rs" {
+        remove mod tests83
+        remove mod tests99
+    }
+    remove file "crates/semilla-verify/src/tests83.rs"
+    file "crates/semilla-verify/src/tests68.rs" {
+        remove { const U9_OLD … ; }
+        remove fn an_impl_is_identified_by_the_trait_reference_of_the_compiler
+        remove fn an_impl_of_a_different_trait_or_with_no_record_keeps_its_key
+    }
+    file "crates/semilla-verify/src/tests70.rs" {
+        remove fn spotlights
+        remove { const PLAIN … ; }
+        remove { const DOC_TEST … ; }
+        remove { const UNSAFE_BLOCK … ; }
+        remove { const CFG_ITEM … ; }
+        remove fn a_doc_test_and_a_comment_with_the_words_give_no_spotlight_with_the_record
+        remove fn the_record_of_an_unsafe_block_gives_the_spotlight
+        remove fn a_cfg_attribute_of_the_tokens_that_the_record_does_not_have_keeps_the_line_with_the_cause
+        remove fn a_tree_with_no_record_uses_the_tokens
+        remove fn give_cfg
+        remove fn a_cfg_of_the_record_in_the_place_of_the_edit_gives_the_spotlight
+    }
+    file "crates/semilla-verify/src/tests90.rs" {
+        in use semilla_core { remove { AgentFacts } remove { NodeMir } remove { Step } }
+        remove { use semilla_syntax::{EditKind, Workspace}; }
+        remove { const MANIFEST … ; }
+        remove fn load
+        remove fn step
+        remove fn run
+        remove fn edits
+        remove { const LITERAL … ; }
+        remove fn a_node_with_no_unique_alignment_keeps_the_kind_of_its_edit_and_each_other_node_has_its_kind
+        remove fn an_added_statement_with_new_elements_is_an_add_also_with_an_element_of_its_enclosing_node
+        remove fn the_pairs_come_from_the_hints_then_from_the_one_map_of_the_matcher
+        remove fn a_node_of_a_rename_fact_is_a_rename_and_a_renamed_local_is_not
+    }
+    file "crates/semilla-verify/src/tests92.rs" {
+        remove { use std::cell::Cell; }
+        in use semilla_core { remove { AgentFacts } remove { Step } }
+        remove { use semilla_syntax::Workspace; }
+        remove { use super::*; }
+        remove { const MANIFEST … ; }
+        remove fn load
+        remove fn step
+        remove struct Counting
+        remove impl { BodyOracle for Counting }
+        remove fn run
+        remove fn texts
+        remove fn a_tie_of_the_one_map_gives_no_pair_and_a_use_that_follows_a_pair_decides_it
+        remove { const MOVES … ; }
+        remove fn a_pair_that_does_not_pass_its_check_changes_no_other_pair
+        remove fn texts_of
+    }
+}
+
+step "The design text records the removal as part 8c of design 144, and the lists of hand-made code and of name lists lose the removed places." {
+    file "docs/design.md" changed
+    file "docs/hand-made.md" changed
+    file "docs/name-lists.md" changed
+}
+step "The unit test modules of the removed syntax diff, claim check, and fact modes go as whole files, because they test only removed behavior." {
+    file "crates/semilla-verify/src/tests.rs" {
+        remove mod apifacts
+        remove mod assoc
+        remove mod bench
+        remove mod bounds
+        remove mod calls
+        remove mod cfgnotes
+        remove mod docmoves
+        remove mod hidden
+        remove mod moves
+        remove mod props
+        remove mod scope
+        remove mod shadows
+        remove mod uses
+        remove mod visibility
+    }
+    remove file "crates/semilla-verify/src/tests/apifacts.rs"
+    remove file "crates/semilla-verify/src/tests/assoc.rs"
+    remove file "crates/semilla-verify/src/tests/bench.rs"
+    remove file "crates/semilla-verify/src/tests/bounds.rs"
+    remove file "crates/semilla-verify/src/tests/calls.rs"
+    remove file "crates/semilla-verify/src/tests/cfgnotes.rs"
+    remove file "crates/semilla-verify/src/tests/docmoves.rs"
+    remove file "crates/semilla-verify/src/tests/hidden.rs"
+    remove file "crates/semilla-verify/src/tests/moves.rs"
+    remove file "crates/semilla-verify/src/tests/props.rs"
+    remove file "crates/semilla-verify/src/tests/scope.rs"
+    remove file "crates/semilla-verify/src/tests/shadows.rs"
+    remove file "crates/semilla-verify/src/tests/uses.rs"
+    remove file "crates/semilla-verify/src/tests/visibility.rs"
+    remove file "crates/semilla-verify/src/tests99.rs"
+}
+
+step "The fake oracles and the source texts of the removed tests in tests.rs go, because no test that stays uses them." {
+    file "crates/semilla-verify/src/tests.rs" {
+        remove struct FakeBodies
+        remove impl { BodyOracle for FakeBodies }
+        remove struct FakeExprs
+        remove impl { ExprOracle for FakeExprs }
+        remove struct Compiled
+        remove impl { Compiled<'_> }
+        remove struct FactBodies
+        remove impl { BodyOracle for FactBodies }
+        remove struct PanicBodies
+        remove impl { BodyOracle for PanicBodies }
+        remove struct MirFacts
+        remove impl { BodyOracle for MirFacts }
+        remove struct CallBodies
+        remove impl { BodyOracle for CallBodies }
+        remove struct ExternalCalls
+        remove impl { BodyOracle for ExternalCalls }
+        remove struct SpanBodies
+        remove impl { BodyOracle for SpanBodies }
+        remove struct WithRecords
+        remove impl { BodyOracle for WithRecords<'_, B> }
+        remove struct MemberBodies
+        remove impl { BodyOracle for MemberBodies }
+        remove struct StatusFacts
+        remove impl { BodyOracle for StatusFacts }
+        remove struct Comparisons
+        remove impl { BodyOracle for Comparisons }
+        remove struct MacroBodies
+        remove impl { BodyOracle for MacroBodies }
+        remove struct ElementBodies
+        remove impl { BodyOracle for ElementBodies }
+        remove struct LinkBodies
+        remove impl { BodyOracle for LinkBodies }
+        remove type StatusCasesWithNote
+        remove type MadeCall
+        remove const BEFORE
+        remove const AFTER
+        remove const PLAIN
+        remove const EXTRACTED
+        remove const PROPS_BEFORE
+        remove const PROPS_AFTER
+        remove const PAIR_AFTER
+        remove const TWINS
+        remove const MOVE_BEFORE
+        remove const MOVE_AFTER
+        remove const TYPES
+        remove const FIELDS
+        remove const FIELDS_RENAMED
+        remove const VREN
+        remove const CALLS
+        remove const MANIFEST_V0
+        remove const NET_BASE
+        remove const UNDER_CFG
+        remove const UNDER_CFG_NOTE
+        remove const BOUNDS
+        remove const COUNT_BEFORE
+        remove const LIMIT_BEFORE
+        remove const LET_BEFORE
+        remove const CONDITION
+        remove const ENUM_USES
+        remove const MOVE_PATHS
+        remove const MOVE_USES
+        remove const DEPOT
+        remove const DEPOT_RENAME
+        remove const DEPOT_FACT
+        remove const TANK
+        remove const TANK_RENAME
+        remove const TANK_FACT
+        remove const PUMP
+        remove const CART_TOTAL
+        remove const CART_TOTAL_RENAME
+        remove const CART_TOTAL_FACT
+        remove const CART
+        remove const CART_RENAME
+        remove const CART_FACT
+        remove const MOVE
+        remove const MOVE_NEW
+        remove const SCOPE
+        remove const SCOPE_RENAME
+        remove const MACRO_INPUT
+        remove const MACRO_INPUT_RENAME
+        remove const YARD
+        remove const YARD_RENAME
+        remove const YARD_FACT
+        remove const TAG_LIB_OLD
+        remove const TAG_LIB_NEW
+        remove const TAG_NET_OLD
+        remove const TAG_NET_NEW
+        remove const SCOPE_MACRO
+        remove const DEPOT_TOML
+        remove const MEMBERS
+        remove const PLACE_ROOT
+        remove const PLACE_LIST
+        remove const PRICE_DOCS
+    }
+}
+
+step "The unit tests in tests.rs of the removed syntax diff, claim check, and fact modes go, with their run helpers, because the behavior that they test is gone." {
+    file "crates/semilla-verify/src/tests.rs" {
+        remove fn run in file "crates/semilla-verify/src/tests.rs"
+        remove fn verify_compiled
+        remove fn public
+        remove fn all_public
+        remove fn run_public
+        remove fn run_records
+        remove fn run_facts
+        remove fn status_of
+        remove fn structured_claims_cover_all_edits
+        remove fn a_missing_claim_is_uncovered_with_a_hint
+        remove fn a_wrong_condition_is_refuted
+        remove fn an_empty_claim_fails
+        remove fn a_claim_of_a_rewrite_checks_the_shape_only
+        remove fn renames_are_predicted
+        remove fn free_edits_are_block_free_and_tight
+        remove fn unknown_causes
+        remove fn rewrite_pattern_needs_all_sites
+        remove fn wrap_statements_moves_the_statements
+        remove fn unknown_ops_and_missing_args_are_malformed
+        remove fn group_and_subgroup_rules
+        remove fn subgroup_suggestions_follow_the_roles
+        remove fn panic_delta_counts_explicit_sites
+        remove fn unsafe_changes_are_in_the_spotlight
+        remove fn api_level_estimate
+        remove fn without_bodies_a_claim_of_a_rewrite_is_verified_by_its_shape
+        remove fn macro_input_changes_are_free_and_in_the_spotlight
+        remove fn an_unclaimed_rename_gets_a_rename_hint
+        remove fn a_formatting_only_head_tree_is_accepted
+        remove fn an_empty_claim_points_to_the_change
+        remove fn an_extract_without_a_change_at_its_anchor_is_empty
+        remove fn or_pattern_alternatives
+        remove fn a_reexported_method_is_public_api
+        remove fn property_claims_check_the_code_after_the_step
+        remove fn calls_only_matches_full_segments
+        remove fn calls_only_always_allows_core_and_alloc
+        remove fn the_scope_of_a_property_has_the_trait_impls_and_the_drop_impls
+        remove fn a_function_used_as_a_value_is_a_callee_of_a_property_claim
+        remove fn rewrite_item_covers_the_whole_item_and_its_references
+        remove fn parameter_renames_are_claimed_with_from
+        remove fn a_changed_callee_is_not_a_local_rename
+        remove fn a_change_in_an_inactive_cfg_twin_is_uncovered_and_in_the_spotlight
+        remove fn an_edit_in_a_function_without_a_mir_body_gets_no_compare
+        remove fn a_doc_or_attribute_edit_does_not_hide_an_indirect_change
+        remove fn move_item_explains_the_private_use_edits
+        remove fn a_changed_body_in_a_moved_function_is_not_inactive_code
+        remove fn member_entities_have_exact_claims
+        remove fn a_field_rename_covers_all_uses
+        remove fn a_variant_and_a_trait_method_rename_cover_all_uses
+        remove fn vren_after
+        remove fn vren_bodies
+        remove fn an_identity_step_is_proved_by_the_mir_of_the_whole_workspace
+        remove fn a_declared_new_function_is_not_inactive_code
+        remove fn facts_of
+        remove fn type_changes_are_derived_facts
+        remove fn run_calls
+        remove fn calls_after
+        remove fn a_retired_op_is_malformed_and_change_signature_covers_only_the_edits_without_a_fact
+        remove fn each_op_argument_is_checked
+        remove fn an_ignored_test_proves_nothing
+        remove fn tested_by_needs_a_call_in_code_that_can_run
+        remove fn tested_by_is_verified_only_if_each_run_of_the_test_has_the_call
+        remove fn a_helper_in_a_test_module_is_not_a_test
+        remove fn an_identity_step_allows_derived_bodies_and_inlined_callers
+        remove fn a_move_gets_move_hints
+        remove fn a_type_fact_owns_its_derived_bodies_and_cross_crate_sites
+        remove fn a_call_site_in_another_crate_belongs_to_the_parameter_fact
+        remove fn run_files
+        remove fn manifest_changes_are_facts_with_a_spotlight
+        remove fn a_file_has_no_spotlight_only_on_the_allow_list
+        remove fn add_arm_covers_a_new_arm
+        remove fn remove_if_on_an_if_expression
+        remove fn a_variant_fact_owns_the_constructors_of_its_enum
+        remove fn a_variant_field_fact_owns_the_derived_impls_of_the_enum
+        remove fn rewrite_pattern_with_a_crate_anchor_covers_all_items
+        remove fn a_const_value_is_a_fact_that_owns_its_users
+        remove fn uncovered_lines_have_correct_texts
+        remove fn a_new_match_arm_gets_the_add_arm_suggestion
+        remove fn manifest_keys_use_an_allow_list
+        remove fn run_spans
+        remove fn a_build_input_owns_the_indirect_changes_in_the_crates_that_it_reaches
+        remove fn an_included_file_owns_the_bodies_that_include_it
+        remove fn call_records
+        remove fn a_changed_macro_owns_the_bodies_that_expand_it
+        remove fn a_new_drop_impl_is_in_the_spotlight
+        remove fn a_new_callee_and_a_changed_proc_macro_own_the_changed_bodies
+        remove fn each_edit_gets_a_derived_fact
+        remove fn run_derived
+        remove fn descriptions
+        remove fn a_doc_change_and_a_parameter_rename_do_not_stop_an_identity
+        remove fn a_new_type_gives_one_fact
+        remove fn one_expression_edit_gives_one_fact
+        remove fn the_note_of_a_pair_with_no_proof_names_the_difference_of_the_pair
+        remove fn a_variant_rename_with_a_derived_debug_is_a_derived_identity
+        remove fn a_short_fact_text_shows_the_difference
+        remove fn a_hidden_change_next_to_a_derived_identity_is_shown
+        remove fn the_identity_search_has_limits
+        remove fn a_renamed_parameter_is_one_fact
+        remove fn swapped_branches_are_not_a_neutral_inversion
+        remove fn the_group_kind_comes_from_the_facts
+        remove fn a_member_order_is_never_neutral_and_a_cast_puts_it_in_the_spotlight
+        remove fn equal_type_changes_fold_into_one_fact_with_each_place
+        remove fn a_group_of_a_rename_with_its_docs_has_the_kind_rename
+        remove fn a_public_api_fact_has_the_public_api_line
+        remove fn two_edits_of_one_body_say_so_on_the_affected_line
+        remove fn a_removed_test_target_has_no_attribute_fact
+        remove fn a_changed_body_with_unsafe_code_has_the_unsafe_line
+        remove fn a_build_input_spotlight_shows_five_causes_and_the_verbose_output_shows_each_cause
+        remove fn fact_notes
+        remove fn config_causes
+        remove fn source_config_facts
+        remove fn a_keyword_before_the_operator_not_is_not_a_macro_name
+        remove fn a_cfg_attribute_in_a_changed_body_is_a_note
+        remove fn a_std_type_of_a_call_names_the_call_and_not_a_drop
+        remove fn a_caller_of_a_changed_mir_signature_goes_under_the_fact_of_the_callee
+        remove fn run_derived_with
+        remove fn an_associated_constant_goes_under_the_fact_of_its_const_fn
+        remove fn an_edit_of_a_trait_constant_owns_its_body
+        remove fn a_bench_target_with_the_name_of_the_package_has_source_items
+        remove fn arrow_pairs
+        remove fn a_moved_node_shows_its_two_places
+        remove fn an_effect_label_is_a_marked_hint_of_a_definite_answer
+        remove fn equal_code_in_only_some_configurations_is_a_note
+        remove fn a_condition_that_semilla_did_not_check_is_a_note
+        remove fn run_derived_files
+        remove fn run_derived_trees
+        remove fn a_macro_import_of_a_different_target_does_not_stop_a_rename
+        remove fn move_files
+        remove fn run_claim_files
+        remove fn a_moved_constant_and_a_moved_struct_get_their_proof
+        remove fn a_nested_function_is_its_own_body
+        remove fn a_stored_reason_of_a_fact_with_no_spotlight_is_a_note
+        remove fn run_claim_facts
+        remove fn a_plain_doc_comment_does_not_stop_the_proof_of_a_move
+        remove fn a_plain_doc_comment_does_not_stop_the_proof_of_a_rename
+        remove fn a_visibility_change_of_the_public_api_is_a_fact_to_read
+        remove fn a_rename_or_a_move_that_changes_the_public_api_gets_a_fact_to_read
+        remove fn a_long_constant_value_shows_the_changed_part_and_the_index
+        remove fn the_note_of_a_move_with_no_proof_gives_the_cause_that_stops_the_proof
+        remove fn sides_differ
+        remove fn a_declaration_change_of_a_public_item_names_the_public_api
+        remove fn a_fact_text_never_has_two_equal_sides
+        remove fn a_doc_attribute_with_a_macro_is_a_doc_test_fact
+        remove fn a_use_fact_shows_its_text_and_the_public_names
+        remove fn the_public_names_of_a_use_line_come_from_the_exports_of_the_compiler
+        remove fn a_move_keeps_its_proof_when_the_use_lines_change
+        remove fn made_data
+        remove fn a_function_in_an_identity_macro_call_is_a_macro_fact_with_a_compare
+        remove fn a_trait_impl_fact_shows_the_self_type_of_the_source
+        remove fn a_move_into_a_new_public_module_gives_the_real_cause
+        remove fn the_spotlight_of_an_include_call_names_the_file
+        remove fn net_facts
+        remove fn net_api
+        remove fn a_changed_source_text_with_no_other_fact_gets_the_net_fact
+        remove fn under_cfg_bodies
+        remove fn a_free_declaration_change_is_no_text_edit_of_the_body
+        remove fn an_attribute_that_can_change_the_body_is_a_text_edit_of_the_body
+        remove fn a_macro_call_in_a_function_body_keeps_its_rule
+        remove fn bounds_bodies
+        remove fn a_bound_change_with_an_equal_set_of_predicates_is_neutral
+        remove fn a_bound_change_with_a_different_set_or_a_different_rest_is_a_generics_fact
+        remove fn a_bound_order_change_with_a_body_edit_keeps_the_body_fact
+        remove fn no_panic_names_an_index_site_and_an_explicit_site_with_different_words
+        remove fn a_changed_derive_list_of_a_public_type_is_a_public_api_change
+        remove fn a_moved_type_with_a_second_change_is_a_move_and_one_fact_for_each_change
+        remove fn a_pair_that_is_not_one_item_shows_as_removed_and_added
+        remove fn a_local_rename_with_a_second_edit_is_a_rename_and_one_fact_for_each_edit
+        remove fn an_associated_item_has_its_own_fact_and_its_api_line
+        remove fn fact_lines
+        remove fn a_trait_method_and_an_inherent_method_with_one_path_do_not_pair
+        remove fn a_body_on_one_side_only_is_a_fact_with_the_body_text
+        remove fn the_impl_blocks_of_a_renamed_type_pair_with_a_changed_header
+        remove fn two_impl_blocks_that_differ_only_in_lifetimes_are_one_impl
+        remove fn run_derived_claims
+        remove fn a_file_that_does_not_parse_does_not_stop_the_step
+        remove fn a_change_after_the_cut_point_splits_the_fold
+        remove fn the_merge_of_the_text_output_compares_the_full_texts
+        remove fn a_restructured_body_gives_the_inner_compare
+        remove fn a_new_cfg_twin_keeps_the_key_of_the_item
+        remove fn a_dependency_version_has_no_compare
+        remove fn a_local_macro_with_a_standard_name_says_what_it_replaces
+        remove fn an_equal_spotlight_line_of_a_run_shows_one_time
+        remove fn a_fact_text_shows_the_source_text_of_a_changed_attribute
+        remove fn a_change_of_spaces_in_a_token_tree_gives_no_fact
+        remove fn a_crlf_file_with_a_string_continuation_parses_and_a_line_end_change_gives_no_fact
+        remove fn element_at
+        remove fn run_elements
+        remove fn changed_body
+        remove fn count_after
+        remove fn an_idle_edit_of_a_binding_that_copies_a_place_keeps_the_doubt_rule
+        remove fn a_body_with_no_edit_names_the_node_of_each_changed_element
+        remove fn a_body_gets_one_fact_with_its_outermost_nodes
+        remove fn the_bodies_with_no_edit_of_a_crate_fold_above_three
+        remove fn a_range_maps_to_the_smallest_node_at_token_boundaries
+        remove fn each_form_of_a_body_edit_is_semantics_and_keeps_its_text
+        remove fn refactor_body
+        remove fn an_extracted_and_an_inlined_variable_are_one_move_fact
+        remove fn a_move_owns_the_elements_of_its_region_and_gives_no_indirect_fact
+        remove fn an_element_that_a_move_takes_by_its_region_never_makes_a_different_edit_code_equal
+        remove fn the_map_check_counts_the_pairs_that_do_not_agree_with_the_mir_alignment
+        remove fn an_edit_inside_a_moved_statement_names_its_new_place
+        remove fn a_swap_of_two_statements_is_semantics_with_no_mismatch_mark
+        remove fn sym_at
+        remove fn named_at
+        remove fn linked_body
+        remove fn run_links
+        remove fn an_element_that_names_a_changed_constant_is_linked_to_the_edit_of_the_constant
+        remove fn a_definition_that_names_a_changed_definition_changes_through_it
+        remove fn a_function_body_edit_is_not_a_change_of_the_function_for_its_callers
+        remove fn a_link_never_gives_code_equal_to_an_edit_of_a_type_or_a_pattern_in_the_body
+        remove fn the_signature_line_of_a_body_with_no_edit_follows_a_changed_alias
+        remove fn const_fn_chain
+        remove fn chain_defs
+        remove fn a_constant_follows_each_const_fn_of_its_value_to_the_edit_of_a_body
+        remove fn a_chain_of_const_fn_longer_than_the_limit_keeps_the_indirect_fact
+        remove fn a_pair_diff_fact_gets_the_result_of_its_own_edit
+        remove fn declared_at
+        remove fn source_at
+        remove fn let_elements
+        remove fn a_changed_type_of_a_local_owns_the_elements_that_depend_on_it
+        remove fn a_dependence_takes_the_causes_of_a_chain_to_a_fixed_point
+        remove fn run_tree
+        remove fn plain_texts
+        remove fn a_fact_of_the_default_mode_has_no_compare_result
+        remove fn a_doc_test_fact_of_the_default_mode_has_no_note_about_the_compare
+        remove fn a_rename_from_the_syntax_tree_and_a_use_with_a_second_difference
+        remove fn move_paths_after
+        remove fn a_path_to_a_different_item_is_not_a_forced_edit_of_a_move
+        remove fn a_use_line_with_a_second_difference_gets_its_own_fact
+        remove fn a_tie_of_two_candidates_gives_no_pair_in_the_syntax_only_check
+        remove fn a_renamed_item_with_a_body_edit_keeps_the_rename_fact
+        remove fn a_use_that_changes_to_a_different_variant_gets_its_own_fact
+        remove fn a_fact_with_a_long_text_has_the_full_text
+        remove fn a_type_change_in_the_default_mode_names_each_place
+        remove fn an_import_that_a_moved_item_needs_goes_under_the_move_fact
+        remove fn a_use_line_that_the_map_does_not_change_keeps_its_fact
+        remove fn swap
+        remove fn rename_and_other
+        remove fn note_of
+        remove fn pure_rename
+        remove fn rename_with_second_edit
+        remove fn depot_second_edit
+        remove fn a_pure_rename_gives_no_fact_for_a_place_with_the_old_word_that_is_not_a_site
+        remove fn a_changed_path_to_a_different_module_is_not_under_the_rename_fact
+        remove fn a_changed_bare_name_of_a_module_with_its_own_item_is_not_under_the_rename_fact
+        remove fn a_changed_method_call_with_the_name_of_a_renamed_function_is_not_under_the_rename_fact
+        remove fn a_changed_field_use_with_the_name_of_a_renamed_function_is_not_under_the_rename_fact
+        remove fn a_changed_path_to_a_method_of_a_type_is_not_under_the_rename_fact
+        remove fn a_changed_use_line_of_a_different_item_is_not_under_the_rename_fact
+        remove fn a_changed_string_literal_with_the_old_name_is_not_under_the_rename_fact
+        remove fn a_changed_format_string_with_the_old_name_is_not_under_the_rename_fact
+        remove fn a_renamed_local_with_the_name_of_a_renamed_function_has_its_own_fact
+        remove fn the_second_edit_has_its_own_fact_with_the_compiled_check
+        remove fn a_field_rename_with_a_free_name_keeps_its_sites_and_gives_their_count
+        remove fn a_field_rename_with_a_name_of_a_second_type_gives_each_site_by_name_its_own_fact
+        remove fn a_second_edit_at_a_field_rename_has_its_own_fact
+        remove fn a_method_rename_with_a_free_name_keeps_its_sites_and_gives_their_count
+        remove fn a_method_rename_with_a_name_of_a_second_type_gives_each_call_its_own_fact
+        remove fn a_second_edit_at_a_type_rename_has_its_own_fact
+        remove fn a_second_edit_at_a_variant_rename_has_its_own_fact
+        remove fn a_second_edit_at_a_constant_rename_has_its_own_fact
+        remove fn a_second_edit_at_a_module_rename_has_its_own_fact
+        remove fn a_second_edit_at_a_trait_method_rename_has_its_own_fact
+        remove fn a_second_edit_at_a_local_rename_has_its_own_fact
+        remove fn a_second_edit_at_a_parameter_rename_has_its_own_fact
+        remove fn a_second_edit_at_a_move_has_its_own_fact
+        remove fn a_path_that_the_syntax_tree_resolves_to_the_item_is_a_sure_site
+        remove fn a_local_with_the_old_name_is_not_a_site_of_the_item_rename
+        remove fn a_word_in_a_macro_input_is_a_site_by_name
+        remove fn a_sure_site_that_did_not_follow_the_rename_says_that_it_names_the_old_item
+        remove fn a_place_that_did_not_follow_the_rename_names_the_item_that_the_old_name_gives
+        remove fn no_fact_of_a_rename_step_has_two_equal_texts
+        remove fn the_pure_renames_of_batch_9a_keep_their_facts
+        remove fn tree_lines
+        remove fn report_lines
+        remove fn yard_report
+        remove fn yard_lines
+        remove fn a_changed_own_token_with_a_changed_child_is_in_a_fact
+        remove fn the_rule_of_the_own_tokens_holds_for_each_kind_of_node
+        remove fn one_changed_own_token_or_one_changed_child_keeps_its_fact
+        remove fn the_semicolon_of_a_statement_shows_in_a_fact_with_a_second_difference
+        remove fn a_token_with_no_meaning_in_the_grammar_gives_no_fact
+        remove fn yard_rename_lines
+        remove fn a_name_from_a_use_line_in_a_block_is_not_a_site_of_a_rename_of_a_module_item
+        remove fn each_form_of_a_use_line_in_a_block_gives_the_scope_of_its_names
+        remove fn a_glob_import_of_an_external_crate_in_a_block_makes_a_bare_name_a_site_by_name
+        remove fn a_use_line_of_the_renamed_item_in_a_block_is_a_sure_site
+        remove fn an_identifier_pattern_that_is_not_a_sure_binding_is_not_a_renamed_local
+        remove fn each_condition_of_a_sure_binding_decides_the_fact_of_a_local
+        remove fn a_pattern_with_the_name_of_a_renamed_item_is_under_the_rename_fact
+        remove fn a_rename_local_claim_needs_a_sure_binding
+        remove fn agent_step
+        remove fn run_agent_files
+        remove fn an_attribute_fact_shows_each_changed_attribute
+        remove fn the_word_derive_in_an_inner_attribute_is_no_derive_list
+        remove fn placed
+        remove fn only_layout
+        remove fn run_tagged
+        remove fn tag_step
+        remove fn run_tagged_public
+        remove fn text_of
+        remove fn each_changed_line_of_a_step_is_in_a_fact
+        remove fn a_changed_line_with_no_fact_gives_a_marked_line
+        remove fn a_change_of_the_line_endings_gets_one_fact_for_the_file
+        remove fn a_comment_between_two_items_gets_a_fact_with_its_text
+        remove fn a_doc_change_shows_its_text_and_names_the_code_of_a_doc_test
+        remove fn each_other_class_of_a_changed_line_is_in_a_fact
+        remove fn an_old_record_with_no_position_and_no_tag_reads
+        remove fn open_lines
+        remove fn an_inner_attribute_of_a_module_file_has_its_line_in_that_file
+        remove fn the_inner_lines_of_a_removed_file_are_in_the_fact_of_the_removed_module
+        remove fn a_doc_comment_in_a_macro_body_is_a_line_of_the_macro_fact
+        remove fn a_block_at_a_slid_place_has_the_lines_that_git_shows
+        remove fn an_empty_line_next_to_an_item_at_a_new_place_is_a_layout_line
+        remove fn a_line_with_only_a_delimiter_joins_the_edit_next_to_it
+        remove fn a_line_of_an_item_pair_after_a_new_macro_definition_joins_a_fact_of_the_item
+        remove fn the_full_text_gives_the_cause_of_a_line_with_no_fact
+        remove fn a_use_line_of_a_rename_is_a_line_of_the_rename_next_to_an_added_use_line
+        remove fn the_item_order_rule_keeps_the_textual_scope_of_a_macro
+        remove fn a_line_with_equal_tokens_in_its_item_pair_joins_a_fact_of_the_item
+        remove fn the_lines_of_an_impl_that_moves_with_its_type_are_lines_of_the_move
+        remove fn the_lines_of_the_file_of_a_renamed_module_are_lines_of_the_rename
+        remove fn run_tree_files
+        remove fn a_target_file_with_the_name_of_a_module_does_not_hide_the_docs_of_the_module
+        remove fn an_item_of_a_target_is_not_a_twin_of_an_item_of_the_library
+        remove fn the_tests_of_a_module_that_move_to_a_test_target_do_not_pair
+        remove fn a_move_of_an_item_to_a_different_target_names_the_two_targets
+        remove fn a_fact_with_only_equal_lines_gets_the_changed_lines_of_the_wider_node
+        remove fn member_facts
+        remove fn the_docs_of_each_member_and_of_a_use_line_have_the_docs_fact
+        remove fn an_added_or_removed_member_has_one_fact_with_its_docs_and_attributes
+        remove fn the_members_of_a_block_in_a_new_order_are_a_layout_change
+        remove fn place_block
+        remove fn place_facts
+        remove fn place_facts_without
+        remove fn a_module_with_a_new_source_place_gets_one_fact_with_the_two_places
+        remove fn an_edit_in_a_module_with_a_new_source_place_keeps_its_own_fact
+        remove fn a_node_that_depends_on_the_file_path_is_named_in_the_fact_of_the_source_place
+        remove fn a_local_with_the_name_of_a_method_does_not_take_the_name
+        remove fn a_member_after_self_in_an_impl_of_the_type_is_a_sure_site
+        remove fn an_inline_argument_of_a_format_string_is_not_a_site_of_a_renamed_local
+        remove fn comment_heads
+        remove fn the_docs_of_a_changed_item_have_the_mark_or_the_number_of_their_fact
+        remove fn the_note_about_the_comments_shows_one_time
+        remove fn a_comment_of_a_removed_node_that_stays_names_the_cause
+        remove fn a_rename_gives_the_comments_of_the_renamed_item_only
+    }
+}
+
+step "The owner check test no longer gives the made list and the tests, because the owner input lost these fields." {
+    in fn the_final_assertion_finds_a_changed_body_with_no_owner in file "crates/semilla-verify/src/tests.rs" {
+        in let input {
+            remove { made: None }
+            remove { made_listed: &BTreeSet::new() }
+            remove { tests: None }
+        }
+    }
+}
+
+step "The import of `Effect` goes, because only the removed fake expression oracle used it." {
+    file "crates/semilla-verify/src/tests.rs" {
+        remove { use semilla_core::report::Effect; }
+    }
+}

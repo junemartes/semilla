@@ -1,0 +1,560 @@
+step "A fold mode chooses what the review view folds: by default only removed code above a limit and carried old code; `review --full` folds no removed line; `review --folded` keeps the old short form." {
+    file "crates/semilla-transform/src/viewfold.rs" {
+        in use { std::collections::BTreeSet } { add { BTreeMap } before { BTreeSet } }
+        // The public type of the fold modes: Removed (the default), Carried (`--full`), Large (`--folded`).
+        add enum ViewFold
+        // folds(old) says if the mode folds new or removed code of one side; tail(old) names
+        // the command that prints the folded removed lines.
+        add impl { ViewFold }
+    }
+    file "crates/semilla-transform/src/lib.rs" {
+        add { pub use viewfold::ViewFold; }
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        add { use crate::viewfold::ViewFold; }
+        in struct View { add { pub(crate) fold: ViewFold } }
+        in impl { Review<'_> } {
+            doc fn text
+            move { let (frame, out) = self.parts(); frame + &out } => { self.text_with(ViewFold::default()) } to fn text_with in impl { Review<'_> } {
+                replace { self.parts() } => { self.parts(fold) }
+            }
+            in fn frame { replace { self.parts() } => { self.parts(ViewFold::default()) } }
+            in fn parts {
+                add { fold: ViewFold } after { &self }
+                replace { self.written() } => { self.written(fold) }
+            }
+            in fn written {
+                add { fold: ViewFold } after { &self }
+                in let { mut view } { add { fold } before { plan: Plan::of(self.pairs) } }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        in impl { Verdict<'_> } {
+            // The review view with a fold mode, for the command line.
+            add fn review_with
+            in fn part_review {
+                move { let pairs = self.checked.part.as_ref()?; … } => { self.part_review_with(crate::ViewFold::default()) } to fn part_review_with in impl { Verdict<'_> } {
+                    rewrite { $r.text() } => { $r.text_with(fold) }
+                }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        doc file "crates/semilla-transform/src/main.rs"
+        in use semilla_transform { add { ViewFold } after { Verdict } }
+        in struct Command { add { fold: ViewFold } }
+        in fn parse in impl { Command } {
+            text "OLD_DIR NEW_DIR FILE | spike-transform refine" => "OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine"
+            // `review --full` gives the mode Carried, `review --folded` the mode Large.
+            add { [name, flag, old, new, intent] if name == "review" && … }
+        }
+        in fn new in impl { Command } { add { fold: ViewFold::default() } }
+        replace { verdict.review() } => { verdict.review_with(self.fold) }
+        replace { verdict.part_review() } => { verdict.part_review_with(self.fold) }
+    }
+}
+
+step "The view prints each new line: new code, long new doc texts, and new tables fold only in the mode Large." {
+    file "crates/semilla-transform/src/viewfold.rs" {
+        in fn full {
+            add { let folds = self.fold.folds(old); }
+            in let docs { wrap { View::doc_folds(&lined) } => { if folds { … } else { BTreeSet::new() } } }
+            in let keep { wrap { visible.len() > LIMIT } => { folds && … } }
+            wrap { self.fold_tables(shown, at, old) } => { if folds { … } else { shown } }
+            add { self.fold.tail(old) } after { (sign, &at.0) }
+        }
+        in fn kept_lines {
+            doc fn kept_lines
+            add { tail: &str } after { (sign, file): (char, &str) }
+            add { let removed = if tail.is_empty() { "" } else { "removed " }; }
+            text "… {} more {doc}{}" => "… {} more {removed}{doc}{}{tail}"
+        }
+    }
+    file "crates/semilla-transform/src/viewtable.rs" {
+        doc file "crates/semilla-transform/src/viewtable.rs"
+        in fn fold_pair_tables {
+            add { let take = |side: bool, count: usize| if self.fold.folds(side) { count } else { 0 }; }
+            in let olds { wrap { old.iter().zip(notes.iter().cloned()) } => { ….take(take(true, old.len())) } }
+            in let news { wrap { new.iter().zip(notes) } => { ….take(take(false, new.len())) } }
+        }
+    }
+}
+
+step "Each changed line prints under the statement that changes it: a new module finds the statements of each changed line, a block of more than one statement marks each line, and a later statement of a line says where it prints; the view keeps under which statement it prints each line, and which new lines it folds." {
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod viewstmts; } after { mod viewplan; }
+    }
+    file "crates/semilla-transform/src/viewstmts.rs" {
+        doc file "crates/semilla-transform/src/viewstmts.rs"
+        add { use std::collections::{BTreeMap, BTreeSet}; … use crate::viewplan::Plan; }
+        // LineStmts: for each changed line its statements (`of`), the statement that prints it
+        // (`target`, the first in the order of the view), and the lines that a statement writes.
+        add struct LineStmts
+        // of: the writers of a line among the statements of its smallest units; line: the
+        // writers of one line; holders: the smallest units of a line; marks: `[14][22]` for a
+        // block of more than one statement; mine: true when a line prints under a statement.
+        add impl { LineStmts }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        in fn span in impl { View<'_> } {
+            move { let (Some((file, first)), Some((_, last))) = … ; … let (lo, hi) = (src.tokens.line(a.start), src.tokens.line(b.end - 1)); } => { let lines = crate::viewstmts::LineStmts::run_lines(self.review.pairs, run, old); let Some((file, _)) = lines.first() else { return Vec::new(); }; } to fn run_lines in impl { LineStmts } in file "crates/semilla-transform/src/viewstmts.rs" {
+                rewrite { self.review.pairs } => { pairs }
+                replace { let (lo, hi) = ($a, $b); } => { ($a..=$b).map(|line| (file.clone(), line)).collect() }
+            }
+            rename local lines => texts
+            replace { (lo..=hi) } => { lines.into_iter() }
+            replace { |line| Some((line, $x)) } => { |(_, line)| Some((line, $x)) }
+        }
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        in struct View {
+            add { pub(crate) placed … pub(crate) line_stmts: crate::viewstmts::LineStmts } before { pub(crate) at_stmt: Option<usize> }
+        }
+        in fn written in impl { Review<'_> } {
+            // The plan and the changed lines go into locals: the new LineStmts reads them too.
+            replace { plan: Plan::of(self.pairs) } => { plan }
+            replace { changed_lines: crate::viewcover::Cover { review: self }.changed_lines() } => { changed_lines }
+            add { let plan = Plan::of(self.pairs); let changed_lines = crate::viewcover::Cover { review: self }.changed_lines(); } before { let mut view = View { … }; }
+            add { let line_stmts = crate::viewstmts::LineStmts::of(self.pairs, &plan, self.entries, &changed_lines); } before { let mut view = View { … }; }
+            in let { mut view } { add { placed: Vec::new(), line_stmts } before { at_stmt: None } }
+        }
+        in fn stmt in impl { View<'_> } {
+            add { self.at_stmt = Some(stmt.id); }
+            // A unit that an earlier statement shows prints the lines of this statement in it.
+            add { let seen: Vec<usize> = seen.into_iter().filter(|i| !self.part(*i, stmt.id, indent)).collect(); } after { let (seen, fresh): … ; }
+            add { let swept = … ; let shown = shown || swept; } after { let shown = if many { … } else { … }; }
+            rewrite { self.see(&seen, $..a); } => { self.see_lines(&seen, $..a); }
+        }
+        in impl { View<'_> } {
+            // `see [N]: FILE:LINES` for each earlier statement under which a line of this
+            // statement prints; with no such line, the old `see` of the units.
+            add fn see_lines
+            add fn ranges
+            in fn write {
+                add { let marks = self.line_stmts.marks(lines); } before { Line::text(lines, indent, &mut self.out); }
+                in stmt { Line::text(…); } { add { &marks } after { lines } }
+                move { let signed = … ; self.signed.extend(signed); } => { self.sign(lines); } to fn sign in impl { View<'_> } {
+                    add { let under = self.at_stmt.unwrap_or(0); self.placed.extend(…); } after { let signed = … ; }
+                    add { let folded = … ; self.folded.extend(…); } after { self.signed.extend(signed); }
+                }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/viewlines.rs" {
+        in fn text in impl { Line } {
+            doc fn text
+            add { marks: &[String] } after { lines: &[Line] }
+            add { let width = marks.iter().map(|mark| mark.chars().count()).max().unwrap_or(0); }
+            in let text {
+                wrap { lines.iter() } => { ….enumerate() }
+                replace { |line| match line { $..arms } } => { |(k, line)| match line { $..arms } }
+            }
+            add { let mark = marks.get(k).map_or_else(String::new, |mark| format!(" {mark:<width$}")); }
+            text "{pad}{sign}{:>5}  {code}" => "{pad}{sign}{:>5}{mark}  {code}"
+        }
+        // trim: keeps at most `CONTEXT` kept lines around the changed lines of each run.
+        add fn trim
+    }
+    file "crates/semilla-transform/src/viewplan.rs" {
+        // The shown units with a side inside unit `i`, also by their old side.
+        add fn touching
+    }
+    file "crates/semilla-transform/src/viewfold.rs" {
+        // The lines of a node that print under a different statement, with that statement.
+        add type Kept
+        in fn full {
+            add { [] if self.line_stmts.written.contains(&(old, at.0.clone(), line)) => Class::Own }
+            add { let others: BTreeMap<usize, usize> = … ; }
+            in let own {
+                replace { (_, _, class) } => { (line, _, class) }
+                wrap { *class == Class::Own } => { … && !others.contains_key(line) }
+            }
+        }
+        in fn kept_lines {
+            replace { keep: &BTreeSet<usize>, docs: &BTreeSet<usize> } => { (keep, docs, others): Kept }
+            wrap { keep.contains(&a.0) == keep.contains(&b.0) } => { … && others.get(&a.0) == others.get(&b.0) }
+            // A part that prints under a different statement is one note with that statement.
+            add { if let Some(target) = others.get(&part[0].0) { … } }
+        }
+        replace { View::kept_lines(run, &keep, &docs, $s) } => { View::kept_lines(run, (&keep, &docs, &others), $s) }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        in fn unit in impl { View<'_> } {
+            doc fn unit
+            add { let part = self.owner.get(&i).is_some_and(|owner| *owner != stmt); }
+            in let lines { replace { BTreeSet } => { Vec } }
+            replace { self.covered.extend(lines); } => { let lines_of_unit = lines; }
+            remove { if stmts.len() > 1 { … } }
+            // A part prints only the lines of this statement (see own_lines).
+            add { Kind::Added | Kind::Removed if part => { … } } before { Kind::Added | Kind::Removed => { … } }
+            move { self.full(&run[0], old) } => { lines } to let full after { self.last = Some(…); }
+            // A line that an earlier statement printed prints one time; the count goes down.
+            add { let sign = if old { '-' } else { '+' }; … let lines = self.once(full); … *counted -= again; } after { self.last = Some(…); }
+            add { if !part } after { Kind::Moved | Kind::Copied }
+            add { self.cover(lines_of_unit, stmt); }
+        }
+        // own_lines: the lines of a part that print under this statement; uncovered and cover:
+        // a line counts as shown only under its own statement.
+        add fn own_lines
+        add fn uncovered
+        add fn cover
+        in fn diff {
+            add { let hunks = self.mine(hunks); } before { let hunks = self.once(hunks); }
+        }
+        // mine: a changed line of a different statement becomes a kept line; part: the lines of
+        // this statement in units that an earlier statement shows.
+        add fn mine
+        add fn part
+    }
+    file "crates/semilla-transform/src/viewcarry.rs" {
+        in fn carried_units {
+            in stmt { let lines = self.child_lines(&[*c]); } {
+                wrap { self.child_lines(&[*c]) } => { ….into_iter().collect() }
+                add { : Vec<(bool, String, usize)> } after { lines }
+            }
+            remove { self.covered.extend(lines); }
+            replace { let lines = self.moved($..a); } => { let shown = self.moved($..a); }
+            replace { self.write(&lines, indent); } => { self.write(&shown, indent); }
+            add { self.cover(lines, stmt); } after { self.write(&lines, indent); }
+        }
+    }
+    rewrite { lines.is_subset(&self.covered) } => { !self.uncovered(&lines, stmt) }
+}
+
+step "Each place of a statement prints its changed lines; a place whose changed lines equal those of an earlier place says so in one note." {
+    file "crates/semilla-transform/src/review.rs" {
+        doc file "crates/semilla-transform/src/review.rs"
+        in struct View { add { pub(crate) sites: BTreeMap<(usize, Vec<(char, String)>), String> } }
+        in fn written in impl { Review<'_> } { in let { mut view } { add { sites: BTreeMap::new() } } }
+        in fn stmt in impl { View<'_> } {
+            remove { let many = … ; }
+            rewrite { if many { … } else { $e } } => { $e }
+        }
+    }
+    file "crates/semilla-transform/src/viewlines.rs" {
+        add { Same(String, Vec<(char, Spot)>) }
+        in fn text in impl { Line } { add { | Line::Same(note, ..) } after { Line::Fold(note, ..) } }
+        in fn signed { add { | Line::Same(_, spots) } after { Line::Fold(_, spots) } }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        remove { use crate::trace::Prov; }
+        in fn unit in impl { View<'_> } {
+            remove { let _ = writeln!(self.out, "{pad}{}", self.pair_place(record)); }
+            move { self.diff(record) } => { self.same_site(record, stmt, lines, &pad) } to let lines
+        }
+        // The place line of a unit; the lines, or a note when they equal the lines of an
+        // earlier place of the statement.
+        add fn same_site
+        remove { pub(crate) fn sites … fn wrote }
+    }
+}
+
+step "The text of a statement prints in full: a long NEW side of a `replace` no longer shows `{ … }`." {
+    file "crates/semilla-transform/src/viewtext.rs" {
+        doc file "crates/semilla-transform/src/viewtext.rs"
+        in use { crate::intent::{Entry, Op, ScopeName, Stmt} } { remove { Op } }
+        remove const NEW_LINES
+        doc fn stmt_text
+        in fn short {
+            doc fn short
+            remove { let has_code = … ; }
+            remove { let new_side = … ; }
+            replace { new_side.chain(anchors) } => { anchors.into_iter() }
+        }
+    }
+}
+
+step "The property of the view lines gets two parts: no new line folds, and each printed changed line is under one of its statements; `lines` names each line that breaks them." {
+    file "crates/semilla-transform/src/review.rs" {
+        in struct View { add { pub(crate) folded: Vec<Spot> } after { pub(crate) signed: Vec<(char, Spot)> } }
+        in fn written in impl { Review<'_> } { in let { mut view } { add { folded: Vec::new() } after { signed: Vec::new() } } }
+        // The cover reads the whole view, not only its signed lines.
+        in impl { Review<'_> } {
+            remove fn signed
+            add fn view
+        }
+    }
+    file "crates/semilla-transform/src/viewcover.rs" {
+        doc file "crates/semilla-transform/src/viewcover.rs"
+        in struct ViewLines { add { pub folded: Vec<SideLine> … pub misplaced: Vec<(SideLine, usize)> } }
+        in fn complete {
+            doc fn complete
+            wrap { self.missing.is_empty() } => { … && self.folded.is_empty() && self.misplaced.is_empty() }
+        }
+        in fn plain in impl { ViewLines } {
+            add { for (_, file, line) in &self.folded { … } }
+            replace { match self.missing.first() } => { match first }
+            // The first missing line, else the first folded line, else the first line under a
+            // wrong statement; the head counts the folded and the misplaced lines.
+            add { let first = self.missing.first() … let folded = … ; } before { match self.missing.first() { … } }
+            in arm { Some((_, file, line)) } {
+                wrap { (_, file, line) } => { (…, why) }
+                text "new line(s); the first: {file}:{line} ({})" => "new line(s){folded}; the first: {file}:{line} ({why})"
+                replace { count(false), self.first } => { count(false), }
+            }
+        }
+        in fn lines in impl { Cover<'_> } {
+            add { let view = review.view(); }
+            replace { review.signed().into_iter() } => { view.signed.iter() }
+            in let printed {
+                replace { sign == '-' } => { *sign == '-' }
+                wrap { spot.file } => { ….clone() }
+            }
+            // A folded new line, and a changed line under a statement that is not one of its own.
+            add { let folded = … ; let misplaced = … ; }
+            add { folded, misplaced } after { twice }
+        }
+    }
+}
+
+step "Three defects of the view go: no `by [N]` line (the marks name each statement), a blank line with a sign prints only with a changed line of its run, and a `see` names each place one time, old places with `old`." {
+    file "crates/semilla-transform/src/viewlines.rs" {
+        // A blank line with a sign goes when its run of lines with that sign has no text.
+        add fn no_lone_blanks
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        in fn diff { wrap { self.once(hunks) } => { Line::no_lone_blanks(&…) } }
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        in fn see in impl { View<'_> } {
+            wrap { self.place(&record.old, true) } => { format!("old {}", …) }
+            in let place {
+                rewrite { $s.split(' ').next().unwrap_or_default().to_string() } => { $s.split(' ').take(if record.new.is_empty() { 2 } else { 1 }).collect::<Vec<_>>().join(" ") }
+            }
+            move { map.entry(self.owner[i]).or_default() } => { places } to let places
+            wrap { map.entry(self.owner[i]).or_default().push(place); } => { if !places.contains(&place) { … } }
+        }
+    }
+}
+
+step "A run of old code that moves into new code names the old lines of its comment and of its code." {
+    file "crates/semilla-transform/src/viewfold.rs" {
+        doc file "crates/semilla-transform/src/viewfold.rs"
+        in fn full {
+            in arm { Class::Carried(word, file, _) } { wrap { run } => { (…, &classes) } }
+        }
+        in fn carried {
+            replace { run: &[Lined] } => { (run, classes): (&[Lined], &[(usize, Class)]) }
+            move { let lines: BTreeSet<usize> = … ; } to before { let others: Vec<usize> = … ; } {
+                add comment "// The old lines of the tokens of the run; a comment line at the start of the run is the\n// comment above the old code, and a line with no token has no old line of its own." before { let lines: BTreeSet<usize> = … ; }
+            }
+            in let others {
+                replace { run.iter() } => { classes.iter().filter(|(line, _)| lines.contains(line)) }
+                replace { (_, _, class) } => { (_, class) }
+            }
+            // The comment lines at the start of the run count to its old lines.
+            add { let token_lines … let above = … ; }
+            add { let lo = lo.saturating_sub(above); }
+        }
+    }
+}
+
+step "The tests and the docs follow the new view: a new test file for part 37, the expected views of the old tests, and the description of part 37." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_view37; } after { mod tests_review3; }
+    }
+    // The tests of part 37: each new line prints, each changed line is under its statement,
+    // each place prints its lines, and a statement prints in full.
+    add file "crates/semilla-transform/src/tests_view37.rs"
+    file "crates/semilla-transform/src/tests_part15.rs" {
+        text "-    7          self.n.wrapping_add(1)" => "-    7  self.n.wrapping_add(1)"
+        text "+    8              self.n.wrapping_add(2)" => "+    8      self.n.wrapping_add(2)"
+        wrap { text.contains("(new 2, changed -2 +2, moved 1)") } => { … && text.contains("[3] replace { 1 } => { 2 }  (changed -1 +1)") }
+        text "(new 2, changed -2 +2, moved 1)" => "(new 2, moved 1)"
+    }
+    file "crates/semilla-transform/src/tests_part16.rs" {
+        wrap { view.contains("(new 2, changed -1 +1, moved 6)") } => { … && view.contains("(changed -1 +1)") }
+        text "(new 2, changed -1 +1, moved 6)" => "(new 2, moved 6)"
+    }
+    file "crates/semilla-transform/src/tests_review.rs" {
+        in fn text in impl { View } {
+            move { let (old, new) = (View::files(self.old), View::files(self.new)); … .text() } => { self.text_with(crate::viewfold::ViewFold::default()) } to fn text_with in impl { View } {
+                rewrite { $r.text() } => { $r.text_with(fold) }
+            }
+        }
+        in impl { View } { add fn folded }
+        in const PB_VIEW {
+            text "lines: new 1, removed 0, changed -4 +5" => "lines: new 2, removed 0, changed -4 +4"
+            text "(changed -1 +2, moved 6)\n    [6] doc fn helper  (see [5])\n    [7] replace { b * 3 } => { b * 4 }  (see [5])" => "(moved 6)\n    [6] doc fn helper  (new 1)\n    [7] replace { b * 3 } => { b * 4 }  (changed -1 +1)"
+            text "      by [5], [6], [7]\n" => ""
+            text "fn helper\n      +    1  /// The helper value of `v`.\n           2  pub fn helper(v: u32) -> u32 {\n           3      let a = v * 2;\n           4      let b = a + 1;\n      -   14      let c = b * 3;\n      +    5      let c = b * 4;\n           6      c - 1\n           7  }\n" => "fn helper\n"
+            text "see [5]: src/util.rs:1-7\n      [7]" => "+ src/util.rs:1 fn helper\n          +    1  /// The helper value of `v`.\n      [7]"
+            text "{ b * 4 }\n          see [5]: src/util.rs:1-7\n" => "{ b * 4 }\n          src/lib.rs:14 fn helper -> src/util.rs:5 fn helper\n          -   14  let c = b * 3;\n          +    5  let c = b * 4;\n"
+        }
+        in const PC_VIEW {
+            text "      and 3 more places:\n        src/inner.rs:6 fn low  took `a.checked_div(2)`  wrote `.expect(\"low\")`\n        src/lib.rs:4 fn area  took `w.checked_mul(h)`  wrote `.expect(\"area\")`\n        src/lib.rs:9 fn side  took `a.checked_add(1)`  wrote `.expect(\"side\")`\n" => "      src/inner.rs:6 -> 6 fn low\n      -    6  a.checked_div(2).unwrap()\n      +    6  a.checked_div(2).expect(\"low\")\n      src/lib.rs:4 -> 4 fn area\n      -    4  w.checked_mul(h).unwrap()\n      +    4  w.checked_mul(h).expect(\"area\")\n      src/lib.rs:9 -> 9 fn side\n      -    9  a.checked_add(1).unwrap()\n      +    9  a.checked_add(1).expect(\"side\")\n"
+        }
+        text "a rewrite at four places shows one in full" => "a rewrite at four places shows the changed lines of each"
+    }
+    file "crates/semilla-transform/src/tests_review2.rs" {
+        in const PD_VIEW {
+            text "(changed -2 +3)\n  [3] replace { self.items[0] } => { … }  (see [2])" => "(changed -1 +1)\n  [3] replace { self.items[0] } => { let first = self.items.first()?; Some(*first) }  (changed -1 +2)"
+            text "          by [2], [3]\n" => ""
+            text "          -   11      self.items[0]\n" => ""
+            text "          +   11      let first = self.items.first()?;\n          +   12      Some(*first)\n              13  }\n" => "              11      let first = self.items.first()?;\n              12      Some(*first)\n"
+            text "          => { … }\n          see [2]: src/lib.rs:11-12\n" => "          => {\n          let first = self.items.first()?;\n          Some(*first)\n          }\n          src/lib.rs:11 -> 11-12 impl Store > fn first\n          -   11  self.items[0]\n          +   11  let first = self.items.first()?;\n          +   12  Some(*first)\n"
+        }
+        in const PE_VIEW {
+            text "lines: new 4, removed 0, changed -4 +0, moved 17" => "lines: new 4, removed 3, changed -0 +0, moved 17"
+            text "(changed -4 +0, moved 9)\n    [4] remove fn b  (see [3])" => "(moved 9)\n    [4] remove fn b  (removed 3)"
+            text "        by [3], [4]\n" => ""
+            text "        -   11  \n        -   12      pub fn b(&self) -> u32 {\n        -   13          self.x + 1\n        -   14      }\n" => ""
+            text "            see [3]: src/lib.rs:12-14\n" => "            - src/lib.rs:12-14 impl Pt > fn b\n            -   12  pub fn b(&self) -> u32 {\n            -   13      self.x + 1\n            -   14  }\n"
+        }
+        in const PF_VIEW {
+            text "{ 6, 70, 8 }  (changed -2 +2)\n  [2] replace { 17, 18, 19 } => { 17, 80, 19 }  (see [1])" => "{ 6, 70, 8 }  (changed -1 +1)\n  [2] replace { 17, 18, 19 } => { 17, 80, 19 }  (changed -1 +1)"
+            text "          by [1], [2]\n" => ""
+            text "               6  ];\n      [2]" => "      [2]"
+            text "          see [1]: src/lib.rs:1-6\n" => "          src/lib.rs:1-6 -> 1-6 const TABLE\n                 … table, lines 2-5 -> 2-5: 20 -> 20 elements, 2 differ: `7` -> `70` (element 7), `18` -> `80` (element 18)\n               6  ];\n"
+        }
+        // Three old tests keep the short form of the view.
+        replace { PD.text() } => { PD.folded() }
+        replace { PF.text() } => { PF.folded() }
+    }
+    file "crates/semilla-transform/src/tests_review3.rs" {
+        replace { PG.text() } => { PG.folded() }
+    }
+}
+
+step "The expected texts of the cases that print the review view: each changed line is under its statement, in full." {
+    file "crates/semilla/tests/cases/adverse/bench_to_lib_fn_move.case" changed
+    file "crates/semilla/tests/cases/adverse/many_equal_lines.case" changed
+    file "crates/semilla/tests/cases/adverse/nested_inline_to_file_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/o_derive_order.case" changed
+    file "crates/semilla/tests/cases/agent1/ren_plus_edit.case" changed
+    file "crates/semilla/tests/cases/agent1/rw_extra.case" changed
+    file "crates/semilla/tests/cases/agent1/rw_inner_and_outer.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_both_one_other.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_diff_body.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_no_fact.case" changed
+    file "crates/semilla/tests/cases/agent3/x_field.case" changed
+    file "crates/semilla/tests/cases/agent3/x_move_false.case" changed
+    file "crates/semilla/tests/cases/causes120/const_attribute_text.case" changed
+    file "crates/semilla/tests/cases/causes120/const_attribute_type_control.case" changed
+    file "crates/semilla/tests/cases/causes120/literal_moved_method.case" changed
+    file "crates/semilla/tests/cases/causes120/methods_to_module.case" changed
+    file "crates/semilla/tests/cases/causes120/tag_pair_one_of_two.case" changed
+    file "crates/semilla/tests/cases/causes120/three_methods_one_callee.case" changed
+    file "crates/semilla/tests/cases/causes124/comment_in_struct_derive.case" changed
+    file "crates/semilla/tests/cases/causes124/removed_methods_siblings.case" changed
+    file "crates/semilla/tests/cases/causes124/statement_causes_trait_impl.case" changed
+    file "crates/semilla/tests/cases/chain128/cycle.case" changed
+    file "crates/semilla/tests/cases/chain128/generic_reader_other_crate.case" changed
+    file "crates/semilla/tests/cases/chain128/three_bodies.case" changed
+    file "crates/semilla/tests/cases/comments/local_item.case" changed
+    file "crates/semilla/tests/cases/comments/rename_with_changed_docs.case" changed
+    file "crates/semilla/tests/cases/comments/three_facts_one_item.case" changed
+    file "crates/semilla/tests/cases/compiled/const_block_static_vis.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_cancel.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_extract_fn_bug.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_quote.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_renamed_metavar.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_std_record.case" changed
+    file "crates/semilla/tests/cases/cover/fn_moved_body_new.case" changed
+    file "crates/semilla/tests/cases/cover/fn_moved_edit.case" changed
+    file "crates/semilla/tests/cases/cover/impl_moved_edit.case" changed
+    file "crates/semilla/tests/cases/cover/impl_moved_many.case" changed
+    file "crates/semilla/tests/cases/cover/inline_to_file.case" changed
+    file "crates/semilla/tests/cases/cover/unsafe_unwrap.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/call_to_one_line.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/comma_line.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_outer_attribute_and_input.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_string_lines.case" changed
+    file "crates/semilla/tests/cases/handmade114/cfg_not_test_module.case" changed
+    file "crates/semilla/tests/cases/ident122/inherent_to_trait_impl.case" changed
+    file "crates/semilla/tests/cases/ident122/method_really_removed.case" changed
+    file "crates/semilla/tests/cases/ident122/move_methods_body_changed.case" changed
+    file "crates/semilla/tests/cases/ident122/move_other_bounds.case" changed
+    file "crates/semilla/tests/cases/ident122/renamed_path_module.case" changed
+    file "crates/semilla/tests/cases/ident122/renamed_path_only.case" changed
+    file "crates/semilla/tests/cases/ident135/method_moves_crate_visible.case" changed
+    file "crates/semilla/tests/cases/ident135/other_bounds.case" changed
+    file "crates/semilla/tests/cases/judge145/const_rename_new_value_control.case" changed
+    file "crates/semilla/tests/cases/judge145/field_swap_control.case" changed
+    file "crates/semilla/tests/cases/judge145/field_type_change_control.case" changed
+    file "crates/semilla/tests/cases/judge145/fn_swap_names_control.case" changed
+    file "crates/semilla/tests/cases/judge145/module_move_rename.case" changed
+    file "crates/semilla/tests/cases/judge145/rename_field.case" changed
+    file "crates/semilla/tests/cases/judge145/rename_type.case" changed
+    file "crates/semilla/tests/cases/judge145/static_rename_new_value_control.case" changed
+    file "crates/semilla/tests/cases/judge145/type_replaced_control.case" changed
+    file "crates/semilla/tests/cases/judge148/one_function_replaced_control.case" changed
+    file "crates/semilla/tests/cases/judge148/shared_file_move.case" changed
+    file "crates/semilla/tests/cases/judge148/shared_file_move_one_crate_control.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_in_closure_new_parameter.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_moved_into_new_function.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_unwrapped.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_two_items.case" changed
+    file "crates/semilla/tests/cases/kinds123/lint_level_and_inline_one_line_control.case" changed
+    file "crates/semilla/tests/cases/macro119/added_tests_five.case" changed
+    file "crates/semilla/tests/cases/macro119/call_count_differs.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_removed_literal.case" changed
+    file "crates/semilla/tests/cases/macro119/field_removed_struct_moves.case" changed
+    file "crates/semilla/tests/cases/macro119/rename_in_assert.case" changed
+    file "crates/semilla/tests/cases/macro119/test_body_moves.case" changed
+    file "crates/semilla/tests/cases/map104/pair_generic_owner.case" changed
+    file "crates/semilla/tests/cases/map104/pair_with_body_edit.case" changed
+    file "crates/semilla/tests/cases/map105/became_false.case" changed
+    file "crates/semilla/tests/cases/map105/became_other_entries.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_between_bodies_changed.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_split_edit.case" changed
+    file "crates/semilla/tests/cases/map105/reshaped_tuple_struct.case" changed
+    file "crates/semilla/tests/cases/map106/borrow_view_moves.case" changed
+    file "crates/semilla/tests/cases/map106/stated_pair_wins.case" changed
+    file "crates/semilla/tests/cases/map106p4/stated_rename_pair_of_pass_a.case" changed
+    file "crates/semilla/tests/cases/map106p4/two_kinds_one_entry.case" changed
+    file "crates/semilla/tests/cases/map107/compiled_test_module.case" changed
+    file "crates/semilla/tests/cases/map107/unread_file.case" changed
+    file "crates/semilla/tests/cases/map92/pair_fails_check.case" changed
+    file "crates/semilla/tests/cases/map92/pair_passes_check.case" changed
+    file "crates/semilla/tests/cases/map94/extract_method.case" changed
+    file "crates/semilla/tests/cases/map94/extract_operand_change.case" changed
+    file "crates/semilla/tests/cases/map95/const_parameter.case" changed
+    file "crates/semilla/tests/cases/map95/const_parameter_other_value.case" changed
+    file "crates/semilla/tests/cases/map95/early_return.case" changed
+    file "crates/semilla/tests/cases/map95/early_return_drop.case" changed
+    file "crates/semilla/tests/cases/map95/region_extract_edit.case" changed
+    file "crates/semilla/tests/cases/map95/region_reorder_passes_edit.case" changed
+    file "crates/semilla/tests/cases/map98/closure_shift.case" changed
+    file "crates/semilla/tests/cases/map98/extract_branch_edit.case" changed
+    file "crates/semilla/tests/cases/r71/g7_long_macro_input.case" changed
+    file "crates/semilla/tests/cases/r77/field_type_cause.case" changed
+    file "crates/semilla/tests/cases/reach128/box_dyn_trait.case" changed
+    file "crates/semilla/tests/cases/reach128/clone_to_vec.case" changed
+    file "crates/semilla/tests/cases/reach128/display_format.case" changed
+    file "crates/semilla/tests/cases/reach128/dyn_display_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/dyn_fn_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/eq_of_vec.case" changed
+    file "crates/semilla/tests/cases/reach128/fn_pointer_generic.case" changed
+    file "crates/semilla/tests/cases/reach128/fold_closure.case" changed
+    file "crates/semilla/tests/cases/reach128/fold_closure_control.case" changed
+    file "crates/semilla/tests/cases/reach128/generic_body_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/hash_set.case" changed
+    file "crates/semilla/tests/cases/reach128/iterator_sum.case" changed
+    file "crates/semilla/tests/cases/reach128/map_fn_item.case" changed
+    file "crates/semilla/tests/cases/reach128/option_map_fn_item.case" changed
+    file "crates/semilla/tests/cases/reach128/ord_sort.case" changed
+    file "crates/semilla/tests/cases/reach128/sort_by_closure.case" changed
+    file "crates/semilla/tests/cases/reach128/thread_spawn.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target_inner.case" changed
+    file "crates/semilla/tests/cases/sound111/moved_guard_changes.case" changed
+    file "crates/semilla/tests/cases/store91/next_renamed_name.case" changed
+    file "crates/semilla/tests/cases/tree139/generic_impl.case" changed
+    file "crates/semilla/tests/cases/tree139/rename_and_edit.case" changed
+    file "crates/semilla/tests/cases/tree139/swap_names.case" changed
+    file "crates/semilla/tests/cases/tree140/copy_then_change.case" changed
+    file "crates/semilla/tests/cases/tree140/method_other_impl.case" changed
+    file "crates/semilla/tests/cases/tree140/swap_and_edit.case" changed
+    file "crates/semilla/tests/cases/tree141/copy_source_changes.case" changed
+    file "crates/semilla/tests/cases/tree141/copy_source_kept.case" changed
+    file "crates/semilla/tests/cases/tree142/method_moves_renamed.case" changed
+    file "crates/semilla/tests/cases/tree142/rename_edit_caller.case" changed
+    file "crates/semilla/tests/cases/tree142/swap_two_and_edit.case" changed
+    file "crates/semilla/tests/cases/tree143/copy_generic_test_caller.case" changed
+    file "crates/semilla/tests/cases/tree143/copy_source_callee.case" changed
+    file "crates/semilla/tests/cases/tree143/copy_source_edit_control.case" changed
+}
