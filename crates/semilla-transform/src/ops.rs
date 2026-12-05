@@ -111,6 +111,22 @@ impl Eval<'_> {
         }
     }
 
+    /// The new source and the new node of a place. A place with no new node is an old node
+    /// that the new tree does not have at its place: the message says so, and names the file.
+    pub(crate) fn new_side(&self, place: &Place) -> Result<(&Source, Scope), String> {
+        let src = self
+            .new_src(place)
+            .ok_or_else(|| format!("the new tree has no file \"{}\"", place.new_file))?;
+        let scope = place.new.ok_or_else(|| {
+            let line = self.site_line(place, Side::Old, place.old.lo).1;
+            format!(
+                "the old node of the scope at \"{}\" line {line} has no new node: no new node of its kind and name, and no one node of its kind at its index",
+                place.file
+            )
+        })?;
+        Ok((src, scope))
+    }
+
     pub(crate) fn site_line(&self, place: &Place, side: Side, tok: usize) -> (String, usize) {
         let file = if side == Side::Old { &place.file } else { &place.new_file };
         let line = self.src(place, side).map_or(0, |(src, _)| src.tokens.line(src.tokens.bytes(tok, tok).0));
@@ -524,6 +540,9 @@ impl Eval<'_> {
     pub(crate) fn elem_bytes(src: &Source, site: &Site, comma: bool) -> ((usize, usize), Option<(usize, usize)>) {
         let lo = src.snap_start(site.lo, site.hi);
         let hi = src.snap_end(lo, site.hi);
+        if comma && src.alternative(lo, hi) {
+            return (src.alternative_bytes(lo, hi), Some(src.tokens.bytes(lo, hi)));
+        }
         if src.list_of(lo, hi).is_none() {
             return (src.tokens.bytes(site.lo, site.hi), None);
         }
@@ -635,12 +654,17 @@ impl Eval<'_> {
         } else {
             cut
         };
-        // A `use` group of two leaves loses its braces with one of them.
-        let cuts = src
-            .lone_group_cuts((found.site.lo, found.site.hi))
-            .map_or_else(|| vec![(start, end)], Vec::from);
+        if let Some(open) = src.group_of_leaf(found.site.lo, found.site.hi) {
+            self.use_leaves.push(crate::usegroup::UseLeaf {
+                place: place.clone(),
+                open,
+                stmt: id,
+                removed: Some((start, end)),
+                sep: src.sep_before_leaf(found.site.lo, found.site.hi),
+            });
+        }
         Ok((
-            cuts.into_iter().map(|range| Eval::cut(place, range, id)).collect(),
+            vec![Eval::cut(place, (start, end), id)],
             vec![self.site_line(place, Side::Old, found.site.lo)],
         ))
     }
@@ -801,7 +825,13 @@ impl Eval<'_> {
             )
         })?;
         let src = self.old_src(&ctx[found.place]);
-        let (whole, _) = Eval::elem_bytes(src, &found.site, true);
+        // An anchor on an alternative of an or-pattern is the alternative with no `|`: the
+        // added alternative writes its `|`.
+        let whole = if src.alternative(found.site.lo, found.site.hi) {
+            src.tokens.bytes(found.site.lo, found.site.hi)
+        } else {
+            Eval::elem_bytes(src, &found.site, true).0
+        };
         Ok((found.place, if after { whole.1 } else { whole.0 }))
     }
 

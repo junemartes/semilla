@@ -406,7 +406,7 @@ impl Eval<'_> {
     /// The one item of a name and its scopes in the new side of a file place: the scopes are
     /// items of the new tree, also new ones.
     pub(crate) fn new_in_path(&self, file: &Place, name: &ScopeName) -> Result<(usize, Scope), String> {
-        let (src, scope) = self.src(file, Side::New).ok_or("the new tree has no such file")?;
+        let (src, scope) = self.new_side(file)?;
         let mut path: Vec<ScopeName> = name.within.iter().filter(|scope| scope.kind != "file").cloned().collect();
         path.push(ScopeName::plain(&name.kind, &name.name));
         let found = Eval::path_items(src, scope, &path);

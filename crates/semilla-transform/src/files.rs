@@ -151,6 +151,8 @@ impl Outcome {
         let top = eval.top();
         eval.entries(entries, &top);
         eval.run_deferred();
+        eval.report_errors(entries);
+        eval.use_braces();
         eval.fill_slots();
         eval.kept_heads();
         eval

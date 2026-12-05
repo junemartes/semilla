@@ -52,7 +52,7 @@ impl Eval<'_> {
     fn item_doc(&self, id: usize, name: &ScopeName, ctx: &[Place]) -> Result<Done, String> {
         let item = self.one_item(name, ctx)?;
         name.picked("doc")?;
-        let (new, scope) = self.src(&item, Side::New).ok_or("the new tree has no such file")?;
+        let (new, scope) = self.new_side(&item)?;
         let wide = Scope { owned: false, ..scope };
         let news = Eval::items(new, &wide, &self.renamed(name).unwrap_or_else(|| name.clone()));
         // The node of a copy or a move with a new name is the item, by its old name too.
@@ -112,7 +112,7 @@ impl Eval<'_> {
                 olds.len()
             ));
         };
-        let (new, scope) = self.src(place, Side::New).ok_or("the new tree has no such file")?;
+        let (new, scope) = self.new_side(place)?;
         let wanted = self.renamed(name).map_or_else(|| shown.to_string(), |to| to.name);
         let news = named(new, &Scope { owned: false, ..scope }, &wanted);
         let [(a, b)] = news.as_slice() else {

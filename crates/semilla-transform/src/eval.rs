@@ -128,6 +128,9 @@ pub(crate) struct Eval<'a> {
     /// The holes of the NEW of the `add` whose inner statements run now: the name, the new
     /// file, and the token range in the new tree.
     pub(crate) add_holes: Vec<(String, String, usize, usize)>,
+    /// The leaves that a `remove` takes from, or an `add` writes into, an old `use` group
+    /// with braces (see `usegroup`).
+    pub(crate) use_leaves: Vec<crate::usegroup::UseLeaf>,
 }
 
 /// Old code that a `remove` takes away whole. Each statement reads the old tree, and the code
@@ -166,6 +169,7 @@ impl<'a> Eval<'a> {
             carriers: BTreeSet::new(),
             heads: Vec::new(),
             add_holes: Vec::new(),
+            use_leaves: Vec::new(),
         }
     }
 
@@ -284,6 +288,16 @@ impl<'a> Eval<'a> {
         }
     }
 
+    /// Adds each parse error of the file that no evaluation reported: an error inside the body
+    /// or the inner statements of a statement that did not apply is an answer too.
+    pub(crate) fn report_errors(&mut self, entries: &[Entry]) {
+        for error in Entry::errors(entries) {
+            if !self.errors.contains(&error) {
+                self.errors.push(error);
+            }
+        }
+    }
+
     pub(crate) fn fail_all(&mut self, body: &[Entry], message: &str) {
         for entry in body {
             self.fail_entry(entry, message);
@@ -381,7 +395,7 @@ impl<'a> Eval<'a> {
     /// The places of the items of `name` in each place of `ctx`. The new side of the k-th item
     /// of a place is the k-th item of that name in the new side of the place.
     fn find_in(&self, name: &ScopeName, ctx: &[Place]) -> Result<Vec<Place>, String> {
-        let mut found: Vec<Place> = ctx.iter().flat_map(|place| self.items_of(place, name)).collect();
+        let mut found: Vec<Place> = ctx.iter().flat_map(|place| self.scope_items_of(place, name)).collect();
         // Inside a move or a copy, the scope can name the moved item itself.
         if found.is_empty() {
             found = ctx.iter().filter(|place| self.is_scope_item(place, name)).cloned().collect();
@@ -492,6 +506,17 @@ impl<'a> Eval<'a> {
 
     /// The pairs of the old and the new items of `name` in one place.
     pub(crate) fn items_of(&self, place: &Place, name: &ScopeName) -> Vec<Place> {
+        self.items_with_twins(place, name, false)
+    }
+
+    /// The items of `items_of` as scopes. A scope names old code: an item whose head a
+    /// statement changes (`impl F<'_>` that becomes `impl F`) has no new item of its name, and
+    /// its new node is the node of its kind at its index (see below).
+    fn scope_items_of(&self, place: &Place, name: &ScopeName) -> Vec<Place> {
+        self.items_with_twins(place, name, true)
+    }
+
+    fn items_with_twins(&self, place: &Place, name: &ScopeName, as_scope: bool) -> Vec<Place> {
         let old = Eval::items(self.old_src(place), &place.old, name);
         // The new side of an old item that a `rename` renames is the item of the new name.
         let new_name = self.renamed(name).unwrap_or_else(|| name.clone());
@@ -499,10 +524,11 @@ impl<'a> Eval<'a> {
             (Some(src), Some(scope)) => Eval::items(src, scope, &new_name),
             _ => Vec::new(),
         };
-        // A local scope whose name an inner statement changes (the pattern of a `let`, the tree
-        // of a `use`) has no new node of that name: its new node is the node of its kind at the
-        // same index in the new place, when the two places have equal counts of such nodes; else
-        // the one node that `Eval::between_twins` gives.
+        // A scope names old code. A local scope whose name an inner statement changes (the
+        // pattern of a `let`, the tree of a `use`), and an item scope whose head a statement
+        // changes, have no new node of that name: the new node is
+        // the node of its kind at the same index in the new place, when the two places have
+        // equal counts of such nodes; else the one node that `Eval::between_twins` gives.
         let local = crate::intent::LOCAL_KINDS.contains(&name.kind.as_str());
         let kind_items = |src: &Source, scope: &Scope| {
             ItemScope::all_of(src, &name.kind)
@@ -527,7 +553,11 @@ impl<'a> Eval<'a> {
             .map(|(k, scope)| Place {
                 file: place.file.clone(),
                 new_file: place.new_file.clone(),
-                new: if local && !found { by_index(&scope) } else { new.get(k).copied() },
+                new: if (local && !found) || (as_scope && new.is_empty()) {
+                    by_index(&scope)
+                } else {
+                    new.get(k).copied()
+                },
                 old: scope,
             })
             .collect()
