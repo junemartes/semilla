@@ -1,0 +1,86 @@
+step "The elements of a macro input are the runs of its token tree between two `,`; the neighbor code uses these runs." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        // The token ranges of the runs between `,` of a token tree.
+        add fn tree_runs
+        add { pub(crate) } before { fn attr_end … }
+    }
+    file "crates/semilla-transform/src/neighbors.rs" {
+        // The elements around a range: the runs of a token tree when the range is whole runs, else the child nodes.
+        add fn elems_around
+        // The outer attributes and docs at the start of a run, each one alone.
+        add fn split_attrs
+        rewrite { $s.elems(&list) } => { $s.elems_around(&list, (lo, hi)) }
+    }
+}
+step "The place of an `add` with no anchor in a token tree uses the runs and finds the old partner of each run." {
+    file "crates/semilla-transform/src/place.rs" {
+        in fn neighbor_place {
+            add { let runs = …; } before { let elems: Vec<(usize, usize, SyntaxKind)> = … ; }
+            wrap { list.children().map(…).filter(…).collect() } => { match &runs { Some(runs) => runs.iter().map(|(a, b)| (*a, *b, SyntaxKind::TOKEN_TREE)).collect(), None => …, } }
+            rewrite { if index { $a:expr } else { $b:expr } } => { match &runs { Some(_) => self.tree_partners(place, new, (&list, &elems), (lo, hi)), None if index => $a, None => $b, } }
+            wrap { Eval::twin((new, *elem), old, &scope) } => { runs.is_none().then(|| …).flatten() }
+        }
+        // The old partner of each run of a new token tree: the one equal old run, else the run at the same index.
+        add fn tree_partners
+    }
+}
+step "Two equal elements are a kept pair only when they are at the same place under their parents, or their owners have equal tokens." {
+    file "crates/semilla-transform/src/elems.rs" {
+        // The node that owns the list of an element, below its parent element.
+        add fn owner
+        // The kind and index of each node above an element up to its parent element.
+        add fn place
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        text "(from any old place) is not written again." => "(from any old place) is not written again. The two elements are at the same place under\n/// their parents (`Els::place`), or their owners have equal tokens (`Els::owner`: a closure\n/// that stays whole and moves to a different call): two parameters of two different\n/// closures are no pair."
+        in fn kept_alike { add { && self.same_place(o, n) } after { self.written(n) } }
+        add fn same_place
+    }
+}
+step "A moved and changed pair in the review view drops only the lines that the sharing pairs hold themselves, and it marks its printed lines as covered." {
+    file "crates/semilla-transform/src/viewfold.rs" {
+        text "that pair shows the lines of that side." => "that pair shows the lines of that side that it holds itself: the lines of the units\n/// inside it that move (the arms of a moved `match`) show here, one time."
+        in fn inner_pair {
+            replace { let shared = pairs.records.iter().enumerate().any(|(k, each)| { $r:stmt k != r && $..t }); } => { let sharing: Vec<usize> = (0..pairs.records.len()).filter(|k| { let each = &pairs.records[*k]; $r *k != r && $..t }).collect(); }
+            add { let held = self.held_lines((&sharing, r), !old); }
+            replace { let dropped = if shared { … } else { 0 }; } => { let drop = |line: &Line| match line { Line::Code(s, spot, _) => { *s == sign && (held.contains(&(spot.file.clone(), spot.line)) || self.covered.contains(&(!old, spot.file.clone(), spot.line))) } _ => false, }; let dropped = lines.iter().filter(|line| drop(line)).count(); }
+            in let kept {
+                add { : Vec<Line> } after { kept }
+                replace { (shared && line.is_change(sign)) } => { drop(line) }
+                wrap { lines.into_iter().filter(…) } => { ….collect() }
+            }
+            add { self.covered.extend(…); }
+        }
+        // The lines that the sharing pairs hold on one side, less the lines of the moved units with a change inside them.
+        add fn held_lines
+    }
+}
+step "`refine` also runs when a statement is false or a file differs; it stops when a round makes more faults." {
+    file "crates/semilla-transform/src/main.rs" {
+        text "The file is written only when its" => "A false statement or a file that"
+        text "result equals the new tree with no false statement." => "differs does not stop it: the trials of a form run on the files of its statement. A\n/// round that adds a false statement, an error, or a file that differs is not kept, and\n/// the file is then not written. With no form and a file that is not equal, the file is not\n/// written. The answers of the last round show as `check` shows them."
+        in fn refine {
+            add { let mut before = None; } after { let mut rounds = 0; }
+            add { let faults = Command::faults(&verdict); let worse = before.is_some_and(|count| faults > count); }
+            wrap { !verdict.equal() } => { worse || (rounds == 0 && … && verdict.refined().is_none()) }
+            rewrite { if rounds == 0 { $a:expr } else { $b:expr } } => { if worse { $b } else { $a } }
+            text "the new tree; `check` shows why" => "the new tree, and no coarse statement has a form that the check accepts; `check` shows why"
+            text "makes the result differ from the new tree" => "makes a statement false or a file differ"
+            add { before = Some(faults); }
+        }
+        // The count of the answers that are no coarse answer.
+        add fn faults
+    }
+}
+step "New tests of part 34, a changed test of part 33, and the README and the GUIDE describe the change." {
+    add file "crates/semilla-transform/src/tests_part34.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part34; } after { mod tests_part33; }
+    }
+    file "crates/semilla-transform/src/tests_part33.rs" {
+        text "the equal element (the first one), not at a text that the statement writes again." => "the equal element, the parameter of the closure at the same place of the chain (the\n// argument of the call before `collect`), not at a text that the statement writes again."
+        text "filter(|$keep1| **n > 0)" => "map(|$keep1| *n + 2)"
+    }
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+}
