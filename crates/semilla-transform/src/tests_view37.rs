@@ -5,7 +5,7 @@ use crate::files::Files;
 use crate::mapping::Mapping;
 use crate::viewfold::ViewFold;
 
-/// Two trees with one file `src/lib.rs`.
+/// Two trees: one file `src/lib.rs` (`of`), or the files of a list (`trees`).
 pub(crate) struct Lib {
     old: Files,
     new: Files,

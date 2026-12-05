@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use crate::pairs::Lcs;
 
 /// The largest product of the line counts that one longest common run aligns.
-const ALIGN_LIMIT: usize = 4_000_000;
+pub(crate) const ALIGN_LIMIT: usize = 4_000_000;
 
 /// The changed lines of two texts: for each line of each side, true when it is changed.
 pub(crate) struct TextDiff {

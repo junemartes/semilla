@@ -9,10 +9,6 @@ use crate::textdiff::TextDiff;
 /// The kept lines that the view shows on each side of a changed line.
 const CONTEXT: usize = 2;
 
-/// The largest product of the line counts that one longest common run aligns. Above it, the
-/// diff splits the runs at the lines that occur one time on each side (see `textdiff.rs`).
-const ALIGN_LIMIT: usize = 4_000_000;
-
 /// One line of the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Line {
@@ -89,7 +85,7 @@ impl LineDiff<'_> {
             .take_while(|k| eq(a.len() - k, b.len() - k))
             .count();
         let (mid_a, mid_b) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
-        let matched = if mid_a.len() * mid_b.len() <= ALIGN_LIMIT {
+        let matched = if mid_a.len() * mid_b.len() <= crate::textdiff::ALIGN_LIMIT {
             Lcs {
                 k: mid_a.len(),
                 m: mid_b.len(),

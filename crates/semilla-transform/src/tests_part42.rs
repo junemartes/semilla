@@ -71,6 +71,24 @@ fn the_comment_lines_of_a_text_statement_print_under_it() {
     assert!(view.contains("+    4  // one waits."), "{view}");
 }
 
+/// A `rename` and a `comment` statement on one item: each one prints its own changed line. The
+/// line of the comment is no line of the rename.
+#[test]
+fn a_rename_and_a_comment_statement_each_print_their_line() {
+    let old = "fn price() {}\n\n// It is 10 percent.\npub fn old_tax(x: u32) -> u32 {\n    x / 10\n}\n";
+    let new = "fn price() {}\n\n// It is 20 percent.\npub fn new_tax(x: u32) -> u32 {\n    x / 10\n}\n";
+    let lib = Lib::of(old, new);
+    let intent = "rename fn old_tax => new_tax\ncomment \"It is 10 percent.\" => \"// It is 20 percent.\"\n";
+    let (verdict, view) = lib.verdict(intent, ViewFold::Removed);
+    let data = verdict.review_data(ViewFold::Removed).unwrap_or_default();
+    let counts: Vec<&str> = data.steps[0].statements.iter().map(|stmt| stmt.counts.as_str()).collect();
+    assert_eq!(counts, ["changed -1 +1", "changed -1 +1"], "{view}");
+    assert!(
+        view.contains("[1] rename fn old_tax => new_tax\n    src/lib.rs:3-6 fn old_tax -> src/lib.rs:3-6 fn new_tax\n    -    4  pub fn old_tax"),
+        "{view}"
+    );
+}
+
 /// Code that a different statement moves out of a changed pair into a new function of the same
 /// file prints one time, at its new place; the pair says in one line where it goes. Before, the
 /// pair printed each moved line as removed.
