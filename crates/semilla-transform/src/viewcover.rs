@@ -21,6 +21,11 @@
 //! - A diff of the view never keeps a changed line: two lines with equal texts are one line of
 //!   a diff only when neither is changed, so each diff that holds a changed line prints it, also
 //!   when a larger diff aligns equal texts in a different way than the smallest voter.
+//! - Each printed changed line is under a statement that changes it (see `viewstmts.rs`): a
+//!   line that a statement writes or removes prints under one of its statements. A line with
+//!   no such statement (a line whose tokens only move) can print under any statement.
+//! - No new line is folded: the default view prints each line of new code (see `viewfold.rs`).
+//!   A folded line is a new line that the view counts in a fold in place of a print.
 //! - An extra line is a line that the view prints with a sign and that is no line of the text
 //!   diff of its file (see `textdiff.rs`: a line of a comment and a line whose tokens only move to
 //!   a different line are lines of the text diff).
@@ -51,6 +56,11 @@ pub struct ViewLines {
     pub extra: Vec<SideLine>,
     /// The changed lines that the view prints or counts more than one time (also missing).
     pub twice: Vec<SideLine>,
+    /// The new lines that the view counts in a fold in place of a print.
+    pub folded: Vec<SideLine>,
+    /// The changed lines that print under a statement that does not change them, with that
+    /// statement.
+    pub misplaced: Vec<(SideLine, usize)>,
     /// For the first missing line: the kinds of the pairs that vote on it, the smallest pair
     /// that holds it whole first, and how many times the view prints it.
     pub first: String,
@@ -62,10 +72,10 @@ pub struct ViewLines {
 type Vote = (bool, usize, bool, usize);
 
 impl ViewLines {
-    /// True when the view prints each changed line exactly one time.
+    /// True when the view prints each changed line exactly one time, and folds no new line.
     #[must_use]
     pub fn complete(&self) -> bool {
-        self.missing.is_empty()
+        self.missing.is_empty() && self.folded.is_empty() && self.misplaced.is_empty()
     }
 
     /// The last line of the command `lines`: `view lines: complete (N old, M new)`, or
@@ -86,18 +96,36 @@ impl ViewLines {
         for (old, file, line) in &self.extra {
             let _ = writeln!(out, "extra {} {file}:{line}", side(*old));
         }
+        for (_, file, line) in &self.folded {
+            let _ = writeln!(out, "folded new {file}:{line}");
+        }
         let count = |old: bool| self.missing.iter().filter(|line| line.0 == old).count();
-        match self.missing.first() {
+        let first = self.missing.first().map(|line| (line, self.first.clone()));
+        for ((old, file, line), stmt) in &self.misplaced {
+            let _ = writeln!(out, "not under its statement: {} {file}:{line} (under [{stmt}])", side(*old));
+        }
+        let first = first.or_else(|| self.folded.first().map(|line| (line, "folded".to_string())));
+        let first = first.or_else(|| self.misplaced.first().map(|(line, stmt)| (line, format!("under [{stmt}]"))));
+        let folded = [
+            (self.folded.len(), "folded new line(s)"),
+            (self.misplaced.len(), "line(s) not under their statement"),
+        ]
+        .iter()
+        .filter(|(count, _)| *count > 0)
+        .fold(String::new(), |mut text, (count, what)| {
+            let _ = write!(text, ", {count} {what}");
+            text
+        });
+        match first {
             None => {
                 let _ = writeln!(out, "view lines: complete ({} old, {} new)", self.old, self.new);
             }
-            Some((_, file, line)) => {
+            Some(((_, file, line), why)) => {
                 let _ = writeln!(
                     out,
-                    "view lines: missing: {} old line(s), {} new line(s); the first: {file}:{line} ({})",
+                    "view lines: missing: {} old line(s), {} new line(s){folded}; the first: {file}:{line} ({why})",
                     count(true),
                     count(false),
-                    self.first
                 );
             }
         }
@@ -200,11 +228,12 @@ impl Cover<'_> {
         let ballots = self.ballots(&pairs, &texts);
         let diffed = self.diffed(&pairs);
         let wanted = self.wanted(&ballots, (&texts, &diffed));
-        let printed = review
-            .signed()
-            .into_iter()
+        let view = review.view();
+        let printed = view
+            .signed
+            .iter()
             .fold(BTreeMap::new(), |mut map: BTreeMap<SideLine, usize>, (sign, spot)| {
-                *map.entry((sign == '-', spot.file, spot.line)).or_default() += 1;
+                *map.entry((*sign == '-', spot.file.clone(), spot.line)).or_default() += 1;
                 map
             });
         let files: BTreeSet<&String> = pairs
@@ -242,12 +271,21 @@ impl Cover<'_> {
             .filter(|line| files.contains(&line.1) && !diffed.contains(*line) && !texts.blank(line))
             .cloned()
             .collect();
+        let folded = view.folded.iter().map(|spot| (false, spot.file.clone(), spot.line)).collect();
+        let misplaced = view
+            .placed
+            .iter()
+            .map(|(stmt, sign, spot)| ((*sign == '-', spot.file.clone(), spot.line), *stmt))
+            .filter(|(line, stmt)| wanted.contains(line) && view.line_stmts.of.get(line).is_some_and(|stmts| !stmts.contains(stmt)))
+            .collect();
         ViewLines {
             old: wanted.iter().filter(|line| line.0).count(),
             new: wanted.iter().filter(|line| !line.0).count(),
             missing,
             extra,
             twice,
+            folded,
+            misplaced,
             first,
         }
     }

@@ -7,8 +7,9 @@
 //!   old file.
 //! - `pairs OLD_DIR NEW_DIR FILE` prints the pairs of the list elements of the two trees that
 //!   an accepted file gives, and the measure of the mapping.
-//! - `review OLD_DIR NEW_DIR FILE` prints each step of an accepted file with the code that
-//!   each statement stands for.
+//! - `review [--full|--folded] OLD_DIR NEW_DIR FILE` prints each step of an accepted file with
+//!   the code that each statement stands for. Each new line prints; removed code above a limit
+//!   folds. `--full` prints each removed line too; `--folded` also folds new code above a limit.
 //! - `nodes OLD_DIR NEW_DIR FILE` prints the image map of an accepted file: each old node with
 //!   its image or the statements that remove it, each new node with its origin, and the line of
 //!   its property.
@@ -31,7 +32,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use semilla_transform::{Carrier, Files, Mapping, Token, TokenFate, TokenOrigin, Verdict};
+use semilla_transform::{Carrier, Files, Mapping, Token, TokenFate, TokenOrigin, Verdict, ViewFold};
 
 /// The command line.
 struct Command {
@@ -43,6 +44,8 @@ struct Command {
     place: Option<(String, usize, usize)>,
     /// The output file of the command `refine`.
     out: Option<PathBuf>,
+    /// The folds of the command `review`.
+    fold: ViewFold,
 }
 
 /// The count of the rounds of `refine`: a form of a round can have a finer form in turn.
@@ -57,7 +60,7 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
                 .to_string();
         match args {
             [name, old, new, intent]
@@ -81,6 +84,10 @@ impl Command {
                     ..Command::new(name, (old, new), Some(intent))
                 })
             }
+            [name, flag, old, new, intent] if name == "review" && matches!(flag.as_str(), "--full" | "--folded") => Ok(Command {
+                fold: if flag == "--full" { ViewFold::Carried } else { ViewFold::Large },
+                ..Command::new(name, (old, new), Some(intent))
+            }),
             [name, old, new, intent, out] if name == "refine" => Ok(Command {
                 out: Some(PathBuf::from(out)),
                 ..Command::new(name, (old, new), Some(intent))
@@ -98,6 +105,7 @@ impl Command {
             intent: intent.map(PathBuf::from),
             place: None,
             out: None,
+            fold: ViewFold::default(),
         }
     }
 
@@ -258,14 +266,14 @@ impl Command {
         let shown = if self.name == "pairs" {
             verdict.pairs_text().zip(verdict.measure()).map(|(pairs, measure)| pairs + &measure)
         } else {
-            verdict.review()
+            verdict.review_with(self.fold)
         };
         let Some(shown) = shown else {
             print!("{}", verdict.report());
             let part = if self.name == "pairs" {
                 verdict.part_pairs_text()
             } else {
-                verdict.part_review()
+                verdict.part_review_with(self.fold)
             };
             if let Some((text, left)) = part {
                 let names: Vec<String> = left.iter().map(|path| format!("\"{path}\"")).collect();

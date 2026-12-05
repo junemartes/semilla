@@ -4,6 +4,8 @@
 //!
 //! - In new or removed code, the lines between the open line and the close line of a table
 //!   are one line: the count of its elements and its first elements.
+//! - The view folds the tables of a side only when it folds the new or the removed code of that
+//!   side (see `ViewFold`): by default only removed tables fold.
 //! - In a changed pair, the n-th table of the old side and the n-th table of the new side are
 //!   one line: the two counts, the count of the elements that differ, and the first of them
 //!   (by an alignment of equal elements).
@@ -170,8 +172,9 @@ impl View<'_> {
                 )
             })
             .collect();
-        let olds: Vec<(&Table, String)> = old.iter().zip(notes.iter().cloned()).collect();
-        let news: Vec<(&Table, String)> = new.iter().zip(notes).collect();
+        let take = |side: bool, count: usize| if self.fold.folds(side) { count } else { 0 };
+        let olds: Vec<(&Table, String)> = old.iter().zip(notes.iter().cloned()).take(take(true, old.len())).collect();
+        let news: Vec<(&Table, String)> = new.iter().zip(notes).take(take(false, new.len())).collect();
         View::fold(lines, &olds, &news)
     }
 

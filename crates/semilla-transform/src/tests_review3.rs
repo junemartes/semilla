@@ -186,5 +186,5 @@ step "A new type Sum sums its items, and a new function fills a list."
 /// The limit holds for each item by itself: a small method of a large impl shows in full, a large method and a large function show their first lines and their marked lines.
 #[test]
 fn the_limit_of_lines_holds_for_each_inner_item() {
-    assert_eq!(PG.text(), PG_VIEW);
+    assert_eq!(PG.folded(), PG_VIEW);
 }

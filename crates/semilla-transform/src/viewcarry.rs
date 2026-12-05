@@ -72,13 +72,13 @@ impl View<'_> {
         let pad = " ".repeat(indent);
         for c in children {
             let record: Record = self.review.pairs.records[*c].clone();
-            let lines = self.child_lines(&[*c]);
-            if lines.is_subset(&self.covered) {
+            let lines: Vec<(bool, String, usize)> = self.child_lines(&[*c]).into_iter().collect();
+            if !self.uncovered(&lines, stmt) {
                 continue;
             }
-            self.covered.extend(lines);
-            let lines = self.moved(&record, stmt, &pad);
-            self.write(&lines, indent);
+            let shown = self.moved(&record, stmt, &pad);
+            self.write(&shown, indent);
+            self.cover(lines, stmt);
         }
     }
 }

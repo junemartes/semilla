@@ -5,22 +5,19 @@
 //!   with the end comment of the line above them: a `//` line indented more than the
 //!   statement, after a line with an end comment. Those lines belong to the statement above.
 //! - Long lines wrap at `WIDTH` characters; no line is cut.
-//! - A `replace` whose NEW side has more than `NEW_LINES` lines, with code under it, shows
-//!   `=> { … }`: the code shows the NEW side.
+//! - The text of a statement prints as the file has it, on as many lines as it needs: no
+//!   side of a statement is cut.
 //! - The contents show the text of a statement on one line, cut at `WIDTH - 20` characters.
 //! - An anchor (`after { … }`, `before { … }`) of more than `ANCHOR_SHORT` characters shows
 //!   one time; a later statement with the same anchor says "after the same anchor as [N]".
 
 use std::collections::BTreeMap;
 
-use crate::intent::{Entry, Op, ScopeName, Stmt};
+use crate::intent::{Entry, ScopeName, Stmt};
 use crate::review::{Review, View};
 
 /// The longest line of the text of a statement before it wraps.
 const WIDTH: usize = 100;
-
-/// The most lines of the NEW side of a `replace` that the statement text shows.
-const NEW_LINES: usize = 3;
 
 /// The longest anchor text that each statement shows again.
 const ANCHOR_SHORT: usize = 60;
@@ -201,7 +198,7 @@ impl<'t> Scan<'t> {
 
 impl View<'_> {
     /// The text of a statement without its inner statements, with its comments above and its
-    /// end comment, a short NEW side, and each long anchor one time.
+    /// end comment, and each long anchor one time.
     pub(crate) fn stmt_text(&mut self, stmt: &Stmt) -> Vec<String> {
         let review = self.review;
         let first = review.line_of(stmt.span.0);
@@ -233,15 +230,9 @@ impl View<'_> {
         lines.flat_map(|line| Review::wrap(&line)).collect()
     }
 
-    /// The own text of a statement with a short NEW side and each long anchor one time.
+    /// The own text of a statement with each long anchor one time.
     fn short(&mut self, stmt: &Stmt, text: &str) -> String {
-        let has_code = !self.plan.roots(stmt.id).is_empty();
         let groups = Scan::groups(text);
-        let new_side = groups
-            .iter()
-            .filter(|group| matches!(stmt.op, Op::Replace { .. }) && has_code && group.word == "=>")
-            .filter(|group| text[group.range.0..group.range.1].lines().count() > NEW_LINES)
-            .map(|group| (group.range, "{ … }".to_string()));
         let anchors: Vec<((usize, usize), String)> = groups
             .iter()
             .filter(|group| matches!(group.word, "after" | "before"))
@@ -258,7 +249,7 @@ impl View<'_> {
                 None
             })
             .collect();
-        let edits: BTreeMap<usize, ((usize, usize), String)> = new_side.chain(anchors).map(|edit| (edit.0.0, edit)).collect();
+        let edits: BTreeMap<usize, ((usize, usize), String)> = anchors.into_iter().map(|edit| (edit.0.0, edit)).collect();
         edits.into_values().rev().fold(text.to_string(), |mut text, ((start, end), with)| {
             text.replace_range(start..end, &with);
             text

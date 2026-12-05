@@ -108,8 +108,8 @@ flags: none
 contents:
 step "first gives `None` for an empty store, and a new method sums the items."
   [1] add fn sum  (new 13)
-  [2] replace { -> u32 } => { -> Option<u32> }  (changed -2 +3)
-  [3] replace { self.items[0] } => { … }  (see [2])
+  [2] replace { -> u32 } => { -> Option<u32> }  (changed -1 +1)
+  [3] replace { self.items[0] } => { let first = self.items.first()?; Some(*first) }  (changed -1 +2)
 step "Two new functions follow alpha."
   [4] add fn gamma after { pub fn alpha(first: u32, second: u32, third: u32) -> u32 {  …  (new 3)
   [5] add fn delta after the same anchor as [4]  (new 3)
@@ -126,17 +126,20 @@ step "first gives `None` for an empty store, and a new method sums the items."
           +   26      self.items.iter().fold(0, |a, b| a.wrapping_add(*b))
           +   27  }
       [2] replace { -> u32 } => { -> Option<u32> }
-          by [2], [3]
           src/lib.rs:10-12 -> 10-13 impl Store > fn first
           -   10  pub fn first(&self) -> u32 {
-          -   11      self.items[0]
           +   10  pub fn first(&self) -> Option<u32> {
-          +   11      let first = self.items.first()?;
-          +   12      Some(*first)
-              13  }
+              11      let first = self.items.first()?;
+              12      Some(*first)
       [3] replace { self.items[0] }
-          => { … }
-          see [2]: src/lib.rs:11-12
+          => {
+          let first = self.items.first()?;
+          Some(*first)
+          }
+          src/lib.rs:11 -> 11-12 impl Store > fn first
+          -   11  self.items[0]
+          +   11  let first = self.items.first()?;
+          +   12  Some(*first)
 
 step "Two new functions follow alpha."
   file "src/lib.rs"
@@ -156,7 +159,7 @@ step "Two new functions follow alpha."
 /// A doc text above the limit shows its first paragraph and the body; a long NEW side, a comment that goes on, and a long anchor show one time.
 #[test]
 fn folded_docs_and_the_statement_text_show_each_part_once() {
-    assert_eq!(PD.text(), PD_VIEW);
+    assert_eq!(PD.folded(), PD_VIEW);
 }
 
 const PE: View = View {
@@ -240,15 +243,15 @@ step "read takes its three values in a closure and keeps a sum above LIMIT; LIMI
 "#,
 };
 
-const PE_VIEW: &str = r#"review: 2 files; 6 statements (add 1, move 3, remove 1, wrap 1); lines: new 4, removed 0, changed -4 +0, moved 17, copied 0
+const PE_VIEW: &str = r#"review: 2 files; 6 statements (add 1, move 3, remove 1, wrap 1); lines: new 4, removed 3, changed -0 +0, moved 17, copied 0
 flags: none
 
 contents:
 step "Pt moves to the new module pt and loses the method b."
   [1] add { mod pt; } before { pub fn read … }  (new 1)
   [2] move { pub struct Pt { … } } to file "src/pt.rs"  (moved 3)
-  [3] move { impl Pt { … } } to file "src/pt.rs" after { pub struct Pt { … } }  (changed -4 +0, moved 9)
-    [4] remove fn b  (see [3])
+  [3] move { impl Pt { … } } to file "src/pt.rs" after { pub struct Pt { … } }  (moved 9)
+    [4] remove fn b  (removed 3)
 step "read takes its three values in a closure and keeps a sum above LIMIT; LIMIT moves to the end."
   [5] wrap { let first = v.first()?; … Some(first + second + third) } => { let get = | …  (new 3, moved 4)
   [6] move { pub const LIMIT: u32 = 3; } to after { pub fn read … }  (moved 1)
@@ -264,17 +267,15 @@ step "Pt moves to the new module pt and loses the method b."
              2      pub x: u32,
              3  }
     [3] move { impl Pt { … } } to file "src/pt.rs" after { pub struct Pt { … } } {
-        by [3], [4]
         moved src/lib.rs:7-15 impl Pt -> src/pt.rs:5-9 impl Pt
              7          self.x
              8      }
-        -   11  
-        -   12      pub fn b(&self) -> u32 {
-        -   13          self.x + 1
-        -   14      }
              9  }
         [4] remove fn b
-            see [3]: src/lib.rs:12-14
+            - src/lib.rs:12-14 impl Pt > fn b
+            -   12  pub fn b(&self) -> u32 {
+            -   13      self.x + 1
+            -   14  }
 
 step "read takes its three values in a closure and keeps a sum above LIMIT; LIMIT moves to the end."
   file "src/lib.rs"
@@ -421,8 +422,8 @@ flags: none
 
 contents:
 step "Two values of the table change, and a table of names is new."
-  [1] replace { 6, 7, 8 } => { 6, 70, 8 }  (changed -2 +2)
-  [2] replace { 17, 18, 19 } => { 17, 80, 19 }  (see [1])
+  [1] replace { 6, 7, 8 } => { 6, 70, 8 }  (changed -1 +1)
+  [2] replace { 17, 18, 19 } => { 17, 80, 19 }  (changed -1 +1)
   [3] add const NAMES  (new 6)
 step "load reads the lines into numbers."
   [4] add fn load  (new 45)
@@ -433,13 +434,13 @@ step "Two values of the table change, and a table of names is new."
   file "src/lib.rs"
     in const TABLE
       [1] replace { 6, 7, 8 } => { 6, 70, 8 }
-          by [1], [2]
           src/lib.rs:1-6 -> 1-6 const TABLE
                1  pub const TABLE: [u8; 20] = [
                  … table, lines 2-5 -> 2-5: 20 -> 20 elements, 2 differ: `7` -> `70` (element 7), `18` -> `80` (element 18)
-               6  ];
       [2] replace { 17, 18, 19 } => { 17, 80, 19 }
-          see [1]: src/lib.rs:1-6
+          src/lib.rs:1-6 -> 1-6 const TABLE
+                 … table, lines 2-5 -> 2-5: 20 -> 20 elements, 2 differ: `7` -> `70` (element 7), `18` -> `80` (element 18)
+               6  ];
     [3] add const NAMES
         + src/lib.rs:8-13 const NAMES
         +    8  pub const NAMES: [&str; 16] = [
@@ -479,5 +480,5 @@ step "The generator script has two more rules."
 /// A table of literals is one line; a large new function shows its head and its marked lines; a script shows each hunk.
 #[test]
 fn tables_and_a_large_function_show_one_line_each() {
-    assert_eq!(PF.text(), PF_VIEW);
+    assert_eq!(PF.folded(), PF_VIEW);
 }

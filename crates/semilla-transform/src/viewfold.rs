@@ -1,9 +1,13 @@
 //! The lines of a new or a removed node in the review view (see the header of `review.rs`).
 //!
-//! - A doc text of more than `DOC_LIMIT` lines shows its first paragraph (at most
-//!   `DOC_LIMIT` lines) and one line "… N more doc lines" for the rest.
-//! - The other lines show in full up to `LIMIT` lines. The limit applies to each item by
-//!   itself. Above the limit: the attributes and the head of the node; each item directly
+//! - The view prints each line of new code in full. Only lines that the reviewer reads in a
+//!   different place fold: removed lines above a limit (the fold names the count and the
+//!   command that prints them), and old code that a statement carries with no change. The
+//!   fold modes are [`ViewFold`].
+//! - A removed doc text of more than `DOC_LIMIT` lines shows its first paragraph (at most
+//!   `DOC_LIMIT` lines) and one line "… N more removed doc lines" for the rest.
+//! - The other removed lines show in full up to `LIMIT` lines. The limit applies to each item
+//!   by itself. Above the limit: the attributes and the head of the node; each item directly
 //!   inside it by the same rule (in full when it fits the limit); with no item inside, its
 //!   first `FIRST_LINES` lines; and each line with a token of `MARKS`.
 //! - Old code inside the node (a wrap, an extract, a move with new code around it) is one
@@ -14,8 +18,12 @@
 //!   place on the other side, then its old lines and its new lines that differ, as a changed
 //!   pair does. These lines count as changed, not as new or removed.
 //! - A table of literals is one line (see `viewtable.rs`).
+//! - A line with no token whose plain comment a statement writes or removes is a line of the
+//!   node, not a part of the run around it.
+//! - A line of the node that prints under a different statement (see `viewstmts.rs`) is a note
+//!   "… N lines under [S] …": that statement prints it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::pairs::{At, Kind};
 use crate::review::View;
@@ -37,6 +45,40 @@ const FIRST_LINES: usize = 10;
 /// The tokens that mark a line of a large node: code that a reviewer must not miss.
 const MARKS: &[&str] = &["unsafe", "return", "?", "panic", "unwrap", "expect", "cfg", "cfg_attr"];
 
+/// The lines that the review view folds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewFold {
+    /// The default: removed code above a limit, and old code that a statement carries with no
+    /// change. Each new line prints.
+    #[default]
+    Removed,
+    /// Only old code that a statement carries with no change: each removed line prints too.
+    Carried,
+    /// The short form: also new code above a limit, long new doc texts, and new tables of
+    /// literals.
+    Large,
+}
+
+impl ViewFold {
+    /// True if the view folds the lines of one side (`old`) of new or removed code.
+    pub(crate) fn folds(self, old: bool) -> bool {
+        match self {
+            ViewFold::Removed => old,
+            ViewFold::Carried => false,
+            ViewFold::Large => true,
+        }
+    }
+
+    /// The words after the count of a fold of removed lines: the command that prints them.
+    fn tail(self, old: bool) -> &'static str {
+        if old && self == ViewFold::Removed {
+            " (`review --full` prints them)"
+        } else {
+            ""
+        }
+    }
+}
+
 /// What a line of a new or a removed node holds.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Class {
@@ -53,6 +95,10 @@ pub(crate) enum Class {
 
 /// One line of a node: its number, its text, and its class.
 type Lined = (usize, String, Class);
+
+/// The lines of a node that the view prints, the doc lines that it folds, and the lines that
+/// print under a different statement, with that statement.
+type Kept<'k> = (&'k BTreeSet<usize>, &'k BTreeSet<usize>, &'k BTreeMap<usize, usize>);
 
 impl View<'_> {
     /// The class of each token line of a node of one side.
@@ -139,6 +185,7 @@ impl View<'_> {
             let pair = inner.iter().find(|(_, (lo, hi))| (*lo..=*hi).contains(&line));
             match on.as_slice() {
                 _ if pair.is_some() => Class::Pair(pair.map_or(0, |(r, _)| *r)),
+                [] if self.line_stmts.written.contains(&(old, at.0.clone(), line)) => Class::Own,
                 [] => Class::Blank,
                 _ if on.iter().any(|class| **class == Class::Own) => Class::Own,
                 [first, ..] => (*first).clone(),
@@ -174,9 +221,18 @@ impl View<'_> {
             })
             .collect();
         let sign = if old { '-' } else { '+' };
-        let own: Vec<usize> = lined
+        // A line that prints under a different statement leaves a note here.
+        let others: BTreeMap<usize, usize> = lined
             .iter()
             .filter(|(_, _, class)| *class == Class::Own)
+            .filter_map(|(line, _, _)| {
+                let target = *self.line_stmts.target.get(&(old, at.0.clone(), *line))?;
+                (Some(target) != self.at_stmt).then_some((*line, target))
+            })
+            .collect();
+        let own: Vec<usize> = lined
+            .iter()
+            .filter(|(line, _, class)| *class == Class::Own && !others.contains_key(line))
             .map(|(line, _, _)| *line)
             .collect();
         if old {
@@ -184,9 +240,10 @@ impl View<'_> {
         } else {
             self.counts.new += own.len();
         }
-        let docs = View::doc_folds(&lined);
+        let folds = self.fold.folds(old);
+        let docs = if folds { View::doc_folds(&lined) } else { BTreeSet::new() };
         let visible: BTreeSet<usize> = own.iter().filter(|line| !docs.contains(line)).copied().collect();
-        let keep = if visible.len() > LIMIT {
+        let keep = if folds && visible.len() > LIMIT {
             self.summary(at, old, &visible).difference(&docs).copied().collect()
         } else {
             visible
@@ -194,12 +251,12 @@ impl View<'_> {
         let runs = lined.chunk_by(|a, b| matches!((&a.2, &b.2), (Class::Carried(..), Class::Carried(..))) || (a.2 == b.2 && a.2 != Class::Blank));
         let shown: Vec<Line> = runs
             .flat_map(|run| match &run[0].2 {
-                Class::Carried(word, file, _) => self.carried(run, (word, file), (at, old)),
+                Class::Carried(word, file, _) => self.carried((run, &classes), (word, file), (at, old)),
                 Class::Pair(r) => self.inner_pair(*r, old),
-                _ => View::kept_lines(run, &keep, &docs, (sign, &at.0)),
+                _ => View::kept_lines(run, (&keep, &docs, &others), (sign, &at.0), self.fold.tail(old)),
             })
             .collect();
-        self.fold_tables(shown, at, old)
+        if folds { self.fold_tables(shown, at, old) } else { shown }
     }
 
     /// The records of the pairs inside a new (or, for `old`, a removed) node that move and
@@ -345,16 +402,25 @@ impl View<'_> {
 
     /// A run of old lines inside a new or a removed node: one line with its place, and the
     /// lines with a token of `CONTROL` when new code puts the run inside a new parent.
-    fn carried(&mut self, run: &[Lined], (word, file): (&str, &str), (at, old): (&At, bool)) -> Vec<Line> {
-        let others: Vec<usize> = run
+    fn carried(&mut self, (run, classes): (&[Lined], &[(usize, Class)]), (word, file): (&str, &str), (at, old): (&At, bool)) -> Vec<Line> {
+        // The old lines of the tokens of the run; a comment line at the start of the run is the
+        // comment above the old code, and a line with no token has no old line of its own.
+        let lines: BTreeSet<usize> = run.iter().map(|(line, _, _)| *line).collect();
+        let others: Vec<usize> = classes
             .iter()
-            .filter_map(|(_, _, class)| match class {
+            .filter(|(line, _)| lines.contains(line))
+            .filter_map(|(_, class)| match class {
                 Class::Carried(_, _, line) => Some(*line),
                 _ => None,
             })
             .collect();
+        let token_lines: BTreeSet<usize> = classes.iter().map(|(line, _)| *line).filter(|line| lines.contains(line)).collect();
+        let above = run
+            .iter()
+            .take_while(|(line, text, _)| !token_lines.contains(line) && !text.trim().is_empty())
+            .count();
         let (lo, hi) = (others.iter().min().copied().unwrap_or(0), others.iter().max().copied().unwrap_or(0));
-        let lines: BTreeSet<usize> = run.iter().map(|(line, _, _)| *line).collect();
+        let lo = lo.saturating_sub(above);
         let parent = (!old).then(|| self.new_parent(&at.0, &lines)).flatten();
         let note = Line::Note(format!(
             "… {} {}, {word} {file}:{lo}-{hi}{} …",
@@ -393,19 +459,27 @@ impl View<'_> {
             .collect()
     }
 
-    /// The lines of a run that the view keeps, with a note for each gap.
-    fn kept_lines(run: &[Lined], keep: &BTreeSet<usize>, docs: &BTreeSet<usize>, (sign, file): (char, &str)) -> Vec<Line> {
-        run.chunk_by(|a, b| keep.contains(&a.0) == keep.contains(&b.0))
+    /// The lines of a run that the view keeps, with a note for each gap; `tail` ends the note.
+    fn kept_lines(run: &[Lined], (keep, docs, others): Kept, (sign, file): (char, &str), tail: &str) -> Vec<Line> {
+        run.chunk_by(|a, b| keep.contains(&a.0) == keep.contains(&b.0) && others.get(&a.0) == others.get(&b.0))
             .flat_map(|part| {
                 if keep.contains(&part[0].0) {
                     return part.iter().map(|(line, text, _)| Line::code(sign, file, *line, text.clone())).collect();
+                }
+                if let Some(target) = others.get(&part[0].0) {
+                    return vec![Line::Note(format!(
+                        "… {} {} under [{target}] …",
+                        part.len(),
+                        View::lines_word(part.len())
+                    ))];
                 }
                 let doc = if part.iter().all(|(line, _, _)| docs.contains(line)) {
                     "doc "
                 } else {
                     ""
                 };
-                let note = format!("… {} more {doc}{}", part.len(), View::lines_word(part.len()));
+                let removed = if tail.is_empty() { "" } else { "removed " };
+                let note = format!("… {} more {removed}{doc}{}{tail}", part.len(), View::lines_word(part.len()));
                 let spots = part.iter().map(|(line, _, _)| {
                     let spot = crate::viewlines::Spot {
                         file: file.to_string(),

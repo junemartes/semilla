@@ -151,6 +151,15 @@ impl<'a> Plan<'a> {
         units.iter().filter(|j| !units.iter().any(|i| self.inside(**j, *i))).copied().collect()
     }
 
+    /// The shown units with a side inside unit `i`: inside by their first element on either
+    /// side (a node that moves out of a changed pair lies in it by its old side).
+    pub(crate) fn touching(&self, i: usize) -> Vec<usize> {
+        let by_old = |j: usize| j != i && self.old_chains[j].iter().any(|side| self.els[i].contains(side));
+        (0..self.stmts.len())
+            .filter(|j| self.stmts[*j].is_some() && (self.inside(*j, i) || by_old(*j)))
+            .collect()
+    }
+
     /// The shown units inside unit `i`.
     pub(crate) fn inner(&self, i: usize) -> Vec<usize> {
         (0..self.stmts.len()).filter(|j| self.stmts[*j].is_some() && self.inside(*j, i)).collect()

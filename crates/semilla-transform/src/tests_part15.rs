@@ -23,12 +23,15 @@ fn a_wrap_with_an_inner_replace_shows_the_old_lines() {
     assert!(lines.contains("view lines: complete (2 old, 4 new)"), "{lines}\n{text}");
     for wanted in [
         "-    5  impl Tool {",
-        "-    7          self.n.wrapping_add(1)",
-        "+    8              self.n.wrapping_add(2)",
+        "-    7  self.n.wrapping_add(1)",
+        "+    8      self.n.wrapping_add(2)",
     ] {
         assert!(text.contains(wanted), "`{wanted}` is not in:\n{text}");
     }
-    assert!(text.contains("(new 2, changed -2 +2, moved 1)"), "{text}");
+    assert!(
+        text.contains("(new 2, moved 1)") && text.contains("[3] replace { 1 } => { 2 }  (changed -1 +1)"),
+        "{text}"
+    );
     // Control: the same move with no inner edit of a line keeps each moved line.
     let same = NESTED.replace("wrapping_add(2)", "wrapping_add(1)");
     let (text, lines) = view(

@@ -36,7 +36,7 @@ fn a_method_that_a_wrap_takes_into_a_new_module_moves_by_the_wrap() {
     let verdict = trees.mapping(WRAP).check();
     let view = verdict.review().unwrap_or_default();
     assert!(view.contains("… kept inside: 2 moved with it (fn a, fn b), 6 lines …"), "{view}");
-    assert!(view.contains("(new 2, changed -1 +1, moved 6)"), "{view}");
+    assert!(view.contains("(new 2, moved 6)") && view.contains("(changed -1 +1)"), "{view}");
     let lines = verdict.view_lines().map_or_else(String::new, |lines| lines.text());
     assert!(lines.contains("view lines: complete"), "{lines}");
 }

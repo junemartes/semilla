@@ -231,6 +231,12 @@ impl Verdict<'_> {
         self.view().map(|review| review.text().block())
     }
 
+    /// The review view with the folds of `fold`, when the result equals the new tree.
+    #[must_use]
+    pub fn review_with(&self, fold: crate::ViewFold) -> Option<String> {
+        self.view().map(|review| review.text_with(fold).block())
+    }
+
     /// The property of the review view, when the result equals the new tree: the view prints
     /// each changed line of the pairs (see [`ViewLines`]).
     #[must_use]
@@ -358,7 +364,13 @@ impl Verdict<'_> {
     /// equals the new file, and the Rust files that it leaves out.
     #[must_use]
     pub fn part_review(&self) -> Option<(String, &[String])> {
+        self.part_review_with(crate::ViewFold::default())
+    }
+
+    /// [`Verdict::part_review`] with the folds of `fold`.
+    #[must_use]
+    pub fn part_review_with(&self, fold: crate::ViewFold) -> Option<(String, &[String])> {
         let pairs = self.checked.part.as_ref()?;
-        Some((self.view_of(pairs).text().block(), &self.checked.left_out))
+        Some((self.view_of(pairs).text_with(fold).block(), &self.checked.left_out))
     }
 }
