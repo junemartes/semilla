@@ -26,6 +26,9 @@
 //!   writes the file to OUT (else to FILE). Each other byte of the file stays. It ends with the
 //!   result line of `check` on the written file. A file whose result is not the new tree, or
 //!   that has a false statement, is not written.
+//! - `notes OLD_DIR NEW_DIR FILE` prints the quality notes of an accepted file: what a reviewer
+//!   of the file does not see (see "Part 39" in `README.md`). `check` prints them after the
+//!   measure, with their count at the end of the result line.
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
 
@@ -60,13 +63,13 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
                 .to_string();
         match args {
             [name, old, new, intent]
                 if matches!(
                     name.as_str(),
-                    "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review" | "nodes" | "lines" | "origins" | "refine"
+                    "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review" | "nodes" | "lines" | "origins" | "refine" | "notes"
                 ) =>
             {
                 Ok(Command::new(name, (old, new), Some(intent)))
@@ -128,6 +131,7 @@ impl Command {
             "nodes" => Ok(Command::nodes(&mapping.check())),
             "lines" => Ok(Command::lines(&mapping.check())),
             "origins" => Ok(Command::origins(&mapping.check())),
+            "notes" => Ok(Command::notes(&mapping.check())),
             "origin" => Ok(self.origin(&mapping.check(), &Places { old: &old, new: &new })),
             "refine" => self.refine((&old, &new), text),
             "result" => {
@@ -194,7 +198,19 @@ impl Command {
         if let Some(measure) = verdict.measure() {
             print!("{measure}");
         }
+        print!("{}", verdict.notes_text());
         verdict.accepted()
+    }
+
+    /// `notes`: the quality notes of an accepted file, one for each line, then their count.
+    fn notes(verdict: &Verdict) -> bool {
+        if !verdict.accepted() {
+            print!("{}", verdict.report());
+            return false;
+        }
+        verdict.notes().iter().for_each(|note| println!("{note}"));
+        println!("quality notes: {}", verdict.notes().len());
+        true
     }
 
     /// `nodes`: the image map and its property, for a file whose result equals the new tree.

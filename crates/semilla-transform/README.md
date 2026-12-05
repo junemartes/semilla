@@ -2203,3 +2203,71 @@ fate of the old unit at one place, for a person who reads a pair.
 
 - No closed file and no open file changes its result. The dogfood row 286 is new in the set:
   its file is accepted, and its origin properties hold now (before: "node images agree: no").
+
+## Part 39
+
+### The quality notes of an accepted intent file
+
+An accepted file is true, complete, and granular; it can still hide an edit from a reviewer. A
+quality note says what a reviewer of the file does not see (`notes.rs`, `notecomment.rs`,
+`noteruns.rs`, `notenames.rs`, `notesteps.rs`, `notetexts.rs`). A note never changes a result.
+`spike-transform notes OLD NEW FILE` prints the notes of an accepted file; `check` prints them
+after the measure, under the head line `quality notes: N (a note does not change the result)`,
+and adds `; N quality notes` at the end of the result line when N is above 0 (a file with no
+note keeps its result line). The library gives them as `Verdict::notes` (`Note`, `NoteRule`).
+Each note names its statement and its intent line, the rule, and the better form.
+
+The rules read the token map: the new tokens and comment units that each statement writes
+(`Made`), the old ones that it removes, and the statements that carry code (`move`, `copy`, a
+hole that takes code to a new place, a file move). A hole keeps its tokens, so a hole is no part
+of a written side.
+
+1. **No effect**: a statement of Rust code that no token and no comment unit of the two trees
+   names (it writes, removes, or carries none), and no inner statement of it does. A statement
+   whose effect the review view prints under a different statement (an edit in code of a
+   different statement) still names itself in the token map, so it is not this case.
+2. **Moved comment**: a plain comment unit that a `comment "X" => ""` or a `remove` removes,
+   when one comment unit of the same file (or its new path) has the same text (each line with no
+   indent), a statement writes it, and the text occurs one time among the removed units and one
+   time among the written units. The note names `move comment` or `keep comment`.
+3. **Pasted code**: a `replace`, a `rewrite`, or a `replace` of an item whose written tokens
+   align with the tokens that it removes (one longest common run; two names count as equal, as
+   a name that changes is one edit inside pasted code) in blocks of at least 3 tokens, with at
+   least one block of 6, when the blocks are at least 50 % of at least 10 written tokens. A
+   `comment "X" => "Y"` that writes at least 80 % of the words of its old comment again (at least
+   8 words) and adds words is the same case. The note gives the share and the longest run, and
+   names a hole or a statement on the part that changes. `replace { a + 1 } => { a + 2 }` has
+   3 written tokens: no note.
+4. **Possibly moved**: a run of tokens that statement A removes and a different statement B
+   writes, cut to the largest expression, statement, or item inside it, with at least 7 tokens,
+   when it is no common code: the run occurs at most 2 times in the files of each side that the
+   check reads. A window of the run that more than 2 removed places hold is common too. The
+   elements of the note "possibly moved" of part 21 (a whole element) are notes of this rule
+   too. One note for each pair of statements, on B; it names `move`, or an `add` with a hole and
+   an inner `move`.
+5. **Hidden name**: an `add` or a `replace` whose new side has a `…` (or `$..`), and a new
+   element that it writes whole at the top of its run (a definition with a name, also in a
+   written impl, trait, or module; a field or a `let` whose parent is old code) whose name the
+   intent file does not write as code: no statement writes it, and no comment or step text has
+   it in backticks. The note lists the names.
+6. **One shape**: three or more statements of one step of kind `add`, `remove`, `replace`,
+   `rewrite`, `move`, or `wrap` whose texts are equal after each name and each literal becomes a
+   hole, with at least 2 other tokens (no brace, no `=>`) and no `…` in the first pattern. The
+   note proposes one `rewrite` with a hole where the statements differ, and lists the sites (and
+   the count of the files when they are more than one).
+7. **Step text**: (a) a step whose text equals the text of an earlier step after one word goes
+   or changes (the words with no punctuation); (b) a step with more than 40 statements and a text
+   of one sentence. A third part was measured and is not built: a step text that names a file,
+   or a name in backticks of an item, that no statement of the step touches. On the 18 files it
+   gave 5 notes and none was right: a step text names an item that the step uses or implements
+   (`impl CtSelect for …`, a call of `generic_levenshtein`), and the item is no node that the step
+   changes.
+8. **Not built**: a comment of the intent file that speaks about the tool ("the tool finds no
+   place for …"). Its meaning is in its words, not in the trees: no rule on the two trees and the
+   mapping decides it.
+
+The thresholds come from the measure on 18 real files that six readers judged, the dogfood
+set, and 60 closed files. The limits: rule 5 counts a name as named when any statement writes
+it as code, also as a different item (a field `made` names a new `fn made`); rule 3 sees a pasted
+block whose names all change, and also an edit whose old and new sides share a long common form
+by chance.

@@ -1,0 +1,155 @@
+//! Rule 6 of the quality notes: one shape in many statements of a step.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::intent::Op;
+use crate::lex::Class;
+use crate::notes::{Note, NoteRule, Notes};
+use crate::source::Source;
+
+/// The least count of statements of one step with one shape (rule 6).
+const SHAPE_COUNT: usize = 3;
+/// The least count of the tokens of a shape that are no hole and no brace (rule 6).
+const SHAPE_TOKENS: usize = 2;
+
+/// The statements of one step by their kind and their shape.
+type Groups = BTreeMap<(String, Vec<String>), Vec<(usize, Shape)>>;
+
+/// The mark of a name or a literal in a shape: no token of an intent file has it.
+const HOLE: &str = "\u{1}";
+
+/// The tokens of the text of a statement, each name and each literal as the mark `HOLE`.
+struct Shape {
+    tokens: Vec<String>,
+    /// The texts at the places of the holes.
+    holes: Vec<String>,
+    /// For each token: true when a space is before it in the text of the statement.
+    spaces: Vec<bool>,
+}
+
+impl Shape {
+    fn of(text: &str) -> Shape {
+        let src = Source::parse(text);
+        let literal = |text: &str| text.starts_with(|c: char| c.is_ascii_digit() || c == '"' || c == '\'');
+        let (tokens, holes) = src.tokens.toks.iter().fold((Vec::new(), Vec::new()), |(mut tokens, mut holes), tok| {
+            let hole = tok.class == Class::Ident || (tok.class == Class::Word && literal(&tok.text));
+            tokens.push(if hole { HOLE.to_string() } else { tok.text.clone() });
+            if hole {
+                holes.push(tok.text.clone());
+            }
+            (tokens, holes)
+        });
+        let toks = &src.tokens.toks;
+        let spaces = (0..toks.len()).map(|i| i > 0 && toks[i - 1].end < toks[i].start).collect();
+        Shape { tokens, holes, spaces }
+    }
+
+    /// The count of the tokens that are no hole and no brace, or 0 when the first pattern of
+    /// the statement has a `…`: such a pattern reads code that the shape does not show.
+    fn fixed(&self) -> usize {
+        let first = self.tokens.iter().skip_while(|tok| *tok != "{").take_while(|tok| *tok != "}");
+        let cut = first.clone().any(|tok| tok == "…" || tok == "$..");
+        let fixed = self
+            .tokens
+            .iter()
+            .filter(|tok| ![HOLE, "{", "}", "=", ">"].contains(&tok.as_str()))
+            .count();
+        if cut { 0 } else { fixed }
+    }
+}
+
+impl Notes<'_> {
+    /// The statements of each step, in the order of the numbers.
+    fn by_step(&self) -> BTreeMap<usize, Vec<usize>> {
+        self.stmts
+            .iter()
+            .fold(BTreeMap::new(), |mut steps: BTreeMap<usize, Vec<usize>>, (id, stated)| {
+                steps.entry(stated.step).or_default().push(*id);
+                steps
+            })
+    }
+
+    /// Rule 6: three or more statements of one step that edit code by a pattern (`add`,
+    /// `remove`, `replace`, `rewrite`, `move`, `wrap`; not a statement that names an item by its
+    /// kind and name) and have one shape after each name and each literal becomes a hole, with
+    /// at least `SHAPE_TOKENS` other tokens and no `…` in its first pattern. One `rewrite` with
+    /// holes can say them.
+    pub(crate) fn one_shape(&self) -> Vec<Note> {
+        let pattern = |op: &Op| {
+            matches!(
+                op,
+                Op::Add { .. } | Op::Remove { .. } | Op::Replace { .. } | Op::Rewrite { .. } | Op::Move { .. } | Op::Wrap { .. }
+            )
+        };
+        let groups = self.by_step().into_values().flat_map(|stmts| {
+            let shaped = stmts
+                .into_iter()
+                .filter(|id| pattern(&self.stmts[id].stmt.op))
+                .map(|id| (id, Shape::of(self.stmt_text(id))));
+            let groups = shaped
+                .filter(|(_, shape)| shape.fixed() >= SHAPE_TOKENS)
+                .fold(BTreeMap::new(), |mut groups: Groups, (id, shape)| {
+                    groups
+                        .entry((self.stmts[&id].stmt.word.clone(), shape.tokens.clone()))
+                        .or_default()
+                        .push((id, shape));
+                    groups
+                });
+            groups.into_values().filter(|group| group.len() >= SHAPE_COUNT)
+        });
+        groups.map(|group| self.shape_note(&group)).collect()
+    }
+
+    fn shape_note(&self, group: &[(usize, Shape)]) -> Note {
+        let (first, shape) = &group[0];
+        let mut names = 0;
+        let text = shape.tokens.iter().enumerate().fold((String::new(), 0), |(mut out, hole), (at, tok)| {
+            let shown = if tok == HOLE {
+                let same = group.iter().all(|(_, other)| other.holes.get(hole) == shape.holes.get(hole));
+                if same {
+                    shape.holes.get(hole).cloned().unwrap_or_default()
+                } else {
+                    names += 1;
+                    format!("$h{names}")
+                }
+            } else {
+                tok.clone()
+            };
+            if shape.spaces.get(at).copied().unwrap_or(false) {
+                out.push(' ');
+            }
+            out.push_str(&shown);
+            (out, hole + usize::from(tok == HOLE))
+        });
+        let sites: Vec<String> = group.iter().filter_map(|(id, _)| self.site(*id)).collect();
+        let files: BTreeSet<&str> = sites
+            .iter()
+            .filter_map(|site| site.rsplit_once(':').map(|(file, _)| file.trim_start_matches("old ")))
+            .collect();
+        let lines: Vec<String> = group.iter().map(|(id, _)| self.stmts[id].stmt.line.to_string()).collect();
+        let many = if files.len() > 1 {
+            format!(" in {} files", files.len())
+        } else {
+            String::new()
+        };
+        let text = format!(
+            "{} statements of this step (intent lines {}) have one shape: one `rewrite` with holes can say them: `{}`; the sites{many}: {}",
+            group.len(),
+            lines.join(", "),
+            text.0.trim_end(),
+            sites.join(", ")
+        );
+        self.note(NoteRule::OneShape, *first, text)
+    }
+
+    /// The new place of the first token that a statement writes, else the old place of the
+    /// first token that it removes.
+    fn site(&self, stmt: usize) -> Option<String> {
+        let first = |all: &BTreeMap<usize, BTreeMap<String, Vec<usize>>>| {
+            let (file, list) = all.get(&stmt)?.iter().next()?;
+            Some((file.clone(), *list.first()?))
+        };
+        (first(&self.effects.made).map(|(file, i)| self.place(false, (&file, i), false)))
+            .or_else(|| first(&self.effects.removed).map(|(file, i)| self.place(true, (&file, i), false)))
+    }
+}

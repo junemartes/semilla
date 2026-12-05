@@ -11,6 +11,7 @@ use crate::imagemap::{Fate, Node, NodeMap, Origin};
 use crate::intent::Parser;
 use crate::inventory::Inventory;
 use crate::narrow::Narrow;
+use crate::notes::{Note, NoteBlock, Notes};
 use crate::originprops::OriginProperties;
 use crate::origins::{OriginIndex, Origins, RangeOrigin, Token, TokenFate, TokenOrigin};
 use crate::pairlines::{PairLine, PairLines};
@@ -34,6 +35,8 @@ pub struct Verdict<'a> {
     checked: Checked,
     nodes: OnceCell<Option<NodeMap>>,
     origin_index: OnceCell<OriginIndex>,
+    /// The quality notes, and the report with their count in the result line.
+    notes: OnceCell<(Vec<Note>, String)>,
 }
 
 /// The inventory text and the count of its entries.
@@ -63,6 +66,7 @@ impl<'a> Mapping<'a> {
             checked,
             nodes: OnceCell::new(),
             origin_index: OnceCell::new(),
+            notes: OnceCell::new(),
         }
     }
 
@@ -80,6 +84,7 @@ impl<'a> Mapping<'a> {
             checked,
             nodes: OnceCell::new(),
             origin_index: OnceCell::new(),
+            notes: OnceCell::new(),
         }
     }
 
@@ -133,13 +138,13 @@ impl Verdict<'_> {
     /// and the result line.
     #[must_use]
     pub fn report(&self) -> &str {
-        &self.checked.text
+        &self.noted().1
     }
 
     /// The result line: `result: EQUAL: …`, `result: COARSE: …`, or `result: NOT EQUAL: …`.
     #[must_use]
     pub fn result_line(&self) -> &str {
-        self.checked.text.lines().rfind(|line| line.starts_with("result: ")).unwrap_or_default()
+        self.report().lines().rfind(|line| line.starts_with("result: ")).unwrap_or_default()
     }
 
     /// Each answer that makes the file not accepted, in full: a false statement or a
@@ -321,6 +326,36 @@ impl Verdict<'_> {
             pairs,
             trees: (self.mapping.old, self.mapping.new),
             index: self.origin_index.get_or_init(|| OriginIndex::of(pairs)),
+        })
+    }
+
+    /// The quality notes of an accepted file (see "Part 39" in `README.md`): what a reviewer
+    /// of the file does not see. A note never changes the result.
+    #[must_use]
+    pub fn notes(&self) -> &[Note] {
+        &self.noted().0
+    }
+
+    /// The block of the quality notes that `check` prints after the measure: empty with no note.
+    #[must_use]
+    pub fn notes_text(&self) -> String {
+        NoteBlock(self.notes()).text()
+    }
+
+    fn noted(&self) -> &(Vec<Note>, String) {
+        self.notes.get_or_init(|| {
+            let notes = match &self.checked.pairs {
+                Some(pairs) if self.checked.accepted => Notes::of(pairs, (&self.checked.entries, self.mapping.text)).all(),
+                _ => Vec::new(),
+            };
+            let text = &self.checked.text;
+            let line = text.lines().rfind(|line| line.starts_with("result: ")).unwrap_or_default();
+            let at = text.rfind(line).filter(|_| !line.is_empty() && !notes.is_empty());
+            let report = at.map_or_else(
+                || text.clone(),
+                |at| format!("{}{}{}", &text[..at], NoteBlock(&notes).result_line(line), &text[at + line.len()..]),
+            );
+            (notes, report)
         })
     }
 
