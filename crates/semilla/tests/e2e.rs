@@ -230,7 +230,13 @@ fn agent_flow_review(repo: &Path) {
     assert!(status.contains("queued") || status.contains("ready"), "{status}");
     let report_file = repo.join("review.md");
     let review = run(repo, &["review", "HEAD", "--md", report_file.to_str().unwrap(), "--wait", "600"], 0);
-    assert!(review.contains("wrote"), "{review}");
+    // [R152-9] With a file, the terminal has only the summary lines and the path of the file.
+    assert!(review.lines().any(|line| line == format!("wrote {}", report_file.display())), "{review}");
+    assert!(review.lines().last().is_some_and(|line| line.starts_with("result: ")), "{review}");
+    assert!(!review.contains("contents:") && !review.contains("[1] rename s => sum"), "{review}");
+    // `--print` also prints the review of each statement.
+    let printed = run(repo, &["review", "HEAD", "--md", report_file.to_str().unwrap(), "--print"], 0);
+    assert!(printed.contains("contents:") && printed.contains("[1] rename s => sum"), "{printed}");
     let markdown = std::fs::read_to_string(&report_file).unwrap();
     assert!(
         markdown.contains("Fix the cart total") && markdown.contains("Rename the sum"),

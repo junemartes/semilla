@@ -44,6 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+quality notes: 1 (a note does not change the result)
 review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
 flags: none
 
@@ -61,6 +62,7 @@ step "Widen the price and the cost to u64."
            3  /// Gives the cost of a count below 2^32.
       -    4  pub fn cost(x: u32) -> u32 { x }
       +    4  pub fn cost(x: u64) -> u64 { x }
+      note: pasted code: statement 1 (intent line 2): the new side writes 16 of its 20 tokens again from its old side (80 %); the longest run (8 tokens, old line 4, new src/lib.rs:4) is `(x: u64) -> u64`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

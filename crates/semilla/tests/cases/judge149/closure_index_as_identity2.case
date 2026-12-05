@@ -72,6 +72,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+quality notes: 1 (a note does not change the result)
 review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 1, removed 0, changed -3 +5, moved 0, copied 0
 flags: none
 
@@ -99,6 +100,7 @@ step "Each check keeps the result in r first."
           +   19  let r = pick(&xs, |x| x.1 * 2);
           + src/lib.rs:20 fn check
           +   20  assert!(r.is_ok());
+          note: pasted code: statement 2 (intent line 5): the new side writes 10 of its 17 tokens again from its old side (58 %); the longest run (6 tokens, old line 17, new src/lib.rs:20) is `.is_ok());`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

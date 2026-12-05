@@ -17,8 +17,10 @@ struct ReviewOptions {
     md: Option<PathBuf>,
     html: Option<PathBuf>,
     full: bool,
+    /// [R152-9] With a file: also print the review of each statement on the terminal.
+    print: bool,
     /// [R152-3] The folds of the review view of each statement.
-    fold: semilla_transform::ViewFold,
+    fold: semilla_core::treereview::ReviewFold,
     wait: u64,
     port: u16,
 }
@@ -56,20 +58,22 @@ impl App {
                 html,
                 full,
                 folded,
+                print,
                 wait,
                 port,
                 ..
             } => {
                 let fold = match (full, folded) {
-                    (true, _) => semilla_transform::ViewFold::Carried,
-                    (_, true) => semilla_transform::ViewFold::Large,
-                    _ => semilla_transform::ViewFold::default(),
+                    (true, _) => semilla_core::treereview::ReviewFold::Carried,
+                    (_, true) => semilla_core::treereview::ReviewFold::Large,
+                    _ => semilla_core::treereview::ReviewFold::default(),
                 };
                 let options = ReviewOptions {
                     target,
                     md,
                     html,
                     full,
+                    print,
                     fold,
                     wait,
                     port,
@@ -118,6 +122,7 @@ impl App {
             md,
             html,
             full,
+            print,
             fold,
             wait,
             port,
@@ -161,12 +166,18 @@ impl App {
                 }
             }
         };
-        // [R152-3] The review of each statement with the folds of the command, then its terminal
-        // text.
-        if fold != semilla_transform::ViewFold::default() {
-            self.put_tree_views(&set, &mut data.report, fold)?;
+        // [R152-3] The stored review of each statement with the folds of the command.
+        data.report
+            .steps
+            .iter_mut()
+            .filter_map(|step| step.tree.as_mut())
+            .for_each(|form| form.show_fold(fold));
+        // [R152-9] The review of each statement prints on the terminal with no file option; a
+        // file holds it, and the terminal gives the summary lines and the path of the file.
+        let files = md.is_some() || html.is_some();
+        if print || !files {
+            print!("{}", semilla_core::treeform::StepsReview { steps: &data.report.steps }.text());
         }
-        print!("{}", semilla_core::treeform::StepsReview { steps: &data.report.steps }.text());
         // R76.1-1: in the review of a commit, each full-text command names the commit.
         let scoped = |text: String| {
             if key == "session" {
@@ -195,10 +206,10 @@ impl App {
         // or not complete has the exit code 1. The report file is there in each case.
         let result = app::summary_line(&data.report);
         println!("{}", result.lines().next().unwrap_or_default());
-        if (md.is_some() || html.is_some()) && !data.report.accepted {
+        if files && !data.report.accepted {
             return Ok(ExitCode::from(1));
         }
-        if md.is_none() && html.is_none() {
+        if !files {
             let review = self.review_file();
             let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
             println!("semilla review UI: http://{addr}");

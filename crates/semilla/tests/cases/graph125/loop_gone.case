@@ -55,6 +55,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+quality notes: 1 (a note does not change the result)
 review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -4 +9, moved 0, copied 0
 flags: none
 
@@ -70,6 +71,7 @@ step "Read the names with next into one buffer, in place of a for loop."
         src/lib.rs:1 -> 1 fn emit
         -    1  pub fn emit(names: Box<dyn Iterator<Item = String>>, out: &mut Vec<String>) -> Result<(), String> {
         +    1  pub fn emit(mut names: Box<dyn Iterator<Item = String>>, out: &mut Vec<String>) -> Result<(), String> {
+        note: pasted code: statement 1 (intent line 3): the new side writes 12 of its 13 tokens again from its old side (92 %); the longest run (12 tokens, old line 1, new src/lib.rs:1) is `names: Box<dyn Iterator<Item = String>>`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
     [2] replace { for name in names { write(out, &name)?; } Ok(()) } => { let mut buf = String::new(); loop
         { buf.clear(); match names.next() { Some(name) => buf.push_str(&name), None => return Ok(()), }
         write(out, &buf)?; } }

@@ -39,6 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+quality notes: 1 (a note does not change the result)
 review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +1, moved 0, copied 0
 flags: none
 
@@ -57,6 +58,7 @@ step "Filter the words first, and make a string only of each kept word."
       -    2  let names: Vec<String> = words.iter().map(|w| w.to_string()).collect();
       -    3  let alliteration: Vec<String> = names.iter().filter(|n| n.starts_with('a')).cloned().collect();
       +    2  let alliteration: Vec<String> = words.iter().filter(|n| n.starts_with('a')).map(|w| w.to_string()).collect();
+      note: pasted code: statement 1 (intent line 2): the new side writes 21 of its 21 tokens again from its old side (100 %); the longest run (8 tokens, old line 3, new src/lib.rs:2) is `let alliteration: Vec<String> =`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

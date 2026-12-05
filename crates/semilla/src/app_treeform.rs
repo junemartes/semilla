@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::Result;
-use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement, ViewBlock};
+use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement};
 use semilla_core::treeimages::{NodeAt, NodeImages};
 use semilla_core::treejudge::{Judge, Lines, PairPlaces};
 use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
@@ -93,11 +93,15 @@ impl App {
         let (true, Some(frame), Some(pairs)) = (verdict.accepted(), verdict.frame(), verdict.pairs()) else {
             return Err(TreeStep::not_valid(step, file, &verdict));
         };
+        let review = super::treereview::StoredReview { verdict: &verdict };
+        let (notes, notes_line) = review.notes();
         let form = TreeForm {
             path: file.path.clone(),
             result: verdict.result_line().to_string(),
-            statements: TreeStep::numbers(&frame),
-            view: ViewBlock::cut(&verdict.review().unwrap_or_default(), &frame),
+            statements: review.numbers(),
+            review: review.review(),
+            notes,
+            notes_line,
             frame,
             items: TreeStep::items(&pairs),
             ..TreeForm::default()
@@ -113,38 +117,6 @@ impl App {
         );
         self.tree_forms.0.insert(key, checked.clone());
         Ok(checked)
-    }
-
-    /// [R152-3] Puts the review view with the folds of `fold` in the form of each step with a
-    /// tree intent file.
-    pub(crate) fn put_tree_views(&self, set: &ChangeSet, report: &mut semilla_core::Report, fold: semilla_transform::ViewFold) -> Result<()> {
-        report.steps.iter_mut().try_for_each(|report| {
-            let found = set.steps.iter().find(|step| step.index == report.step);
-            let (Some(form), Some(step)) = (report.tree.as_mut(), found) else {
-                return Ok(());
-            };
-            let Some(file) = &step.agent.tree_intent else {
-                return Ok(());
-            };
-            form.view = self.tree_view(step, file, fold)?;
-            Ok(())
-        })
-    }
-
-    /// [R152-3] The review view of one stored step with the folds of `fold`, cut at each
-    /// statement. The check of the library runs again on the stored trees.
-    pub(crate) fn tree_view(&self, step: &Step, file: &IntentFile, fold: semilla_transform::ViewFold) -> Result<Vec<ViewBlock>> {
-        let (old, new) = (self.tree_files(&step.tree_before)?, self.tree_files(&step.tree_after)?);
-        let verdict = semilla_transform::Mapping {
-            old: &old,
-            new: &new,
-            text: &file.text,
-        }
-        .check();
-        let (Some(review), Some(frame)) = (verdict.review_with(fold), verdict.frame()) else {
-            return Err(TreeStep::not_valid(step, file, &verdict));
-        };
-        Ok(ViewBlock::cut(&review, &frame))
     }
 }
 
@@ -184,16 +156,6 @@ impl TreeStep<'_> {
             tree: Some(form),
             ..StepReport::default()
         }
-    }
-
-    /// [R140-2] The number of each statement of the file: the contents of the frame name each
-    /// statement as `[N]` at the start of its line.
-    fn numbers(frame: &str) -> Vec<usize> {
-        let numbers: std::collections::BTreeSet<usize> = frame
-            .lines()
-            .filter_map(|line| line.trim_start().strip_prefix('[')?.split_once("] ")?.0.parse().ok())
-            .collect();
-        numbers.into_iter().collect()
     }
 
     /// The statements and the places of a pair that is not kept, for the judgment. A statement

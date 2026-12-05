@@ -111,6 +111,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+quality notes: 1 (a note does not change the result)
 review: 1 files; 8 statements (add 2, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -9 +11, moved 0, copied 0
 flags: none
 
@@ -206,6 +207,7 @@ step "Move the methods of Cart into the new trait Basket, with tax and price."
           src/lib.rs:27 impl Cart > fn last -> src/lib.rs:38 impl Basket for Cart > fn last
           -   27  self.items.last().copied().unwrap_or(0)
           +   38  tax(self.items.iter().copied().max().unwrap_or(0))
+          note: pasted code: statement 8 (intent line 17): the new side writes 12 of its 23 tokens again from its old side (52 %); the longest run (12 tokens, old line 27, new src/lib.rs:38) is `.copied().max().unwrap_or(0`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

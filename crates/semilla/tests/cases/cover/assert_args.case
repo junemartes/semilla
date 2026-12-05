@@ -64,6 +64,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+quality notes: 1 (a note does not change the result)
 review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -2 +3, moved 0, copied 0
 flags: none
 
@@ -82,6 +83,7 @@ step "Sum copies of the items in a test assertion, and give the assertion a mess
         +   14      6,
         +   15      "the sum"
             16  );
+        note: pasted code: statement 1 (intent line 3): the new side writes 15 of its 22 tokens again from its old side (68 %); the longest run (15 tokens, old line 13, new src/lib.rs:13) is `.copied().sum::<u32>( …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

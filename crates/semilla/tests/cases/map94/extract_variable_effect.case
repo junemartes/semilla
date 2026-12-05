@@ -45,6 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+quality notes: 1 (a note does not change the result)
 review: 1 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
 flags: none
 
@@ -57,6 +58,7 @@ step "Compute the length sum before the push."
   [1] add { let s = v.len() + a as usize; } before { v.push(1); }
       + src/lib.rs:2 fn total
       +    2  let s = v.len() + a as usize;
+      note: possibly moved: statement 1 (intent line 2): statement 2 (intent line 3) removes `v.len() + a as usize` (9 tokens) at old src/lib.rs:3, and this statement writes it again at src/lib.rs:2: the code possibly moved; say `move` (or an `add` with a hole `$a` and an inner `move { … } to $a`)
   [2] replace { v.len() + a as usize } => { s }
       src/lib.rs:3 -> 4 fn total
       -    3  keep(v.len() + a as usize)
