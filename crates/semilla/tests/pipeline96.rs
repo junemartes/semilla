@@ -254,7 +254,10 @@ fn the_compare_of_expanded_code_computes_each_item_range_one_time_and_a_stored_s
     // item range of a virtual crate.
     assert_eq!(count(&err, "the compare of the expanded code", "times"), 1, "{err}");
     assert_eq!(count(&err, STORED, "computed"), 1, "{err}");
-    assert_eq!(count(&err, PLACES, "line indexes"), 30, "{err}");
+    // The crate has one file and two units (the library and its test unit), so each side of each
+    // unit has one line index: 4. The line of each call place, each definition place, and each
+    // note, and the item range of an attribute input, come from that index.
+    assert_eq!(count(&err, PLACES, "line indexes"), 4, "{err}");
     assert_eq!(count(&err, PLACES, "item ranges"), 24, "{err}");
     // R127-7: the same step again reads the outcome of the compare from the store: no compare and
     // no item range. [R147-3] No reader of a stored outcome puts lines of expanded code under the

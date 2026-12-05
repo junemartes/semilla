@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 
 use super::class::Changed;
-use super::{Call, Lines, Side};
+use super::{Call, Side};
 
 /// [R147-2] The kind of a direct change of a macro call.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -113,8 +113,7 @@ impl Changed {
             .record
             .expansion(call.top)
             .filter(|expansion| matches!(expansion.k.as_str(), "attr" | "derive"))
-            .and_then(|_| found.item(file, *start, *end))
-            .and_then(|item| Lines::item(found.tree, item));
+            .and_then(|_| found.item(file, *start, *end));
         std::iter::once((*start, *end)).chain(item).map(|range| (file.clone(), range)).collect()
     }
 

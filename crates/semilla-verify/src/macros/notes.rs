@@ -18,13 +18,13 @@ impl Outcome {
     /// [R147-4] [R147-5] Gives the compiled causes the changed pairs of calls, and each compiled
     /// difference of a made body the index of its changed pair (none when its expansion is
     /// equal). `bodies` has the macro calls of each made body by its name.
-    pub(crate) fn judge(&self, bodies: &[crate::BodyComparison], trees: [&semilla_syntax::Workspace; 2], compiled: &mut CompiledCauses) {
+    pub(crate) fn judge(&self, bodies: &[crate::BodyComparison], compiled: &mut CompiledCauses) {
         let mut calls: Vec<ChangedCall> = Vec::new();
         let index: Vec<usize> = self
             .calls
             .iter()
             .map(|result| {
-                let changed = result.changed_call(trees);
+                let changed = result.changed_call();
                 calls.iter().position(|known| *known == changed).unwrap_or_else(|| {
                     calls.push(changed);
                     calls.len() - 1
@@ -63,7 +63,7 @@ impl CallResult {
     }
 
     /// [R147-5] The entry of the pair for the note of the judgment.
-    fn changed_call(&self, trees: [&semilla_syntax::Workspace; 2]) -> ChangedCall {
+    fn changed_call(&self) -> ChangedCall {
         let (place, expansion) = match &self.places {
             [Some(old), Some(new)] if old == new => (new.clone(), "changed"),
             [Some(old), Some(new)] => (format!("{new} (old: {old})"), "changed"),
@@ -84,13 +84,13 @@ impl CallResult {
         let lines = [0, 1]
             .into_iter()
             .filter_map(|side| {
-                let (file, start, end) = self.ranges[side].as_ref()?;
-                let text = trees[side].rust_files.get(file)?;
+                let (file, ..) = self.ranges[side].as_ref()?;
+                let (first, last) = self.lines[side]?;
                 Some(semilla_core::treejudge::Lines {
                     old: side == 0,
                     file: file.clone(),
-                    first: super::Lines::pos(text, *start).0,
-                    last: super::Lines::pos(text, *end).0,
+                    first,
+                    last,
                 })
             })
             .collect();

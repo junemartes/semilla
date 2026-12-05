@@ -122,7 +122,6 @@ struct Call {
 /// The record of one unit of one version, with its calls.
 struct Side<'a> {
     record: MacroRecord,
-    tree: &'a Workspace,
     /// [R147-3] The expansion record of the driver for the unit: the made items and the context
     /// of each call.
     list: &'a [Expansion],
@@ -188,14 +187,14 @@ impl<'a> FileIndex<'a> {
         start + rest.char_indices().nth(column).map_or(rest.len(), |(at, _)| at)
     }
 
-    /// The innermost item that holds a byte range: the first of the smallest in the order of
-    /// the item tree.
-    fn item(&self, start: usize, end: usize) -> Option<&'a semilla_syntax::Item> {
+    /// The byte range of the innermost item that holds a byte range: the first of the smallest
+    /// in the order of the item tree.
+    fn item(&self, start: usize, end: usize) -> Option<(usize, usize)> {
         self.items
             .iter()
             .filter(|(from, to, _)| *from <= start && end <= *to)
             .min_by_key(|(from, to, _)| to - from)
-            .map(|(_, _, item)| *item)
+            .map(|(from, to, _)| (*from, *to))
     }
 }
 
@@ -218,6 +217,9 @@ pub struct CallResult {
     /// The file and the byte range of the call in each version: one call of the source has
     /// one range in each unit that builds it.
     pub(crate) ranges: [Option<(String, usize, usize)>; 2],
+    /// [R127-1] The first and the last line of the range of the call in each version, from the
+    /// line index of its file in the compare.
+    pub(crate) lines: [Option<(usize, usize)>; 2],
     /// [R147-2] The statements of the tree intent file that change the call directly.
     pub direct: Vec<Direct>,
     /// [R147-3] The items that the call makes: new, removed, and kept.
@@ -233,15 +235,10 @@ pub struct CallResult {
     pub definitions: Vec<String>,
 }
 
-/// The source places of a tree: the byte offset and the line and column of a place.
+/// The source places of a tree: the byte range of an item.
 pub(crate) struct Lines;
 
 impl Lines {
-    /// The line (from 1) and the column (in characters, from 0) of a byte offset.
-    pub(crate) fn pos(text: &str, offset: usize) -> Pos {
-        FileIndex::new(text).pos(offset)
-    }
-
     /// The byte range of an item in its file.
     pub(crate) fn item(tree: &Workspace, item: &semilla_syntax::Item) -> Option<(usize, usize)> {
         Some(FileIndex::new(tree.rust_files.get(&item.file)?).range(item))
@@ -276,13 +273,7 @@ impl<'a> Side<'a> {
             })
             .collect();
         let files = FileIndex::of_tree(tree);
-        Side {
-            record,
-            tree,
-            list,
-            calls,
-            files,
-        }
+        Side { record, list, calls, files }
     }
 
     /// The expansion of the call in the source of a region.
@@ -290,9 +281,21 @@ impl<'a> Side<'a> {
         record.chain(region.x).first().copied().unwrap_or(region.x)
     }
 
-    /// The innermost item of the tree that holds a byte range of a file.
-    fn item(&self, file: &str, start: usize, end: usize) -> Option<&'a semilla_syntax::Item> {
+    /// The byte range of the innermost item of the tree that holds a byte range of a file.
+    fn item(&self, file: &str, start: usize, end: usize) -> Option<(usize, usize)> {
         self.files.get(file)?.item(start, end)
+    }
+
+    /// [R127-1] The line (from 1) of a byte offset of a source file, from the line index of the
+    /// side.
+    fn line(&self, file: &str, offset: usize) -> Option<usize> {
+        Some(self.files.get(file)?.pos(offset).0)
+    }
+
+    /// The first and the last line of the range of a call.
+    fn lines(&self, call: &Call) -> Option<(usize, usize)> {
+        let (file, start, end) = call.place.as_ref()?;
+        Some((self.line(file, *start)?, self.line(file, *end)?))
     }
 
     /// The kind of the expansion of a call and the name of its macro.
@@ -303,7 +306,7 @@ impl<'a> Side<'a> {
     /// The source place of a call in plain words: `FILE:LINE`.
     fn place_text(&self, call: &Call) -> Option<String> {
         let (file, start, _) = call.place.as_ref()?;
-        Some(format!("{file}:{}", Lines::pos(&self.tree.rust_files[file], *start).0))
+        Some(format!("{file}:{}", self.line(file, *start)?))
     }
 
     /// The digests of the regions of a call.

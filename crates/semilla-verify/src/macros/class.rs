@@ -15,7 +15,7 @@ use semilla_core::treejudge::PairPlaces;
 use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_syntax::Workspace;
 
-use super::{Call, Lines, Side};
+use super::{Call, Side};
 
 /// The changed byte ranges of each file of one side, each with the statements of its pair.
 pub(super) type Ranges = BTreeMap<String, Vec<((usize, usize), Vec<usize>)>>;
@@ -183,7 +183,7 @@ impl Changed {
     fn definition_place(found: &Side<'_>, definition: &Definition) -> Option<String> {
         let place = definition.s?;
         let file = found.record.file(place)?;
-        Some(format!("{file}:{}", Lines::pos(found.tree.rust_files.get(file)?, place.1).0))
+        Some(format!("{file}:{}", found.line(file, place.1)?))
     }
 
     /// [R147-3] Each definition of the chain of a pair of calls that is not equal in the two

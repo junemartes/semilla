@@ -145,6 +145,7 @@ fn a_stored_outcome_reads_back_with_the_same_calls() {
             kind: "bang".into(),
             places: [Some("src/lib.rs:4".into()), Some("src/lib.rs:5".into())],
             ranges: [Some(("src/lib.rs".into(), 30, 40)), Some(("src/lib.rs".into(), 31, 41))],
+            lines: [Some((4, 4)), Some((5, 5))],
             direct: vec![Direct {
                 statement: 2,
                 kind: DirectKind::Definition("demo::make".into()),

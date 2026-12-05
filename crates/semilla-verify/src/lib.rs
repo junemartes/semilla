@@ -1331,7 +1331,7 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut plain));
         // [R147-4] [R147-5] The changed pairs of macro calls and the call of each made body.
         if let (Some(macros), Some(compiled)) = (plain.macros.as_deref(), plain.report.compiled.as_mut()) {
-            macros.judge(&plain.bodies, [input.before, input.after], compiled);
+            macros.judge(&plain.bodies, compiled);
         }
         return plain;
     }
