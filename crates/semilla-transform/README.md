@@ -2595,3 +2595,66 @@ by chance.
   7 and 7b, point 8, and group C: the part stopped at the limit of its context.
 - A scope that names a macro call (`except in macro { NAME }`): a local scope names the
   statement that holds the call, which is enough to leave one site out.
+
+## The exact rule (a measure)
+
+The exact rule asks whether the text of each statement states the change exactly. The check
+does not use it: the command `exact` only reports it. The check of a file, its answers, and
+each other command do not change.
+
+```
+spike-transform exact OLD_DIR NEW_DIR FILE              # each statement, then the summary
+spike-transform exact --form OLD_DIR NEW_DIR FILE OUT   # the exact forms; OUT: the file with each accepted form
+```
+
+### The definitions
+
+- E1, a hole stands for code that stays. The token origins give, for each statement, the
+  tokens of the new tree that it makes and the tokens of the old tree that it removes. A
+  made token is WRITTEN when one longest common run of the made tokens and of the tokens of
+  the new side outside the holes (once for each site) pairs it. A removed token is written
+  when one longest common run with the tokens of the old side outside the holes pairs it.
+  One longest common run of the made tokens and of the removed tokens of the statement pairs
+  the tokens that STAY. A made token that is not written and does not stay is a HIDDEN new
+  token: the check fills it from the new tree (`…`, `replace fn`, `doc`, the head of an
+  extract). A removed token that is not written and does not stay is a hidden removed token.
+  A `,` is never hidden: the `,` after a list element follows the element.
+  A token that a different (inner) statement makes or removes is a token of that statement.
+- E2, the text of a command is the change. A pair of the run of the tokens that stay with a
+  written side is a PASTED token: the statement writes code that stays. A locator (a scope,
+  an anchor, a pattern token that stays) removes no token, so it is never pasted.
+- E3, code outside the diff. A fit of the old pattern of a statement (with its holes, as a
+  node or as a list element, in each Rust file of the old tree, with no scope) is outside the
+  diff when each of its tokens stays at its place and no edit holds a token of it. The count
+  has two parts: in a file that the statement changes, and in a different file.
+- Variant N: a statement that names a whole new or removed item or file (`add fn f`,
+  `add impl { T }`, `add file "P"`, `remove fn f`, `remove file "P"`) has no hidden token.
+  Variant L: its tokens count as hidden tokens.
+- A statement is EXACT (by a variant) when it has no hidden token, no pasted token, and no fit
+  outside the diff in a file that it changes.
+
+A minimal pair (`let b = g(a, 2);` becomes `let b = g(a, 3);`):
+`replace { let b = g(a, 2); } => { let b = …; }` hides `3` and pastes `let b =`;
+`replace { 2 } => { 3 }` is exact when no other `2` of its files stays.
+
+### The output
+
+- One line for each statement: its kind, its sites, the hidden new and removed tokens with
+  their lines, the pasted tokens, the fits outside the diff, `exact N` and `exact L`, and the
+  kind of what is hidden: `a-edit-new-side` (the new side of a `replace` or a `rewrite`, a
+  `replace fn`), `b-add-run` (an `add { … }`), `c-carried` (a move, an extract, a `wrap`, a
+  `rename`), `doc` (a `doc` or a text from the new tree), `whole-item` (variant L only).
+- The summary lines start with `exact`: the counts of the statements, of the tokens, of the
+  changed lines of the Rust files (a line diff of each file), and of the changed lines that
+  hold a hidden token (variant N and variant L).
+
+### The exact form
+
+`exact --form` writes, for each statement with a hidden token (variant N) with no inner
+statement and one site, the same command with the code of its site written out: a `replace`
+(also for a `rewrite` and a `replace fn`) of the old text of its edit with the new text from
+its first to its last made token or image, an `add` of the new text with its anchor, or a
+`remove` of the old text. `refine` then gives each coarse statement its finer form. A group
+of forms whose file the check accepts is accepted; else each half is tried, down to one form.
+A statement with inner statements, two sites, or no old pattern (`doc`, a move) gets no form:
+the output names it as a proposal to state the hidden code with inner statements.

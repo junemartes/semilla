@@ -186,6 +186,20 @@ impl Verdict<'_> {
         (!edits.is_empty()).then(|| crate::refine::Refine { text: self.mapping.text }.apply(edits))
     }
 
+    /// The measure of the exact rule, when the result equals the new tree: for each statement
+    /// its hidden tokens, its pasted tokens, and its sites outside the diff (see "The exact
+    /// rule" in `README.md`).
+    #[must_use]
+    pub fn exact(&self) -> Option<crate::Exact> {
+        let pairs = self.checked.pairs.as_ref()?;
+        let census = crate::exact::Census {
+            pairs,
+            trees: (self.mapping.old, self.mapping.new),
+            text: self.mapping.text,
+        };
+        Some(census.run())
+    }
+
     /// The measure of the mapping, when the result equals the new tree.
     #[must_use]
     pub fn measure(&self) -> Option<String> {

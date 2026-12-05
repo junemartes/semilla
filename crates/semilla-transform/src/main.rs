@@ -29,8 +29,15 @@
 //! - `notes OLD_DIR NEW_DIR FILE` prints the quality notes of an accepted file: what a reviewer
 //!   of the file does not see (see "Part 39" in `README.md`). `check` prints them after the
 //!   measure, with their count at the end of the result line.
+//! - `exact OLD_DIR NEW_DIR FILE` prints the measure of the exact rule of an accepted file:
+//!   for each statement its hidden tokens, its pasted tokens, and its sites outside the diff
+//!   (see "The exact rule" in `README.md`). `exact --form OLD_DIR NEW_DIR FILE OUT` prints the
+//!   exact form of each statement with a hidden token and writes the file with each form that
+//!   the check accepts to OUT. The check of a file does not change.
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
+
+mod exactcmd;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -63,13 +70,24 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform exact [--form] OLD_DIR NEW_DIR FILE [OUT] | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
                 .to_string();
         match args {
             [name, old, new, intent]
                 if matches!(
                     name.as_str(),
-                    "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review" | "nodes" | "lines" | "origins" | "refine" | "notes"
+                    "check"
+                        | "check-all-files"
+                        | "inventory"
+                        | "result"
+                        | "pairs"
+                        | "review"
+                        | "nodes"
+                        | "lines"
+                        | "origins"
+                        | "refine"
+                        | "notes"
+                        | "exact"
                 ) =>
             {
                 Ok(Command::new(name, (old, new), Some(intent)))
@@ -92,6 +110,10 @@ impl Command {
                 ..Command::new(name, (old, new), Some(intent))
             }),
             [name, old, new, intent, out] if name == "refine" => Ok(Command {
+                out: Some(PathBuf::from(out)),
+                ..Command::new(name, (old, new), Some(intent))
+            }),
+            [name, flag, old, new, intent, out] if name == "exact" && flag == "--form" => Ok(Command {
                 out: Some(PathBuf::from(out)),
                 ..Command::new(name, (old, new), Some(intent))
             }),
@@ -134,6 +156,14 @@ impl Command {
             "notes" => Ok(Command::notes(&mapping.check())),
             "origin" => Ok(self.origin(&mapping.check(), &Places { old: &old, new: &new })),
             "refine" => self.refine((&old, &new), text),
+            "exact" => {
+                let run = exactcmd::ExactRun {
+                    old: &old,
+                    new: &new,
+                    text: &text,
+                };
+                self.out.as_ref().map_or_else(|| Ok(run.census()), |out| run.forms(out))
+            }
             "result" => {
                 mapping.result().iter().for_each(|(path, text)| print!("=== {path}\n{text}\n"));
                 Ok(true)
