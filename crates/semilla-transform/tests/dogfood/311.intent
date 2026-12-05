@@ -1,0 +1,460 @@
+step "The rename map keeps only the item paths of the pairs of the tree intent file, because no claim declares renames of words, of fields, or of sites now." {
+    file "crates/semilla-syntax/src/diff.rs" {
+        doc file "crates/semilla-syntax/src/diff.rs"
+        doc struct Renames
+        doc field items
+        remove { pub idents: … pub followed: BTreeMap<String, BTreeMap<String, usize>> }
+        remove struct SiteCount
+        remove impl { Renames }
+    }
+    file "crates/semilla-syntax/src/lib.rs" {
+        in use { diff::{Renames, SiteCount} } { remove { SiteCount } }
+        remove fn renames_reach_inside_groups
+    }
+}
+
+step "The check starts with an empty rename map, so the builders of the rename map of the claims (`checks::renames`, `moved_impls`) and the site table (`sites::resolve`) go." {
+    file "crates/semilla-verify/src/checks.rs" {
+        remove fn moved_impls
+        remove fn renames
+        remove fn impl_method_of
+        remove fn parent
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        in fn verify_core {
+            comment "// 1. The renames from the identity claims." => "// 1. The rename map of the step: the pairs of its tree intent file fill it below."
+            in let renames { replace { checks::renames(step, input.before) } => { semilla_syntax::Renames::default() } }
+            remove { sites::resolve(&mut renames, input.before, input.after); }
+        }
+    }
+    file "crates/semilla-verify/src/sites.rs" {
+        doc file "crates/semilla-verify/src/sites.rs"
+        in use { semilla_syntax::sites::{Place, PlaceKind, ROOT, places} } { remove { Place } }
+        remove { mod resolve; }
+        remove { pub use resolve::resolve; }
+        remove struct Rule
+        remove enum NameKind
+        remove enum Class
+        remove fn without_twin
+        remove fn is_method
+        remove fn of_kind
+        remove fn texts
+        remove fn self_type
+        remove fn resolve in impl { Scope<'a> }
+        remove fn classify
+        remove fn classify_decl
+        remove fn classify_qualified_path
+        remove fn sure_rule
+    }
+    remove file "crates/semilla-verify/src/sites/resolve.rs"
+}
+
+step "The readers of the renames of words, of fields, and of sites go: the remove-if check compares the plain texts, and a body has no rename entry (R124-9)." {
+    file "crates/semilla-verify/src/checks.rs" {
+        in fn check_remove_if {
+            in stmt { if actual != … } { replace { actual } => { actual.as_ref() } }
+            rewrite { context.renames.apply(&at.item, $t) } => { $t }
+            remove { let apply = |text: &str| context.renames.apply(&at.item, text); }
+            rewrite { apply(&$a.text) } => { $a.text.clone() }
+        }
+    }
+    file "crates/semilla-verify/src/positions/state.rs" {
+        remove { let rename_fact = …; … for (old, new) in &renames.fields { … } }
+    }
+    file "crates/semilla-verify/src/flow.rs" {
+        in struct BodyResult { remove { renamed: Option<String> } }
+    }
+    file "crates/semilla-verify/src/flow/graphs.rs" {
+        remove { let renamed = old_item.as_deref().and_then(|old| rename_entry(outcome, old)); }
+        replace { Some(mut result) } => { Some(result) }
+        remove { result.renamed = renamed; }
+        remove { renamed: None }
+        remove fn rename_entry
+        doc fn plain
+        rewrite { match &result.renamed { Some(entry) => { $..x } None => $b, } } => { $b; }
+    }
+}
+
+step "The oracle, the store, and the driver keep no list of the expanded items and no body sites, because no tree step reads them." {
+    file "crates/semilla-mir/src/made.rs" {
+        text "The driver writes each item with that place. Semilla puts an item under a\nmacro call if the place is in the source range of the call." => "The front end record (`front.rs`) gives each item with that place."
+        in struct MadeItem {
+            remove { serde::Serialize }
+            remove { pub expanded: bool … pub text: String }
+            remove { pub public: bool … pub owner: String }
+        }
+        doc fn collect
+        rewrite { &krate.items, "", &mut out } => { &krate.items, &mut out }
+        in fn walk {
+            remove { module: &str }
+            remove { let inner = match &item.kind { … }; … let text = text.unwrap_or_else(|cause| crate::pretty::not_known(&cause)); }
+            remove { expanded: item.span.from_expansion(), module: module.to_string(), text }
+            remove { public: false, owner: String::new() }
+            replace { Some((crate::pretty::ty(&value.self_ty).unwrap_or_else(|cause| crate::pretty::not_known(&cause)), &value.items,)) } => { Some(&value.items) }
+            replace { Some((value.ident.to_string(), &value.items)) } => { Some(&value.items) }
+            replace { if let Some((owner, list)) = assoc { … } } => { let made = …; out.extend(…); }
+            replace { if let Some((name, inner)) = inner { … } } => { if let ItemKind::Mod(_, _, ModKind::Loaded(inner, ..)) = &item.kind { … } }
+        }
+        remove fn finish
+    }
+    file "crates/semilla-mir/src/main.rs" {
+        in struct BodyRecord { remove { site: Option<(String, usize, usize)> } }
+        remove { unit.unit.made = self.made.take().and_then(|items| guarded(|| made::finish(tcx, items))); }
+        in struct UnitRecord { remove { made: Option<Vec<made::MadeItem>> } }
+        in fn unit_record { remove { made: None } }
+        remove fn body_site
+        rewrite { site: None, } => { }
+        in struct Places { remove { site: Option<(String, usize, usize)> } }
+        remove { let site = if level == Level::N0 { … } else { None }; }
+        rewrite { $keep1, site, } => { $keep1, }
+    }
+    file "crates/semilla-normal/src/lib.rs" {
+        remove { pub struct MadeItem … pub fn read_made }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        remove { pub mod made; }
+        in trait BodyOracle { remove fn tests remove fn made }
+    }
+    remove file "crates/semilla-verify/src/made.rs"
+    file "crates/semilla/src/app.rs" {
+        in impl { semilla_verify::BodyOracle for Guard<'_> } { remove fn tests remove fn made }
+    }
+    file "crates/semilla/src/oracle.rs" {
+        in impl { BodyOracle for NormalOracle } { remove fn tests remove fn made }
+    }
+    file "crates/semilla/src/recstore.rs" {
+        in trait RecordStore { remove fn made }
+        in struct Memory { remove { made: BTreeMap<FolderKey, Option<Arc<semilla_normal::Made>>> } }
+        in impl { RecordStore for FileStore } { remove fn made }
+        remove { memory.made.retain(|(path, _), _| path != folder); }
+        remove { const MADE_UNIT: &str = …; }
+        remove fn the_expanded_items_of_a_folder_are_read_one_time
+        remove fn a_folder_that_a_build_makes_again_has_its_new_expanded_items
+    }
+}
+
+step "A fact has no symbol links (`through`), because only the edit list made them." {
+    file "crates/semilla-core/src/report.rs" {
+        in struct Fact { remove { pub through: … } }
+    }
+    rewrite { through: BTreeMap::default(), } => { }
+    file "crates/semilla-verify/src/causes.rs" {
+        doc fn edit in impl { Causes<'_> }
+        rewrite { $a && !key.listed(fact.through.values().flatten()) } => { $a }
+        remove fn names
+        replace { Self::names(fact, changed, key) } => { changed.used_by(key) }
+    }
+    file "crates/semilla-verify/src/edits.rs" {
+        in struct Joined { remove { through: std::collections::BTreeMap<String, Vec<String>> } }
+        remove { through: members.iter().fold(std::collections::BTreeMap::new(), |links, index| { … }) }
+        remove fn links
+        remove { fact.through = Self::links(std::mem::take(&mut fact.through), &self.through); }
+    }
+    file "crates/semilla-verify/src/flow/graphs.rs" {
+        remove { link_readers(&results, &mut outcome.report.facts); }
+        remove fn link_readers
+    }
+    file "crates/semilla-verify/src/views.rs" {
+        remove { const THROUGH_LIMIT: usize = 3; }
+    }
+    file "crates/semilla-verify/src/views/factlines.rs" {
+        in use { super::{DOC_TEST_LINES, EQUAL_SITES, Shared, THROUGH_LIMIT, body_list, fit_line, id_list, in_order, is_spotlight_line, shared_text, step_text_command} } { remove { THROUGH_LIMIT } }
+        remove { if !fact.through.is_empty() { … } }
+    }
+    file "crates/semilla-verify/src/tests120.rs" {
+        doc fn entry
+        in fn entry { remove { through: &[&str] } remove { through: through.iter() … .collect() } }
+        rewrite { entry($a:tt $..b, &[$..c]) } => { entry($a $..b) }
+        in fn an_indirect_difference_names_the_entries_of_the_items_that_it_uses_and_never_an_entry_with_no_code {
+            add { changed: vec![changed(Some("depot::Tool::a"), Some("depot::Tool::a"))] … uses: [["depot::Tool::a".to_string()].into(), ["depot::Tool::a".to_string()].into()] } after { facts: … }
+            add { check.changed.clear(); } after { check.facts.remove(0); }
+        }
+    }
+}
+
+step "The MIR map counts keep only the map errors and the causes of the kept rules, because the edit counts came from the edit list." {
+    file "crates/semilla-core/src/report.rs" {
+        in struct MirMapCounts { remove { pub doubt: usize … pub mapper_skipped: Vec<String> } }
+        doc field causes in struct MirMapCounts
+        doc const CAUSES
+        in const CAUSES { remove { "rule 1", "rule 1b", "link", "dependence", } remove { "region", "counterpart", } }
+        in fn line {
+            replace { "MIR map: {} map error(s); {} edit(s) own a changed MIR element; {} edit(s) with equal code in a changed body; {} edit(s) with the doubt rule" } => { "MIR map: {} map error(s)" }
+            remove { self.owners, self.equal, self.doubt }
+            remove { if self.linked > 0 { … } }
+            remove { if self.checked > 0 { … } … if !self.mapper_skipped.is_empty() { … } }
+        }
+    }
+    file "crates/semilla-verify/src/mirmap.rs" {
+        in arm { Cause::Jump } { replace { 4 } => { 0 } }
+        in arm { Cause::Glue } { replace { 5 } => { 1 } }
+        in arm { Cause::Nothing } { replace { 8 } => { 2 } }
+    }
+}
+
+step "The review data has no fact sources, and the short report shows the content of a fact, because no tree step writes the fact sources." {
+    file "crates/semilla-ui/src/export.rs" {
+        remove fn fact_diff
+        remove fn dedent
+        doc fn fact_items
+    }
+    file "crates/semilla-ui/src/export/fact_item.rs" {
+        add comment "// The short report shows the content of a fact (no compare result hides it, design\n// 35.7). A derived rename or move has no diff: its text gives the change in full." before { let diff = … }
+        replace { self.model.fact_diff(view).or_else(|| fact.content.clone().filter(|_| fact.build_code_change)) } => { fact.content.clone().filter(|_| fact.part != "identity" || fact.build_code_change) }
+    }
+    file "crates/semilla-ui/src/fixture.rs" {
+        remove { fact_sources: BTreeMap::default() }
+    }
+    file "crates/semilla-ui/src/lib.rs" {
+        remove { pub fact_sources: BTreeMap<String, SourcePair> }
+    }
+    file "crates/semilla/src/app.rs" {
+        remove { fact_sources: BTreeMap::new() }
+    }
+    file "crates/semilla-ui/tests/export.rs" {
+        remove { fact_sources: std::collections::BTreeMap::default() }
+        in fn the_short_report_shows_each_fact_one_time {
+            remove { let step = data.report.steps[0].step; }
+            add { let with_content = |mut fact: semilla_core::Fact, content: &str| { … }; }
+            wrap { fact("f1", … "changed statement `let total = …`",) } => { with_content(…, "-let total =\n-    old_sum(items);\n+let total =\n+    new_sum(items);") }
+            wrap { fact("f2", … "changed statement `let name = …`",) } => { with_content(…, "-let name =\n-    NEUTRAL_OLD;\n+let name =\n+    NEUTRAL_NEW;") }
+            remove { let pair = …; … data.fact_sources.insert(format!("{step}:shop_core::helper/S0"), …); }
+        }
+    }
+}
+
+step "The flow report has no `equivalence:` lines, so the rules that read them (R123-2, R123-4, R123-6, R123-7, R128-12) and the lint level places of the name index go." {
+    file "crates/semilla-core/src/report.rs" {
+        in struct FlowReport { remove { pub equivalence: … } }
+    }
+    file "crates/semilla-verify/src/equiv/run.rs" {
+        remove { flow.equivalence = BTreeMap::new(); }
+    }
+    file "crates/semilla-ui/src/export/fact_item.rs" {
+        remove { for line in flow.and_then(|flow| flow.equivalence.get(&fact.id)).into_iter().flatten() { … } }
+    }
+    file "crates/semilla-verify/src/views/factlines.rs" {
+        remove { for line in flow.equivalence.get(&fact.id).into_iter().flatten() { … } }
+    }
+    file "crates/semilla-core/src/namerec.rs" {
+        remove { lint_levels: BTreeMap<String, Vec<(usize, usize)>> }
+        remove { unit.add_places(&record.l, &mut self.lint_levels); }
+        rewrite { $a.chain(self.lint_levels.values_mut()) } => { $a }
+        remove fn lint_level_at
+        remove { assert!(index.lint_level_at("src/lib.rs", 41, 50)); … assert!(!index.lint_level_at("src/other.rs", 41, 50)); }
+    }
+    file "crates/semilla-verify/src/diffmap.rs" {
+        remove { pub(crate) const SAME_WORDS: &str = "equal MIR"; }
+    }
+    file "crates/semilla-verify/src/diffmap/inner.rs" {
+        doc file "crates/semilla-verify/src/diffmap/inner.rs"
+        in use { semilla_core::{Category, Compare, EntryKind, Fact, Position} } { remove { EntryKind } }
+        remove { mod other; }
+        remove { const EQUAL_BODY: &str = "equivalent"; … pub(crate) const RULE_LINT_LEVEL: &str = "R123-7"; }
+        comment "[R123-4] An entry with no MIR element of its own has no compare" => ""
+        rewrite { $a || (fact.compare == Compare::CodeDifferent && fact.check.contains(OWN_CODE_WORDS)) } => { $a }
+        remove { let flow = outcome.report.flow.as_ref(); for fact in &mut outcome.report.facts { Self::kept_text(fact, flow); } }
+        remove fn kept_text
+        in fn note {
+            remove { let line = outcome … ; }
+            comment "[R123-8] A `use` line that gives the same names" => "// The step has no compare of the body that holds a node (no `equivalence:` line). So a\n// `use` line that gives the same names (R123-8) and a node that owns no MIR element have\n// no note."
+            in stmt { if fact.check.starts_with(imports::SAME_NAMES) } {
+                wrap { fact.check.starts_with(imports::SAME_NAMES) } => { … || fact.check.contains(OWN_CODE_WORDS) }
+                replace { return line.map(|line| { … }); } => { return None; }
+            }
+            remove { if fact.check.contains(OWN_CODE_WORDS) { … } … if let Some(line) = line.filter(|line| !pair && changes(line)) { … } }
+        }
+        remove fn lint_levels_only
+    }
+    remove file "crates/semilla-verify/src/diffmap/inner/other.rs"
+}
+
+step "The similarity of two items and the pair threshold go, because no step derives a pair from two similar items now." {
+    file "crates/semilla-verify/src/hints.rs" {
+        doc file "crates/semilla-verify/src/hints.rs"
+        remove fn similarity
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        remove { pub const PAIR_THRESHOLD: f64 = 0.7; }
+    }
+    file "crates/semilla-verify/src/tests.rs" {
+        remove { const PAIR_BEFORE: &str = …; }
+        remove fn similarity_ignores_the_item_name
+    }
+}
+
+step "The case runner has no check `no_syntax_match`, because a step with no tree intent file has no check." {
+    file "crates/semilla/tests/cases.rs" {
+        remove { "no_syntax_match" }
+        doc fn tree_case
+        in let { ((readers, review), matched) } {
+            rewrite { ($p, matched) } => { $p }
+            rewrite { ($a, tree.match_problems()?) } => { $a }
+        }
+        remove { for problem in matched { … } }
+    }
+    file "crates/semilla/tests/casetree/mod.rs" {
+        doc file "crates/semilla/tests/casetree/mod.rs"
+        remove { const MATCH_RUNS: &str = "the syntax match of Semilla"; }
+        remove fn match_problems
+    }
+}
+
+step "The new map `PairMap` holds the places of the pairs of the tree intent file: the place type, the place list, and the look-ups of the pairs move into it from `MirMap`, so the owner rule of `MirMap` reads no changed node." {
+    file "crates/semilla-verify/src/mirmap.rs" {
+        doc file "crates/semilla-verify/src/mirmap.rs"
+        add { pub(crate) use pairs::PairMap; } after { mod pairs; }
+        doc struct MirMap
+        doc fn new in impl { MirMap<'a> }
+        remove { places: [BTreeMap::new(), BTreeMap::new()], }
+        remove fn holder
+    }
+    move { #[derive(Clone)] struct EditPlace … } to after { use super::{EditPlace, MirMap}; } {
+        rename struct EditPlace => PairPlace
+        replace { edit } => { /// The index of the pair.
+            pair }
+        remove { #[derive(Clone)] }
+        text "The place of an edit node on one side." => "The place of the node of a pair on one side."
+        remove { jump: bool }
+    }
+    file "crates/semilla-verify/src/mirmap/pairs.rs" {
+        add { use crate::MirPlace; } after { use semilla_syntax::tree::Pos; }
+        in use { super::{EditPlace, MirMap} } { replace { EditPlace } => { Mapped } }
+        add struct PairMap before { struct PairSides … }
+        in fn places { rename EditPlace => PairPlace rename field edit => pair }
+        remove { jump: false }
+        rewrite { impl<$l> MirMap<'a> } => { impl<$l> PairMap<'a> }
+        rewrite { pub fn of_pairs } => { pub(crate) fn of_pairs }
+        in fn of_pairs {
+            replace { -> MirMap<'a> } => { -> PairMap<'a> }
+            replace { MirMap { places: $p, ..$b } } => { PairMap { map: $b, places: $p, } }
+        }
+        in fn pair_in_body { replace { self.sides } => { self.map.sides } }
+    }
+    move { places: [BTreeMap<String, Vec<EditPlace>>; 2] } to struct PairMap {
+        text "The edit places of each side, by file." => "The places of the pairs on each side, by file."
+        rename EditPlace => PairPlace
+    }
+    move { pub(crate) fn edits_at … } to after { pub fn of_pairs … } {
+        text "The edits of pass A around the node of a place on one side: the smallest edit\nwhose node holds it (`None` for a node in no changed node), and the edits whose nodes are\ninside it. " => "The pairs around the node of a place on one side: the smallest pair whose node\nholds it (`None` for a node in no changed node), and the pairs whose nodes are inside it.\n"
+        replace { self.node } => { self.map.node }
+    }
+    move { fn owner(&self, side: usize, node: &Mapped) -> Option<usize> { … } } to after { pub(crate) fn edits_at … } {
+        text "The smallest edit whose" => "The smallest pair whose"
+        rename field edit => pair
+    }
+    inline fn owner_place in impl { MirMap<'a> } in file "crates/semilla-verify/src/mirmap.rs" into { self.owner_place(side, node) } {
+        remove { .filter(|place| !place.jump) }
+    }
+    move { fn inner(&self, side: usize, node: &Mapped) -> Vec<usize> { … } } to after { fn owner(&self, side: usize, node: &Mapped) -> Option<usize> { … } } {
+        text "The edits whose nodes are inside" => "The pairs whose nodes are inside"
+        rename field edit => pair
+        rewrite { !place.jump && $a } => { $a }
+    }
+}
+
+step "The graph compare and the reasons of a point pair use `PairMap`, also for a step with no pair." {
+    file "crates/semilla-verify/src/flow/graphs.rs" {
+        in struct BodyPass { rewrite { crate::mirmap::MirMap<$l> } => { crate::mirmap::PairMap<$l> } }
+        in let map { replace { match &outcome.report.tree_pairs { … } } => { crate::mirmap::PairMap::of_pairs(before, after, outcome.report.tree_pairs.as_ref().map_or(&[], |pairs| &pairs[..])) } }
+        remove { let tree = outcome.report.tree_pairs.is_some(); }
+        remove { if tree }
+    }
+    file "crates/semilla-verify/src/flow/reasons.rs" {
+        rewrite { MirMap } => { PairMap }
+    }
+}
+
+step "The nested bodies of an item with a path on each side keep one identity, and the works read no map, because the step has no edit list." {
+    file "crates/semilla-verify/src/flow.rs" {
+        remove fn no_body_node
+    }
+    file "crates/semilla-verify/src/flow/graphs.rs" {
+        in stmt { let works = … } { remove { &mut map } }
+    }
+    file "crates/semilla-verify/src/flow/works.rs" {
+        in use { super::{FlowGraph, FlowSide, GraphPair, Lines, NESTED_THRESHOLD, NestedSide, Work, body_tables, nested_kind, nested_names, no_body_node, same_shape, short_source, source_text} } { remove { no_body_node } }
+        rewrite { map: &mut crate::mirmap::MirMap } => { }
+        in stmt { set.group_works … } { remove { map } }
+        in fn group_works {
+            comment "only an item with no path on a side counts as edited" => "// The step has no edit list: an item with a path on each side keeps the identity of its\n// nested bodies."
+            replace { let edit = item.is_none() || old_item.is_none(); } => { let one_identity = item.is_some() && old_item.is_some(); }
+            in let lists { remove { map } }
+            remove { let no_node = …; }
+            remove { let one_identity = !edit || no_node; }
+        }
+        remove { if let Some(place) = &place { map.node(side, place); } }
+        doc fn pair_nested
+    }
+}
+
+step "The claim checkers that wait for the edits of the step explain no edit, and their docs say so." {
+    file "crates/semilla-verify/src/checks.rs" {
+        in fn check {
+            text "explains nothing." => "explains nothing. Each\n// one waits for the edits of the step."
+            in arm { "add-item" | … } {
+                add { | "extract-function" | "inline-function" } after { "swap-operands" }
+                wrap { Outcome::new(ClaimStatus::Empty) } => { { … } }
+            }
+            remove { "extract-function" | "inline-function" => check_across(claim), }
+        }
+        doc fn check_rename_local
+        in fn check_rename_local {
+            remove { let before = …; … outcome.after = Some(to.to_string()); }
+            replace { outcome } => { Outcome::new(ClaimStatus::Empty) }
+        }
+        remove fn check_across
+        doc fn check_rewrite
+        in fn check_rewrite {
+            remove { if new != at.item { … } }
+            inline let outcome
+        }
+    }
+}
+
+step "Empty impl blocks go." {
+    file "crates/semilla-verify/src/diffmap.rs" {
+        remove impl { NodeKind }
+    }
+    file "crates/semilla-verify/src/mirmap.rs" {
+        remove impl { MirMap<'_> }
+    }
+}
+
+step "The docs follow the removal: each module doc says what stays, the design and the register of the hand-made logic lose the removed rules." {
+    file "crates/semilla-verify/src/facts.rs" {
+        doc file "crates/semilla-verify/src/facts.rs"
+        doc fn is_lint_tool
+    }
+    file "crates/semilla-verify/src/identity.rs" {
+        doc file "crates/semilla-verify/src/identity.rs"
+    }
+    file "crates/semilla-verify/src/links.rs" {
+        doc file "crates/semilla-verify/src/links.rs"
+    }
+    file "crates/semilla-verify/src/equiv.rs" {
+        doc fn reach_lines
+    }
+    file "crates/semilla-verify/src/flow/graphs.rs" {
+        doc file "crates/semilla-verify/src/flow/graphs.rs"
+        doc fn apply_graphs
+    }
+    file "crates/semilla-verify/src/owners.rs" {
+        text "5. A package key fact" => "2. A package key fact"
+    }
+    file "docs/design.md" changed
+    file "docs/hand-made.md" changed
+    file "docs/name-lists.md" changed
+}
+
+step "A unit test covers the mark \"implicit\" of a body with a changed node (R98.3-1) and a map that changes no fact (R98.9-1)." {
+    file "crates/semilla-verify/src/tests98.rs" {
+        add fn a_change_of_a_body_with_a_changed_node_is_implicit_and_the_map_changes_no_fact
+    }
+}
+
+step "Three new cases record the rule of a changed attribute that has no input: one known failure and two controls." {
+    add file "crates/semilla/tests/cases/follow112/attribute_changes.case"
+    add file "crates/semilla/tests/cases/follow112/body_changes_control.case"
+    add file "crates/semilla/tests/cases/follow112/new_attribute_control.case"
+}
