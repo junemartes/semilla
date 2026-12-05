@@ -31,8 +31,9 @@ impl Reversed {
                 line: *line,
                 body: self.list(body),
             },
-            Entry::Step { text, body } => Entry::Step {
+            Entry::Step { text, line, body } => Entry::Step {
                 text: text.clone(),
+                line: *line,
                 body: self.list(body),
             },
             Entry::Stmt(stmt) => {

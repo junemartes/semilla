@@ -223,7 +223,7 @@ impl View<'_> {
     fn entry(&mut self, entry: &Entry, depth: usize) {
         let pad = "  ".repeat(depth);
         let (head, body) = match entry {
-            Entry::Step { text, body } => (format!("\n{pad}step \"{text}\""), body),
+            Entry::Step { text, body, .. } => (format!("\n{pad}step \"{text}\""), body),
             Entry::Files { paths, body, .. } => {
                 let paths: Vec<String> = paths.iter().map(|path| format!("\"{path}\"")).collect();
                 (format!("{pad}file {}", paths.join(", ")), body)
@@ -316,7 +316,7 @@ impl View<'_> {
     fn contents(&self, entry: &Entry, depth: usize, out: &mut String) {
         let pad = "  ".repeat(depth);
         let (body, depth) = match entry {
-            Entry::Step { text, body } => {
+            Entry::Step { text, body, .. } => {
                 let _ = writeln!(out, "{}step \"{text}\"", "  ".repeat(depth - 1));
                 return self.step_contents(body, depth, out);
             }

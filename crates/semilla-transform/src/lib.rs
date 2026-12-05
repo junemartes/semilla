@@ -211,3 +211,13 @@ pub use viewfold::ViewFold;
 
 /// The guide for a writer of an intent file in the tree form.
 pub const GUIDE: &str = include_str!("../GUIDE.md");
+
+mod notecomment;
+mod notenames;
+mod noteruns;
+mod notes;
+mod notesteps;
+mod notetexts;
+#[cfg(test)]
+mod tests_part39;
+pub use notes::{Note, NoteRule};
