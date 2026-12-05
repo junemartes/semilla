@@ -1,0 +1,61 @@
+step "An item gives the byte range of its outer attributes, so that a rule can find a statement that writes or removes a token inside them." {
+    file "crates/semilla-syntax/src/load.rs" {
+        // Parses the code of the item and gives the range from its start to the end of its last `#[…]`.
+        add impl { Item }
+    }
+}
+
+step "A new type says if a statement of the tree intent file writes or removes a token in the outer attributes of an item." {
+    file "crates/semilla-verify/src/followers.rs" {
+        add { use semilla_syntax::Workspace; }
+        // Holds the two trees and the tree map; `of` finds the attribute range of an item in a tree;
+        // `changed` looks for a written token or a removed old pair inside that range.
+        add { pub(crate) struct Attributes … impl Attributes<'_> … }
+    }
+}
+
+step "A changed made body of an item whose attributes a statement changes is a body of its own; the step check has no edit list, so the rule now reads the tree intent file." {
+    file "crates/semilla-verify/src/followers.rs" {
+        text "changes: the check of a step has no edit list, so the change comes from\nthe place, the path, the body, or the attributes of the item;" => "changes, and no statement of the tree intent file writes or removes a\n//! token in the attributes of its item: the change comes from the place, the path, or the\n//! body of the item;"
+        text "for an item of the two versions (a new attribute)." => "for an item of the two versions (a new attribute), or a changed made body of an item whose\n//! attributes a statement changes (R153-1, [`Attributes`])."
+        in fn follows in impl { Followers } {
+            text "The step has no" => "A changed made"
+            text "edit of an attribute, so a changed made body follows its item." => "body of an item whose attributes a statement changes does not follow its item."
+            add { attributes: &Attributes } after { statuses: &BTreeMap<&str, &BodyStatus> }
+            replace { matches!($e, $..a | (BodyStatus::Equal { .. } | BodyStatus::Different { .. }, _)) } => { match $e { $..a | (BodyStatus::Equal { .. }, _) => true, (BodyStatus::Different { .. }, _) => !attributes.changed(made.item, body.span.as_ref()), _ => false, } }
+        }
+        in fn split in impl { Followers } {
+            add { attributes: &Attributes } after { bodies: Vec<BodyComparison> }
+            add { attributes } after { &statuses }
+        }
+    }
+}
+
+step "The check of a step builds the attribute facts from its tree map and gives them to the rule; the unit test gives no tree map." {
+    file "crates/semilla-verify/src/lib.rs" {
+        in fn verify_core {
+            text "is no compared body of its own." => "is no compared body of its own.\n// [R153-1] A made body of an item whose attributes a statement changes is a body of its own."
+            add { let tree_map = …; let attributes = …; }
+        }
+    }
+    file "crates/semilla-verify/src/followers.rs" {
+        in mod tests {
+            add { let attributes = …; }
+        }
+    }
+    rewrite { $p::split(bodies) } => { $p::split(bodies, &attributes) }
+}
+
+step "Design section 153 says the defect, the rule as built, its cases, and its limits." {
+    file "docs/design.md" changed
+}
+
+step "Five new cases show the rule (two positive cases and three controls); two older cases get the made descriptor of a test as an indirect difference." {
+    file "crates/semilla/tests/cases/follow112/attribute_changes.case" changed
+    add file "crates/semilla/tests/cases/judge153/attribute_comment_control.case"
+    add file "crates/semilla/tests/cases/judge153/attribute_moved_test_control.case"
+    add file "crates/semilla/tests/cases/judge153/attribute_new_test_control.case"
+    add file "crates/semilla/tests/cases/judge153/attribute_removed.case"
+    add file "crates/semilla/tests/cases/judge153/attribute_value_changes.case"
+    file "crates/semilla/tests/cases/r71/g7_test_ignore_added.case" changed
+}
