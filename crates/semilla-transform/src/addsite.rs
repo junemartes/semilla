@@ -223,7 +223,7 @@ impl Eval<'_> {
         let old = self.old_src(&ctx[k]);
         let tok = old.tokens.index_at(point);
         let item = ItemScope::all(old)
-            .into_iter()
+            .iter()
             .filter(|item| {
                 let (lo, hi) = item.range(old);
                 lo < tok && tok < hi
@@ -250,7 +250,7 @@ impl Eval<'_> {
             range.0 <= found.site.lo && found.site.hi <= range.1 && range != (found.site.lo, found.site.hi) && range != (scope.lo, scope.hi)
         };
         ItemScope::all(new)
-            .into_iter()
+            .iter()
             .filter(|item| inside(&item.node) && scope.holds(item.range(new)))
             .find(|item| {
                 let name = ScopeName {

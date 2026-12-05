@@ -174,8 +174,9 @@ impl Eval<'_> {
         };
         let fns = |src: &'_ crate::source::Source| {
             crate::scope::ItemScope::all(src)
-                .into_iter()
+                .iter()
                 .filter(|scope| scope.kind == "fn")
+                .cloned()
                 .collect::<Vec<_>>()
         };
         let in_trait = |scope: &crate::scope::ItemScope| {

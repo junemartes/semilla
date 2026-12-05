@@ -90,8 +90,8 @@ impl Scope {
 
 impl ItemScope {
     /// Each item in the tree of a source, with a kind and a name.
-    pub(crate) fn all(src: &Source) -> Vec<ItemScope> {
-        src.root.descendants().filter_map(|node| ItemScope::of(src, node)).collect()
+    pub(crate) fn all(src: &Source) -> &[ItemScope] {
+        src.items()
     }
 
     /// The kind and the name of an item node, or `None` for a node that is no named item.
@@ -115,11 +115,11 @@ impl ItemScope {
     }
 
     /// Each item of a kind in the tree of a source: the local scopes of a local kind, else
-    /// each item (the caller keeps the items of the kind).
+    /// each named item of the kind.
     pub(crate) fn all_of(src: &Source, kind: &str) -> Vec<ItemScope> {
         match crate::intent::LOCAL_KINDS.iter().find(|local| **local == kind) {
             Some(local) => ItemScope::locals(src, local),
-            None => ItemScope::all(src),
+            None => ItemScope::all(src).iter().filter(|item| item.kind == kind).cloned().collect(),
         }
     }
 

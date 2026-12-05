@@ -84,7 +84,10 @@ fn a_coarse_doc_change_and_a_swap_show_a_finer_form_that_the_check_accepts() {
         intent: "replace { pub fn level<T>(g: u8, _t: T) } => { pub fn level(g: u8) }",
     }
     .check();
-    assert!(text.contains("no finer form that the check accepts"), "{text}");
+    assert!(
+        text.contains("replace { pub fn level<T>($keep1, _t: T) } => { pub fn level($keep1) }"),
+        "{text}"
+    );
 }
 
 #[test]

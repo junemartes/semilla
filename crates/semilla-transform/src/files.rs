@@ -92,15 +92,27 @@ pub(crate) struct Outcome {
     /// The parsed Rust files of the old tree and of the new tree: the map of the pairs takes
     /// each one whose text it reads, so no file is parsed two times.
     pub(crate) sources: (BTreeMap<String, Source>, BTreeMap<String, Source>),
+    /// True when the apply ran the second evaluation, which leaves out the sites in removed
+    /// code (see [`crate::eval::Gone`]).
+    pub(crate) again: bool,
 }
 
 impl Outcome {
     /// Applies the entries of an intent file to the old tree.
     pub(crate) fn apply(old: &Files, new: &Files, entries: &[Entry]) -> Outcome {
+        Outcome::apply_as(old, new, entries, None)
+    }
+
+    /// Applies the entries of an intent file to the old tree. The second evaluation runs when
+    /// a statement of the first one is false, or as `again` says: a trial on a part of the
+    /// trees runs it as the check of the whole trees did, since the statements of the files
+    /// that the part leaves out are false there.
+    pub(crate) fn apply_as(old: &Files, new: &Files, entries: &[Entry], again: Option<bool>) -> Outcome {
         let trees = Trees::build(old, new, entries);
         let first = Outcome::evaluate(&trees, entries, Vec::new());
         let false_stmt = first.results.iter().any(|result| matches!(result.outcome, StmtOutcome::Fail(_)));
-        let gone = if false_stmt { first.removed_code() } else { Vec::new() };
+        let gone = if again.unwrap_or(false_stmt) { first.removed_code() } else { Vec::new() };
+        let again = !gone.is_empty();
         let eval = if gone.is_empty() {
             first
         } else {
@@ -115,6 +127,7 @@ impl Outcome {
             file_moves: trees.file_moves.clone(),
             parents: eval.parents.clone(),
             sources: (BTreeMap::new(), BTreeMap::new()),
+            again,
         };
         let by_file: BTreeMap<&String, Vec<Edit>> = eval.edits.iter().fold(BTreeMap::new(), |mut map, edit| {
             map.entry(&edit.file).or_default().push(edit.clone());

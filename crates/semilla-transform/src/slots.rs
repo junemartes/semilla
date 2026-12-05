@@ -320,6 +320,9 @@ pub(crate) struct Found {
     pub(crate) trials: usize,
 }
 
+/// The forms of each statement and the index of its current form.
+type Forms = BTreeMap<usize, (Vec<String>, usize)>;
+
 /// The answer of one trial: accepted, the edits with a false or coarse statement, and the
 /// edits whose file differs.
 struct Trial {
@@ -335,6 +338,8 @@ struct Trials {
     forms: BTreeMap<usize, (Vec<String>, usize)>,
     fixed: BTreeSet<usize>,
     held: BTreeSet<usize>,
+    /// The second evaluation of each trial (see `Outcome::apply_as`).
+    again: Option<bool>,
 }
 
 impl Trials {
@@ -423,6 +428,8 @@ pub(crate) struct Tried<'a> {
     pub(crate) strict: &'a BTreeSet<usize>,
     pub(crate) held: &'a BTreeMap<usize, Vec<String>>,
     pub(crate) renames: &'a BTreeMap<String, String>,
+    /// True when the check ran the second evaluation (see `Outcome::apply_as`).
+    pub(crate) again: bool,
 }
 
 impl Checker<'_> {
@@ -432,26 +439,7 @@ impl Checker<'_> {
     /// with a site in them, and their paths on the other side: no other file changes the
     /// result of these files. The count of the trials is bounded by the count of the forms.
     pub(crate) fn finer_verdicts(&self, pairs: &Pairs, spans: &Spans, tried: &Tried) -> Found {
-        let mut units: BTreeMap<usize, Vec<&crate::pairs::Coarse>> = BTreeMap::new();
-        pairs
-            .coarse
-            .iter()
-            .filter(|coarse| coarse.equal.is_empty() && tried.sites.contains_key(&coarse.stmt) && !tried.strict.contains(&coarse.stmt))
-            .for_each(|coarse| units.entry(coarse.stmt).or_default().push(coarse));
-        let files: BTreeMap<usize, BTreeSet<String>> = units
-            .iter()
-            .map(|(stmt, list)| (*stmt, list.iter().flat_map(|coarse| coarse.new.iter().map(|at| at.0.clone())).collect()))
-            .collect();
-        let forms: BTreeMap<usize, (Vec<String>, usize)> = units
-            .iter()
-            .filter_map(|(stmt, list)| {
-                let span = spans.get(stmt)?;
-                let others = tried.sites.get(stmt).is_some_and(|count| *count > list.len());
-                let around = tried.held.get(stmt).map_or(&[][..], Vec::as_slice);
-                let all = Finer::statement_forms(pairs, list, (&self.text[span.0..span.1], others, around));
-                (!all.is_empty()).then_some((*stmt, (all, 0)))
-            })
-            .collect();
+        let (forms, files) = self.forms_of(pairs, spans, tried);
         if forms.is_empty() {
             return Found::default();
         }
@@ -498,14 +486,57 @@ impl Checker<'_> {
             new: &new,
             text: self.text,
         };
-        narrow.trials_of(
-            Trials {
-                forms,
-                fixed: BTreeSet::new(),
-                held: BTreeSet::new(),
-            },
-            (spans, &files),
-        )
+        // The part of the trees is the place of the trials when the intent text as it is gives
+        // there the files of the statements equal to the new files, with the second
+        // evaluation as the check of the whole trees ran it or else the other way. A statement
+        // of a file that the part leaves out is false there, and it can change a file of the
+        // part (a move out of it); with no such way, the trials run on the whole trees.
+        let all: BTreeSet<&String> = files.values().flatten().collect();
+        let base = |again: bool| !narrow.plain_as(Some(again)).0.left_out.iter().any(|file| all.contains(file));
+        let place = [tried.again, !tried.again].into_iter().find(|again| base(*again));
+        let trials = Trials {
+            forms,
+            fixed: BTreeSet::new(),
+            held: BTreeSet::new(),
+            again: place.or(Some(tried.again)),
+        };
+        match place {
+            Some(_) => narrow.trials_of(trials, (spans, &files)),
+            None => self.trials_of(trials, (spans, &files)),
+        }
+    }
+
+    /// The forms of each statement with a unit of a coarse rule, and the files of its units. A
+    /// statement with a unit of equal elements takes the forms of that rule (`equalforms.rs`);
+    /// a different statement takes the forms of the rules that need a finer form.
+    fn forms_of(&self, pairs: &Pairs, spans: &Spans, tried: &Tried) -> (Forms, BTreeMap<usize, BTreeSet<String>>) {
+        let mut units: BTreeMap<usize, Vec<&crate::pairs::Coarse>> = BTreeMap::new();
+        pairs
+            .coarse
+            .iter()
+            .filter(|coarse| tried.sites.contains_key(&coarse.stmt))
+            .filter(|coarse| !coarse.equal.is_empty() || !tried.strict.contains(&coarse.stmt))
+            .for_each(|coarse| units.entry(coarse.stmt).or_default().push(coarse));
+        let files: BTreeMap<usize, BTreeSet<String>> = units
+            .iter()
+            .map(|(stmt, list)| (*stmt, list.iter().flat_map(|coarse| coarse.new.iter().map(|at| at.0.clone())).collect()))
+            .collect();
+        let forms = units
+            .iter()
+            .filter_map(|(stmt, list)| {
+                let span = spans.get(stmt)?;
+                let text = &self.text[span.0..span.1];
+                let around = tried.held.get(stmt).map_or(&[][..], Vec::as_slice);
+                let all = if tried.strict.contains(stmt) {
+                    Finer::equal_forms(pairs, list, (text, around))
+                } else {
+                    let others = tried.sites.get(stmt).is_some_and(|count| *count > list.len());
+                    Finer::statement_forms(pairs, list, (text, others, around))
+                };
+                (!all.is_empty()).then_some((*stmt, (all, 0)))
+            })
+            .collect();
+        (forms, files)
     }
 
     /// The trials of the forms of `trials` on the files of this check.
@@ -529,7 +560,7 @@ impl Checker<'_> {
                 .collect();
             let edits: Vec<((usize, usize), String)> = stmts.iter().map(|stmt| (spans[stmt], trials.form(*stmt))).collect();
             let places: Vec<&BTreeSet<String>> = stmts.iter().map(|stmt| &files[stmt]).collect();
-            let tried = self.trial(&edits, &places);
+            let tried = self.trial(&edits, &places, trials.again);
             let named = |list: &BTreeSet<usize>| list.iter().map(|k| stmts[*k]).collect::<BTreeSet<usize>>();
             trials.after((&active, files), (tried.accepted, &named(&tried.bad), &named(&tried.differ)));
         }
@@ -546,7 +577,7 @@ impl Checker<'_> {
     /// when no statement of an edit is false or coarse and the file of each edit is equal;
     /// the indices of the edits with a false or a coarse statement; the indices of the edits
     /// whose file (`files`, by edit) differs.
-    fn trial(&self, edits: &[((usize, usize), String)], files: &[&BTreeSet<String>]) -> Trial {
+    fn trial(&self, edits: &[((usize, usize), String)], files: &[&BTreeSet<String>], again: Option<bool>) -> Trial {
         let mut order: Vec<usize> = (0..edits.len()).collect();
         order.sort_by_key(|k| edits[*k].0.0);
         // The byte range of the text of each edit in the new intent text, by the index of the
@@ -568,7 +599,7 @@ impl Checker<'_> {
             new: self.new,
             text: &text,
         };
-        let (checked, outcome) = run.plain();
+        let (checked, outcome) = run.plain_as(again);
         let coarse: BTreeSet<usize> = (checked.pairs.iter().chain(&checked.part))
             .flat_map(|pairs| pairs.coarse.iter().map(|c| c.stmt))
             .collect();
