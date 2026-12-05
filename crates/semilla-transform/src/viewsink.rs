@@ -94,6 +94,19 @@ impl Sink {
         }
     }
 
+    /// Adds a block of `see` lines to the statement `number` that the view wrote before:
+    /// its lines print under later statements.
+    pub(crate) fn see_later(&mut self, number: usize, sees: Vec<ReviewLine>) {
+        let statements = self.data.steps.iter_mut().flat_map(|step| &mut step.statements);
+        if let Some(stmt) = statements.filter(|stmt| stmt.number == number).last() {
+            stmt.blocks.push(ReviewBlock {
+                indent: stmt.indent(),
+                place: None,
+                lines: sees,
+            });
+        }
+    }
+
     /// The last block, or a new block with no place when `fresh` holds for the last block.
     fn block_for(&mut self, indent: usize, fresh: impl Fn(&ReviewBlock) -> bool) -> Option<&mut ReviewBlock> {
         let blocks = self.blocks()?;

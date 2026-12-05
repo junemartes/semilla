@@ -932,7 +932,8 @@ impl Parser {
     }
 
     /// `except in KIND NAME, in KIND NAME` (the second `in` may be left out): the scopes
-    /// where a rewrite does not apply.
+    /// where a rewrite does not apply. A scope is an item or a local scope (`let x`,
+    /// `stmt { HEAD }`, `arm { PAT }`), so one statement that holds a macro call can be left out.
     fn except(&self, i: usize) -> Parsed<Vec<ScopeName>> {
         if self.is(i, "except") {
             self.except_more(self.word(i + 1, "in")?)
@@ -943,7 +944,7 @@ impl Parser {
 
     fn except_more(&self, i: usize) -> Parsed<Vec<ScopeName>> {
         let at = if self.is(i, "in") { i + 1 } else { i };
-        let (first, next) = self.target(at)?;
+        let (first, next) = self.local_or_target(at)?;
         let (mut rest, end) = if self.is(next, ",") {
             self.except_more(next + 1)?
         } else {

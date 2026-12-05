@@ -212,7 +212,6 @@ step "Remove the full text of one fact (`semilla expand fN`): each command line 
     rewrite { semilla_core::budget::full_text_command($id, $s) } => { semilla_core::budget::step_text_command($s) }
     file "crates/semilla-verify/src/views.rs" {
         replace { pub use semilla_core::budget::full_text_command; } => { pub use semilla_core::budget::step_text_command; }
-        in fn body_text { replace { full_text_command(&fact.id, $s) } => { step_text_command($s) } }
         remove fn fact_full_text
     }
     file "crates/semilla-verify/src/views/factlines.rs" {

@@ -133,7 +133,7 @@ impl Eval<'_> {
         (file.clone(), line)
     }
 
-    fn show_lines(&self, ctx: &[Place], found: &[Found], side: Side) -> String {
+    pub(crate) fn show_lines(&self, ctx: &[Place], found: &[Found], side: Side) -> String {
         let lines: Vec<String> = found
             .iter()
             .map(|f| {
@@ -153,9 +153,41 @@ impl Eval<'_> {
         }
         let (found, near) = self.sites_in(&pattern, ctx, (side, accept));
         if found.is_empty() {
-            return Err(near.unwrap_or_else(|| format!("the pattern of line {}: the {side:?} tree has no place for it", block.line)));
+            let error = near.unwrap_or_else(|| format!("the pattern of line {}: the {side:?} tree has no place for it", block.line));
+            return Err(format!("{error}{}", self.longer_paths(&pattern, block, ctx, (side, accept))));
         }
         Ok((pattern, found))
+    }
+
+    /// The sites where a pattern that starts with a path fits at the end of a longer path
+    /// (`Followers::split(b)` in `followers::Followers::split(b)`), with their full paths, as
+    /// the end of a message. A path of a pattern fits only a whole path of the code, so these
+    /// are no sites; the message names them.
+    fn longer_paths(&self, pattern: &Pattern, block: &Block, ctx: &[Place], (side, accept): (Side, Accept)) -> String {
+        let path =
+            matches!(pattern.elems.first(), Some(crate::pattern::Elem::Tok(word)) if word.starts_with(|c: char| c.is_alphabetic() || c == '_'));
+        let Some(longer) = path
+            .then(|| Pattern::parse(&format!("$..{} :: {}", crate::pattern::LONGER_PATH, block.text), Holes::Strict).ok())
+            .flatten()
+        else {
+            return String::new();
+        };
+        let (found, _) = self.sites_in(&longer, ctx, (side, accept));
+        let shown: Vec<String> = found
+            .iter()
+            .filter_map(|f| {
+                let (src, _) = self.src(&ctx[f.place], side)?;
+                let (file, line) = self.site_line(&ctx[f.place], side, f.site.lo);
+                Some(format!("`{}` (\"{file}\" line {line})", src.tokens.short(f.site.lo, f.site.hi, 12)))
+            })
+            .collect();
+        if shown.is_empty() {
+            return String::new();
+        }
+        format!(
+            "; the pattern fits the end of a longer path at {}: a path of a pattern fits only a whole path, so write the full path or a hole (`$p::…`)",
+            shown.join(", ")
+        )
     }
 
     fn sites_in(&self, pattern: &Pattern, ctx: &[Place], (side, accept): (Side, Accept)) -> (Vec<Found>, Option<String>) {
@@ -196,7 +228,10 @@ impl Eval<'_> {
                 "{head}: all {fit} elements fit at line {} (`{}`), but the site is not a whole node of the kind of the pattern{}",
                 tokens.line(tokens.bytes(near.start, near.start).0),
                 tokens.short(near.start, near.at.min(tokens.toks.len()), 8),
-                src.left_out(near.start, near.at.min(tokens.toks.len()))
+                // A parsed macro element has no node in the tree of the file, so no head to name.
+                (src.macro_node(near.start, near.at.min(tokens.toks.len())).is_none())
+                    .then(|| src.left_out(near.start, near.at.min(tokens.toks.len())))
+                    .flatten()
                     .map_or_else(String::new, |head| format!(
                         "; the node starts with `{head}`, which the pattern leaves out: a pattern starts at the first token of a node after its attributes and docs, so write `{head}` in it"
                     )),
@@ -314,12 +349,13 @@ impl Eval<'_> {
         };
         if let Some(first) = found.first() {
             let src = self.old_src(&ctx[first.place]);
-            let shown = first.site.binds.iter().filter(|bind| !bind.name.starts_with(".."));
+            let shown = first.site.binds.iter().filter(|bind| !bind.name.starts_with("..") && !bind.again);
             let texts = shown
                 .map(|bind| format!("${} = `{}`", bind.name, src.tokens.short(bind.lo, bind.hi, 12)))
                 .collect();
             self.binds.insert(id, texts);
         }
+        self.note_macro_sites(id, ctx, &found);
         let edits = found
             .iter()
             .map(|f| self.pair_edit(id, &ctx[f.place], (&f.site, &pattern), new))
@@ -371,6 +407,8 @@ impl Eval<'_> {
         let gone = elem && new_parts.iter().all(|part| matches!(part, Part::Text(text) if text.trim().is_empty()));
         let ((start, end), _) = if gone {
             Eval::elem_bytes(src, site, true)
+        } else if Eval::rest_of_record(src, (lo, site.hi), &new_parts) {
+            ((start, src.tokens.toks[site.hi].end), None)
         } else {
             ((start, src.tokens.toks[site.hi - 1].end), None)
         };
@@ -385,6 +423,25 @@ impl Eval<'_> {
             origin: None,
             claim: None,
         })
+    }
+
+    /// True if the site `lo..hi` is a field of a struct expression or of a struct pattern with
+    /// a `,` after it, and its NEW text `parts` is the base of the struct (`..T::default()`) or
+    /// the rest of the pattern (`..`). The base and the rest are the last element of the list,
+    /// and the grammar takes no `,` after them, so the `,` goes with the old field.
+    fn rest_of_record(src: &Source, (lo, hi): (usize, usize), parts: &[Part]) -> bool {
+        let comma = src.tokens.toks.get(hi).is_some_and(|tok| tok.text == ",");
+        let rest = parts
+            .iter()
+            .find(|part| !matches!(part, Part::Text(text) if text.trim().is_empty()))
+            .is_some_and(|part| matches!(part, Part::Text(text) if text.trim_start().starts_with("..")));
+        let list = src.list_of(lo, hi).is_some_and(|list| {
+            matches!(
+                list.kind(),
+                semilla_syntax::rs::SyntaxKind::RECORD_EXPR_FIELD_LIST | semilla_syntax::rs::SyntaxKind::RECORD_PAT_FIELD_LIST
+            )
+        });
+        comma && rest && list
     }
 
     /// True if a site that ends at token `hi` ends a match arm whose body is a block, with no
@@ -497,6 +554,7 @@ impl Eval<'_> {
                         name: a.name.clone(),
                         lo: a.lo,
                         hi: b.lo,
+                        again: false,
                     }),
                     _ => None,
                 },

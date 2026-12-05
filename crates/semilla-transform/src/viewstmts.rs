@@ -3,13 +3,15 @@
 //! - The writers of a line: each statement that writes or removes a token that starts on the
 //!   line or a plain comment unit on the line. A move or a copy carries a line and does not
 //!   write it: an inner statement of a move writes the lines that it changes.
-//! - The statements of a changed line: its writers among the statements of the smallest units
-//!   (see `viewplan.rs`) whose side holds the line; with no such writer, the statements of those
-//!   units (the name of a copy changes the line of the old head that a different statement
-//!   writes; the moved `}` of a removed `let` prints with its moved `match`); with no such unit,
-//!   its writers. The smallest unit that holds a line prints it.
-//! - A changed line prints under the first of its statements in the order of the view. A line
-//!   with no statement prints under the first unit that shows it.
+//! - The statements of a changed line: its writers, each statement that changes a token of it
+//!   (a `rename` changes the name token); with no writer, the statements of the smallest units
+//!   (see `viewplan.rs`) whose side holds the line (the name of a copy changes the line of the
+//!   old head that a different statement writes; the moved `}` of a removed `let` prints with
+//!   its moved `match`). The smallest unit that holds a line prints it.
+//! - A changed line prints under the first of its statements in the order of the view that
+//!   has a unit that holds the line (else under the first of its statements of the smallest
+//!   units, else under the first of its statements). A line with no statement prints under the
+//!   first unit that shows it.
 //! - A block that prints the lines of more than one statement gives each changed line the
 //!   marks of its statements (`[14][22]`). A later statement of a line that prints under a
 //!   different statement says where: `see [14]: FILE:LINE`.
@@ -34,6 +36,8 @@ pub(crate) struct LineStmts {
     pub(crate) order: BTreeMap<usize, usize>,
     /// The changed lines that a statement writes or removes a token or a comment of.
     pub(crate) written: BTreeSet<SideLine>,
+    /// The statements that write or remove a token or a comment unit of a changed line.
+    pub(crate) writers: BTreeSet<usize>,
 }
 
 impl LineStmts {
@@ -72,21 +76,29 @@ impl LineStmts {
             .filter(|(_, own)| !own.is_empty())
             .map(|(line, _)| (*line).clone())
             .collect();
-        let of: BTreeMap<SideLine, BTreeSet<usize>> = writers
+        let all_writers = writers.values().flatten().copied().collect();
+        let shown = LineStmts::shown(pairs, plan, lines);
+        let first = |set: &BTreeSet<usize>| set.iter().min_by_key(|stmt| order.get(*stmt)).copied();
+        let (of, target): (BTreeMap<SideLine, BTreeSet<usize>>, BTreeMap<SideLine, usize>) = writers
             .into_iter()
-            .map(|(line, own)| {
+            .filter_map(|(line, own)| {
                 let held = holders.get(line).cloned().unwrap_or_default();
+                let unit_stmts = shown.get(line).cloned().unwrap_or_default();
+                let printers: BTreeSet<usize> = own.intersection(&unit_stmts).copied().collect();
                 let both: BTreeSet<usize> = own.intersection(&held).copied().collect();
-                let stmts = [both, held, own].into_iter().find(|set| !set.is_empty()).unwrap_or_default();
-                (line.clone(), stmts)
+                let at = [printers, both, held.clone(), own.clone()].iter().find_map(first)?;
+                let mut stmts = if own.is_empty() { held } else { own };
+                stmts.insert(at);
+                Some(((line.clone(), stmts), (line.clone(), at)))
             })
-            .filter(|(_, stmts)| !stmts.is_empty())
-            .collect();
-        let target = of
-            .iter()
-            .filter_map(|(line, stmts)| Some((line.clone(), *stmts.iter().min_by_key(|stmt| order.get(*stmt))?)))
-            .collect();
-        LineStmts { of, target, order, written }
+            .unzip();
+        LineStmts {
+            of,
+            target,
+            order,
+            written,
+            writers: all_writers,
+        }
     }
 
     /// The writers of one line: the statements that write or remove its tokens and the comment
@@ -110,6 +122,30 @@ impl LineStmts {
             toks.chain(comments.iter().map(|k| made(&provs.1[*k]))).collect()
         };
         stmts.into_iter().flatten().filter(|stmt| *stmt != 0).collect()
+    }
+
+    /// The statements of each unit that holds a line of `lines` on its side: a statement can
+    /// print the line under one of its units.
+    fn shown(pairs: &Pairs, plan: &Plan, lines: &BTreeSet<SideLine>) -> BTreeMap<SideLine, BTreeSet<usize>> {
+        let units = plan
+            .stmts
+            .iter()
+            .enumerate()
+            .filter_map(|(i, stmts)| Some((&pairs.records[i], stmts.as_ref()?)));
+        units
+            .flat_map(|(record, stmts)| {
+                let sides = [(true, &record.old), (false, &record.new)];
+                sides.into_iter().flat_map(move |(old, run)| {
+                    LineStmts::run_lines(pairs, run, old)
+                        .into_iter()
+                        .map(move |(file, line)| ((old, file, line), stmts))
+                })
+            })
+            .filter(|(line, _)| lines.contains(line))
+            .fold(BTreeMap::new(), |mut map: BTreeMap<SideLine, BTreeSet<usize>>, (line, stmts)| {
+                map.entry(line).or_default().extend(stmts);
+                map
+            })
     }
 
     /// The statements of the smallest units (by their count of lines) that hold each line of

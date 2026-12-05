@@ -150,6 +150,7 @@ impl Eval<'_> {
             .site
             .binds
             .iter()
+            .filter(|bind| !bind.again)
             .map(|bind| (bind.name.clone(), file.clone(), bind.lo, bind.hi))
             .collect();
         let outer = std::mem::replace(&mut self.add_holes, holes);

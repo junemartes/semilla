@@ -212,6 +212,7 @@ impl Review<'_> {
             diffed: crate::viewcover::Cover { review: self }.text_diff_lines(),
         };
         self.entries.iter().for_each(|entry| view.top(entry));
+        view.see_later();
         view
     }
 
@@ -448,10 +449,36 @@ impl View<'_> {
         self.flag(stmt, flag, Some(indent));
     }
 
-    /// Where the changed lines of a statement print under an earlier statement: `see [N]:
-    /// FILE:LINES` for each such statement. With no such line, the units of the statement that
-    /// an earlier statement shows (`seen`).
-    fn see_lines(&mut self, seen: &[usize], stmt: usize, indent: usize) {
+    /// The `see` lines of a statement whose changed lines print only under later statements:
+    /// each statement of a changed line has a line of its own or says where the line prints.
+    fn see_later(&mut self) {
+        let printed: BTreeSet<usize> = self.placed.iter().map(|(under, _, _)| *under).collect();
+        let silent: Vec<usize> = self
+            .out
+            .data
+            .steps
+            .iter()
+            .flat_map(|step| &step.statements)
+            .filter(|stmt| stmt.blocks.is_empty() && !printed.contains(&stmt.number) && !self.sees.contains_key(&stmt.number))
+            .map(|stmt| stmt.number)
+            .collect();
+        for stmt in silent {
+            let by_owner = self.elsewhere(stmt);
+            if by_owner.is_empty() {
+                continue;
+            }
+            self.sees.insert(stmt, by_owner.keys().copied().collect());
+            let sees = by_owner.into_iter().map(|(target, files)| ReviewLine::See {
+                target,
+                places: View::see_places(files),
+            });
+            self.out.see_later(stmt, sees.collect());
+        }
+    }
+
+    /// The lines that print under a different statement than `stmt` and that `stmt` changes,
+    /// by that statement, by side and file.
+    fn elsewhere(&self, stmt: usize) -> BTreeMap<usize, BTreeMap<(bool, String), BTreeSet<usize>>> {
         let elsewhere = self.placed.iter().filter(|(under, sign, spot)| {
             *under != stmt
                 && self
@@ -460,26 +487,35 @@ impl View<'_> {
                     .get(&(*sign == '-', spot.file.clone(), spot.line))
                     .is_some_and(|stmts| stmts.contains(&stmt))
         });
-        let by_owner = elsewhere.fold(
-            BTreeMap::new(),
-            |mut map: BTreeMap<usize, BTreeMap<(bool, String), BTreeSet<usize>>>, (under, sign, spot)| {
-                map.entry(*under)
-                    .or_default()
-                    .entry((*sign == '-', spot.file.clone()))
-                    .or_default()
-                    .insert(spot.line);
-                map
-            },
-        );
+        elsewhere.fold(BTreeMap::new(), |mut map, (under, sign, spot)| {
+            map.entry(*under)
+                .or_default()
+                .entry((*sign == '-', spot.file.clone()))
+                .or_default()
+                .insert(spot.line);
+            map
+        })
+    }
+
+    /// The places of the lines of a `see` line: `FILE:LINES`, with `old` before an old place.
+    fn see_places(files: BTreeMap<(bool, String), BTreeSet<usize>>) -> Vec<String> {
+        files
+            .into_iter()
+            .map(|((old, file), numbers)| format!("{}{file}:{}", if old { "old " } else { "" }, View::ranges(&numbers)))
+            .collect()
+    }
+
+    /// Where the changed lines of a statement print under an earlier statement: `see [N]:
+    /// FILE:LINES` for each such statement. With no such line, the units of the statement that
+    /// an earlier statement shows (`seen`).
+    fn see_lines(&mut self, seen: &[usize], stmt: usize, indent: usize) {
+        let by_owner = self.elsewhere(stmt);
         if by_owner.is_empty() {
             return self.see(seen, stmt, indent);
         }
         self.sees.insert(stmt, by_owner.keys().copied().collect());
         for (target, files) in by_owner {
-            let places: Vec<String> = files
-                .into_iter()
-                .map(|((old, file), numbers)| format!("{}{file}:{}", if old { "old " } else { "" }, View::ranges(&numbers)))
-                .collect();
+            let places = View::see_places(files);
             self.out.line(indent, ReviewLine::See { target, places });
         }
     }

@@ -46,7 +46,7 @@ step "Why the change is made." {                 // a step holds statements for 
     replace fn parse                             // the item is new code: read it in the new tree
     replace { OLD } => { NEW }                   // OLD fits exactly one site
     rewrite { $a.unwrap() } => { $a? }           // each site where OLD fits
-    rewrite { g(1) } => { g(2) } except in fn c, in fn d   // each site, but not in these scopes
+    rewrite { g(1) } => { g(2) } except in fn c, in let t  // each site, but not in these scopes (an item or a local scope)
     rewrite { h(); } => { }                      // an empty NEW removes each site (an element with its `,`)
     rewrite { fn $f:ident($..p) } => { fn ${f}_impl($..p) }   // a new name made from a hole
     move { OLD } to after { ANCHOR } { inner statements }
@@ -110,14 +110,13 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
   `${x}` is `$x` and can be part of a name on a NEW side.
 - `…` (or `$..`) is a run that binds nothing (inside a string it is text). A run takes whole token trees inside the
   brackets where it starts; it can run into later items or statements. A pattern that starts
-  or ends with `…` fits only whole nodes or whole list elements. The sites are the smallest
-  fits: a fit that holds a different fit is no site, unless that fit lies in one hole of it.
+  or ends with `…` fits only whole nodes or whole list elements. A site is a node that fits: a fit that holds a different fit is no site, unless that fit lies in a named hole of it (then both are sites, also from one token: `f($a)` fits `f(f(1))` two times, `$a + $b` fits `x + y + z` two times). A site in a part that NEW drops has a note.
 - A site that starts after the attributes and docs of an item grows to the whole item; write
   its visibility (`pub(crate) fn a …`). A fit as an element and a fit as a node of one kind are two sites. A hole
   that occurs two times binds equal text: `g($x, $x)` fits `g(c, c)`, not `g(a, b)`.
 - A call `run($a)` fits no head `fn run(a: A)`. A pattern that ends with `;` fits only whole statements or items. An end `…` is not empty; an end
-  `$..x` takes up to a list element end. A token fits a whole token only (not the `&` of `&&`). `a && …` fits the whole `&&` chain.
-- In a macro input, the runs between `,` are the elements (`vec![S { a: 1, b: 2 }]`: the fields); the alternatives of `A | B` are elements with `|`. An end `,` of a list never counts, except in a macro input and in a tuple of one element. In OLD, write `$$` for a `$` of a macro. In `add`, each `$` is text except `$..`.
+  `$..x` takes up to a list element end. A token fits a whole token only (not the `&` of `&&`); a path, a whole path only (`F::g` fits no `m::F::g`: the answer names such sites; write `$p::g`). `a && …` fits the whole `&&` chain.
+- In a macro input, a hole `$x` binds a node of the parse of its element (`$d` fits `&e()`); the runs between `,` are the elements (`vec![S { a: 1, b: 2 }]`: the fields); the alternatives of `A | B` are elements with `|`. Semilla reads a macro input as Rust code: the answer names the sites there apart; leave one out with `except in let x`. An end `,` of a list never counts, except in a macro input and in a tuple of one element. In OLD, write `$$` for a `$` of a macro. In `add`, each `$` is text except `$..`.
 
 ## Comments, docs, and attributes
 
@@ -129,7 +128,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
   of OLD. A `replace` whose NEW is read from the new tree (`…`) takes the new comments; its holes
   stay old code. A comment above a `wrap` site stays above the new node unless OLD or the new tree has it inside;
   an anchor on wrapped code names the place outside the new block (new code inside it goes in the NEW of the `wrap`).
-- A plain comment counts by its text and by its place. A line of a `text` TO after "\n" is the comment line as written (`"\n//!   x"`); with no marker, the marker and a space go first. A run of `//` lines is one comment; a `//` inside `{ }` runs to the line end: put the `}` of `{ /// doc` on the next line.
+- A plain comment counts by its text and by its place. A line after "\n" of a `text` (FROM and TO) with its marker is the comment line as written (`"\n//! - y"`: its spaces count); with no marker, it is the text after the marker and the spaces of the old line. A run of `//` lines is one comment; a `//` inside `{ }` runs to the line end: put the `}` of `{ /// doc` on the next line.
 
 ## Composition
 

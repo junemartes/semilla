@@ -48,19 +48,24 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 5 statements (add 1, comment 1, rename 1, replace 1, text 1); lines: new 1, removed 0, changed -3 +2, moved 0, copied 0
+review: 1 files; 5 statements (add 1, comment 1, rename 1, replace 1, text 1); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
 flags: none
 
 contents:
 step "Rename old_tax to new_tax, raise it to 20 percent, and add a value."
-  [1] rename fn old_tax => new_tax  (no own lines)
+  [1] rename fn old_tax => new_tax  (changed -1 +1)
   [2] text "old tax" => "new tax"  (changed -1 +1)
   [3] comment "It is 10 percent." => "// It is 20 percent."  (changed -1 +1)
-  [4] add { y: u32 }  (new 1)
-  [5] replace { x / 10 } => { x / 5 + y }  (changed -1 +0)
+  [4] add { y: u32 }  (see [1])
+  [5] replace { x / 10 } => { x / 5 + y }  (see [1])
 
 step "Rename old_tax to new_tax, raise it to 20 percent, and add a value."
   [1] rename fn old_tax => new_tax
+      src/lib.rs:3-5 fn old_tax -> src/lib.rs:3-5 fn new_tax
+      -    5 [1][5]     pub fn old_tax(x: u32) -> u32 { x / 10 }
+           3            /// Gives the new tax.
+           4            // It is 20 percent.
+      +    5 [1][4][5]  pub fn new_tax(x: u32, y: u32) -> u32 { x / 5 + y }
   [2] text "old tax" => "new tax"
       src/lib.rs:3 fn old_tax -> src/lib.rs:3 fn new_tax
       -    3  /// Gives the old tax.
@@ -73,13 +78,9 @@ step "Rename old_tax to new_tax, raise it to 20 percent, and add a value."
            5  pub fn new_tax(x: u32, y: u32) -> u32 { x / 5 + y }
   in fn old_tax
     [4] add { y: u32 }
-        + src/lib.rs:5 fn new_tax
-        +    5 [4][5]  pub fn new_tax(x: u32, y: u32) -> u32 { x / 5 + y }
+        see [1]: src/lib.rs:5
     [5] replace { x / 10 } => { x / 5 + y }
-        src/lib.rs:5 fn old_tax -> src/lib.rs:5 fn new_tax
-        -    5  pub fn old_tax(x: u32) -> u32 { x / 10 }
-             5  pub fn new_tax(x: u32, y: u32) -> u32 { x / 5 + y }
-        see [4]: src/lib.rs:5
+        see [1]: src/lib.rs:5, old src/lib.rs:5
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -88,15 +89,15 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 5 statements (add 1, comment 1, rename 1, replace 1, text 1); lines: new 1, removed 0, changed -3 +2, moved 0, copied 0
+  review: 1 files; 5 statements (add 1, comment 1, rename 1, replace 1, text 1); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
   flags: none
   contents:
   step "Rename old_tax to new_tax, raise it to 20 percent, and add a value."
-    [1] rename fn old_tax => new_tax  (no own lines)
+    [1] rename fn old_tax => new_tax  (changed -1 +1)
     [2] text "old tax" => "new tax"  (changed -1 +1)
     [3] comment "It is 10 percent." => "// It is 20 percent."  (changed -1 +1)
-    [4] add { y: u32 }  (new 1)
-    [5] replace { x / 10 } => { x / 5 + y }  (changed -1 +0)
+    [4] add { y: u32 }  (see [1])
+    [5] replace { x / 10 } => { x / 5 + y }  (see [1])
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

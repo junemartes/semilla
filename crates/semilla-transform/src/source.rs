@@ -85,7 +85,30 @@ pub(crate) struct Source {
 struct Derived {
     items: std::cell::OnceCell<Vec<crate::scope::ItemScope>>,
     by_range: std::cell::OnceCell<std::collections::HashMap<(usize, usize), Vec<SyntaxNode>>>,
+    /// The nodes of the macro inputs (see `Source::macro_nodes`).
+    macro_nodes: std::cell::OnceCell<MacroNodes>,
 }
+
+/// The nodes of the macro inputs: for each token index, the end index and the kind of each
+/// node that starts there, the token range of the innermost element that parses and holds the
+/// token, and the nodes (by number) with a child that starts or ends there.
+#[derive(Debug, Default)]
+struct MacroNodes {
+    starts: Vec<Vec<(usize, SyntaxKind)>>,
+    element: Vec<Option<(usize, usize)>>,
+    child_starts: Vec<Vec<usize>>,
+    child_ends: std::collections::HashSet<(usize, usize)>,
+}
+
+/// One element of a macro input that parses: its token range and its nodes.
+struct Parsed {
+    range: (usize, usize),
+    nodes: Vec<ParsedNode>,
+}
+
+/// One node of the parse of an element of a macro input: its token range, its kind, and the
+/// token ranges of its children.
+type ParsedNode = (usize, usize, SyntaxKind, Vec<(usize, usize)>);
 
 thread_local! {
     /// The parsed sources of the large texts of one check, by text: the check parses one
@@ -253,10 +276,151 @@ impl Source {
             .flatten()
             .filter(|(_, node)| kind.fits(*node))
             .map(|(end, _)| *end);
-        let mut ends: Vec<usize> = one.into_iter().chain(nodes).filter(|end| *end <= limit).collect();
+        // In a macro input, the tree of the file has only token trees: a `(` there starts a
+        // token tree and maybe a node of the parse of the element (`(a) + b`).
+        let inputs = self
+            .nodes_at(at)
+            .iter()
+            .all(|(_, kind)| *kind == SyntaxKind::TOKEN_TREE)
+            .then(|| self.macro_nodes().starts.get(at))
+            .flatten()
+            .into_iter()
+            .flatten()
+            .filter(|(_, node)| kind.fits(*node))
+            .map(|(end, _)| *end);
+        let mut ends: Vec<usize> = one.into_iter().chain(nodes).chain(inputs).filter(|end| *end <= limit).collect();
         ends.sort_unstable();
         ends.dedup();
         ends
+    }
+
+    /// The nodes of the macro inputs, by the token where each one starts. A macro input is a
+    /// token tree, not parsed code: each element of the input of a macro call (a run between
+    /// two `,` of its outer tree) that parses as the body of a block with no error gives the
+    /// nodes of that parse. So a hole in a macro input binds the nodes that it binds outside
+    /// one (`$d` fits `&e()` in `assert!(!m::render(&e(), false))`), with the same precedence.
+    /// The input of a macro call in that parse is a macro input too (`vec![f(&x)]` inside
+    /// `assert!(…)`).
+    fn macro_nodes(&self) -> &MacroNodes {
+        self.derived.macro_nodes.get_or_init(|| {
+            let count = self.tokens.toks.len() + 1;
+            let mut table = MacroNodes {
+                starts: vec![Vec::new(); count],
+                element: vec![None; count],
+                child_starts: vec![Vec::new(); count],
+                child_ends: std::collections::HashSet::new(),
+            };
+            // An outer element comes before the elements of its inner macro inputs, so the
+            // innermost element of a token is the last one that holds it.
+            let parsed: Vec<Parsed> = Source::inputs(&self.root, 0)
+                .into_iter()
+                .flat_map(|(start, end)| self.parsed(start, end))
+                .collect();
+            parsed
+                .iter()
+                .flat_map(|one| (one.range.0..one.range.1).map(move |at| (at, one.range)))
+                .for_each(|(at, range)| table.element[at] = Some(range));
+            let nodes: Vec<_> = parsed.iter().flat_map(|one| &one.nodes).collect();
+            for (lo, hi, kind, _) in &nodes {
+                table.starts[*lo].push((*hi, *kind));
+            }
+            let children = nodes
+                .iter()
+                .enumerate()
+                .flat_map(|(id, (_, _, _, children))| children.iter().map(move |child| (id, *child)));
+            children.for_each(|(id, (lo, hi))| {
+                table.child_starts[lo].push(id);
+                table.child_ends.insert((id, hi));
+            });
+            table
+        })
+    }
+
+    /// For a token range inside one element of a macro input that parses: true if it is a
+    /// node of that parse, the whole element, or a run of whole children of one node, as a
+    /// site outside a macro input. `None` for a range outside such an element: a macro input
+    /// that does not parse is a run of token trees.
+    pub(crate) fn macro_node(&self, lo: usize, hi: usize) -> Option<bool> {
+        let table = self.macro_nodes();
+        let (start, end) = table
+            .element
+            .get(lo)
+            .copied()
+            .flatten()
+            .filter(|(start, end)| *start <= lo && hi <= *end)?;
+        let exact = table.starts[lo].iter().any(|(node_end, _)| *node_end == hi);
+        let run = || table.child_starts[lo].iter().any(|id| table.child_ends.contains(&(*id, hi)));
+        Some(exact || (start, end) == (lo, hi) || run())
+    }
+
+    /// The byte range of each element of each macro input in a tree whose text starts at byte
+    /// `offset` of this text.
+    fn inputs(root: &SyntaxNode, offset: usize) -> Vec<(usize, usize)> {
+        root.descendants()
+            .filter(|node| node.kind() == SyntaxKind::TOKEN_TREE && node.parent().is_some_and(|parent| parent.kind() == SyntaxKind::MACRO_CALL))
+            .flat_map(|tree| Source::input_elements(&tree))
+            .map(|(start, end)| (start + offset, end + offset))
+            .collect()
+    }
+
+    /// The byte range of each element of a macro input: the runs between the `,` children of
+    /// the tree, inside its brackets.
+    fn input_elements(tree: &SyntaxNode) -> Vec<(usize, usize)> {
+        let children: Vec<_> = tree.children_with_tokens().filter(|child| !child.kind().is_trivia()).collect();
+        let inner = children.get(1..children.len().saturating_sub(1)).unwrap_or_default();
+        inner
+            .split(|child| child.kind() == SyntaxKind::COMMA)
+            .filter_map(|run| {
+                Some((
+                    usize::from(run.first()?.text_range().start()),
+                    usize::from(run.last()?.text_range().end()),
+                ))
+            })
+            .collect()
+    }
+
+    /// The parse of the text `start..end` as the body of a block, with its nodes as token
+    /// ranges of this text, and then the parse of each element of each macro input in it;
+    /// none when the parse has an error.
+    fn parsed(&self, start: usize, end: usize) -> Vec<Parsed> {
+        const HEAD: &str = "const _: () = {";
+        let text = format!("{HEAD}{}\n}};", &self.tokens.text[start..end]);
+        let parse = ast::SourceFile::parse(&text, Edition::Edition2021);
+        if !parse.errors().is_empty() {
+            return Vec::new();
+        }
+        let root = parse.syntax_node();
+        let inside_range = |(lo, hi): (usize, usize)| {
+            (lo >= HEAD.len() && hi <= HEAD.len() + end - start && hi > lo).then(|| (lo - HEAD.len() + start, hi - HEAD.len() + start))
+        };
+        let inside = |node: &SyntaxNode| {
+            let range = node.text_range();
+            inside_range((usize::from(range.start()), usize::from(range.end())))
+        };
+        let tokens = |(lo, hi): (usize, usize)| Some(self.tokens.range_of(lo, hi)).filter(|(lo, hi)| hi > lo);
+        let children = |node: &SyntaxNode| -> Vec<(usize, usize)> {
+            node.children_with_tokens()
+                .filter(|child| !child.kind().is_trivia())
+                .filter_map(|child| {
+                    let range = child.text_range();
+                    inside_range((usize::from(range.start()), usize::from(range.end()))).and_then(tokens)
+                })
+                .collect()
+        };
+        let own = Parsed {
+            range: self.tokens.range_of(start, end),
+            nodes: root
+                .descendants()
+                .filter_map(|node| {
+                    let (lo, hi) = inside(&node).and_then(tokens)?;
+                    Some((lo, hi, node.kind(), children(&node)))
+                })
+                .collect(),
+        };
+        let nested = Source::inputs(&root, start)
+            .into_iter()
+            .flat_map(|(lo, hi)| self.parsed(lo - HEAD.len(), hi - HEAD.len()));
+        std::iter::once(own).chain(nested).collect()
     }
 
     /// True if token `at` (or the end of the text) lies in a macro input, a token tree.

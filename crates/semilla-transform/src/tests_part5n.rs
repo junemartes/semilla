@@ -15,16 +15,25 @@ fn a_pattern_token_fits_only_a_whole_token_of_the_tree() {
         intent: "rewrite { &m.data } => { m }",
     }
     .equal();
-    // Control: spaces do not count, so `& &m.data` fits the whole `&&` (in the macro input only,
-    // where `&&` is two tokens of the tree with no space).
-    let new = JOIN_OLD.replace("assert!(a && m.data", "assert!(a m");
-    let new: &'static str = Box::leak(new.into_boxed_str());
+    // Control: spaces do not count, so `& &m.data` fits the whole `&&` in a macro input that
+    // does not parse, where `&&` is two tokens of the tree with no space. In a macro input that
+    // parses, a site is a node, and `&& m.data` is no node of `a && m.data.len() > 0`.
+    let old = JOIN_OLD.replace("assert!(a && m.data.len() > 0)", "m!(a && m.data => x)");
+    let old: &'static str = Box::leak(old.into_boxed_str());
+    let new: &'static str = Box::leak(old.replace("m!(a && m.data", "m!(a m").into_boxed_str());
+    Case {
+        old,
+        new,
+        intent: "rewrite { & &m.data } => { m }",
+    }
+    .equal();
+    let new: &'static str = Box::leak(JOIN_OLD.replace("assert!(a && m.data", "assert!(a m").into_boxed_str());
     Case {
         old: JOIN_OLD,
         new,
         intent: "rewrite { & &m.data } => { m }",
     }
-    .equal();
+    .not_equal("fits no site");
     // Control: a hole does not end inside `&&` either: `$a:tt` fits only the `&` of line 7.
     Case {
         old: JOIN_OLD,
