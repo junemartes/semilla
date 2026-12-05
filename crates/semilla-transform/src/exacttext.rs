@@ -42,7 +42,7 @@ impl ExactStmt {
     fn line(&self) -> String {
         let says = |yes: bool| if yes { "yes" } else { "no" };
         format!(
-            "statement {} (intent line {}) {}: sites {}; hidden new {}{}; hidden removed {}{}; pasted {}; outside the diff {} in its files, {} in other files; exact N: {}; exact L: {}; kind {}{}",
+            "statement {} (intent line {}) {}: sites {}; hidden new {}{}; hidden removed {}{}; pasted {}; outside the diff {} in its files, {} in other files; exact N: {}; exact L: {}; kind {}{}{}",
             self.id,
             self.line,
             self.kind,
@@ -57,7 +57,8 @@ impl ExactStmt {
             says(self.exact(false)),
             says(self.exact(true)),
             self.hidden_kind.name(),
-            if self.inner { "; inner statements" } else { "" }
+            if self.inner { "; inner statements" } else { "" },
+            self.class_text()
         )
     }
 }
@@ -105,7 +106,7 @@ impl Exact {
             "exact lines: changed old {} new {}; with a hidden token: N {}, L {}",
             self.changed.0, self.changed.1, self.hidden_lines.0, self.hidden_lines.1
         );
-        text + &self.kinds()
+        text + &self.kinds() + &self.classes()
     }
 
     /// The statements with a hidden token (variant N) by the kind of what is hidden, with the

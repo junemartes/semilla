@@ -2637,6 +2637,30 @@ A minimal pair (`let b = g(a, 2);` becomes `let b = g(a, 3);`):
 `replace { let b = g(a, 2); } => { let b = …; }` hides `3` and pastes `let b =`;
 `replace { 2 } => { 3 }` is exact when no other `2` of its files stays.
 
+### The classes
+
+The command `exact` splits the hidden tokens (variant N) of each statement by class.
+
+- A word STAYS UNDER A HOLE in two cases. (1) An old token of an edit of the statement keeps
+  an image, and one longest common run of the new tokens of the site (the made tokens and
+  these images) and of the new side outside its holes does not pair the image. The smallest
+  edit that holds an old token owns it: an inner statement owns its own tokens. (2) The run
+  of the tokens that stay pairs a made token, and the new side does not write it. A mark
+  (`(`, `;`, `,`) does not count, because two different nodes share marks.
+- `mixed`: a word that stays under a hole, and a hidden token between the first and the last
+  token that stays at one site (one edit of the statement, in one file, on its side). The
+  template covers kept code with a change inside, and no text states the change. The hidden
+  tokens outside that span (the head of an extract, the new code around a `wrap`) count as
+  whole.
+- `whole-new`, `whole-removed`, `whole-replaced`: hidden new tokens, hidden removed tokens,
+  or both, and no word that stays under a hole.
+- `doc`: the hidden tokens of a `doc` or of a text from the new tree.
+- `exact`: no hidden token. A statement that names a whole item or file is `exact`.
+
+Each statement line ends with its class, the hidden tokens by class, and the words and marks
+that stay under its holes. The lines `exact classes`, `exact mixed kinds`, and
+`exact mixed statements (hidden, kept, inner)` give the counts of the file.
+
 ### The output
 
 - One line for each statement: its kind, its sites, the hidden new and removed tokens with

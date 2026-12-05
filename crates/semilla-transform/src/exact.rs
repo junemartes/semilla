@@ -28,7 +28,7 @@ use crate::trace::Prov;
 pub(crate) type At = (String, usize);
 
 /// A changed line: true for the old side, the file, and the line from 1.
-type Line = (bool, String, usize);
+pub(crate) type Line = (bool, String, usize);
 
 /// The kind of a statement whose new tokens are hidden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,6 +78,18 @@ pub struct ExactStmt {
     pub span: (usize, usize),
     /// The exact form of a statement with a hidden token (variant N), when the tool can write it.
     pub form: Option<String>,
+    /// The tokens that stay under the holes: the pairs of the run of the tokens that stay
+    /// with no written side. A word (a name, a keyword, a literal) is in `kept`, each other
+    /// token (a mark) in `kept_marks`.
+    pub kept: usize,
+    pub kept_marks: usize,
+    /// The lines of the words that stay under the holes, on the two sides.
+    pub kept_lines: Vec<Line>,
+    /// The hidden new tokens and the hidden removed tokens inside the code that stays under
+    /// the holes: between its first and its last token in one file, on the same side.
+    pub inside: (usize, usize),
+    /// The class of the hidden tokens of the statement.
+    pub class: crate::exactclass::ExactClass,
 }
 
 /// The measure of a file whose result equals the new tree.
@@ -88,6 +100,9 @@ pub struct Exact {
     pub changed: (usize, usize),
     /// The changed lines with a hidden token, by variant: N, then L.
     pub hidden_lines: (usize, usize),
+    /// The changed lines with a hidden token or a word that stays under a hole of a `mixed`
+    /// statement.
+    pub mixed_lines: usize,
 }
 
 /// The text of a statement on its two sides, outside the holes.
@@ -128,17 +143,23 @@ impl Census<'_> {
         let (changed, lines) = self.changed_lines();
         let hidden = |variant_l: bool| {
             let all = measured.iter().filter(|stmt| variant_l || !stmt.whole);
-            let lines_of = all.flat_map(|stmt| {
-                let new = stmt.hidden_new.iter().map(|(file, line)| (false, file.clone(), *line));
-                new.chain(stmt.hidden_removed.iter().map(|(file, line)| (true, file.clone(), *line)))
-            });
-            lines_of.filter(|line| lines.contains(line)).collect::<BTreeSet<_>>().len()
+            all.flat_map(ExactStmt::hidden_at)
+                .filter(|line| lines.contains(line))
+                .collect::<BTreeSet<_>>()
+                .len()
         };
         let hidden_lines = (hidden(false), hidden(true));
+        let mixed = measured.iter().filter(|stmt| stmt.class == crate::exactclass::ExactClass::Mixed);
+        let mixed_lines = mixed
+            .flat_map(ExactStmt::all_lines)
+            .filter(|line| lines.contains(line))
+            .collect::<BTreeSet<_>>()
+            .len();
         Exact {
             stmts: measured,
             changed,
             hidden_lines,
+            mixed_lines,
         }
     }
 
@@ -188,11 +209,11 @@ impl Census<'_> {
         }
     }
 
-    fn text_of(&self, old: bool, (file, i): &At) -> &str {
+    pub(crate) fn text_of(&self, old: bool, (file, i): &At) -> &str {
         self.source(old, file).map_or("", |src| src.tokens.toks[*i].text.as_str())
     }
 
-    fn line_of(&self, old: bool, (file, i): &At) -> (String, usize) {
+    pub(crate) fn line_of(&self, old: bool, (file, i): &At) -> (String, usize) {
         let line = self.source(old, file).map_or(0, |src| src.tokens.line(src.tokens.toks[*i].start));
         (file.clone(), line)
     }
@@ -213,15 +234,29 @@ impl Census<'_> {
         let (new_written, old_written) = (side(&new_texts, &written.new), side(&old_texts, &written.old));
         let stay = Align::pairs(&new_texts, &old_texts);
         let pasted = stay.iter().filter(|(n, o)| new_written.contains(n) || old_written.contains(o)).count();
-        let (stay_new, stay_old): (BTreeSet<usize>, BTreeSet<usize>) = stay.into_iter().unzip();
-        let hidden = |all: &[At], written: &BTreeSet<usize>, stay: &BTreeSet<usize>, old: bool| -> Vec<(String, usize)> {
+        let (stay_new, stay_old): (BTreeSet<usize>, BTreeSet<usize>) = stay.iter().copied().unzip();
+        let hidden = |all: &[At], written: &BTreeSet<usize>, stay: &BTreeSet<usize>, old: bool| -> Vec<At> {
             // The `,` after a list element follows the element: it is never hidden.
             let index = (0..all.len()).filter(|k| !written.contains(k) && !stay.contains(k) && self.text_of(old, &all[*k]) != ",");
-            index.map(|k| self.line_of(old, &all[k])).collect()
+            index.map(|k| all[k].clone()).collect()
         };
         let whole = Written::whole(&stmt.op);
-        let hidden_new = hidden(made, &new_written, &stay_new, false);
-        let hidden_removed = hidden(removed, &old_written, &stay_old, true);
+        let hidden_at = (
+            hidden(made, &new_written, &stay_new, false),
+            hidden(removed, &old_written, &stay_old, true),
+        );
+        let kept = crate::exactclass::Under {
+            census: self,
+            id: stmt.id,
+            sides: (made, removed),
+            stay: &stay,
+            written: &new_written,
+            text: (!written.all).then(|| Written::repeat(&written.new, sites)),
+            hidden: (&hidden_at.0, &hidden_at.1),
+        }
+        .kept();
+        let lines = |all: &[At], old: bool| -> Vec<(String, usize)> { all.iter().map(|at| self.line_of(old, at)).collect() };
+        let (hidden_new, hidden_removed) = (lines(&hidden_at.0, false), lines(&hidden_at.1, true));
         let open = !whole && (!hidden_new.is_empty() || !hidden_removed.is_empty());
         ExactStmt {
             id: stmt.id,
@@ -237,7 +272,13 @@ impl Census<'_> {
             inner: !stmt.op.inner().is_empty(),
             span: stmt.span,
             form: open.then(|| self.form(stmt, made)).flatten(),
+            kept: kept.words,
+            kept_marks: kept.marks,
+            kept_lines: kept.lines,
+            inside: kept.inside,
+            class: crate::exactclass::ExactClass::Exact,
         }
+        .classed()
     }
 
     /// The changed lines of the Rust files (by a line diff of each file and its new path), and
@@ -291,7 +332,7 @@ impl Census<'_> {
 }
 
 /// The longest common run of two lists of token texts.
-struct Align;
+pub(crate) struct Align;
 
 impl Align {
     fn ids<'t>(texts: &[&'t str], ids: &mut BTreeMap<&'t str, usize>) -> Vec<usize> {
@@ -311,8 +352,13 @@ impl Align {
         TextDiff::matched_by(&a, &b, |_, _| true)
     }
 
+    /// True for a word: a name, a keyword, a lifetime, or a literal.
+    pub(crate) fn word(text: &str) -> bool {
+        text.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '"' || c == '\'')
+    }
+
     /// The indexes of the tokens of `all` that one longest common run with `text` pairs.
-    fn paired(all: &[&str], text: &[String]) -> BTreeSet<usize> {
+    pub(crate) fn paired(all: &[&str], text: &[String]) -> BTreeSet<usize> {
         let text: Vec<&str> = text.iter().map(String::as_str).collect();
         Align::pairs(all, &text).into_iter().map(|(k, _)| k).collect()
     }

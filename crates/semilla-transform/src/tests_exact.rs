@@ -2,6 +2,7 @@
 //! two variants for a whole item.
 
 use crate::exact::{Exact, ExactStmt};
+use crate::exactclass::ExactClass;
 use crate::tests_view37::Lib;
 use crate::viewfold::ViewFold;
 
@@ -91,4 +92,85 @@ fn a_rename_hides_no_token() {
     let lib = Lib::of("fn a() {}\nfn b() { a(); }\n", "fn c() {}\nfn b() { c(); }\n");
     let exact = lib.exact("rename fn a => c\n");
     assert_eq!(stmt(&exact, 1).hidden(true), (0, 0));
+}
+
+/// One minimal pair for each class of the hidden tokens of a statement.
+struct ClassCase {
+    old: &'static str,
+    new: &'static str,
+    intent: &'static str,
+    class: ExactClass,
+    /// The hidden tokens by class (whole-new, whole-removed, mixed) and the words that stay.
+    counts: ((usize, usize, usize), usize),
+}
+
+impl ClassCase {
+    fn holds(&self) {
+        let exact = Lib::of(self.old, self.new).exact(self.intent);
+        let one = stmt(&exact, 1);
+        assert_eq!((one.class, (one.by_class(), one.kept)), (self.class, self.counts), "{}", self.intent);
+    }
+}
+
+const BODY: &str = "fn a() {\n    let s = t(1);\n    u();\n}\n";
+const EMPTY: &str = "fn a() {\n    u();\n}\n";
+
+/// A hole over code that stays and a change in it is `mixed`; a hole over whole new or whole
+/// removed code is `whole-new`, `whole-removed`, or `whole-replaced`; the marks `(` `)` that
+/// two different nodes share do not stay; code that a `wrap` carries stays, and it hides no
+/// token.
+#[test]
+fn each_class_of_the_hidden_tokens_has_a_minimal_pair() {
+    let cases = [
+        ClassCase {
+            old: OLD,
+            new: NEW,
+            intent: "in fn f { replace { 2 } => { 3 } }\nin fn f { add { z(); } }\n",
+            class: ExactClass::Exact,
+            counts: ((0, 0, 0), 0),
+        },
+        ClassCase {
+            old: OLD,
+            new: NEW,
+            intent: "in fn f { replace { let b = g(a, 2); } => { let b = …; } }\nin fn f { add { z(); } }\n",
+            class: ExactClass::Mixed,
+            counts: ((0, 0, 1), 2),
+        },
+        ClassCase {
+            old: EMPTY,
+            new: BODY,
+            intent: "add { let s = …; } before { u(); }\n",
+            class: ExactClass::WholeNew,
+            counts: ((4, 0, 0), 0),
+        },
+        ClassCase {
+            old: BODY,
+            new: EMPTY,
+            intent: "remove { let s = …; }\n",
+            class: ExactClass::WholeRemoved,
+            counts: ((0, 4, 0), 0),
+        },
+        ClassCase {
+            old: BODY,
+            new: "fn a() {\n    let s = w(2);\n    u();\n}\n",
+            intent: "replace { let s = …; } => { let s = …; }\n",
+            class: ExactClass::WholeReplaced,
+            counts: ((2, 2, 0), 0),
+        },
+        ClassCase {
+            old: BODY,
+            new: "fn a() {\n    let s = (t(1), 2);\n    u();\n}\n",
+            intent: "wrap { t(1) } => { (…, 2) }\n",
+            class: ExactClass::Exact,
+            counts: ((0, 0, 0), 2),
+        },
+        ClassCase {
+            old: "/// One.\nfn a() {}\n",
+            new: "/// One more.\nfn a() {}\n",
+            intent: "doc fn a\n",
+            class: ExactClass::Doc,
+            counts: ((0, 0, 0), 0),
+        },
+    ];
+    cases.iter().for_each(ClassCase::holds);
 }

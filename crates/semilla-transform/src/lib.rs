@@ -14,6 +14,7 @@ mod elems;
 mod equalforms;
 mod eval;
 mod exact;
+mod exactclass;
 mod exactform;
 mod exactsites;
 mod exacttext;
@@ -208,6 +209,7 @@ mod viewunit;
 mod visowner;
 
 pub use exact::{Exact, ExactStmt, HiddenKind};
+pub use exactclass::ExactClass;
 pub use files::Files;
 pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};
 pub use mapping::{Inventoried, Mapping, Verdict};
