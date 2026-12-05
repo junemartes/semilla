@@ -198,6 +198,11 @@ impl Check<'_> {
         })?;
         let origins = verdict.origin_properties().map_or_else(String::new, |properties| properties.line());
         Check::say(&format!("pull request {}: {origins}", self.row.number));
+        // The two properties of the review view, as a measure: the test does not ask them.
+        let view = verdict.view_lines().map_or_else(String::new, |lines| lines.text());
+        view.lines()
+            .filter(|line| line.starts_with("view "))
+            .for_each(|line| Check::say(&format!("pull request {}: {line}", self.row.number)));
         let holds = ["one answer: yes", "two ways agree: yes", "node images agree: yes"]
             .iter()
             .all(|part| origins.contains(part));

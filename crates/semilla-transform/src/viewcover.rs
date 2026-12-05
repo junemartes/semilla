@@ -61,6 +61,10 @@ pub struct ViewLines {
     /// The changed lines that print under a statement that does not change them, with that
     /// statement.
     pub misplaced: Vec<(SideLine, usize)>,
+    /// The statements that write or remove a token or a comment of a changed line and print
+    /// no line and no `see` line: each such statement has a line of its own or says where its
+    /// lines print.
+    pub silent: Vec<usize>,
     /// For the first missing line: the kinds of the pairs that vote on it, the smallest pair
     /// that holds it whole first, and how many times the view prints it.
     pub first: String,
@@ -76,6 +80,12 @@ impl ViewLines {
     #[must_use]
     pub fn complete(&self) -> bool {
         self.missing.is_empty() && self.folded.is_empty() && self.misplaced.is_empty()
+    }
+
+    /// True when each statement that changes a line has a line of its own or a `see` line.
+    #[must_use]
+    pub fn statements_complete(&self) -> bool {
+        self.silent.is_empty()
     }
 
     /// The last line of the command `lines`: `view lines: complete (N old, M new)`, or
@@ -103,6 +113,17 @@ impl ViewLines {
         let first = self.missing.first().map(|line| (line, self.first.clone()));
         for ((old, file, line), stmt) in &self.misplaced {
             let _ = writeln!(out, "not under its statement: {} {file}:{line} (under [{stmt}])", side(*old));
+        }
+        let silent: Vec<String> = self.silent.iter().map(|stmt| format!("[{stmt}]")).collect();
+        if silent.is_empty() {
+            let _ = writeln!(out, "view statements: complete");
+        } else {
+            let _ = writeln!(
+                out,
+                "view statements: {} silent (they change a line and print no line and no `see`): {}",
+                silent.len(),
+                silent.join(" ")
+            );
         }
         let first = first.or_else(|| self.folded.first().map(|line| (line, "folded".to_string())));
         let first = first.or_else(|| self.misplaced.first().map(|(line, stmt)| (line, format!("under [{stmt}]"))));
@@ -278,6 +299,14 @@ impl Cover<'_> {
             .map(|(stmt, sign, spot)| ((*sign == '-', spot.file.clone(), spot.line), *stmt))
             .filter(|(line, stmt)| wanted.contains(line) && view.line_stmts.of.get(line).is_some_and(|stmts| !stmts.contains(stmt)))
             .collect();
+        let silent = review
+            .data(crate::viewfold::ViewFold::default())
+            .steps
+            .iter()
+            .flat_map(|step| &step.statements)
+            .filter(|stmt| !stmt.shows_lines() && view.line_stmts.writers.contains(&stmt.number))
+            .map(|stmt| stmt.number)
+            .collect();
         ViewLines {
             old: wanted.iter().filter(|line| line.0).count(),
             new: wanted.iter().filter(|line| !line.0).count(),
@@ -286,6 +315,7 @@ impl Cover<'_> {
             twice,
             folded,
             misplaced,
+            silent,
             first,
         }
     }

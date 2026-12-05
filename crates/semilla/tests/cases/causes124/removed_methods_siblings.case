@@ -118,8 +118,8 @@ step "Remove the default methods of Shape, and make the methods of Sq inherent a
   [2] remove { fn round(&self) -> u32 { self.side() * 4 } }  (removed 3)
   [3] remove { fn half(&self) -> u32 { self.side() / 2 } }  (removed 3)
   [4] add impl { Sq }  (new 2, moved 6)
-  [5] move { fn area(&self) … fn half(&self) … } to impl { Sq }  (changed -3 +3)
-    [6] rewrite { fn $f:ident } => { pub fn $f }  (see [4])
+  [5] move { fn area(&self) … fn half(&self) … } to impl { Sq }  (see [4])
+    [6] rewrite { fn $f:ident } => { pub fn $f }  (changed -3 +3)
 
 step "Remove the default methods of Shape, and make the methods of Sq inherent and public."
   [1] remove { fn area(&self) -> u32 { self.side() * self.side() } }
@@ -149,17 +149,17 @@ step "Remove the default methods of Shape, and make the methods of Sq inherent a
       +   23  }
   in impl {  Shape for Sq  }
     [5] move { fn area(&self) … fn half(&self) … } to impl { Sq } {
-        src/lib.rs:20 impl Shape for Sq > fn area -> src/lib.rs:14 impl Sq > fn area
-        -   20  fn area(&self) -> u32 {
-        +   14  pub fn area(&self) -> u32 {
-        src/lib.rs:23 impl Shape for Sq > fn round -> src/lib.rs:17 impl Sq > fn round
-        -   23  fn round(&self) -> u32 {
-        +   17  pub fn round(&self) -> u32 {
-        src/lib.rs:26 impl Shape for Sq > fn half -> src/lib.rs:20 impl Sq > fn half
-        -   26  fn half(&self) -> u32 {
-        +   20  pub fn half(&self) -> u32 {
+        see [4]: src/lib.rs:14-22
         [6] rewrite { fn $f:ident } => { pub fn $f }
-            see [4]: src/lib.rs:14, 17, 20
+            src/lib.rs:20 impl Shape for Sq > fn area -> src/lib.rs:14 impl Sq > fn area
+            -   20  fn area(&self) -> u32 {
+            +   14  pub fn area(&self) -> u32 {
+            src/lib.rs:23 impl Shape for Sq > fn round -> src/lib.rs:17 impl Sq > fn round
+            -   23  fn round(&self) -> u32 {
+            +   17  pub fn round(&self) -> u32 {
+            src/lib.rs:26 impl Shape for Sq > fn half -> src/lib.rs:20 impl Sq > fn half
+            -   26  fn half(&self) -> u32 {
+            +   20  pub fn half(&self) -> u32 {
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -176,8 +176,8 @@ step 0  "the change"
     [2] remove { fn round(&self) -> u32 { self.side() * 4 } }  (removed 3)
     [3] remove { fn half(&self) -> u32 { self.side() / 2 } }  (removed 3)
     [4] add impl { Sq }  (new 2, moved 6)
-    [5] move { fn area(&self) … fn half(&self) … } to impl { Sq }  (changed -3 +3)
-      [6] rewrite { fn $f:ident } => { pub fn $f }  (see [4])
+    [5] move { fn area(&self) … fn half(&self) … } to impl { Sq }  (see [4])
+      [6] rewrite { fn $f:ident } => { pub fn $f }  (changed -3 +3)
   remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

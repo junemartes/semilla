@@ -549,7 +549,7 @@ step "Each test of `store88.rs` writes a tree intent file with its edit, runs th
             replace { let (code, first) = step(&repo, "one"); assert_eq!(code, Some(0), "{first}"); } => { checked_step(&repo, "one"); }
             replace { std::fs::write(repo.join("src/lib.rs"), TWO).unwrap(); } => { write_files(&repo, &[("src/lib.rs", TWO)]); intent(&repo, ONE_TO_TWO); }
             replace { let (code, second) = step(&repo, "two"); assert_eq!(code, Some(0), "{second}"); } => { let second = checked_step(&repo, "two"); let both = format!("{}\n{}", second.step, second.status); }
-            replace { !second.lines() } => { !both.lines() }
+            replace { !second.lines().any($..c) } => { !both.lines().any($..c) }
             rewrite { second.lines().any(|line| line.starts_with("[timing] cargo check") && $..c) } => { second.status.lines().any(|line| line.starts_with("[timing] cargo check") && $..c) }
             replace { "a build of the tree of the step before:\n{second}" } => { "a build of the tree of the step before:\n{both}" }
             replace { "no build of the new tree:\n{second}" } => { "no build of the new tree:\n{both}" }
@@ -733,8 +733,8 @@ step "Each kept test writes a tree intent file before its step, and checks the s
     in fn agent_flow_steps {
       comment "Step 0 (design 24.3)" => "// Step 0: a rename of a local variable, with one command and its tree intent file."
       add { write(repo, ".semilla/intent/step.intent", AGENT_FLOW_END_TO_END_RENAME); }
-      replace { stored.contains("renamed local `s` → `sum`") && stored.contains("[rename · code equal]") }
-        => { stored.contains("result: EQUAL") && stored.contains("[1] rename s => sum") }
+      replace { $s && stored.contains("renamed local `s` → `sum`") && stored.contains("[rename · code equal]") }
+        => { $s && stored.contains("result: EQUAL") && stored.contains("[1] rename s => sum") }
       text " No claim: both are derived facts." => ""
       add { write(repo, ".semilla/intent/step.intent", AGENT_FLOW_END_TO_END_EMPTY); } after { write(repo, "crates/shop-core/src/cart.rs", CART_V2); }
       replace { stored.contains("added early exit `if self.items.is_empty()") && stored.contains("changed operator") }
@@ -1650,13 +1650,13 @@ step "The tests of the configuration list read the judgment of each statement, t
         }
         in fn a_configuration_with_a_compile_error_is_named {
             replace { write(repo, "crates/shop-core/src/lib.rs", &base.replace(percent, …)); let out = run(repo, &["step", "probe"], 0); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, …); }
-            replace { out.contains("[semantics · code different]") && out.contains("note: this body uses `cfg!(feature = \"fast\")`, which Semilla did not check (`shop_core::percent`)") } => { out.contains("[1] 1 body: 0 with equal compiled code, 1 with a compiled difference") && out.contains("equivalence (in release): MIR changes") && out.contains("! `cfg` conditions that Semilla did not check: `feature = \"fast\"`") }
+            replace { $g && out.contains("[semantics · code different]") && out.contains("note: this body uses `cfg!(feature = \"fast\")`, which Semilla did not check (`shop_core::percent`)") } => { $g && out.contains("[1] 1 body: 0 with equal compiled code, 1 with a compiled difference") && out.contains("equivalence (in release): MIR changes") && out.contains("! `cfg` conditions that Semilla did not check: `feature = \"fast\"`") }
             text "the message names the configuration" => "the body check names the configuration"
             replace { let out = run(repo, &["step", "probe"], 1); } => { the_text_of_the_agent_intent(repo, "A function for the release profile.", "    add fn broken"); run(repo, &["step", "probe"], 0); let out = run(repo, &["status", "--wait", "600"], 1); }
             replace { out.contains("mismatched types") } => { out.contains("mismatched types") && out.contains("result: rejected") }
             move { run(repo, &["undo"], 0); } to after { assert!(out.contains("the code after the step does not compile in the configuration `release` (it compiles before the step)") … ); }
             replace { let out = run(repo, &["step", "an honest rewrite"], 0); assert!(out.contains(gap) && out.matches("not checked").count() == 1, "{out}"); } => { the_text_of_the_agent_intent(repo, "The product has a name." …); run(repo, &["step", "an honest rewrite"], 0); }
-            replace { out.contains(gap) && out.contains("`feature = \"slow\"`") } => { out.contains(gap) && out.matches("not checked").count() == 1 && out.contains("`feature = \"slow\"`") }
+            replace { $c && out.contains(gap) && out.contains("`feature = \"slow\"`") } => { $c && out.contains(gap) && out.matches("not checked").count() == 1 && out.contains("`feature = \"slow\"`") }
         }
     }
 }

@@ -129,6 +129,6 @@ impl Viewed<'_> {
             new: self.new,
         };
         let lines = crate::viewcover::Cover { review: &review }.lines();
-        assert!(lines.complete(), "{}\n{}", lines.text(), review.text());
+        assert!(lines.complete() && lines.statements_complete(), "{}\n{}", lines.text(), review.text());
     }
 }

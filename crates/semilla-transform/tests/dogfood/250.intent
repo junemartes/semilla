@@ -137,7 +137,7 @@ step "`move comment` takes inner `text` and `comment` statements that change the
 
 step "The review view keeps a comment line that is no line of the text diff of its file." {
     file "crates/semilla-transform/src/viewcover.rs" {
-        text "is kept. A line with no text" => "is kept. A line with no token that is no line of the text\n//! diff of its file is kept. A line with no text"
+        text "is kept. A line with no text" => "is kept. A line with no token that is no line of the text\n//!   diff of its file is kept. A line with no text"
         in fn changed_lines in impl { Cover<'_> } {
             add { let diffed = self.diffed(&pairs); }
         }

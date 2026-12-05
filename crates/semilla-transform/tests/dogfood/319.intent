@@ -16,7 +16,7 @@ step "A new type says if a statement of the tree intent file writes or removes a
 
 step "A changed made body of an item whose attributes a statement changes is a body of its own; the step check has no edit list, so the rule now reads the tree intent file." {
     file "crates/semilla-verify/src/followers.rs" {
-        text "changes: the check of a step has no edit list, so the change comes from\nthe place, the path, the body, or the attributes of the item;" => "changes, and no statement of the tree intent file writes or removes a\n//! token in the attributes of its item: the change comes from the place, the path, or the\n//! body of the item;"
+        text "changes: the check of a step has no edit list, so the change comes from\nthe place, the path, the body, or the attributes of the item;" => "changes, and no statement of the tree intent file writes or removes a\n//!    token in the attributes of its item: the change comes from the place, the path, or the\n//!    body of the item;"
         text "for an item of the two versions (a new attribute)." => "for an item of the two versions (a new attribute), or a changed made body of an item whose\n//! attributes a statement changes (R153-1, [`Attributes`])."
         in fn follows in impl { Followers } {
             text "The step has no" => "A changed made"

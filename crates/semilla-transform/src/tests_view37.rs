@@ -25,8 +25,8 @@ impl Lib {
         }
     }
 
-    /// The view of an accepted file with the folds of `fold`; the property of the view lines
-    /// holds.
+    /// The view of an accepted file with the folds of `fold`; the properties of the view lines
+    /// and of the view statements hold.
     pub(crate) fn view(&self, text: &str, fold: ViewFold) -> String {
         self.verdict(text, fold).1
     }
@@ -43,7 +43,7 @@ impl Lib {
         assert!(verdict.accepted(), "{}", verdict.report());
         let lines = verdict.view_lines().unwrap_or_default();
         let view = verdict.review_with(fold).unwrap_or_default();
-        assert!(lines.complete(), "{}\n{view}", lines.text());
+        assert!(lines.complete() && lines.statements_complete(), "{}\n{view}", lines.text());
         (verdict, view)
     }
 }
