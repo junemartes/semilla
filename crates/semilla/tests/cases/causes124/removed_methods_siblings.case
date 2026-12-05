@@ -159,7 +159,7 @@ step "Remove the default methods of Shape, and make the methods of Sq inherent a
         -   26  fn half(&self) -> u32 {
         +   20  pub fn half(&self) -> u32 {
         [6] rewrite { fn $f:ident } => { pub fn $f }
-            see [4]: src/lib.rs:13-23
+            see [4]: src/lib.rs:14, 17, 20
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

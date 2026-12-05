@@ -65,7 +65,7 @@ step "The count moves to a new function count."
         +    8  }
     in fn total
       [2] move { let keep = |x: &&u32| **x > 1; xs.iter().filter(keep).count() } to fn count
-          see [1]: src/lib.rs:5-8
+          see [1]: src/lib.rs:6-7
       [3] add { count(xs) }
           + src/lib.rs:2 fn total
           +    2  count(xs)

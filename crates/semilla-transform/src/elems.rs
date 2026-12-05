@@ -169,6 +169,21 @@ impl Els {
         (0..self.list.len()).filter(|i| self.list[*i].parent == parent).collect()
     }
 
+    /// The token range of the doc lines and the attributes at the start of element `at`: its
+    /// children of those kinds that follow each other from its first token.
+    pub(crate) fn head_range(&self, at: usize) -> (usize, usize) {
+        let el = &self.list[at];
+        let head = |c: usize| matches!(self.list[c].kind, SyntaxKind::ATTR | SyntaxKind::COMMENT | SyntaxKind::DOC_COMMENT);
+        let mut end = el.lo;
+        for c in self.children(Some(at)) {
+            if !head(c) || self.list[c].lo != end {
+                break;
+            }
+            end = self.list[c].hi;
+        }
+        (el.lo, end)
+    }
+
     /// The innermost element that holds token `tok`.
     pub(crate) fn at_tok(&self, tok: usize) -> Option<usize> {
         self.owner.get(tok).copied().flatten()

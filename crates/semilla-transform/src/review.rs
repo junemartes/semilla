@@ -26,7 +26,8 @@ use std::fmt::Write as _;
 
 use crate::files::Files;
 use crate::intent::{Entry, Op, Stmt};
-use crate::pairs::Pairs;
+use crate::pairs::{At, Pairs};
+use crate::trace::Prov;
 use crate::viewflags::Flags;
 use crate::viewfold::ViewFold;
 use crate::viewlines::{Line, Spot};
@@ -104,6 +105,16 @@ pub(crate) struct View<'a> {
 }
 
 impl Counts {
+    fn plus(&self, more: &Counts) -> Counts {
+        Counts {
+            new: self.new + more.new,
+            removed: self.removed + more.removed,
+            changed: (self.changed.0 + more.changed.0, self.changed.1 + more.changed.1),
+            moved: self.moved + more.moved,
+            copied: self.copied + more.copied,
+        }
+    }
+
     fn minus(&self, before: &Counts) -> Counts {
         Counts {
             new: self.new - before.new,
@@ -307,7 +318,7 @@ impl View<'_> {
         let (body, depth) = match entry {
             Entry::Step { text, body } => {
                 let _ = writeln!(out, "{}step \"{text}\"", "  ".repeat(depth - 1));
-                (body.as_slice(), depth)
+                return self.step_contents(body, depth, out);
             }
             Entry::Files { body, .. } | Entry::In { body, .. } => (body.as_slice(), depth),
             Entry::Stmt(stmt) => {
@@ -323,6 +334,59 @@ impl View<'_> {
         };
         for entry in body {
             self.contents(entry, depth, out);
+        }
+    }
+
+    /// The lines of the contents for the entries of a step. When the step has more than one
+    /// statement of a data file (`file "P" changed`), they are one line at the place of the
+    /// first one: the first and the last number, their count, the folder that holds them, and
+    /// the sum of their counts.
+    fn step_contents(&self, body: &[Entry], depth: usize, out: &mut String) {
+        let (data, paths): (Vec<usize>, Vec<&str>) = body
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Stmt(stmt) => match &stmt.op {
+                    Op::ChangeFile(path) => Some((stmt.id, path.as_str())),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unzip();
+        // The folder that holds each of the files: their common leading path parts.
+        let parts: Vec<&str> = paths.first().map_or_else(Vec::new, |path| path.split('/').collect());
+        let common = (0..parts.len().saturating_sub(1))
+            .take_while(|k| {
+                paths
+                    .iter()
+                    .all(|path| path.split('/').nth(*k) == Some(parts[*k]) && path.split('/').count() > k + 1)
+            })
+            .count();
+        let folder = if common == 0 {
+            String::new()
+        } else {
+            format!(" in \"{}\"", parts[..common].join("/"))
+        };
+        let (Some(first), Some(last), true) = (data.first(), data.last(), data.len() > 1) else {
+            return body.iter().for_each(|entry| self.contents(entry, depth, out));
+        };
+        for entry in body {
+            match entry {
+                Entry::Stmt(stmt) if stmt.id == *first => {
+                    let sum = data
+                        .iter()
+                        .filter_map(|id| self.per.get(id))
+                        .fold(Counts::default(), |sum, counts| sum.plus(counts));
+                    let _ = writeln!(
+                        out,
+                        "{}[{first}] … [{last}] {} data files changed{folder}  ({})",
+                        "  ".repeat(depth),
+                        data.len(),
+                        sum.text(None)
+                    );
+                }
+                Entry::Stmt(stmt) if data.contains(&stmt.id) => {}
+                _ => self.contents(entry, depth, out),
+            }
         }
     }
 
@@ -397,20 +461,36 @@ impl View<'_> {
         runs.join(", ")
     }
 
+    /// The place of the lines of a statement in the new elements of a run: `FILE:LINES` of the
+    /// tokens of the first file of the run that the statement writes, moves, or copies there.
+    /// `None` when it has none there.
+    fn stmt_place(&self, run: &[At], stmt: usize) -> Option<String> {
+        let pairs = self.review.pairs;
+        let (file, _) = run.first()?;
+        let (src, provs) = (&pairs.map.new[file], &pairs.map.toks[file].0);
+        let own = |tok: &usize| matches!(&provs[*tok], Prov::Made(by) if *by == stmt) || Pairs::carrier(&provs[*tok]) == Some(stmt);
+        let lines: BTreeSet<usize> = run
+            .iter()
+            .filter(|(other, _)| other == file)
+            .flat_map(|(_, n)| pairs.new_els[file].list[*n].lo..pairs.new_els[file].list[*n].hi)
+            .filter(own)
+            .map(|tok| src.tokens.line(src.tokens.toks[tok].start))
+            .collect();
+        (!lines.is_empty()).then(|| format!("{file}:{}", View::ranges(&lines)))
+    }
+
     /// The units of a statement that an earlier statement shows.
     fn see(&mut self, seen: &[usize], stmt: usize, indent: usize) {
         let by_owner = seen.iter().fold(BTreeMap::new(), |mut map: BTreeMap<usize, Vec<String>>, i| {
             let record = &self.review.pairs.records[*i];
-            let side = if record.new.is_empty() {
-                format!("old {}", self.place(&record.old, true))
+            // The place of a pair has a label after its lines; the lines of a statement have none.
+            let lines = |place: String| place.split(' ').next().unwrap_or_default().to_string();
+            let place = if record.new.is_empty() {
+                format!("old {}", lines(self.place(&record.old, true)))
             } else {
-                self.place(&record.new, false)
+                self.stmt_place(&record.new, stmt)
+                    .unwrap_or_else(|| lines(self.place(&record.new, false)))
             };
-            let place = side
-                .split(' ')
-                .take(if record.new.is_empty() { 2 } else { 1 })
-                .collect::<Vec<_>>()
-                .join(" ");
             let places = map.entry(self.owner[i]).or_default();
             if !places.contains(&place) {
                 places.push(place);

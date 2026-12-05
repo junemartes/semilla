@@ -454,6 +454,17 @@ impl Parser {
         }
     }
 
+    /// The path of a `use` scope from token `i`: names joined by `::` (`crate::intent`).
+    fn use_path(&self, i: usize) -> Parsed<String> {
+        let (mut name, mut end) = self.name(i)?;
+        while self.is(end, ":") && self.is(end + 1, ":") {
+            let (next, after) = self.name(end + 2)?;
+            name = format!("{name}::{next}");
+            end = after;
+        }
+        Ok((name, end))
+    }
+
     fn arrow(&self, i: usize) -> Result<usize, String> {
         self.word(i, "=")
             .and_then(|next| self.word(next, ">"))
@@ -698,7 +709,9 @@ impl Parser {
         else {
             return self.target(i);
         };
-        let (name, end) = if matches!(kind, "let" | "use") && !self.is(i + 1, "{") {
+        let (name, end) = if kind == "use" && !self.is(i + 1, "{") {
+            self.use_path(i + 1)?
+        } else if kind == "let" && !self.is(i + 1, "{") {
             self.name(i + 1)?
         } else {
             self.block(i + 1).map(|(block, end)| (block.text, end))?

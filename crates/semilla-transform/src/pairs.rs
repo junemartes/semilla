@@ -17,7 +17,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::elems::Els;
 use crate::trace::{Carry, Map, Prov};
-use semilla_syntax::rs::SyntaxKind;
 
 /// A file and an element index.
 pub(crate) type At = (String, usize);
@@ -341,14 +340,22 @@ impl Pairs {
         let kept = |(file, tok): &&(String, usize)| matches!(self.map.toks[file].0[*tok], Prov::Old { carry, .. } if carry == Carry::None || Some(carry) == parent);
         let some_kept = images.iter().any(kept);
         let head_gone = self.head_gone((ofile, o));
-        let heads = self.head_elems(ofile, o);
+        let heads = self.old_els[ofile].head_range(o);
         let head = (heads.1..el.hi).find_map(|tok| self.map.images[ofile].0[tok].as_ref());
         let head_child = head.and_then(|(file, tok)| (file == nfile).then(|| self.new_els[nfile].child_at(*tok, np)).flatten());
         // A doc line or an attribute of the element whose image lies in a different child than
         // the image of the head is a child of its own there: it is no link of the element.
-        let own = |(file, tok): &&(String, usize)| {
+        // When the head has no image, a doc line or an attribute that a statement moves goes to a
+        // different element: it is no link either.
+        let moved = |(file, tok): &&(String, usize)| matches!(self.map.toks[file].0[*tok], Prov::Old { carry: Carry::Move(_), .. });
+        let own = |image: &&(String, usize)| {
+            let (file, tok) = image;
             let child = (file == nfile).then(|| self.new_els[nfile].child_at(*tok, np)).flatten();
-            head_child.is_none() || child == head_child
+            match (head, head_child) {
+                (None, _) => !moved(image),
+                (Some(_), None) => true,
+                (Some(_), Some(_)) => child == head_child,
+            }
         };
         let in_heads = |at: usize| heads.0 <= at && at < heads.1;
         (el.lo..el.hi)
@@ -359,22 +366,6 @@ impl Pairs {
             .filter(|(file, _)| file == nfile)
             .filter_map(|(_, tok)| self.new_els[nfile].child_at(*tok, np))
             .collect()
-    }
-
-    /// The token range of the doc lines and the attributes at the start of old element `o`:
-    /// its children of those kinds that follow each other from its first token.
-    fn head_elems(&self, file: &String, o: usize) -> (usize, usize) {
-        let els = &self.old_els[file];
-        let el = &els.list[o];
-        let head = |c: usize| matches!(els.list[c].kind, SyntaxKind::ATTR | SyntaxKind::COMMENT | SyntaxKind::DOC_COMMENT);
-        let mut at = el.lo;
-        for c in els.children(Some(o)) {
-            if !head(c) || els.list[c].lo != at {
-                break;
-            }
-            at = els.list[c].hi;
-        }
-        (el.lo, at)
     }
 
     /// True if the head of old element `o` (its first token) has no image and no move holds the
@@ -446,13 +437,19 @@ impl Pairs {
         np.is_none_or(|parent| self.carry(&(f.0.clone(), parent)) != Some(carry))
     }
 
-    /// The carry of the first old token of a new element.
+    /// The carry of a new element: the carry of its first old token after its leading doc lines
+    /// and attributes (a doc line that a statement moves onto it does not move it), else of its
+    /// first old token.
     pub(crate) fn carry(&self, (file, n): &At) -> Option<Carry> {
-        let el = &self.new_els[file].list[*n];
-        self.map.toks[file].0[el.lo..el.hi].iter().find_map(|prov| match prov {
-            Prov::Old { carry, .. } => Some(*carry),
-            _ => None,
-        })
+        let els = &self.new_els[file];
+        let (el, (_, body)) = (&els.list[*n], els.head_range(*n));
+        let first = |range: std::ops::Range<usize>| {
+            self.map.toks[file].0[range].iter().find_map(|prov| match prov {
+                Prov::Old { carry, .. } => Some(*carry),
+                _ => None,
+            })
+        };
+        first(body..el.hi).or_else(|| first(el.lo..el.hi))
     }
 
     /// The byte of the old text where old element `o` is in the result: the point of the

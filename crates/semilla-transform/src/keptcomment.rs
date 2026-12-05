@@ -61,7 +61,7 @@ impl Head {
         let first = olds.first()?;
         let lines = lines_of(text.get(..node)?);
         let plain = |line: &(String, usize)| line.0.starts_with("//") || line.0.starts_with("/*");
-        if lines.len() <= olds.len() || !lines.iter().all(plain) || !olds.iter().all(plain) {
+        if lines.len() < olds.len() || !lines.iter().all(plain) || !olds.iter().all(plain) {
             return None;
         }
         let gap = new

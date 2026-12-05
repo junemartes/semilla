@@ -66,7 +66,7 @@ step "Move far to a new module b, and rename keep to hold."
              … 3 lines, moved from src/lib.rs:2-4 …
       +    7  }
   [2] move fn far to mod b
-      see [1]: src/lib.rs:3-7
+      see [1]: src/lib.rs:4-6
   [3] rename fn keep => hold
       src/lib.rs:7-9 fn keep -> src/lib.rs:9-11 fn hold
       -    7  pub fn keep(x: u32) -> u32 {
