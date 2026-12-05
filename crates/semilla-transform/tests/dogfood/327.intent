@@ -1,0 +1,3 @@
+step "The register of the name lists gets the two rows of the function that finds the elements of a macro input: the test of the name lists failed on main." {
+    file "docs/name-lists.md" changed
+}

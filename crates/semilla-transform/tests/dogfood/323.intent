@@ -1,0 +1,300 @@
+step "A hole in a macro input binds the nodes of the parse of its element, so a rewrite also changes a site inside `assert!(…)`." {
+    file "crates/semilla-transform/src/source.rs" {
+        in struct Derived {
+            add { macro_nodes: std::cell::OnceCell<MacroNodes> }
+        }
+        // The table of the macro nodes, and the parse of one element with its nodes and their children.
+        add struct MacroNodes
+        add struct Parsed
+        add type ParsedNode
+        in fn hole_ends in impl { Source } {
+            // The nodes of the macro input that start at the token, when the tree has no node there.
+            add { let inputs = self … .map(|(end, _)| *end); } after { let nodes = … ; }
+            wrap { one.into_iter().chain(nodes) } => { ….chain(inputs) }
+        }
+        // Parses each element of each macro call input as a block body and keeps its nodes by start token.
+        in impl { Source } { add { fn macro_nodes … fn parsed } }
+    }
+}
+
+step "A fit inside a named hole of a different site is a site too, so each site of a rewrite changes, also `f(1)` in `f(f(1))`." {
+    file "crates/semilla-transform/src/pattern.rs" {
+        text "The sites of a pattern are its\n//! smallest fits: a fit that holds a different fit is no site." => "A site of a pattern is a node\n//! of the tree (or a run of whole children of one node) that fits it. A fit that holds a\n//! different fit is no site, unless that fit lies inside one hole of it: then both are sites,\n//! also when they start at one token (`x + y` and `x + y + z` of `$a + $b`)."
+        doc fn sites in impl { Matcher<'a> }
+        in fn sites in impl { Matcher<'a> } {
+            replace { let mut end = lo; } => { let mut kept: Vec<Site> = Vec::new(); }
+            // A fit stays when it lies inside a named hole (`named`, `in_hole`) of each kept site that overlaps it.
+            replace { $head.filter(|fit| { … }).cloned().collect() } => { $head.for_each(|fit| { … }); }
+            add { kept } after { fits.iter() … .collect() }
+        }
+    }
+    file "crates/semilla-transform/src/edits.rs" {
+        in fn home in impl { Compose<'_> } {
+            in let holes {
+                wrap { others().filter_map(…) } => { ….chain(Compose::own_hole(edits, i)) }
+            }
+        }
+        // The smallest hole of a different edit of the same statement that holds the edit.
+        in impl { Compose<'_> } { add fn own_hole }
+    }
+    file "crates/semilla-transform/src/tests_part5f.rs" {
+        rename fn a_fit_inside_one_hole_of_a_larger_fit_is_code_of_that_hole => a_fit_inside_one_hole_of_a_larger_fit_is_a_site_too
+        in fn a_fit_inside_one_hole_of_a_larger_fit_is_code_of_that_hole {
+            replace { "fn f() -> u8 {\n    h(g(1))\n}\n" } => { "fn f() -> u8 {\n    h(h(1))\n}\n" }
+            replace { "rewrite: true at \"src/lib.rs\" line 2\n" } => { "rewrite: true at \"src/lib.rs\" lines 2, 2\n" }
+        }
+    }
+}
+
+step "A field that becomes the base of a struct expression takes its comma away, because the grammar takes no comma after the base." {
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn pair_edit in impl { Eval<'_> } {
+            wrap { { ((start, src.tokens.toks[site.hi - 1].end), None) } } => { if Eval::rest_of_record(src, (lo, site.hi), &new_parts) { ((start, src.tokens.toks[site.hi].end), None) } else … }
+        }
+        in impl { Eval<'_> } { add fn rest_of_record }
+    }
+}
+
+step "A line of a text after a line break with its marker is the comment line as written, in FROM and in TO, so its spaces count." {
+    file "crates/semilla-transform/src/texts.rs" {
+        in fn broken in impl { Eval<'_> } {
+            text "The text of `to` with each line break as `gap`: the end of a comment line and the\n/// marker of the next. The text needs no marker; a marker of the same kind that the\n/// text writes after a line break (with its spaces) is the marker of that line, so a line\n/// never gets two markers." => "The text of `to` with each line break as `gap`: the end of a comment line, the indent,\n/// and the marker of the next line with its spaces. A line of `to` after a line break is\n/// the comment line as written: a line that starts with the marker of `gap` keeps its\n/// marker and its spaces as written, after the indent of the line; a line with no marker\n/// gets the marker and the spaces of `gap`. FROM follows the same rule (see `line_hits`)."
+            add { let after_break = gap.trim_start_matches('\n'); let indent = … ; } after { let marker = gap.trim(); }
+            in let line {
+                replace { match rest.strip_prefix(marker).filter(|_| !marker.is_empty()) { … } } => { if !marker.is_empty() && rest.starts_with(marker) { format!("\n{indent}{rest}") } else { format!("{gap}{piece}") } }
+            }
+            replace { text + gap + &line(piece) } => { text + &line(piece) }
+        }
+        // Splits FROM into the text to find and the marker and spaces that each later line writes.
+        in impl { Eval<'_> } { add fn from_lines }
+        in fn line_hits in impl { Eval<'_> } {
+            // The gap after an old line moves into the closure `gap_of`, which each later line uses.
+            move { text.get(run[line].1..run.get(line + 1)?.0) } => { gap_of(line) } to let gap_of before { let hits: Vec<(usize, usize, String)> = … ; } {
+                wrap { text.get(…) } => { |line: usize| … }
+                replace { run[line] } => { run.get(line)? }
+            }
+            add { let marker = … ; let (body, heads) = … ; let heads_fit = … ; } before { let hits: Vec<(usize, usize, String)> = … ; }
+            replace { .match_indices(from) } => { .match_indices(body.as_str()) }
+            replace { from.len() } => { body.len() }
+            in let hits { replace { Some($t) } => { heads_fit(line).then(|| $t) } }
+        }
+    }
+}
+
+step "A pattern that starts with a path and fits no site names each site where it fits the end of a longer path, so the writer sees the fix." {
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn search in impl { Eval<'_> } {
+            move { near.unwrap_or_else(…) } => { format!("{error}{}", self.longer_paths(&pattern, block, ctx, (side, accept))) } to let error
+        }
+        in impl { Eval<'_> } { add fn longer_paths }
+    }
+    file "crates/semilla-transform/src/pattern.rs" {
+        // The name of the run before the pattern.
+        add { pub(crate) const LONGER_PATH: &str = "semilla_path"; }
+    }
+}
+
+step "A changed line prints under the first statement that changes a token of it, and each other statement of the line says `see`, so no statement of a changed line is silent." {
+    file "crates/semilla-transform/src/viewstmts.rs" {
+        text "its writers among the statements of the smallest units\n//!   (see `viewplan.rs`) whose side holds the line; with no such writer, the statements of those\n//!   units (the name of a copy changes the line of the old head that a different statement\n//!   writes; the moved `}` of a removed `let` prints with its moved `match`); with no such unit,\n//!   its writers." => "its writers, each statement that changes a token of it\n//!   (a `rename` changes the name token); with no writer, the statements of the smallest units\n//!   (see `viewplan.rs`) whose side holds the line (the name of a copy changes the line of the\n//!   old head that a different statement writes; the moved `}` of a removed `let` prints with\n//!   its moved `match`)."
+        text "in the order of the view. A line\n//!   with no statement prints under the first unit that shows it." => "in the order of the view that\n//!   has a unit that holds the line (else under the first of its statements of the smallest\n//!   units, else under the first of its statements). A line with no statement prints under the\n//!   first unit that shows it."
+        in fn of in impl { LineStmts } {
+            add { let all_writers = … ; let shown = … ; } after { let written = … ; }
+            // The choice of the first statement of a line moves from the removed `target` into the closure `first`.
+            add { let first = |set: &BTreeSet<usize>| $a.copied(); } { move { stmts.iter().min_by_key(|stmt| order.get(*stmt)) } to $a { replace { stmts } => { set } } }
+            in let of {
+                replace { of: BTreeMap<SideLine, BTreeSet<usize>> } => { (of, target): (BTreeMap<SideLine, BTreeSet<usize>>, BTreeMap<SideLine, usize>) }
+                rewrite { $w.map($f).filter(|(_, stmts)| !stmts.is_empty()).collect() } => { $w.filter_map($f).unzip() }
+                add { let unit_stmts = … ; let printers: BTreeSet<usize> = … ; } after { let held = … ; }
+                // The line prints under the first statement that has a unit that holds it.
+                replace { let stmts = … ; } => { let at = … ; let mut stmts = … ; stmts.insert(at); }
+                wrap { (line.clone(), stmts) } => { Some(( … , (line.clone(), at))) }
+            }
+            remove { let target = … ; }
+            add { writers: all_writers }
+        }
+        in struct LineStmts {
+            add { pub(crate) writers: BTreeSet<usize> }
+        }
+        in impl { LineStmts } { add fn shown }
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        in fn written in impl { Review<'_> } {
+            add { view.see_later(); }
+        }
+        in impl { View<'_> } { add fn see_later after { fn unsafe_flag … } }
+        in fn see_lines in impl { View<'_> } {
+            move { let elsewhere = … ; let by_owner = … ; } => { let by_owner = self.elsewhere(stmt); } to fn elsewhere in impl { View<'_> } {
+                replace { let by_owner = $f; } => { $f }
+                remove { : BTreeMap<usize, BTreeMap<(bool, String), BTreeSet<usize>>> }
+            }
+            move { files.into_iter() … .collect() } => { View::see_places(files) } to fn see_places in impl { View<'_> }
+            in let places { remove { : Vec<String> } }
+        }
+    }
+    file "crates/semilla-transform/src/viewsink.rs" {
+        in impl { Sink } { add fn see_later }
+    }
+    file "crates/semilla-transform/src/viewcover.rs" {
+        in struct ViewLines {
+            add { pub silent: Vec<usize> }
+        }
+        in impl { ViewLines } { add fn statements_complete }
+        in fn plain in impl { ViewLines } {
+            add { let silent: Vec<String> = … ; if silent.is_empty() { … } else { … } }
+        }
+        in fn lines in impl { Cover<'_> } {
+            add { let silent = review … ; }
+            add { silent, } after { misplaced, }
+        }
+    }
+    file "crates/semilla-transform/src/tests_named.rs" {
+        wrap { lines.complete() } => { … && lines.statements_complete() }
+    }
+    file "crates/semilla-transform/src/tests_view37.rs" {
+        wrap { lines.complete() } => { … && lines.statements_complete() }
+        text "the property of the view lines\n/// holds." => "the properties of the view lines\n/// and of the view statements hold."
+    }
+}
+
+step "The review data gives the product a print of one statement and one block, the view escape, the indent of a statement, and the head of the notes." {
+    file "crates/semilla-transform/src/viewdata.rs" {
+        // The escape of control characters in a text of the view.
+        add fn view_escape
+        // The print of one statement, `shows_lines` (a statement with a line in the view, a fact of the data), and the indent as a method.
+        in impl { ReviewStatement } { add { pub fn print … pub fn indent } }
+        in impl { ReviewBlock } { add fn print }
+    }
+    file "crates/semilla-transform/src/lib.rs" {
+        in use viewdata { add { view_escape } after { ReviewStep } }
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        // The first line of the quality notes.
+        in impl { Verdict<'_> } { add fn notes_head }
+    }
+}
+
+step "New tests ask each rule of part 43, the dogfood test prints the two view properties of each row, and the docs describe the new rules." {
+    add file "crates/semilla-transform/src/tests_part43.rs"
+    add file "crates/semilla-transform/src/tests_part43b.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part43; #[cfg(test)] mod tests_part43b; }
+    }
+    file "crates/semilla-transform/tests/dogfood.rs" {
+        add { let view = verdict.view_lines() … ; view.lines() … ; }
+    }
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+}
+
+step "Five rows of the dogfood set lose a workaround for a corrected defect; six expected texts of cases get the new places of their changed lines." {
+    file "crates/semilla-transform/tests/dogfood/192.intent" changed
+    file "crates/semilla-transform/tests/dogfood/232.intent" changed
+    file "crates/semilla-transform/tests/dogfood/250.intent" changed
+    file "crates/semilla-transform/tests/dogfood/315.intent" changed
+    file "crates/semilla-transform/tests/dogfood/319.intent" changed
+    file "crates/semilla/tests/cases/causes124/removed_methods_siblings.case" changed
+    file "crates/semilla/tests/cases/comments/rename_with_changed_docs.case" changed
+    file "crates/semilla/tests/cases/map104/pair_generic_owner.case" changed
+    file "crates/semilla/tests/cases/map94/extract_method.case" changed
+    file "crates/semilla/tests/cases/map95/written_parameter_read_after.case" changed
+    file "crates/semilla/tests/cases/tree142/method_moves_renamed.case" changed
+    file "crates/semilla-transform/tests/dogfood/218.intent" changed
+}
+
+step "The corrections of the review: a site is a node of the tree, also when two sites start at one token; a hole that occurs again binds at its first place; a macro input inside a macro input is parsed too; and the answer names the sites in a macro input apart, because Semilla does not know the grammar of a macro." {
+    file "crates/semilla-transform/src/pattern.rs" {
+        in struct Bind {
+            add { pub(crate) again: bool }
+        }
+        in struct Matcher {
+            add { want: Option<usize> }
+        }
+        in fn new in impl { Matcher<'a> } {
+            add { want: None }
+        }
+        in fn sites in impl { Matcher<'a> } {
+            replace { $r.filter_map($f) } => { $r.flat_map($f) }
+            replace { self.shortest(at) } => { self.fits_at(at) }
+        }
+        // Each longer node from a start whose fit holds the shortest fit in a named hole is a fit too.
+        in impl { Matcher<'a> } { add fn fits_at }
+        in impl { Matcher<'a> } { add fn fit_to }
+        in fn holds_other in impl { Matcher<'a> } {
+            text "A longer fit from the same start holds the shortest one, so\n/// only the shortest fit of each start can be a site." => "A fit from the same start is a different fit when its end\n/// differs."
+            replace { other.lo <= fit.lo } => { other.lo < fit.lo }
+            replace { |$p| other.hi <= fit.hi && $b } => { |$p| { other.hi <= fit.hi && (other.lo, other.hi) != (fit.lo, fit.hi) && $b } }
+        }
+        in fn bind in impl { Matcher<'a> } {
+            replace { if let Some(old) = $e { … } } => { let old = $e; let (ends, again) = match old { … }; }
+            in stmt { binds.push … } { add { again, } after { hi: end, } }
+        }
+        in fn accepts in impl { Matcher<'a> } {
+            add { if self.want.is_some_and(|want| want != hi) { return None; } }
+            add { if let Some(node) = self.src.macro_node(lo, hi) { … } }
+        }
+        in impl { Matcher<'a> } { add fn input_run }
+        add impl { Site }
+    }
+    file "crates/semilla-transform/src/edits.rs" {
+        in impl { Edit } { add fn first_part }
+        in fn render_edit in impl { Compose<'_> } {
+            replace { Part::Old(start, end) | Part::Copy(start, end) => $r, } => { Part::Old(start, end) | Part::Copy(start, end) if edit.first_part(k) == k => { $r } Part::Old(start, end) | Part::Copy(start, end) => { … } }
+        }
+        // A later use of a hole that NEW uses again renders the changes of the hole again, but not an insertion at its edge.
+        in impl { Compose<'_> } { add fn changes_only }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in fn note_gone in impl { Outcome } {
+            text "and a note names it." => "and a note names it. A site in\n/// a part of an outer site of the same statement that its NEW text does not take has a note\n/// too: the result has the text of the outer site there, so the inner site has no place."
+            add { let own: BTreeSet<usize> = … ; let own_notes = … ; } before { let dead: BTreeMap<usize, BTreeSet<usize>> = … ; }
+            in let dead {
+                replace { (_, line) } => { (outer, line) }
+                wrap { !live.contains(line) } => { *outer != stmt && … }
+            }
+            wrap { dead.iter().map(…) } => { ….chain(own_notes) }
+        }
+    }
+    file "crates/semilla-transform/src/into.rs" {
+        in fn fill_holes in impl { Eval<'_> } {
+            wrap { one.site.binds.iter() } => { ….filter(|bind| !bind.again) }
+        }
+    }
+    file "crates/semilla-transform/src/intent.rs" {
+        in fn except in impl { Parser } {
+            text "where a rewrite does not apply." => "where a rewrite does not apply. A scope is an item or a local scope (`let x`,\n/// `stmt { HEAD }`, `arm { PAT }`), so one statement that holds a macro call can be left out."
+        }
+        in fn except_more in impl { Parser } {
+            replace { self.target(at) } => { self.local_or_target(at) }
+        }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in impl { Eval<'_> } { add { pub(crate) } before { fn show_lines … } }
+        in fn no_site in impl { Eval<'_> } {
+            wrap { src.left_out(near.start, near.at.min(tokens.toks.len())) } => {
+                // A parsed macro element has no node in the tree of the file, so no head to name.
+                (src.macro_node(near.start, near.at.min(tokens.toks.len())).is_none()).then(|| …).flatten() }
+        }
+        in fn pair in impl { Eval<'_> } {
+            wrap { !bind.name.starts_with("..") } => { … && !bind.again }
+            add { self.note_macro_sites(id, ctx, &found); }
+        }
+        in fn kept_holes in impl { Eval<'_> } {
+            add { again: false }
+        }
+    }
+    add file "crates/semilla-transform/src/macrosites.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod macrosites; }
+    }
+    file "crates/semilla-transform/src/tests_part5n.rs" {
+        in fn a_pattern_token_fits_only_a_whole_token_of_the_tree {
+            text "(in the macro input only,\n// where" => "in a macro input that\n// does not parse, where"
+            text "with no space)." => "with no space. In a macro input that\n// parses, a site is a node, and `&& m.data` is no node of `a && m.data.len() > 0`."
+            add { let old = …; let old: &'static str = …; let new: &'static str = …; Case { … }.equal(); } before { let new = JOIN_OLD.replace(…); }
+            // The first `let new` goes into the second one (`inline let new` cannot choose one of the two `let new`).
+            replace { let new = $e; let new: &'static str = Box::leak(new.into_boxed_str()); } => { let new: &'static str = Box::leak($e.into_boxed_str()); }
+            in stmt { Case { old: JOIN_OLD, new, … } } { replace { equal() } => { not_equal("fits no site") } }
+        }
+    }
+}
