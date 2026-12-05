@@ -53,16 +53,15 @@ step "The field level gets the name depth and the type u64."
 
 step "The field level gets the name depth and the type u64."
   [1] rename level => depth
-      by [1], [2]
       src/lib.rs:2 -> 2 struct Gauge
-      -    2  pub level: u32,
-      +    2  pub depth: u64,
+      -    2 [1][2]  pub level: u32,
+      +    2 [1][2]  pub depth: u64,
       src/lib.rs:6 -> 6 fn total
       -    6  g.level as u64 + 1
       +    6  g.depth as u64 + 1
   in struct Gauge
     [2] rewrite { u32 } => { u64 }
-        see [1]: src/lib.rs:2
+        see [1]: src/lib.rs:2, old src/lib.rs:2
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

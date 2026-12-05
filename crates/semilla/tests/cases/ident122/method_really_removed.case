@@ -68,14 +68,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 2 files; 4 statements (add 2, move 1, remove 1); lines: new 2, removed 0, changed -8 +0, moved 17, copied 0
+review: 2 files; 4 statements (add 2, move 1, remove 1); lines: new 2, removed 7, changed -0 +0, moved 17, copied 0
 flags: none
 
 contents:
 step "Move the square root of Big to a module and remove the cube root."
   [1] add { mod roots; } before { pub struct Big … }  (new 1)
-  [2] move { impl Big … } to file "src/big/roots.rs"  (changed -8 +0, moved 17)
-    [3] remove fn cbrt  (see [2])
+  [2] move { impl Big … } to file "src/big/roots.rs"  (moved 17)
+    [3] remove fn cbrt  (removed 7)
   [4] add { use super::Big; }  (new 1)
 
 step "Move the square root of Big to a module and remove the cube root."
@@ -83,21 +83,19 @@ step "Move the square root of Big to a module and remove the cube root."
       + src/big.rs:1 mod roots
       +    1  mod roots;
   [2] move { impl Big … } to file "src/big/roots.rs" {
-      by [2], [3]
       moved src/big.rs:5-21 impl Big -> src/big/roots.rs:3-11 impl Big
            9          r
           10      }
-      -   13  
-      -   14      pub fn cbrt(&self) -> u64 {
-      -   15          let mut r = 0;
-      -   16          while (r + 1) * (r + 1) * (r + 1) <= self.v {
-      -   17              r += 1;
-      -   18          }
-      -   19          r
-      -   20      }
           11  }
       [3] remove fn cbrt
-          see [2]: src/big.rs:14-20
+          - src/big.rs:14-20 impl Big > fn cbrt
+          -   14  pub fn cbrt(&self) -> u64 {
+          -   15      let mut r = 0;
+          -   16      while (r + 1) * (r + 1) * (r + 1) <= self.v {
+          -   17          r += 1;
+          -   18      }
+          -   19      r
+          -   20  }
   file "src/big/roots.rs"
     [4] add { use super::Big; }
         + src/big/roots.rs:1 item `use super::Big;`
@@ -110,13 +108,13 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 2 files; 4 statements (add 2, move 1, remove 1); lines: new 2, removed 0, changed -8 +0, moved 17, copied 0
+  review: 2 files; 4 statements (add 2, move 1, remove 1); lines: new 2, removed 7, changed -0 +0, moved 17, copied 0
   flags: none
   contents:
   step "Move the square root of Big to a module and remove the cube root."
     [1] add { mod roots; } before { pub struct Big … }  (new 1)
-    [2] move { impl Big … } to file "src/big/roots.rs"  (changed -8 +0, moved 17)
-      [3] remove fn cbrt  (see [2])
+    [2] move { impl Big … } to file "src/big/roots.rs"  (moved 17)
+      [3] remove fn cbrt  (removed 7)
     [4] add { use super::Big; }  (new 1)
   remaining diff: 0 hunk(s), 0 of 31 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

@@ -5,7 +5,7 @@ You explain a change from an old tree to a new tree: for each node that changed,
 spike-transform inventory OLD_DIR NEW_DIR [FILE]   # what is not mapped yet
 spike-transform check     OLD_DIR NEW_DIR FILE     # exit 0 only when the mapping is complete and true
 spike-transform result|pairs OLD_DIR NEW_DIR FILE  # the text that the tool makes; the pairs and the measure
-spike-transform review    OLD_DIR NEW_DIR FILE     # your statements with their `//` comments and the lines they edit
+spike-transform review    OLD_DIR NEW_DIR FILE     # each statement with its `//` comments and each line it changes (--full: no fold)
 ```
 
 ## Write only what changes

@@ -49,15 +49,14 @@ step "The constant LIMIT gets the name MAX and the value 4."
 
 step "The constant LIMIT gets the name MAX and the value 4."
   [1] rename LIMIT => MAX
-      by [1], [2]
       src/lib.rs:1 const LIMIT -> src/lib.rs:1 const MAX
-      -    1  pub const LIMIT: u32 = 3;
-      +    1  pub const MAX: u32 = 4;
+      -    1 [1][2]  pub const LIMIT: u32 = 3;
+      +    1 [1][2]  pub const MAX: u32 = 4;
       src/lib.rs:4 -> 4 fn total
       -    4  x + LIMIT
       +    4  x + MAX
   [2] replace { 3 } => { 4 }
-      see [1]: src/lib.rs:1
+      see [1]: src/lib.rs:1, old src/lib.rs:1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

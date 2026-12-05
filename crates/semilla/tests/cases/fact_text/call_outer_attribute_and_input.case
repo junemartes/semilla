@@ -61,7 +61,6 @@ step "The table is for windows, and A is two."
       +    5  #[cfg(windows)]
       ! a `cfg` condition changes: #[cfg(unix)] -> #[cfg(windows)] on src/lib.rs item `#[cfg(windows) …`
   [2] replace { A = 1 } => { A = 2 }
-      by [1], [2]
       src/lib.rs:5-8 item `#[cfg(unix) …` -> src/lib.rs:5-8 item `#[cfg(windows) …`
            5  #[cfg(windows)]
            6  table!(

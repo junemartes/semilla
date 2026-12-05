@@ -112,8 +112,8 @@ flags: none
 contents:
 step "Move the roots of Big to a module, and compare the cube root with v plus one."
   [1] add { mod roots; } before { pub struct Big … }  (new 1)
-  [2] move { impl Big { pub fn sqrt … } } to file "src/big/roots.rs"  (changed -1 +1, moved 25)
-    [3] replace { <= self.v } => { < self.v + 1 }  (see [2])
+  [2] move { impl Big { pub fn sqrt … } } to file "src/big/roots.rs"  (moved 25)
+    [3] replace { <= self.v } => { < self.v + 1 }  (changed -1 +1)
   [4] add { use super::Big; }  (new 1)
 
 step "Move the roots of Big to a module, and compare the cube root with v plus one."
@@ -121,17 +121,14 @@ step "Move the roots of Big to a module, and compare the cube root with v plus o
       + src/big.rs:1 mod roots
       +    1  mod roots;
   [2] move { impl Big { pub fn sqrt … } } to file "src/big/roots.rs" {
-      by [2], [3]
       moved src/big.rs:11-35 impl Big -> src/big/roots.rs:3-27 impl Big
-          12  pub fn cbrt(&self) -> u64 {
-          13      let mut r = 0;
-      -   22      while (r + 1) * (r + 1) * (r + 1) <= self.v {
-      +   14      while (r + 1) * (r + 1) * (r + 1) < self.v + 1 {
-          15          r += 1;
-          16      }
       in fn cbrt
         [3] replace { <= self.v } => { < self.v + 1 }
-            see [2]: src/big/roots.rs:3-27
+            src/big.rs:22-24 impl Big > fn cbrt -> src/big/roots.rs:14-16 impl Big > fn cbrt
+            -   22  while (r + 1) * (r + 1) * (r + 1) <= self.v {
+            +   14  while (r + 1) * (r + 1) * (r + 1) < self.v + 1 {
+                15      r += 1;
+                16  }
   file "src/big/roots.rs"
     [4] add { use super::Big; }
         + src/big/roots.rs:1 item `use super::Big;`
@@ -149,8 +146,8 @@ step 0  "the change"
   contents:
   step "Move the roots of Big to a module, and compare the cube root with v plus one."
     [1] add { mod roots; } before { pub struct Big … }  (new 1)
-    [2] move { impl Big { pub fn sqrt … } } to file "src/big/roots.rs"  (changed -1 +1, moved 25)
-      [3] replace { <= self.v } => { < self.v + 1 }  (see [2])
+    [2] move { impl Big { pub fn sqrt … } } to file "src/big/roots.rs"  (moved 25)
+      [3] replace { <= self.v } => { < self.v + 1 }  (changed -1 +1)
     [4] add { use super::Big; }  (new 1)
   remaining diff: 0 hunk(s), 0 of 55 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

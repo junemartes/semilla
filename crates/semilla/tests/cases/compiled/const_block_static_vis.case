@@ -71,7 +71,6 @@ step "Document the table width and show it in the crate."
       + src/lib.rs:4 static T
       +    4  /// The width of the table.
   [2] replace { static $keep1: $keep2 } => { pub(crate) static $keep1: $keep2 }
-      by [1], [2]
       src/lib.rs:4-11 -> 4-12 static T
       -    4  static T: usize = {
            4  /// The width of the table.

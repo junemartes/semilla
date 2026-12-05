@@ -88,7 +88,6 @@ step "The module util has the name tools."
       + src/lib.rs:1 mod tools
       +    1  #[path = "util.rs"]
   [2] rename util => tools
-      by [1], [2]
       src/lib.rs:1 mod util -> src/lib.rs:1-2 mod tools
       -    1  mod util;
            1  #[path = "util.rs"]

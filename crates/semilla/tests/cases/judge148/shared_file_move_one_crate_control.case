@@ -107,8 +107,8 @@ flags: none
 contents:
 step "The helper code of the test moves to tests/common/mod.rs, and make is public there."
   [1] add { mod common; use common::make; } before { #[test] fn check() … }  (new 2)
-  [2] move { use shop::base; … fn make … } to file "tests/common/mod.rs" at end  (changed -1 +1, moved 21)
-    [3] replace { fn make } => { pub fn make }  (see [2])
+  [2] move { use shop::base; … fn make … } to file "tests/common/mod.rs" at end  (moved 21)
+    [3] replace { fn make } => { pub fn make }  (changed -1 +1)
 
 step "The helper code of the test moves to tests/common/mod.rs, and make is public there."
   file "tests/a.rs"
@@ -124,14 +124,13 @@ step "The helper code of the test moves to tests/common/mod.rs, and make is publ
              4      n: u8,
              5  }
         moved tests/a.rs:7-20 impl Word -> tests/common/mod.rs:7-20 impl Word
-        by [2], [3]
         moved tests/a.rs:22-24 fn make -> tests/common/mod.rs:22-24 fn make
-        -   22  fn make(n: u8) -> u8 {
-        +   22  pub fn make(n: u8) -> u8 {
-            23      Word::new(n).pair().map(|p| p.0).unwrap_or(0)
-            24  }
         [3] replace { fn make } => { pub fn make }
-            see [2]: tests/common/mod.rs:22-24
+            tests/a.rs:22-24 fn make -> tests/common/mod.rs:22-24 fn make
+            -   22  fn make(n: u8) -> u8 {
+            +   22  pub fn make(n: u8) -> u8 {
+                23      Word::new(n).pair().map(|p| p.0).unwrap_or(0)
+                24  }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -145,8 +144,8 @@ step 0  "the change"
   contents:
   step "The helper code of the test moves to tests/common/mod.rs, and make is public there."
     [1] add { mod common; use common::make; } before { #[test] fn check() … }  (new 2)
-    [2] move { use shop::base; … fn make … } to file "tests/common/mod.rs" at end  (changed -1 +1, moved 21)
-      [3] replace { fn make } => { pub fn make }  (see [2])
+    [2] move { use shop::base; … fn make … } to file "tests/common/mod.rs" at end  (moved 21)
+      [3] replace { fn make } => { pub fn make }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 49 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

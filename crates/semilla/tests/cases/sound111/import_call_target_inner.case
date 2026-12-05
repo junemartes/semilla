@@ -69,9 +69,9 @@ flags: none
 contents:
 step "Move pick to a new trait Pick as a default method that gives 7; the caller imports Pick."
   [1] remove { fn pick(&self) -> u32; }  (removed 1)
-  [2] add trait Pick  (new 2, changed -1 +1, moved 1)
+  [2] add trait Pick  (new 2, moved 1)
   [3] move fn pick in impl { Slice for [u32] } to trait Pick  (see [2])
-    [4] replace { self[0] } => { 7 }  (see [2])
+    [4] replace { self[0] } => { 7 }  (changed -1 +1)
   [5] add impl { Pick for [u32] }  (new 1)
   [6] replace { crate::seq::Slice } => { crate::seq::Pick }  (changed -1 +1)
 
@@ -81,20 +81,17 @@ step "Move pick to a new trait Pick as a default method that gives 7; the caller
         - src/lib.rs:3 mod seq > trait Slice > fn pick
         -    3  fn pick(&self) -> u32;
     [2] add trait Pick
-        by [2], [3], [4]
         + src/lib.rs:4-8 mod seq > trait Pick
         +    4  pub trait Pick {
                … changed on the way, from src/lib.rs:6-8 mod seq > impl Slice for [u32] > fn pick …
-             5      fn pick(&self) -> u32 {
-        -    7          self[0]
-        +    6          7
-             7      }
                … kept inside: 1 moved with it (param `&self`), 1 line …
         +    8  }
     [3] move fn pick in impl { Slice for [u32] } to trait Pick {
         see [2]: src/lib.rs:4-8
         [4] replace { self[0] } => { 7 }
-            see [2]: src/lib.rs:4-8
+            src/lib.rs:7 mod seq > impl Slice for [u32] > fn pick -> src/lib.rs:6 mod seq > trait Pick > fn pick
+            -    7  self[0]
+            +    6  7
     [5] add impl { Pick for [u32] }
         + src/lib.rs:9 mod seq > impl Pick for [u32]
         +    9  impl Pick for [u32] {}
@@ -115,9 +112,9 @@ step 0  "the change"
   contents:
   step "Move pick to a new trait Pick as a default method that gives 7; the caller imports Pick."
     [1] remove { fn pick(&self) -> u32; }  (removed 1)
-    [2] add trait Pick  (new 2, changed -1 +1, moved 1)
+    [2] add trait Pick  (new 2, moved 1)
     [3] move fn pick in impl { Slice for [u32] } to trait Pick  (see [2])
-      [4] replace { self[0] } => { 7 }  (see [2])
+      [4] replace { self[0] } => { 7 }  (changed -1 +1)
     [5] add impl { Pick for [u32] }  (new 1)
     [6] replace { crate::seq::Slice } => { crate::seq::Pick }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no statement (an accepted tree intent file states each changed line)

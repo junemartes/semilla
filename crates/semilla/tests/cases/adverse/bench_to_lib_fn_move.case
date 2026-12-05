@@ -97,20 +97,16 @@ flags: none
 
 contents:
 step "Move `extra` from the bench to the library and change its constant."
-  [1] move { pub fn extra … } to file "src/list.rs"  (changed -1 +1, moved 4)
-    [2] replace { 40 } => { 41 }  (see [1])
+  [1] move { pub fn extra … } to file "src/list.rs"  (moved 4)
+    [2] replace { 40 } => { 41 }  (changed -1 +1)
 
 step "Move `extra` from the bench to the library and change its constant."
   [1] move { pub fn extra … } to file "src/list.rs" {
-      by [1], [2]
       moved benches/list.rs:6-9 fn extra -> src/list.rs:16-19 fn extra
-          16  pub fn extra(n: u32) -> u32 {
-      -    7      let k = n + 40;
-      +   17      let k = n + 41;
-          18      k * 2
-          19  }
       [2] replace { 40 } => { 41 }
-          see [1]: src/list.rs:16-19
+          benches/list.rs:7 fn extra -> src/list.rs:17 fn extra
+          -    7  let k = n + 40;
+          +   17  let k = n + 41;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -123,8 +119,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Move `extra` from the bench to the library and change its constant."
-    [1] move { pub fn extra … } to file "src/list.rs"  (changed -1 +1, moved 4)
-      [2] replace { 40 } => { 41 }  (see [1])
+    [1] move { pub fn extra … } to file "src/list.rs"  (moved 4)
+      [2] replace { 40 } => { 41 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

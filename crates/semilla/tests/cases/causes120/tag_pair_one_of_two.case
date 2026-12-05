@@ -49,20 +49,16 @@ flags: none
 
 contents:
 step "The scale function moves to the module b and adds 5."
-  [1] move fn scale to mod b  (changed -1 +1, moved 4)
-    [2] replace { 3 } => { 5 }  (see [1])
+  [1] move fn scale to mod b  (moved 4)
+    [2] replace { 3 } => { 5 }  (changed -1 +1)
 
 step "The scale function moves to the module b and adds 5."
   [1] move fn scale to mod b {
-      by [1], [2]
       moved src/lib.rs:2-5 mod a > fn scale -> src/lib.rs:4-7 mod b > fn scale
-           4  pub fn scale(x: u32) -> u32 {
-           5      let f = |v: u32| v.wrapping_mul(7);
-      -    4      f(x).wrapping_add(3)
-      +    6      f(x).wrapping_add(5)
-           7  }
       [2] replace { 3 } => { 5 }
-          see [1]: src/lib.rs:4-7
+          src/lib.rs:4 mod a > fn scale -> src/lib.rs:6 mod b > fn scale
+          -    4  f(x).wrapping_add(3)
+          +    6  f(x).wrapping_add(5)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -75,8 +71,8 @@ step 0  "the change"
   flags: none
   contents:
   step "The scale function moves to the module b and adds 5."
-    [1] move fn scale to mod b  (changed -1 +1, moved 4)
-      [2] replace { 3 } => { 5 }  (see [1])
+    [1] move fn scale to mod b  (moved 4)
+      [2] replace { 3 } => { 5 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 1 with equal compiled code, 1 with a compiled difference

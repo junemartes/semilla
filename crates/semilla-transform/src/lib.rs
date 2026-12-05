@@ -177,6 +177,8 @@ mod tests_review;
 mod tests_review2;
 #[cfg(test)]
 mod tests_review3;
+#[cfg(test)]
+mod tests_view37;
 mod textdiff;
 mod texts;
 mod trace;
@@ -188,6 +190,7 @@ mod viewfold;
 mod viewlines;
 mod viewmove;
 mod viewplan;
+mod viewstmts;
 mod viewtable;
 mod viewtext;
 mod viewunit;
@@ -202,6 +205,7 @@ pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
 pub use viewcover::{SideLine, ViewLines};
+pub use viewfold::ViewFold;
 
 /// The guide for a writer of an intent file in the tree form.
 pub const GUIDE: &str = include_str!("../GUIDE.md");

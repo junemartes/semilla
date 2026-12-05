@@ -36,19 +36,18 @@ flags: none
 
 contents:
 step "Put the `repr` attribute of `E` first and swap the two derives."
-  [1] move { #[repr(u8)] } to before { #[derive(Clone, Debug)] }  (changed -1 +1, moved 3)
-  [2] move { Clone } to after { Debug }  (see [1])
+  [1] move { #[repr(u8)] } to before { #[derive(Clone, Debug)] }  (changed -1 +0, moved 3)
+  [2] move { Clone } to after { Debug }  (changed -0 +1)
 
 step "Put the `repr` attribute of `E` first and swap the two derives."
   [1] move { #[repr(u8)] } to before { #[derive(Clone, Debug)] }
-      by [1], [2]
       moved src/lib.rs:1-3 enum E -> src/lib.rs:1-3 enum E
       -    1  #[derive(Clone, Debug)]
            1  #[repr(u8)]
-      +    2  #[derive(Debug, Clone)]
-           3  pub enum E { A }
+           2  #[derive(Debug, Clone)]
   [2] move { Clone } to after { Debug }
-      see [1]: src/lib.rs:1-3
+      src/lib.rs:1 -> 2 enum E
+      +    2  #[derive(Debug, Clone)]
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -61,8 +60,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Put the `repr` attribute of `E` first and swap the two derives."
-    [1] move { #[repr(u8)] } to before { #[derive(Clone, Debug)] }  (changed -1 +1, moved 3)
-    [2] move { Clone } to after { Debug }  (see [1])
+    [1] move { #[repr(u8)] } to before { #[derive(Clone, Debug)] }  (changed -1 +0, moved 3)
+    [2] move { Clone } to after { Debug }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no code: no pair of the statement is in Rust code

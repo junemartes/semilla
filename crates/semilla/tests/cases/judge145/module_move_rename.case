@@ -94,25 +94,23 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 2 files; 4 statements (file move 1, move 1, rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 1, copied 0
+review: 2 files; 4 statements (file move 1, move 1, rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
 flags: none
 
 contents:
 step "Move the module `store::cart` to the crate module `inner`."
-  [1] move { mod cart; } to file "src/lib.rs" after { mod store; }  (changed -1 +1, moved 1)
-    [2] rename cart => inner  (see [1])
+  [1] move { mod cart; } to file "src/lib.rs" after { mod store; }  (no own lines)
+    [2] rename cart => inner  (changed -1 +1)
   [3] replace { self::cart } => { crate::inner }  (changed -1 +1)
   [4] file "src/store/cart.rs" => "src/inner.rs" { }  (no own lines)
 
 step "Move the module `store::cart` to the crate module `inner`."
   file "src/store.rs"
     [1] move { mod cart; } to file "src/lib.rs" after { mod store; } {
-        by [1], [2]
-        moved src/store.rs:1 mod cart -> src/lib.rs:2 mod inner
-        -    1  mod cart;
-        +    2  mod inner;
         [2] rename cart => inner
-            see [1]: src/lib.rs:2
+            src/store.rs:1 mod cart -> src/lib.rs:2 mod inner
+            -    1  mod cart;
+            +    2  mod inner;
     [3] replace { self::cart } => { crate::inner }
         src/store.rs:3 item `use self::cart: …` -> src/store.rs:1 item `use crate::inner: …`
         -    3  use self::cart::{first, line, total};
@@ -126,12 +124,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 2 files; 4 statements (file move 1, move 1, rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 1, copied 0
+  review: 2 files; 4 statements (file move 1, move 1, rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
   flags: none
   contents:
   step "Move the module `store::cart` to the crate module `inner`."
-    [1] move { mod cart; } to file "src/lib.rs" after { mod store; }  (changed -1 +1, moved 1)
-      [2] rename cart => inner  (see [1])
+    [1] move { mod cart; } to file "src/lib.rs" after { mod store; }  (no own lines)
+      [2] rename cart => inner  (changed -1 +1)
     [3] replace { self::cart } => { crate::inner }  (changed -1 +1)
     [4] file "src/store/cart.rs" => "src/inner.rs" { }  (no own lines)
   remaining diff: 0 hunk(s), 0 of 35 changed line(s) with no statement (an accepted tree intent file states each changed line)

@@ -66,27 +66,27 @@ flags: none
 
 contents:
 step "The second rule gets the level five."
-  [1] replace { level: 2 } => { level: 2, }  (changed -2 +2)
-  [2] replace { level: 4 } => { level: 5, }  (see [1])
+  [1] replace { level: 2 } => { level: 2, }  (changed -1 +1)
+  [2] replace { level: 4 } => { level: 5, }  (changed -1 +1)
 
 step "The second rule gets the level five."
   in fn rules
     [1] replace { level: 2 } => { level: 2, }
-        by [1], [2]
         src/lib.rs:6-15 -> 6-15 fn rules
-             7      Rule {
-             8          name: 1,
-        -    9          level: 2
-        +    9          level: 2,
-            10      },
+             7  Rule {
+             8      name: 1,
+        -    9      level: 2
+        +    9      level: 2,
+            10  },
+            11  Rule {
+    [2] replace { level: 4 } => { level: 5, }
+        src/lib.rs:6-15 -> 6-15 fn rules
             11      Rule {
             12          name: 3,
         -   13          level: 4
         +   13          level: 5,
             14      },
             15  ]
-    [2] replace { level: 4 } => { level: 5, }
-        see [1]: src/lib.rs:6-15
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -99,8 +99,8 @@ step 0  "the change"
   flags: none
   contents:
   step "The second rule gets the level five."
-    [1] replace { level: 2 } => { level: 2, }  (changed -2 +2)
-    [2] replace { level: 4 } => { level: 5, }  (see [1])
+    [1] replace { level: 2 } => { level: 2, }  (changed -1 +1)
+    [2] replace { level: 4 } => { level: 5, }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

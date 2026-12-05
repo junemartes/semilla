@@ -100,22 +100,22 @@ flags: none
 
 contents:
 step "Make scale take and give u64, and multiply by 3."
-  [1] rewrite { u32 } => { u64 }  (changed -2 +2)
-  [2] replace { 2 } => { 3 }  (see [1])
+  [1] rewrite { u32 } => { u64 }  (changed -1 +1)
+  [2] replace { 2 } => { 3 }  (changed -1 +1)
 
 step "Make scale take and give u64, and multiply by 3."
   file "a/src/lib.rs"
     in fn scale
       [1] rewrite { u32 } => { u64 }
-          by [1], [2]
           a/src/lib.rs:17-19 -> 17-19 fn scale
           -   17  pub fn scale(x: u32) -> u32 {
-          -   18      x.wrapping_mul(2)
           +   17  pub fn scale(x: u64) -> u64 {
-          +   18      x.wrapping_mul(3)
+              18      x.wrapping_mul(3)
               19  }
       [2] replace { 2 } => { 3 }
-          see [1]: a/src/lib.rs:18
+          a/src/lib.rs:18 -> 18 fn scale
+          -   18  x.wrapping_mul(2)
+          +   18  x.wrapping_mul(3)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -128,8 +128,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Make scale take and give u64, and multiply by 3."
-    [1] rewrite { u32 } => { u64 }  (changed -2 +2)
-    [2] replace { 2 } => { 3 }  (see [1])
+    [1] rewrite { u32 } => { u64 }  (changed -1 +1)
+    [2] replace { 2 } => { 3 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

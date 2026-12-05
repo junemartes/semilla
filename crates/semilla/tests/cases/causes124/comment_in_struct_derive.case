@@ -60,11 +60,7 @@ step "Add the axis z to Pt, and say what x is."
       +    3  // The first axis.
            4  pub x: u32,
   [2] add { pub z: u32 }
-      by [1], [2]
       src/lib.rs:1-5 -> 1-7 struct Pt
-           1  #[derive(PartialEq)]
-           2  pub struct Pt {
-           3      // The first axis.
            4      pub x: u32,
            5      pub y: u32,
       +    6      pub z: u32,

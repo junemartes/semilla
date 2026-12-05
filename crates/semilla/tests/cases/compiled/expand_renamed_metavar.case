@@ -44,12 +44,11 @@ step "Give the parameters of add longer names."
 step "Give the parameters of add longer names."
   in macro add
     [1] rename x => left
-        by [1], [2]
         src/lib.rs:1 -> 1 macro add
-        -    1  macro_rules! add { ($x:expr, $y:expr) => { $x + $y } }
-        +    1  macro_rules! add { ($left:expr, $right:expr) => { $left + $right } }
+        -    1 [1][2]  macro_rules! add { ($x:expr, $y:expr) => { $x + $y } }
+        +    1 [1][2]  macro_rules! add { ($left:expr, $right:expr) => { $left + $right } }
     [2] rename y => right
-        see [1]: src/lib.rs:1
+        see [1]: src/lib.rs:1, old src/lib.rs:1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -24,6 +24,16 @@ impl View {
 
     /// The review view of an accepted file.
     pub(crate) fn text(&self) -> String {
+        self.text_with(crate::viewfold::ViewFold::default())
+    }
+
+    /// The review view of an accepted file in its short form (`review --folded`).
+    pub(crate) fn folded(&self) -> String {
+        self.text_with(crate::viewfold::ViewFold::Large)
+    }
+
+    /// The review view of an accepted file with the folds of `fold`.
+    fn text_with(&self, fold: crate::viewfold::ViewFold) -> String {
         let (old, new) = (View::files(self.old), View::files(self.new));
         let checked = Checker {
             old: &old,
@@ -48,7 +58,7 @@ impl View {
             old: &old,
             new: &new,
         }
-        .text()
+        .text_with(fold)
     }
 }
 
@@ -244,7 +254,7 @@ step "helper moves to the new module util, gets a doc line, and multiplies by 4.
 "#,
 };
 
-const PB_VIEW: &str = r#"review: 2 files; 7 statements (add 1, doc 1, move 1, replace 4); lines: new 1, removed 0, changed -4 +5, moved 6, copied 0
+const PB_VIEW: &str = r#"review: 2 files; 7 statements (add 1, doc 1, move 1, replace 4); lines: new 2, removed 0, changed -4 +4, moved 6, copied 0
 flags: none
 
 contents:
@@ -254,9 +264,9 @@ step "parse trims only the start of the text, names the empty input in its error
   [3] replace { v + 1 } => { v + 2 }  (changed -1 +1)
   [4] add { mod util; }  (new 1)
 step "helper moves to the new module util, gets a doc line, and multiplies by 4."
-  [5] move { pub fn helper … } to file "src/util.rs"  (changed -1 +2, moved 6)
-    [6] doc fn helper  (see [5])
-    [7] replace { b * 3 } => { b * 4 }  (see [5])
+  [5] move { pub fn helper … } to file "src/util.rs"  (moved 6)
+    [6] doc fn helper  (new 1)
+    [7] replace { b * 3 } => { b * 4 }  (changed -1 +1)
 
 step "parse trims only the start of the text, names the empty input in its error, and adds 2 in place of 1."
   file "src/lib.rs"
@@ -279,20 +289,14 @@ step "parse trims only the start of the text, names the empty input in its error
 
 step "helper moves to the new module util, gets a doc line, and multiplies by 4."
   [5] move { pub fn helper … } to file "src/util.rs" {
-      by [5], [6], [7]
       moved src/lib.rs:11-16 fn helper -> src/util.rs:1-7 fn helper
-      +    1  /// The helper value of `v`.
-           2  pub fn helper(v: u32) -> u32 {
-           3      let a = v * 2;
-           4      let b = a + 1;
-      -   14      let c = b * 3;
-      +    5      let c = b * 4;
-           6      c - 1
-           7  }
       [6] doc fn helper // the doc line is new
-          see [5]: src/util.rs:1-7
+          + src/util.rs:1 fn helper
+          +    1  /// The helper value of `v`.
       [7] replace { b * 3 } => { b * 4 }
-          see [5]: src/util.rs:1-7
+          src/lib.rs:14 fn helper -> src/util.rs:5 fn helper
+          -   14  let c = b * 3;
+          +    5  let c = b * 4;
 "#;
 
 /// The view of a pair: three statements in one function each show their own line; a move shows the lines that change on the way, one time.
@@ -428,10 +432,15 @@ step "Each `unwrap` gets a message with the name of its function."
       src/inner.rs:2 -> 2 fn hidden
       -    2  a.checked_sub(1).unwrap()
       +    2  a.checked_sub(1).expect("hidden")
-      and 3 more places:
-        src/inner.rs:6 fn low  took `a.checked_div(2)`  wrote `.expect("low")`
-        src/lib.rs:4 fn area  took `w.checked_mul(h)`  wrote `.expect("area")`
-        src/lib.rs:9 fn side  took `a.checked_add(1)`  wrote `.expect("side")`
+      src/inner.rs:6 -> 6 fn low
+      -    6  a.checked_div(2).unwrap()
+      +    6  a.checked_div(2).expect("low")
+      src/lib.rs:4 -> 4 fn area
+      -    4  w.checked_mul(h).unwrap()
+      +    4  w.checked_mul(h).expect("area")
+      src/lib.rs:9 -> 9 fn side
+      -    9  a.checked_add(1).unwrap()
+      +    9  a.checked_add(1).expect("side")
 
 step "side is also built for the tests; two crate-private helpers are new; a test goes away."
   file "src/lib.rs"
@@ -465,7 +474,7 @@ step "side is also built for the tests; two crate-private helpers are new; a tes
         +   11  }
 "#;
 
-/// The view of a pair: a rewrite at four places shows one in full; the only flag is the `cfg` condition of kept code (no public API flag, no flag for a removed test).
+/// The view of a pair: a rewrite at four places shows the changed lines of each; the only flag is the `cfg` condition of kept code (no public API flag, no flag for a removed test).
 #[test]
 fn the_flags_are_the_cfg_of_kept_code_and_no_public_api() {
     assert_eq!(PC.text(), PC_VIEW);

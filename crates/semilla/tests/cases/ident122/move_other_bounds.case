@@ -62,8 +62,8 @@ flags: none
 contents:
 step "Move get to a module and ask for a default value too."
   [1] add { mod more; } before { pub struct W<T> … }  (new 1)
-  [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs"  (changed -1 +1, moved 5)
-    [3] add { + Default } after { T: Copy }  (see [2])
+  [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs"  (changed -1 +0, moved 5)
+    [3] add { + Default } after { T: Copy }  (changed -0 +1)
   [4] add { use super::W; }  (new 1)
 
 step "Move get to a module and ask for a default value too."
@@ -71,14 +71,13 @@ step "Move get to a module and ask for a default value too."
       + src/w.rs:1 mod more
       +    1  mod more;
   [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs" {
-      by [2], [3]
       moved src/w.rs:5-9 impl W<T> -> src/w/more.rs:3-7 impl W<T>
       -    5  impl<T: Copy> W<T> {
-      +    3  impl<T: Copy + Default> W<T> {
+           3  impl<T: Copy + Default> W<T> {
            4      pub fn get(&self) -> T {
-           5          self.v
       [3] add { + Default } after { T: Copy }
-          see [2]: src/w/more.rs:3-7
+          src/w.rs:5 impl W<T> -> src/w/more.rs:3 impl W<T>
+          +    3  impl<T: Copy + Default> W<T> {
   file "src/w/more.rs"
     [4] add { use super::W; }
         + src/w/more.rs:1 item `use super::W;`
@@ -96,8 +95,8 @@ step 0  "the change"
   contents:
   step "Move get to a module and ask for a default value too."
     [1] add { mod more; } before { pub struct W<T> … }  (new 1)
-    [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs"  (changed -1 +1, moved 5)
-      [3] add { + Default } after { T: Copy }  (see [2])
+    [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs"  (changed -1 +0, moved 5)
+      [3] add { + Default } after { T: Copy }  (changed -0 +1)
     [4] add { use super::W; }  (new 1)
   remaining diff: 0 hunk(s), 0 of 15 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

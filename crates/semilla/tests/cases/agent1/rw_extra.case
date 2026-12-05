@@ -81,13 +81,12 @@ step "Read the total through its method, and double the total by three in b."
       src/lib.rs:6 -> 6 fn a
       -    6  pub fn a(c: &Cart) -> u32 { c.total + 1 }
       +    6  pub fn a(c: &Cart) -> u32 { c.total() + 1 }
-      by [1], [2]
       src/lib.rs:7 -> 7 fn b
-      -    7  pub fn b(c: &Cart) -> u32 { c.total * 2 }
-      +    7  pub fn b(c: &Cart) -> u32 { c.total() * 3 }
+      -    7 [1][2]  pub fn b(c: &Cart) -> u32 { c.total * 2 }
+      +    7 [1][2]  pub fn b(c: &Cart) -> u32 { c.total() * 3 }
   in fn b
     [2] replace { 2 } => { 3 }
-        see [1]: src/lib.rs:7
+        see [1]: src/lib.rs:7, old src/lib.rs:7
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

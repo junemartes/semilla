@@ -48,7 +48,6 @@ step "Push a before b only when a is more than 1."
 
 step "Push a before b only when a is more than 1."
   [1] replace { a > 0 } => { a > 1 }
-      by [1], [2]
       src/lib.rs:2-5 -> 2-5 fn push_both
       -    2  if a > 0 {
       -    3      out.push(a);

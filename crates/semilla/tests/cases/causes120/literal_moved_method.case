@@ -55,30 +55,28 @@ flags: none
 
 contents:
 step "The impl of Tool goes into the module ops, and b adds 2."
-  [1] wrap { impl Tool … } => { mod ops { … } }  (new 2, changed -2 +2, moved 1)
-  [2] replace { Tool } => { super::Tool }  (see [1])
-  [3] replace { 1 } => { 2 }  (see [1])
+  [1] wrap { impl Tool … } => { mod ops { … } }  (new 2, moved 1)
+  [2] replace { Tool } => { super::Tool }  (changed -1 +1)
+  [3] replace { 1 } => { 2 }  (changed -1 +1)
 
 step "The impl of Tool goes into the module ops, and b adds 2."
   [1] wrap { impl Tool … } => { mod ops { … } }
-      by [1], [2], [3]
       + src/lib.rs:5-11 mod ops
       +    5  mod ops {
              … changed on the way, from src/lib.rs:5-9 impl Tool …
-      -    5  impl Tool {
-      +    6      impl super::Tool {
-           7          pub fn b(&self) -> u32 {
-      -    7          self.n.wrapping_add(1)
-      +    8              self.n.wrapping_add(2)
-           9          }
-          10      }
              … kept inside: 1 moved with it (param `&self`), 1 line …
       +   11  }
   in impl {  Tool  }
     [2] replace { Tool } => { super::Tool }
-        see [1]: src/lib.rs:5-11
+        src/lib.rs:5-9 impl Tool -> src/lib.rs:6-10 mod ops > impl super::Tool
+        -    5  impl Tool {
+        +    6      impl super::Tool {
+             7          pub fn b(&self) -> u32 {
+             8              self.n.wrapping_add(2)
     [3] replace { 1 } => { 2 }
-        see [1]: src/lib.rs:5-11
+        src/lib.rs:7 impl Tool > fn b -> src/lib.rs:8 mod ops > impl super::Tool > fn b
+        -    7  self.n.wrapping_add(1)
+        +    8      self.n.wrapping_add(2)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -91,9 +89,9 @@ step 0  "the change"
   flags: none
   contents:
   step "The impl of Tool goes into the module ops, and b adds 2."
-    [1] wrap { impl Tool … } => { mod ops { … } }  (new 2, changed -2 +2, moved 1)
-    [2] replace { Tool } => { super::Tool }  (see [1])
-    [3] replace { 1 } => { 2 }  (see [1])
+    [1] wrap { impl Tool … } => { mod ops { … } }  (new 2, moved 1)
+    [2] replace { Tool } => { super::Tool }  (changed -1 +1)
+    [3] replace { 1 } => { 2 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

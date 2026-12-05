@@ -131,7 +131,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 11 statements (move 4, remove 3, replace 3, rewrite 1); lines: new 0, removed 9, changed -7 +7, moved 25, copied 0
+review: 1 files; 11 statements (move 4, remove 3, replace 3, rewrite 1); lines: new 3, removed 12, changed -4 +4, moved 25, copied 0
 flags: none
 
 contents:
@@ -139,12 +139,12 @@ step "Remove the view type: its methods move to the core, and one sum adds one."
   [1] remove { struct View<'a> … }  (removed 4)
   [2] remove fn view  (removed 3)
   [3] rewrite { self.view().$m($..a) } => { self.$m($..a) }  (changed -4 +4)
-  [4] move fn push_item in impl { View<'a> } to impl { Core }  (changed -1 +1, moved 4)
-    [5] replace { *self.count += 1; } => { self.count += 1; }  (see [4])
-  [6] move fn clear_all in impl { View<'a> } to impl { Core }  (changed -1 +1, moved 4)
-    [7] replace { *self.count = 0; } => { self.count = 0; }  (see [6])
-  [8] move fn sum_items in impl { View<'a> } to impl { Core }  (changed -1 +1, moved 3)
-    [9] replace { self.items.iter().sum::<u32>() } => { self.items.iter().sum::<u32>().w …  (see [8])
+  [4] move fn push_item in impl { View<'a> } to impl { Core }  (moved 4)
+    [5] replace { *self.count += 1; } => { self.count += 1; }  (new 1, removed 1)
+  [6] move fn clear_all in impl { View<'a> } to impl { Core }  (moved 4)
+    [7] replace { *self.count = 0; } => { self.count = 0; }  (new 1, removed 1)
+  [8] move fn sum_items in impl { View<'a> } to impl { Core }  (moved 3)
+    [9] replace { self.items.iter().sum::<u32>() } => { self.items.iter().sum::<u32>().w …  (new 1, removed 1)
   [10] move fn clear_and_push in impl { View<'a> } to impl { Core }  (moved 4)
   [11] remove { impl<'a> View<'a> … }  (removed 2, moved 10)
 
@@ -164,61 +164,46 @@ step "Remove the view type: its methods move to the core, and one sum adds one."
       src/lib.rs:17 -> 8 impl Core > fn add
       -   17  self.view().push_item(x)
       +    8  self.push_item(x)
-      and 3 more places:
-        src/lib.rs:21 impl Core > fn reset  took `clear_all`, ``  wrote `self.`, `()`
-        src/lib.rs:25 impl Core > fn total  took `sum_items`, ``  wrote `self.`, `()`
-        src/lib.rs:29 impl Core > fn again  took `clear_and_push`, `x`  wrote `self.`, `(`, `)`
+      src/lib.rs:21 -> 12 impl Core > fn reset
+      -   21  self.view().clear_all()
+      +   12  self.clear_all()
+      src/lib.rs:25 -> 16 impl Core > fn total
+      -   25  self.view().sum_items()
+      +   16  self.sum_items()
+      src/lib.rs:29 -> 20 impl Core > fn again
+      -   29  self.view().clear_and_push(x)
+      +   20  self.clear_and_push(x)
   [4] move fn push_item in impl { View<'a> } to impl { Core } {
-      by [4], [5]
       moved src/lib.rs:34-37 impl View<'a> > fn push_item -> src/lib.rs:23-26 impl Core > fn push_item
-          23  fn push_item(&mut self, x: u32) {
-          24      self.items.push(x);
-      -   36      *self.count += 1;
-      +   25      self.count += 1;
-          26  }
       [5] replace { *self.count += 1; } => { self.count += 1; }
-          see [4]: src/lib.rs:23-26
+          - src/lib.rs:36 impl View<'a> > fn push_item
+          -   36  *self.count += 1;
+          + src/lib.rs:25 impl Core > fn push_item
+          +   25  self.count += 1;
   [6] move fn clear_all in impl { View<'a> } to impl { Core } {
-      by [6], [7]
       moved src/lib.rs:39-42 impl View<'a> > fn clear_all -> src/lib.rs:28-31 impl Core > fn clear_all
-          28  fn clear_all(&mut self) {
-          29      self.items.clear();
-      -   41      *self.count = 0;
-      +   30      self.count = 0;
-          31  }
       [7] replace { *self.count = 0; } => { self.count = 0; }
-          see [6]: src/lib.rs:28-31
+          - src/lib.rs:41 impl View<'a> > fn clear_all
+          -   41  *self.count = 0;
+          + src/lib.rs:30 impl Core > fn clear_all
+          +   30  self.count = 0;
   [8] move fn sum_items in impl { View<'a> } to impl { Core } {
-      by [8], [9]
       moved src/lib.rs:44-46 impl View<'a> > fn sum_items -> src/lib.rs:33-35 impl Core > fn sum_items
-          33  fn sum_items(&mut self) -> u32 {
-      -   45      self.items.iter().sum::<u32>()
-      +   34      self.items.iter().sum::<u32>().wrapping_add(1)
-          35  }
       [9] replace { self.items.iter().sum::<u32>() } => { self.items.iter().sum::<u32>().wrapping_add(1) }
-          see [8]: src/lib.rs:33-35
+          - src/lib.rs:45 impl View<'a> > fn sum_items
+          -   45  self.items.iter().sum::<u32>()
+          + src/lib.rs:34 impl Core > fn sum_items
+          +   34  self.items.iter().sum::<u32>().wrapping_add(1)
   [10] move fn clear_and_push in impl { View<'a> } to impl { Core }
        moved src/lib.rs:48-51 impl View<'a> > fn clear_and_push -> src/lib.rs:37-40 impl Core > fn clear_and_push
   [11] remove { impl<'a> View<'a> … }
-       by [4], [5], [6], [7], [8], [9], [10], [11]
        - src/lib.rs:33-52 impl View<'a>
        -   33  impl<'a> View<'a> {
               … changed on the way, now at src/lib.rs:23-26 impl Core > fn push_item …
-           23      fn push_item(&mut self, x: u32) {
-           24          self.items.push(x);
-           25          self.count += 1;
-           26      }
               … kept inside: 3 moved with it (param `&mut self`, param `x: u32`, stmt `self.items.push( …`), 3 lines …
               … changed on the way, now at src/lib.rs:28-31 impl Core > fn clear_all …
-           28      fn clear_all(&mut self) {
-           29          self.items.clear();
-           30          self.count = 0;
-           31      }
               … kept inside: 2 moved with it (param `&mut self`, stmt `self.items.clear( …`), 2 lines …
               … changed on the way, now at src/lib.rs:33-35 impl Core > fn sum_items …
-           33      fn sum_items(&mut self) -> u32 {
-           34          self.items.iter().sum::<u32>().wrapping_add(1)
-           35      }
               … kept inside: 1 moved with it (param `&mut self`), 1 line …
               … 4 lines, moved to src/lib.rs:37-40 …
        -   52  }
@@ -230,19 +215,19 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 11 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 11 statements (move 4, remove 3, replace 3, rewrite 1); lines: new 0, removed 9, changed -7 +7, moved 25, copied 0
+  review: 1 files; 11 statements (move 4, remove 3, replace 3, rewrite 1); lines: new 3, removed 12, changed -4 +4, moved 25, copied 0
   flags: none
   contents:
   step "Remove the view type: its methods move to the core, and one sum adds one."
     [1] remove { struct View<'a> … }  (removed 4)
     [2] remove fn view  (removed 3)
     [3] rewrite { self.view().$m($..a) } => { self.$m($..a) }  (changed -4 +4)
-    [4] move fn push_item in impl { View<'a> } to impl { Core }  (changed -1 +1, moved 4)
-      [5] replace { *self.count += 1; } => { self.count += 1; }  (see [4])
-    [6] move fn clear_all in impl { View<'a> } to impl { Core }  (changed -1 +1, moved 4)
-      [7] replace { *self.count = 0; } => { self.count = 0; }  (see [6])
-    [8] move fn sum_items in impl { View<'a> } to impl { Core }  (changed -1 +1, moved 3)
-      [9] replace { self.items.iter().sum::<u32>() } => { self.items.iter().sum::<u32>().w …  (see [8])
+    [4] move fn push_item in impl { View<'a> } to impl { Core }  (moved 4)
+      [5] replace { *self.count += 1; } => { self.count += 1; }  (new 1, removed 1)
+    [6] move fn clear_all in impl { View<'a> } to impl { Core }  (moved 4)
+      [7] replace { *self.count = 0; } => { self.count = 0; }  (new 1, removed 1)
+    [8] move fn sum_items in impl { View<'a> } to impl { Core }  (moved 3)
+      [9] replace { self.items.iter().sum::<u32>() } => { self.items.iter().sum::<u32>().w …  (new 1, removed 1)
     [10] move fn clear_and_push in impl { View<'a> } to impl { Core }  (moved 4)
     [11] remove { impl<'a> View<'a> … }  (removed 2, moved 10)
   remaining diff: 0 hunk(s), 0 of 25 changed line(s) with no statement (an accepted tree intent file states each changed line)

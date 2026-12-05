@@ -67,12 +67,11 @@ flags: none
 
 contents:
 step "Cast the values in the doc examples of the macro."
-  [1] text "depot::Tank;" => "depot::Tank as _;"  (changed -2 +2)
-  [2] text "depot::Pipe;" => "depot::Pipe as _;"  (see [1])
+  [1] text "depot::Tank;" => "depot::Tank as _;"  (changed -1 +1)
+  [2] text "depot::Pipe;" => "depot::Pipe as _;"  (changed -1 +1)
 
 step "Cast the values in the doc examples of the macro."
   [1] text "depot::Tank;" => "depot::Tank as _;"
-      by [1], [2]
       src/lib.rs:1-17 -> 1-17 macro pair
            4  ///
            5  /// ```
@@ -80,15 +79,14 @@ step "Cast the values in the doc examples of the macro."
       +    6  /// let _ = depot::Tank as _;
            7  /// ```
            8  pub struct $first;
-             …
+  [2] text "depot::Pipe;" => "depot::Pipe as _;"
+      src/lib.rs:1-17 -> 1-17 macro pair
           11  ///
           12  /// ```
       -   13  /// let _ = depot::Pipe;
       +   13  /// let _ = depot::Pipe as _;
           14  /// ```
           15  pub struct $second;
-  [2] text "depot::Pipe;" => "depot::Pipe as _;"
-      see [1]: src/lib.rs:1-17
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -101,8 +99,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Cast the values in the doc examples of the macro."
-    [1] text "depot::Tank;" => "depot::Tank as _;"  (changed -2 +2)
-    [2] text "depot::Pipe;" => "depot::Pipe as _;"  (see [1])
+    [1] text "depot::Tank;" => "depot::Tank as _;"  (changed -1 +1)
+    [2] text "depot::Pipe;" => "depot::Pipe as _;"  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no code: no pair of the statement is in Rust code

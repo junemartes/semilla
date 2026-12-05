@@ -52,7 +52,6 @@ step "TOP gets a cfg attribute and a smaller type."
       +    1  #[cfg(all())]
       ! a `cfg` condition is added: #[cfg(all())] on src/lib.rs const TOP
   [2] replace { u32 } => { u16 }
-      by [1], [2]
       src/lib.rs:1 -> 1-2 const TOP
       -    1  pub const TOP: u32 = 9;
            1  #[cfg(all())]

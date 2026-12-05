@@ -85,8 +85,8 @@ step "Move probe before its helpers, set a first file, and push only the next va
   [3] remove { let names = [1, 2, 3]; }  (removed 2)
   [4] remove { for name in names.iter() { … } }  (removed 5)
   [5] add { let d = dir + 1; } after { for name in names.iter() { … } }  (new 1)
-  [6] wrap { result.dirs.push(dir); } => { if d > 1 { … } }  (new 2, changed -1 +1)
-  [7] replace { push(dir) } => { push(d) }  (see [6])
+  [6] wrap { result.dirs.push(dir); } => { if d > 1 { … } }  (new 2)
+  [7] replace { push(dir) } => { push(d) }  (changed -1 +1)
 
 step "Move probe before its helpers, set a first file, and push only the next values that are larger than 1."
   [1] move { pub fn helper … pub struct Found … } to after { pub fn probe … }
@@ -115,15 +115,14 @@ step "Move probe before its helpers, set a first file, and push only the next va
         + src/lib.rs:11 fn probe
         +   11  let d = dir + 1;
     [6] wrap { result.dirs.push(dir); } => { if d > 1 { … } }
-        by [6], [7]
         + src/lib.rs:12-14 fn probe
         +   12  if d > 1 {
                … changed on the way, from src/lib.rs:18 fn probe …
-        -   18  result.dirs.push(dir);
-        +   13      result.dirs.push(d);
         +   14  }
     [7] replace { push(dir) } => { push(d) }
-        see [6]: src/lib.rs:12-14
+        src/lib.rs:18 -> 13 fn probe
+        -   18  result.dirs.push(dir);
+        +   13      result.dirs.push(d);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -141,8 +140,8 @@ step 0  "the change"
     [3] remove { let names = [1, 2, 3]; }  (removed 2)
     [4] remove { for name in names.iter() { … } }  (removed 5)
     [5] add { let d = dir + 1; } after { for name in names.iter() { … } }  (new 1)
-    [6] wrap { result.dirs.push(dir); } => { if d > 1 { … } }  (new 2, changed -1 +1)
-    [7] replace { push(dir) } => { push(d) }  (see [6])
+    [6] wrap { result.dirs.push(dir); } => { if d > 1 { … } }  (new 2)
+    [7] replace { push(dir) } => { push(d) }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 23 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference

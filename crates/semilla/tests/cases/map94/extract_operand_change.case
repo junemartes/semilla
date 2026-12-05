@@ -43,23 +43,23 @@ flags: none
 
 contents:
 step "Move the sum into a helper function and change the factor to 4."
-  [1] move { a * 3 + b } => { part(a, b) } to fn part  (new 2, changed -1 +2)
-    [2] replace { 3 } => { 4 }  (see [1])
+  [1] move { a * 3 + b } => { part(a, b) } to fn part  (new 2, changed -0 +1)
+    [2] replace { 3 } => { 4 }  (changed -1 +1)
 
 step "Move the sum into a helper function and change the factor to 4."
   [1] move { a * 3 + b } => { part(a, b) } to fn part {
-      by [1], [2]
       src/lib.rs:2 -> 2 fn total
-      -    2  let s = a * 3 + b;
       +    2  let s = part(a, b);
-      by [1], [2]
       + src/lib.rs:6-8 fn part
       +    6  fn part(a: u32, b: u32) -> u32 {
              … changed on the way, from src/lib.rs:2 fn total …
-      +    7      a * 4 + b
       +    8  }
       [2] replace { 3 } => { 4 }
-          see [1]: src/lib.rs:2, src/lib.rs:6-8
+          src/lib.rs:2 -> 2 fn total
+          -    2  let s = a * 3 + b;
+               2  let s = part(a, b);
+          src/lib.rs:2 fn total -> src/lib.rs:7 fn part
+          +    7  a * 4 + b
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -72,8 +72,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Move the sum into a helper function and change the factor to 4."
-    [1] move { a * 3 + b } => { part(a, b) } to fn part  (new 2, changed -1 +2)
-      [2] replace { 3 } => { 4 }  (see [1])
+    [1] move { a * 3 + b } => { part(a, b) } to fn part  (new 2, changed -0 +1)
+      [2] replace { 3 } => { 4 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
