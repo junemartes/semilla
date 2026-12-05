@@ -50,12 +50,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 1 statements (add 1); lines: new 11, removed 0, changed -0 +0, moved 0, copied 0
+review: 1 files; 1 statements (add 1); lines: new 12, removed 0, changed -0 +0, moved 0, copied 0
 flags: none
 
 contents:
 step "A macro makes the impl of Get for A and B."
-  [1] add { macro_rules! make … make!(B, 2); } after { pub struct B; }  (new 11)
+  [1] add { macro_rules! make … make!(B, 2); } after { pub struct B; }  (new 12)
 
 step "A macro makes the impl of Get for A and B."
   [1] add { macro_rules! make … make!(B, 2); } after { pub struct B; }
@@ -69,6 +69,7 @@ step "A macro makes the impl of Get for A and B."
       +   14          }
       +   15      };
       +   16  }
+      +   17  
       +   18  make!(A, 1);
       +   19  make!(B, 2);
 === command semilla verify
@@ -79,11 +80,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 1 statements (add 1); lines: new 11, removed 0, changed -0 +0, moved 0, copied 0
+  review: 1 files; 1 statements (add 1); lines: new 12, removed 0, changed -0 +0, moved 0, copied 0
   flags: none
   contents:
   step "A macro makes the impl of Get for A and B."
-    [1] add { macro_rules! make … make!(B, 2); } after { pub struct B; }  (new 11)
+    [1] add { macro_rules! make … make!(B, 2); } after { pub struct B; }  (new 12)
   remaining diff: 0 hunk(s), 0 of 13 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

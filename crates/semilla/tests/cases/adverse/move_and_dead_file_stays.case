@@ -67,22 +67,29 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 1 statements (add 1); lines: new 11, removed 0, changed -0 +0, moved 0, copied 0
+review: 1 files; 1 statements (add 1); lines: new 14, removed 0, changed -0 +0, moved 0, copied 0
 flags: none
 
 contents:
 step "Add `list/mod.rs` next to `list.rs`, with a changed index in `first`."
-  [1] add file "src/list/mod.rs"  (new 11)
+  [1] add file "src/list/mod.rs"  (new 14)
 
 step "Add `list/mod.rs` next to `list.rs`, with a changed index in `first`."
 [1] add file "src/list/mod.rs"
+    outline:
+      use std::cmp::max  4-5
+      fn first  7-8  The first element.
+      fn larger  10-14  The larger one.
     + src/list/mod.rs:1 doc `//! Tools for lists.`
     +    1  //! Tools for lists.
     +    2  //! A second line.
+    +    3  
     +    4  // A plain comment.
     +    5  use std::cmp::max;
+    +    6  
     +    7  /// The first element.
     +    8  pub fn first(v: &[u32]) -> u32 { v[1] }
+    +    9  
     +   10  /// The larger one.
     +   11  pub fn larger(a: u32, b: u32) -> u32 {
     +   12      let m = max(a, b);
