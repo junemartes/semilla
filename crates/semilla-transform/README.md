@@ -2596,6 +2596,72 @@ by chance.
 - A scope that names a macro call (`except in macro { NAME }`): a local scope names the
   statement that holds the call, which is enough to leave one site out.
 
+## Part 44
+
+### The mixed holes
+
+- **The definition** (`holes.rs`): a hole of a statement stands for code that stays, or for a
+  whole thing that is new or goes. It never holds kept code with a change inside. The code that
+  a statement REMOVES under its holes is each old token that it removes and that its old side
+  does not write; the code that the check FILLS is each new token that it makes and that its new
+  side does not write (a `…` of NEW, the body of a `replace fn`). A token that an inner
+  statement makes or removes is a token of that statement. A close bracket is written when its
+  open bracket is written. A statement has a MIXED HOLE when:
+  - (a kept node) a node of the code that it removes under its holes is equal, token for token,
+    to a node of the code that the check fills, and a token under its holes changes. The node is
+    a statement, an arm, an item, a block, a closure, a call with its arguments (also a macro
+    call), or an operator expression (a binary or a prefix expression); a lone name, a lone
+    literal, a path, or a mark is no such node; or
+  - (the same statement) a statement element of the old code of an edit of the statement that
+    holds a token that the statement removes (an element that it carries whole stays) and a
+    statement element of its new code (from its first to its last made token or image) are the
+    same statement, and a token of the new element that the old element does not have at its
+    place (one longest common run of their tokens does not pair it) is a token that the check
+    fills. A token of a statement element inside the new element is a change of that inner
+    element, not of the outer one (a whole new inner `let` under a hole is a whole new thing),
+    and a `,` is never such a token. Two elements are the same statement by the same BINDING (two `let` with the same
+    pattern with no `mut`: the name is the binding; two items of one kind with one name; two
+    fields or two variants with one name; two arms with one pattern) or by the same HEAD (the
+    callee of a call statement with its receiver, the path of a macro call, the target of an
+    assignment, the condition of an `if` or a `while`, the scrutinee of a `match`, the pattern
+    and the iterable of a `for`; each `loop` has one head). A `?` and an `.await` take the head
+    of their expression. The tail expression of a block is a statement element.
+- **Not mixed:** holes over only new code (`add { let frame = …; }`), only removed code
+  (`remove { let x = …; }`), or a whole old and a whole new thing with no kept node, binding, or
+  head in common; a `…` whose code is equal on the two sides (kept code with no change); a named
+  hole (it carries old code); a `…` that an inner statement changes; a `doc`, a `text`, a
+  `rename`; a statement that names a whole item or file (`add fn f`, `remove file "P"`). Only a
+  token of the NEW element counts for the same statement: `replace { let b = …; } => { let b =
+  g(a, 3); }` writes the new value, and the old value under the hole is a whole removed thing.
+- **Carried code:** a `move`, an extract, a `wrap`, or a `rename` carries old code; a change of
+  that code with no inner statement gives a result that differs, so the check asks for an inner
+  statement for it (a test shows it for `wrap`, `move`, and `rename`).
+- **The answer** (`holeforms.rs`): a note of the statement, `note: mixed hole: a hole holds
+  code that stays with a change inside: N token(s) change under its holes …`, then each kept
+  node (`kept: TEXT: old FILE line, new FILE line`) and each same statement (`the same
+  statement (binding `let b`)` or `(head `call log`)`), at most 3. The note does not change the
+  verdict or the result line: the rule refuses a file only after the rows of the dogfood set
+  and the cases follow it.
+- **The exact form:** the same command with the code of its one site written out
+  (`exactform.rs`). `refine` (`Mapping::check_forms`) tries it: the file with the form in place
+  of the statement, after the rounds of `refine` (each equal element becomes a `$keep` hole),
+  must be accepted with no mixed hole; a group of forms is tried whole, then by halves. The
+  note then prints the accepted form, and `refine` writes it. `check` tries no form (its time
+  does not change); its note says that `refine` tries it.
+- **The measure:** `exact` prints `hole rule: refused; kept nodes N; same binding N; same head
+  N; …` on the line of each refused statement, and the line `exact holes:` with the counts of
+  the file and the compare with the class `mixed`.
+- **A fix:** a NEW text with a run `…` and named holes whose kept ranges do not follow each
+  other in the new range takes the whole new text (before, the check stopped with a panic).
+
+### Not built in this part
+
+- The refusal: the rows of the dogfood set, the open set, the closed files, the cases, and the
+  trial changes are not converted, so the rule gives a note only.
+- The definition by position in the commit diff (a minimal diff of the tokens of each file; a
+  hole is kept, removed, added, or mixed by the positions under it), which replaces the two
+  facts above (an equal kept node, the same statement).
+
 ## The exact rule (a measure)
 
 The exact rule asks whether the text of each statement states the change exactly. The check

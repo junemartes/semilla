@@ -10,10 +10,14 @@ const OLD: &str = "fn f() {\n    let b = g(a, 2);\n    h(b);\n}\n\nfn k() {\n   
 const NEW: &str = "fn f() {\n    let b = g(a, 3);\n    h(b);\n    z();\n}\n\nfn k() {\n    let b = g(a, 2);\n}\n";
 
 impl Lib {
-    /// The exact measure of an accepted file.
+    /// The exact measure of a file whose result equals the new tree. An accepted file has its
+    /// view properties; a statement with a hidden change inside a hole makes the file `MIXED`.
     fn exact(&self, text: &str) -> Exact {
-        let (verdict, _) = self.verdict(text, ViewFold::Removed);
-        verdict.exact().unwrap_or_else(|| panic!("no measure"))
+        match self.measured(text) {
+            (true, _) => self.verdict(text, ViewFold::Removed).0.exact(),
+            (false, exact) => exact,
+        }
+        .unwrap_or_else(|| panic!("no measure"))
     }
 }
 

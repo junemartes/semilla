@@ -225,6 +225,10 @@ pub(crate) struct Report<'a> {
     /// The notes of each statement that is possibly coarse: a unit of a rule that needs a
     /// finer form, with no finer form that the check accepts.
     pub(crate) notes: &'a std::collections::BTreeMap<usize, Vec<String>>,
+    /// The note of each statement that the rule of the mixed holes finds. The note does not
+    /// change the verdict: the rule refuses a file only after the rows of the dogfood set and
+    /// the cases follow it.
+    pub(crate) mixed: &'a std::collections::BTreeMap<usize, String>,
 }
 
 impl Report<'_> {
@@ -295,6 +299,9 @@ impl Report<'_> {
         self.notes.get(&stmt.id).into_iter().flatten().for_each(|message| {
             let _ = writeln!(out, "    note: possibly coarse: {message}");
         });
+        if let Some(message) = self.mixed.get(&stmt.id) {
+            let _ = writeln!(out, "    note: mixed hole: {message}");
+        }
         ok
     }
 

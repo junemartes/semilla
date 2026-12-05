@@ -67,7 +67,7 @@ impl Exact {
     /// The text: a line for each statement, then the summary lines that start with `exact`.
     #[must_use]
     pub fn text(&self) -> String {
-        let lines = self.stmts.iter().map(|stmt| stmt.line() + "\n");
+        let lines = self.stmts.iter().map(|stmt| stmt.line() + &self.hole_text(stmt.id) + "\n");
         lines.collect::<String>() + &self.summary()
     }
 
@@ -106,7 +106,61 @@ impl Exact {
             "exact lines: changed old {} new {}; with a hidden token: N {}, L {}",
             self.changed.0, self.changed.1, self.hidden_lines.0, self.hidden_lines.1
         );
-        text + &self.kinds() + &self.classes()
+        text + &self.kinds() + &self.classes() + &self.holes_text()
+    }
+
+    /// The text of the rule of the mixed holes on the line of a statement: the count of its
+    /// kept nodes, of its same statements by binding and by head, and its changed tokens.
+    fn hole_text(&self, id: usize) -> String {
+        self.holes.iter().find(|mixed| mixed.stmt == id).map_or_else(String::new, |mixed| {
+            let (kept, binding, head) = mixed.counts();
+            format!(
+                "; hole rule: refused; kept nodes {kept}; same binding {binding}; same head {head}; changed {}; kept words {}",
+                mixed.changed,
+                mixed.kept_words()
+            )
+        })
+    }
+
+    /// The summary line of the rule of the mixed holes: the refused statements, by the way
+    /// they hold kept code (a kept node, the same statement, both), by fact, and by command;
+    /// and the compare with the class `mixed` of the measure.
+    fn holes_text(&self) -> String {
+        let refused: BTreeMap<usize, &crate::holes::Mixed> = self.holes.iter().map(|mixed| (mixed.stmt, mixed)).collect();
+        let ways = refused.values().fold([0usize; 6], |mut sum, mixed| {
+            let (kept, binding, head) = mixed.counts();
+            let same = binding + head > 0;
+            sum[usize::from(kept > 0) + 2 * usize::from(same) - 1] += 1;
+            sum[3] += usize::from(binding > 0);
+            sum[4] += usize::from(head > 0);
+            sum[5] += usize::from(kept > 0 && mixed.kept_words() <= 3);
+            sum
+        });
+        let by_kind =
+            self.stmts
+                .iter()
+                .filter(|stmt| refused.contains_key(&stmt.id))
+                .fold(BTreeMap::new(), |mut map: BTreeMap<&str, usize>, stmt| {
+                    *map.entry(stmt.kind.as_str()).or_default() += 1;
+                    map
+                });
+        let kinds: Vec<String> = by_kind.iter().map(|(kind, n)| format!("{kind} {n}")).collect();
+        let mixed = |stmt: &&ExactStmt| stmt.class == crate::exactclass::ExactClass::Mixed;
+        let both = self.stmts.iter().filter(mixed).filter(|stmt| refused.contains_key(&stmt.id)).count();
+        let class = self.stmts.iter().filter(mixed).count();
+        format!(
+            "exact holes: refused {}; kept node only {}; same statement only {}; both {}; by fact binding {}, head {}; kept node of at most 3 words {}; by command {}; class mixed {class}; mixed and refused {both}; mixed not refused {}; refused not mixed {}\n",
+            refused.len(),
+            ways[0],
+            ways[1],
+            ways[2],
+            ways[3],
+            ways[4],
+            ways[5],
+            if kinds.is_empty() { "none".to_string() } else { kinds.join(", ") },
+            class - both,
+            refused.len() - both
+        )
     }
 
     /// The statements with a hidden token (variant N) by the kind of what is hidden, with the

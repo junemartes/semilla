@@ -21,6 +21,7 @@ file differs. It names the equal elements, and it shows a finer form only when i
         in fn depot { replace { let a = g.level + 1; } => { let a = g.level + 7; } }
 ```
 
+- A hole stands for code that stays, or for a whole new or removed thing; never for kept code with a change inside. `check` gives `note: mixed hole` when a `…` (or `replace fn`) holds a node that stays (a statement, an arm, a call, a block, an operator expression) next to a change, or a statement that stays and changes (the same `let` binding, item name, or call head): `replace { let b = …; } => { let b = …; }` has one; write `in let b { replace { 2 } => { 3 } }` or `=> { let b = g(a, 3); }`. `refine` tries the exact form and writes it when the check accepts it. A named hole `$x` carries kept code.
 - Keep equal code with a hole, also at a new depth: `rewrite { { let g = $e; $..b } } => { let g = $e; $..b }`.
   One statement that becomes two (`a()` to `a()?; b()`) is coarse too, also when a hole keeps `a()`: `wrap { a() } => { …?; }` and `add { b() } after { a() }`.
   A statement that adds or removes a part of a node and writes an equal pattern, type, operand, or condition of it again is coarse: say only the part, in its scope (`in let known { remove { : T } }`, `add { : T }`, `in arm { None } { wrap … }`, `in let { (a, b) } { add { _ } after { b } }`), or keep the equal part with a hole.

@@ -103,6 +103,8 @@ pub struct Exact {
     /// The changed lines with a hidden token or a word that stays under a hole of a `mixed`
     /// statement.
     pub mixed_lines: usize,
+    /// The statements that the rule of the mixed holes refuses.
+    pub holes: Vec<crate::holes::Mixed>,
 }
 
 /// The text of a statement on its two sides, outside the holes.
@@ -160,11 +162,12 @@ impl Census<'_> {
             changed,
             hidden_lines,
             mixed_lines,
+            holes: self.mixed(),
         }
     }
 
     /// The tokens of the new tree that each statement makes, in the order of the files.
-    fn made(&self) -> BTreeMap<usize, Vec<At>> {
+    pub(crate) fn made(&self) -> BTreeMap<usize, Vec<At>> {
         let all = self.pairs.map.toks.iter().flat_map(|(file, (toks, _))| {
             toks.iter().enumerate().filter_map(move |(i, prov)| match prov {
                 Prov::Made(stmt) if *stmt != 0 => Some((*stmt, (file.clone(), i))),
@@ -178,7 +181,7 @@ impl Census<'_> {
     }
 
     /// The tokens of the old tree that each statement removes, in the order of the files.
-    fn removed(&self) -> BTreeMap<usize, Vec<At>> {
+    pub(crate) fn removed(&self) -> BTreeMap<usize, Vec<At>> {
         let all = self.pairs.map.deleters.iter().flat_map(|(file, (toks, _))| {
             let kept = self.pairs.map.images.get(file);
             toks.iter().enumerate().filter_map(move |(i, deleter)| {
@@ -193,7 +196,7 @@ impl Census<'_> {
     }
 
     /// The count of the edits of each statement in the old tree.
-    fn edit_counts(&self) -> BTreeMap<usize, usize> {
+    pub(crate) fn edit_counts(&self) -> BTreeMap<usize, usize> {
         let all = self.pairs.map.edits.values().flatten();
         all.fold(BTreeMap::new(), |mut map, edit| {
             *map.entry(edit.2).or_insert(0) += 1;
@@ -224,14 +227,7 @@ impl Census<'_> {
         let written = Written::of(&stmt.op);
         let new_texts: Vec<&str> = made.iter().map(|at| self.text_of(false, at)).collect();
         let old_texts: Vec<&str> = removed.iter().map(|at| self.text_of(true, at)).collect();
-        let side = |texts: &[&str], tokens: &[String]| {
-            if written.all {
-                (0..texts.len()).collect()
-            } else {
-                Align::paired(texts, &Written::repeat(tokens, sites))
-            }
-        };
-        let (new_written, old_written) = (side(&new_texts, &written.new), side(&old_texts, &written.old));
+        let (new_written, old_written) = Census::written((&new_texts, &old_texts), &written, sites);
         let stay = Align::pairs(&new_texts, &old_texts);
         let pasted = stay.iter().filter(|(n, o)| new_written.contains(n) || old_written.contains(o)).count();
         let (stay_new, stay_old): (BTreeSet<usize>, BTreeSet<usize>) = stay.iter().copied().unzip();
@@ -279,6 +275,55 @@ impl Census<'_> {
             class: crate::exactclass::ExactClass::Exact,
         }
         .classed()
+    }
+
+    /// The indexes of the made tokens and of the removed tokens that the two sides of a
+    /// statement write outside their holes (once for each site).
+    fn written((new_texts, old_texts): (&[&str], &[&str]), written: &Written, sites: usize) -> (BTreeSet<usize>, BTreeSet<usize>) {
+        let side = |texts: &[&str], tokens: &[String]| {
+            if written.all {
+                (0..texts.len()).collect()
+            } else {
+                Align::paired(texts, &Written::repeat(tokens, sites))
+            }
+        };
+        (side(new_texts, &written.new), side(old_texts, &written.old))
+    }
+
+    /// The code that a statement writes outside its holes: for its made tokens and for its
+    /// removed tokens, true when the text writes the token. `None` for a statement that writes
+    /// each token (a `rename`, a text edit) or names a whole thing.
+    pub(crate) fn writes(&self, op: &Op, (made, removed): (&[At], &[At]), sites: usize) -> Option<(Vec<bool>, Vec<bool>)> {
+        let written = Written::of(op);
+        if written.all || Written::whole(op) {
+            return None;
+        }
+        let new_texts: Vec<&str> = made.iter().map(|at| self.text_of(false, at)).collect();
+        let old_texts: Vec<&str> = removed.iter().map(|at| self.text_of(true, at)).collect();
+        let (new, old) = Census::written((&new_texts, &old_texts), &written, sites);
+        Some((self.bracketed(made, &new, false), self.bracketed(removed, &old, true)))
+    }
+
+    /// For each token of a side, true when the text writes it. A close bracket follows its open
+    /// bracket: the text writes it when it writes the open bracket, so a run `…` in brackets
+    /// holds whole token trees.
+    fn bracketed(&self, all: &[At], written: &BTreeSet<usize>, old: bool) -> Vec<bool> {
+        let index: BTreeMap<&At, usize> = all.iter().enumerate().map(|(k, at)| (at, k)).collect();
+        let closes: BTreeSet<usize> = written
+            .iter()
+            .filter_map(|k| {
+                let (file, i) = &all[*k];
+                let tokens = &self.source(old, file)?.tokens;
+                let end = *tokens.tree_end.get(*i)?;
+                (end > i + 1 && tokens.is_close(end - 1))
+                    .then(|| index.get(&(file.clone(), end - 1)).copied())
+                    .flatten()
+            })
+            .collect();
+        let close = |(file, i): &At| self.source(old, file).is_some_and(|src| src.tokens.is_close(*i));
+        (0..all.len())
+            .map(|k| if close(&all[k]) { closes.contains(&k) } else { written.contains(&k) })
+            .collect()
     }
 
     /// The changed lines of the Rust files (by a line diff of each file and its new path), and
@@ -346,7 +391,7 @@ impl Align {
     }
 
     /// The pairs of indexes of one longest common run of two lists.
-    fn pairs(a: &[&str], b: &[&str]) -> Vec<(usize, usize)> {
+    pub(crate) fn pairs(a: &[&str], b: &[&str]) -> Vec<(usize, usize)> {
         let mut ids = BTreeMap::new();
         let (a, b) = (Align::ids(a, &mut ids), Align::ids(b, &mut ids));
         TextDiff::matched_by(&a, &b, |_, _| true)

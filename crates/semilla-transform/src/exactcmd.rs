@@ -35,7 +35,7 @@ impl ExactRun<'_> {
     /// `exact`: the measure of each statement and the summary.
     pub(crate) fn census(&self) -> bool {
         let verdict = self.mapping(self.text).check();
-        let exact = verdict.exact().filter(|_| verdict.accepted());
+        let exact = verdict.exact().filter(|_| ExactRun::measured(&verdict));
         print!(
             "{}",
             exact
@@ -43,6 +43,12 @@ impl ExactRun<'_> {
                 .map_or_else(|| verdict.report().to_string(), semilla_transform::Exact::text)
         );
         exact.is_some()
+    }
+
+    /// True when the measure reads the file: it is accepted (a note of the rule of the mixed
+    /// holes does not change that).
+    fn measured(verdict: &semilla_transform::Verdict) -> bool {
+        verdict.accepted()
     }
 
     /// The text with each form in place of the bytes of its statement.
@@ -88,7 +94,7 @@ impl ExactRun<'_> {
     /// form, written to `out`, and its summary.
     pub(crate) fn forms(&self, out: &Path) -> Result<bool, String> {
         let verdict = self.mapping(self.text).check();
-        let Some(exact) = verdict.exact().filter(|_| verdict.accepted()) else {
+        let Some(exact) = verdict.exact().filter(|_| ExactRun::measured(&verdict)) else {
             print!("{}", verdict.report());
             return Ok(false);
         };

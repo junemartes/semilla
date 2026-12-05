@@ -527,7 +527,12 @@ impl Eval<'_> {
     /// `$x` of the old side stays the old text of its binding (the hole states kept code), and
     /// the rest is new text. `kept` holds the new byte range of each hole in the order of `olds`.
     fn with_holes((nsrc, start, end): (&Source, usize, usize), olds: &[&Part], kept: &[(usize, usize)]) -> Vec<Part> {
-        if kept.len() != olds.len() || kept.is_empty() {
+        // The kept ranges give the parts only when they follow each other inside the new range.
+        let in_order = kept
+            .iter()
+            .try_fold(start, |at, (lo, hi)| (at <= *lo && lo <= hi && *hi <= end).then_some(*hi))
+            .is_some();
+        if kept.len() != olds.len() || kept.is_empty() || !in_order {
             return vec![Part::Text(nsrc.tokens.text[start..end].to_string())];
         }
         let (mut out, at) = kept.iter().zip(olds).fold((Vec::new(), start), |(mut out, at), ((lo, hi), part)| {

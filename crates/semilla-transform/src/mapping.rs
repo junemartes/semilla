@@ -70,6 +70,31 @@ impl<'a> Mapping<'a> {
         }
     }
 
+    /// The check of [`Mapping::check`] that also tries the exact form of each statement with a
+    /// mixed hole (see "The mixed holes" in `README.md`): `refine` writes the accepted forms.
+    #[must_use]
+    pub fn check_forms(&self) -> Verdict<'a> {
+        let (old, new) = Narrow {
+            old: self.old,
+            new: self.new,
+            text: self.text,
+        }
+        .files();
+        let checked = Checker {
+            old: &old,
+            new: &new,
+            text: self.text,
+        }
+        .run_with(true);
+        Verdict {
+            mapping: *self,
+            checked,
+            nodes: OnceCell::new(),
+            origin_index: OnceCell::new(),
+            notes: OnceCell::new(),
+        }
+    }
+
     /// The check on each file of the two trees, also the files that it does not need to read.
     #[must_use]
     pub fn check_all_files(&self) -> Verdict<'a> {

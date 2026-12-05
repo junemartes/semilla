@@ -188,7 +188,7 @@ impl Command {
         let mut rounds = 0;
         let mut before = None;
         loop {
-            let verdict = Mapping { old, new, text: &text }.check();
+            let verdict = Mapping { old, new, text: &text }.check_forms();
             let faults = Command::faults(&verdict);
             let worse = before.is_some_and(|count| faults > count);
             if worse || (rounds == 0 && !verdict.equal() && verdict.refined().is_none()) {

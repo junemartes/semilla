@@ -22,6 +22,8 @@ mod extract;
 mod filemoves;
 mod files;
 mod held;
+mod holeforms;
+mod holes;
 mod imagefate;
 mod imagemap;
 mod inlet;
@@ -211,6 +213,7 @@ mod visowner;
 pub use exact::{Exact, ExactStmt, HiddenKind};
 pub use exactclass::ExactClass;
 pub use files::Files;
+pub use holes::{Fact, Held, Mixed};
 pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};
 pub use mapping::{Inventoried, Mapping, Verdict};
 pub use originprops::OriginProperties;
@@ -243,4 +246,6 @@ mod tests_part42;
 mod tests_part43;
 #[cfg(test)]
 mod tests_part43b;
+#[cfg(test)]
+mod tests_part44;
 pub use notes::{Note, NoteRule};
