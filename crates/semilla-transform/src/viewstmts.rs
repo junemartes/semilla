@@ -15,7 +15,6 @@
 //!   different statement says where: `see [14]: FILE:LINE`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 
 use crate::intent::Entry;
 use crate::pairs::{At, Pairs};
@@ -162,28 +161,16 @@ impl LineStmts {
             .collect()
     }
 
-    /// The marks of the lines of a block: for each line, its statements in the order of the
-    /// view, when the changed lines of the block have more than one statement; else none.
-    pub(crate) fn marks(&self, lines: &[Line]) -> Vec<String> {
-        let of = |line: &Line| match line {
+    /// The statements of a changed line in the order of the file; none for a kept line or a
+    /// note.
+    pub(crate) fn line_marks(&self, line: &Line) -> Vec<usize> {
+        let of = match line {
             Line::Code(sign, spot, _) if *sign != ' ' => self.of.get(&(*sign == '-', spot.file.clone(), spot.line)),
             _ => None,
         };
-        let all: BTreeSet<usize> = lines.iter().filter_map(of).flatten().copied().collect();
-        if all.len() < 2 {
-            return Vec::new();
-        }
-        lines
-            .iter()
-            .map(|line| {
-                let mut stmts: Vec<usize> = of(line).into_iter().flatten().copied().collect();
-                stmts.sort_by_key(|stmt| self.order.get(stmt));
-                stmts.iter().fold(String::new(), |mut text, stmt| {
-                    let _ = write!(text, "[{stmt}]");
-                    text
-                })
-            })
-            .collect()
+        let mut stmts: Vec<usize> = of.into_iter().flatten().copied().collect();
+        stmts.sort_by_key(|stmt| self.order.get(stmt));
+        stmts
     }
 
     /// True if a changed line prints under statement `stmt`: its target is `stmt`, or it has

@@ -247,6 +247,14 @@ impl Verdict<'_> {
         self.view().map(|review| review.text_with(fold).block())
     }
 
+    /// The review view as data with the folds of `fold`, when the result equals the new tree.
+    /// [`ReviewData::text`] prints it; [`Verdict::review_with`] is that text with each control
+    /// character other than a line break and a tab as its escape.
+    #[must_use]
+    pub fn review_data(&self, fold: crate::ViewFold) -> Option<crate::ReviewData> {
+        self.view().map(|review| review.data(fold))
+    }
+
     /// The property of the review view, when the result equals the new tree: the view prints
     /// each changed line of the pairs (see [`ViewLines`]).
     #[must_use]

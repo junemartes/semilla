@@ -117,35 +117,6 @@ impl LineDiff<'_> {
 }
 
 impl Line {
-    /// The lines as text, each with `indent` spaces before it; the code without the indent
-    /// that each of its lines has. When `marks` is not empty, it has the marks of each line,
-    /// which print in a column after the line number.
-    pub(crate) fn text(lines: &[Line], marks: &[String], indent: usize, out: &mut String) {
-        let margin = lines
-            .iter()
-            .filter_map(|line| match line {
-                Line::Code(_, _, text) if !text.trim().is_empty() => Some(text.len() - text.trim_start().len()),
-                _ => None,
-            })
-            .min()
-            .unwrap_or(0);
-        let pad = " ".repeat(indent);
-        let width = marks.iter().map(|mark| mark.chars().count()).max().unwrap_or(0);
-        let text: String = lines
-            .iter()
-            .enumerate()
-            .map(|(k, line)| match line {
-                Line::Code(sign, spot, text) => {
-                    let code = text.get(margin..).unwrap_or(text.trim_start()).trim_end();
-                    let mark = marks.get(k).map_or_else(String::new, |mark| format!(" {mark:<width$}"));
-                    format!("{pad}{sign}{:>5}{mark}  {code}\n", spot.line)
-                }
-                Line::Note(note) | Line::Fold(note, ..) | Line::Same(note, ..) => format!("{pad}       {note}\n"),
-            })
-            .collect();
-        out.push_str(&text);
-    }
-
     /// The lines with each kept line that is more than `CONTEXT` lines away from a changed line
     /// of its run (the lines between two notes) left out, and a note "…" for each gap. A run
     /// with no changed line goes; a note other than "…" stays.
