@@ -19,7 +19,7 @@ use semilla_syntax::rs::{AstNode as _, SyntaxKind, SyntaxNode, ast};
 
 use crate::coarse::{Checker, Finer, Spans};
 use crate::files::Files;
-use crate::intent::Entry;
+use crate::intent::{Entry, Op};
 use crate::pairs::{At, Pairs};
 use crate::trace::Prov;
 
@@ -190,6 +190,22 @@ impl Walk<'_> {
         })
     }
 
+    /// The gap with no child at its ends that a different statement says: a pair of an old
+    /// child and a new child at one end of the gap that S does not edit (a `move` of a value
+    /// next to a type that S removes) is no part of the gap.
+    fn own_gap(&self, (os, ns): (&[Child], &[Child]), (mut old, mut new): ((usize, usize), (usize, usize))) -> ((usize, usize), (usize, usize)) {
+        let other = |o: &Child, n: &Child| !self.edits(o, true) && !self.edits(n, false);
+        let tail = os.iter().rev().zip(ns.iter().rev()).take_while(|(o, n)| other(o, n)).last();
+        if let Some((o, n)) = tail {
+            (old.1, new.1) = (o.lo, n.lo);
+        }
+        let head = os.iter().zip(ns).take_while(|(o, n)| other(o, n)).last();
+        if let Some((o, n)) = head.filter(|(o, n)| o.hi <= old.1 && n.hi <= new.1) {
+            (old.0, new.0) = (o.hi, n.hi);
+        }
+        (old, new)
+    }
+
     /// The walk of one old node and one new node.
     fn node(&mut self, a: &SyntaxNode, b: &SyntaxNode) {
         let (olds, news) = (self.children(a, true), self.children(b, false));
@@ -236,7 +252,7 @@ impl Walk<'_> {
         let wraps = matches!((os, ns), ([o], [n]) if self.carried(o, n));
         let (gap_old, gap_new) = match (os, ns) {
             ([o], [n]) if wraps => ((o.lo, o.hi), (n.lo, n.hi)),
-            _ => (gap_old, gap_new),
+            _ => self.own_gap((os, ns), (gap_old, gap_new)),
         };
         let range = |node: &SyntaxNode, old: bool| {
             let src = if old {
@@ -664,7 +680,76 @@ impl Finer<'_> {
         let mut all: Vec<String> = [keep(joined(0)), holes, keep(joined(1)), keep(joined(2))].into_iter().flatten().collect();
         let mut seen = BTreeSet::new();
         all.retain(|form| seen.insert(form.clone()));
+        // A form is finer only when it writes fewer old tokens again than the statement; the
+        // trials take the forms in the order of that count.
+        // The `rewrite … except` that keeps the other sites writes no token of the unit.
+        let kept = except.as_deref().map_or(0, Finer::rewritten);
+        let count = |form: &String| Finer::rewritten(form).saturating_sub(kept);
+        let own = Finer::rewritten(text);
+        all.retain(|form| count(form) < own);
+        all.sort_by_key(count);
         all
+    }
+
+    /// The count of the old tokens that the statements of an intent text write again: for
+    /// each `replace`, `rewrite`, and `wrap`, the tokens of NEW (not a hole, not `…`) that
+    /// OLD has too, each old token once. An `add` writes new code, a `remove` writes none.
+    pub(crate) fn rewritten(text: &str) -> usize {
+        let mut all = Vec::new();
+        let entries = crate::intent::Parser::parse(text);
+        Entry::stmts(&entries, &mut all);
+        all.iter()
+            .map(|stmt| match &stmt.op {
+                Op::Replace { old, new, .. } | Op::Rewrite { old, new, .. } | Op::Wrap { old, new, .. } => {
+                    let mut olds: BTreeMap<String, usize> = BTreeMap::new();
+                    for tok in Finer::written_texts(&old.text) {
+                        *olds.entry(tok).or_default() += 1;
+                    }
+                    Finer::written_texts(&new.text)
+                        .into_iter()
+                        .filter(|tok| {
+                            olds.get_mut(tok)
+                                .is_some_and(|count| count.checked_sub(1).map(|left| *count = left).is_some())
+                        })
+                        .count()
+                }
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// The texts of the tokens of a pattern that a statement writes: each token but a hole
+    /// (`$x`, `$x:kind`, `$..x`, `${x}`) and `…`.
+    pub(crate) fn written_texts(text: &str) -> Vec<String> {
+        let toks = crate::source::Source::parse(text).tokens.toks;
+        let text = |k: usize| toks.get(k).map_or("", |tok| tok.text.as_str());
+        // The end of the hole that starts at `$` at `k`.
+        let hole_end = |k: usize| {
+            let k = k + 1 + 2 * usize::from(text(k + 1) == "." && text(k + 2) == ".");
+            let k = if text(k) == "{" {
+                k + 3
+            } else {
+                k + usize::from(text(k).starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+            };
+            if text(k) == ":" && crate::source::HoleKind::parse(text(k + 1)).is_some() {
+                k + 2
+            } else {
+                k
+            }
+        };
+        let mut out = Vec::new();
+        let mut k = 0;
+        while k < toks.len() {
+            match text(k) {
+                "$" => k = hole_end(k),
+                "…" => k += 1,
+                other => {
+                    out.push(other.to_string());
+                    k += 1;
+                }
+            }
+        }
+        out
     }
 
     /// A form in the scope of its item and of a local scope, with no scope that holds the

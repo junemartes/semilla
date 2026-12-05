@@ -199,7 +199,34 @@ impl Eval<'_> {
         let Some(kind) = src.nodes_at(lo).iter().rfind(|(end, _)| *end == hi).map(|(_, kind)| *kind) else {
             return Eval::run_twin((src, (lo, hi)), new_src, &scope);
         };
-        Eval::twin((src, (lo, hi, kind)), new_src, &scope).or_else(|| Eval::nearest_item((src, (lo, hi, kind)), new_src, &scope))
+        self.renamed_twin((src, (lo, hi, kind)), new_src, &scope)
+            .or_else(|| Eval::twin((src, (lo, hi, kind)), new_src, &scope))
+            .or_else(|| Eval::nearest_item((src, (lo, hi, kind)), new_src, &scope))
+    }
+
+    /// The one item in the scope of the new source with the name that a `rename` with the kind
+    /// gives to the old item at the range: a moved item with a new name is that item, never a
+    /// new item of its old name or the nearest item by its tokens.
+    fn renamed_twin(
+        &self,
+        (src, (lo, hi, kind)): (&crate::source::Source, (usize, usize, semilla_syntax::rs::SyntaxKind)),
+        new: &crate::source::Source,
+        scope: &Scope,
+    ) -> Option<(usize, usize)> {
+        let node = src
+            .root
+            .descendants()
+            .find(|node| node.kind() == kind && src.tok_range(&semilla_syntax::rs::NodeOrToken::Node(node.clone())) == (lo, hi))?;
+        let item = crate::scope::ItemScope::of(src, node)?;
+        let name = crate::intent::ScopeName {
+            kind: item.kind.to_string(),
+            name: item.name,
+            within: Vec::new(),
+            pick: crate::renames::Pick::Any,
+        };
+        let found = Eval::items(new, scope, &self.renamed(&name)?);
+        let [one] = found.as_slice() else { return None };
+        Some((one.lo, one.hi))
     }
 
     /// The twin of a run of list elements in the scope of the new source: from the twin of

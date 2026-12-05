@@ -844,7 +844,8 @@ impl Parser {
             }
             "rename" => {
                 let text = |k: usize| self.src.tokens.toks.get(k).map_or("", |tok| tok.text.as_str());
-                let kinded = KINDS.contains(&text(i)) && text(i) != "impl" && text(i + 1) != "=";
+                let kinded =
+                    (KINDS.contains(&text(i)) || ["field", "variant", "local"].contains(&text(i))) && text(i) != "impl" && text(i + 1) != "=";
                 let kind = kinded.then(|| text(i).to_string());
                 let (from, next) = self.name(i + usize::from(kinded))?;
                 let (to, end) = self.name(self.arrow(next)?)?;

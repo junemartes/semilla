@@ -3,8 +3,11 @@
 //! The tool has no name resolution. It knows only where a token stands:
 //! - the name of a definition (`fn x`, `mod x`, `let x`) has the kind of the definition;
 //! - a path segment before `::` (not `::<`) names a module or a type;
-//! - a token after `.` names a field or a method: `rename fn x` renames it only when the
-//!   scope defines `fn x` in an impl or a trait;
+//! - a token after `.` that a `(` or a `::` follows names a method: `rename fn x` renames it
+//!   only when the scope defines `fn x` in an impl or a trait; a token after `.` with no call
+//!   names a field;
+//! - the name before `:` of a field of a struct expression or a struct pattern names a field;
+//!   a shorthand field (`S { x }`) names a field and a value;
 //! - a token before `!` names a macro;
 //! - a segment of a `use` tree at its end can name each kind;
 //! - each other token names a value or a type, except a use of a local binding (below).
@@ -33,8 +36,16 @@ pub(crate) enum NameUse {
     Def(&'static str),
     /// A path segment before `::`.
     PathHead,
-    /// A token after `.`.
+    /// A token after `.` that a call follows: a method.
     Member,
+    /// A token after `.` with no call, or the name before `:` of a field of a struct
+    /// expression or a struct pattern.
+    Field,
+    /// A shorthand field of a struct expression (`S { x }`): it names a field and the value
+    /// `x`; `local` when a local binding names the value.
+    Shorthand { local: bool },
+    /// A label or a lifetime: it names no item.
+    Label,
     /// A token before `!`.
     Macro,
     /// The last segment of a `use` tree.
@@ -47,7 +58,9 @@ pub(crate) enum NameUse {
 
 impl NameUse {
     /// The kinds of a value: a plain `rename` of a name that is also a path gets a note.
-    const VALUES: [&'static str; 5] = ["fn", "method", "const", "static", "let"];
+    const VALUES: [&'static str; 6] = ["fn", "method", "const", "static", "let", "shorthand"];
+    /// The kinds that a `use` tree never names: a field, and a local binding.
+    const BOUND: [&'static str; 2] = ["field", "local"];
     /// The kinds that a path segment before `::` can name.
     const PATHS: [&'static str; 6] = ["mod", "struct", "enum", "union", "trait", "type"];
 
@@ -56,13 +69,28 @@ impl NameUse {
     pub(crate) fn fits(&self, kind: &str, method: bool) -> bool {
         match self {
             NameUse::Def("method") => kind == "fn",
+            NameUse::Def("shorthand") | NameUse::Shorthand { local: true } => kind == "field" || kind == "local",
+            NameUse::Def("let") | NameUse::Local => kind == "local",
             NameUse::Def(def) => *def == kind,
             NameUse::PathHead => NameUse::PATHS.contains(&kind),
             NameUse::Member => kind == "fn" && method,
+            NameUse::Field => kind == "field",
+            NameUse::Shorthand { local: false } => kind == "field" || NameUse::Plain.fits(kind, method),
             NameUse::Macro => kind == "macro",
-            NameUse::Import => true,
-            NameUse::Local => false,
-            NameUse::Plain => kind != "mod" && kind != "macro",
+            NameUse::Import => !NameUse::BOUND.contains(&kind),
+            NameUse::Label => false,
+            NameUse::Plain => !["mod", "macro", "field", "local"].contains(&kind),
+        }
+    }
+
+    /// The text that `rename KIND from => to` writes at a token in this place: a shorthand field
+    /// names a field and a value, so a rename of one of them writes the field in full
+    /// (`S { to: from }` for a field, `S { from: to }` for the value).
+    pub(crate) fn renamed(&self, kind: Option<&str>, from: &str, to: &str) -> String {
+        match (self, kind) {
+            (NameUse::Shorthand { .. } | NameUse::Def("shorthand"), Some("field")) => format!("{to}: {from}"),
+            (NameUse::Shorthand { .. } | NameUse::Def("shorthand"), Some(_)) => format!("{from}: {to}"),
+            _ => to.to_string(),
         }
     }
 
@@ -88,6 +116,10 @@ impl Source {
         if parent.as_ref().is_some_and(|node| node.kind() == SyntaxKind::NAME) {
             return NameUse::Def(grand.map_or("other", |node| NameUse::def_kind(&node)));
         }
+        if toks[i].text.starts_with('\'') {
+            return NameUse::Label;
+        }
+        let field = grand.as_ref().and_then(NameUse::record_field);
         let in_use = grand
             .iter()
             .flat_map(semilla_syntax::rs::SyntaxNode::ancestors)
@@ -95,11 +127,21 @@ impl Source {
         if text(i + 1) == ":" && text(i + 2) == ":" && text(i + 3) != "<" {
             NameUse::PathHead
         } else if i > 0 && text(i - 1) == "." && !self.tokens.cuts(i - 1) {
-            NameUse::Member
+            if text(i + 1) == "(" || text(i + 1) == ":" {
+                NameUse::Member
+            } else {
+                NameUse::Field
+            }
+        } else if field == Some(true) {
+            NameUse::Field
         } else if text(i + 1) == "!" {
             NameUse::Macro
         } else if in_use {
             NameUse::Import
+        } else if field == Some(false) {
+            NameUse::Shorthand {
+                local: token.as_ref().is_some_and(NameUse::local),
+            }
         } else if token.as_ref().is_some_and(NameUse::local) {
             NameUse::Local
         } else {
@@ -172,6 +214,25 @@ impl NameUse {
         }
     }
 
+    /// For the node above the `NAME_REF` of a name: `Some(true)` when the name is the name
+    /// before `:` of a field of a struct expression or a struct pattern, `Some(false)` when it
+    /// is a shorthand field of a struct expression (`S { x }`, also as the path `x` of the
+    /// field), `None` else.
+    fn record_field(node: &SyntaxNode) -> Option<bool> {
+        let colon = |field: &SyntaxNode| field.children_with_tokens().any(|child| child.kind() == SyntaxKind::COLON);
+        match node.kind() {
+            SyntaxKind::RECORD_EXPR_FIELD | SyntaxKind::RECORD_PAT_FIELD => Some(colon(node)),
+            SyntaxKind::PATH_SEGMENT => {
+                let path = node
+                    .parent()
+                    .filter(|path| path.children().all(|child| child.kind() != SyntaxKind::PATH))?;
+                let field = path.parent().filter(|expr| expr.kind() == SyntaxKind::PATH_EXPR)?.parent()?;
+                (field.kind() == SyntaxKind::RECORD_EXPR_FIELD && !colon(&field)).then_some(false)
+            }
+            _ => None,
+        }
+    }
+
     /// The children of an expression after its attributes and its label.
     fn parts(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
         node.children()
@@ -206,7 +267,10 @@ impl NameUse {
             SyntaxKind::STATIC => "static",
             SyntaxKind::TYPE_ALIAS => "type",
             SyntaxKind::MACRO_RULES | SyntaxKind::MACRO_DEF => "macro",
+            SyntaxKind::IDENT_PAT if node.parent().is_some_and(|field| field.kind() == SyntaxKind::RECORD_PAT_FIELD) => "shorthand",
             SyntaxKind::IDENT_PAT => "let",
+            SyntaxKind::RECORD_FIELD => "field",
+            SyntaxKind::VARIANT => "variant",
             _ => "other",
         }
     }

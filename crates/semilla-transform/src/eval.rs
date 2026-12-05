@@ -413,14 +413,16 @@ impl<'a> Eval<'a> {
             })
     }
 
+    /// The kinds of a rename that can give a name token of an impl header.
+    const TYPES: [&str; 5] = ["struct", "enum", "union", "trait", "type"];
+
     /// An impl header with the type renames of `renamed` on each name token.
     fn renamed_header(&self, header: &str) -> String {
-        const TYPES: [&str; 5] = ["struct", "enum", "union", "trait", "type"];
         Eval::map_words(header, |word| {
             self.trees
                 .item_renames
                 .iter()
-                .find(|(kind, from, _)| from == word && kind.as_deref().is_none_or(|kind| TYPES.contains(&kind)))
+                .find(|(kind, from, _)| from == word && kind.as_deref().is_none_or(|kind| Eval::TYPES.contains(&kind)))
                 .map(|(_, _, to)| to.clone())
         })
     }
@@ -432,7 +434,7 @@ impl<'a> Eval<'a> {
             self.trees
                 .item_renames
                 .iter()
-                .find(|(_, _, to)| to == word)
+                .find(|(kind, _, to)| to == word && kind.as_deref().is_none_or(|kind| Eval::TYPES.contains(&kind)))
                 .map(|(_, from, _)| from.clone())
         });
         (old != header && self.renamed_header(&old) == header).then_some(old)
