@@ -208,12 +208,6 @@ step "[R141-1] Each pair of bodies of the compare is recorded with its verdict, 
     file "crates/semilla-verify/src/followers.rs", "crates/semilla-verify/src/joint.rs", "crates/semilla-verify/src/mapcheck.rs", "crates/semilla-verify/src/tests.rs", "crates/semilla-verify/src/tests/shadows.rs", "crates/semilla-verify/src/tests120.rs" {
         // Each test value of `BodyComparison` gets the new field.
         rewrite { places: $p, elements: $e } => { places: $p, names: Vec::new(), elements: $e } except in fn equal_code_in_only_some_configurations_is_a_note
-        // A value inside `vec![…]` is macro input: a hole fits one token tree there, so these sites take an anchor.
-        in fn a_hand_written_impl_that_replaces_a_derive_is_not_neutral { add { names: Vec::new() } after { places: Vec::new() } }
-        in fn the_final_assertion_finds_a_changed_body_with_no_owner { add { names: Vec::new() } after { places: Vec::new() } }
-        in fn a_new_local_const_that_reads_a_file_needs_a_reason { add { names: Vec::new() } after { places: Vec::new() } }
-        in fn config_causes { add { names: Vec::new() } after { places: Vec::new() } }
-        in fn the_spotlight_of_an_include_call_names_the_file { add { names: Vec::new() } after { places: Vec::new() } }
         in fn equal_code_in_only_some_configurations_is_a_note {
             rewrite { places: Vec::new(), elements: None } => { places: Vec::new(), names: Vec::new(), elements: None }
         }

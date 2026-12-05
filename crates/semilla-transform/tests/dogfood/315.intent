@@ -267,7 +267,6 @@ step "The tests build the stored review data in place of a view text, and check 
         copy fn the_markdown_has_each_statement_with_its_lines_in_a_diff_block to the_html_report_has_the_review_by_statement_from_the_same_data {
             rename local md => html
             rewrite { semilla_ui::export::render_markdown($d, false) } => { semilla_ui::export::render_html($d) }
-            replace { render_markdown(&demo_data(), false) } => { render_html(&demo_data()) }
             replace { md.find("## Review by statement").expect("the review part") } => { html.find("<h2 id=\"statements\">Review by statement</h2>").expect("the review part") }
             replace { "- [`[1] rename fetch => load`](#step-1-statement-1) (changed -1 +1)", … "map check: 0 compiled difference(s)" } => { "<li>step &quot;Use load.&quot;</li>\n<li><a href=\"#step-1-statement-1\"><code>[1] rename fetch =&gt; load</code></a> (changed -1 +1)</li>", … "<li>note: hidden name: statement 2 (intent line 3): f</li>" }
             add { assert!(html.contains("<a href=\"#statements\">Review by statement</a>"), "{html}"); } before { assert!(md.find("## Review by statement") < md.find("## Groups"), "{md}"); }
