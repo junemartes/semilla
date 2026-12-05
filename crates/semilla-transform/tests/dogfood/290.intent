@@ -1,0 +1,186 @@
+step "R151-1: the class of a changed manifest needs a record of the compiler that ties the body to it; else the difference has no class." {
+    file "crates/semilla-verify/src/causes.rs" {
+        add { crates: [BTreeSet<&'a str>; 2] }
+        // The words of the class go into a constant; a new constant holds the reason of R151-2.
+        add { const MANIFEST … const POSITION … ; }
+        doc fn outside
+        in fn outside {
+            // The condition is negated, so the two blocks swap; a new branch takes the record of the compiler.
+            rewrite {
+                if matches!($..m) { $first:stmt } else if builds.is_empty() && !self.manifest_changes() { $unknown:stmt } else { $manifest:stmt $causes:stmt }
+            } => {
+                if matches!($..m) { $first } else if !builds.is_empty() { $manifest $causes } else if let Some(read) = self.reads_manifest(body) { found.by = format!("{MANIFEST}: {read}"); } else { $unknown if self.manifest_changes() { found.by = format!("{MANIFEST}, and no record of the compiler shows that the body reads the changed part (R151-1)"); } }
+            }
+            replace { "a manifest, a lock file, or a tool chain file changes".into() } => { MANIFEST.into() }
+        }
+        // The body reads the build configuration, or its crate is in one build only.
+        add fn reads_manifest after { fn outside … }
+        add { crates: crate_names(&outcome.bodies) }
+        // The crate names of the bodies of each build.
+        add fn crate_names after { pub(crate) fn apply … }
+    }
+    file "crates/semilla-verify/src/tests120.rs" {
+        add { crates: Default::default() }
+    }
+    file "crates/semilla-core/src/treejudge.rs" {
+        in fn mismatch_cause {
+            add comment "// [R151-1] A difference with no class keeps the reason of the compiled level: a build\n// input changes, and no record ties the body to it." before { match class … }
+            add { CauseClass::Unknown if !difference.by.is_empty() => difference.by.as_str() }
+        }
+    }
+}
+
+step "R151-2: the driver marks each position value in the text of a body and records the digest of the text with the values replaced." {
+    file "crates/semilla-mir/src/config.rs" {
+        // True when the value of a constant is the line or the column of its span, made by a built-in macro.
+        add fn position_value after { pub(crate) fn builtin_name … }
+    }
+    file "crates/semilla-mir/src/print.rs" {
+        add { pub positions: bool }
+        add { pub(crate) const POSITION_START … pub(crate) const POSITION_END … ; }
+        in arm { Operand::Constant(constant) } {
+            wrap { self.mir_const(&constant.const_) } => {
+                {
+                    // The driver puts the opaque call at the span of the value.
+                    let text = …;
+                    self.position_marked(text, terminator.source_info.span)
+                }
+            }
+        }
+        add { let text = self.position_marked(text, constant.span); }
+        add fn position_marked before { pub(crate) fn mir_const … }
+    }
+    file "crates/semilla-mir/src/normalize.rs" {
+        add { pub positions: Option<String> }
+        in fn canonical_text {
+            add { printer.positions = true; }
+            rename local text => marked
+            wrap { printer.body(body) } => { stable_closure_names(&…) }
+            replace { stable_closure_names(&text) } => { marked.replace([crate::print::POSITION_START, crate::print::POSITION_END], "") }
+            add { let positions = …; }
+            add { positions }
+        }
+        add fn position_digest after { pub(crate) fn canonical_text … }
+    }
+    file "crates/semilla-mir/src/main.rs" {
+        add { positions: Option<String> }
+        add { positions: printed.positions }
+    }
+    add { positions: None }
+}
+
+step "R151-2: the compare of the records gives a body pair the fact `positions` when the two digests are equal, and the fact goes to the verifier." {
+    file "crates/semilla-normal/src/lib.rs" {
+        add { pub positions: Option<String> }
+        add { positions: BTreeMap<String, Vec<Option<String>>> }
+        add { self.positions.entry(target.clone()).or_default().push(record.positions.clone()); }
+        add { positions: keep(&self.positions, targets) }
+        in fn element_diff {
+            move { elements::diff_cached((&old_text, &old_ranges), (&new_text, &new_ranges))? } => { diff } to let mut diff
+            add { diff.positions = position_only(old, new, (a, b)); } before { out.merge(…); }
+        }
+        // The shared digest of a target pair whose texts differ only in position values.
+        add fn position_only after { fn element_diff … }
+    }
+    file "crates/semilla-normal/src/elements.rs" {
+        add { pub positions: Option<String> }
+        in fn merge {
+            add { self.positions = match … ; }
+        }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        add { pub positions: Option<String> }
+    }
+    file "crates/semilla/src/oracle.rs" {
+        add { positions: diff.positions }
+    }
+}
+
+step "R151-2: the verifier gives a body with the fact the class \"only the position changes\", and the judgment names the statements that move it." {
+    file "crates/semilla-verify/src/causes.rs" {
+        in fn difference {
+            comment "[R128-16] A body with no edit" => ""
+            replace { body.elements.as_ref().is_some_and(|diff| self.moved.only(diff)) } => { let Some(by) = self.only_position(body) }
+            replace { ONLY_PLACE.into() } => { by.into() }
+        }
+        // The reason of R151-2 or of R128-16 for a body that changes only by its position.
+        add fn only_position after { fn difference … }
+        in fn placed_entries {
+            wrap { found.by == ONLY_PLACE } => { … || found.by == POSITION }
+        }
+    }
+    file "crates/semilla-core/src/treejudge.rs" {
+        add { pairs: &'a [PairPlaces] }
+        add { pub const ONLY_POSITION … ; }
+        // The statements above the body whose places have another count of lines in the two trees.
+        add fn position after { fn with_held … }
+        in arm { (true, CauseClass::Build, true) } {
+            replace { (CauseClass::Build, BTreeSet::new(), difference.by.clone()) } => { self.position(difference) }
+        }
+        add { pairs: self.pairs }
+    }
+}
+
+step "R151-3: the note of a macro call names a read file before a variable of its input, and a file below `OUT_DIR` has the name `$OUT_DIR/REST`." {
+    file "crates/semilla-mir/src/expand.rs" {
+        in fn source {
+        move { if let Some(call) = &call … } to after { if !span.is_dummy() … } {
+            text "`None` or `Some(\"…\")`)." => "`None` or `Some(\"…\")`). [R151-3] A made token that the file rules above give is the\n// text of a read file: a variable in the path of the file (`env!(\"OUT_DIR\")`) is no\n// source of it."
+        }
+        replace { crate::workspace_path(path) } => { self.file_name(path) }
+        }
+        add fn file_name before { fn bytes_file … }
+    }
+}
+
+step "The design text gets section 151." {
+    file "docs/design.md" changed
+}
+
+step "The expected texts of the cases of the group compiled give a class with its record and the position class of the driver." {
+    file "crates/semilla/tests/cases/compiled/expand_context_env.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_call.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_only_line.case" changed
+}
+
+step "The expected texts of the cases of the group macro118 give a class with its record and the position class of the driver." {
+    file "crates/semilla/tests/cases/macro118/line_moves.case" changed
+}
+
+step "The expected texts of the cases of the group names give a class with its record and the position class of the driver." {
+    file "crates/semilla/tests/cases/names/manifest_env_read.case" changed
+}
+
+step "The expected texts of the cases of the group names128 give a class with its record and the position class of the driver." {
+    file "crates/semilla/tests/cases/names128/test_function_and_module.case" changed
+    file "crates/semilla/tests/cases/names128/type_and_macro.case" changed
+}
+
+step "The expected texts of the cases of the group place150 give a class with its record and the position class of the driver." {
+    file "crates/semilla/tests/cases/place150/built_text_changes.case" changed
+    file "crates/semilla/tests/cases/place150/manifest_version_read.case" changed
+}
+
+step "The expected texts of the cases of the group r72 give a class with its record and the position class of the driver." {
+    file "crates/semilla/tests/cases/r72/g2_renamed_bin_target.case" changed
+}
+
+step "The expected texts of the cases of the group r73 give a class with its record and the position class of the driver." {
+    file "crates/semilla/tests/cases/r73/module_of_a_macro_call.case" changed
+}
+
+step "The expected texts of the cases of the group store91 give a class with its record and the position class of the driver." {
+    file "crates/semilla/tests/cases/store91/next_configuration.case" changed
+}
+
+step "New cases of the group judge151." {
+    add file "crates/semilla/tests/cases/judge151/cfg_macro_read_control.case"
+    add file "crates/semilla/tests/cases/judge151/feature_selects_function.case"
+    add file "crates/semilla/tests/cases/judge151/lib_renamed_control.case"
+    add file "crates/semilla/tests/cases/judge151/line_and_column_moved.case"
+    add file "crates/semilla/tests/cases/judge151/line_and_literal_control.case"
+    add file "crates/semilla/tests/cases/judge151/line_in_format_text_limit.case"
+    add file "crates/semilla/tests/cases/judge151/line_in_nested_macro.case"
+    add file "crates/semilla/tests/cases/judge151/number_like_line_control.case"
+    add file "crates/semilla/tests/cases/judge151/option_env_read_control.case"
+}
