@@ -1,6 +1,5 @@
 note: R112.1-4: the step adds `#[ignore]` to a test: the made test descriptor changes because the attributes of its item change, so it does not follow its item
 must_match: indirect: `probe::tests::adds::\{#\[test\]\}`
-known_failure: must_match: R112.1-4 has no input: no edit list names the changed attribute of an item, so the made test descriptor follows its item; statement [1] writes the token `#[ignore]` in the attributes of `fn adds`, and the reader of the made bodies (`followers::Followers`) must take the attributes that a statement writes
 command: verify
 === both Cargo.toml
 [package]
@@ -78,8 +77,9 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
         spotlight: inactive code: no checked configuration compiles the code (`#[cfg(test)]` at src/lib.rs:5) (src/lib.rs:8)
-        macro call `#[test]` at src/lib.rs:7: expansion changed, after [1] the input of the call changes; makes 2 item(s); only the context of the call changes: a value that the macro makes at the call (`#[test]`); texts: `semilla expand src/lib.rs:7 --step 0`
-  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+        macro call `#[test]` at src/lib.rs:7: expansion changed, after [1] the input of the call changes; makes 2 item(s); only the context of the call changes: a value that the macro makes at the call (`#[test]`); made bodies with a compiled difference: `probe::tests::adds::{#[test]}`; texts: `semilla expand src/lib.rs:7 --step 0`
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `probe::tests::adds::{#[test]}` (src/lib.rs:9): possible cause [1] (the macro call `#[test]` at src/lib.rs:7 makes the body); different: the MIR text changes; the control flow graph keeps each point
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement

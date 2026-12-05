@@ -1,0 +1,110 @@
+note: R153-1 (control): the step adds a new test with its attribute: the made test descriptor of the new item follows its new item
+must_not_match: indirect: `probe::tests::doubles::\{#\[test\]\}`
+command: verify
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn add(a: u32, b: u32) -> u32 {
+    a + b
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn adds() {
+        assert_eq!(super::add(1, 2), 3);
+    }
+}
+=== new src/lib.rs
+pub fn add(a: u32, b: u32) -> u32 {
+    a + b
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn doubles() {
+        assert_eq!(super::add(2, 2), 4);
+    }
+
+    #[test]
+    fn adds() {
+        assert_eq!(super::add(1, 2), 3);
+    }
+}
+=== new .semilla/intent/step.intent
+step "A test of a double." {
+    add { #[test] fn doubles() { assert_eq!(super::add(2, 2), 4); } } before { #[test] fn adds … }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 4, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "A test of a double."
+  [1] add { #[test] fn doubles() { assert_eq!(super::add(2, 2), 4); } } before { #[tes …  (new 4)
+
+step "A test of a double."
+  [1] add { #[test] fn doubles() { assert_eq!(super::add(2, 2), 4); } } before { #[test] fn adds … }
+      + src/lib.rs:7-10 mod tests > fn doubles
+      +    7  #[test]
+      +    8  fn doubles() {
+      +    9      assert_eq!(super::add(2, 2), 4);
+      +   10  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 4, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "A test of a double."
+    [1] add { #[test] fn doubles() { assert_eq!(super::add(2, 2), 4); } } before { #[tes …  (new 4)
+  remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `probe::tests::doubles` (src/lib.rs:8): graph added: 5 points, 4 arrows
+              + entry (src/lib.rs:8)
+              + arrow entry (src/lib.rs:8) → call `probe::add` (src/lib.rs:9)
+              + call `probe::add` (src/lib.rs:9)
+              + arrow call `probe::add` (src/lib.rs:9) → branch `assert_eq!(super::add(2, 2), 4)` (src/lib.rs:9) (return)
+              + branch `assert_eq!(super::add(2, 2), 4)` (src/lib.rs:9)
+              + arrow branch `assert_eq!(super::add(2, 2), 4)` (src/lib.rs:9) → panic `assert_eq!(super::add(2, 2), 4)` (src/lib.rs:9) (false)
+              + arrow branch `assert_eq!(super::add(2, 2), 4)` (src/lib.rs:9) → return (src/lib.rs:10) (true)
+              + panic `assert_eq!(super::add(2, 2), 4)` (src/lib.rs:9); callees `core::panicking::assert_failed::<u32, u32>`
+              + return (src/lib.rs:10)
+        spotlight: inactive code: no checked configuration compiles the code (`#[cfg(test)]` at src/lib.rs:5) (in `probe::tests::doubles`)
+        macro call `#[test]` at src/lib.rs:7 (added): expansion added, after [1] the input of the call changes; makes 2 item(s); new `probe::tests::doubles`, `probe::tests::test`; texts: `semilla expand src/lib.rs:7 --step 0`
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+    macro call `#[test]` at src/lib.rs:12 (old: src/lib.rs:7): expansion changed, no direct change; makes 2 item(s); only the context of the call changes: a value that the macro makes at the call (`#[test]`); texts: `semilla expand src/lib.rs:12 --step 0`; no pair of a statement is at its place
+    macro call `pass test harness` at no place in the source: expansion changed, no direct change; makes 0 item(s); texts: `semilla expand test harness! --step 0`; no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "A test of a double."
+   └─ ~ [1] add { #[test] fn doubles() { assert_eq!(super::add(2, 2), 4); } } before { #[test] fn adds … }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-11 mod tests -> src/lib.rs:5-16 mod tests
+      └─ + added src/lib.rs:7-10 fn doubles
+

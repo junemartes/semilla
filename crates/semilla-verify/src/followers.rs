@@ -8,17 +8,21 @@
 //! own in a list of bodies or of compiled differences, when:
 //!
 //! 1. the made body and the body of its item are both added, or both removed;
-//! 2. the made body changes: the check of a step has no edit list, so the change comes from
-//!    the place, the path, the body, or the attributes of the item;
+//! 2. the made body changes, and no statement of the tree intent file writes or removes a
+//!    token in the attributes of its item: the change comes from the place, the path, or the
+//!    body of the item;
 //! 3. the made body has the same MIR text: a later compare of its graph (a closure that calls
 //!    the changed item) shows only a change of the item.
 //!
 //! The entry of the item names the changed made bodies as a count, and the body of the item
 //! takes the uses of the build configuration of its made bodies (the note of design 35). A made body shows as its own line
 //! only when its code changes in a way that does not follow from the item: an added made body
-//! for an item of the two versions (a new attribute).
+//! for an item of the two versions (a new attribute), or a changed made body of an item whose
+//! attributes a statement changes (R153-1, [`Attributes`]).
 
 use std::collections::BTreeMap;
+
+use semilla_syntax::Workspace;
 
 use crate::{BodyComparison, BodyStatus};
 
@@ -45,25 +49,73 @@ impl<'a> Made<'a> {
     }
 }
 
+/// [R153-1] The facts of the tree intent file of a step about the outer attributes of an item.
+/// A statement changes the attributes of an item when it writes a token inside the outer
+/// attributes of the new item (the token origins of the library), or when it removes a pair of
+/// code that is inside the outer attributes of the old item (a pair with old places only).
+/// With no tree intent file, no statement changes an attribute.
+pub(crate) struct Attributes<'a> {
+    /// The old tree and the new tree of the step.
+    pub(crate) trees: [&'a Workspace; 2],
+    pub(crate) map: Option<&'a crate::TreeMapData>,
+}
+
+impl Attributes<'_> {
+    /// The file and the byte range of the outer attributes of an item of a tree, found by the
+    /// name of its body and the place of the body in that tree.
+    fn of(tree: &Workspace, item: &str, span: Option<&(String, usize)>) -> Option<(String, (usize, usize))> {
+        let found = tree.items.get(&crate::checks::find_item_by(item, span, tree)?)?;
+        Some((found.file.clone(), found.attribute_bytes(tree.rust_files.get(&found.file)?)?))
+    }
+
+    /// True when a statement writes or removes a token in the outer attributes of the item of
+    /// a changed made body. `span` is the place of the made body in the new tree.
+    fn changed(&self, item: &str, span: Option<&(String, usize)>) -> bool {
+        let Some((pairs, origins)) = self.map else { return false };
+        let [old, new] = self.trees;
+        let written = Self::of(new, item, span).is_some_and(|(file, bytes)| {
+            origins
+                .range(&file, bytes)
+                .iter()
+                .any(|origin| matches!(origin, semilla_core::treeorigins::TokenOrigin::Made(_)))
+        });
+        let removed = || {
+            Self::of(old, item, None).is_some_and(|(file, (start, end))| {
+                pairs
+                    .iter()
+                    .filter(|pair| pair.code && pair.places.iter().all(|place| place.old))
+                    .any(|pair| {
+                        pair.places
+                            .iter()
+                            .zip(&pair.bytes)
+                            .any(|(place, (from, to))| place.file == file && start <= *from && to <= &end)
+                    })
+            })
+        };
+        written || removed()
+    }
+}
+
 /// The rule of the module text on the bodies of a step.
 impl Followers {
-    /// True if the made body follows its item (the cases of the module text). The step has no
-    /// edit of an attribute, so a changed made body follows its item.
-    fn follows(made: &Made, body: &BodyComparison, statuses: &BTreeMap<&str, &BodyStatus>) -> bool {
-        matches!(
-            (&body.status, statuses.get(made.item)),
+    /// True if the made body follows its item (the cases of the module text). A changed made
+    /// body of an item whose attributes a statement changes does not follow its item.
+    fn follows(made: &Made, body: &BodyComparison, statuses: &BTreeMap<&str, &BodyStatus>, attributes: &Attributes) -> bool {
+        match (&body.status, statuses.get(made.item)) {
             (BodyStatus::AfterOnly, Some(BodyStatus::AfterOnly))
-                | (BodyStatus::BeforeOnly, Some(BodyStatus::BeforeOnly))
-                | (BodyStatus::Equal { .. } | BodyStatus::Different { .. }, _)
-        )
+            | (BodyStatus::BeforeOnly, Some(BodyStatus::BeforeOnly))
+            | (BodyStatus::Equal { .. }, _) => true,
+            (BodyStatus::Different { .. }, _) => !attributes.changed(made.item, body.span.as_ref()),
+            _ => false,
+        }
     }
 
     /// Takes each made body that follows its item out of the bodies of the step.
-    pub(crate) fn split(bodies: Vec<BodyComparison>) -> (Vec<BodyComparison>, Followers) {
+    pub(crate) fn split(bodies: Vec<BodyComparison>, attributes: &Attributes) -> (Vec<BodyComparison>, Followers) {
         let statuses: BTreeMap<&str, &BodyStatus> = bodies.iter().map(|body| (body.name.as_str(), &body.status)).collect();
         let follow: Vec<bool> = bodies
             .iter()
-            .map(|body| Made::of(&body.name).is_some_and(|made| Self::follows(&made, body, &statuses)))
+            .map(|body| Made::of(&body.name).is_some_and(|made| Self::follows(&made, body, &statuses, attributes)))
             .collect();
         let (kept, made): (Vec<_>, Vec<_>) = bodies.into_iter().zip(follow).partition(|(_, follows)| !follows);
         // A made body with the same MIR text needs no count: it does not change.
@@ -206,7 +258,11 @@ mod tests {
             body("k::kept", changed()),
             body("k::kept::{#[test]}", BodyStatus::AfterOnly),
         ];
-        let (kept, followers) = Followers::split(bodies);
+        let attributes = super::Attributes {
+            trees: [&tree, &tree],
+            map: None,
+        };
+        let (kept, followers) = Followers::split(bodies, &attributes);
         let names: Vec<&str> = kept.iter().map(|body| body.name.as_str()).collect();
         assert_eq!(kept[0].stopped, ["`cfg!(test)`"]);
         assert_eq!(names, ["k::added", "k::kept", "k::kept::{#[test]}"]);

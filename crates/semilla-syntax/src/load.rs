@@ -109,6 +109,24 @@ pub struct Item {
     pub macro_definition: bool,
 }
 
+impl Item {
+    /// [R153-1] The byte range of the outer attributes of the item (`#[…]`) in `text`, the
+    /// text of its file: from the start of the code of the item to the end of its last
+    /// attribute. An item with no attribute has an empty range at its start. `None` when the
+    /// place of the item is not in the text, or when the text there is not one item.
+    #[must_use]
+    pub fn attribute_bytes(&self, text: &str) -> Option<(usize, usize)> {
+        let start = semilla_core::namerec::offset(text, self.line_start, self.col_start)?;
+        let end = semilla_core::namerec::offset(text, self.line_end, self.col_end)?;
+        let item = rs::parse_item(text.get(start..end)?)?;
+        let own = ast::HasAttrs::attrs(&item)
+            .map(|attr| usize::from(attr.syntax().text_range().end()))
+            .max()
+            .unwrap_or_default();
+        Some((start, start + own))
+    }
+}
+
 /// The display texts of the parts of an item, in the order of the compare texts.
 #[derive(Clone, Debug, Default)]
 pub struct ItemDisplay {

@@ -17830,3 +17830,32 @@ The time is one run on a shared machine: the command reads the stored review dat
 - The change tree of the UI has no node for a `move` whose moved pair a later statement changes (a `rename` of the moved function): the pair of the library lists only the statements that write or remove its tokens, not the `move` that carries it (`Pair::statements`). The readers build a node only from the pairs of a statement.
 - The terminal text of `semilla review` before the UI holds each line of the review: a large change set prints thousands of lines.
 - The judgment of a body that more than one statement changes prints under each of them.
+
+## 153. Judgment part 4: the attributes of an item and its made body
+
+Date: 2026-12-05.
+
+**The defect.** R112.1-4 sends each changed made body (a test descriptor that `#[test]` makes next to its item) to its item. The rule took the changed attributes of an item from the edit list of the syntax diff. The check of a tree step has no such list (design 144.9), so the rule had no input: a step that adds `#[ignore]` to a test showed no compiled difference, although the compiler makes a different test descriptor.
+
+### 153.1 The definition as built
+
+1. [R153-1] **A statement changes the attributes of an item** when it writes or removes a token inside the outer attributes of the item. The facts come from the tree intent file:
+   - "writes": a token of the new tree inside the outer attributes of the new item has the origin "a statement writes it" (`TokenOrigin::Made` of the token origins of the library, R147-1);
+   - "removes": a pair of code with old places only (a pair that a statement removes) has an old place inside the outer attributes of the old item.
+
+   The outer attributes of an item are the byte range from the start of the code of the item to the end of its last `#[…]` attribute (`Item::attribute_bytes`, by the syntax tree of the item; a plain comment and a doc comment before the first attribute are not tokens of a statement). A changed made body (`BodyStatus::Different`) of an item whose attributes a statement changes does not follow its item (`followers::Attributes`): it is a body of its own, and the map check gives it its cause (the macro call that makes it). A token that a statement carries (a `move`) keeps its old origin, so a moved test keeps its made body with its item. A made body with an equal MIR text, and a made body that is added or removed with its item, follow their item as before.
+
+### 153.2 The cases
+
+`crates/semilla/tests/cases/judge153/` (each first run on the start tree; start → now):
+
+- Positive: `attribute_removed` (`remove { #[ignore] }`: no compiled difference → `indirect: probe::tests::adds::{#[test]}` with the possible cause [1]), `attribute_value_changes` (a statement writes a token inside `#[should_panic(…)]`: the same change).
+- Controls (equal on the start tree and now): `attribute_comment_control` (a comment above `#[test]`: the made body changes only by its line and follows its item), `attribute_new_test_control` (a new test with its attribute: the made body of a new item follows it), `attribute_moved_test_control` (a `move` of a test: the statement carries the tokens of the attribute and writes none).
+- `follow112/attribute_changes` (`add { #[ignore] }`): its `known_failure` line goes; the controls `follow112/body_changes_control` and `follow112/new_attribute_control` keep their texts.
+- One older expected text changes: `r71/g7_test_ignore_added` (a step adds `#[ignore]` to a test): 0 → 1 compiled difference, `indirect: shop::tests::two::{#[test]}` with the possible cause [1], and the macro call line names the made body with a compiled difference. No other expected text of the case set changes.
+
+### 153.3 Limits and what is left
+
+- The line of the macro call `#[test]` still says "only the context of the call changes: a value that the macro makes at the call" when a statement writes a token in the attributes of the item (the class of the call does not read R153-1).
+- An attribute macro whose made body reads a doc comment is not covered: a doc comment is no `#[…]` attribute of the syntax tree, so a statement that writes only a doc comment does not change the attributes.
+- Not built in this part, in this order: the sites of a changed order of generic parameters (the two ignored end-to-end tests stay ignored; the mechanism is in the report of the part: the caller with explicit generic arguments has an equal MIR text and no equal-MIR verdict that names the changed callee), the causes of a `use` line and of a reused name and the "public API" line by the resolved paths, the records of the driver of design 151.3 (the `cfg` that selects a body, the version of a crate, the position values that are texts), the rest of the partner rule (149.3), and the removal of the lint level places of the name record (R123-7: no code reads `Record::l`).
