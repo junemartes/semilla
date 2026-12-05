@@ -1,0 +1,735 @@
+step "The compiled causes get a record of each changed pair of macro calls with the text of its note, and a compiled difference names the macro call that makes its body." {
+    file "crates/semilla-core/src/causes.rs" {
+        in struct CompiledDifference {
+            add { pub made: … }   // the call that makes the body; such a body is never in a statement
+        }
+        add type CallPlace        // the outermost call of a made body on one side: old tree, file, byte range
+        add struct MadeBy         // the index of the changed pair of calls that makes a body
+        add struct ChangedCall    // one pair of macro calls whose expansion changes
+        add impl { ChangedCall }  // the text of the note of the call
+        in struct CompiledCauses {
+            add { pub calls: … }
+        }
+        in mod tests {
+            add { calls: Vec::new() }
+        }
+    }
+}
+
+step "The judge of a step makes a body that a macro call makes indirect by the direct changes of its call, adds the direct changes of a held call with a changed expansion as causes, and writes one note for each changed pair of calls in place of the expansion sites of the flow." {
+    file "crates/semilla-core/src/treejudge.rs" {
+        replace { use crate::causes::{$a, $b}; } => { use crate::causes::{$a, ChangedCall, $b, MadeBy}; }
+        add const HELD_CALL
+        in struct Found {
+            add { calls: … }
+        }
+        in fn visit in impl { Found<'a> } {
+            add { let own = …; }   // a made body has the direct changes of its call
+            rewrite { self.direct.get(name).filter($..f) } => { self.direct.get(name).or(Some(&own)).filter($..f) }
+        }
+        add { fn held_calls … fn with_held } after { fn visit … }   // the causes of a made body and of a body that holds a changed call
+        in fn difference in impl { Found<'a> } {
+            add { if let Some(made) = &difference.made { … } }
+            add { let (held, causes) = …; let difference = &held; }
+        }
+        move { let same_text … .map(|difference| (difference.body.as_str(), self.statements_at(&difference.places))).collect(); } => { let direct = self.direct(compiled); } to fn direct in impl { Judge<'_> } after { pub fn judgment … } {
+            rewrite { let direct: $t = $e; } => { $e }
+            rewrite { compiled.differences.iter().$..r } => { compiled.differences.iter().filter(|difference| difference.made.is_none()).$..r }
+        }
+        in fn judgment {
+            add { calls: &compiled.calls }
+            replace { self.notes(&compiled.pairs) } => { self.notes(compiled) }
+        }
+        in fn notes {
+            doc fn notes
+            replace { bodies: &[crate::causes::BodyPair] } => { compiled: &crate::causes::CompiledCauses }
+            add { let bodies = &compiled.pairs; }
+            replace { let expansions = …; } => { let calls = …; }   // one note for each changed pair of calls under the statements of its direct changes
+            replace { spotlights.chain(expansions) } => { spotlights.chain(calls) }
+        }
+        in fn a_spotlight_and_a_changed_expansion_show_under_the_statement_at_their_place {
+            in let site {
+                add { direct: Vec<(usize, String)> } after { place: &str }
+                rewrite { crate::report::ExpansionSite } => { ChangedCall }
+                text "twice!(x)" => "twice!"
+                replace { result: "expansion changed".into() } => { command: place.into(), expansion: "changed".into(), direct }
+            }
+            rename local site => call
+            remove { flow: Some(…) }
+            add { calls: vec![…] }
+            text "expansion changed `twice!(x)` (src/lib.rs:4)" => "macro call `twice!` at src/lib.rs:4: expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:4 --step 0`"
+            text "expansion changed `twice!(x)` (src/lib.rs:40)" => "macro call `twice!` at src/lib.rs:40: expansion changed, no direct change; makes 0 item(s); texts: `semilla expand src/lib.rs:40 --step 0`"
+        }
+        add comment "// [R147-5] A changed pair of macro calls goes under the statements of its direct changes; with\n// none, under the step." before { #[test] fn a_spotlight_and_a_changed_expansion_show_under_the_statement_at_their_place … }
+        add fn a_made_body_is_indirect_by_the_direct_changes_of_its_call
+    }
+}
+
+step "The pass over the expanded code no longer parses the two texts of a changed expansion as a virtual crate and no longer runs the check of a step on them: the line gives the changed part of the text." {
+    file "crates/semilla-verify/src/expand.rs" {
+        doc file "crates/semilla-verify/src/expand.rs"
+        replace { use std::path::{Path, $p}; } => { use std::path::$p; }
+        remove { use std::sync::atomic::{AtomicUsize, Ordering}; }
+        replace { use semilla_core::{Category, $s}; } => { use semilla_core::$s; }
+        replace { use crate::{ExprOracle, NoOracle, $..r}; } => { use crate::{$..r}; }
+        remove { pub fn virtual_file … pub fn compare }   // the virtual file, the virtual crate, and the made-item answers of the compare of two expansions
+        in fn apply {
+            remove { exprs: &impl ExprOracle }
+            remove { let made = … let compare = … ; }
+            remove { &compare }
+        }
+        in mod tests {
+            add { use crate::NoOracle; }
+            remove { fn code_facts … fn a_rule_of_the_normal_check_gives_the_same_fact_in_expanded_code }
+            remove fn a_virtual_file_has_the_modules_of_the_call
+            replace { $a && line.contains("expansion changed: changed literal `100` → `101`") } => { $a }
+            text "expansion changed: changed literal `1` → `3`" => "expansion changed"
+            remove fn the_made_items_give_the_public_api_note_of_the_expanded_code
+            remove { let (_, sites) = dependency_outcome … assert!(site.facts … ); }
+        }
+    }
+    file "crates/semilla-verify/src/expand/lines.rs" {
+        remove { ExpandedFact }
+        remove type ExpansionFacts
+        doc type SiteResult
+        in type SiteResult {
+            remove { bool }
+        }
+        in struct Pass {
+            remove { cache: ExpansionFacts }
+        }
+        in fn new {
+            remove { cache: BTreeMap::new() }
+        }
+        in fn site {
+            remove { compare: … }
+            in let { Some((result, facts, doc_test)) } {
+                remove { doc_test }
+                remove { compare }
+            }
+            remove { if doc_test { … } }
+        }
+        in fn result {
+            replace { &mut self } => { &self }
+            remove { compare: … }
+            rewrite { ($a, $b, false) } => { ($a, $b) }
+            replace { let found = … ("expansion changed", facts, doc_test) } => { … ("expansion changed", vec![changed_text(&old.text, &new.text)]) }   // the changed part of the text, with no check on it
+        }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        in fn verify_step_records {
+            replace { expand::apply(input, bodies, exprs, &mut outcome) } => { expand::apply(input, bodies, &mut outcome) }
+        }
+        in fn api_reach {
+            remove { if let Some(made) = workspace.made_public.get() … }
+        }
+    }
+    file "crates/semilla-syntax/src/load.rs" {
+        remove { pub made_public: … }
+    }
+}
+
+step "The folder type `Scratch` of the removed virtual crate goes into the macro tests, its only user." {
+    move { pub(crate) struct Scratch … } to after { use crate::expand::{ExpansionUnit, Scratch}; } {
+        text "A folder that the pass removes" => "A folder that a test removes"
+        rewrite { pub(crate) } => { }
+    }
+    file "crates/semilla-verify/src/expand.rs" {
+        move { impl Drop for Scratch … } to file "crates/semilla-verify/src/macros/tests.rs"
+    }
+    file "crates/semilla-verify/src/macros/tests.rs" {
+        replace { use crate::expand::{$e, Scratch}; } => { use crate::expand::$e; }
+    }
+}
+
+step "The merge of the comparisons keeps the outermost macro call of each made body on each side as the file and the byte range, and the verifier gives the compiled causes the changed pairs of calls and the call of each made body." {
+    file "crates/semilla/src/oracle_merge.rs" {
+        add { use semilla_core::causes::CallPlace; }
+        in fn body_places {
+            text "the lines of the outermost macro call. An old body" => "the lines of the outermost macro call. [R147-4] The second value has the file and the byte\n/// range of that call on each side. An old body"
+            rewrite { BTreeMap<String, Vec<Lines>> } => { BTreeMap<String, (Vec<Lines>, Vec<CallPlace>)> }
+            replace { BTreeMap<String, BTreeSet<Lines>> } => { BTreeMap<String, (BTreeSet<Lines>, BTreeSet<CallPlace>)> }
+            replace { places.entry(name.clone()).or_default().extend($e); } => { let entry = places.entry(name.clone()).or_default(); entry.0.extend($e); }
+            add { entry.1.extend(…); } after { places.entry(name.clone()).or_default().extend(…); }   // the outermost macro call of a made body
+            replace { .map(|(name, lines)| (name, lines.into_iter().collect())) } => { .map(|(name, (lines, calls))| (name, (lines.into_iter().collect(), calls.into_iter().collect()))) }
+        }
+        rewrite { BTreeMap<String, Vec<Lines>> } => { BTreeMap<String, (Vec<Lines>, Vec<CallPlace>)> } except in fn body_places
+        in struct Merged {
+            doc field places
+        }
+        in impl { Merged } {
+            replace { let places = self.places.get(&name).cloned().unwrap_or_default(); } => { let (places, calls) = self.places.get(&name).cloned().unwrap_or_default(); }
+            in fn into_comparisons {
+                add { calls } before { graphs }
+            }
+        }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        in struct BodyComparison {
+            add { pub calls: … }
+        }
+        in fn verify_step_records {
+            remove { semilla_core::timing::phase("the facts of the expanded code", || expand::apply(input, bodies, exprs, &mut plain)); }
+            add { if let (Some(macros), Some(compiled)) = … }   // the changed pairs of calls and the call of each made body
+        }
+    }
+    file "crates/semilla-verify/src/causes.rs" {
+        add { made: (!body.calls.is_empty()).then(semilla_core::causes::MadeBy::default) }
+        in fn bodies in impl { TreeEqual<'_> } {
+            text "Empty for a step with no tree intent file." => "Empty for a step with no tree intent file. [R147-4] A body that a macro call makes\n/// is never in a statement."
+            replace { !compiled_change(body, &outcome.bodies, &outcome.verdicts) } => { !compiled_change(body, &outcome.bodies, &outcome.verdicts) && body.calls.is_empty() }
+        }
+    }
+    file "crates/semilla-verify/src/followers.rs", "crates/semilla-verify/src/joint.rs", "crates/semilla-verify/src/mapcheck.rs", "crates/semilla-verify/src/tests/shadows.rs", "crates/semilla-verify/src/tests120.rs" {
+        add { calls: Vec::new() }
+    }
+    file "crates/semilla-verify/src/tests.rs" {
+        in impl { BodyOracle for FakeBodies } { add { calls: Vec::new() } }
+        in impl { BodyOracle for CallBodies } { add { calls: Vec::new() } }
+        in impl { BodyOracle for ExternalCalls } { add { calls: Vec::new() } }
+        in fn the_final_assertion_finds_a_changed_body_with_no_owner { add { calls: Vec::new() } before { graphs: Vec::new() } }   // the tool places it wrong with no anchor (a literal in `vec![…]`)
+        in fn body { add { calls: Vec::new() } }
+        in impl { BodyOracle for MemberBodies } { add { calls: Vec::new() } }
+        in fn config_causes { add { calls: Vec::new() } before { graphs: Vec::new() } }   // the tool places it wrong with no anchor (a literal in `vec![…]`)
+        in fn an_impl_under_cfg_of_a_trait_of_another_crate_makes_its_type_opaque { add { calls: Vec::new() } }
+        in fn the_items_of_the_build_configuration_are_opaque_inputs { add { calls: Vec::new() } }
+        in fn the_exact_rule_uses_the_kind_and_the_scope_of_a_name { add { calls: Vec::new() } }
+        in fn an_inner_cfg_attr_puts_no_item_under_cfg_and_a_note_has_a_name { add { calls: Vec::new() } }
+        in fn a_name_from_an_expansion_belongs_to_its_macro_call { add { calls: Vec::new() } }
+        in fn the_spotlight_rule_uses_the_token_diff { add { calls: Vec::new() } }
+        in impl { BodyOracle for StatusFacts } { add { calls: Vec::new() } }
+        in fn equal_code_in_only_some_configurations_is_a_note {
+            in let partial { add { calls: Vec::new() } }
+            in let none { add { calls: Vec::new() } }
+            in stmt { let report = run_derived_with(before, &after, &Comparisons(vec![BodyComparison { … }]) … ) } { add { calls: Vec::new() } before { graphs: Vec::new() } }
+        }
+        in fn a_condition_that_semilla_did_not_check_is_a_note { add { calls: Vec::new() } }
+        in fn the_spotlight_of_an_include_call_names_the_file { add { calls: Vec::new() } before { graphs: Vec::new() } }   // the tool places it wrong with no anchor (a literal in `vec![…]`)
+        in fn under_cfg_bodies { add { calls: Vec::new() } }
+        in fn changed_body { add { calls: Vec::new() } }
+        in fn a_body_with_no_edit_names_the_node_of_each_changed_element {
+            add { calls: Vec::new() } before { graphs: Vec::new() }
+        }
+    }
+}
+
+step "The macro pass writes the entry of each changed pair of calls and finds the call of each made body; the form of a call and the words of a direct change move from the view into the new file of the notes." {
+    file "crates/semilla-verify/src/macros.rs" {
+        add { mod notes; }
+        replace { use semilla_core::treeorigins::{TokenOrigin, $t}; } => { use semilla_core::treeorigins::$t; }
+    }
+    doc file "crates/semilla-verify/src/macros/notes.rs"
+    in file "crates/semilla-verify/src/macros/notes.rs" {
+        add { use semilla_core::causes::{CallPlace, ChangedCall, CompiledCauses}; … impl Outcome }   // the impl gives the compiled causes the changed pairs of calls and each made body the index of its pair
+    }
+    file "crates/semilla-verify/src/macros/view.rs" {
+        replace { use super::{$a, DirectKind, $b}; } => { use super::{$a, $b}; }
+        move { match call.kind.as_str() { … } } => { call.form() } to fn form in impl { CallResult } in file "crates/semilla-verify/src/macros/notes.rs" {
+            rewrite { call.$f } => { self.$f }
+        }
+        move { match &direct.kind { … } } => { direct.kind.words() } to fn words in impl { DirectKind } in file "crates/semilla-verify/src/macros/notes.rs" {
+            replace { &direct.kind } => { self }
+        }
+        replace { { let what = $m; format!("[{}] {what}", direct.statement) } } => { format!("[{}] {}", direct.statement, $m) }
+    }
+    in file "crates/semilla-verify/src/macros/notes.rs" {
+        add impl { CallResult }   // with the new fn holds (the size of the call place that holds a made body) and fn changed_call (the entry of the pair for the note)
+    }
+}
+
+step "The old call of a new call comes from `TokenOrigins::old_range`, the one source of the rule for the calls and for the made bodies." {
+    file "crates/semilla-verify/src/macros.rs" {
+        add type OldPlace
+        remove fn holder
+        in fn partner {
+            doc fn partner
+            replace { let olds … match holders … { … } } => { let olds … Some(olds[at].0) }
+        }
+    }
+}
+
+step "A call with no partner whose input has no changed range has the statements of the smallest changed range that holds the call." {
+    file "crates/semilla-verify/src/macros/direct.rs" {
+        doc fn direct in impl { Changed }
+        in fn direct in impl { Changed } {
+            replace { let found: $t = $e; } => { let mut found: $t = $e; }
+            add { let alone … if let Some((side, (file, start, end))) … }
+        }
+        add fn holding
+    }
+}
+
+step "The tests and the design read the note of a changed pair of calls in place of the fact list of the expanded code." {
+    file "crates/semilla/tests/e2e.rs" {
+        replace { assert!(status.contains("changed literal `10` → `30`"), "{status}"); } => { assert!(status.contains("macro call `println!` at crates/shop-app/src/main.rs:3: expansion changed"), "{status}"); }
+        text "expansion changed `safety_assert!(2 == 2)`" => "macro call `safety_assert!` at crates/shop-core/src/unit.rs:9: expansion changed"
+        text "expansion changed `fee!(v)` (crates/shop-core/src/lib.rs:6): changed literal `10` → `12` at `expansion/lhs/rhs` [semantics]" => "macro call `fee!` at crates/shop-core/src/lib.rs:6 (old: crates/shop-core/src/lib.rs:7): expansion changed"
+        text "expansion changed `derive `PartialEq`` (crates/shop-core/src/lib.rs:8): " => "macro call `#[derive]` at crates/shop-core/src/lib.rs:8 (old: crates/shop-core/src/lib.rs:9): expansion changed"
+        text "possible cause [2] (the expansion of a macro call); same" => "possible cause [2] (the body names a changed definition; the expansion of a macro call in the body changes); same"
+    }
+    file "docs/design.md" changed
+}
+
+
+step "The notes of the macro calls read each line from the line index of its file that the compare already has: a call result keeps the first and the last line of its call on each side, and `Side` keeps no tree." {
+    file "crates/semilla-verify/src/macros.rs" {
+        in struct Side {
+            remove { tree: &'a Workspace }
+        }
+        in fn item in impl { FileIndex<'a> } {
+            doc fn item
+            replace { Option<&'a semilla_syntax::Item> } => { Option<(usize, usize)> }
+            replace { .map(|(_, _, item)| *item) } => { .map(|(from, to, _)| (*from, *to)) }
+        }
+        in struct CallResult {
+            add { pub(crate) lines: … } after { pub(crate) ranges: … }   // the first and the last line of the call on each side
+        }
+        doc struct Lines
+        in impl { Lines } {
+            remove fn pos
+        }
+        in fn new in impl { Side<'a> } {
+            rewrite { Side { $keep1, tree, $..r } } => { Side { $keep1, $..r } }
+        }
+        in fn item in impl { Side<'a> } {
+            doc fn item
+            replace { Option<&'a semilla_syntax::Item> } => { Option<(usize, usize)> }
+        }
+        add { fn line … fn lines } after { fn item(&self, file: &str, …) … }   // the line of a byte offset from the line index of the side, and the lines of a call
+        in fn place_text {
+            replace { Lines::pos(&self.tree.rust_files[file], *start).0 } => { self.line(file, *start)? }
+        }
+    }
+    file "crates/semilla-verify/src/macros/class.rs", "crates/semilla-verify/src/macros/direct.rs" {
+        rewrite { use super::{$a, Lines, $b}; } => { use super::{$a, $b}; }
+    }
+    file "crates/semilla-verify/src/macros/class.rs" {
+        in fn definition_place {
+            replace { Lines::pos(found.tree.rust_files.get(file)?, place.1).0 } => { found.line(file, place.1)? }
+        }
+    }
+    file "crates/semilla-verify/src/macros/direct.rs" {
+        in fn input_ranges {
+            remove { .and_then(|item| Lines::item(found.tree, item)) }
+        }
+    }
+    file "crates/semilla-verify/src/macros/result.rs" {
+        add { lines: … } after { ranges: … }
+    }
+    file "crates/semilla-verify/src/macros/tests.rs" {
+        add { lines: … } after { ranges: … }
+    }
+    file "crates/semilla/tests/pipeline96.rs" {
+        in stmt { assert_eq!(count(&err, PLACES, "line indexes"), …); } {
+            replace { 30 } => { 4 }
+        }
+        add comment "// The crate has one file and two units (the library and its test unit), so each side of each\n// unit has one line index: 4. The line of each call place, each definition place, and each\n// note, and the item range of an attribute input, come from that index." before { assert_eq!(count(&err, PLACES, "line indexes"), 30, "{err}"); }
+    }
+}
+step "The expected texts of the cases of the group adverse judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/adverse/lib_bin_shared_rename_fn.case" changed
+    file "crates/semilla/tests/cases/adverse/macro_def_added_before_use.case" changed
+    file "crates/semilla/tests/cases/adverse/macro_def_shadow_move.case" changed
+    file "crates/semilla/tests/cases/adverse/manifest_targets_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/move_include_bytes.case" changed
+    file "crates/semilla/tests/cases/adverse/o_attr_macro_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_derive_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_enum_variant_order.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_attr_in_fn_body.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_attr_line_add.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_attr_line_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_item_attr_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_slash_in_string.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_string_line_starts_attr.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_string_line_starts_slash.case" changed
+}
+
+step "The expected texts of the cases of the group agent1 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/agent1/ren_plus_edit.case" changed
+}
+
+step "The expected texts of the cases of the group causes120 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/causes120/added_macro_makes_impl.case" changed
+}
+
+step "The expected texts of the cases of the group causes124 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/causes124/comment_in_struct_derive.case" changed
+    file "crates/semilla/tests/cases/causes124/comment_outside_struct_control.case" changed
+    file "crates/semilla/tests/cases/causes124/field_drop_glue_tests.case" changed
+    file "crates/semilla/tests/cases/causes124/field_new_drop_glue.case" changed
+    file "crates/semilla/tests/cases/causes124/new_enum_derive_bodies.case" changed
+    file "crates/semilla/tests/cases/causes124/use_line_same_target.case" changed
+}
+
+step "The expected texts of the cases of the group chain128 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/chain128/primitive_impl_test.case" changed
+}
+
+step "The expected texts of the cases of the group comments judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/comments/macro_input.case" changed
+    file "crates/semilla/tests/cases/comments/table_changed.case" changed
+}
+
+step "The expected texts of the cases of the group compiled judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/compiled/assert_added.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_attr_one_owner.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_env.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_module_path.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_proc_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_proc_span.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_read_text.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_derive_field.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_extract_var.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_fold.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_hygiene.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_impl_items.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_input_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_macro_made_call.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_made_nested.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_move_stmt.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_call.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_false_number.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_false_text.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_only_line.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_nested_chain.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_one_owner_line.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_operator.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_impl_unchanged_file.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_nested_test.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_new_bench.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_other_package.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_proc_else_block.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_reads_file.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_rename_local.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_std_record.case" changed
+    file "crates/semilla/tests/cases/compiled/expect_format.case" changed
+    file "crates/semilla/tests/cases/compiled/macro_no_edit.case" changed
+    file "crates/semilla/tests/cases/compiled/panic_macros.case" changed
+    file "crates/semilla/tests/cases/compiled/two_targets_one_name.case" changed
+    file "crates/semilla/tests/cases/compiled/two_test_targets.case" changed
+}
+
+step "The expected texts of the cases of the group cover judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/cover/add_impl_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/add_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/assert_args.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_impl_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/lib_to_target.case" changed
+    file "crates/semilla/tests/cases/cover/rem_impl_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/rem_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/target_name_item.case" changed
+    file "crates/semilla/tests/cases/cover/twin_impl_added.case" changed
+    file "crates/semilla/tests/cases/cover/twin_impl_added_before.case" changed
+    file "crates/semilla/tests/cases/cover/twin_same_tail.case" changed
+    file "crates/semilla/tests/cases/cover/twin_same_tail_one.case" changed
+}
+
+step "The expected texts of the cases of the group equal_tokens judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/equal_tokens/comma_line.case" changed
+}
+
+step "The expected texts of the cases of the group expand_default judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/expand_default/attr_macro_moves.case" changed
+    file "crates/semilla/tests/cases/expand_default/derive_order.case" changed
+    file "crates/semilla/tests/cases/expand_default/order_changed_code.case" changed
+}
+
+step "The expected texts of the cases of the group fact_text judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/fact_text/call_added.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_added_docs_name_macro_rules.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_comment_names_macro_rules.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_docs_name_macro_rules.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_inner_attribute.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_inner_doc_comment.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_outer_attribute.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_outer_attribute_and_input.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_semicolon.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_string_lines.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_string_names_macro_rules.case" changed
+}
+
+step "The expected texts of the cases of the group front112 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/front112/cfg_inner_use_test.case" changed
+    file "crates/semilla/tests/cases/front112/test_fn_added_calls.case" changed
+}
+
+step "The expected texts of the cases of the group glue128 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/glue128/drop_body_changed.case" changed
+    file "crates/semilla/tests/cases/glue128/impl_drop_added.case" changed
+    file "crates/semilla/tests/cases/glue128/impl_drop_removed.case" changed
+}
+
+step "The expected texts of the cases of the group graph125 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/graph125/match_arms_pair.case" changed
+    file "crates/semilla/tests/cases/graph125/panic_moves.case" changed
+}
+
+step "The expected texts of the cases of the group handmade114 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/handmade114/example_bench_targets.case" changed
+    file "crates/semilla/tests/cases/handmade114/public_root_and_test_module.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_macro.case" changed
+}
+
+step "The expected texts of the cases of the group ident122 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/ident122/renamed_path_module.case" changed
+    file "crates/semilla/tests/cases/ident122/renamed_path_only.case" changed
+}
+
+step "The expected texts of the cases of the group judge145 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/judge145/rename_type.case" changed
+    file "crates/semilla/tests/cases/judge145/rename_variant.case" changed
+}
+
+step "The expected texts of the cases of the group judge148 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/judge148/macro_items_const_block.case" changed
+    file "crates/semilla/tests/cases/judge148/macro_items_one_impl_control.case" changed
+    file "crates/semilla/tests/cases/judge148/macro_items_one_type.case" changed
+    file "crates/semilla/tests/cases/judge148/shared_file_move.case" changed
+    file "crates/semilla/tests/cases/judge148/shared_file_move_one_crate_control.case" changed
+}
+
+step "The expected texts of the cases of the group judge149 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/judge149/both_runs_closure_out_of_macro.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_in_macro_input_edit_control.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_as_identity2.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_as_identity_loops.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_as_identity_with_nodes.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift_control_all_rewrites.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift_control_node.case" changed
+    file "crates/semilla/tests/cases/judge149/closure_index_shift_control_one_closure.case" changed
+    file "crates/semilla/tests/cases/judge149/derive_written_by_hand.case" changed
+    file "crates/semilla/tests/cases/judge149/hand_written_to_derive.case" changed
+    file "crates/semilla/tests/cases/judge149/hand_written_to_macro.case" changed
+    file "crates/semilla/tests/cases/judge149/macro_item_rename.case" changed
+    file "crates/semilla/tests/cases/judge149/macro_item_rename_control_one_fn.case" changed
+    file "crates/semilla/tests/cases/judge149/macro_item_rename_true_change.case" changed
+    file "crates/semilla/tests/cases/judge149/macro_written_by_hand.case" changed
+    file "crates/semilla/tests/cases/judge149/made_closure_definition_edit_control.case" changed
+    file "crates/semilla/tests/cases/judge149/made_closure_nested_list_grows.case" changed
+    file "crates/semilla/tests/cases/judge149/made_closure_new_call_control.case" changed
+    file "crates/semilla/tests/cases/judge149/made_closure_repetition_removed_round_control.case" changed
+    file "crates/semilla/tests/cases/judge149/made_closure_two_calls_one_changed_control.case" changed
+}
+
+step "The expected texts of the cases of the group kinds123 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/kinds123/attribute_body_edit_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_attribute_macro_input.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str_item.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str_two_items.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_argument.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_body.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_generic_impl.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_many_calls.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_nested_module.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_trait_impl.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_two_items.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_attribute_macro_input_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_include_str_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_include_str_no_test.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_macro_argument_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_macro_body_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_macro_generic_impl_control.case" changed
+}
+
+step "The expected texts of the cases of the group layout judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/layout/ord_enum_order.case" changed
+}
+
+step "The expected texts of the cases of the group macro118 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/macro118/argument_and_definition.case" changed
+    file "crates/semilla/tests/cases/macro118/assert_eq_argument.case" changed
+    file "crates/semilla/tests/cases/macro118/call_added_removed.case" changed
+    file "crates/semilla/tests/cases/macro118/derive_field_added.case" changed
+    file "crates/semilla/tests/cases/macro118/inner_macro_edit.case" changed
+    file "crates/semilla/tests/cases/macro118/line_moves.case" changed
+    file "crates/semilla/tests/cases/macro118/proc_derive_changed_crate.case" changed
+    file "crates/semilla/tests/cases/macro118/proc_derive_unchanged_crate.case" changed
+    file "crates/semilla/tests/cases/macro118/rules_arm_three_calls.case" changed
+}
+
+step "The expected texts of the cases of the group macro119 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/macro119/added_call_in_kept_item.case" changed
+    file "crates/semilla/tests/cases/macro119/added_item_macro_calls.case" changed
+    file "crates/semilla/tests/cases/macro119/added_tests_five.case" changed
+    file "crates/semilla/tests/cases/macro119/added_tests_one.case" changed
+    file "crates/semilla/tests/cases/macro119/attribute_comment_item.case" changed
+    file "crates/semilla/tests/cases/macro119/call_added_unchanged_macro.case" changed
+    file "crates/semilla/tests/cases/macro119/call_count_differs.case" changed
+    file "crates/semilla/tests/cases/macro119/call_key_rename.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_literal_stated.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_removed.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_removed_literal.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_stated.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_variant_added.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_variant_match_arm.case" changed
+    file "crates/semilla/tests/cases/macro119/field_removed_struct_moves.case" changed
+    file "crates/semilla/tests/cases/macro119/field_removed_struct_stays.case" changed
+    file "crates/semilla/tests/cases/macro119/inner_made_node_message_only.case" changed
+    file "crates/semilla/tests/cases/macro119/inner_made_node_sources.case" changed
+    file "crates/semilla/tests/cases/macro119/join_equal_lines.case" changed
+    file "crates/semilla/tests/cases/macro119/line_whole_output.case" changed
+    file "crates/semilla/tests/cases/macro119/made_path_stated.case" changed
+    file "crates/semilla/tests/cases/macro119/other_crate_body.case" changed
+    file "crates/semilla/tests/cases/macro119/proc_derive_field_changed_crate.case" changed
+    file "crates/semilla/tests/cases/macro119/proc_derive_rename_stated.case" changed
+    file "crates/semilla/tests/cases/macro119/range_attribute_only.case" changed
+    file "crates/semilla/tests/cases/macro119/removed_item_macro_calls.case" changed
+    file "crates/semilla/tests/cases/macro119/rename_in_assert.case" changed
+    file "crates/semilla/tests/cases/macro119/test_body_moves.case" changed
+    file "crates/semilla/tests/cases/macro119/test_body_no_move.case" changed
+    file "crates/semilla/tests/cases/macro119/test_body_repeat.case" changed
+    file "crates/semilla/tests/cases/macro119/variant_field_control.case" changed
+    file "crates/semilla/tests/cases/macro119/variant_tuple_field_added.case" changed
+    file "crates/semilla/tests/cases/macro119/variant_unit_gets_field.case" changed
+}
+
+step "The expected texts of the cases of the group macro147 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/macro147/call_made_by_expansion.case" changed
+    file "crates/semilla/tests/cases/macro147/derive_input_new_field.case" changed
+    file "crates/semilla/tests/cases/macro147/new_and_removed_call.case" changed
+    file "crates/semilla/tests/cases/macro147/proc_crate_bang_changes.case" changed
+    file "crates/semilla/tests/cases/macro147/proc_crate_derive_changes.case" changed
+    file "crates/semilla/tests/cases/macro147/proc_outside_version_changes.case" changed
+    file "crates/semilla/tests/cases/macro147/rules_definition_two_calls.case" changed
+}
+
+step "The expected texts of the cases of the group map100 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/map100/macro_definition.case" changed
+}
+
+step "The expected texts of the cases of the group map102 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/map102/macro_call_scope.case" changed
+}
+
+step "The expected texts of the cases of the group map106p3 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/map106p3/spotlight_not_reject.case" changed
+}
+
+step "The expected texts of the cases of the group map106p4 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/map106p4/causes_hidden_and_indirect.case" changed
+}
+
+step "The expected texts of the cases of the group map107 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/map107/compiled_test_module.case" changed
+}
+
+step "The expected texts of the cases of the group map92 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/map92/added_macro_call_and_pub_use.case" changed
+    file "crates/semilla/tests/cases/map92/compiled_code_no_edit.case" changed
+}
+
+step "The expected texts of the cases of the group map94 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/map94/reorder_fields_derived_ord.case" changed
+}
+
+step "The expected texts of the cases of the group map97 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/map97/site_in_macro.case" changed
+}
+
+step "The expected texts of the cases of the group map98 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/map98/no_edit_body.case" changed
+    file "crates/semilla/tests/cases/map98/no_table.case" changed
+    file "crates/semilla/tests/cases/map98/panic_path.case" changed
+}
+
+step "The expected texts of the cases of the group names judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/names/manifest_env_read.case" changed
+    file "crates/semilla/tests/cases/names/order_debug.case" changed
+    file "crates/semilla/tests/cases/names/order_third_party.case" changed
+    file "crates/semilla/tests/cases/names/read_text_file.case" changed
+}
+
+step "The expected texts of the cases of the group names128 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/names128/module_and_constant_test.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_function_control.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_function_test.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_static_test.case" changed
+    file "crates/semilla/tests/cases/names128/test_function_and_module.case" changed
+    file "crates/semilla/tests/cases/names128/type_and_macro.case" changed
+}
+
+step "The expected texts of the cases of the group names70 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/names70/cfg_name_kept.case" changed
+}
+
+step "The expected texts of the cases of the group place128 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/place128/line_in_function.case" changed
+    file "crates/semilla/tests/cases/place128/line_under_named_module.case" changed
+}
+
+step "The expected texts of the cases of the group r71 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/r71/g7_large_expansion_default.case" changed
+    file "crates/semilla/tests/cases/r71/g7_long_macro_input.case" changed
+    file "crates/semilla/tests/cases/r71/g7_short_macro_input.case" changed
+    file "crates/semilla/tests/cases/r71/g7_test_ignore_added.case" changed
+    file "crates/semilla/tests/cases/r71/g7_test_moves_with_body_edit.case" changed
+}
+
+step "The expected texts of the cases of the group r72 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/r72/g2_attr_macro_after_derive.case" changed
+    file "crates/semilla/tests/cases/r72/g2_call_replaced_by_other_macro.case" changed
+    file "crates/semilla/tests/cases/r72/g2_calls_middle_removed.case" changed
+}
+
+step "The expected texts of the cases of the group r73 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/r73/generated_macro_not_seen.case" changed
+    file "crates/semilla/tests/cases/r73/include_in_macro_input.case" changed
+    file "crates/semilla/tests/cases/r73/include_same_file.case" changed
+    file "crates/semilla/tests/cases/r73/indirect_other_input.case" changed
+    file "crates/semilla/tests/cases/r73/module_of_a_macro_call.case" changed
+    file "crates/semilla/tests/cases/r73/nested_definition_place.case" changed
+    file "crates/semilla/tests/cases/r73/vendor_macro_compiled.case" changed
+    file "crates/semilla/tests/cases/r73/vendor_nested_call.case" changed
+}
+
+step "The expected texts of the cases of the group r77 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/r77/impl_private_type.case" changed
+}
+
+step "The expected texts of the cases of the group reach128 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/reach128/display_format.case" changed
+    file "crates/semilla/tests/cases/reach128/dyn_display_to_library.case" changed
+}
+
+step "The expected texts of the cases of the group sound111 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/sound111/no_std_paths.case" changed
+}
+
+step "The expected texts of the cases of the group store91 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/store91/next_configuration.case" changed
+    file "crates/semilla/tests/cases/store91/next_macro.case" changed
+}
+
+step "The expected texts of the cases of the group tree138 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/tree138/included_text.case" changed
+}
+
+step "The expected texts of the cases of the group tree139 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/tree139/cause_made_by_macro.case" changed
+    file "crates/semilla/tests/cases/tree139/derive_field.case" changed
+    file "crates/semilla/tests/cases/tree139/macro_definition.case" changed
+    file "crates/semilla/tests/cases/tree139/macro_input.case" changed
+    file "crates/semilla/tests/cases/tree139/macro_two_fns.case" changed
+}
+
+step "The expected texts of the cases of the group tree143 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/tree143/cfg_module_kept.case" changed
+    file "crates/semilla/tests/cases/tree143/harness_test_added.case" changed
+    file "crates/semilla/tests/cases/tree143/harness_test_edit_control.case" changed
+    file "crates/semilla/tests/cases/tree143/macro_definition_cause.case" changed
+    file "crates/semilla/tests/cases/tree143/macro_input_control.case" changed
+    file "crates/semilla/tests/cases/tree143/one_line_fn_grows.case" changed
+}
+
+step "The expected texts of the cases of the group types128 judge the code that a macro makes as an indirect change and have one note for each changed macro call." {
+    file "crates/semilla/tests/cases/types128/range_type_tests.case" changed
+}
+
+step "New cases of the group macro147." {
+    add file "crates/semilla/tests/cases/macro147/made_body_input_changes.case"
+    add file "crates/semilla/tests/cases/macro147/made_body_reads_changed_constant.case"
+    add file "crates/semilla/tests/cases/macro147/own_call_in_function_control.case"
+}

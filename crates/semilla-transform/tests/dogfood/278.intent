@@ -1,0 +1,179 @@
+step "A parsed source keeps the named items and the nodes of each token range, built at the first read and shared by each copy." {
+    file "crates/semilla-transform/src/source.rs" {
+        add { derived: std::rc::Rc<Derived>, }
+        // The tables: the named items, and the nodes of each token range.
+        add struct Derived
+        add { derived: std::rc::Rc::default() }
+        // `items`: each named item; `nodes_of`: the nodes of a token range; `node_of`: the first one of a kind.
+        add { pub(crate) fn items … pub(crate) fn node_of }
+    }
+}
+
+step "ItemScope::all returns the items table of the source, so each caller iterates the slice and clones an item that it keeps." {
+    file "crates/semilla-transform/src/scope.rs" {
+        in fn all in impl { ItemScope } {
+            replace { Vec<ItemScope> } => { &[ItemScope] }
+            replace { src.root.descendants().filter_map(|node| ItemScope::of(src, node)).collect() } => { src.items() }
+        }
+        in fn all_of in impl { ItemScope } {
+            text "each item (the caller keeps the items of the kind)." => "each named item of the kind."
+            in arm { None } {
+                wrap { ItemScope::all(src) } => { … .iter().filter(|item| item.kind == kind).cloned().collect() }
+            }
+        }
+    }
+    rewrite { ItemScope::all($s).into_iter() } => { ItemScope::all($s).iter() }
+    rewrite { crate::scope::ItemScope::all($s).into_iter() } => { crate::scope::ItemScope::all($s).iter() }
+    file "crates/semilla-transform/src/extract.rs" {
+        in fn nearest_outer {
+            wrap { crate::scope::ItemScope::all(new) … .min_by_key(|outer| { … }) } => { … .cloned() }
+        }
+        replace { |all: Vec<crate::scope::ItemScope>| } => { |all: &[crate::scope::ItemScope]| }
+    }
+    file "crates/semilla-transform/src/into.rs" {
+        in let fns {
+            add { .cloned() } after { .filter(|scope| scope.kind == "fn") }
+        }
+    }
+    file "crates/semilla-transform/src/modfile.rs" {
+        in fn new_block {
+            replace { Scope::of_item(src, &one) } => { Scope::of_item(src, one) }
+            replace { .then_some((one, scope)) } => { .then(|| (one.clone(), scope)) }
+        }
+    }
+}
+
+step "Each search of the whole tree for the node of a token range reads the table of the source." {
+    rewrite { $s.root.descendants().find(|$n| $n.kind() == $k && $s.tok_range(&$p($n.clone())) == $r) } => { $s.node_of($r, $k) }
+    file "crates/semilla-transform/src/place.rs" {
+        in fn not_named_in_old {
+            replace { new.root.descendants().filter(|node| new.tok_range(&NodeOrToken::Node(node.clone())) == (lo, hi)) } => { new.nodes_of((lo, hi)).iter() }
+            rewrite { ItemScope::of(new, $n) } => { ItemScope::of(new, $n.clone()) }
+        }
+    }
+}
+
+step "A statement with a unit of equal elements gets finer forms with $keepN holes, which the trials check; the answer prints the accepted form." {
+    // The new module: the forms of a statement with equal elements.
+    add file "crates/semilla-transform/src/equalforms.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod equalforms; }
+    }
+    file "crates/semilla-transform/src/coarse.rs" {
+        doc const FORM_TRIES
+        in fn message in impl { Checker<'_> } {
+            add { form: Option<(&String, bool)> } after { (spans, budget): (&Spans, &Budget) }
+            // The accepted form of the statement: print it at the first unit.
+            add { match form { … } }
+            rewrite { $a.collect::<Vec<Try>>() } => { $a.filter(|tried| span.is_none_or(|span| tried.edits.iter().any(|(at, _)| *at != span))).collect::<Vec<Try>>() }
+        }
+        doc fn message in impl { Checker<'_> }
+        in fn messages in impl { Checker<'_> } {
+            add { let first … let form … ; } before { let message = self.message(pairs, coarse, (&spans, budget)); }
+            add { form } after { (&spans, budget) }
+        }
+        add { pub(crate) } before { fn forms }
+        in fn forms in impl { Finer<'_> } {
+            add { held: &[String] } after { &self }
+            in let scoped {
+                wrap { self.scope() } => { … .filter(|scope| !held.contains(scope)) }
+            }
+        }
+        doc fn forms in impl { Finer<'_> }
+        replace { self.forms() } => { self.forms(&[]) }
+        add { pub(crate) } before { fn cross }
+        add { pub(crate) } before { fn inline }
+    }
+    file "crates/semilla-transform/src/slots.rs" {
+        add type Forms
+        in fn finer_verdicts in impl { Checker<'_> } {
+            move { let mut units … let forms: BTreeMap<usize, (Vec<String>, usize)> = units … ; }
+                => { let (forms, files) = self.forms_of(pairs, spans, tried); }
+                to fn forms_of in impl { Checker<'_> } after { pub(crate) fn finer_verdicts … } {
+                replace { .filter(|coarse| coarse.equal.is_empty() && tried.sites.contains_key(&coarse.stmt) && !tried.strict.contains(&coarse.stmt)) }
+                    => { .filter(|coarse| tried.sites.contains_key(&coarse.stmt)).filter(|coarse| !coarse.equal.is_empty() || !tried.strict.contains(&coarse.stmt)) }
+                in let forms { remove { : BTreeMap<usize, (Vec<String>, usize)> } }
+                move { &self.text[span.0..span.1] } => { text } to let text before { let around = … ; }
+                // `let others` goes into the new else block; the format gives no target there (see the notes).
+                remove { let others = … ; }
+                wrap { Finer::statement_forms(…) } => { if tried.strict.contains(stmt) { Finer::equal_forms(pairs, list, (text, around)) } else { let others = tried.sites.get(stmt).is_some_and(|count| *count > list.len()); … } }
+                add { (forms, files) } after { let forms: … ; }
+            }
+        }
+    }
+}
+
+step "The trials run also when a different file differs: the apply takes the second evaluation as an option, and the trials keep it." {
+    file "crates/semilla-transform/src/files.rs" {
+        add { pub(crate) again: bool }
+        in fn apply in impl { Outcome } {
+            move { let trees = … outcome } => { Outcome::apply_as(old, new, entries, None) }
+                to fn apply_as in impl { Outcome } after { pub(crate) fn apply … } {
+                replace { if false_stmt } => { if again.unwrap_or(false_stmt) }
+                add { let again = !gone.is_empty(); }
+                add { again } after { sources: (BTreeMap::new(), BTreeMap::new()) }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/coarse.rs" {
+        remove { use crate::slots::Found; }
+        in fn run in impl { Checker<'_> } {
+            in let answers { remove { checked.pairs.is_some() } }
+        }
+        in fn plain in impl { Checker<'_> } {
+            move { let entries … (checked, outcome) } => { self.plain_as(None) }
+                to fn plain_as in impl { Checker<'_> } after { pub(crate) fn plain … } {
+                replace { Outcome::apply(self.old, self.new, &entries) } => { Outcome::apply_as(self.old, self.new, &entries, again) }
+            }
+        }
+        in fn messages in impl { Checker<'_> } {
+            remove { equal: bool }
+            replace { let $keep1 = if equal { $t:stmt $e } else { Found::default() }; } => { $t let $keep1 = $e; }
+            add comment "// The units are in files whose result equals the new file, so the trials run also when\n// a different file differs." before { let tried … }
+            add { again: outcome.again } after { renames }
+        }
+        doc fn messages in impl { Checker<'_> }
+    }
+    file "crates/semilla-transform/src/slots.rs" {
+        add { again: Option<bool>, } after { held: BTreeSet<usize>, }
+        add { pub(crate) again: bool } after { pub(crate) renames: &'a BTreeMap<String, String>, }
+        in fn finer_verdicts in impl { Checker<'_> } {
+            add { let all … let place … ; }
+            move { Trials { forms, fixed: BTreeSet::new(), held: BTreeSet::new() } } => { trials } to let trials before { narrow.trials_of(…) }
+            add { again: place.or(Some(tried.again)) } after { held: BTreeSet::new() }
+            wrap { narrow.trials_of(…) } => { match place { Some(_) => …, None => self.trials_of(trials, (spans, &files)), } }
+        }
+        add { trials.again } after { &places }
+        in fn trial in impl { Checker<'_> } {
+            add { again: Option<bool> } after { files: &[&BTreeSet<String>] }
+            replace { run.plain() } => { run.plain_as(again) }
+        }
+    }
+}
+
+step "The tests expect the finer forms, a new test file tests them and the tables of a tree, and the README and the GUIDE describe part 33 and refine." {
+    add file "crates/semilla-transform/src/tests_part33.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part33; }
+    }
+    file "crates/semilla-transform/src/tests_docs.rs" {
+        replace { assert!(text.contains("no finer form that the check accepts"), "{text}"); }
+            => { assert!(text.contains("replace { pub fn level<T>($keep1, _t: T) } => { pub fn level($keep1) }"), "{text}"); }
+    }
+    file "crates/semilla-transform/src/tests_part13b.rs" {
+        text "the equal elements leave their block" => "replace { if w > 0 { $keep1 } } => { $keep1 }"
+    }
+    file "crates/semilla-transform/src/tests_part5b.rs" {
+        // The count of the applies grows at most linearly with the coarse statements.
+        replace { many <= 5 && few <= 5 } => { many <= 8 * 12 && few <= 8 * 2 }
+        add comment "// The trials of the forms of each statement: their count is bounded by the count of the\n// forms, so it grows at most linearly with the coarse statements." before { assert!(many <= 5 … ); }
+    }
+    file "crates/semilla-transform/src/tests_part5j.rs" {
+        in fn a_coarse_statement_shows_when_a_different_file_differs {
+            text "no finer form that the check accepts" => "a finer form (the check accepts it in place of this statement)"
+            add comment "// The units are in a file whose result is equal: the trials of the forms run there too." before { assert!(text.contains("no finer form that the check accepts"), "{text}"); }
+        }
+    }
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+}
