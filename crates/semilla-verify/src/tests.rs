@@ -585,6 +585,7 @@ fn subgroup_suggestions_follow_the_roles() {
         Options {
             require_groups: true,
             derive_edits: false,
+            head_formatting_only: false,
         },
     );
     assert!(report.accepted, "{report:#?}");
@@ -779,14 +780,26 @@ fn a_formatting_only_head_tree_is_accepted() {
     };
     let bodies = FakeBodies(BTreeMap::from([("demo::f".to_string(), equal("n0"))]));
     let trees = BTreeMap::from([("a".to_string(), old), ("b".to_string(), new), ("c".to_string(), head)]);
-    let (report, _) = verify_changeset(
-        &set,
-        &mut |tree| Ok(trees.get(tree).cloned().unwrap()),
-        &mut (&bodies, &NoOracle),
-        Options::default(),
-    );
+    // [R146-1] The caller gives the answer of the check of the library on the empty mapping.
+    let check = |head_formatting_only: bool| {
+        verify_changeset(
+            &set,
+            &mut |tree| Ok(trees.get(tree).cloned().unwrap()),
+            &mut (&bodies, &NoOracle),
+            Options {
+                head_formatting_only,
+                ..Options::default()
+            },
+        )
+        .0
+    };
+    let report = check(true);
     assert!(report.organization.is_empty(), "{:#?}", report.organization);
     assert!(report.warnings.iter().any(|w| w.contains("only in formatting")));
+    // Negative: with a difference, the last step does not end at the head tree.
+    let report = check(false);
+    assert_eq!(report.organization, ["the last step does not end at the head tree"]);
+    assert!(!report.warnings.iter().any(|w| w.contains("only in formatting")));
 }
 
 #[test]
@@ -4453,67 +4466,6 @@ fn equal_type_changes_fold_into_one_fact_with_each_place() {
     );
 }
 
-const TREE_V0: &str = "pub fn withdraw(balance: u32, amount: u32) -> Result<u32, ()> {\n    if amount > 100 {\n        return Err(());\n    }\n    let fee = 1;\n    Ok(balance - amount - fee)\n}\n";
-
-/// The outcomes of the steps between the given versions, with the workspaces.
-fn outcomes_of(versions: &[&str]) -> (Vec<Workspace>, Vec<StepOutcome>) {
-    let loaded: Vec<(tempfile::TempDir, Workspace)> = versions.iter().map(|text| load(text)).collect();
-    let mut outcomes = Vec::new();
-    for index in 1..loaded.len() {
-        let mut step = step(vec![]);
-        step.index = index - 1;
-        let mut outcome = verify_step_with(
-            &StepInput {
-                step: &step,
-                before: &loaded[index - 1].1,
-                after: &loaded[index].1,
-            },
-            &FakeBodies(BTreeMap::default()),
-            &NoOracle,
-            true,
-        );
-        outcome.report.step = index - 1;
-        outcomes.push(outcome);
-    }
-    (loaded.into_iter().map(|(_, ws)| ws).collect(), outcomes)
-}
-
-#[test]
-fn the_change_tree_of_two_steps_is_one_diff_with_the_step_numbers() {
-    // Trial 4, D9: step 0 changes `S1`. Step 1 adds a statement before `S0` and changes the
-    // condition. The statement paths of the two steps name different statements.
-    let v1 = TREE_V0.replace("let fee = 1;", "let fee = 2;");
-    let v2 = v1.replace(
-        "    if amount > 100 {",
-        "    if balance == 0 {\n        return Err(());\n    }\n    if amount >= 100 {",
-    );
-    let (trees, outcomes) = outcomes_of(&[TREE_V0, &v1, &v2]);
-    let tree = views::change_tree_with(&outcomes, &trees[2], &trees[0], &[(&trees[0], &trees[1]), (&trees[1], &trees[2])]);
-    let text = tree.render();
-    let function = &tree.children[0].children[0];
-    assert_eq!(function.id, "demo::withdraw", "{text}");
-    // Each statement of the head tree shows one time, with its own path.
-    let starts: Vec<&str> = function.children.iter().map(|child| child.label.split(':').next().unwrap()).collect();
-    assert_eq!(starts, ["S0", "S1", "S2"], "{text}");
-    assert_eq!(function.children[0].status, semilla_core::view::Status::Added, "{text}");
-    assert!(function.children[0].label.starts_with("S0: if balance == 0"), "{text}");
-    assert!(function.children[2].label.starts_with("S2: let fee = 2"), "{text}");
-    // The step numbers are the labels.
-    assert!(
-        text.contains("steps 0, 1") && text.contains("step 1") && text.contains("step 0"),
-        "{text}"
-    );
-    assert_eq!(function.children[0].steps, [1], "{text}");
-    assert_eq!(function.children[2].children[0].steps, [0], "{text}");
-    // The flow view marks the new statement as added, and the changed statements as changed.
-    let finals = views::final_edits(&outcomes, &trees[0], &trees[2]);
-    let inputs = views::final_flow_inputs(&finals);
-    let statuses = &inputs["demo::withdraw"].0;
-    assert_eq!(statuses.get("S0"), Some(&semilla_core::view::Status::Added), "{statuses:?}");
-    assert_eq!(statuses.get("S1/cond"), Some(&semilla_core::view::Status::Changed), "{statuses:?}");
-    assert!(statuses.keys().any(|path| path.starts_with("S2")), "{statuses:?}");
-}
-
 #[test]
 fn a_group_of_a_rename_with_its_docs_has_the_kind_rename() {
     let before = "#[derive(Debug)]\npub struct Account {\n    pub balance: u32,\n}\n/// Returns the balance.\npub fn get(a: &Account) -> u32 {\n    a.balance\n}\n";
@@ -4596,33 +4548,6 @@ fn two_edits_of_one_body_say_so_on_the_affected_line() {
 }
 
 /// Batch 7b, part 5.6: the diff of a node of the change tree shows the changed part.
-#[test]
-fn the_tree_diff_of_a_long_line_shows_the_changed_part() {
-    let before = "pub fn a() {}\npub fn b() {}\npub fn c() {}\npub fn top() {\n    use crate::{a as first_name, b as second_name, c as third_name};\n    let _ = (first_name, second_name, third_name);\n}\n";
-    let after = before.replace("third_name", "last_name");
-    let (_d1, old) = load(before);
-    let (_d2, new) = load(&after);
-    let oracle = FakeBodies([("demo::top".to_string(), equal("n0"))].into_iter().collect());
-    let outcome = verify_step_with(
-        &StepInput {
-            step: &step(vec![]),
-            before: &old,
-            after: &new,
-        },
-        &oracle,
-        &NoOracle,
-        true,
-    );
-    let tree = views::change_tree(&[outcome], &new, &old).render();
-    // Design 54.7: the two sides are the full texts.
-    assert!(
-        tree.contains(
-            "⟦use crate::{a as first_name, b as second_name, c as third_name};⟧→⟦use crate::{a as first_name, b as second_name, c as last_name};⟧"
-        ),
-        "{tree}"
-    );
-}
-
 #[test]
 fn a_removed_test_target_has_no_attribute_fact() {
     // Batch 7b, part 5.2: the inner attributes of a removed target go with the target.

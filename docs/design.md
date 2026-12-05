@@ -17277,6 +17277,63 @@ intent file.
   syntax diff, the fact list and its categories, the identity plan, the renames, and the
   sites. A next part decides which part of the virtual step stays before it cuts the rest.
 
+### 144.7 Removal part 8b: the last product callers of the syntax diff and of the item pairing
+
+Four parts of the product still ran a match of Semilla on two source trees: the review data of
+a change set with more than one step, the check "only the formatting differs" of the head tree,
+the change tree of a change set where a step has no tree form, and the item pairing of a tree
+step. Each one now reads the mapping of the agent, or the check of the library.
+
+1. [R144-7] **The map of a change set is the composition of the maps of its steps.** Each step
+   has an accepted tree intent file, and the check of the library gives the origin of each token
+   of its new tree: an old token, or a statement that writes it (R147-1). A byte range of the
+   head tree goes back through the origins of each step, from the last step to the first one, to
+   its tokens in the base tree (`semilla_verify::views::NetMap`). The review data reads this map:
+   - **The partner of an item.** The partner of a head item is the one smallest base item that
+     holds each base token of its own ranges (its range less the ranges of the items inside it):
+     the image of its place, as in R149-2. No partner when no base token or two base items hold
+     them. A base item that is no partner of a head item is removed.
+   - **The sources.** A head item gets the source of its partner and its own source when its own
+     text differs from the own text of its partner, with no regard to white space, or when it has
+     no partner. A removed base item gets its source on the old side.
+   - **The flow views.** A statement of a changed head function is `added` when a statement of a
+     step writes each of its tokens. It is `changed` when a statement of a step writes one of its
+     own tokens (the tokens outside its inner statements), or when its own text differs from the
+     own text of its partner statement (the one smallest base statement that holds its own base
+     tokens), with no regard to white space. The count of the removed statements is the count of
+     the outer statements of the partner function that no token of the head function comes from.
+   - **The change tree** of each change set is the tree of the tree intent files of its steps
+     (R142-4). Each stored step has a file (R144-1), so the change tree of the syntax diff is gone.
+
+   The same rule holds for one step: before, a change set of one tree step had no flow view and
+   no source (the step has no edit of the syntax diff), and a change set of more steps had the
+   flow views and the sources of a syntax diff of the base tree and the head tree. The data that
+   only that diff gave goes, and nothing takes its place: the step numbers of a final edit, the
+   owners and the marks of an edit, and the label of an uncovered edit that a later step removes.
+   A statement that moves with an equal text has no status in the flow view (the syntax diff gave
+   it `moved`); the change tree has its pair.
+2. [R144-8] **The check "only the formatting differs" is R146-1.** When the last step of a change
+   set does not end at the head tree, the check of the change set takes the answer of
+   `App::tree_difference`: the check of the library on the empty mapping from the tree of the last
+   step to the head tree (`Options::head_formatting_only`). `EQUAL` gives the warning "the head
+   tree differs from the last step only in formatting"; each other result gives "the last step
+   does not end at the head tree".
+3. [R144-9] **Semilla pairs no item of a tree step by its text.** The items and the bodies of a
+   step with a tree intent file pair by the rules of design 148 and 149 only. The re-key of the
+   twins (design 38.3: the `cfg` text and the tokens of a twin, `identity::twin_keys` and
+   `identity::twin_pairs`) and of an impl whose trait path text changes (R70.2-1 (d),
+   `identity::trait_path_pairs`) runs only for a step with no tree intent file. They gave new item
+   keys to the two trees of 16 cases and 2 pull requests of the open set. Without them, the
+   expected text of each of the 16 cases stays byte-equal, and the status text of one pull
+   request is equal. The other pull request has one more compiled difference, with no mismatch:
+   a trait method body with an equal MIR text and changed callees is now `indirect` (R143-12).
+   Before, the other bodies named it as a changed callee, but it had no line of its own.
+
+The cases: each case keeps its text, except 4 cases with no stored step: the root of their
+change tree is `change set`, not `workspace` (R144-7). Unit tests: `views::netmap::tests` (three
+steps compose; a removed statement counts; white space is no change; nested own ranges) and
+`a_formatting_only_head_tree_is_accepted` (the answer of the caller, both ways).
+
 ## 145. Judgment part 1: names and identity under a tree step
 
 Date: 2026-12-04.
@@ -17561,6 +17618,7 @@ The cases (each first run on the start tree; the count of compiled differences b
 - R149-3: two bodies of one round of a repetition with no input token (or two rounds with one input token) have no partner by rule 1; the rules 2 and 3 decide, else they are removed and added.
 - The kind of a body (function, closure, constant block) still comes from the last part of its name (R148-1).
 - The words of a point that moves between two bodies of one item (R71.2-1, "moved in from `NAME`") name a removed body with the end `::{removed by the intent file}`, not with its old name (`closure_unwrapped`).
+- [R144-9] The pairing of twins by their `cfg` text and their tokens, and of an impl by the text of its trait path, is gone from a tree step: the rules of this section alone give each partner.
 - On the open set, one pull request has 6 more compiled differences than before part 2b: 5 functions that `remove` statements delete (before, each paired with a different function of its name), and one closure that a `replace` writes and an `add` writes again. No source token of these bodies is mapped, so "removed" and "added" are right.
 
 ## 150. One place for the two builds of a step

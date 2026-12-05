@@ -95,5 +95,5 @@ exit: 0
 verify: the base `<COMMIT>`, 0 steps, the session of this folder (not a commit)
 result: accepted · 0 steps · 0 facts · 0 claims
 
-~ workspace
+~ change set
 
