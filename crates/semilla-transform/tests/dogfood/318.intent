@@ -1,0 +1,122 @@
+step "The text diff gets the split `TextDiff::matched_by` with an extra equality of two lines, so that the view can use the same split." {
+    file "crates/semilla-transform/src/textdiff.rs" {
+        doc file "crates/semilla-transform/src/textdiff.rs"
+        doc struct Part
+        in struct Part {
+            add { F }
+            add { eq: F }
+        }
+        remove { let part = Part { a: &a, b: &b }; }
+        // The new fn gives the pairs of equal lines where the ids are equal and `eq` holds.
+        move { part.matched((0, a.len()), (0, b.len())) } => { TextDiff::matched_by(&a, &b, |_, _| true) } to fn matched_by in impl { TextDiff } after { pub(crate) fn of … } {
+            replace { part } => { Part { a, b, eq } }
+        }
+        replace { impl Part<'_> } => { impl<F: Fn(usize, usize) -> bool> Part<'_, F> }
+        // `same` is the one equality of two lines: equal ids and `eq`.
+        add fn same
+        rewrite { self.a[$i] == self.b[$j] } => { self.same($i, $j) }
+        rewrite { $c.collect::<std::collections::BTreeSet<_>>() } => { $c.filter(|(i, j)| (self.eq)(*i, *j)).collect::<std::collections::BTreeSet<_>>() }
+        replace { Part::chain } => { Self::chain }
+    }
+}
+step "Above the align limit, the line diff of the view uses the split of the text diff, so that a small change of a large text file prints a small diff." {
+    file "crates/semilla-transform/src/viewlines.rs" {
+        add { use std::collections::BTreeMap; }
+        add { use crate::textdiff::TextDiff; }
+        in fn ops_by {
+            // `ids` of the trimmed lines, `lines` of the two sides, then the split with the equality of the view.
+            replace { Vec::new() } => { let mut ids … TextDiff::matched_by(ia, ib, |i, j| eq(head + i, head + j)) }
+        }
+    }
+}
+step "A changed pair also takes the statements that write or remove only its own plain comments, so that the lines of a `text` statement print under that statement." {
+    file "crates/semilla-transform/src/viewplan.rs" {
+        // `own_spans` gives the spans inside an element and outside its children.
+        add fn own_spans after { fn own_comments_change … }
+        in fn own_comments_change {
+            rename local own => texts
+            move { let els = …; } to fn own_spans
+            move { let el = &els.list[i]; let children … .collect(); } to fn own_spans
+            replace { src.tokens.comments.iter().filter(…).map(|c| c.text.clone()) } => { Plan::own_spans(pairs, (old, file, i), src.tokens.comments.iter().map(|c| (c.start, c.end))).into_iter().map(|k| src.tokens.comments[k].text.clone()) }
+        }
+        in fn stmts_of {
+            // `token_stmts` write or remove a token of the pair; `units`, `removed_units`, `made_units` give the statements of its own comment units; `comment_only` keeps the others.
+            add { let token_stmts … .filter(|stmt| !token_stmts.contains(stmt)); }
+            wrap { removed.chain(made) } => { ….chain(comment_only) }
+        }
+    }
+}
+step "A moved unit with the same text is a carried unit of a pair also in the same file, and the pair prints one line for a unit that a different statement carries." {
+    file "crates/semilla-transform/src/viewcarry.rs" {
+        doc file "crates/semilla-transform/src/viewcarry.rs"
+        in use std::collections::BTreeSet { add { BTreeMap } before { BTreeSet } }
+        add { use crate::viewlines::Line; }
+        text "the other side in a different file." => "the other side outside the other side of the pair."
+        in fn carried_children {
+            in let into { replace { Self::same_file($a, $b) } => { self.inside($a, $b, true) } }
+            in let out { replace { Self::same_file($a, $b) } => { self.inside($a, $b, false) } }
+            replace { into || out } => { (into && (other_file(&child.old, &record.old) || same_text())) || (out && (other_file(&child.new, &record.new) || same_text())) }
+        }
+        // The body of `same_file` becomes the closure `other_file` with the reverse test; `same_text`: the unit does not change on the way and no line of it is in the text diff.
+        add { let other_file = |a: &[At], b: &[At]| $x; let same_text = || …; } after { let out = …; } { move { a.first().map(|at| &at.0) == b.first().map(|at| &at.0) } to $x { replace { == } => { != } } }
+        remove fn same_file
+        doc fn carried_units
+        in fn carried_units {
+            add { let mut elsewhere: BTreeMap<usize, (usize, Vec<At>)> = BTreeMap::new(); } before { for c in children { … } }
+            // A unit that a different statement carries prints under that statement; the pair counts its lines.
+            add { let carrier … if let Some(carrier) = carrier { … } }
+            add { let notes: Vec<Line> = … self.write(&notes, indent); } after { for c in children { … } }
+        }
+    }
+}
+step "`ReviewPlace::side` is the one constructor of the place of removed or new code, and the move view keeps the kind of the record as a bool, not a word." {
+    // `side` makes the place of removed code (`old`) or of new code.
+    file "crates/semilla-transform/src/viewdata.rs" {
+        in impl { ReviewPlace } { add fn side }
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        replace { $t { kind: crate::viewdata::PlaceKind::Removed, old: Some($p), new: None, } } => { $t::side($p, true) }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        replace { let at = Some($p); let place = if old { … } else { … }; } => { let place = ReviewPlace::side($p, old); }
+    }
+    file "crates/semilla-transform/src/viewmove.rs" {
+        replace { let word = if $k { "moved" } else { "copied" }; } => { let moved = $k; }
+        rewrite { word == "moved" } => { moved }
+    }
+}
+step "The tests of part 42 check the view of large text files, of comment lines, and of moved code, and the helper `Lib::trees` makes trees with more than one file." {
+    add file "crates/semilla-transform/src/tests_part42.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part42; }
+    }
+    file "crates/semilla-transform/src/tests_view37.rs" {
+        remove { use std::collections::BTreeMap; }
+        move { let files = …; Lib { … } } => { Lib::trees(&[("src/lib.rs", old)], &[("src/lib.rs", new)]) } to fn trees in impl { Lib } after { pub(crate) fn of … } {
+            replace { |text: &str| Files::from_texts(BTreeMap::from([("src/lib.rs".to_string(), text.to_string())])) } => { |list: &[(&str, &str)]| Files::from_texts(list.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())).collect()) }
+        }
+    }
+}
+step "The README of the crate has the rules of part 42." {
+    file "crates/semilla-transform/README.md" changed
+}
+step "Three points from a read of this change: the view of text files uses the align limit of the text diff (one constant, not two), and the test helper says its two forms." {
+    file "crates/semilla-transform/src/textdiff.rs" {
+        add { pub(crate) } before { const ALIGN_LIMIT … }
+    }
+    file "crates/semilla-transform/src/viewlines.rs" {
+        remove const ALIGN_LIMIT
+        replace { ALIGN_LIMIT } => { crate::textdiff::ALIGN_LIMIT }
+    }
+    file "crates/semilla-transform/src/tests_view37.rs" {
+        doc struct Lib
+    }
+}
+
+step "The expected texts of five cases get the lines of their comment statements." {
+    file "crates/semilla/tests/cases/causes124/comment_outside_struct_control.case" changed
+    file "crates/semilla/tests/cases/comments/comment_added_and_removed.case" changed
+    file "crates/semilla/tests/cases/comments/rename_with_changed_docs.case" changed
+    file "crates/semilla/tests/cases/cover/fn_moved_loop_kept.case" changed
+    file "crates/semilla/tests/cases/macro119/test_body_moves.case" changed
+}
