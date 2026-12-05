@@ -70,7 +70,7 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  measure: changed one to one 3 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
   changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
@@ -115,5 +115,6 @@ result: accepted · 1 step · 1 statement
 └─ ~ step 0 "Call the method of the trait `Second`."
    └─ ~ [1] replace { use crate::seq::First; } => { use crate::seq::Second; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:22-25 fn f -> src/lib.rs:22-25 fn f
-      └─ ~ changed src/lib.rs:23-23 item `use crate::seq: …` -> src/lib.rs:23-23 item `use crate::seq: …`
+      ├─ ~ changed src/lib.rs:23-23 item `use crate::seq: …` -> src/lib.rs:23-23 item `use crate::seq: …`
+      └─ ~ changed src/lib.rs:23-23 use-leaf `First` -> src/lib.rs:23-23 use-leaf `Second`
 

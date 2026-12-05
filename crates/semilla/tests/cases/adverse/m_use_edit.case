@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
   measure: changed one to one 1 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
   changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
-  4 units move only with their file
+  5 units move only with their file
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
@@ -67,11 +67,11 @@ flags: none
 contents:
 step "Move the list module to `list/mod.rs` and import `max` from `core`."
   [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
-    [2] replace { std::cmp::max } => { core::cmp::max }  (changed -1 +1)
+    [2] replace { std::cmp::$keep1 } => { core::cmp::$keep1 }  (changed -1 +1)
 
 step "Move the list module to `list/mod.rs` and import `max` from `core`."
 [1] file "src/list.rs" => "src/list/mod.rs" {
-    [2] replace { std::cmp::max } => { core::cmp::max }
+    [2] replace { std::cmp::$keep1 } => { core::cmp::$keep1 }
         src/list.rs:4-5 item `use std::cmp: …` -> src/list/mod.rs:4-5 item `use core::cmp: …`
              4  // A plain comment.
         -    5  use std::cmp::max;
@@ -89,7 +89,7 @@ step 0  "the change"
   contents:
   step "Move the list module to `list/mod.rs` and import `max` from `core`."
     [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
-      [2] replace { std::cmp::max } => { core::cmp::max }  (changed -1 +1)
+      [2] replace { std::cmp::$keep1 } => { core::cmp::$keep1 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 28 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
@@ -106,8 +106,9 @@ result: accepted · 1 step · 2 statements
    ├─ ~ [1] file "src/list.rs" => "src/list/mod.rs" {   (no body: no pair of the statement is in a body or holds one)
    │  ├─ → moved src/list.rs:1-1 doc `//! Tools for lists.` -> src/list/mod.rs:1-1 doc `//! Tools for lists.`
    │  ├─ → moved src/list.rs:2-2 doc `//! A second line.` -> src/list/mod.rs:2-2 doc `//! A second line.`
+   │  ├─ → moved src/list.rs:5-5 use-leaf `max` -> src/list/mod.rs:5-5 use-leaf `max`
    │  ├─ → moved src/list.rs:7-8 fn first -> src/list/mod.rs:7-8 fn first
    │  └─ → moved src/list.rs:10-14 fn larger -> src/list/mod.rs:10-14 fn larger
-   └─ ~ [2] replace { std::cmp::max } => { core::cmp::max }   (no body: no pair of the statement is in a body or holds one)
+   └─ ~ [2] replace { std::cmp::$keep1 } => { core::cmp::$keep1 }   (no body: no pair of the statement is in a body or holds one)
       └─ ~ changed src/list.rs:5-5 item `use std::cmp: …` -> src/list/mod.rs:5-5 item `use core::cmp: …`
 

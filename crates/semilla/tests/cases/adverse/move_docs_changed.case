@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
   measure: changed one to one 4 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
   changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
-  6 units move only with their file
+  7 units move only with their file
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
@@ -122,6 +122,7 @@ result: accepted · 1 step · 4 statements
 └─ ~ step 0 ""
    ├─ ~ [1] file "src/list.rs" => "src/list/mod.rs" {   (1 body: 1 with equal compiled code, 0 with a compiled difference)
    │  ├─ → moved src/list.rs:2-2 doc `//! A second line.` -> src/list/mod.rs:2-2 doc `//! A second line.`
+   │  ├─ → moved src/list.rs:5-5 use-leaf `max` -> src/list/mod.rs:5-5 use-leaf `max`
    │  ├─ → moved src/list.rs:7-8 fn first -> src/list/mod.rs:7-8 fn first
    │  ├─ → moved src/list.rs:11-11 param `a: u32` -> src/list/mod.rs:11-11 param `a: u32`
    │  ├─ → moved src/list.rs:11-11 param `b: u32` -> src/list/mod.rs:11-11 param `b: u32`

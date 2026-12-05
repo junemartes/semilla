@@ -41,24 +41,25 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 2; moved 0; copied 0
-  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 1; moved 0; copied 0
+  changed lines by unit: one to one 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
 flags: none
 
 contents:
 step "Import only `min`, and call `max` by its full path."
-  [1] replace { {max, min} } => { min }  (changed -1 +1)
+  [1] remove { max }  (changed -1 +1)
   [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }  (changed -1 +1)
 
 step "Import only `min`, and call `max` by its full path."
-  [1] replace { {max, min} } => { min }
-      src/lib.rs:1 -> 1 item `use core::cmp: …`
-      -    1  use core::cmp::{max, min};
-      +    1  use core::cmp::min;
+  in use  core::cmp::{max, min} 
+    [1] remove { max }
+        src/lib.rs:1 -> 1 item `use core::cmp: …`
+        -    1  use core::cmp::{max, min};
+        +    1  use core::cmp::min;
   [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }
       src/lib.rs:8 -> 8 fn top
       -    8  max(n, 4)
@@ -71,11 +72,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
   flags: none
   contents:
   step "Import only `min`, and call `max` by its full path."
-    [1] replace { {max, min} } => { min }  (changed -1 +1)
+    [1] remove { max }  (changed -1 +1)
     [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
@@ -89,10 +90,9 @@ result: accepted · 1 step · 2 statements
 
 ~ change set
 └─ ~ step 0 "Import only `min`, and call `max` by its full path."
-   ├─ ~ [1] replace { {max, min} } => { min }   (no body: no pair of the statement is in a body or holds one)
+   ├─ ~ [1] remove { max }   (no body: no pair of the statement is in a body or holds one)
    │  ├─ ~ changed src/lib.rs:1-1 item `use core::cmp: …` -> src/lib.rs:1-1 item `use core::cmp: …`
-   │  ├─ − removed src/lib.rs:1-1 use-leaf `max`
-   │  └─ − removed src/lib.rs:1-1 use-leaf `min`
+   │  └─ − removed src/lib.rs:1-1 use-leaf `max`
    └─ ~ [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
       ├─ ~ changed src/lib.rs:7-9 fn top -> src/lib.rs:7-9 fn top
       └─ ~ changed src/lib.rs:8-8 expr `max(n, 4)` -> src/lib.rs:8-8 expr `core::cmp:: …`

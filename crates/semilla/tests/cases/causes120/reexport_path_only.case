@@ -60,13 +60,13 @@ flags: none
 contents:
 step "The crate root exports base, and outer uses that path."
   [1] add { pub use inner::base; }  (new 1)
-  [2] replace { use crate::inner::base; } => { use crate::base; }  (changed -1 +1)
+  [2] replace { use crate::inner::$keep1; } => { use crate::$keep1; }  (changed -1 +1)
 
 step "The crate root exports base, and outer uses that path."
   [1] add { pub use inner::base; }
       + src/lib.rs:7 item `pub use inner::base …`
       +    7  pub use inner::base;
-  [2] replace { use crate::inner::base; } => { use crate::base; }
+  [2] replace { use crate::inner::$keep1; } => { use crate::$keep1; }
       src/lib.rs:8 -> 10 mod outer
       -    8  use crate::inner::base;
       +   10  use crate::base;
@@ -83,7 +83,7 @@ step 0  "the change"
   contents:
   step "The crate root exports base, and outer uses that path."
     [1] add { pub use inner::base; }  (new 1)
-    [2] replace { use crate::inner::base; } => { use crate::base; }  (changed -1 +1)
+    [2] replace { use crate::inner::$keep1; } => { use crate::$keep1; }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
@@ -97,7 +97,7 @@ result: accepted · 1 step · 2 statements
 └─ ~ step 0 "The crate root exports base, and outer uses that path."
    ├─ ~ [1] add { pub use inner::base; }   (no body: no pair of the statement is in a body or holds one)
    │  └─ + added src/lib.rs:7-7 item `pub use inner::base …`
-   └─ ~ [2] replace { use crate::inner::base; } => { use crate::base; }   (no body: no pair of the statement is in a body or holds one)
+   └─ ~ [2] replace { use crate::inner::$keep1; } => { use crate::$keep1; }   (no body: no pair of the statement is in a body or holds one)
       ├─ ~ changed src/lib.rs:7-13 mod outer -> src/lib.rs:9-15 mod outer
       └─ ~ changed src/lib.rs:8-8 item `use crate::inner: …` -> src/lib.rs:10-10 item `use crate::base;`
 

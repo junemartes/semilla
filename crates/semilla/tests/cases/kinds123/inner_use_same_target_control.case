@@ -88,10 +88,10 @@ flags: none
 
 contents:
 step "Import the trait `First` by its re-export."
-  [1] replace { use crate::seq::First; } => { use crate::again::First; }  (changed -1 +1)
+  [1] replace { use crate::seq::$keep1; } => { use crate::again::$keep1; }  (changed -1 +1)
 
 step "Import the trait `First` by its re-export."
-  [1] replace { use crate::seq::First; } => { use crate::again::First; }
+  [1] replace { use crate::seq::$keep1; } => { use crate::again::$keep1; }
       src/lib.rs:27 -> 27 fn f
       -   27  use crate::seq::First;
       +   27  use crate::again::First;
@@ -107,7 +107,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Import the trait `First` by its re-export."
-    [1] replace { use crate::seq::First; } => { use crate::again::First; }  (changed -1 +1)
+    [1] replace { use crate::seq::$keep1; } => { use crate::again::$keep1; }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
@@ -119,7 +119,7 @@ result: accepted · 1 step · 1 statement
 
 ~ change set
 └─ ~ step 0 "Import the trait `First` by its re-export."
-   └─ ~ [1] replace { use crate::seq::First; } => { use crate::again::First; }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   └─ ~ [1] replace { use crate::seq::$keep1; } => { use crate::again::$keep1; }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
       ├─ ~ changed src/lib.rs:26-29 fn f -> src/lib.rs:26-29 fn f
       └─ ~ changed src/lib.rs:27-27 item `use crate::seq: …` -> src/lib.rs:27-27 item `use crate::again: …`
 
