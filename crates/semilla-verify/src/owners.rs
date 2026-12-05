@@ -51,13 +51,6 @@ pub struct Input<'a> {
     /// old path, the new path (design 36.1).
     pub identity_pairs: &'a [(usize, String, String)],
     pub callees: Option<&'a BTreeMap<String, ItemFacts>>,
-    /// The def path of each `#[test]` function before the step and after it (batch 6a, B2).
-    /// `None`: the oracle does not know the tests.
-    pub tests: Option<&'a [BTreeSet<String>; 2]>,
-    /// The expanded code before the step and after it (batch 6b, part 2). `None`: not known.
-    pub made: Option<&'a [crate::made::Made; 2]>,
-    /// The facts of the macro calls whose text lists the made items already.
-    pub made_listed: &'a BTreeSet<usize>,
     /// The statement maps of the bodies (design 41), for the MIR check of each map.
     pub maps: &'a semilla_syntax::BodyMaps,
     /// The definitions of the two sides (design 44), for the symbol links.
@@ -315,42 +308,6 @@ fn call_fact(report: &StepReport, item: &semilla_syntax::Item) -> Option<usize> 
     })
 }
 
-/// The macro call item that makes a body, by the place of the call from the compiler (batch
-/// 6b, part 2). `None`: the compiler gives no place. `Some(None)`: no call item is at the place.
-// The doc comment gives the meaning of each of the three states.
-#[allow(clippy::option_option)]
-fn site_call<'a>(input: &'a Input, body: &BodyComparison, name: &str) -> Option<Option<&'a semilla_syntax::Item>> {
-    let (ws, side) = if body.status == BodyStatus::BeforeOnly {
-        (input.before, 0)
-    } else {
-        (input.after, 1)
-    };
-    let made = input.made?;
-    let (file, line, col) = made[side].sites.get(&body.name).or_else(|| made[side].sites.get(name))?;
-    Some(
-        ws.items
-            .values()
-            .filter(|item| crate::made::is_call(item) && crate::made::in_range(item, (file, *line, *col)))
-            .min_by_key(|item| item.line_end - item.line_start),
-    )
-}
-
-/// [R102.9-4] The innermost item that holds the place of the macro call of a body (a call in the
-/// body of a function has no call item), from the place of the compiler (D7).
-fn site_holder<'a>(input: &'a Input, body: &BodyComparison, name: &str) -> Option<&'a semilla_syntax::Item> {
-    let (ws, side) = if body.status == BodyStatus::BeforeOnly {
-        (input.before, 0)
-    } else {
-        (input.after, 1)
-    };
-    let made = input.made?;
-    let (file, line, col) = made[side].sites.get(&body.name).or_else(|| made[side].sites.get(name))?;
-    ws.items
-        .values()
-        .filter(|item| item.kind != semilla_syntax::ItemKind::Use && crate::made::in_range(item, (file, *line, *col)))
-        .min_by_key(|item| item.line_end - item.line_start)
-}
-
 /// Finds the macro that makes a body with no source item, and the fact that is the cause.
 ///
 /// - The span of the body is in the text of a `macro_rules!` definition.
@@ -369,19 +326,6 @@ fn macro_cause(input: &Input, report: &StepReport, body: &BodyComparison, name: 
     let function = name.split("::{").next()?;
     let ident = function.rsplit("::").next()?;
     let fact_of = |item: &semilla_syntax::Item| call_fact(report, item);
-    // The compiler gives the place of the macro call of the body (batch 6b, part 2): the call
-    // item at this place is the call, with no search for the name in the text.
-    let site_call = site_call(input, body, name);
-    if let Some(index) = site_call.flatten().and_then(fact_of) {
-        return Some(MacroCause::Call(index, ident.to_string()));
-    }
-    // [R102.9-4] A call in a body (no call item): the bodies that one macro call makes are in the
-    // scope of that call, so the fact of the innermost item that holds the call is the cause (D7).
-    if matches!(site_call, Some(None))
-        && let Some(index) = site_holder(input, body, name).and_then(fact_of)
-    {
-        return Some(MacroCause::Call(index, ident.to_string()));
-    }
     let definition = ws
         .items
         .values()
@@ -398,9 +342,7 @@ fn macro_cause(input: &Input, report: &StepReport, body: &BodyComparison, name: 
             && has_ident(&item.source)
     };
     // With no place from the compiler, the text of the call gives the call (batch 6a, B2).
-    if site_call.is_none()
-        && let Some(index) = ws.items.values().filter(is_call).find_map(fact_of)
-    {
+    if let Some(index) = ws.items.values().filter(is_call).find_map(fact_of) {
         return Some(MacroCause::Call(index, ident.to_string()));
     }
     let changed = other.items.get(&definition.path).is_none_or(|old| old.source != definition.source);
@@ -452,10 +394,6 @@ fn macro_bodies<'a>(
         text
     };
     for (index, (names, removed)) in made {
-        // The text of the fact of a call lists the items already (batch 6b, part 2).
-        if input.made_listed.contains(&index) {
-            continue;
-        }
         if let Some(fact) = report.facts.get_mut(index) {
             let _ = write!(fact.description, " ({}: {})", if removed { "made" } else { "makes" }, list(&names));
         }
@@ -489,16 +427,6 @@ fn macro_bodies<'a>(
         );
         if !gone.is_empty() {
             let _ = write!(why, "; {} of the bodies no longer exist: {}", gone.len(), list(&gone));
-        }
-        if let Some([before, after]) = input.tests {
-            let lost_names = short(functions.iter().filter(|name| before.contains(*name) && !after.contains(*name)).collect());
-            let new = short(functions.iter().filter(|name| !before.contains(*name) && after.contains(*name)).collect());
-            if !lost_names.is_empty() {
-                let _ = write!(why, "; {} test(s) no longer exist: {}", lost_names.len(), list(&lost_names));
-            }
-            if !new.is_empty() {
-                let _ = write!(why, "; {} new test(s): {}", new.len(), list(&new));
-            }
         }
         let Some(fact) = report.facts.get_mut(index) else { continue };
         fact.spotlight_why = Some(match fact.spotlight_why.take() {
@@ -893,16 +821,10 @@ impl Evidence<'_> {
     /// by its place in the tree, or a changed file that its code reads (R63.9-6). The expansion
     /// line of the fact shows the change of the code, so the body needs no reason of its own.
     fn expansion_owner(&self) -> Option<Owner> {
-        let Evidence {
-            input, report, body, name, ..
-        } = *self;
-        let call = site_call(input, body, name).flatten().map(|call| call.path.clone());
+        let Evidence { input, report, name, .. } = *self;
         // The body of the item that holds the call, or of an item or a closure inside it (a
         // constant of the code of the call: `shop::size::DATA`).
-        let at_body = |link: &&crate::expand::Link| {
-            link.items.iter().any(|item| name == item || name.starts_with(&format!("{item}::")))
-                || call.as_ref().is_some_and(|call| link.items.contains(call))
-        };
+        let at_body = |link: &&crate::expand::Link| link.items.iter().any(|item| name == item || name.starts_with(&format!("{item}::")));
         let trees = [input.before, input.after];
         for link in input.expansions.iter().filter(at_body) {
             for (side, file, line, proc) in &link.defs {

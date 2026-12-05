@@ -39,15 +39,12 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-normal/src/transform.rs` | `fn class "return"` | language | the MIR terminators that jump with no value (`return`, `resume`, `unreachable`, `abort`): a part of a new order that is a jump depends on each other part (R94.4-3) |
 | `crates/semilla-normal/src/sandbox.rs` | `const SYSTEM_READ` | tool | the system folders that the sandbox lets a build read |
 | `crates/semilla-syntax/src/diff.rs` | `fn apply_fields "if"` | language | the keywords of the Rust language |
-| `crates/semilla-syntax/src/diff.rs` | `fn same_kind "let"` | tool | the kinds of the statement nodes of the syntax tree of Semilla |
 | `crates/semilla-syntax/src/flow.rs` | `fn block "if"` | language | the block expressions of the Rust language (the node kinds of the syntax tree) |
 | `crates/semilla-syntax/src/flow.rs` | `fn block "return"` | language | the jump expressions of the Rust language |
 | `crates/semilla-syntax/src/flow.rs` | `fn returns_error "closure"` | language | the expressions that start a new body (a closure, an `async` block) |
 | `crates/semilla-syntax/src/load.rs` | `fn load_packages "lib"` | tool | the target kinds of cargo |
 | `crates/semilla-syntax/src/metadata.rs` | `fn path_kind "bin"` | tool | the target kinds of cargo that are not a library (`bin`, `test`, `example`, `bench`, `custom-build`) |
 | `crates/semilla-syntax/src/load.rs` | `fn module_dir "lib"` | language | the module files that own their folder (`lib.rs`, `main.rs`, `mod.rs`) |
-| `crates/semilla-syntax/src/mapper.rs` | `const KEYWORDS` | language | the keywords of the Rust language |
-| `crates/semilla-syntax/src/mapper.rs` | `fn pattern_names "("` | language | the tokens after a name that make it a path or a call, not a binding |
 | `crates/semilla-syntax/src/sites.rs` | `fn keyword "as"` | language | the keywords of the Rust language |
 | `crates/semilla-syntax/src/sites.rs` | `fn lex "r"` | language | the prefixes of the raw and byte string literals of the Rust language |
 | `crates/semilla-syntax/src/sites.rs` | `fn places "fn"` | language | the item keywords of the Rust language |
@@ -75,7 +72,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/facts.rs` | `fn is_fact_edit "struct"` | tool | the kinds of the item nodes of the syntax tree of Semilla |
 | `crates/semilla-verify/src/facts.rs` | `fn marks_of "r"` | language | the prefixes of the raw and byte string literals of the Rust language |
 | `crates/semilla-verify/src/facts.rs` | `fn members_fact "struct"` | tool | the kinds of the item nodes of the syntax tree of Semilla |
-| `crates/semilla-verify/src/facts.rs` | `fn reordered "struct"` | tool | the kinds of the item nodes of the syntax tree of Semilla |
 | `crates/semilla-verify/src/files.rs` | `const DESCRIPTIVE` | default mode | the package keys of cargo that do not change the build; a key that the code reads through `CARGO_PKG_<KEY>` is a build input (R65.3-5, a scan of the text); the compiled mode: a changed expansion with the source "the environment variable" (R65.1-2) |
 | `crates/semilla-verify/src/files.rs` | `fn dependency "dependencies"` | tool | the dependency tables of cargo |
 | `crates/semilla-verify/src/files.rs` | `fn is_inert_file "md"` | default mode | the kinds of files that no tool reads to build or to test (docs, texts, images), unless the code reads the file (R65.3-4, a scan of the text); the compiled mode: the files that the compiler reads (R63.9-6, R65.1-2) |
@@ -83,9 +79,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/files.rs` | `fn spotlight "package.edition"` | tool | the package keys of cargo that change the build |
 | `crates/semilla-verify/src/files.rs` | `fn spotlight "profile"` | tool | the tables of cargo that change the build |
 | `crates/semilla-verify/src/hints.rs` | `fn only_local_uses ":"` | language | the tokens after a name in a field or a binding |
-| `crates/semilla-verify/src/identity.rs` | `fn without_free_parts "crate"` | language | the visibility path keywords of the Rust language (`pub(crate)`, `pub(in …)`) |
 | `crates/semilla-verify/src/lib.rs` | `fn declaration_part "generics"` | tool | the names of the parts of a declaration fact of Semilla (its own data) |
-| `crates/semilla-verify/src/lib.rs` | `fn line_counts "add-item"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla-verify/src/lib.rs` | `fn verify_core "no-io"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla-verify/src/linediff.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
 | `crates/semilla-verify/src/opaque.rs` | `const DOC_FEATURES` | tool | the features of the compiler that change only the documentation |

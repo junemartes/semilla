@@ -10,8 +10,8 @@ use semilla_core::{Category, StepReport};
 use semilla_syntax::{EditKind, ItemKind, Workspace};
 
 use super::{
-    Input, Owner, Unowned, assoc_const, assoc_text_owners, binding_form, call_fact, changed, is_harness, names_pair, note_through, owner_of_edit,
-    record, remote_form, site_call, text_edits,
+    Input, Owner, Unowned, assoc_const, assoc_text_owners, binding_form, changed, is_harness, names_pair, note_through, owner_of_edit, record,
+    remote_form, text_edits,
 };
 use crate::mirmap::{MirMap, Ownership};
 use crate::{BodyComparison, BodyStatus, MirDiff};
@@ -183,17 +183,6 @@ impl Assign<'_> {
             if let Some(claim) = input.identity_claim {
                 record(self.report, Owner::Claim(claim), &name);
             }
-            return None;
-        }
-        // A body that a changed macro call makes belongs to the fact of the call (batch 6b,
-        // part 2), also if the step changes the macro definition that has the text of the body.
-        if let Some(index) = site_call(input, body, &name)
-            .flatten()
-            .and_then(|call| call_fact(self.report, call))
-            .filter(|index| input.made_listed.contains(index))
-        {
-            record(self.report, Owner::Fact(index), &name);
-            self.owner_map.insert(name, Owner::Fact(index));
             return None;
         }
         let text_edits = text_edits(input, body, &name);

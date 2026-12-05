@@ -265,43 +265,6 @@ fn checks_file_level(op: &str) -> bool {
     matches!(op, "edit-config" | "bump-dependency")
 }
 
-/// Pairs of a removed item and an added item that look like a rename: the same kind, and the same
-/// text after the old name becomes the new name.
-pub fn likely_renames(edits: &[Edit], before: &semilla_syntax::Workspace, after: &semilla_syntax::Workspace) -> Vec<(String, String)> {
-    let removed: Vec<&str> = edits
-        .iter()
-        .filter(|e| e.kind == EditKind::ItemRemoved)
-        .filter_map(|e| e.before.as_ref().map(|a| a.item.as_str()))
-        .collect();
-    let added: Vec<&str> = edits
-        .iter()
-        .filter(|e| e.kind == EditKind::ItemAdded)
-        .filter_map(|e| e.after.as_ref().map(|a| a.item.as_str()))
-        .collect();
-    let mut pairs = Vec::new();
-    for old in &removed {
-        let Some(old_item) = before.items.get(*old) else { continue };
-        let old_name = old.rsplit("::").next().unwrap_or(old);
-        for new in &added {
-            let Some(new_item) = after.items.get(*new) else { continue };
-            if old_item.kind != new_item.kind {
-                continue;
-            }
-            let new_name = new.rsplit("::").next().unwrap_or(new);
-            let renamed: String = old_item
-                .text
-                .split(' ')
-                .map(|token| if token == old_name { new_name } else { token })
-                .collect::<Vec<_>>()
-                .join(" ");
-            if renamed == new_item.text {
-                pairs.push((old.to_string(), new.to_string()));
-            }
-        }
-    }
-    pairs
-}
-
 /// The likely renames of parameters and local variables: (item, old name, new name). The item
 /// text changes only by one consistent change of identifiers, and each old name is a parameter
 /// or a `let` or `for` variable. The new name does not occur in the old text.

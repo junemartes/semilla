@@ -203,12 +203,6 @@ impl CallSide<'_> {
     fn tests(&self) -> Result<Vec<Read>, String> {
         read(Some(&self.state.of_call(self.file, self.line)), |_| false, |_| false, self.item)
     }
-
-    /// True if the record has a doc test of the item at the call or below it.
-    #[must_use]
-    pub fn has_tests(&self) -> bool {
-        self.tests().is_ok_and(|tests| !tests.is_empty())
-    }
 }
 
 impl DocTests {
@@ -329,46 +323,5 @@ mod tests {
         // With no record of a tree, the doc tests wait: no guess.
         new.doc_tests.set(Some(std::sync::Arc::new(DocTestState::Waits)));
         assert!(matches!(change(&old, &new), Some(DocTests::Waits(cause)) if cause.contains("wait for the doc test record")));
-    }
-
-    /// The edits of the syntax diff of two crates, with the doc tests of each edit.
-    fn edits(old: &str, new: &str) -> Vec<(crate::diff::EditKind, Option<DocTests>)> {
-        let (_a, before) = tree(old);
-        let (_b, after) = tree(new);
-        crate::diff::diff_maps(&before, &after, &crate::Renames::default())
-            .0
-            .into_iter()
-            .map(|edit| (edit.kind, edit.doc_tests))
-            .collect()
-    }
-
-    #[test]
-    fn a_doc_text_of_an_attribute_and_of_a_re_export_reads_the_record() {
-        let changed = Some(DocTests::Change {
-            what: What::Changed,
-            attributes: Vec::new(),
-            unjoined: Vec::new(),
-        });
-        let cfg_attr = |code: &str| format!("#[cfg_attr(all(), doc = \"```\\n{code}\\n```\")]\npub fn fee() {{}}\n");
-        let found = edits(&cfg_attr("demo::fee();"), &cfg_attr("let _ = 1;"));
-        assert!(
-            found
-                .iter()
-                .any(|(kind, tests)| *kind == crate::diff::EditKind::Attrs && *tests == changed),
-            "{found:?}"
-        );
-        let reexport = |code: &str| format!("mod inner {{\n    pub fn fee() {{}}\n}}\n\n/// ```\n/// {code}\n/// ```\npub use inner::fee;\n");
-        let found = edits(&reexport("demo::fee();"), &reexport("let _ = 1;"));
-        assert!(
-            found
-                .iter()
-                .any(|(kind, tests)| *kind == crate::diff::EditKind::Docs && *tests == changed),
-            "{found:?}"
-        );
-        // Negative: an attribute edit with the same doc tests has no doc test change.
-        let other =
-            |name: &str| format!("#[cfg_attr(all(), doc = \"```\\ndemo::fee();\\n```\")]\n#[must_use = \"{name}\"]\npub fn fee() -> u8 {{ 0 }}\n");
-        let found = edits(&other("a"), &other("b"));
-        assert!(found.iter().all(|(_, tests)| tests.is_none()), "{found:?}");
     }
 }

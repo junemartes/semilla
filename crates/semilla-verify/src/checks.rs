@@ -238,11 +238,6 @@ impl BodyIndex {
         self.stopped.get(name).map_or(&[][..], Vec::as_slice)
     }
 
-    /// The item paths of the bodies with a cause in `stopped`.
-    pub fn stopped_items(&self) -> impl Iterator<Item = &String> {
-        self.stopped.keys().filter(|name| self.by_item.contains_key(*name))
-    }
-
     /// Each changed body that reads the build configuration (the item path and the MIR name
     /// can be in the list for one body).
     pub fn config_names(&self) -> impl Iterator<Item = &String> {
@@ -598,101 +593,6 @@ pub fn moved_impls(step: &Step, before: &Workspace, after: &Workspace, renames: 
             }
         }
     }
-}
-
-/// Adds the `impl` blocks of each renamed type or trait to the rename map (design 37.2): a
-/// block whose owner has the old name, when the block is not there after the step and one
-/// block with the new name is. The members of the block follow it. The diff then compares the
-/// two blocks as one impl: a changed header is a declaration edit, and an edit in a member
-/// stays an edit. If two blocks or more fit, the function makes no pair and gives a note.
-pub fn renamed_impls(step: &Step, before: &Workspace, after: &Workspace, renames: &mut Renames) -> Vec<String> {
-    use semilla_syntax::ItemKind;
-    let twin = |tail: &str| -> Option<usize> {
-        tail.rsplit_once('#')
-            .filter(|(_, number)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
-            .map(|(owner, _)| owner.len())
-    };
-    let mut notes = Vec::new();
-    for claim in step.claims.iter().filter(|claim| matches!(claim.op.as_str(), "rename" | "move-item")) {
-        let Some((at, to)) = claim.at.as_ref().zip(claim.arg_str("to")) else {
-            continue;
-        };
-        let new_path = full_path(&at.item, to);
-        let (old_name, new_name) = (last_segment(&at.item), last_segment(&new_path));
-        let is_type = before
-            .items
-            .get(&at.item)
-            .is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type | ItemKind::Trait));
-        if !is_type || old_name == new_name {
-            continue;
-        }
-        let (old_module, new_module) = (parent(&at.item), parent(&new_path));
-        let blocks: Vec<&semilla_syntax::Item> = before
-            .items
-            .values()
-            .filter(|item| item.kind == ItemKind::Impl && !renames.items.contains_key(&item.path) && !after.items.contains_key(&item.path))
-            .collect();
-        for item in blocks {
-            let Some((module, tail)) = item.path.rsplit_once("::impl ") else {
-                continue;
-            };
-            let owner = &tail[..twin(tail).unwrap_or(tail.len())];
-            let new_owner = replace_word(owner, old_name, new_name);
-            if new_owner == owner {
-                continue;
-            }
-            let target_module = if module == old_module { new_module } else { module };
-            let target = format!("{target_module}::impl {new_owner}");
-            let fits: Vec<&String> = after
-                .items
-                .iter()
-                .filter(|(path, found)| {
-                    found.kind == ItemKind::Impl
-                        && !before.items.contains_key(*path)
-                        && path.strip_prefix(&target).is_some_and(|rest| rest.is_empty() || twin(rest) == Some(0))
-                })
-                .map(|(path, _)| path)
-                .collect();
-            if fits.is_empty() {
-                continue;
-            }
-            if fits.len() > 1 || twin(tail).is_some() {
-                let note = format!(
-                    "Semilla does not pair the impl blocks `impl {owner}` and `impl {new_owner}` of the renamed `{old_name}`: two blocks or more fit. Each block shows as removed or added."
-                );
-                if !notes.contains(&note) {
-                    notes.push(note);
-                }
-                continue;
-            }
-            renames.items.insert(item.path.clone(), target.clone());
-            let members = format!("{module}::{owner}::");
-            for path in before.items.keys().filter(|path| path.starts_with(&members)) {
-                renames
-                    .items
-                    .entry(path.clone())
-                    .or_insert_with(|| format!("{target_module}::{new_owner}::{}", &path[members.len()..]));
-            }
-        }
-    }
-    notes
-}
-
-/// Replaces each whole identifier `old` in `text` with `new`.
-fn replace_word(text: &str, old: &str, new: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut word = String::new();
-    for c in text.chars().chain([' ']) {
-        if c.is_alphanumeric() || c == '_' {
-            word.push(c);
-        } else {
-            out.push_str(if word == old { new } else { &word });
-            word.clear();
-            out.push(c);
-        }
-    }
-    out.pop();
-    out
 }
 
 /// Builds the renames of a step from its identity claims.
