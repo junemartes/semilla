@@ -19,11 +19,11 @@ entry   := "step" STRING "{" entry* "}"
          | stmt ";"?
 TARGET  := KIND NAME | "impl" "{" HEADER "}"      KIND := fn struct enum union trait mod const static type macro
 SCOPED  := TARGET ("in" (TARGET | "file" STRING))*   (an `in TARGET {` on a later line than the name of `remove`, `replace`, `doc`, a copy, or an extract starts an entry)
-stmt    := "add" TARGET | "add" CODE place? | "add" "comment" STRING place | "add" "file" STRING ("{" entry* "}")?
+stmt    := "add" TARGET | "add" CODE place? inner? | "add" "comment" STRING place | "add" "file" STRING ("{" entry* "}")?
          | "remove" SCOPED | "remove" CODE | "remove" "file" STRING | "file" STRING "changed"
          | "replace" SCOPED | "replace" CODE "=>" CODE inner? | "rewrite" CODE "=>" CODE except? inner?
          | "move" CODE "to" ("file" STRING)? place inner? | "copy" SCOPED "to" NAME ("in" TARGET)* inner?
-         | "move" (CODE | SCOPED) "to" SCOPED inner? | "move" CODE "=>" CODE "to" SCOPED place? inner?
+         | "move" (CODE | SCOPED) "to" SCOPED inner? | "move" CODE "to" "$" NAME inner? | "move" CODE "=>" CODE "to" SCOPED place? inner?
          | "inline" SCOPED "into" CODE inner? | "inline" "let" NAME | "doc" SCOPED | "wrap" CODE "=>" CODE inner?
          | "rename" NAME "=>" NAME | "comment" STRING "=>" STRING | "text" STRING "=>" STRING
 except  := "except" "in" TARGET ("," "in" TARGET)*
@@ -2036,3 +2036,59 @@ fate of the old unit at one place, for a person who reads a pair.
 - 11 closed files, 1 open file, and 12 dogfood rows replaced a whole `use` item to add or
   remove a leaf. Each is COARSE now; `refine` writes the form of the leaf for each one (one
   dogfood row, 218, has two runs of removed leaves around the kept leaf: a hole keeps it).
+
+## Part 36
+
+### A plain comment that stays and gets new lines
+
+- **The definition** (`keptcomment.rs`, `trace.rs` `Build::kept_head`): the plain comment lines
+  above the place of an added node stay when no statement takes them away: a `remove … keep
+  comment` of the node below them, a `replace` of that node (its hole keeps them), or a node
+  below them that stays. When the plain comment lines above the added node in the new tree start
+  with those old lines (as the `text` and `comment` statements inside them leave them), the old
+  lines are the head of the comment of the added node: they stay at their place, the node goes
+  under them, and the `add` writes only the comment lines after them. The rule runs after each
+  statement has its edits, so the order of the statements does not count. As for a doc run
+  (part 28), the new tree must not have the old lines above the next node too.
+- **Example:** old `// A`, `// B`, `let target = x();`; new `// A`, `// B`, `// C`, `let place =
+  y();`. `remove { let target = x(); } keep comment` and `add { let place = y(); }` give the new
+  file (before, `// A` and `// B` were in the result two times). With `text "B" => "B\n// C"`
+  the `text` writes the new line, and the `add` writes no comment line.
+- **The origins:** a new comment unit whose first part is an old comment unit that the result
+  carries whole is that old unit, kept (or carried); the old unit becomes it. A unit that a
+  `text` changes inside is the text of that statement, as before.
+
+### Old code that goes into new code
+
+- **An inner `move` fills a hole of an `add`** (`into.rs` `fill_holes`, `move_to_hole`): with
+  inner statements, a `$x` of the NEW of an `add` is a hole, and the inner `move { OLD } to $x`
+  takes the one site of OLD (in the scope of the `add`) to the node of the new tree that `$x`
+  fits. The `add` writes the text of the new tree around the hole, and the moved code fills the
+  hole (the slot of part 7), so its tokens are moved, not written. The `add` has one site. So
+  `let a = base.join(&n);` and `let b = root.join(&n);` that become the arguments of a new
+  `let p = Place::take(&base.join(&n), &root.join(&n));` are `add { let p = Place::take(&$x,
+  &$y); } { move { base.join(&n) } to $x move { root.join(&n) } to $y }` and a `remove` of each
+  old `let`. A `move … to $x` with no outer `add` that has `$x` is false, and says so.
+- **Into a new function:** for an `add fn` the form is `move { OLD } to fn NAME` (part 7): the
+  `add` writes the function, and the move fills the node of the moved code in it.
+- **A statement that moves into the block that a `wrap` makes** (`extract.rs` `wrap_node`):
+  when the `…` of the NEW of a `wrap` holds more than the old code and ends with its tokens (a
+  statement that goes into the new block before it), the wrapped code is that end, and the text
+  of the new tree before it is a part of the text of the wrap. So `wrap { g(o, a) } => { if c
+  { h() } else { … } }` and `move { let o = e(); } to fn f` give `else { let o = e(); g(o, a) }`.
+- **Not built:** `move { S } to before { ANCHOR }` where a different statement wraps ANCHOR puts
+  S outside the new node (an insertion at the edge of wrapped code stays outside, part 13);
+  an inner `move` of a `wrap` searches its OLD only in the wrapped code. An `add` of a tail
+  expression in the inner block of a move whose new tree has no twin of the moved code (it
+  changes) has no new side; on the real file the tail is inside the code that an extract fills,
+  and the extract states it already: the `replace` of the last statement says it (tried: a
+  wider new side; it made the add a site inside the node of the extract).
+
+### On real files
+
+- No closed file, open file, or dogfood row changes its result. The writer of one dogfood row
+  had two defects that these rules remove: its try with `keep comment` now gives the new file
+  (with and without the `text` of the new line), and the two old `let` values that become the
+  arguments of a new call are moved by `move … to $x` (the accepted file said "removed" and
+  "added"). On a second row, a condition that goes into a new function is two `move … to fn`
+  statements into the `add fn`.

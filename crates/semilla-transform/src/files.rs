@@ -152,6 +152,7 @@ impl Outcome {
         eval.entries(entries, &top);
         eval.run_deferred();
         eval.fill_slots();
+        eval.kept_heads();
         eval
     }
 
@@ -523,10 +524,11 @@ impl Trees {
             Op::Doc(name) => {
                 self.doc_names.insert(name.name.trim().to_string());
             }
-            Op::Add { new, .. } => {
+            Op::Add { new, inner, .. } => {
                 if let Some(name) = Trees::item_head(&new.text) {
                     self.made(&name);
                 }
+                self.scan(inner);
             }
             Op::Copy { from, to, inner, .. } => {
                 self.made(&ScopeName::plain(&from.kind, to));

@@ -12,7 +12,8 @@ use semilla_syntax::rs::{NodeOrToken, SyntaxKind};
 
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval};
-use crate::intent::{Anchor, Block, ScopeName};
+use crate::intent::{Anchor, Block, Entry, ScopeName};
+use crate::keptcomment::Head;
 use crate::neighbors::{Claim, Origin, Want};
 use crate::ops::{Found, Side};
 use crate::pattern::{Holes, Pattern};
@@ -35,7 +36,7 @@ struct Added {
 }
 
 impl Eval<'_> {
-    pub(crate) fn add(&mut self, id: usize, new: &Block, at: Option<&Anchor>, ctx: &[Place]) -> Result<Done, String> {
+    pub(crate) fn add(&mut self, id: usize, new: &Block, (at, inner): (Option<&Anchor>, &[Entry]), ctx: &[Place]) -> Result<Done, String> {
         let comments_only = Pattern::parse(&new.text, Holes::RunsOnly).is_ok_and(|pattern| pattern.elems.is_empty());
         if let (Some(anchor), true) = (at, comments_only) {
             let (k, point) = self.anchor_point(anchor, ctx)?;
@@ -43,10 +44,12 @@ impl Eval<'_> {
             let edit = Eval::insert(&ctx[k], point, (vec![Part::Text(new.text.clone())], order, None), id);
             return Ok((vec![edit], vec![(ctx[k].file.clone(), self.old_src(&ctx[k]).tokens.line(point))]));
         }
+        // With inner statements, a `$x` of NEW is a hole that an inner move fills.
+        let holes = if inner.is_empty() { Holes::RunsOnly } else { Holes::Text };
         let found = if let Some(anchor) = at {
-            vec![self.anchored_site(new, anchor, ctx)?]
+            vec![self.anchored_site(new, anchor, ctx, holes)?]
         } else {
-            let found = self.add_sites(new, ctx)?;
+            let found = self.add_sites(new, ctx, holes)?;
             self.stated_by_parent(new, &found, ctx)?;
             self.one_place_each(new, &found, ctx)?;
             found
@@ -62,6 +65,7 @@ impl Eval<'_> {
                 self.add_found(id, &added, at, ctx)
             })
             .collect::<Result<Vec<Done>, String>>()?;
+        self.fill_holes(inner, &found, ctx)?;
         Ok(done.into_iter().fold((Vec::new(), Vec::new()), |(mut edits, mut sites), (more, lines)| {
             edits.extend(more);
             sites.extend(lines);
@@ -220,7 +224,7 @@ impl Eval<'_> {
         Some((vec![edit], vec![self.site_line(place, Side::New, added.lo)]))
     }
 
-    fn add_found(&self, id: usize, added: &Added, at: Option<&Anchor>, ctx: &[Place]) -> Result<Done, String> {
+    fn add_found(&mut self, id: usize, added: &Added, at: Option<&Anchor>, ctx: &[Place]) -> Result<Done, String> {
         if let Some(done) = at.is_none().then(|| self.new_body(id, added, ctx)).flatten() {
             return Ok(done);
         }
@@ -261,6 +265,7 @@ impl Eval<'_> {
             _ => Eval::partner_claim(partner),
         };
         let old = self.old_src(&ctx[k]);
+        let full = text.len();
         let end_comment = at.is_none().then(|| self.under_end_comment(&ctx[k], point, (src, lo), &text)).flatten();
         let (point, text) = match (at, end_comment) {
             (Some(Anchor::After(_)), _) => (point, text),
@@ -274,6 +279,10 @@ impl Eval<'_> {
             Some(Anchor::After(_)) => (point, text),
             _ => self.under_kept_docs(&ctx[k], point, (src, lo, hi), text),
         };
+        let node = src.tokens.toks[lo].start - start;
+        let kept_head = (text.len() == full && text.len() > node && comma.is_none())
+            .then(|| Head::of(id, (old, &ctx[k].file, point), (src, hi), (&text, node)))
+            .flatten();
         // A visibility is a part of the item head: it goes after the docs and the attributes.
         let head = src.is_visibility(lo, hi) && matches!(at, Some(Anchor::Before(_)));
         let point = if head {
@@ -298,6 +307,7 @@ impl Eval<'_> {
         let mut edit = Eval::insert(&ctx[k], point, (parts, Some(Edit::node_order(lo)), origin), id);
         edit.claim = claim;
         let braces = brace.map(|(at, text)| Eval::insert(&ctx[k], at, (vec![Part::Text(text.to_string())], None, None), id));
+        self.heads.extend(kept_head);
         Ok((std::iter::once(edit).chain(braces).collect(), vec![self.site_line(place, Side::New, lo)]))
     }
 

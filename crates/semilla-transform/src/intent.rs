@@ -93,9 +93,12 @@ pub(crate) enum Op {
         keep_comment: bool,
     },
     RemoveItem(ScopeName),
+    /// `add { NEW } [ANCHOR] { inner }`: with inner statements, a `$x` of NEW is a hole that an
+    /// inner `move { OLD } to $x` fills with old code.
     Add {
         new: Block,
         at: Option<Anchor>,
+        inner: Vec<Entry>,
     },
     /// A new item by its kind and name, with an optional place in the old tree.
     AddItem(ScopeName, Option<Anchor>),
@@ -317,7 +320,8 @@ impl Op {
             | Op::MoveFile { inner, .. }
             | Op::FileToModule { inner, .. }
             | Op::ModuleToFile { inner, .. }
-            | Op::MoveComment { inner, .. } => inner,
+            | Op::MoveComment { inner, .. }
+            | Op::Add { inner, .. } => inner,
             Op::AddFile { body: Some(body), .. } => body,
             _ => &[],
         }
@@ -327,6 +331,8 @@ impl Op {
 const STARTS: &[&str] = &[
     "file", "folder", "in", "step", "replace", "rewrite", "remove", "add", "move", "rename", "comment", "copy", "text", "inline", "doc", "wrap",
 ];
+/// The kind of the target of `move { OLD } to $x`: a hole of the NEW of the outer `add`.
+pub(crate) const HOLE_KIND: &str = "$";
 pub(crate) const KINDS: &[&str] = &[
     "fn", "struct", "enum", "union", "trait", "mod", "const", "static", "type", "macro", "impl",
 ];
@@ -791,7 +797,14 @@ impl Parser {
                     text: format!("{text}\n"),
                     line: self.line(i),
                 };
-                Ok((Op::Add { new, at: Some(at) }, end))
+                Ok((
+                    Op::Add {
+                        new,
+                        at: Some(at),
+                        inner: Vec::new(),
+                    },
+                    end,
+                ))
             }
             "add" if self.is(i, "{") => self.add(i),
             "add" => {
@@ -899,7 +912,7 @@ impl Parser {
         Ok((rest, end))
     }
 
-    fn add(&self, i: usize) -> Parsed<Op> {
+    fn add(&mut self, i: usize) -> Parsed<Op> {
         let (new, next) = self.block(i)?;
         let starts_place = ["after", "before", "at"].iter().any(|word| self.is(next, word));
         let (at, end) = if starts_place {
@@ -907,7 +920,8 @@ impl Parser {
         } else {
             (None, next)
         };
-        Ok((Op::Add { new, at }, end))
+        let (inner, end) = self.inner(end)?;
+        Ok((Op::Add { new, at, inner }, end))
     }
 
     fn add_file(&mut self, i: usize) -> Parsed<Op> {
@@ -933,6 +947,20 @@ impl Parser {
             return self.move_into(Moved::Item(name), self.word(next, "to")?);
         }
         let (old, next) = self.block(i)?;
+        // `move { OLD } to $x`: the target is the hole `$x` of the NEW of the outer `add`.
+        if self.is(next, "to") && self.is(next + 1, "$") {
+            let (name, after) = self.name(next + 2)?;
+            let (inner, end) = self.inner(after)?;
+            let hole = ScopeName::plain(HOLE_KIND, &name);
+            return Ok((
+                Op::MoveInto {
+                    old: Moved::Pattern(old),
+                    into: vec![hole],
+                    inner,
+                },
+                end,
+            ));
+        }
         let place_words = ["file", "after", "before", "at"];
         if let Some(to) = self.word(next, "to").ok().filter(|to| !place_words.iter().any(|word| self.is(*to, word))) {
             return self.move_into(Moved::Pattern(old), to);
