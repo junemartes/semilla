@@ -235,7 +235,8 @@ impl View<'_> {
     /// The lines of a pair inside a new or a removed node that moves and whose lines change: a
     /// note with its place on the other side, then its changed lines. When an element of its
     /// other side is a side of a different pair too (a part of an old statement moves out of
-    /// it), that pair shows the lines of that side.
+    /// it), that pair shows the lines of that side that it holds itself: the lines of the units
+    /// inside it that move (the arms of a moved `match`) show here, one time.
     fn inner_pair(&mut self, r: usize, old: bool) -> Vec<Line> {
         let pairs = self.review.pairs;
         let record = &pairs.records[r];
@@ -244,25 +245,72 @@ impl View<'_> {
             self.own(r, stmt);
         }
         let (other, word, sign) = if old { (&record.new, "now at", '+') } else { (&record.old, "from", '-') };
-        let shared = pairs.records.iter().enumerate().any(|(k, each)| {
-            let run = if old { &each.new } else { &each.old };
-            k != r && each.kind != Kind::Kept && run.iter().any(|at| other.contains(at))
-        });
+        let sharing: Vec<usize> = (0..pairs.records.len())
+            .filter(|k| {
+                let each = &pairs.records[*k];
+                let run = if old { &each.new } else { &each.old };
+                *k != r && each.kind != Kind::Kept && run.iter().any(|at| other.contains(at))
+            })
+            .collect();
+        let held = self.held_lines((&sharing, r), !old);
         let note = Line::Note(format!("… changed on the way, {word} {} …", self.place(other, !old)));
         let lines: Vec<Line> = self.diff(record);
-        let dropped = if shared {
-            lines.iter().filter(|line| line.is_change(sign)).count()
-        } else {
-            0
+        let drop = |line: &Line| match line {
+            Line::Code(s, spot, _) => {
+                *s == sign && (held.contains(&(spot.file.clone(), spot.line)) || self.covered.contains(&(!old, spot.file.clone(), spot.line)))
+            }
+            _ => false,
         };
+        let dropped = lines.iter().filter(|line| drop(line)).count();
         if old {
             self.counts.changed.1 -= dropped;
         } else {
             self.counts.changed.0 -= dropped;
         }
-        let kept = lines.into_iter().filter(|line| !(shared && line.is_change(sign)));
+        let kept: Vec<Line> = lines.into_iter().filter(|line| !drop(line)).collect();
+        self.covered.extend(kept.iter().filter_map(|line| match line {
+            Line::Code(s, spot, _) if *s == sign => Some((!old, spot.file.clone(), spot.line)),
+            _ => None,
+        }));
         let inside = self.moved_within(r);
         std::iter::once(note).chain(kept).chain(inside).collect()
+    }
+
+    /// The lines that the pairs `sharing` hold themselves on one side (`old`): the lines of
+    /// their side, less the lines of the moved or copied units with a change whose side lies
+    /// inside it, other than the pair `r` itself (an arm of a moved `match` that changes on the
+    /// way shows its own lines; an unchanged unit shows in the note on the units kept inside).
+    fn held_lines(&self, (sharing, r): (&[usize], usize), old: bool) -> BTreeSet<(String, usize)> {
+        let pairs = self.review.pairs;
+        let side = |record: &'_ crate::pairs::Record| if old { record.old.clone() } else { record.new.clone() };
+        let lines = |run: &[At]| -> BTreeSet<(String, usize)> {
+            self.span(run, old)
+                .into_iter()
+                .filter_map(|(line, _)| Some((run.first()?.0.clone(), line)))
+                .collect()
+        };
+        sharing
+            .iter()
+            .flat_map(|k| {
+                let outer = side(&pairs.records[*k]);
+                let els = |file: &String| if old { &pairs.old_els[file] } else { &pairs.new_els[file] };
+                let under = |(file, n): &At| {
+                    outer.iter().any(|(ofile, o)| {
+                        ofile == file && std::iter::successors(els(file).list[*n].parent, |p| els(file).list[*p].parent).any(|p| p == *o)
+                    })
+                };
+                let moved: BTreeSet<(String, usize)> = pairs
+                    .records
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, each)| *i != r && each.changed && matches!(each.kind, Kind::Moved | Kind::Copied))
+                    .map(|(_, each)| side(each))
+                    .filter(|run| run.first().is_some_and(under))
+                    .flat_map(|run| lines(&run))
+                    .collect();
+                lines(&outer).difference(&moved).cloned().collect::<Vec<_>>()
+            })
+            .collect()
     }
 
     /// A note on the units inside pair `r` that move with it and keep each token (their chain

@@ -632,13 +632,31 @@ impl Pairs {
     /// True if two elements of one unit are code that did not change: equal counted tokens,
     /// and not a doc line or a comment line with no text, which is like layout. The statement
     /// must write the new element again: a new element whose tokens a hole or a move carries
-    /// (from any old place) is not written again.
+    /// (from any old place) is not written again. The two elements are at the same place under
+    /// their parents (`Els::place`), or their owners have equal tokens (`Els::owner`: a closure
+    /// that stays whole and moves to a different call): two parameters of two different
+    /// closures are no pair.
     fn kept_alike(&self, o: &At, n: &At) -> bool {
         let (ofile, i) = o;
         let el = &self.old_els[ofile].list[*i];
         let text = &self.map.old[ofile].tokens.toks[el.lo].text;
         let blank = el.hi - el.lo == 1 && text.trim_start_matches(['/', '!']).trim().is_empty() && text.starts_with("//");
-        !blank && self.equal(o, n) && !self.carries(o, n) && self.written(n)
+        !blank && self.equal(o, n) && !self.carries(o, n) && self.written(n) && self.same_place(o, n)
+    }
+
+    /// True if two elements are at the same place under their parents, or their owners have
+    /// equal tokens.
+    fn same_place(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
+        let (olds, news) = (&self.old_els[ofile], &self.new_els[nfile]);
+        let texts = |node: &semilla_syntax::rs::SyntaxNode| {
+            node.descendants_with_tokens()
+                .filter_map(semilla_syntax::rs::NodeOrToken::into_token)
+                .filter(|tok| !tok.kind().is_trivia())
+                .map(|tok| tok.text().to_string())
+                .collect::<Vec<_>>()
+        };
+        let owners = olds.owner(*o).zip(news.owner(*n));
+        olds.place(*o) == news.place(*n) || owners.is_some_and(|(a, b)| texts(&a) == texts(&b))
     }
 
     /// True if a statement writes a token of new element `n`: a token that no hole and no move

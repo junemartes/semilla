@@ -136,23 +136,30 @@ impl Command {
     }
 
     /// `refine`: each round replaces each coarse statement that has an accepted finer form by
-    /// that form; the last round has no such statement. The file is written only when its
-    /// result equals the new tree with no false statement.
+    /// that form; the last round has no such statement. A false statement or a file that
+    /// differs does not stop it: the trials of a form run on the files of its statement. A
+    /// round that adds a false statement, an error, or a file that differs is not kept, and
+    /// the file is then not written. With no form and a file that is not equal, the file is not
+    /// written. The answers of the last round show as `check` shows them.
     fn refine(&self, (old, new): (&Files, &Files), text: String) -> Result<bool, String> {
         let mut text = text;
         let mut rounds = 0;
+        let mut before = None;
         loop {
             let verdict = Mapping { old, new, text: &text }.check();
-            if !verdict.equal() {
+            let faults = Command::faults(&verdict);
+            let worse = before.is_some_and(|count| faults > count);
+            if worse || (rounds == 0 && !verdict.equal() && verdict.refined().is_none()) {
                 print!("{}", verdict.report());
-                let why = if rounds == 0 {
-                    "a statement is false, or the result is not the new tree; `check` shows why".to_string()
+                let why = if worse {
+                    format!("a finer form of round {rounds} makes a statement false or a file differ")
                 } else {
-                    format!("a finer form of round {rounds} makes the result differ from the new tree")
+                    "a statement is false, or the result is not the new tree, and no coarse statement has a form that the check accepts; `check` shows why".to_string()
                 };
                 println!("refine: the file is not written: {why}");
                 return Ok(false);
             }
+            before = Some(faults);
             if let Some(next) = verdict.refined().filter(|_| rounds < REFINE_ROUNDS) {
                 text = next;
                 rounds += 1;
@@ -165,6 +172,12 @@ impl Command {
             println!("{}", verdict.result_line());
             return Ok(verdict.accepted());
         }
+    }
+
+    /// The count of the answers that are no coarse answer: the false statements, the errors of
+    /// the intent file, and the files that differ.
+    fn faults(verdict: &Verdict) -> usize {
+        verdict.answers().iter().filter(|answer| !answer.contains("COARSE: it")).count()
     }
 
     /// The check, and the measure of a file whose result equals the new tree.
