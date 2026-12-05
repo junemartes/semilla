@@ -178,6 +178,10 @@ pub struct BodyRecord {
     /// list.
     #[serde(default)]
     pub config: Vec<String>,
+    /// [R151-2] The digest of the text with each position value (`line!()`, `column!()`)
+    /// replaced by one mark, when the text has a position value (from the driver).
+    #[serde(rename = "pd", default, skip_serializing_if = "Option::is_none")]
+    pub positions: Option<String>,
     /// The callees that the inline step put into the body, at each depth (only at N3).
     #[serde(default)]
     pub inlined: Vec<String>,
@@ -1398,6 +1402,9 @@ struct Group {
     digests: Option<BTreeMap<String, BTreeSet<index::Digest>>>,
     /// True if a record of the group has no digest of its raw text.
     no_digest: bool,
+    /// [R151-2] The position digests of the N0 records of each target (`None` for a record
+    /// with no position value).
+    positions: BTreeMap<String, Vec<Option<String>>>,
 }
 
 /// The module of the crate `test` that defines the descriptor types of a `#[test]` function. The
@@ -1652,6 +1659,7 @@ impl Group {
                 .or_default()
                 .push(record.graph.as_ref().map(|found| graph::renamed(found, renames)));
             self.forms.entry(target.clone()).or_default().push(record.q.clone());
+            self.positions.entry(target.clone()).or_default().push(record.positions.clone());
         }
         self.texts.entry(target.clone()).or_default().insert(replaced);
         self.callees
@@ -1696,6 +1704,7 @@ impl Group {
             units: keep(&self.units, targets),
             digests: self.digests.as_ref().map(|digests| keep(digests, targets)),
             no_digest: self.no_digest,
+            positions: keep(&self.positions, targets),
         }
     }
 
@@ -2018,10 +2027,20 @@ fn element_diff(before: &impl Groups, after: &impl Groups, name: &str) -> Option
         let (old_text, old_ranges) = one(old, a)?;
         let (new_text, new_ranges) = one(new, b)?;
         if old_text != new_text {
-            out.merge(elements::diff_cached((&old_text, &old_ranges), (&new_text, &new_ranges))?);
+            let mut diff = elements::diff_cached((&old_text, &old_ranges), (&new_text, &new_ranges))?;
+            diff.positions = position_only(old, new, (a, b));
+            out.merge(diff);
         }
     }
     Some(out)
+}
+
+/// [R151-2] The shared position digest of a pair of targets whose N0 texts differ only in
+/// position values: the record of each side has the position digest of the driver, and the two
+/// digests are equal.
+fn position_only(old: &Group, new: &Group, (a, b): (&String, &String)) -> Option<String> {
+    let digest = |group: &Group, target: &String| group.positions.get(target).and_then(|list| list.first().cloned().flatten());
+    digest(old, a).filter(|known| digest(new, b).as_ref() == Some(known))
 }
 
 /// [R103.7-4] The target pairs of the element compare of a body with two targets of one name

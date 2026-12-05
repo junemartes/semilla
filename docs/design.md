@@ -17664,3 +17664,43 @@ The choice: way (b). It is complete, it needs no `unsafe` and no new crate, and 
 - Each build of one name waits for the build of the same name of a different folder set (one place). The two builds of one step never ran at the same time, so a step does not wait more.
 - The build check of a step (design 53) runs each tree in one folder already (`check/build`): no change.
 - The expansion text keeps `$WORKSPACE` for the build folder (R63.2-2): the path is now the place, which depends on the cache folder, not on the code.
+
+## 151. Judgment part 3: a class "no cause in the source" only with a record of the compiler, and the position
+
+Date: 2026-12-05.
+
+**The defects.** (1) The class "no cause in the source: a manifest, a lock file, or a tool chain file changes" went to each body with no cause when any manifest entry differed between the two trees, with no fact that the body reads the manifest. On one real pull request, 38 test bodies had this class, and the manifest was not their cause: their compiled code changed only by the line of a macro call that a statement moved. (2) "Only the position changes" (R128-16) came from the record texts of a macro call (only number tokens differ), not from a fact of the compiler, and it did not hold for a `line!()` inside a macro of a different crate inside a macro of the crate.
+
+### 151.1 The definitions as built
+
+1. [R151-1] **A class "no cause in the source" needs a record that ties the body to the changed thing.** The classes of a body with no edit and no cause in the map (`causes.rs`, `Causes::outside`), with the record of each:
+   - "the build configuration changes": the compare of the configurations gives the body a different status in two checked configurations (`BodyStatus::Different { cfg_changed: true }`). No change.
+   - "only the position changes": R151-2 (and R128-16 for a call that only moves).
+   - "it names `X`, which has no cause in the source": the chain of R128-4 (the compiler names `X` in the body). No change.
+   - "the macro call `C` makes the body: …": the changed definitions of the chain of the call in the macro record (R147-3, R147-4). No change.
+   - "a manifest, a lock file, or a tool chain file changes": now only with one of these records:
+     - the body reads the build configuration: the driver lists each macro call of the body whose value comes from the configuration (the record `config`: `cfg!(…)`, `env!(…)`, `option_env!(…)`). The line names them: "… changes: the body reads the build configuration (`env!("CARGO_PKG_VERSION")`)";
+     - the body is in one build only, and no body of the other build has its crate (the first part of the def path is the crate name of the compiler): the manifest adds, removes, or renames the target. The line names the crate.
+   - With no such record, the difference has no class: it is a mismatch of the map check, with the reason "a manifest, a lock file, or a tool chain file changes, and no record of the compiler shows that the body reads the changed part (R151-1)". A step with no tree intent file keeps its entries of the build inputs (that check path goes).
+   - A file that is not Rust and a build script have no class of their own under a tree step: the code gives no such class (`outside` has only the classes above).
+2. [R151-2] **Only the position changes, by a record of the driver.** The driver prints the canonical text of each body once with a mark around each position value (`config::position_value`): a constant that a built-in function-like macro makes (`#[rustc_builtin_macro]`) whose value is the line or the column (from 1) of the start of the span that the compiler gives the constant. `line!()` and `column!()` give their literal the span of the outermost call and the place of that span as the value. The record gets the digest of the text with one mark `{position}` in place of each such value (`pd`). The compare of the records (`semilla-normal`) gives a pair of bodies whose N0 texts differ the fact `positions` when the two digests are equal, in each pair of targets. A body with no edit and this fact has the class "only the position changes: the compiled code differs only in values that the compiler takes from the place of the code (R151-2)". The judgment (`treejudge.rs`) names the statements that move it: each statement with a pair above a place of the body, in its file and on its side, whose places have another count of lines in the two trees ("moved by [1], which adds or removes lines above it"). The same holds for the class of R128-16.
+   - What the compiler gives: the span of each MIR constant, the expansion data of the span (the macro and its definition), and the place of the span in the source map. It gives no flag "this value is a position".
+   - Not a position value here: a text value (`file!()`), because the printer prints a text as bytes; the fields of a test descriptor (`#[test]`; the compare of the records already reads them in the normal form of the test positions); a `#[track_caller]` location (the MIR has no constant for it: the compiler adds the location in the code generation).
+
+3. [R151-3] **The source of a read file in the note of a macro call.** The driver gives a made token of a call the source "the file `P`" (a file that the compiler read, `include_str!`) before the source "the environment variable `X`" of a variable that the input of the call names. A read file below the folder that a tracked environment variable names has the name `$X/REST`: `include_str!(concat!(env!("OUT_DIR"), "/rate.txt"))` gives "only the context of the call changes: the file `$OUT_DIR/rate.txt`". The cause is the text of the file; with one place for the builds (design 150), `OUT_DIR` does not change.
+
+### 151.2 The cases
+
+`crates/semilla/tests/cases/judge151/` (each first run on the start tree; start → now):
+
+- R151-1, positive: `feature_selects_function` (a function under `#[cfg(feature = "fast")]` that the manifest turns on: "a manifest … changes" → a mismatch; the driver has no record of the `cfg` that selects a body). Controls: `cfg_macro_read_control` (`cfg!`), `option_env_read_control` (`option_env!`), `lib_renamed_control` (a new crate name): the class stays and now names the record.
+- R151-2, positive: `line_in_nested_macro` (`line!()` through two macros of the crate, as an argument of a call, with a changed manifest: "a manifest … changes" → "only the position changes … moved by [1]"), `line_and_column_moved` (R128-16 → R151-2 with "moved by [1]"). Controls: `line_and_literal_control` (a changed literal stays in its statement), `number_like_line_control` (a number of a macro of the crate equal to its line is no position value: indirect), `line_in_format_text_limit` (`format_args!` puts the line into its text, so no constant keeps it: "a manifest … changes" → a mismatch).
+- The changed expected texts of the older cases (17 lines in 12 cases): 7 lines "a manifest … changes" get the record (`env!`, `option_env!`, `cfg!`: 4; a crate in one build only: 4, in `r72/g2_renamed_bin_target`); 6 lines of R128-16 get the words of R151-2 (3 with "moved by [1]"); `names128/test_function_and_module` (a mismatch → only the position changes); `r73/module_of_a_macro_call` (indirect by the widest dependence "an affected body of the entry" → only the position changes, moved by [1]: the test body changes only by `line!()`); `store91/next_configuration` (`boost`, under a `cfg`: "a manifest … changes" → a mismatch, as in `feature_selects_function`); `place150/built_text_changes` (the note names the file `$OUT_DIR/rate.txt`, R151-3).
+
+### 151.3 Limits and what is left
+
+- The driver has no record of the `#[cfg]` attribute that selects a body (`config::cfg_selects` exists for the inline step), and no record of the version of a dependency whose code a body calls or whose macro makes code in it: such a body is a mismatch.
+- A position value in a text (`file!()`, and `format_args!` that puts `line!()` into its text) is no position value; the fields of a `#[test]` descriptor stay in the normal form of the test positions of the compare.
+- A body that only moves with no statement above it in its file (a call whose place moves by an edit in a macro definition) has the class with no "moved by".
+- R128-16 (the record texts of a macro call) stays after R151-2 for a body with no position digest.
+- Not built in this part: the sites of a changed order of generic parameters (the two ignored end-to-end tests stay ignored), the causes of a `use` line or a reused name and the "public API" line by the resolved paths, and the rest of the partner rule (149.3, 149.4).

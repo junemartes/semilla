@@ -1,0 +1,148 @@
+note: R151-2, positive: a test reads `line!()` through two macros of the crate, and a statement adds a function above it; the manifest changes too; the compiled code of the test differs only in the line, so the class is "only the position changes" with the statement that moves it, not "a manifest … changes"
+must_match: no cause in the source: `shop::tests::total` \(src/lib.rs:[0-9]+\): only the position changes
+must_not_match: `shop::tests::total` \(src/lib.rs:[0-9]+\): a manifest
+command: verify
+=== old Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== new Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+description = "a shop"
+=== old src/lib.rs
+macro_rules! here {
+    () => {
+        line!()
+    };
+}
+
+macro_rules! check {
+    ($value:expr) => {
+        crate::report($value, here!())
+    };
+}
+
+pub fn report(value: u32, line: u32) -> u32 {
+    value + line
+}
+
+pub fn level(x: u32) -> u32 {
+    x + 1
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn total() {
+        check!(super::level(1));
+    }
+}
+=== new src/lib.rs
+macro_rules! here {
+    () => {
+        line!()
+    };
+}
+
+macro_rules! check {
+    ($value:expr) => {
+        crate::report($value, here!())
+    };
+}
+
+pub fn first() -> u32 {
+    1
+}
+
+pub fn report(value: u32, line: u32) -> u32 {
+    value + line
+}
+
+pub fn level(x: u32) -> u32 {
+    x + 1
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn total() {
+        check!(super::level(1));
+    }
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "A new function first, and a description." {
+    add fn first before { pub fn report … }
+    file "Cargo.toml" changed
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 2 statements (add 1, file changed 1); lines: new 3, removed 0, changed -0 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "A new function first, and a description."
+  [1] add fn first before { pub fn report … }  (new 3)
+  [2] "Cargo.toml" changed  (changed -0 +1)
+
+step "A new function first, and a description."
+  [1] add fn first before { pub fn report … }
+      + src/lib.rs:13-15 fn first
+      +   13  pub fn first() -> u32 {
+      +   14      1
+      +   15  }
+  [2] "Cargo.toml" changed
+      Cargo.toml
+           3  version = "0.1.0"
+           4  edition = "2021"
+      +    5  description = "a shop"
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 2 statements (add 1, file changed 1); lines: new 3, removed 0, changed -0 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "A new function first, and a description."
+    [1] add fn first before { pub fn report … }  (new 3)
+    [2] "Cargo.toml" changed  (changed -0 +1)
+  remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::first` (src/lib.rs:13): graph added: 2 points, 1 arrow
+              + entry (src/lib.rs:13)
+              + arrow entry (src/lib.rs:13) → return (src/lib.rs:15)
+              + return (src/lib.rs:15)
+        public API: `shop::first` changes, and a different crate can use it (in `shop::first`)
+    [2] no code: no pair of the statement is in Rust code
+  map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
+    no cause in the source: `shop::tests::total` (src/lib.rs:28): only the position changes: the compiled code differs only in values that the compiler takes from the place of the code (R151-2); moved by [1], which adds or removes lines above it
+    macro call `#[test]` at src/lib.rs:27 (old: src/lib.rs:23): expansion changed, no direct change; makes 2 item(s); only the context of the call changes: a value that the macro makes at the call (`#[test]`); texts: `semilla expand src/lib.rs:27 --step 0`; no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ change set
+└─ ~ step 0 "A new function first, and a description."
+   └─ ~ [1] add fn first before { pub fn report … }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ + added src/lib.rs:13-15 fn first
+

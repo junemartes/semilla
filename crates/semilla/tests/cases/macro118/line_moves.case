@@ -91,7 +91,7 @@ step 0  "the change"
               + return (src/lib.rs:7)
         public API: `probe::other` changes, and a different crate can use it (in `probe::other`)
   map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
-    no cause in the source: `probe::at` (src/lib.rs:8): only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)
+    no cause in the source: `probe::at` (src/lib.rs:8): only the position changes: the compiled code differs only in values that the compiler takes from the place of the code (R151-2); moved by [1], which adds or removes lines above it
     macro call `here!` at src/lib.rs:9 (old: src/lib.rs:8): expansion changed, no direct change; makes 0 item(s); only the context of the call changes: the line of the call; texts: `semilla expand src/lib.rs:9 --step 0`; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

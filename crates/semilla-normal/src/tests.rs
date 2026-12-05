@@ -30,6 +30,7 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         param_types: Vec::new(),
         const_types: Vec::new(),
         config: Vec::new(),
+        positions: None,
         inlined: Vec::new(),
         adts: Vec::new(),
         names: Vec::new(),

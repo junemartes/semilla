@@ -222,6 +222,10 @@ pub struct ElementDiff {
     /// order (design 94). `None`: the change is more than a new order, or no data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reorder: Option<crate::transform::Reorder>,
+    /// [R151-2] The position digest of the driver that the two texts of each pair of targets
+    /// share, when they differ only in position values. `None`: a pair differs in more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positions: Option<String>,
     /// [R97.2-1] The element table of the body pair (design 97): the texts, the ranges, the
     /// pairs, and the map of the locals that the checks of `#[rewrite]` and of the repeated
     /// edits read. It is data of this process only: no store and no record has it.
@@ -269,6 +273,12 @@ impl ElementDiff {
     /// [R94.1-1] A check of design 94 holds only if it holds in each diff with elements: the
     /// lists keep the candidates of both diffs, and a candidate holds if it holds in each.
     pub fn merge(&mut self, other: ElementDiff) {
+        // [R151-2] Only the position changes when it changes only by the position in each diff.
+        self.positions = match (self.is_empty(), other.is_empty()) {
+            (true, _) => other.positions.clone(),
+            (false, true) => self.positions.take(),
+            (false, false) => self.positions.take().filter(|_| other.positions.is_some()),
+        };
         // [R97.2-1] One table for the body pair: the tables of two diffs with elements must be
         // equal, else the body has no table (a check reads one text for each side).
         for table in &other.graph_tables {

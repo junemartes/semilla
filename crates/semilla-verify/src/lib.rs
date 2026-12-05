@@ -226,6 +226,10 @@ pub struct MirDiff {
     /// [R94.4-2] The new order of the same parts of the body pair, when the change is only a new
     /// order (design 94).
     pub reorder: Option<MirReorder>,
+    /// [R151-2] The position digest of the driver that the two compiled texts share, when they
+    /// differ only in values that the compiler takes from the place of the code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positions: Option<String>,
     /// [R97.2-1] The element table of the body pair (design 97): the two texts, the ranges, the
     /// pairs of the alignment, and the map of the locals. `None`: no table (more than one
     /// checked configuration with different texts, or no element data). The stored form of the

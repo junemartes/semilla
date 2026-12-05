@@ -610,13 +610,6 @@ impl Origins<'_> {
         if quoted && let Some((variable, _)) = self.env.iter().find(|(_, known)| known.as_deref() == Some(text)) {
             return with_call(format!("the environment variable `{variable}`"));
         }
-        // A call whose input names a variable that the compiler read (`option_env!("X")` gives
-        // `None` or `Some("…")`).
-        if let Some(call) = &call
-            && let Some((variable, _)) = self.env.iter().find(|(name, _)| call.contains(&format!("\"{name}\"")))
-        {
-            return with_call(format!("the environment variable `{variable}`"));
-        }
         if quoted && !self.module.is_empty() && text == self.module {
             return with_call("the module path of the call".to_string());
         }
@@ -633,9 +626,18 @@ impl Origins<'_> {
             {
                 let full = path.to_string_lossy().into_owned();
                 if self.read.iter().any(|known| *known == full || std::path::Path::new(known) == path) {
-                    return with_call(format!("the file `{}`", crate::workspace_path(path)));
+                    return with_call(format!("the file `{}`", self.file_name(path)));
                 }
             }
+        }
+        // A call whose input names a variable that the compiler read (`option_env!("X")` gives
+        // `None` or `Some("…")`). [R151-3] A made token that the file rules above give is the
+        // text of a read file: a variable in the path of the file (`env!("OUT_DIR")`) is no
+        // source of it.
+        if let Some(call) = &call
+            && let Some((variable, _)) = self.env.iter().find(|(name, _)| call.contains(&format!("\"{name}\"")))
+        {
+            return with_call(format!("the environment variable `{variable}`"));
         }
         // A number or a text of the place of the call: the call in the source, the call of the
         // macro, or the made token.
@@ -661,6 +663,17 @@ impl Origins<'_> {
             Some(_) => with_call("a value that the macro makes at the call".to_string()),
             None => "a value that the compiler makes at the place of the call".to_string(),
         }
+    }
+
+    /// [R151-3] The name of a read file: below the folder that a tracked environment variable
+    /// names (`OUT_DIR`), the variable and the rest of the path (`$OUT_DIR/rate.txt`); else the
+    /// path in the workspace. The folder of a build changes with no change of the code.
+    fn file_name(&self, path: &std::path::Path) -> String {
+        self.env
+            .iter()
+            .filter_map(|(name, value)| Some((name, path.strip_prefix(value.as_deref()?).ok()?)))
+            .find(|(_, rest)| rest.as_os_str().len() < path.as_os_str().len())
+            .map_or_else(|| crate::workspace_path(path), |(name, rest)| format!("${name}/{}", rest.display()))
     }
 
     /// The data file whose bytes a made byte string at `span` has (`include_bytes!`).

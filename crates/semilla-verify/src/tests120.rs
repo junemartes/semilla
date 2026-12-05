@@ -53,6 +53,7 @@ impl Check {
             verdicts: &self.verdicts,
             texts_differ: BTreeSet::new(),
             moved: crate::moves::MovedCalls::default(),
+            crates: Default::default(),
         }
         .indirect(&Key {
             name: "depot::use_a",

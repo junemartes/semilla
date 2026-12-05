@@ -55,7 +55,16 @@ struct Causes<'a> {
     texts_differ: BTreeSet<&'a str>,
     /// [R128-16] The macro calls that only move.
     moved: crate::moves::MovedCalls,
+    /// [R151-1] The crate names of the bodies of each build (0: old, 1: new).
+    crates: [BTreeSet<&'a str>; 2],
 }
+
+/// The words of the class of a changed manifest, a lock file, or a tool chain file.
+const MANIFEST: &str = "a manifest, a lock file, or a tool chain file changes";
+
+/// [R151-2] The reason of a body whose compiled texts differ only in position values.
+const POSITION: &str =
+    "only the position changes: the compiled code differs only in values that the compiler takes from the place of the code (R151-2)";
 
 /// [R128-16] The reason of a body whose compiled code changes only by the place of a macro call.
 const ONLY_PLACE: &str = "only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)";
@@ -583,12 +592,9 @@ impl Causes<'_> {
             found.causes = own;
             return found;
         }
-        // [R128-16] A body with no edit whose changed elements each come from a macro call that
-        // moves (`line!()`, the descriptor of `#[test]`): the edit above the call moves it, and the
-        // compiler writes the new place. No entry changes the code.
-        if body.elements.as_ref().is_some_and(|diff| self.moved.only(diff)) {
+        if let Some(by) = self.only_position(body) {
             found.class = CauseClass::Build;
-            found.by = ONLY_PLACE.into();
+            found.by = by.into();
             return found;
         }
         let (causes, by) = self.indirect(&key);
@@ -601,6 +607,20 @@ impl Causes<'_> {
         self.outside(body, found)
     }
 
+    /// The reason of a body with no edit whose code changes only by its position:
+    /// - [R151-2] its two compiled texts differ only in position values: the driver gives each
+    ///   side the digest of its text with each such value replaced;
+    /// - [R128-16] each changed element comes from a macro call that moves (`line!()`, the
+    ///   descriptor of `#[test]`): the edit above the call moves it, and the compiler writes the
+    ///   new place.
+    fn only_position(&self, body: &crate::BodyComparison) -> Option<&'static str> {
+        let diff = body.elements.as_ref()?;
+        if diff.positions.is_some() {
+            return Some(POSITION);
+        }
+        self.moved.only(diff).then_some(ONLY_PLACE)
+    }
+
     /// True when the entry of a manifest, a lock file, or a tool chain file differs between the
     /// two trees (a step with a tree intent file has no entry of the syntax diff for it).
     fn manifest_changes(&self) -> bool {
@@ -611,19 +631,56 @@ impl Causes<'_> {
     }
 
     /// The class of a difference with no edit and no cause in the map: a changed build input, or
-    /// no class.
+    /// no class. [R151-1] A step with a tree intent file has no entry of a build input: the class
+    /// "a manifest … changes" then needs a record of the compiler that the body reads the changed
+    /// thing ([`Causes::reads_manifest`]). With no such record, the difference has no class: it
+    /// is a mismatch of the map check.
     fn outside(&self, body: &crate::BodyComparison, mut found: CompiledDifference) -> CompiledDifference {
         let builds: Vec<String> = self.facts.iter().filter(|fact| build_input(fact)).map(|fact| fact.id.clone()).collect();
         found.class = CauseClass::Build;
         if matches!(body.status, crate::BodyStatus::Different { cfg_changed: true }) {
             found.by = "the build configuration changes".into();
-        } else if builds.is_empty() && !self.manifest_changes() {
-            found.class = CauseClass::Unknown;
-        } else {
-            found.by = "a manifest, a lock file, or a tool chain file changes".into();
+        } else if !builds.is_empty() {
+            found.by = MANIFEST.into();
             found.causes = builds;
+        } else if let Some(read) = self.reads_manifest(body) {
+            found.by = format!("{MANIFEST}: {read}");
+        } else {
+            found.class = CauseClass::Unknown;
+            if self.manifest_changes() {
+                found.by = format!("{MANIFEST}, and no record of the compiler shows that the body reads the changed part (R151-1)");
+            }
         }
         found
+    }
+
+    /// [R151-1] The record of the compiler that ties a body to a changed manifest, a lock file,
+    /// or a tool chain file, in words. `None` when no manifest entry differs, or when no record
+    /// ties the body to it:
+    /// - the body reads the build configuration: the driver lists each macro call of the body
+    ///   whose value comes from the configuration (`cfg!`, `env!`; the record `config`), and a
+    ///   manifest sets the features and the values of the package;
+    /// - the body is in one build only, and no body of the other build has its crate: the
+    ///   manifest adds, removes, or renames the target of the crate (the first part of the def
+    ///   path is the crate name of the compiler).
+    fn reads_manifest(&self, body: &crate::BodyComparison) -> Option<String> {
+        if !self.manifest_changes() {
+            return None;
+        }
+        if !body.config.is_empty() {
+            let reads: Vec<String> = body.config.iter().map(|read| format!("`{read}`")).collect();
+            return Some(format!("the body reads the build configuration ({})", reads.join(", ")));
+        }
+        let krate = body.name.split("::").next().unwrap_or_default();
+        let other = match body.status {
+            crate::BodyStatus::BeforeOnly => 1,
+            crate::BodyStatus::AfterOnly => 0,
+            _ => return None,
+        };
+        (!self.crates[other].contains(krate)).then(|| {
+            let build = if other == 0 { "old" } else { "new" };
+            format!("no body of the {build} build has the crate `{krate}`: the manifest changes the targets")
+        })
     }
 }
 
@@ -712,6 +769,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             .map(|body| body.name.as_str())
             .collect(),
         moved: crate::moves::MovedCalls::of_step(outcome.macros.as_deref()),
+        crates: crate_names(&outcome.bodies),
     };
     let differences: Vec<CompiledDifference> = outcome
         .bodies
@@ -751,6 +809,18 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
     outcome.report.compiled = Some(caused_type_changes(&mut outcome.report.facts, compiled));
 }
 
+/// [R151-1] The crate names of the bodies of each build (0: old, 1: new): the first part of each
+/// def path, the crate name of the compiler.
+fn crate_names(bodies: &[crate::BodyComparison]) -> [BTreeSet<&str>; 2] {
+    [crate::BodyStatus::AfterOnly, crate::BodyStatus::BeforeOnly].map(|other| {
+        bodies
+            .iter()
+            .filter(|body| body.status != other)
+            .filter_map(|body| body.name.split("::").next())
+            .collect()
+    })
+}
+
 /// [R106.22-1] The causes of each statement of the report, from the classes of the compiled
 /// differences.
 fn statement_parts(outcome: &crate::StepOutcome, flow: &FlowReport, compiled: &CompiledCauses) -> Vec<String> {
@@ -782,7 +852,7 @@ fn placed_entries(facts: &mut [Fact], compiled: CompiledCauses) -> CompiledCause
     let placed: BTreeSet<&str> = compiled
         .differences
         .iter()
-        .filter(|found| found.by == ONLY_PLACE)
+        .filter(|found| found.by == ONLY_PLACE || found.by == POSITION)
         .map(|found| found.body.as_str())
         .collect();
     let explained = |fact: &&mut Fact| {

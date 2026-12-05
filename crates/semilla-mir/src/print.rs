@@ -102,7 +102,15 @@ pub(crate) struct Printer {
     numbers: Option<Vec<usize>>,
     /// The body that the printer prints now.
     ctx: BodyCtx,
+    /// [R151-2] True when the printer puts [`POSITION_START`] and [`POSITION_END`] around each
+    /// position value (`config::position_value`).
+    pub positions: bool,
 }
+
+/// [R151-2] The marks around a position value in the text of a printer with `positions`. No
+/// text of a body has these characters.
+pub(crate) const POSITION_START: char = '\u{1}';
+pub(crate) const POSITION_END: char = '\u{2}';
 
 /// What the printer knows about the body that it prints now.
 #[derive(Default)]
@@ -367,7 +375,11 @@ impl Printer {
         }
         let value = match &args[0] {
             // The mark gives the source of the value.
-            Operand::Constant(constant) => self.mir_const(&constant.const_),
+            Operand::Constant(constant) => {
+                // The driver puts the opaque call at the span of the value.
+                let text = self.mir_const(&constant.const_);
+                self.position_marked(text, terminator.source_info.span)
+            }
             other => self.operand(other),
         };
         let mark = self.opaque_mark(terminator.source_info.span, &args[0]);
@@ -933,12 +945,25 @@ impl Printer {
             let internal = rustc_internal::internal(tcx, &constant.const_);
             crate::config::source_of(tcx, span, &internal)
         });
+        let text = self.position_marked(text, constant.span);
         match source.suffix() {
             Some(suffix) => {
                 self.config.extend(source.config_line());
                 format!("{text}{suffix}")
             }
             None => text,
+        }
+    }
+
+    /// [R151-2] The printed constant with the marks of a position value around it, when the
+    /// printer marks positions and the constant is one (`config::position_value`).
+    fn position_marked(&self, text: String, span: rustc_public::ty::Span) -> String {
+        let position =
+            self.positions && rustc_middle::ty::tls::with(|tcx| crate::config::position_value(tcx, rustc_internal::internal(tcx, span), &text));
+        if position {
+            format!("{POSITION_START}{text}{POSITION_END}")
+        } else {
+            text
         }
     }
 

@@ -262,6 +262,38 @@ pub(crate) fn builtin_name(tcx: TyCtxt<'_>, def_id: DefId, name: rustc_span::Sym
     None
 }
 
+/// [R151-2] True when the compiler takes the value of a constant from the place of its own span:
+/// a macro makes the constant at the place of the call, and its value (`text`, printed as
+/// `const u32 = 58`) is the line or the column (from 1) of the start of that span. A macro makes
+/// the constant at the call when the span of the constant has no expansion data and is a full
+/// macro call in the source (`line!()` and `column!()` give their literal the span of the
+/// outermost call, see `hidden_call`), or when a built-in function-like macro
+/// (`#[rustc_builtin_macro]`) is the expansion of the span. A text value (`file!()`) is printed
+/// as bytes, so it is no position value here.
+pub(crate) fn position_value(tcx: TyCtxt<'_>, span: Span, text: &str) -> bool {
+    let Some(value) = text
+        .rsplit_once(" = ")
+        .map(|(_, value)| value)
+        .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))
+    else {
+        return false;
+    };
+    if span.is_dummy() {
+        return false;
+    }
+    let made = if span.ctxt().is_root() {
+        hidden_call(tcx, span).is_some()
+    } else {
+        let data = span.ctxt().outer_expn_data();
+        match (data.kind, data.macro_def_id) {
+            (ExpnKind::Macro(MacroKind::Bang, name), Some(def_id)) => builtin_name(tcx, def_id, name).is_some(),
+            _ => false,
+        }
+    };
+    let at = tcx.sess.source_map().lookup_char_pos(span.lo());
+    made && (value == at.line.to_string() || value == (at.col.0 + 1).to_string())
+}
+
 /// The first macro of the expansion of `span` that is not on the allow list.
 fn macro_source(tcx: TyCtxt<'_>, span: Span) -> Option<Source> {
     if span.ctxt().is_root() {
