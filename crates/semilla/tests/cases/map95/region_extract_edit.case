@@ -92,19 +92,19 @@ step 0  "the change"
             6 more under [2]
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::part` (src/lib.rs:8): graph added: 3 points, 2 arrows
-              + entry (src/lib.rs:8)
-              + arrow entry (src/lib.rs:8) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:9)
-              + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:9)
-              + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:9) → return (src/lib.rs:10) (return)
+              + entry (src/lib.rs:8) (with [3])
+              + arrow entry (src/lib.rs:8) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:9) (with [3])
+              + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:9) (with [3])
+              + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:9) → return (src/lib.rs:10) (return) (with [3])
             1 outside the changed lines:
               + return (src/lib.rs:10)
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 call, +2 arrows, −2 arrows; MIR changes
-              + call `depot::part` (src/lib.rs:4)
-              + arrow call `depot::part` (src/lib.rs:4) → call `core::num::<impl u32>::rotate_left` (src/lib.rs:5) (return)
-              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-4)
-              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-4) → call `core::num::<impl u32>::rotate_left` (src/lib.rs:-5) (return)
-              + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:4)
-              − arrow entry (src/lib.rs:-1) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-4)
+              + call `depot::part` (src/lib.rs:4) (with [3])
+              + arrow call `depot::part` (src/lib.rs:4) → call `core::num::<impl u32>::rotate_left` (src/lib.rs:5) (return) (with [3])
+              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-4) (with [3])
+              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-4) → call `core::num::<impl u32>::rotate_left` (src/lib.rs:-5) (return) (with [3])
+              + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:4) (with [3])
+              − arrow entry (src/lib.rs:-1) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-4) (with [3])
     [3] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::part` (src/lib.rs:8): graph added: 3 points, 2 arrows
             5 more under [2]

@@ -103,13 +103,13 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::both` (src/lib.rs:8): graph changes: +1 call, 1 changed call target, 2 changed checks, +2 arrows, −1 arrow; MIR changes
-              + call `depot::Cart::total` (src/lib.rs:8)
-              + arrow call `depot::Cart::total` (src/lib.rs:8) → check `overflow: c.total() + 1` (src/lib.rs:8) (return)
-              ~ check `overflow: c.total + 1` → `overflow: c.total() + 1` (src/lib.rs:-8, src/lib.rs:8)
-              ~ call `depot::wrap` → `depot::wrap2` (src/lib.rs:-8, src/lib.rs:8)
-              ~ check `overflow: wrap(c.total + 1) + d.total` → `overflow: wrap2(c.total() + 1) + d.total` (src/lib.rs:-8, src/lib.rs:8)
-              + arrow entry (src/lib.rs:8) → call `depot::Cart::total` (src/lib.rs:8)
-              − arrow entry (src/lib.rs:-8) → check `overflow: c.total + 1` (src/lib.rs:-8)
+              + call `depot::Cart::total` (src/lib.rs:8) (with [2])
+              + arrow call `depot::Cart::total` (src/lib.rs:8) → check `overflow: c.total() + 1` (src/lib.rs:8) (return) (with [2])
+              ~ check `overflow: c.total + 1` → `overflow: c.total() + 1` (src/lib.rs:-8, src/lib.rs:8) (with [2])
+              ~ call `depot::wrap` → `depot::wrap2` (src/lib.rs:-8, src/lib.rs:8) (with [2])
+              ~ check `overflow: wrap(c.total + 1) + d.total` → `overflow: wrap2(c.total() + 1) + d.total` (src/lib.rs:-8, src/lib.rs:8) (with [2])
+              + arrow entry (src/lib.rs:8) → call `depot::Cart::total` (src/lib.rs:8) (with [2])
+              − arrow entry (src/lib.rs:-8) → check `overflow: c.total + 1` (src/lib.rs:-8) (with [2])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::both` (src/lib.rs:8): graph changes: +1 call, 1 changed call target, 2 changed checks, +2 arrows, −1 arrow; MIR changes

@@ -237,17 +237,20 @@ step 0  "the change"
         public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
     [3] 4 bodies: 0 with equal compiled code, 4 with a compiled difference
         differs: `<shop::Cart as shop::Basket>::count` (src/lib.rs:26): graph changes: +1 branch, +1 call, +4 arrows, −1 arrow; MIR changes
+              − arrow entry (src/lib.rs:-18) → call `alloc::vec::Vec::<u32>::len` (src/lib.rs:-19) (with [6])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-            7 more under [6]
+            6 more under [6]
         differs: `<shop::Cart as shop::Basket>::first` (src/lib.rs:30): graph changes: +1 branch, +1 call, −2 calls, +4 arrows, −3 arrows; MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
             11 more under [7]
         differs: `<shop::Cart as shop::Basket>::last` (src/lib.rs:37): graph changes: +3 calls, −1 call, 1 changed call target, +5 arrows, −3 arrows; MIR changes
+              − arrow call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:-27) → return (src/lib.rs:-28) (return) (with [8])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-            13 more under [8]
+            12 more under [8]
         differs: `<shop::Cart as shop::Basket>::total` (src/lib.rs:21): graph changes: +1 call, +1 check, +1 panic, +4 arrows, −1 arrow; MIR changes
+              − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, <shop::Cart as shop::Basket>::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-15) → return (src/lib.rs:-16) (return) (with [4], [5])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-            8 more under [4], [5]
+            7 more under [5]
         public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
         public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
         public API: `<shop::Cart as shop::Basket>::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
@@ -261,8 +264,7 @@ step 0  "the change"
     [4] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
         equal: `<shop::Cart as shop::Basket>::total::{closure#0}` (src/lib.rs:22): equal MIR text at n0
         differs: `<shop::Cart as shop::Basket>::total` (src/lib.rs:21): graph changes: +1 call, +1 check, +1 panic, +4 arrows, −1 arrow; MIR changes
-              − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, <shop::Cart as shop::Basket>::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-15) → return (src/lib.rs:-16) (return)
-            7 more under [5]
+            8 more under [3], [5]
         public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
         public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
         public API: `<shop::Cart as shop::Basket>::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
@@ -277,7 +279,7 @@ step 0  "the change"
               + arrow check `overflow: sum + tax(sum)` (src/lib.rs:23) → panic `overflow` (src/lib.rs:23) (fail)
               + panic `overflow` (src/lib.rs:23)
               + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, <shop::Cart as shop::Basket>::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:22) → call `shop::tax` (src/lib.rs:23) (return)
-            1 more under [4]
+            1 more under [3]
         public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
         public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
         public API: `<shop::Cart as shop::Basket>::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
@@ -291,7 +293,7 @@ step 0  "the change"
               + arrow branch `self.items.is_empty()` (src/lib.rs:27) → call `alloc::vec::Vec::<u32>::len` (src/lib.rs:27) (false)
               + arrow branch `self.items.is_empty()` (src/lib.rs:27) → return (src/lib.rs:28) (true)
               + arrow entry (src/lib.rs:26) → call `alloc::vec::Vec::<u32>::is_empty` (src/lib.rs:27)
-              − arrow entry (src/lib.rs:-18) → call `alloc::vec::Vec::<u32>::len` (src/lib.rs:-19)
+            1 more under [3]
         public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
         public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
         public API: `<shop::Cart as shop::Basket>::count` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`)
@@ -329,7 +331,7 @@ step 0  "the change"
               + arrow call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:38) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:38) (return)
               + arrow call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:38) → call `shop::tax` (src/lib.rs:38) (return)
               − arrow call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:-27) → call `core::slice::<impl [u32]>::last` (src/lib.rs:-27) (return)
-              − arrow call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:-27) → return (src/lib.rs:-28) (return)
+            1 more under [3]
         public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
         public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
         public API: `<shop::Cart as shop::Basket>::last` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::last`)

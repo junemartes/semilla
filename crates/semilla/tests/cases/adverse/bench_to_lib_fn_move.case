@@ -125,39 +125,39 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::list::extra` (src/list.rs:16): graph added: 6 points, 5 arrows
-              + check `overflow: k * 2` (src/list.rs:18)
-              + arrow check `overflow: k * 2` (src/list.rs:18) → return (src/list.rs:19) (ok)
-              + arrow check `overflow: k * 2` (src/list.rs:18) → panic `overflow` (src/list.rs:18) (fail)
-              + panic `overflow` (src/list.rs:18)
+              + entry (src/list.rs:16) (with [2])
+              + arrow entry (src/list.rs:16) → check `overflow: n + 41` (src/list.rs:17) (with [2])
+              + check `overflow: k * 2` (src/list.rs:18) (with [2])
+              + arrow check `overflow: k * 2` (src/list.rs:18) → return (src/list.rs:19) (ok) (with [2])
+              + arrow check `overflow: k * 2` (src/list.rs:18) → panic `overflow` (src/list.rs:18) (fail) (with [2])
+              + panic `overflow` (src/list.rs:18) (with [2])
             1 outside the changed lines:
               + return (src/list.rs:19)
-            6 more under [2]
+            4 more under [2]
         differs: `list::extra` (benches/list.rs:6): graph removed: 6 points, 5 arrows
-              − check `overflow: k * 2` (benches/list.rs:-8)
-              − arrow check `overflow: k * 2` (benches/list.rs:-8) → return (benches/list.rs:-9) (ok)
-              − arrow check `overflow: k * 2` (benches/list.rs:-8) → panic `overflow` (benches/list.rs:-8) (fail)
-              − panic `overflow` (benches/list.rs:-8)
+              − entry (benches/list.rs:-6) (with [2])
+              − arrow entry (benches/list.rs:-6) → check `overflow: n + 40` (benches/list.rs:-7) (with [2])
+              − check `overflow: k * 2` (benches/list.rs:-8) (with [2])
+              − arrow check `overflow: k * 2` (benches/list.rs:-8) → return (benches/list.rs:-9) (ok) (with [2])
+              − arrow check `overflow: k * 2` (benches/list.rs:-8) → panic `overflow` (benches/list.rs:-8) (fail) (with [2])
+              − panic `overflow` (benches/list.rs:-8) (with [2])
             1 outside the changed lines:
               − return (benches/list.rs:-9)
-            6 more under [2]
+            4 more under [2]
         public API: `depot::list::extra` changes, and a different crate can use it (in `depot::list::extra`)
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::list::extra` (src/list.rs:16): graph added: 6 points, 5 arrows
-              + entry (src/list.rs:16)
-              + arrow entry (src/list.rs:16) → check `overflow: n + 41` (src/list.rs:17)
               + check `overflow: n + 41` (src/list.rs:17)
               + arrow check `overflow: n + 41` (src/list.rs:17) → check `overflow: k * 2` (src/list.rs:18) (ok)
               + arrow check `overflow: n + 41` (src/list.rs:17) → panic `overflow` (src/list.rs:17) (fail)
               + panic `overflow` (src/list.rs:17)
-            5 more under [1]
+            7 more under [1]
         differs: `list::extra` (benches/list.rs:6): graph removed: 6 points, 5 arrows
-              − entry (benches/list.rs:-6)
-              − arrow entry (benches/list.rs:-6) → check `overflow: n + 40` (benches/list.rs:-7)
               − check `overflow: n + 40` (benches/list.rs:-7)
               − arrow check `overflow: n + 40` (benches/list.rs:-7) → check `overflow: k * 2` (benches/list.rs:-8) (ok)
               − arrow check `overflow: n + 40` (benches/list.rs:-7) → panic `overflow` (benches/list.rs:-7) (fail)
               − panic `overflow` (benches/list.rs:-7)
-            5 more under [1]
+            7 more under [1]
         public API: `depot::list::extra` changes, and a different crate can use it (in `depot::list::extra`)
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

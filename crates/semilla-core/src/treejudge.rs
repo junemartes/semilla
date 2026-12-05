@@ -16,8 +16,9 @@
 //!   a pair of the statement is inside (with its proof), and each body whose compiled difference
 //!   belongs to the statement (with its graph line and the lines of its changed graph); a
 //!   statement with no pair in Rust code has "no code";
-//! - [R154-1] the lines of the changed graph of a body show under the statement whose pair
-//!   holds the place of each change (`treegraph`): each change shows one time.
+//! - [R154-1] the lines of the changed graph of a body show under the statements that change a
+//!   token at the place of each change (`treegraph`): each change shows one time in the judgment
+//!   of the step, and a line that no printed statement shows prints after the map check.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::causes::{CauseClass, ChangedCall, CompiledDifference, MadeBy};
 use crate::report::{Fact, StepReport};
-use crate::treegraph::BodyLines;
+use crate::treegraph::{BodyLines, Rows, Shares};
 
 /// A range of lines of one file of one tree.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -227,6 +228,7 @@ impl<'a> Found<'a> {
             statements: own.union(&walk).copied().collect(),
             by,
             line: String::new(),
+            graph: Vec::new(),
         }
     }
 
@@ -325,6 +327,7 @@ impl<'a> Found<'a> {
             statements: statements.into_iter().collect(),
             by,
             line: String::new(),
+            graph: Vec::new(),
         }
     }
 }
@@ -398,6 +401,10 @@ pub struct TreeDifference {
     /// The graph line of the body.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub line: String,
+    /// [R154-3] The graph change lines of the full diff of the body in the flow report: the
+    /// judgment shows each of them one time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub graph: Vec<String>,
 }
 
 /// The judgment of the compiled level of a step with a tree intent file.
@@ -412,6 +419,10 @@ pub struct Judgment {
     /// [R141-4] The spotlights and the changed macro expansions at no pair of a statement.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// [R154-1] Each body with lines of its graph changes that no printed statement shows: its
+    /// line, then those lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<String>,
 }
 
 /// The data of the judgment: the result of the compiled level of the step (computed as for a
@@ -466,6 +477,9 @@ impl Judge<'_> {
                     .map(|body| body.line.clone())
                     .filter(|line| !line.is_empty())
                     .unwrap_or_else(|| TreeDifference::reason(&compiled.pairs, &difference.body)),
+                graph: flow.get(difference.body.as_str()).map_or_else(Vec::new, |body| {
+                    body.details.iter().filter(|line| line.starts_with("  ")).cloned().collect()
+                }),
                 ..difference
             })
             .collect();
@@ -480,44 +494,40 @@ impl Judge<'_> {
             })
             .collect();
         let notes = self.notes(compiled);
-        let coded: BTreeSet<usize> = self.pairs.iter().flat_map(|pair| pair.statements.iter().copied()).collect();
-        let statements = self
-            .statements
+        let shown: BTreeSet<usize> = self.statements.iter().copied().collect();
+        let places: BTreeMap<&str, &[Lines]> = compiled
+            .differences
             .iter()
-            .map(|&number| StatementJudgment {
-                number,
-                code: coded.contains(&number),
-                equal: equal
-                    .iter()
-                    .filter(|(statements, _)| statements.contains(&number))
-                    .map(|(_, line)| line.clone())
-                    .collect(),
-                bodies: differences
-                    .iter()
-                    .filter(|difference| difference.class == CauseClass::Direct && difference.statements.contains(&number))
-                    .map(|difference| {
-                        let body = flow.get(difference.body.as_str());
-                        let lines = BodyLines {
-                            pairs: self.pairs,
-                            statements: &difference.statements,
-                            details: body.map_or(&[][..], |body| body.details.as_slice()),
-                            at: body.map_or(&[][..], |body| body.at.as_slice()),
-                        }
-                        .lines(number);
-                        // The first detail line repeats the head of the graph line.
-                        let more = lines.into_iter().filter(|detail| !difference.line.starts_with(detail.as_str()));
-                        std::iter::once(format!("`{}` ({}): {}", difference.shown(), difference.place, difference.line))
-                            .chain(more.map(|detail| format!("    {detail}")))
-                            .collect::<Vec<String>>()
-                            .join("\n")
-                    })
-                    .collect(),
-                notes: notes
-                    .iter()
-                    .filter(|(statements, _)| statements.contains(&number))
-                    .map(|(_, note)| note.clone())
-                    .collect(),
+            .map(|difference| (difference.body.as_str(), difference.places.as_slice()))
+            .collect();
+        // [R154-1] The lines of the graph changes of each body, given out one time for the body.
+        let shares: Vec<(&TreeDifference, Shares)> = differences
+            .iter()
+            .filter(|difference| difference.class == CauseClass::Direct)
+            .map(|difference| {
+                let body = flow.get(difference.body.as_str());
+                let lines = BodyLines {
+                    pairs: self.pairs,
+                    statements: &difference.statements,
+                    places: places.get(difference.body.as_str()).copied().unwrap_or_default(),
+                    shown: &shown,
+                    details: body.map_or(&[][..], |body| body.details.as_slice()),
+                    at: body.map_or(&[][..], |body| body.at.as_slice()),
+                };
+                (difference, lines.shares())
             })
+            .collect();
+        let mut rows = Rows {
+            coded: self.pairs.iter().flat_map(|pair| pair.statements.iter().copied()).collect(),
+            equal: &equal,
+            notes: &notes,
+            shares,
+        };
+        let statements = self.statements.iter().map(|&number| rows.statement(number)).collect();
+        let left = rows
+            .shares
+            .into_iter()
+            .filter_map(|(difference, shares)| difference.left(&shares.left()))
             .collect();
         Some(Judgment {
             statements,
@@ -528,6 +538,7 @@ impl Judge<'_> {
                 .filter(|(statements, _)| statements.is_empty())
                 .map(|(_, note)| note.clone())
                 .collect(),
+            left,
         })
     }
 
@@ -718,6 +729,7 @@ impl Judgment {
                 .map(TreeDifference::line),
         );
         out.extend(self.notes.iter().map(|note| format!("  {note}; no pair of a statement is at its place")));
+        out.extend(self.left.iter().flat_map(|body| body.lines().map(|line| format!("  {line}"))));
         out
     }
 }
@@ -767,7 +779,7 @@ impl StatementJudgment {
 impl TreeDifference {
     /// [R149-4] The name of the body in the output: a body that a tree step removes has its old
     /// name.
-    fn shown(&self) -> &str {
+    pub(crate) fn shown(&self) -> &str {
         self.body.strip_suffix(crate::treebodies::REMOVED).unwrap_or(&self.body)
     }
 
@@ -845,6 +857,66 @@ mod tests {
             }],
             ..Fact::default()
         }
+    }
+
+    #[test]
+    fn a_graph_change_of_a_statement_that_the_judgment_does_not_print_shows_after_the_map_check() {
+        let report = StepReport {
+            compiled: Some(CompiledCauses {
+                differences: vec![difference("shop::price", lines(false, 3, 5), CauseClass::Direct, &[])],
+                ..CompiledCauses::default()
+            }),
+            flow: Some(crate::report::FlowReport {
+                bodies: vec![crate::report::FlowBody {
+                    name: "shop::price".into(),
+                    line: "graph changes: +1 call".into(),
+                    details: vec!["graph changes: +1 call".into(), "  + call `a`".into()],
+                    at: vec![
+                        Vec::new(),
+                        vec![crate::report::ChangePlace {
+                            old: false,
+                            file: "src/lib.rs".into(),
+                            bytes: (12, 13),
+                        }],
+                    ],
+                    ..crate::report::FlowBody::default()
+                }],
+                ..crate::report::FlowReport::default()
+            }),
+            ..StepReport::default()
+        };
+        let pair = |statement: usize, bytes: (usize, usize)| PairPlaces {
+            statements: vec![statement],
+            places: vec![lines(false, 4, 4)],
+            bytes: vec![bytes],
+            code: true,
+            ..PairPlaces::default()
+        };
+        let pairs = [pair(1, (10, 20)), pair(2, (30, 40))];
+        let judge = |statements: &[usize]| {
+            Judge {
+                report: &report,
+                pairs: &pairs,
+                statements,
+            }
+            .judgment()
+            .unwrap_or_default()
+            .lines()
+        };
+        // Statement 1 owns the change and is not printed: the change shows after the map check.
+        let text = judge(&[2]);
+        let at = text.iter().position(|line| line.starts_with("map check:")).unwrap_or(text.len());
+        assert_eq!(
+            text[at + 1..],
+            [
+                "  under no printed statement: `shop::price` (src/lib.rs:3): 1 line(s) of its diff",
+                "        + call `a`"
+            ]
+        );
+        // Negative: with each statement printed, the change shows under statement 1 only.
+        let text = judge(&[1, 2]);
+        assert_eq!(text.iter().filter(|line| line.contains("+ call `a`")).count(), 1);
+        assert!(text.iter().any(|line| line.trim_start() == "1 more under [1]"), "{text:?}");
     }
 
     #[test]

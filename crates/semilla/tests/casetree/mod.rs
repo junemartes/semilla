@@ -7,10 +7,10 @@
 //!   library: the signed lines of code under the statements of `semilla review` on the terminal
 //!   and in its Markdown (in `diff` code blocks) are the signed lines of code of the view that
 //!   `semilla step` prints, each as many times.
-//! - [R154-1] Each graph change of a body shows one time in the judgment of each statement of
-//!   `semilla verify`: under each statement of the body, the graph changes that it shows and the
-//!   count `N more under [S]` add up to the same total, and the statements show that total
-//!   together.
+//! - [R154-1] Each graph change of a body shows one time in the judgment of the step (`semilla
+//!   verify --json`): the graph change lines under the statements of the body and in the group
+//!   of the lines that no printed statement shows are the full list of the graph changes of the
+//!   body, each one time.
 //! - [R143-10] The runner does not compare the step with the file and the same step with no
 //!   intent file: a step with no tree intent file has no check (R144-1).
 
@@ -58,10 +58,11 @@ impl TreeCase<'_> {
             super::NO_WORKER.with(|flag| flag.set(true));
             let run = self.work.semilla(self.first, &args);
             super::NO_WORKER.with(|flag| flag.set(false));
-            let mut text = run?.all();
-            if reader == "verify" {
-                graph.extend(TreeCase::graph_problems(&text));
+            let run = run?;
+            if reader == "verify --json" {
+                graph.extend(TreeCase::graph_problems(&run.stdout));
             }
+            let mut text = run.all();
             if args[0] == "review" {
                 let markdown = std::fs::read_to_string(&md).unwrap_or_default();
                 review.extend(TreeCase::review_problems(self.step, &text, &markdown));
@@ -80,54 +81,83 @@ impl TreeCase<'_> {
         })
     }
 
-    /// [R154-1] The problems of the graph changes in the judgment of a text: a body whose
-    /// statements give different totals (the changes that a statement shows and the count of the
-    /// line `N more under`), or whose statements show the changes a different number of times
-    /// than that total.
-    fn graph_problems(text: &str) -> Vec<String> {
-        let mut statements: std::collections::BTreeMap<String, Vec<(usize, usize)>> = std::collections::BTreeMap::new();
-        let mut body = String::new();
-        let judgment = text.lines().skip_while(|line| !line.contains("judgment of each statement"));
-        for line in judgment
-            .take_while(|line| !line.trim_start().starts_with("map check:"))
-            .map(str::trim_start)
-        {
-            TreeCase::graph_line(line, &mut body, &mut statements);
-        }
-        statements
-            .into_iter()
-            .filter_map(|(body, counts)| {
-                let totals: Vec<usize> = counts.iter().map(|(own, more)| own + more).collect();
-                let shown: usize = counts.iter().map(|(own, _)| own).sum();
-                (totals.iter().any(|total| *total != shown)).then(|| {
-                    format!(
-                        "`semilla verify`: the statements of {body} show {shown} graph change line(s); the total under each statement: {totals:?}"
-                    )
-                })
-            })
+    /// [R154-1] The problems of the graph changes in the judgment of the JSON text of `semilla
+    /// verify --json`: for each body with a compiled difference in a statement, the graph change
+    /// lines under the statements and in the group of the lines that no printed statement shows
+    /// (`left`), with no mark `(with [S])`, are each line of the graph changes of the body in the
+    /// flow report (`differences[].graph`), each one time.
+    fn graph_problems(json: &str) -> Vec<String> {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
+            return vec!["`semilla verify --json` prints no JSON text".to_string()];
+        };
+        let steps = value["steps"].as_array().map_or(&[][..], Vec::as_slice);
+        steps
+            .iter()
+            .filter(|step| step["tree"]["judgment"].is_object())
+            .flat_map(|step| TreeCase::judgment_problems(&step["tree"]["judgment"], &step["step"]))
             .collect()
     }
 
-    /// Reads one line of the judgment: a `differs:` line starts a body under its statement, a
-    /// graph change line (`+`, `−`, `~`, or `moved` for a point that moves to a different body
-    /// of its item) and a line `N more under` add to the counts of that body.
-    fn graph_line(line: &str, body: &mut String, statements: &mut std::collections::BTreeMap<String, Vec<(usize, usize)>>) {
-        if line.starts_with('[') || line.starts_with("equal: ") {
-            body.clear();
-        }
-        if let Some(rest) = line.strip_prefix("differs: ") {
-            *body = rest.split("): ").next().unwrap_or(rest).to_string();
-            statements.entry(body.clone()).or_default().push((0, 0));
-        }
-        let Some(counts) = statements.get_mut(body.as_str()).and_then(|list| list.last_mut()) else {
-            return;
+    /// The problems of the graph changes of one judgment.
+    fn judgment_problems(judgment: &serde_json::Value, step: &serde_json::Value) -> Vec<String> {
+        let texts = |value: &serde_json::Value| -> Vec<String> {
+            value
+                .as_array()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .filter_map(|text| text.as_str().map(str::to_string))
+                .collect()
         };
-        let more = line.strip_suffix(char::is_whitespace).unwrap_or(line).split_once(" more under [");
-        match more.map(|(count, _)| count.parse::<usize>()) {
-            Some(Ok(count)) => counts.1 += count,
-            _ if ["+ ", "− ", "~ ", "moved "].iter().any(|sign| line.starts_with(sign)) => counts.0 += 1,
-            _ => {}
+        let statements = judgment["statements"].as_array().map_or(&[][..], Vec::as_slice);
+        let blocks: Vec<String> = statements
+            .iter()
+            .flat_map(|statement| texts(&statement["bodies"]))
+            .chain(texts(&judgment["left"]))
+            .collect();
+        let mut shown: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+        for block in &blocks {
+            TreeCase::shown_lines(block, &mut shown);
         }
+        let differences = judgment["differences"].as_array().map_or(&[][..], Vec::as_slice);
+        let mut problems: Vec<String> = differences
+            .iter()
+            .filter(|difference| difference["class"] == "Direct")
+            .filter_map(|difference| {
+                let body = difference["body"].as_str().unwrap_or_default();
+                let name = body.split("::{removed by the intent file}").next().unwrap_or(body);
+                let key = format!("`{name}` ({})", difference["place"].as_str().unwrap_or_default());
+                let mut full = texts(&difference["graph"]);
+                let mut lines = shown.remove(&key).unwrap_or_default();
+                full.sort();
+                lines.sort();
+                (full != lines)
+                    .then(|| format!("`semilla verify --json` step {step}: the judgment shows {lines:?} for {key}; its graph changes are {full:?}"))
+            })
+            .collect();
+        problems.extend(
+            shown.into_iter().filter(|(_, lines)| !lines.is_empty()).map(|(key, lines)| {
+                format!("`semilla verify --json` step {step}: {key} shows {lines:?} and has no compiled difference in a statement")
+            }),
+        );
+        problems
+    }
+
+    /// Adds the graph change lines of one text of a body to the lines of its key `` `NAME`
+    /// (PLACE)``: the lines after the first line that start with six spaces, with no indent of
+    /// the text (four spaces) and no mark `(with [S])`.
+    fn shown_lines(block: &str, shown: &mut std::collections::BTreeMap<String, Vec<String>>) {
+        let mut lines = block.lines();
+        let head = lines.next().unwrap_or_default();
+        let from = head.find('`').unwrap_or(0);
+        let key = head[from..].split("): ").next().unwrap_or_default();
+        let graph = lines
+            .filter_map(|line| line.strip_prefix("    "))
+            .filter(|line| line.starts_with("  "))
+            .map(|line| match line.rsplit_once(" (with [") {
+                Some((text, mark)) if mark.ends_with("])") => text.to_string(),
+                _ => line.to_string(),
+            });
+        shown.entry(format!("{key})")).or_default().extend(graph);
     }
 
     /// [R152-6] The problems of the review of the product: the signed lines of code of the
@@ -250,18 +280,23 @@ fn the_review_property_finds_a_missing_and_an_extra_line() {
 }
 
 #[test]
-fn the_graph_property_finds_a_list_under_two_statements() {
-    let one = "judgment of each statement (…):\n  [1] 1 body: 0 with equal compiled code, 1 with a compiled difference\n      differs: `f` (src/lib.rs:1): graph changes: +1 call\n          + call `g` (src/lib.rs:2)\n          + arrow call `g` (src/lib.rs:2) → return (src/lib.rs:3)\n";
-    let two = "  [2] 1 body: 0 with equal compiled code, 1 with a compiled difference\n      differs: `f` (src/lib.rs:1): graph changes: +1 call\n";
-    let tail = "  map check: 1 compiled difference(s)\n  + other (src/lib.rs:9)\n";
-    let split = format!(
-        "{}    1 more under [2]\n{two}          + arrow call `g` (src/lib.rs:2) → return (src/lib.rs:3)\n    1 more under [1]\n{tail}",
-        one.replace("          + arrow call `g` (src/lib.rs:2) → return (src/lib.rs:3)\n", "")
-    );
-    assert_eq!(TreeCase::graph_problems(&split), Vec::<String>::new());
-    // Negative: the same list under each of the two statements.
-    let repeated =
-        format!("{one}{two}          + call `g` (src/lib.rs:2)\n          + arrow call `g` (src/lib.rs:2) → return (src/lib.rs:3)\n{tail}");
-    let problems = TreeCase::graph_problems(&repeated);
-    assert!(problems.len() == 1 && problems[0].contains("show 4 graph change line(s)"), "{problems:?}");
+fn the_graph_property_compares_the_shown_lines_with_the_full_list() {
+    let judgment = |one: &str, two: &str| {
+        serde_json::json!({"steps": [{"step": 0, "tree": {"judgment": {
+            "statements": [{"bodies": [one]}, {"bodies": [two]}],
+            "differences": [{"body": "k::f", "place": "src/lib.rs:1", "class": "Direct",
+                "graph": ["  + call `g`", "  + arrow call `g` → return"]}],
+        }}}]})
+        .to_string()
+    };
+    let one = "`k::f` (src/lib.rs:1): graph changes: +1 call\n      + call `g` (with [2])\n    1 more under [2]";
+    let two = "`k::f` (src/lib.rs:1): graph changes: +1 call\n      + arrow call `g` → return\n    1 more under [1]";
+    assert_eq!(TreeCase::graph_problems(&judgment(one, two)), Vec::<String>::new());
+    // Negative: a lost line, also when each count loses it too.
+    let lost = "`k::f` (src/lib.rs:1): graph changes: +1 call";
+    let problems = TreeCase::graph_problems(&judgment(one.split("\n    1 more").next().unwrap_or(one), lost));
+    assert!(problems.len() == 1 && problems[0].contains("its graph changes are"), "{problems:?}");
+    // Negative: the full list under each of the two statements.
+    let full = "`k::f` (src/lib.rs:1): graph changes: +1 call\n      + call `g`\n      + arrow call `g` → return";
+    assert_eq!(TreeCase::graph_problems(&judgment(full, full)).len(), 1);
 }

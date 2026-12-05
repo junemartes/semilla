@@ -115,7 +115,7 @@ step 0  "the change"
         differs: `depot::cap` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `depot::tests::t_limit` (src/lib.rs:19): same structure: 1 changed condition; MIR changes
-              ~ branch `assert_eq!(limit(), 10)` → `assert_eq!(cap(), 20)` (src/lib.rs:-19, src/lib.rs:19)
+              ~ branch `assert_eq!(limit(), 10)` → `assert_eq!(cap(), 20)` (src/lib.rs:-19, src/lib.rs:19) (with [3])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         public API: `depot::cap` changes, and a different crate can use it (in `depot::cap`)
         public API: `depot::limit` changes, and a different crate can use it (in `depot::cap`)

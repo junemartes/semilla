@@ -71,12 +71,12 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::check` (src/lib.rs:3): same structure: 1 changed condition, 1 changed panic call; MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
             2 more under [2]
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::check` (src/lib.rs:3): same structure: 1 changed condition, 1 changed panic call; MIR changes
               ~ branch `value > 1` → `value > 2` (src/lib.rs:-3, src/lib.rs:4)
               ~ panic `assert!(value > 1)` → `assert!(value > 2)` (src/lib.rs:-3, src/lib.rs:4)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         macro call `assert!` at src/lib.rs:4 (old: src/lib.rs:3): expansion changed, after [2] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:4 --step 0`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

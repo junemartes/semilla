@@ -88,8 +88,8 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::count` (src/lib.rs:5): graph added: 5 points, 4 arrows
-              + entry (src/lib.rs:5)
-              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:7)
+              + entry (src/lib.rs:5) (with [2])
+              + arrow entry (src/lib.rs:5) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:7) (with [2])
             1 outside the changed lines:
               + return (src/lib.rs:8)
             6 more under [2]

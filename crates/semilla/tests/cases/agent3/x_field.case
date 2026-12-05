@@ -166,7 +166,7 @@ step 0  "the change"
     [1] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
         equal: `depot::a` (src/lib.rs:30): equivalent (proved by equal MIR)
         differs: `depot::b` (src/lib.rs:31): same structure: 1 changed check; MIR changes
-              ~ check `overflow: c.total * 2` → `overflow: c.sum * 3` (src/lib.rs:-31, src/lib.rs:31)
+              ~ check `overflow: c.total * 2` → `overflow: c.sum * 3` (src/lib.rs:-31, src/lib.rs:31) (with [2])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         public API: `depot::Cart::sum` changes, and a different crate can use it (src/lib.rs:29)
         public API: `depot::Cart::total` changes, and a different crate can use it (old src/lib.rs:29)

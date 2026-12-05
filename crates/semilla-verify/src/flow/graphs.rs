@@ -320,14 +320,14 @@ impl<'r> StepLines<'r> {
     fn flow_body(&self, result: &BodyResult, lines: &mut Lines) -> FlowBody {
         let first = &result.outcomes[0];
         let line = self.line(result);
-        let details = self.details(result);
+        let (details, at) = self.rows(&result.outcomes).into_iter().unzip();
         let list = places(first, lines);
         FlowBody {
             name: result.shown.clone(),
             place: result.place.clone(),
             line,
             details,
-            at: StepLines::at(result),
+            at,
             chart: first.chart.clone(),
             list,
         }
@@ -386,51 +386,33 @@ impl<'r> StepLines<'r> {
         line
     }
 
-    /// The detail lines of each result of one body.
-    fn details(&self, result: &BodyResult) -> Vec<String> {
-        let mut details = Vec::new();
-        for known in &result.outcomes {
-            let in_configs = if self.all_configs.len() > 1 {
-                format!(" (in {})", known.configs.join(", "))
-            } else {
-                String::new()
-            };
-            details.push(format!(
-                "{}{}{in_configs}",
-                known.word,
-                if known.summary.is_empty() {
-                    String::new()
-                } else {
-                    format!(": {}", known.summary)
-                }
-            ));
-            details.extend(
-                known
-                    .elements
-                    .iter()
-                    .flat_map(|element| element.details.iter().map(|line| format!("  {line}"))),
-            );
-        }
-        details
-    }
-
-    /// [R154-1] The places of each line of [`StepLines::details`], in the same order: none for a
-    /// result line, the places of the element for each line of an element.
-    fn at(result: &BodyResult) -> Vec<Vec<ChangePlace>> {
+    /// The detail lines of each result of one body, each with its places ([R154-1]): a result
+    /// line has none; each line of an element has the places of the element.
+    fn rows(&self, outcomes: &[Outcome]) -> Vec<(String, Vec<ChangePlace>)> {
         let place = |(side, (file, start, end)): &(usize, MirPlace)| ChangePlace {
             old: *side == 0,
             file: file.clone(),
             bytes: (*start, *end),
         };
-        result
-            .outcomes
+        outcomes
             .iter()
             .flat_map(|known| {
-                let elements = known
-                    .elements
-                    .iter()
-                    .flat_map(move |element| element.details.iter().map(move |_| element.places.iter().map(place).collect()));
-                std::iter::once(Vec::new()).chain(elements)
+                let in_configs = if self.all_configs.len() > 1 {
+                    format!(" (in {})", known.configs.join(", "))
+                } else {
+                    String::new()
+                };
+                let summary = if known.summary.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", known.summary)
+                };
+                let head = (format!("{}{summary}{in_configs}", known.word), Vec::new());
+                let elements = known.elements.iter().flat_map(move |element| {
+                    let places: Vec<ChangePlace> = element.places.iter().map(place).collect();
+                    element.details.iter().map(move |line| (format!("  {line}"), places.clone()))
+                });
+                std::iter::once(head).chain(elements)
             })
             .collect()
     }
@@ -537,4 +519,72 @@ fn body_checks(results: &[BodyResult]) -> Vec<crate::equiv::BodyCheck> {
             pairs: result.pairs.clone(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outcome(word: &str, configs: &[&str], elements: Vec<super::super::Element>) -> Outcome {
+        Outcome {
+            word: word.into(),
+            points: [0, 0],
+            summary: String::new(),
+            elements,
+            configs: configs.iter().map(|config| (*config).to_string()).collect(),
+            rank: FlowResult::Changes,
+            chart: None,
+        }
+    }
+
+    fn element(details: &[&str], places: Vec<(usize, MirPlace)>) -> super::super::Element {
+        super::super::Element {
+            places,
+            text: String::new(),
+            arrows: Vec::new(),
+            details: details.iter().map(|line| (*line).to_string()).collect(),
+            all: false,
+            point: None,
+            anchor: super::super::Anchor::default(),
+            parts: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn each_detail_line_has_the_places_of_its_element() {
+        let (a, b) = (String::from("a"), String::from("b"));
+        let configs: BTreeSet<&String> = [&a, &b].into_iter().collect();
+        let lines = StepLines {
+            full_step: String::new(),
+            all_configs: configs,
+            changed: Vec::new(),
+        };
+        let old = (0, ("src/lib.rs".to_string(), 3, 9));
+        let new = (1, ("src/lib.rs".to_string(), 4, 12));
+        let outcomes = [
+            outcome(
+                "graph changes",
+                &["a"],
+                vec![element(&["~ call", "+ arrow"], vec![old.clone(), new.clone()])],
+            ),
+            outcome("same structure", &["b"], vec![element(&["+ call"], vec![new])]),
+        ];
+        let rows = lines.rows(&outcomes);
+        let texts: Vec<&str> = rows.iter().map(|(line, _)| line.as_str()).collect();
+        assert_eq!(
+            texts,
+            ["graph changes (in a)", "  ~ call", "  + arrow", "same structure (in b)", "  + call"]
+        );
+        let counts: Vec<usize> = rows.iter().map(|(_, places)| places.len()).collect();
+        assert_eq!(counts, [0, 2, 2, 0, 1]);
+        assert_eq!(
+            rows[1].1[0],
+            ChangePlace {
+                old: true,
+                file: "src/lib.rs".into(),
+                bytes: (3, 9)
+            }
+        );
+        assert!(!rows[4].1[0].old);
+    }
 }

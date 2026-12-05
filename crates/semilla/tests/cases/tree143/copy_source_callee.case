@@ -111,9 +111,9 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::twice::total` (src/lib.rs:12): graph added: 5 points, 4 arrows
-              + entry (src/lib.rs:12)
-              + arrow entry (src/lib.rs:12) → call `shop::step` (src/lib.rs:13)
-              + return (src/lib.rs:14)
+              + entry (src/lib.rs:12) (with [3])
+              + arrow entry (src/lib.rs:12) → call `shop::step` (src/lib.rs:13) (with [3])
+              + return (src/lib.rs:14) (with [3])
             6 more under [3]
         public API: `shop::twice::total` changes, and a different crate can use it (in `shop::twice::total`)
         public API: `shop::twice::total` changes, and a different crate can use it (in `shop::twice::total`)

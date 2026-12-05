@@ -81,20 +81,20 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `shop::cost` (src/lib.rs:5): graph changes: +1 call, −1 branch, +2 arrows, −3 arrows; MIR changes
-              + call `shop::ship` (src/lib.rs:6)
-              + arrow call `shop::ship` (src/lib.rs:6) → check `overflow: base + 1` (src/lib.rs:7) (return)
-              − branch `w > 10` (src/lib.rs:-2)
-              − arrow branch `w > 10` (src/lib.rs:-2) → check `overflow: base + 1` (src/lib.rs:-3) (false)
-              − arrow branch `w > 10` (src/lib.rs:-2) → check `overflow: base + 1` (src/lib.rs:-3) (true)
-              + arrow entry (src/lib.rs:5) → call `shop::ship` (src/lib.rs:6)
-              − arrow entry (src/lib.rs:-1) → branch `w > 10` (src/lib.rs:-2)
+              + call `shop::ship` (src/lib.rs:6) (with [2])
+              + arrow call `shop::ship` (src/lib.rs:6) → check `overflow: base + 1` (src/lib.rs:7) (return) (with [2])
+              − branch `w > 10` (src/lib.rs:-2) (with [2])
+              − arrow branch `w > 10` (src/lib.rs:-2) → check `overflow: base + 1` (src/lib.rs:-3) (false) (with [2])
+              − arrow branch `w > 10` (src/lib.rs:-2) → check `overflow: base + 1` (src/lib.rs:-3) (true) (with [2])
+              + arrow entry (src/lib.rs:5) → call `shop::ship` (src/lib.rs:6) (with [2])
+              − arrow entry (src/lib.rs:-1) → branch `w > 10` (src/lib.rs:-2) (with [2])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `shop::ship` (src/lib.rs:1): graph added: 3 points, 3 arrows
-              + entry (src/lib.rs:1)
-              + arrow entry (src/lib.rs:1) → branch `w > 20` (src/lib.rs:2)
-              + branch `w > 20` (src/lib.rs:2)
-              + arrow branch `w > 20` (src/lib.rs:2) → return (src/lib.rs:3) (false)
-              + arrow branch `w > 20` (src/lib.rs:2) → return (src/lib.rs:3) (true)
+              + entry (src/lib.rs:1) (with [2])
+              + arrow entry (src/lib.rs:1) → branch `w > 20` (src/lib.rs:2) (with [2])
+              + branch `w > 20` (src/lib.rs:2) (with [2])
+              + arrow branch `w > 20` (src/lib.rs:2) → return (src/lib.rs:3) (false) (with [2])
+              + arrow branch `w > 20` (src/lib.rs:2) → return (src/lib.rs:3) (true) (with [2])
             1 outside the changed lines:
               + return (src/lib.rs:3)
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

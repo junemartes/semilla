@@ -77,10 +77,10 @@ step 0  "the change"
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 call, +2 arrows, −2 arrows; MIR changes
               + call `depot::scaled::<4>` (src/lib.rs:2)
               + arrow call `depot::scaled::<4>` (src/lib.rs:2) → return (src/lib.rs:3) (return)
-              − call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2)
-              − arrow call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2) → return (src/lib.rs:-3) (return)
+              − call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2) (with [2])
+              − arrow call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2) → return (src/lib.rs:-3) (return) (with [2])
               + arrow entry (src/lib.rs:1) → call `depot::scaled::<4>` (src/lib.rs:2)
-              − arrow entry (src/lib.rs:-1) → call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2)
+              − arrow entry (src/lib.rs:-1) → call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2) (with [2])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::scaled` (src/lib.rs:5): + instance scaled::<4>

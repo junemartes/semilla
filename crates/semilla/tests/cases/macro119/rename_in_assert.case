@@ -113,12 +113,12 @@ step 0  "the change"
     [1] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
         equal: `probe::first` (src/lib.rs:6): equivalent (proved by equal MIR)
         differs: `probe::tests::empty_list` (src/lib.rs:15): graph changes: +1 call, 1 changed condition, 1 changed panic call, +2 arrows, −1 arrow; MIR changes
-              + call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16)
-              + arrow call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16) → call `probe::first` (src/lib.rs:16) (return)
-              ~ branch `assert_eq!(first(&[]), Err(OldError::Empty), "an empty list")` → `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:-16, src/lib.rs:16)
-              ~ panic `assert_eq!(first(&[]), Err(OldError::Empty), "an empty list")` → `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:-16, src/lib.rs:16)
-              + arrow entry (src/lib.rs:15) → call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16)
-              − arrow entry (src/lib.rs:-15) → call `probe::first` (src/lib.rs:-16)
+              + call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16) (with [2], [3])
+              + arrow call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16) → call `probe::first` (src/lib.rs:16) (return) (with [2], [3])
+              ~ branch `assert_eq!(first(&[]), Err(OldError::Empty), "an empty list")` → `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:-16, src/lib.rs:16) (with [2], [3])
+              ~ panic `assert_eq!(first(&[]), Err(OldError::Empty), "an empty list")` → `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:-16, src/lib.rs:16) (with [2], [3])
+              + arrow entry (src/lib.rs:15) → call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16) (with [2], [3])
+              − arrow entry (src/lib.rs:-15) → call `probe::first` (src/lib.rs:-16) (with [2], [3])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         public API: `probe::NewError` changes, and a different crate can use it (in `<probe::NewError as core::cmp::PartialEq>::eq`, `<probe::NewError as core::fmt::Debug>::fmt`)
         public API: `probe::OldError` changes, and a different crate can use it (in `<probe::NewError as core::cmp::PartialEq>::eq`, `<probe::NewError as core::fmt::Debug>::fmt`)

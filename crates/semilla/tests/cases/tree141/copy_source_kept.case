@@ -96,9 +96,9 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `shop::b::x` (src/lib.rs:11): graph added: 5 points, 4 arrows
-              + entry (src/lib.rs:11)
-              + arrow entry (src/lib.rs:11) → call `core::slice::<impl [u8]>::len` (src/lib.rs:12)
-              + return (src/lib.rs:13)
+              + entry (src/lib.rs:11) (with [2])
+              + arrow entry (src/lib.rs:11) → call `core::slice::<impl [u8]>::len` (src/lib.rs:12) (with [2])
+              + return (src/lib.rs:13) (with [2])
             6 more under [2]
         differs: `shop::b::y` (src/lib.rs:14): graph added: 5 points, 4 arrows
               + entry (src/lib.rs:14)

@@ -76,7 +76,7 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::quote` (src/lib.rs:1): same structure: 1 changed condition, 1 changed check; MIR changes
-              ~ branch `t > 100` → `total >= 100` (src/lib.rs:-3, src/lib.rs:3)
+              ~ branch `t > 100` → `total >= 100` (src/lib.rs:-3, src/lib.rs:3) (with [2])
               ~ check `overflow: t - 5` → `overflow: total - 5` (src/lib.rs:-3, src/lib.rs:3)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference

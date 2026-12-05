@@ -151,10 +151,10 @@ step 0  "the change"
     [2] no code: no pair of the statement is in Rust code
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         spotlight: inactive code: no checked configuration compiles the code (`#[cfg(test)]` at src/lib.rs:5) (src/lib.rs:10)
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [5] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
     [6] no code: no pair of the statement is in Rust code

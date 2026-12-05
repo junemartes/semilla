@@ -1,0 +1,124 @@
+note: R154-1: statement 1 removes a call and statement 2 adds a call at its place; the compare gives a removed call and an added call, each at the place of its own statement: each shows under its statement, with no second owner
+must_match: accepted: step 0
+must_match: 3 more under \[2\]
+must_match: 3 more under \[1\]
+must_not_match: \(with \[
+must_not_match: outside the changed lines
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn one(v: u32) -> u32 {
+    v.wrapping_add(1)
+}
+
+pub fn second_function(v: u32) -> u32 {
+    v.wrapping_add(2)
+}
+
+pub fn keep(v: u32) -> u32 {
+    v.wrapping_mul(3)
+}
+
+pub fn run(x: u32) -> u32 {
+    one(x);
+    keep(x)
+}
+=== new src/lib.rs
+pub fn one(v: u32) -> u32 {
+    v.wrapping_add(1)
+}
+
+pub fn second_function(v: u32) -> u32 {
+    v.wrapping_add(2)
+}
+
+pub fn keep(v: u32) -> u32 {
+    v.wrapping_mul(3)
+}
+
+pub fn run(x: u32) -> u32 {
+    second_function(x);
+    keep(x)
+}
+=== new .semilla/intent/step.intent
+step "Run calls the second function." {
+    remove { one(x); }
+    add { second_function(x); } before { keep(x) }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 1; removed 1; moved 0; copied 0
+  changed lines by unit: added 1, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 1, remove 1); lines: new 1, removed 1, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Run calls the second function."
+  [1] remove { one(x); }  (removed 1)
+  [2] add { second_function(x); } before { keep(x) }  (new 1)
+
+step "Run calls the second function."
+  [1] remove { one(x); }
+      - src/lib.rs:14 fn run
+      -   14  one(x);
+  [2] add { second_function(x); } before { keep(x) }
+      + src/lib.rs:14 fn run
+      +   14  second_function(x);
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 1, remove 1); lines: new 1, removed 1, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Run calls the second function."
+    [1] remove { one(x); }  (removed 1)
+    [2] add { second_function(x); } before { keep(x) }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::run` (src/lib.rs:13): graph changes: +1 call, −1 call, +2 arrows, −2 arrows; MIR changes
+              − call `k::one` (src/lib.rs:-14)
+              − arrow call `k::one` (src/lib.rs:-14) → call `k::keep` (src/lib.rs:-15) (return)
+              − arrow entry (src/lib.rs:-13) → call `k::one` (src/lib.rs:-14)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            3 more under [2]
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::run` (src/lib.rs:13): graph changes: +1 call, −1 call, +2 arrows, −2 arrows; MIR changes
+              + call `k::second_function` (src/lib.rs:14)
+              + arrow call `k::second_function` (src/lib.rs:14) → call `k::keep` (src/lib.rs:15) (return)
+              + arrow entry (src/lib.rs:13) → call `k::second_function` (src/lib.rs:14)
+            3 more under [1]
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ change set
+└─ ~ step 0 "Run calls the second function."
+   ├─ ~ [1] remove { one(x); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:13-16 fn run -> src/lib.rs:13-16 fn run
+   │  └─ − removed src/lib.rs:14-14 stmt `one(x);`
+   └─ ~ [2] add { second_function(x); } before { keep(x) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:13-16 fn run -> src/lib.rs:13-16 fn run
+      └─ + added src/lib.rs:14-14 stmt `second_function(x);`
+

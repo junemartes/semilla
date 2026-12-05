@@ -87,25 +87,25 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::part` (src/lib.rs:6): graph added: 4 points, 4 arrows
-              + entry (src/lib.rs:6)
-              + arrow entry (src/lib.rs:6) → branch `a > 9` (src/lib.rs:7)
-              + branch `a > 9` (src/lib.rs:7)
-              + arrow branch `a > 9` (src/lib.rs:7) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10) (false)
-              + arrow branch `a > 9` (src/lib.rs:7) → return (src/lib.rs:11) (true)
+              + entry (src/lib.rs:6) (with [2])
+              + arrow entry (src/lib.rs:6) → branch `a > 9` (src/lib.rs:7) (with [2])
+              + branch `a > 9` (src/lib.rs:7) (with [2])
+              + arrow branch `a > 9` (src/lib.rs:7) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10) (false) (with [2])
+              + arrow branch `a > 9` (src/lib.rs:7) → return (src/lib.rs:11) (true) (with [2])
               + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10)
               + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10) → return (src/lib.rs:11) (return)
             1 outside the changed lines:
               + return (src/lib.rs:11)
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 call, +2 arrows, −4 arrows; MIR changes
-              + call `depot::part` (src/lib.rs:2)
-              + arrow call `depot::part` (src/lib.rs:2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:3) (return)
-              − branch `a > 9` (src/lib.rs:-2)
-              − arrow branch `a > 9` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-2) (false)
-              − arrow branch `a > 9` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-3) (true)
+              + call `depot::part` (src/lib.rs:2) (with [2])
+              + arrow call `depot::part` (src/lib.rs:2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:3) (return) (with [2])
+              − branch `a > 9` (src/lib.rs:-2) (with [2])
+              − arrow branch `a > 9` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-2) (false) (with [2])
+              − arrow branch `a > 9` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-3) (true) (with [2])
               − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-2)
               − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-3) (return)
-              + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:2)
-              − arrow entry (src/lib.rs:-1) → branch `a > 9` (src/lib.rs:-2)
+              + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:2) (with [2])
+              − arrow entry (src/lib.rs:-1) → branch `a > 9` (src/lib.rs:-2) (with [2])
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::part` (src/lib.rs:6): graph added: 4 points, 4 arrows

@@ -185,9 +185,9 @@ step 0  "the change"
             19 more under [2], [4], [6]
     [6] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::probe` (src/lib.rs:4): graph changes: +2 branches, +1 call, +1 check, +1 panic, −1 branch, −1 call, −1 for, +9 arrows, −7 arrows; MIR changes
-              + branch `d > 1` (src/lib.rs:12)
-              + arrow branch `d > 1` (src/lib.rs:12) → for `dirs()` (src/lib.rs:10) (false)
-              + arrow branch `d > 1` (src/lib.rs:12) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:13) (true)
+              + branch `d > 1` (src/lib.rs:12) (with [7])
+              + arrow branch `d > 1` (src/lib.rs:12) → for `dirs()` (src/lib.rs:10) (false) (with [7])
+              + arrow branch `d > 1` (src/lib.rs:12) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:13) (true) (with [7])
             21 more under [2], [4], [5]
     [7] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::probe` (src/lib.rs:4): graph changes: +2 branches, +1 call, +1 check, +1 panic, −1 branch, −1 call, −1 for, +9 arrows, −7 arrows; MIR changes
