@@ -680,19 +680,27 @@ impl Judgment {
     /// The lines of the judgment in the output of a reader, with no indent.
     #[must_use]
     pub fn lines(&self) -> Vec<String> {
-        let count = |class: CauseClass| self.differences.iter().filter(|difference| difference.class == class).count();
         let mut out = vec![
             "judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):".to_string(),
         ];
         out.extend(self.statements.iter().flat_map(StatementJudgment::lines));
-        out.push(format!(
+        out.extend(self.tail());
+        out
+    }
+
+    /// The lines of the judgment after the statements: the line of the map check, one line for
+    /// each compiled difference that is not in a statement, and the notes at no pair.
+    #[must_use]
+    pub fn tail(&self) -> Vec<String> {
+        let count = |class: CauseClass| self.differences.iter().filter(|difference| difference.class == class).count();
+        let mut out = vec![format!(
             "map check: {} compiled difference(s): {} in a statement, {} indirect, {} with no cause in the source; {} mismatch(es)",
             self.differences.len(),
             count(CauseClass::Direct),
             count(CauseClass::Indirect),
             count(CauseClass::Build),
             count(CauseClass::Unknown)
-        ));
+        )];
         out.extend(
             self.differences
                 .iter()
@@ -726,17 +734,23 @@ impl StatementJudgment {
     /// for each body; `[2] no code: …` for a statement with no pair in Rust code.
     fn lines(&self) -> Vec<String> {
         let head = format!("  [{}] {}", self.number, self.head());
-        let equal = self.equal.iter().map(|body| format!("      equal: {body}"));
+        std::iter::once(head)
+            .chain(self.details().into_iter().map(|line| format!("      {line}")))
+            .collect()
+    }
+
+    /// The lines of the judgment under its head, with no indent: `equal: BODY` for each body
+    /// with equal compiled code, `differs: BODY` and the lines of its graph for each body with
+    /// a compiled difference, and each note.
+    #[must_use]
+    pub fn details(&self) -> Vec<String> {
+        let equal = self.equal.iter().map(|body| format!("equal: {body}"));
         let differs = self.bodies.iter().flat_map(|body| {
             let mut lines = body.lines();
-            let first = lines.next().map(|line| format!("      differs: {line}"));
-            first
-                .into_iter()
-                .chain(lines.map(|line| format!("      {line}")))
-                .collect::<Vec<String>>()
+            let first = lines.next().map(|line| format!("differs: {line}"));
+            first.into_iter().chain(lines.map(str::to_string)).collect::<Vec<String>>()
         });
-        let notes = self.notes.iter().map(|note| format!("      {note}"));
-        std::iter::once(head).chain(equal).chain(differs).chain(notes).collect()
+        equal.chain(differs).chain(self.notes.iter().cloned()).collect()
     }
 }
 

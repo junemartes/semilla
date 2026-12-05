@@ -3,6 +3,10 @@
 //! - [R138-8] Each reader of the stored step prints no statement of the typed form to paste, no
 //!   `new_construct`, no proposal of Semilla, no node "mapped by Semilla", and no line "no intent
 //!   file".
+//! - [R152-6] The review of the product prints each changed line of the review view of the
+//!   library: the signed lines of code under the statements of `semilla review` on the terminal
+//!   and in its Markdown (in `diff` code blocks) are the signed lines of code of the view that
+//!   `semilla step` prints, each as many times.
 //! - [R143-10] The runner does not compare the step with the file and the same step with no
 //!   intent file: the graph compare pairs the points of a body by the pairs of the file (R142-1),
 //!   and a body that a statement lists has the equal-MIR check (R143-1), so the two runs differ
@@ -26,13 +30,16 @@ const READERS: &str = "status|status --verbose|expand --step 0|verify|verify --j
 pub(super) struct TreeCase<'w> {
     pub(super) work: &'w mut Work,
     pub(super) first: &'w Path,
+    /// The output of the accepted step: it holds the review view of the library.
+    pub(super) step: &'w str,
 }
 
 impl TreeCase<'_> {
-    /// [R138-8] The problems of the output of each reader.
-    pub(super) fn reader_problems(&mut self) -> Result<Vec<String>, String> {
+    /// [R138-8] The problems of the output of each reader, and [R152-6] the problems of the
+    /// lines of the review.
+    pub(super) fn reader_problems(&mut self) -> Result<(Vec<String>, Vec<String>), String> {
         let md = self.first.join("review.md");
-        let mut problems = Vec::new();
+        let (mut problems, mut review) = (Vec::new(), Vec::new());
         for reader in READERS.split('|') {
             let args: Vec<String> = reader
                 .split_whitespace()
@@ -43,7 +50,9 @@ impl TreeCase<'_> {
             super::NO_WORKER.with(|flag| flag.set(false));
             let mut text = run?.all();
             if args[0] == "review" {
-                text.push_str(&std::fs::read_to_string(&md).unwrap_or_default());
+                let markdown = std::fs::read_to_string(&md).unwrap_or_default();
+                review.extend(TreeCase::review_problems(self.step, &text, &markdown));
+                text.push_str(&markdown);
             }
             problems.extend(
                 TreeCase::typed_lines(&text)
@@ -51,7 +60,51 @@ impl TreeCase<'_> {
                     .map(|line| format!("`semilla {reader}` prints `{line}`")),
             );
         }
-        Ok(problems)
+        Ok((problems, review))
+    }
+
+    /// [R152-6] The problems of the review of the product: the signed lines of code of the
+    /// terminal text and of the `diff` blocks of the Markdown differ from those of the view of
+    /// the library in the output of the step.
+    fn review_problems(step: &str, terminal: &str, markdown: &str) -> Vec<String> {
+        let view = step.split_once("\nreview view:\n").map_or("", |(_, view)| view);
+        let mut fenced = false;
+        let diff_blocks = markdown.lines().filter(|line| {
+            let fence = line.starts_with("```");
+            let open = fence && line.trim_start_matches('`') == "diff";
+            fenced = (fenced || open) && !(fenced && fence);
+            fenced && !fence
+        });
+        let expected = TreeCase::signed(view.lines());
+        [("the terminal text", TreeCase::signed(terminal.lines())), ("the Markdown", TreeCase::signed(diff_blocks))]
+            .into_iter()
+            .filter(|(_, lines)| *lines != expected)
+            .map(|(form, lines)| {
+                let missing = expected.iter().find(|line| !lines.contains(line));
+                let extra = lines.iter().find(|line| !expected.contains(line));
+                format!(
+                    "`semilla review --md` prints in {form} {} signed lines of code, the view of the step {}; the first missing: {missing:?}; the first extra: {extra:?}",
+                    lines.len(),
+                    expected.len()
+                )
+            })
+            .collect()
+    }
+
+    /// The signed lines of code of a text (`+  12  CODE`, `-   3 [1][2]  CODE`) with no indent,
+    /// sorted: two lists compare as multisets.
+    fn signed<'t>(lines: impl Iterator<Item = &'t str>) -> Vec<String> {
+        let mut found: Vec<String> = lines
+            .map(str::trim_start)
+            .filter(|line| {
+                let rest = line.strip_prefix(['+', '-']).map_or("", str::trim_start);
+                let digits = rest.chars().take_while(char::is_ascii_digit).count();
+                digits > 0 && rest[digits..].chars().next().is_none_or(|c| c == ' ')
+            })
+            .map(str::to_string)
+            .collect();
+        found.sort();
+        found
     }
 
     /// [R142-6] The problem of a check of the stored step that runs the syntax match of Semilla:
@@ -125,4 +178,21 @@ fn the_reader_property_finds_each_typed_line() {
     let code = "  + arrow check `overflow: n += s.len() as u32` (src/lib.rs:10) → return (ok)\n[1] replace { s.push(x); } => { s.push(y); }\n";
     assert_eq!(TreeCase::typed_lines(code), Vec::<String>::new());
     assert!(TreeCase::has_paste("  s.rewritten(\"f(a)\", \"x\");"));
+}
+
+#[test]
+fn the_review_property_finds_a_missing_and_an_extra_line() {
+    let step = "accepted\n\nreview view:\nstep \"s\"\n  [1] rewrite { 2 } => { 3 }\n      -    2  a(2)\n      +    2 [1][2]  a(3)\n";
+    let terminal = "step 0  \"s\"\n    [1] rewrite { 2 } => { 3 }\n        -    2  a(2)\n        +    2 [1][2]  a(3)\n          + check `x` (src/lib.rs:2)\nresult: accepted\n";
+    let markdown = "#### `[1]`\n\n```diff\n-    2  a(2)\n+    2 [1][2]  a(3)\n```\n\n```text\n+    9  other\n```\n";
+    assert_eq!(TreeCase::review_problems(step, terminal, markdown), Vec::<String>::new());
+    // Negative: a line that the Markdown leaves out, and a line twice on the terminal.
+    let short = markdown.replace("+    2 [1][2]  a(3)\n", "");
+    let twice = format!("{terminal}    +    2 [1][2]  a(3)\n");
+    let problems = TreeCase::review_problems(step, &twice, &short);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert!(
+        problems[0].contains("the terminal text 3 signed lines") && problems[1].contains("first missing: Some(\"+    2 [1][2]  a(3)\")"),
+        "{problems:?}"
+    );
 }

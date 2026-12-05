@@ -27,6 +27,7 @@ const CHECKS: &[&str] = &[
     "same_result",
     "reader",
     "typed_reader",
+    "review_lines",
     "no_syntax_match",
     "index",
     "stored_path",
@@ -1136,10 +1137,18 @@ fn tree_case(work: &mut Work, case: &Case, (first, step): (&Path, &Run), mut tex
         if status.code != 0 {
             work.fail("reader", format!("`semilla status` after the step fails:\n{}", status.text()));
         }
-        let mut tree = casetree::TreeCase { work: &mut *work, first };
-        let (readers, matched) = (tree.reader_problems()?, tree.match_problems()?);
+        let output = step.all();
+        let mut tree = casetree::TreeCase {
+            work: &mut *work,
+            first,
+            step: &output,
+        };
+        let ((readers, review), matched) = (tree.reader_problems()?, tree.match_problems()?);
         for problem in readers {
             work.fail("typed_reader", problem);
+        }
+        for problem in review {
+            work.fail("review_lines", problem);
         }
         for problem in matched {
             work.fail("no_syntax_match", problem);

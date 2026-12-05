@@ -17719,3 +17719,44 @@ Date: 2026-12-05.
 - A body that only moves with no statement above it in its file (a call whose place moves by an edit in a macro definition) has the class with no "moved by".
 - R128-16 (the record texts of a macro call) stays after R151-2 for a body with no position digest.
 - Not built in this part: the sites of a changed order of generic parameters (the two ignored end-to-end tests stay ignored), the causes of a `use` line or a reused name and the "public API" line by the resolved paths, and the rest of the partner rule (149.3, 149.4).
+
+## 152. The review of the product prints the lines of each statement
+
+Date: 2026-12-05.
+
+**The defect.** `semilla step` printed the review view of the library in full. `semilla review` printed on the terminal only the result line. Its Markdown printed no part of the tree intent file: no frame, no statement, no line. The UI data gave the frame as text and the pairs as places, with no line. So a reviewer who used the review command or the UI did not see, under a statement, the code that it changes.
+
+### 152.1 The definitions as built
+
+1. [R152-1] **The form of a tree step holds the view of the library, cut at each statement.** `TreeForm::view` is a list of `ViewBlock` (`semilla_core::treeform`): for each statement, in the order of the view, the lines before it (a blank line, the sentence of a step, a scope) and its lines (its head, also on more lines, and each line under it), as the library prints them. `ViewBlock::cut` takes the text of the view and its frame: the contents name the statements in the order of the view, and the head line of a statement is `[N] TEXT` after its indent. The blocks hold each line of the view after the frame, in its order. The product writes no second printer of lines: each line of a block is a line of `Verdict::review_with`.
+2. [R152-2] **The review of a step: each statement with its lines, then its judgment.** `TreeForm::review_lines` gives the frame (the head and the contents), then each block with the judgment of its statement under its lines (`judgment: HEAD` and the lines of `StatementJudgment::details`, at the indent of the lines of the statement), then the line of the map check and each difference that is not in a statement (`Judgment::tail`). A result with no compiled level ends with the line of R138-7.
+3. [R152-3] **`semilla review` prints the review of each step on the terminal** (`StepsReview::text`), in the order of the steps (`step N  "INTENT"` and the lines of R152-2), before the other lines. `--full` folds no removed line (`ViewFold::Carried`; with `--md` it also adds the change tree, the flow views, and the sources); `--folded` gives the short form (`ViewFold::Large`). With a fold other than the default, the command runs the check of the library again on the stored trees of each tree step (`App::tree_view`). The stored data has the default view.
+4. [R152-4] **The Markdown has the part "Review by statement"** after the summary and before the groups. For each tree step: the head of the view in a text block; the contents as a list, each statement a link to its heading with the counts of its lines; then each statement as an anchor `step-S-statement-N` and a heading with its first line, its lines in a `diff` code block (the indent of the view taken off, so a sign starts each line of code and a web page colors it), and its judgment (the head, then the details in a text block). The map check ends the part of the step.
+5. [R152-5] **The UI data gives each statement with its lines.** `ChangeSetSummary::statements` (`/api/changeset`) is a list of `StatementView`: the step, the number, the head, the lines before it, the head and the details of the judgment, and each line (`ViewLine`): its text, its sign (`+`, `-`, a space; empty for a place or a note), its side (a `-` line and a removed place are old), its file (the file of its side in the last place line above it) and its number, and the marks of its statements. The page shows this list first in the view of the change set ("Review by statement"): each statement as an open block with its head, the chip of its judgment, its lines (a sign colors the line), and the details of its judgment. The view by group and the change tree stay.
+6. [R152-6] **The property of the review of the product.** For each accepted case with a tree intent file, the case runner runs `semilla review --md` and compares the signed lines of code (`+ N CODE`, `- N CODE`) as multisets: those of the view in the output of the step, those of the terminal text, and those of the `diff` blocks of the Markdown must be equal. With the property of the view lines of the library (each changed line prints exactly one time, under its statement), each changed line is one time in the terminal text and one time in the Markdown, under a statement.
+
+### 152.2 The tests
+
+- `semilla-core` (`treeform.rs`): the cut keeps each line of a view with two steps, a scope, and a statement on two lines, in its order; the review lines put the judgment under the lines of its statement and the map check at the end.
+- `semilla-ui` (`tests/statements.rs`, `statements.rs`): the data of `/api/changeset` (the sign, the side, the file, the number, and the marks of a line; a place and a `see` line are no line of code), the page script (the statements come before the facts and the groups), and the Markdown (the links of the contents, the anchors, the `diff` block, the judgment, the map check; no part with no tree intent file). The UI is checked by its data and the text of its script, not by a view in a browser.
+- The case runner (`casetree`): the property R152-6 on each accepted case with a tree intent file (the check `review_lines`), and a unit test of the property with a missing and an extra line.
+- No expected text of a case changes: no case runs `semilla review` as a command of its expected text, and the text of `status` and `verify` does not change.
+
+### 152.3 The measure
+
+Three pull requests of the open set (the smallest accepted one, a mid one, and the largest), one step each, `semilla review --md` after the full background check (before → now):
+
+| Pull request | changed lines | terminal lines | Markdown lines | statements with their lines | time of the command |
+|---|---|---|---|---|---|
+| a small one | 262 | 6 → 789 | 40 → 907 | 0 → 8 of 8 | 0.1 → 0.7 s |
+| a mid one | 529 | 6 → 2,263 | 44 → 3,467 | 0 → 117 of 117 | 3.3 → 0.6 s |
+| a large one | 1,456 | 7 → 2,898 | 42 → 4,052 | 0 → 122 of 122 | 1.9 → 0.7 s |
+
+The time is one run on a shared machine: the command reads the stored review data and prints it.
+
+### 152.4 Limits
+
+- The product cuts the text of the view of the library; the library gives no list of the lines of each statement. The UI reads the sign, the number, the marks, and the file of a line from its text (`ViewLine`).
+- The HTML report (`review --html`) has no part "Review by statement".
+- The terminal text of `semilla review` before the UI holds each line of the review: a large change set prints thousands of lines.
+- The judgment of a body that more than one statement changes prints under each of them.

@@ -23,6 +23,7 @@ pub mod fixture;
 pub mod graph;
 pub mod review;
 pub mod search;
+pub mod statements;
 pub mod summary;
 
 pub use ctx::Ctx;

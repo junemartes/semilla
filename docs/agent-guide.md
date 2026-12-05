@@ -72,7 +72,9 @@ checked configurations only. See `README.md` for the list in the root manifest.
   the step. `semilla expand --step N` prints the full text of a step. `semilla expand --macros`
   prints each macro call whose expanded code differs.
 - `semilla review [COMMIT] --md FILE` writes the report for the reviewer. Write the file outside
-  the repository.
+  the repository. The terminal, the report, and the UI show each statement with the lines that it
+  changes (the review view of `semilla step`) and its judgment, in the order of the steps.
+  `--full` prints each removed line too; `--folded` folds large new code.
 - `semilla ui` opens the review UI. `semilla verify` checks the session.
 
 ## The MCP server

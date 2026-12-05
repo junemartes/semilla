@@ -152,6 +152,9 @@ pub struct ChangeSetSummary {
     /// the note of design 58.4.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment_line: Option<String>,
+    /// [R152-5] Each statement of each step with a tree intent file, with its lines and its
+    /// judgment: the first view of the change set.
+    pub statements: Vec<crate::statements::StatementView>,
     pub groups: Vec<GroupSummary>,
 }
 
@@ -365,6 +368,7 @@ pub fn changeset(ctx: &Ctx, review: &ReviewFile) -> ChangeSetSummary {
         comment_line: report
             .comment_count_line()
             .map(|line| format!("{line}. {}", semilla_core::report::COMMENT_NOTE)),
+        statements: crate::statements::StatementView::of(report),
         groups,
     }
 }
