@@ -1,0 +1,143 @@
+step "An `add` can hold inner statements: a `$x` of its NEW is a hole that an inner `move { OLD } to $x` fills with old code." {
+    file "crates/semilla-transform/src/intent.rs" {
+        in enum Op {
+            replace { Add { $..f } } => { Add { $..f, inner: Vec<Entry> } }
+            doc variant Add
+        }
+        in fn inner in impl { Op } {
+            wrap { Op::MoveComment { inner, .. } } => { … | Op::Add { inner, .. } }
+        }
+        // The kind of a hole target, so that `move_into` can tell it from an item.
+        add const HOLE_KIND
+        in fn op in impl { Parser } {
+            add { inner: Vec::new() } after { at: Some(at) }
+        }
+        in fn add in impl { Parser } {
+            replace { &self } => { &mut self }
+            add { let (inner, end) = self.inner(end)?; }
+            rewrite { Op::Add { $new, $at } } => { Op::Add { $new, $at, inner } }
+        }
+        in fn move_op in impl { Parser } {
+            // Parses `move { OLD } to $x` with its inner statements as a move into the hole `$x`.
+            add { if self.is(next, "to") && self.is(next + 1, "$") { … } }
+        }
+    }
+    file "crates/semilla-transform/src/into.rs" {
+        in fn move_into in impl { Eval<'_> } {
+            // A target of the hole kind goes to `move_to_hole`.
+            add { if let [hole] = into && hole.kind == crate::intent::HOLE_KIND { … } }
+        }
+        // Runs the inner statements of an `add` with the holes of its one site; more sites is an error.
+        add fn fill_holes
+        // Takes the one site of OLD away and fills the hole of the `add` with it as a slot move.
+        add fn move_to_hole
+    }
+    file "crates/semilla-transform/src/eval.rs" {
+        in struct Eval { add { pub(crate) add_holes: … } }
+        in fn new in impl { Eval<'a> } { add { add_holes: Vec::new() } }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in fn scan_stmt in impl { Trees } {
+            in arm { Op::Add { new, .. } } {
+                add { inner } after { new }
+                add { self.scan(inner); } after { if let Some(name) = Trees::item_head(&new.text) { … } }
+            }
+        }
+    }
+}
+
+step "The code of `add` takes the inner statements, and its site search binds the holes of NEW when there are inner statements." {
+    file "crates/semilla-transform/src/place.rs" {
+        add { Entry } after { Anchor, Block }
+        in fn add in impl { Eval<'_> } {
+            rewrite { at: $t } => { (at, inner): ($t, &[Entry]) }
+            add { let holes = if inner.is_empty() { Holes::RunsOnly } else { Holes::Text }; }
+            rewrite { anchored_site(new, anchor, ctx) } => { anchored_site(new, anchor, ctx, holes) }
+            rewrite { add_sites(new, ctx) } => { add_sites(new, ctx, holes) }
+            add { self.fill_holes(inner, &found, ctx)?; }
+        }
+    }
+    file "crates/semilla-transform/src/addsite.rs" {
+        in fn add_sites in impl { Eval<'_> } {
+            add { holes: Holes } after { ctx: &[Place] }
+            replace { Holes::RunsOnly } => { holes }
+        }
+        in fn anchored_site in impl { Eval<'_> } {
+            add { holes: Holes } after { ctx: &[Place] }
+            rewrite { add_sites(new, ctx) } => { add_sites(new, ctx, holes) }
+        }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in arm { Op::Add { new, at } } {
+            add { inner } after { at }
+            wrap { at.as_ref() } => { (…, inner) }
+        }
+    }
+    file "crates/semilla-transform/src/texts.rs" {
+        in fn move_comment in impl { Eval<'_> } {
+            wrap { Some(at) } => { (…, &[]) }
+        }
+    }
+}
+
+step "An added node under plain comment lines that stay keeps those lines and writes only its new comment lines." {
+    // Finds the old comment lines at the head of the text of an `add` and keeps them in place of the copy.
+    add file "crates/semilla-transform/src/keptcomment.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod keptcomment; }
+    }
+    file "crates/semilla-transform/src/eval.rs" {
+        in struct Eval { add { pub(crate) heads: … } }
+        in fn new in impl { Eval<'a> } { add { heads: Vec::new() } }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in fn evaluate in impl { Outcome } { add { eval.kept_heads(); } }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        add { use crate::keptcomment::Head; }
+        in fn add_found in impl { Eval<'_> } {
+            replace { &self } => { &mut self }
+            add { let full = text.len(); }
+            add { let node = src.tokens.toks[lo].start - start; }
+            // A head when no other code changed the text and the text has comment lines above the node.
+            add { let kept_head = … ; }
+            add { self.heads.extend(kept_head); }
+        }
+    }
+}
+
+step "The origin of a new comment unit that starts with a kept old unit is that old unit." {
+    file "crates/semilla-transform/src/trace.rs" {
+        in fn provs in impl { Build<'_> } {
+            in stmt { let units = … } { replace { resolve } => { |range| Build::kept_head(map, (&old, &trace.segs), range).unwrap_or_else(|| resolve(range)) } }
+        }
+        add fn kept_head
+    }
+}
+
+step "A statement that a move puts into the block of a `wrap`, before the wrapped code, leaves the wrapped code at the end of the `…`." {
+    file "crates/semilla-transform/src/extract.rs" {
+        in fn wrap in impl { Eval<'_> } {
+            // The comment above `let inside` now stands above the new `let texts`.
+            comment "A plain comment above the wrapped node has two places" => ""
+            add { let texts: Vec<String> = … ; }
+            in stmt { let inside = … } { wrap { new } => { (…, &texts) } }
+        }
+        in fn wrap_node in impl { Eval<'_> } {
+            doc fn wrap_node
+            rewrite { new: $t } => { (new, old): ($t, &[String]) }
+            // True when the `…` holds more than the old code and ends with its tokens.
+            add { let ends = … ; }
+            add { let bind = crate::pattern::Bind { … }; }
+        }
+    }
+}
+
+step "Tests and the docs of the crate describe the two new forms and the kept comment rule." {
+    add file "crates/semilla-transform/src/tests_part36.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part36; }
+    }
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+}

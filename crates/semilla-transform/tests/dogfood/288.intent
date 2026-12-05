@@ -1,0 +1,142 @@
+step "A leaf of a use tree with no braces is a list element, so a pattern fits it and it is at the place of a leaf of the top group." {
+    file "crates/semilla-transform/src/elems.rs" {
+        // new: the token range of the one leaf of `use a::b::C;` (`C`, `C as D`, `*`)
+        in impl { Els } { add fn use_leaf after { fn child … } }
+        in fn child in impl { Els } {
+            add { let leaf = Els::use_leaf(src, child); } after { let attr = …; }
+            in let element { replace { $a || attr } => { $a || attr || leaf.is_some() } }
+            in let { (lo, hi) } { wrap { src.tok_range(child) } => { leaf.unwrap_or_else(|| …) } }
+            replace { child.as_node().cloned() } => { child.as_node().filter(|_| leaf.is_none()).cloned() }
+        }
+        in fn place in impl { Els } {
+            add { if el.kind == SyntaxKind::USE_TREE && el.node.is_none() { … } } after { let el = &self.list[at]; }
+        }
+    }
+    file "crates/semilla-transform/src/pattern.rs" {
+        in fn accepts in impl { Matcher<'a> } {
+            add { let shape = shape || self.src.is_bare_use_leaf(lo, hi); } before { (shape && …).then_some(hi) }
+        }
+    }
+}
+
+step "A new scope in use names a use item by the start of its tree, and the braces of the tree do not count in the name." {
+    file "crates/semilla-transform/src/intent.rs" {
+        doc const LOCAL_KINDS
+        in const LOCAL_KINDS { add { "use" } after { "arm" } }
+        in fn local_or_target in impl { Parser } {
+            replace { kind == "let" } => { matches!(kind, "let" | "use") }
+        }
+    }
+    file "crates/semilla-transform/src/scope.rs" {
+        in fn locals in impl { ItemScope } {
+            add { "use" => … } after { "arm" => … }
+            add comment "// A `use` item is a statement of this kind also outside a block." before { _ => … }
+            in arm { _ } { wrap { ast::Stmt::cast(…).filter(…).map(|_| node.clone()) } => { ….or_else(|| ast::Use::cast(node.clone()).map(|_| node.clone())) } }
+        }
+        in fn named in impl { ItemScope } {
+            add { if self.kind == "use" || name.starts_with("use ") { … } } after { if !crate::intent::LOCAL_KINDS.contains(&self.kind) { … } }
+        }
+        in fn label in impl { ItemScope } {
+            replace { self.kind != "let" } => { !matches!(self.kind, "let" | "use") }
+        }
+    }
+}
+
+step "The braces of a use group follow the count of its leaves: an add next to a bare leaf makes a group, and a remove from a group of two takes the braces away." {
+    add file "crates/semilla-transform/src/usegroup.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod usegroup; } after { mod trace; }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn remove in impl { Eval<'_> } {
+            add { let cuts = …; } before { Ok((…)) }
+            replace { vec![Eval::cut(place, (start, end), id)] } => { cuts.into_iter().map(|range| Eval::cut(place, range, id)).collect() }
+        }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        in fn add_found in impl { Eval<'_> } {
+            add { let group = …; } before { let parts = …; }
+            in let parts {
+                wrap { parts } => { (…, brace) }
+                wrap { Eval::join(old, point, comma, Part::Text(text)) } => { match group { Some((parts, brace)) => (parts, Some(brace)), None => (…, None), } }
+            }
+            add { let braces = …; } after { edit.claim = claim; }
+            replace { vec![edit] } => { std::iter::once(edit).chain(braces).collect() }
+        }
+    }
+}
+
+step "The coarse rule shows the form of a leaf for a whole replace of a use item: an add next to a kept leaf, in the scope of the use item." {
+    file "crates/semilla-transform/src/coarse.rs" {
+        in fn statements in impl { Finer<'_> } {
+            add { if let Some(leaves) = self.use_leaves(…) { … } } after { let gap = …; }
+        }
+        // new: an add of new leaves next to a kept leaf (after it, or before it at the start of the group)
+        in impl { Finer<'_> } { add fn use_leaves before { pub(crate) fn scope … } }
+        doc fn scope in impl { Finer<'_> }
+        in fn scope in impl { Finer<'_> } {
+            add { let item = …; }
+            add { if let Some(tree) = item … }
+        }
+    }
+}
+
+step "The tests cover the leaves of a use tree, the scope, the braces, and the coarse form; two old tests take the new braces and the new pairs." {
+    add file "crates/semilla-transform/src/tests_part35.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod tests_part35; } after { mod tests_part34; }
+    }
+    file "crates/semilla-transform/src/tests_part10.rs" {
+        in fn an_extract_whose_pattern_fits_an_element_and_a_node_fits_two_sites {
+            text "use m::{F};" => "use m::F;"
+            add comment "// A group that loses all leaves but one loses its braces (`usegroup.rs`)." before { new: "use m::{F};\n\nfn g(e: m::E) -> F {\n    e.f()\n}\n" }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part20.rs" {
+        in fn a_hole_that_keeps_a_use_name_is_no_removed_pair {
+            text "moved src/lib.rs:1 item `use std::collections: …` > use-leaf `BTreeMap` -> src/lib.rs:1 item `use std::collections: …` > expr `BTreeMap` by 1" => "kept src/lib.rs:1 item `use std::collections: …` > use-leaf `BTreeMap` -> src/lib.rs:1 item `use std::collections: …` > use-leaf `BTreeMap`"
+            add comment "// The one leaf with no braces is a use-leaf too: the hole keeps it at its place." before { let moved = …; }
+            comment "is a removed leaf and new code" => "// Control: a name that the statement writes again is one unit of the two old leaves and\n// the one new leaf (a coarse unit: the leaf has equal tokens)."
+            text "removed src/lib.rs:1 item `use std::collections: …` > use-leaf `BTreeMap`" => "group 2 to 1 src/lib.rs:1 use-leaf `BTreeMap` … use-leaf `BTreeSet` -> src/lib.rs:1 item `use std::collections: …` > use-leaf `BTreeMap`"
+        }
+    }
+}
+
+step "The guide names the scope of a use item, and the README describes part 35." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
+
+step "The dogfood rows and the cases that wrote a whole use item have the finer form; the expected texts of the cases name each leaf of a use tree." {
+    file "crates/semilla-transform/tests/dogfood/192.intent" changed
+    file "crates/semilla-transform/tests/dogfood/200.intent" changed
+    file "crates/semilla-transform/tests/dogfood/205.intent" changed
+    file "crates/semilla-transform/tests/dogfood/215.intent" changed
+    file "crates/semilla-transform/tests/dogfood/218.intent" changed
+    file "crates/semilla-transform/tests/dogfood/229.intent" changed
+    file "crates/semilla-transform/tests/dogfood/246.intent" changed
+    file "crates/semilla-transform/tests/dogfood/250.intent" changed
+    file "crates/semilla-transform/tests/dogfood/258.intent" changed
+    file "crates/semilla-transform/tests/dogfood/265.intent" changed
+    file "crates/semilla-transform/tests/dogfood/271.intent" changed
+    file "crates/semilla-transform/tests/dogfood/273.intent" changed
+    file "crates/semilla/tests/cases/adverse/m_use_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/move_docs_changed.case" changed
+    file "crates/semilla/tests/cases/causes120/reexport_path_only.case" changed
+    file "crates/semilla/tests/cases/causes124/instance_lines_other_file.case" changed
+    file "crates/semilla/tests/cases/causes124/use_line_alloc_signature.case" changed
+    file "crates/semilla/tests/cases/causes124/use_line_same_target.case" changed
+    file "crates/semilla/tests/cases/comments/table_changed.case" changed
+    file "crates/semilla/tests/cases/cover/lib_to_target.case" changed
+    file "crates/semilla/tests/cases/judge145/module_readd.case" changed
+    file "crates/semilla/tests/cases/kinds123/inner_use_same_target_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/inner_use_trait_call.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_names_change_control.case" changed
+    file "crates/semilla/tests/cases/macro119/added_tests_five.case" changed
+    file "crates/semilla/tests/cases/macro119/test_body_moves.case" changed
+    file "crates/semilla/tests/cases/map102/use_line_changes_target.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target_inner.case" changed
+    file "crates/semilla/tests/cases/tree143/use_retarget_control.case" changed
+    file "crates/semilla/tests/cases/tree143/use_trait_retarget.case" changed
+}
