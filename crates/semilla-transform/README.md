@@ -2328,6 +2328,10 @@ by chance.
   other parts of the entry is a part of it. Before, the parse went on at `file` in
   `move const N in file "A" to file "B" { remove { pub(crate) } }`, so the block became the
   entry `file "B" { … }`, with an answer for a statement that the writer did not write.
+- **An error names the range that it does not check:** the place where the parse goes on is a
+  choice by the layout of the file, so the message of each error ends with that place ("no
+  statement is checked from there to the `remove` at line 7", or "to the end of its block").
+  Each token of the file is thus in an entry with an answer, or in the range that an error names.
 - **An error in a body that no evaluation reads** (`Eval::report_errors`): the body of an
   `add file` that is false, the inner statements of a statement that does not apply. Each
   parse error of the file (`Entry::errors`) is an error of the result. The statements there

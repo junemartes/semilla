@@ -1,5 +1,5 @@
-//! The tests of part 41: each entry of an intent file has an answer, a true statement gives
-//! the right file, and the view of lines with more than one statement.
+//! The tests of part 41: each entry of an intent file has an answer, and a true statement
+//! gives the right file.
 
 use std::collections::BTreeMap;
 
@@ -42,6 +42,22 @@ impl Trees {
         .check();
         (verdict.accepted(), verdict.report().to_string())
     }
+}
+
+/// An error names the place where the check reads on: a second statement on the line of an
+/// entry that does not parse is in the range that the error names.
+#[test]
+fn an_error_names_the_range_that_has_no_answer() {
+    let trees = Trees::lib("fn q() {}\n\nfn r() {}\n", "fn r() {}\n");
+    let (accepted, report) = trees.check("move fn q to file \"src/x.rs\"   remove fn q\nremove fn r\n");
+    assert!(!accepted, "{report}");
+    assert!(
+        report.contains("no statement is checked from there to the `remove` at line 2"),
+        "{report}"
+    );
+    let (accepted, report) = trees.check("remove fn q\nmove fn q to file \"src/x.rs\"   remove fn r\n");
+    assert!(!accepted, "{report}");
+    assert!(report.contains("no statement is checked from there to the end of its block"), "{report}");
 }
 
 /// `in let mut NAME` names the `let` of the binding NAME, as `in let NAME` does.

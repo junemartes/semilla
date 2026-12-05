@@ -407,7 +407,12 @@ impl Parser {
                             self.line(hi.saturating_sub(1))
                         ),
                     ),
-                    None => (next, message),
+                    // Each token of the file is in an entry with an answer or in the range that an
+                    // error names.
+                    None => (
+                        next,
+                        format!("{message}; no statement is checked from there to {}", self.resume(next, hi)),
+                    ),
                 };
                 entries.push(Entry::Error { line, message });
                 next
@@ -426,6 +431,14 @@ impl Parser {
         let starts = |at: usize| STARTS.contains(&toks.toks[at].text.as_str()) && (self.line(at) != self.line(at - 1) || self.is(at - 1, "}"));
         let after = std::iter::successors(Some(next(i)), |at| Some(next(*at)));
         after.take_while(|at| *at < hi).find(|at| self.is(*at, ";") || starts(*at)).unwrap_or(hi)
+    }
+
+    /// The words that name the token where the parse goes on after an error.
+    fn resume(&self, next: usize, hi: usize) -> String {
+        match self.src.tokens.toks.get(next).filter(|_| next < hi) {
+            Some(tok) => format!("the `{}` at line {}", tok.text, self.line(next)),
+            None => "the end of its block".to_string(),
+        }
     }
 
     fn line(&self, i: usize) -> usize {

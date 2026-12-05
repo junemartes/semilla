@@ -2,10 +2,11 @@
 //!
 //! A leaf of a `use` tree is a list element also when the tree has one leaf and no braces
 //! (`use a::B;`). An `add` of a leaf next to such a leaf makes the group: `{` before the old
-//! leaf, the new leaf after or before it with its `,`, and `}` after it. A `remove` of a leaf
-//! from a group of two leaves takes the braces away when the leaf that stays is a plain path
-//! (no `self`, no `*`, no group of its own): `use a::{B, C};` becomes `use a::B;`. So the braces
-//! follow the count of the leaves, as an end `,` follows the place of an element.
+//! leaf, the new leaf after or before it with its `,`, and `}` after it. After each statement
+//! of a scope, a group that keeps one plain leaf (no `self`, no `*`, no group of its own) and
+//! gets no new leaf loses its braces: `use a::{B, C, D};` with two removed leaves becomes
+//! `use a::B;`. So the braces follow the count of the leaves of the result, as an end `,`
+//! follows the place of an element.
 
 use std::collections::BTreeMap;
 
