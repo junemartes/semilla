@@ -1,9 +1,6 @@
-//! The derived facts (design 22.5).
-//!
-//! A fact is the difference in one part of a paired entity: the type of a field, a new member, a
-//! parameter, the return type, a visibility, an attribute. The diff determines it, so the agent
-//! writes no claim. The mechanism is generic: each edit of an entity part that no claim explains
-//! becomes (a part of) one fact. A body edit is never a fact.
+//! The attributes of an item (the `derive` list, the name of an attribute, the attributes of a
+//! new item), the words of the facts of doc tests and of inactive code, and the note of the
+//! configuration of a body.
 
 use semilla_syntax::tt::{Delimiter, TokenStream, TokenTree};
 
@@ -159,6 +156,7 @@ fn no_spotlight_attribute(name: &str) -> bool {
     semilla_core::names::attribute_no_mir(name) || name == "derive"
 }
 
+/// True for the name of an attribute of a lint tool (`clippy::`, `diagnostic::`, `rustfmt::`).
 pub(crate) fn is_lint_tool(name: &str) -> bool {
     ["clippy::", "diagnostic::", "rustfmt::"].iter().any(|prefix| name.starts_with(prefix))
 }

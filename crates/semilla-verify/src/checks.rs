@@ -529,146 +529,6 @@ pub(crate) fn find_indexed(
         .map(|item| item.path.clone())
 }
 
-/// Adds the `impl` blocks of each moved type to the rename map (batch 5x, part B): a block of
-/// the old module with the moved type as its self type, when the block is not in the old module
-/// after the step and a block with the same name is in the new module. The methods of a trait
-/// impl follow their block. The diff then compares each block with its moved block, and an
-/// edit in a block stays an edit.
-pub fn moved_impls(step: &Step, before: &Workspace, after: &Workspace, renames: &mut Renames) {
-    use semilla_syntax::ItemKind;
-    for claim in step.claims.iter().filter(|claim| claim.op == "move-item") {
-        let Some((at, to)) = claim.at.as_ref().zip(claim.arg_str("to")) else {
-            continue;
-        };
-        let new_path = full_path(&at.item, to);
-        let (old_module, new_module, name) = (parent(&at.item), parent(&new_path), last_segment(&at.item));
-        let is_type = before
-            .items
-            .get(&at.item)
-            .is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type));
-        if !is_type || old_module == new_module || name != last_segment(&new_path) {
-            continue;
-        }
-        let start = format!("{old_module}::impl ");
-        let blocks: Vec<(String, String)> = before
-            .items
-            .values()
-            .filter(|item| item.kind == ItemKind::Impl)
-            .filter_map(|item| {
-                let tail = item.path.strip_prefix(&start)?;
-                // The owner of the block: `Name`, or `<Name as Trait>`. A twin has a suffix `#N`.
-                let owner = tail
-                    .rsplit_once('#')
-                    .filter(|(_, number)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
-                    .map_or(tail, |(owner, _)| owner);
-                let own = owner == name
-                    || owner
-                        .strip_prefix('<')
-                        .and_then(|rest| rest.strip_prefix(name))
-                        .is_some_and(|rest| rest.starts_with(" as "));
-                let moved = format!("{new_module}::impl {tail}");
-                (own && !after.items.contains_key(&item.path) && after.items.get(&moved).is_some_and(|found| found.kind == ItemKind::Impl))
-                    .then(|| (owner.to_string(), tail.to_string()))
-            })
-            .collect();
-        for (owner, tail) in blocks {
-            renames
-                .items
-                .entry(format!("{start}{tail}"))
-                .or_insert_with(|| format!("{new_module}::impl {tail}"));
-            if owner.starts_with('<') {
-                let methods = format!("{old_module}::{owner}::");
-                for path in before.items.keys().filter(|path| path.starts_with(&methods)) {
-                    renames
-                        .items
-                        .entry(path.clone())
-                        .or_insert_with(|| format!("{new_module}::{}", &path[old_module.len() + 2..]));
-                }
-            }
-        }
-    }
-}
-
-/// Builds the renames of a step from its identity claims.
-///
-/// # Panics
-/// Does not panic: the guard of the `rewrite-item` arm makes sure that the claim has the argument `new`.
-pub fn renames(step: &Step, before: &Workspace) -> Renames {
-    let mut renames = Renames::default();
-    for claim in &step.claims {
-        let Some(at) = &claim.at else { continue };
-        match claim.op.as_str() {
-            "rename" | "move-item" => {
-                let Some(to) = claim.arg_str("to") else { continue };
-                let new_path = full_path(&at.item, to);
-                let old_name = last_segment(&at.item);
-                let new_name = last_segment(&new_path);
-                renames.items.insert(at.item.clone(), new_path.clone());
-                // A field: the uses follow at the field positions only (not a local variable).
-                if before
-                    .items
-                    .get(&at.item)
-                    .is_some_and(|item| item.kind == semilla_syntax::ItemKind::Field)
-                {
-                    if old_name != new_name {
-                        renames.fields.push((old_name.to_string(), new_name.to_string()));
-                    }
-                    continue;
-                }
-                // A trait method: the methods of the impls of the trait follow. The MIR names of
-                // the impl methods are `<Type as crate::Trait>::method`, so the map also has the
-                // key `crate::Trait>::method` for the body compare.
-                let owner = parent(&at.item);
-                if claim.op == "rename"
-                    && before.items.get(owner).is_some_and(|item| item.kind == semilla_syntax::ItemKind::Trait)
-                    && owner == parent(&new_path)
-                {
-                    let trait_name = last_segment(owner);
-                    for path in before.items.keys().filter(|path| impl_method_of(path, trait_name, old_name)) {
-                        renames
-                            .items
-                            .insert(path.clone(), format!("{}{new_name}", &path[..path.len() - old_name.len()]));
-                    }
-                    renames.items.insert(format!("{owner}>::{old_name}"), format!("{owner}>::{new_name}"));
-                }
-                // The methods, the fields, and the variants of a renamed type follow the type.
-                for path in before.items.keys().filter(|path| is_child(path, &at.item)) {
-                    renames.items.insert(path.clone(), format!("{new_path}{}", &path[at.item.len()..]));
-                }
-                if old_name != new_name {
-                    renames.idents.push((None, old_name.to_string(), new_name.to_string()));
-                }
-            }
-            // A rewrite under a new path: the references follow the new path, like a rename.
-            "rewrite-item" if claim.arg_str("new").is_some() => {
-                let new_path = full_path(&at.item, claim.arg_str("new").unwrap());
-                if new_path != at.item {
-                    renames.items.insert(at.item.clone(), new_path.clone());
-                    let (old_name, new_name) = (last_segment(&at.item), last_segment(&new_path));
-                    if old_name != new_name {
-                        renames.idents.push((None, old_name.to_string(), new_name.to_string()));
-                    }
-                }
-            }
-            "rename-local" => {
-                let Some(to) = claim.arg_str("to") else { continue };
-                // Design 52.2: the map of a local needs a sure binding.
-                let sure = |old: &String| {
-                    before
-                        .items
-                        .get(&at.item)
-                        .is_some_and(|item| crate::sites::sure_binding(before, item, old))
-                };
-                if let Some(old) = rename_local_from(before, claim, at).filter(sure) {
-                    renames.idents.push((Some(at.item.clone()), old, to.to_string()));
-                }
-            }
-            _ => {}
-        }
-    }
-    renames
-}
-
 /// The new items that a claim declares (they can exist on the "after" side only).
 #[must_use]
 pub fn declared_new_items(claim: &Claim) -> Vec<String> {
@@ -679,17 +539,6 @@ pub fn declared_new_items(claim: &Claim) -> Vec<String> {
         "add-item" => claim.at.iter().map(|at| at.item.clone()).collect(),
         _ => Vec::new(),
     }
-}
-
-/// True if `path` is the method `method` of an impl of a trait with the last name `trait_name`:
-/// `module::<Type as path::Trait>::method`.
-fn impl_method_of(path: &str, trait_name: &str, method: &str) -> bool {
-    let Some(owner) = path.strip_suffix(method).and_then(|rest| rest.strip_suffix(">::")) else {
-        return false;
-    };
-    owner
-        .rsplit_once(" as ")
-        .is_some_and(|(_, tr)| last_segment(tr.split('<').next().unwrap_or(tr)) == trait_name)
 }
 
 /// `to` can be a full path, or a new last segment for the same parent. For a field
@@ -843,11 +692,6 @@ pub(crate) fn last_segment(path: &str) -> &str {
     last.rsplit_once('.').map_or(last, |(_, field)| field)
 }
 
-/// The parent path (the module of an item), or the empty text.
-fn parent(path: &str) -> &str {
-    path.rsplit_once("::").map_or("", |(parent, _)| parent)
-}
-
 /// The variable name of a `let` statement (without `mut` and a type).
 fn local_name(workspace: &Workspace, at: &Anchor) -> Option<String> {
     let node = semilla_syntax::resolve_node(workspace, at)?;
@@ -921,9 +765,11 @@ pub fn check(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> 
     let mut outcome = match claim.op.as_str() {
         "rewrite-item" => check_rewrite(context, claim),
         "rename" | "move-item" => check_rename(context, claim),
-        // The step has no edit: an op that explains the edits at its anchor explains nothing.
-        "add-item" | "remove-item" | "change-signature" | "edit-doc" | "swap-operands" => Outcome::new(ClaimStatus::Empty),
-        "extract-function" | "inline-function" => check_across(claim),
+        // The step has no edit: an op that explains the edits at its anchor explains nothing. Each
+        // one waits for the edits of the step.
+        "add-item" | "remove-item" | "change-signature" | "edit-doc" | "swap-operands" | "extract-function" | "inline-function" => {
+            Outcome::new(ClaimStatus::Empty)
+        }
         // The compound ops first: `add-arm`, `add-else`, and `add-else-if` are not new statements.
         "remove-if" => check_remove_if(context, claim),
         "add-else" | "add-else-if" | "remove-else" | "add-arm" | "remove-arm" | "move-arm" | "change-loop-kind" | "delete-statement" => {
@@ -988,6 +834,8 @@ fn check_rename(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) 
     outcome
 }
 
+/// `rename-local`: the old and the new name of a local must be sure bindings (design 52.2). The
+/// claim waits for a rename map of the locals: with none, it explains no edit (`Empty`).
 fn check_rename_local(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let Some(old) = rename_local_from(context.before, claim, at) else {
@@ -1014,25 +862,6 @@ fn check_rename_local(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &C
             "`{name}` is not a sure binding in `{}`: the name can be a use of a constant, a static, a variant, or a struct",
             at.item
         ));
-    }
-    let before = context.before.items.get(&at.item).map_or_default(|item| item.text.clone());
-    if context.renames.apply(&at.item, &before) == before {
-        return Outcome::new(ClaimStatus::Empty);
-    }
-    let mut outcome = Outcome::verified("N0");
-    outcome.self_evident = true;
-    outcome.before = Some(old);
-    outcome.after = Some(to.to_string());
-    outcome
-}
-
-/// `extract-function` and `inline-function`: an item appears (or goes), and a region of the
-/// function changes. The step has no edit, so the claim explains nothing.
-fn check_across(claim: &Claim) -> Outcome {
-    let at = claim.at.as_ref().unwrap();
-    if claim.op == "extract-function" {
-        let new = full_path(&at.item, claim.arg_str("new").unwrap());
-        return Outcome::malformed(format!("the new function `{new}` does not exist after the step"));
     }
     Outcome::new(ClaimStatus::Empty)
 }
@@ -1077,7 +906,7 @@ fn check_remove_if(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Clai
             path: at.path.clone(),
         };
         let actual = semilla_syntax::resolve_node(context.after, &after_anchor).map(|n| n.text.clone());
-        if actual != Some(context.renames.apply(&at.item, &kept.children[0].text)) {
+        if actual.as_ref() != Some(&kept.children[0].text) {
             return Outcome::refuted(format!("the expression after the step is not the `{keep}` branch"));
         }
         return Outcome::new(ClaimStatus::Empty);
@@ -1105,13 +934,12 @@ fn check_remove_if(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Clai
     ) else {
         return Outcome::malformed(format!("no block around `{at}`"));
     };
-    let apply = |text: &str| context.renames.apply(&at.item, text);
     let mut expected: Vec<String> = Vec::new();
     for (position, child) in old_block.children.iter().enumerate() {
         if position == index {
-            expected.extend(branch.children.iter().map(|c| apply(&c.text)));
+            expected.extend(branch.children.iter().map(|c| c.text.clone()));
         } else {
-            expected.push(apply(&child.text));
+            expected.push(child.text.clone());
         }
     }
     let actual: Vec<String> = new_block.children.iter().map(|c| c.text.clone()).collect();
@@ -1229,7 +1057,8 @@ fn check_macro_input(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Cl
 }
 
 /// `rewrite-item`: a free edit of a whole item, with an optional new path. It explains every edit
-/// of the item. The reviewer sees the old and the new item side by side.
+/// of the item. The reviewer sees the old and the new item side by side. The claim waits for the
+/// edits of the step: with none, it explains no edit (`Empty`).
 fn check_rewrite(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let new = claim.arg_str("new").map_or_else(|| at.item.clone(), |new| full_path(&at.item, new));
@@ -1246,16 +1075,7 @@ fn check_rewrite(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim)
     if claim.arg_str("note").is_none_or(|note| note.trim().len() < 10) {
         return Outcome::malformed("`rewrite-item` needs a `note` that says why the item is rewritten as a whole");
     }
-    let mut outcome = Outcome::new(ClaimStatus::Empty);
-    // With `new`, the name map pairs the old and the new item. Equal text means a pure move or
-    // rename, which is an identity claim, not a rewrite.
-    if new != at.item {
-        outcome.hint = Some(format!(
-            "`{}` has the same text at `{new}`: this is a move or a rename, not a rewrite. Remove the claim. Semilla derives the move or the rename.",
-            at.item
-        ));
-    }
-    outcome
+    Outcome::new(ClaimStatus::Empty)
 }
 
 /// An item and the local items that it calls, directly or indirectly (from the syntax calls).

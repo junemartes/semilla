@@ -776,14 +776,6 @@ pub struct BodyChanges {
     pub points: [usize; 2],
 }
 
-/// True if the item has no body node on each side that has it: a `const`, a `static`, an
-/// associated constant, a type with a constant in its declaration. Its MIR bodies are parts of
-/// its declaration (R71.2-1: the unit is the whole item; R61.15-1 before batch 11c).
-fn no_body_node(item: &str, old_item: &str, sides: [&Workspace; 2]) -> bool {
-    let found = [sides[0].items.get(old_item), sides[1].items.get(item)];
-    found.iter().any(Option::is_some) && found.iter().flatten().all(|found| found.body.is_none())
-}
-
 /// One result of a body in one or more configurations.
 struct Outcome {
     /// `same graph`, `same structure`, `graph changes`, `graph added`, …
@@ -821,9 +813,6 @@ struct BodyResult {
     shown: String,
     place: String,
     edit: bool,
-    /// [R124-9] The entry of a rename whose site is in the body (the site table of the rename
-    /// map): with no other edit in the body, the rename is its only edit.
-    renamed: Option<String>,
     /// The distinct outcomes, the worst first.
     outcomes: Vec<Outcome>,
     /// The constants that the body reads with a changed value (design 64, part D).

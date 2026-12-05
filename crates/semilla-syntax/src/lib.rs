@@ -30,7 +30,7 @@ pub mod tree;
 pub mod tt;
 
 pub use compiled::own_name;
-pub use diff::{Renames, SiteCount};
+pub use diff::Renames;
 pub use load::{BodyItem, BodyItems, CodeFile, CrateInfo, Item, ItemKind, MacroModule, Target, Workspace};
 pub use tree::Node;
 
@@ -321,16 +321,6 @@ mod tests {
             ["a", "date", "<T as fmt::Display>", "fmt"]
         );
         assert_eq!(split_path("a"), ["a"]);
-    }
-
-    #[test]
-    fn renames_reach_inside_groups() {
-        let mut renames = Renames::default();
-        renames.idents.push((None, "len".into(), "count".into()));
-        assert_eq!(
-            renames.apply("x", "input [len ..] . get (len) + lens + len_2"),
-            "input [count ..] . get (count) + lens + len_2"
-        );
     }
 
     #[test]

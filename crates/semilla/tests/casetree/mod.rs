@@ -8,16 +8,11 @@
 //!   and in its Markdown (in `diff` code blocks) are the signed lines of code of the view that
 //!   `semilla step` prints, each as many times.
 //! - [R143-10] The runner does not compare the step with the file and the same step with no
-//!   intent file: the graph compare pairs the points of a body by the pairs of the file (R142-1),
-//!   and a body that a statement lists has the equal-MIR check (R143-1), so the two runs differ
-//!   by design where the run with no file uses the syntax match of Semilla.
+//!   intent file: a step with no tree intent file has no check (R144-1).
 
 use std::path::Path;
 
 use super::Work;
-
-/// The words of a timing line of a syntax match of Semilla: no check of a step prints them.
-const MATCH_RUNS: &str = "the syntax match of Semilla";
 
 /// The words that a reader of a step with a tree intent file never prints, joined by `|`.
 const TYPED_WORDS: &str = "new_construct|proposed by Semilla|mapped by Semilla|no intent file";
@@ -105,21 +100,6 @@ impl TreeCase<'_> {
             .collect();
         found.sort();
         found
-    }
-
-    /// [R142-6] The problem of a check of the stored step that runs the syntax match of Semilla:
-    /// `semilla verify` with the timing lines has no count of it.
-    pub(super) fn match_problems(&mut self) -> Result<Vec<String>, String> {
-        super::TIMED.with(|flag| flag.set(true));
-        let run = self.work.semilla(self.first, &["verify".to_string()]);
-        super::TIMED.with(|flag| flag.set(false));
-        let run = run?;
-        Ok(run
-            .stderr
-            .lines()
-            .filter(|line| line.starts_with("[timing]") && line.contains(MATCH_RUNS))
-            .map(|line| format!("a check of a step with a tree intent file runs the syntax match of Semilla: {line}"))
-            .collect())
     }
 
     /// The lines of a text with a word of the typed form or a statement to paste.

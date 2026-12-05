@@ -39,7 +39,6 @@ fn empty_data() -> UiData {
         flows: Vec::new(),
         graph: semilla_core::view::WorkspaceGraph::default(),
         sources: std::collections::BTreeMap::default(),
-        fact_sources: std::collections::BTreeMap::default(),
     }
 }
 
@@ -715,33 +714,30 @@ fn fact(id: &str, at: &str, compare: semilla_core::Compare, description: &str) -
 fn the_short_report_shows_each_fact_one_time() {
     // Brief 5f, D2: the report of trial 4 had 1105 lines for six small changes.
     let mut data = demo_data();
-    let step = data.report.steps[0].step;
     let function = data.flows[0].function.clone();
     assert!(data.flows.len() >= 2, "the demo data has two flow views");
-    data.report.steps[0].facts.push(fact(
-        "f1",
-        &format!("{function}/S0"),
-        semilla_core::Compare::CodeDifferent,
-        "changed statement `let total = …`",
-    ));
-    data.report.steps[0].facts.push(fact(
-        "f2",
-        "shop_core::helper/S0",
-        semilla_core::Compare::CodeEqual,
-        "changed statement `let name = …`",
-    ));
-    let pair = |old: &str, new: &str| semilla_ui::SourcePair {
-        before: Some(old.into()),
-        after: Some(new.into()),
+    let with_content = |mut fact: semilla_core::Fact, content: &str| {
+        fact.content = Some(content.into());
+        fact
     };
-    data.fact_sources.insert(
-        format!("{step}:{function}/S0"),
-        pair("let total =\n    old_sum(items);", "let total =\n    new_sum(items);"),
-    );
-    data.fact_sources.insert(
-        format!("{step}:shop_core::helper/S0"),
-        pair("let name =\n    NEUTRAL_OLD;", "let name =\n    NEUTRAL_NEW;"),
-    );
+    data.report.steps[0].facts.push(with_content(
+        fact(
+            "f1",
+            &format!("{function}/S0"),
+            semilla_core::Compare::CodeDifferent,
+            "changed statement `let total = …`",
+        ),
+        "-let total =\n-    old_sum(items);\n+let total =\n+    new_sum(items);",
+    ));
+    data.report.steps[0].facts.push(with_content(
+        fact(
+            "f2",
+            "shop_core::helper/S0",
+            semilla_core::Compare::CodeEqual,
+            "changed statement `let name = …`",
+        ),
+        "-let name =\n-    NEUTRAL_OLD;\n+let name =\n+    NEUTRAL_NEW;",
+    ));
     let short = render_markdown(&data, false);
     let full = render_markdown(&data, true);
     // Each fact shows one time: in its group, not in the summary.

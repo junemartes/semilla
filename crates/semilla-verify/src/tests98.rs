@@ -387,3 +387,25 @@ fn a_change_of_a_body_with_no_edit_goes_to_the_section_of_the_compiled_code_with
     );
     assert_eq!(flow.cover.as_ref().map(|cover| (cover.entries, cover.no_edit)), Some((0, 1)));
 }
+
+#[test]
+fn a_change_of_a_body_with_a_changed_node_is_implicit_and_the_map_changes_no_fact() {
+    let (mut outcome, facts) = mapped(vec![change("+ branch `a`", vec![(1, at(10, 15))], false)], None);
+    apply(&mut outcome);
+    // [R98.9-1] The map gives no proof: the facts are equal before and after the pass.
+    assert_eq!(outcome.report.facts, facts);
+    let flow = outcome.report.flow.clone().unwrap();
+    // [R98.3-1] A change of a body with a changed node has the mark "implicit".
+    let list = flow.cover.map_or_else(Vec::new, |cover| cover.list);
+    assert_eq!(list, ["g1 + branch `a` in `demo::f`: in f3 (R92.4-1), implicit"]);
+    // [R98.4-1] The negative case: the change of a body with a changed node has no line of its
+    // own in the section of the compiled code with no edit.
+    assert_eq!(flow.no_entry.len(), 0);
+    // [R98.3-1] The negative case: a change of a body with no changed node, and with an owner,
+    // is not implicit.
+    let (mut outcome, _) = mapped(vec![change("+ branch `a`", vec![(1, at(10, 15))], false)], None);
+    outcome.flow_changes[0].edit = false;
+    apply(&mut outcome);
+    let list = outcome.report.flow.and_then(|flow| flow.cover).map_or_else(Vec::new, |cover| cover.list);
+    assert_eq!(list, ["g1 + branch `a` in `demo::f`: in f3 (R92.4-1)"]);
+}

@@ -313,6 +313,5 @@ pub fn demo_data() -> UiData {
         flows: demo_flows(),
         graph: demo_graph(),
         sources: demo_sources(),
-        fact_sources: BTreeMap::default(),
     }
 }

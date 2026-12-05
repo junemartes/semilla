@@ -7,9 +7,6 @@ use semilla_core::report::TagGroup;
 use semilla_core::view::WorkspaceGraph;
 use semilla_core::{ClaimStatus, StepReport, text};
 
-/// The most symbols of the "through:" line of a fact (design 44).
-const THROUGH_LIMIT: usize = 3;
-
 use semilla_syntax::Workspace;
 
 mod factlines;

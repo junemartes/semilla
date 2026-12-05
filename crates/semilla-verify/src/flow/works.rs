@@ -8,8 +8,8 @@ use semilla_core::matcher::{Key, Ladder, Thing};
 use semilla_syntax::Workspace;
 
 use super::{
-    FlowGraph, FlowSide, GraphPair, Lines, NESTED_THRESHOLD, NestedSide, Work, body_tables, nested_kind, nested_names, no_body_node, same_shape,
-    short_source, source_text,
+    FlowGraph, FlowSide, GraphPair, Lines, NESTED_THRESHOLD, NestedSide, Work, body_tables, nested_kind, nested_names, same_shape, short_source,
+    source_text,
 };
 use crate::MirPlace;
 
@@ -25,7 +25,6 @@ use crate::MirPlace;
 pub(super) fn works(
     outcome: &crate::StepOutcome,
     index: &crate::checks::BodyIndex,
-    map: &mut crate::mirmap::MirMap,
     lines: &mut Lines,
     sides: [&Workspace; 2],
     reverse: &BTreeMap<&String, &String>,
@@ -61,7 +60,7 @@ pub(super) fn works(
         }
     }
     for (top, members) in groups {
-        set.group_works(top, &members, map, lines, &mut out);
+        set.group_works(top, &members, lines, &mut out);
     }
     out.finish()
 }
@@ -148,19 +147,15 @@ impl BodySet<'_, '_> {
     }
 
     /// The works of the nested bodies of one root body.
-    fn group_works(&self, top: usize, members: &[usize], map: &mut crate::mirmap::MirMap, lines: &mut Lines, out: &mut WorksOut) {
+    fn group_works(&self, top: usize, members: &[usize], lines: &mut Lines, out: &mut WorksOut) {
         let item = self.items[top].clone();
         let old_item = item
             .as_ref()
             .map(|item| self.reverse.get(item).map_or_else(|| item.clone(), |old| (*old).clone()));
-        // The step has no edit list: only an item with no path on a side counts as edited.
-        let edit = item.is_none() || old_item.is_none();
-        let lists = self.nested_sides(members, map);
-        let no_node = match (&item, &old_item) {
-            (Some(item), Some(old)) => no_body_node(item, old, self.sides),
-            _ => false,
-        };
-        let one_identity = !edit || no_node;
+        // The step has no edit list: an item with a path on each side keeps the identity of its
+        // nested bodies.
+        let one_identity = item.is_some() && old_item.is_some();
+        let lists = self.nested_sides(members);
         let (partner, weak) = self.pair_nested(&lists, one_identity);
         let group = NestedGroup { item, lists, partner, weak };
         self.push_new_works(&group, lines, out);
@@ -168,7 +163,7 @@ impl BodySet<'_, '_> {
     }
 
     /// The two sides of each nested body, in the order of their places.
-    fn nested_sides(&self, members: &[usize], map: &mut crate::mirmap::MirMap) -> [Vec<NestedSide>; 2] {
+    fn nested_sides(&self, members: &[usize]) -> [Vec<NestedSide>; 2] {
         let mut lists: [Vec<NestedSide>; 2] = [Vec::new(), Vec::new()];
         for &member in members {
             for side in 0..2 {
@@ -185,10 +180,6 @@ impl BodySet<'_, '_> {
                     FlowSide::Graph(graph) => graph.points.first().and_then(|point| point.place().cloned()),
                     _ => None,
                 });
-                // The node of the place: a map error of the place counts.
-                if let Some(place) = &place {
-                    map.node(side, place);
-                }
                 let source = place.as_ref().and_then(|place| source_text(self.sides[side], place)).unwrap_or_default();
                 lists[side].push(NestedSide {
                     body: member,
@@ -207,9 +198,8 @@ impl BodySet<'_, '_> {
 
     /// R72.1-1 (part f): the nested bodies pair by the one matcher. The identity: a body with
     /// no place on the two sides (a record with no graph) keeps its name: Semilla has no node
-    /// for it; an item with no edit in its body (a moved item), or with no body node (a `const`,
-    /// a `static`: R71.2-1), is one identity. Then an equal source text and an equal graph, then the best similarity of the
-    /// source texts, then the source order.
+    /// for it; an item with a path on each side is one identity. Then an equal source text and
+    /// an equal graph, then the best similarity of the source texts, then the source order.
     fn pair_nested(&self, lists: &[Vec<NestedSide>; 2], one_identity: bool) -> ([Vec<Option<usize>>; 2], Vec<Option<Key>>) {
         let thing = |found: &NestedSide| -> Thing {
             let identity = if found.place.is_none() {

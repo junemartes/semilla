@@ -1,0 +1,95 @@
+note: R112.1-4 (control): a function of the two versions gets `#[test]`: the new made test descriptor is a line of its own
+must_match: indirect: `probe::tests::adds::\{#\[test\]\}`
+command: verify
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn add(a: u32, b: u32) -> u32 {
+    a + b
+}
+
+#[cfg(test)]
+mod tests {
+    fn adds() {
+        assert_eq!(super::add(1, 2), 3);
+    }
+}
+=== new src/lib.rs
+pub fn add(a: u32, b: u32) -> u32 {
+    a + b
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn adds() {
+        assert_eq!(super::add(1, 2), 3);
+    }
+}
+=== new .semilla/intent/step.intent
+step "The function `adds` is a test." {
+    add { #[test] } before { fn adds }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "The function `adds` is a test."
+  [1] add { #[test] } before { fn adds }  (new 1)
+
+step "The function `adds` is a test."
+  [1] add { #[test] } before { fn adds }
+      + src/lib.rs:7 mod tests > fn adds
+      +    7  #[test]
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "The function `adds` is a test."
+    [1] add { #[test] } before { fn adds }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `probe::tests::adds` (src/lib.rs:8): equal MIR text at n0
+        spotlight: inactive code: no checked configuration compiles the code (`#[cfg(test)]` at src/lib.rs:5) (in `probe::tests::adds::{#[test]}`, `probe::tests::adds::{#[test]}::{closure#0}`)
+        macro call `#[test]` at src/lib.rs:7 (added): expansion added, after [1] the input of the call changes; makes 2 item(s); new `probe::tests::adds`, `probe::tests::test`; made bodies with a compiled difference: `probe::tests::adds::{#[test]}`, `probe::tests::adds::{#[test]}::{closure#0}`; texts: `semilla expand src/lib.rs:7 --step 0`
+  map check: 2 compiled difference(s): 0 in a statement, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `probe::tests::adds::{#[test]}` (src/lib.rs:8): possible cause [1] (the macro call `#[test]` at src/lib.rs:7 (added) makes the body; the body names a changed definition); added: no old body is its partner
+    indirect: `probe::tests::adds::{#[test]}::{closure#0}` (src/lib.rs:8): possible cause [1] (the macro call `#[test]` at src/lib.rs:7 (added) makes the body; the body names a changed definition); added: no old body is its partner
+    macro call `assert_eq!` at src/lib.rs:8 (removed): expansion removed, no direct change; makes 0 item(s); texts: `semilla expand src/lib.rs:-8 --step 0`; no pair of a statement is at its place
+    macro call `pass test harness` at no place in the source: expansion changed, no direct change; makes 0 item(s); texts: `semilla expand test harness! --step 0`; no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "The function `adds` is a test."
+   └─ ~ [1] add { #[test] } before { fn adds }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-10 mod tests -> src/lib.rs:5-11 mod tests
+      ├─ ~ changed src/lib.rs:7-9 fn adds -> src/lib.rs:7-10 fn adds
+      └─ + added src/lib.rs:7-7 attr `#[test]`
+

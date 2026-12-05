@@ -17,7 +17,7 @@
 use crate::MirPlace;
 use crate::flow::FlowGraph;
 use crate::flowalign::{Linked, TableSide};
-use crate::mirmap::MirMap;
+use crate::mirmap::PairMap;
 
 /// One side of a body pair: the graph, the terminators of its points, the element table, and the
 /// declaration of each local.
@@ -88,7 +88,7 @@ impl AnchorSides<'_> {
 
 /// [R125-6] The check of the reason of a point pair against the edits of pass A.
 pub(crate) struct Reasons<'m, 'a> {
-    pub(crate) map: &'m mut MirMap<'a>,
+    pub(crate) map: &'m mut PairMap<'a>,
 }
 
 impl Reasons<'_, '_> {

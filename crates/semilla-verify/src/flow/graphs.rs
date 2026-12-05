@@ -1,7 +1,6 @@
 //! The graph compare of the bodies of a step (`apply_graphs`): the outcome of each graph pair,
 //! the result of each body over its configurations, the lines of the step section, the graph
-//! changes for the map of design 98, the affected bodies of the value facts, and the
-//! equivalence checks.
+//! changes for the map of design 98, and the equivalence checks.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -15,28 +14,24 @@ use super::{
     Work, chart, coroutine_rank, count, graph_diff, summary, unit_moves, whole, whole_chart,
 };
 
-/// The graph compare of the bodies of the step: the flow report, the graph changes, and the
-/// affected bodies of the value facts. It gives the equivalence checks of the bodies (design 61).
+/// The graph compare of the bodies of the step: the flow report and the graph changes. It gives
+/// the equivalence checks of the bodies (design 61).
 pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOutcome) -> Vec<crate::equiv::BodyCheck> {
     let (before, after) = (input.before, input.after);
     let index = crate::checks::BodyIndex::new(&outcome.bodies, after, before);
     let reverse: BTreeMap<&String, &String> = outcome.renames.items.iter().map(|(old, new)| (new, old)).collect();
     // [R142-1] The changed nodes of a step with a tree intent file are the pairs of the file.
-    let mut map = match &outcome.report.tree_pairs {
-        Some(pairs) => crate::mirmap::MirMap::of_pairs(before, after, pairs),
-        None => crate::mirmap::MirMap::new(before, after),
-    };
-    let tree = outcome.report.tree_pairs.is_some();
+    let mut map = crate::mirmap::PairMap::of_pairs(before, after, outcome.report.tree_pairs.as_ref().map_or(&[], |pairs| &pairs[..]));
     let mut lines = Lines::new(before, after);
     let mut results: Vec<BodyResult> = Vec::new();
-    let works = works(outcome, &index, &mut map, &mut lines, [before, after], &reverse);
+    let works = works(outcome, &index, &mut lines, [before, after], &reverse);
     for body in &works {
         let item = body.item.clone();
         let old_item = item
             .as_ref()
             .map(|item| reverse.get(item).map_or_else(|| item.clone(), |old| (*old).clone()));
         let edit = match (&item, &old_item) {
-            (Some(item), Some(old)) if tree => map.pair_in_body(item, old),
+            (Some(item), Some(old)) => map.pair_in_body(item, old),
             _ => false,
         };
         let mut pass = BodyPass {
@@ -51,9 +46,7 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
                 pass.add_outcome(found, &pair.config);
             }
         }
-        let renamed = old_item.as_deref().and_then(|old| rename_entry(outcome, old));
-        if let Some(mut result) = pass.into_result(item, old_item, edit) {
-            result.renamed = renamed;
+        if let Some(result) = pass.into_result(item, old_item, edit) {
             results.push(result);
         }
     }
@@ -66,7 +59,6 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
     // [R98.2-1] The graph changes of each body go to the entries of the map of design 98 after
     // the map is complete (`flowmap::apply`): the step keeps them here.
     outcome.flow_changes = flow_changes(&results);
-    link_readers(&results, &mut outcome.report.facts);
     outcome.report.flow = Some(report);
     body_checks(&results)
 }
@@ -76,7 +68,7 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
 struct BodyPass<'p, 'a> {
     body: &'p Work,
     /// [R125-6] The edits of pass A, for the reason of a point pair.
-    map: &'p mut crate::mirmap::MirMap<'a>,
+    map: &'p mut crate::mirmap::PairMap<'a>,
     lines: &'p mut Lines<'a>,
     outcomes: Vec<Outcome>,
     firsts: BTreeMap<String, FirstGraphs>,
@@ -257,7 +249,6 @@ impl BodyPass<'_, '_> {
             shown: body.shown.clone(),
             place: body.place.clone(),
             edit,
-            renamed: None,
             outcomes,
             consts,
             statics,
@@ -269,29 +260,6 @@ impl BodyPass<'_, '_> {
 }
 
 /// An outcome with no points, no elements, and no chart.
-/// [R124-9] The entry of the rename whose site is in the body of the old item `old`: the site
-/// table of the rename map has a place of the body, and the count of the sites of the body
-/// that follow the rename names the renamed item (design 54.17). The entry is the pair entry
-/// of the renamed item.
-fn rename_entry(outcome: &crate::StepOutcome, old: &str) -> Option<String> {
-    let renames = &outcome.renames;
-    renames.sites.as_ref()?.get(old).filter(|sites| !sites.is_empty())?;
-    let items: Vec<&String> = renames
-        .followed
-        .iter()
-        .filter(|(_, items)| items.get(old).is_some_and(|count| *count > 0))
-        .map(|(item, _)| item)
-        .collect();
-    let ids: Vec<&str> = outcome
-        .report
-        .facts
-        .iter()
-        .filter(|fact| fact.part == "identity" && fact.at.as_ref().is_some_and(|at| items.contains(&&at.item)))
-        .map(|fact| fact.id.as_str())
-        .collect();
-    (!ids.is_empty()).then(|| ids.join(", "))
-}
-
 fn plain(word: &str, summary: String, rank: FlowResult) -> Outcome {
     Outcome {
         points: [0, 0],
@@ -390,12 +358,7 @@ impl<'r> StepLines<'r> {
         // changed drop glue that the graph does not show says so too.
         let hidden = !result.layouts.is_empty() || !result.glue.is_empty();
         if !result.edit && (first.rank != FlowResult::Same || result.kept || hidden) {
-            match &result.renamed {
-                Some(entry) => {
-                    let _ = write!(line, "; the only edit of the body is a renamed path of {entry} (R124-9)");
-                }
-                None => line.push_str("; no edit in the body"),
-            }
+            line.push_str("; no edit in the body");
         }
         if !result.edit && !result.consts.is_empty() {
             const_words(result, &mut line);
@@ -535,31 +498,6 @@ fn flow_changes(results: &[BodyResult]) -> Vec<BodyChanges> {
             points: result.outcomes[0].points,
         })
         .collect()
-}
-
-/// R68.6-2: a body with no edit that reads a changed constant or a changed static (its constant
-/// values, R64.5-1, R68.6-1) is an affected body of the value fact of that item, with the link
-/// "through". The MIR text of a reader of a static names the static, not its value, so the
-/// compare of the texts does not find it. The rule only adds a body to a list.
-fn link_readers(results: &[BodyResult], facts: &mut [semilla_core::Fact]) {
-    for result in results.iter().filter(|result| !result.edit) {
-        for (path, _, _) in result.consts.iter().chain(&result.statics) {
-            for fact in facts
-                .iter_mut()
-                .filter(|fact| fact.part == "value" && fact.at.as_ref().is_some_and(|at| at.item == *path))
-            {
-                if !fact.affected.contains(&result.name) {
-                    fact.affected.push(result.name.clone());
-                    fact.affected.sort();
-                }
-                let list = fact.through.entry(path.clone()).or_default();
-                if !list.contains(&result.name) {
-                    list.push(result.name.clone());
-                    list.sort();
-                }
-            }
-        }
-    }
 }
 
 /// The equivalence checks of the bodies with a graph pair on each side (design 61).

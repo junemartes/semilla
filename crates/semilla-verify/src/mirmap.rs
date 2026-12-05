@@ -6,10 +6,10 @@
 //! tree) that contains the full range. A range that does not start and end at a token boundary
 //! of the tree is a map error.
 //!
-//! The places of the changed nodes come from the pairs of the tree intent file of the step
-//! (`MirMap::of_pairs`): a look-up gives the pair whose node holds a place. The owner rule of a
-//! body (`MirMap::own`) has no changed node: an element that differs has the cause of a kept rule
-//! (a jump with no value, glue whose node is a block or the body), or no cause.
+//! The owner rule of a body (`MirMap::own`) has no changed node: an element that differs has the
+//! cause of a kept rule (a jump with no value, glue whose node is a block or the body), or no
+//! cause. The changed nodes of a step are the pairs of its tree intent file: only the map of the
+//! graph compare (`PairMap`) has them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,6 +20,8 @@ use semilla_syntax::tree::Pos;
 use crate::{MirDiff, MirPlace};
 
 mod pairs;
+
+pub(crate) use pairs::PairMap;
 
 /// The node of a source range.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -39,24 +41,10 @@ struct FileTree {
     root: rs::SyntaxNode,
 }
 
-/// The place of an edit node on one side.
-#[derive(Clone)]
-struct EditPlace {
-    edit: usize,
-    start: Pos,
-    end: Pos,
-    /// True for a statement that a move passes over: the place owns only an element with no
-    /// other owner.
-    jump: bool,
-}
-
-/// The trees and the edit places of the two sides of a step. The trees are made when a body
-/// needs them.
+/// The trees of the two sides of a step. The trees are made when a body needs them.
 pub struct MirMap<'a> {
     sides: [&'a Workspace; 2],
     trees: [BTreeMap<String, Option<FileTree>>; 2],
-    /// The edit places of each side, by file.
-    places: [BTreeMap<String, Vec<EditPlace>>; 2],
     /// The count of the map errors, and the first examples.
     pub errors: usize,
     pub examples: Vec<String>,
@@ -81,9 +69,9 @@ enum Cause {
 impl Cause {
     fn name(self) -> String {
         let index = match self {
-            Cause::Jump => 4,
-            Cause::Glue => 5,
-            Cause::Nothing => 8,
+            Cause::Jump => 0,
+            Cause::Glue => 1,
+            Cause::Nothing => 2,
         };
         semilla_core::report::CAUSES[index].to_string()
     }
@@ -106,12 +94,11 @@ pub struct Ownership {
 }
 
 impl<'a> MirMap<'a> {
-    /// The map with no changed node: [`MirMap::of_pairs`] gives the nodes of a tree step.
+    /// The map of the two sides of a step.
     pub fn new(before: &'a Workspace, after: &'a Workspace) -> MirMap<'a> {
         MirMap {
             sides: [before, after],
             trees: [BTreeMap::new(), BTreeMap::new()],
-            places: [BTreeMap::new(), BTreeMap::new()],
             errors: 0,
             examples: Vec::new(),
             counts: semilla_core::report::MirMapCounts::default(),
@@ -237,51 +224,6 @@ impl<'a> MirMap<'a> {
         })
     }
 
-    /// [R98.3-1] The edit of the smallest changed node that holds a place on one side (rule 1 of
-    /// the owner rule), else the first edit whose node is inside the node of the place (rule 1b):
-    /// the entry of an implicit graph change (design 98).
-    pub fn holder(&mut self, side: usize, place: &MirPlace) -> Option<usize> {
-        let node = self.node(side, place)?;
-        self.owner(side, &node).or_else(|| self.inner(side, &node).first().copied())
-    }
-
-    /// [R125-6] The edits of pass A around the node of a place on one side: the smallest edit
-    /// whose node holds it (`None` for a node in no changed node), and the edits whose nodes are
-    /// inside it. `None` for a place with no node.
-    pub(crate) fn edits_at(&mut self, side: usize, place: &MirPlace) -> Option<(Option<usize>, Vec<usize>)> {
-        let node = self.node(side, place)?;
-        Some((self.owner(side, &node), self.inner(side, &node)))
-    }
-
-    /// The smallest edit whose node contains a node on one side.
-    fn owner(&self, side: usize, node: &Mapped) -> Option<usize> {
-        self.owner_place(side, node).map(|place| place.edit)
-    }
-
-    fn owner_place(&self, side: usize, node: &Mapped) -> Option<&EditPlace> {
-        let places = self.places[side].get(&node.file)?;
-        places
-            .iter()
-            .filter(|place| !place.jump)
-            .filter(|place| place.start <= node.start && node.end <= place.end)
-            .max_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)))
-    }
-
-    /// The edits whose nodes are inside a node on one side.
-    fn inner(&self, side: usize, node: &Mapped) -> Vec<usize> {
-        let Some(places) = self.places[side].get(&node.file) else {
-            return Vec::new();
-        };
-        let mut found: Vec<usize> = places
-            .iter()
-            .filter(|place| !place.jump && node.start <= place.start && place.end <= node.end)
-            .map(|place| place.edit)
-            .collect();
-        found.sort_unstable();
-        found.dedup();
-        found
-    }
-
     /// The cause of each element that differs in a body. The map of the owner rule has no
     /// changed node, so an element has the cause of a kept rule (a jump, glue) or no cause.
     pub fn own(&mut self, diff: &MirDiff) -> Ownership {
@@ -331,5 +273,3 @@ impl<'a> MirMap<'a> {
         out
     }
 }
-
-impl MirMap<'_> {}

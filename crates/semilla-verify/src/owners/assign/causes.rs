@@ -245,7 +245,6 @@ impl<'m> Assign<'m> {
             causes: Vec::new(),
             reason_covers: 0,
             branches: None,
-            through: BTreeMap::default(),
             test: false,
             unsafe_code: false,
             other_edits: 0,

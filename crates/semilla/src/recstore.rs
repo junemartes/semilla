@@ -42,9 +42,6 @@ pub(crate) trait RecordStore: Sync {
     /// The expansions of each unit of a folder (`None`: a file has no expansion list). The
     /// name of the configuration of each unit is empty: the caller sets it.
     fn expansions(&self, folder: &Path) -> Option<Arc<Vec<semilla_verify::expand::ExpansionUnit>>>;
-    /// [R89.3-2] The items of the expanded code and the macro call sites of a folder (`None`: a
-    /// file has no list of the items).
-    fn made(&self, folder: &Path) -> Option<Arc<semilla_normal::Made>>;
     /// The text of a mark file of a folder (`.failed`, `.no-sandbox`), or `None`.
     fn mark(&self, folder: &Path, name: &str) -> Option<String>;
     /// Writes a mark file of a folder.
@@ -68,7 +65,6 @@ struct Memory {
     records: BTreeMap<FolderKey, semilla_normal::Records>,
     units: BTreeMap<FolderKey, Option<Arc<Vec<semilla_normal::UnitRecord>>>>,
     expansions: BTreeMap<FolderKey, Option<Arc<Vec<semilla_verify::expand::ExpansionUnit>>>>,
-    made: BTreeMap<FolderKey, Option<Arc<semilla_normal::Made>>>,
 }
 
 /// The store in the files of the cache folder, with the values of this process in memory.
@@ -177,19 +173,6 @@ impl RecordStore for FileStore {
         )
     }
 
-    fn made(&self, folder: &Path) -> Option<Arc<semilla_normal::Made>> {
-        self.cached(
-            folder,
-            |memory| &mut memory.made,
-            || {
-                semilla_core::timing::phase("read the expanded items of a cache folder", || {
-                    let mut made = semilla_normal::Made::default();
-                    semilla_normal::read_made(folder, &mut made).then(|| Arc::new(made))
-                })
-            },
-        )
-    }
-
     fn mark(&self, folder: &Path, name: &str) -> Option<String> {
         std::fs::read_to_string(folder.join(name)).ok()
     }
@@ -210,7 +193,6 @@ impl RecordStore for FileStore {
         memory.records.retain(|(path, _), _| path != folder);
         memory.units.retain(|(path, _), _| path != folder);
         memory.expansions.retain(|(path, _), _| path != folder);
-        memory.made.retain(|(path, _), _| path != folder);
         drop(memory);
         let _ = std::fs::remove_dir_all(folder);
     }
@@ -1908,43 +1890,6 @@ mod tests {
         let dir = folder(r#"{"unit":{"target":"k.lib.1","cfg":[],"files":[]}}"#, 1_000);
         assert!(read_expansions(dir.path()).is_none());
         assert!(generic_expansions(dir.path()).is_none());
-    }
-
-    /// The unit line of a folder with a list of the expanded items, and one site.
-    const MADE_UNIT: &str = "{\"unit\":{\"target\":\"k.lib.1\",\"cfg\":[\"unix\"],\"files\":[],\"made\":[{\"file\":\"src/lib.rs\",\"line\":1,\"col\":0,\"text\":\"fn f() {}\"}]}}";
-
-    /// [R89.3-2] The store reads the expanded items of a folder one time in a process: a second
-    /// read gives the value in memory, also after a change of the file with no new build.
-    // rule+ R89.3-2
-    #[test]
-    fn the_expanded_items_of_a_folder_are_read_one_time() {
-        let store = FileStore::default();
-        let dir = folder(MADE_UNIT, 1_000);
-        let first = store.made(dir.path()).unwrap();
-        assert_eq!(first.items.len(), 1);
-        let mut full = semilla_normal::Made::default();
-        assert!(semilla_normal::read_made(dir.path(), &mut full));
-        assert_eq!(*first, full);
-        std::fs::write(dir.path().join("k.lib.1.jsonl"), "{\"unit\":{\"target\":\"k.lib.1\"}}\n").unwrap();
-        assert!(Arc::ptr_eq(&store.made(dir.path()).unwrap(), &first));
-    }
-
-    /// [R89.3-2] The negative case: a build that makes the folder again (a new time of
-    /// `.complete`) gives a new read, and a folder with no list of the items has no items.
-    // rule- R89.3-2
-    #[test]
-    fn a_folder_that_a_build_makes_again_has_its_new_expanded_items() {
-        let store = FileStore::default();
-        let dir = folder(MADE_UNIT, 1_000);
-        assert!(store.made(dir.path()).is_some());
-        std::fs::write(dir.path().join("k.lib.1.jsonl"), "{\"unit\":{\"target\":\"k.lib.1\"}}\n").unwrap();
-        std::fs::File::options()
-            .write(true)
-            .open(dir.path().join(COMPLETE))
-            .unwrap()
-            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(2_000))
-            .unwrap();
-        assert!(store.made(dir.path()).is_none());
     }
 
     /// The count of the index entries of the database whose key text starts with a text.

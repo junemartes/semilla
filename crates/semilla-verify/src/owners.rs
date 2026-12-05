@@ -361,7 +361,6 @@ pub fn source_files(input: &Input, report: &mut StepReport) {
             causes: Vec::new(),
             reason_covers: 0,
             branches: None,
-            through: BTreeMap::default(),
             test: false,
             unsafe_code: false,
             other_edits: 0,
@@ -536,7 +535,7 @@ impl Evidence<'_> {
             return Some(owner);
         }
 
-        // 5. A package key fact owns the bodies that read the package data with `env!`. The other
+        // 2. A package key fact owns the bodies that read the package data with `env!`. The other
         //    build inputs come after the evidence, with their reach (`build_inputs`).
         let reads_package = text.contains("CARGO_PKG_");
         let manifest = report.facts.iter().position(|fact| {

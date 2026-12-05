@@ -217,19 +217,6 @@ fn the_mir_asserts_are_panic_sites() {
     assert_eq!(assert_sites(by_minus_one), ["overflow"]);
 }
 
-const PAIR_BEFORE: &str = "pub fn scale(v: &[u32], k: u32) -> Vec<u32> {\n    let out: Vec<u32> = v.iter().map(|x| x * k).collect();\n    out\n}\n\npub fn twice(v: &[u32]) -> Vec<u32> {\n    scale(v, 2)\n}\n";
-
-#[test]
-fn similarity_ignores_the_item_name() {
-    let (_d1, old) = load(PAIR_BEFORE);
-    let (_d2, new) =
-        load("pub fn multiply(v: &[u32], k: u32) -> Vec<u32> {\n    let out: Vec<u32> = v.iter().map(|x| x * k).collect();\n    out\n}\n");
-    let score = hints::similarity(&old.items["demo::scale"], &new.items["demo::multiply"]);
-    assert!((score - 1.0).abs() < 1e-9, "{score}");
-    let (_d3, other) = load("pub fn unrelated(a: &str) -> bool {\n    a.is_empty() || a.starts_with('#')\n}\n");
-    assert!(hints::similarity(&old.items["demo::scale"], &other.items["demo::unrelated"]) < PAIR_THRESHOLD);
-}
-
 fn load_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Workspace) {
     let dir = tempfile::tempdir().unwrap();
     for (path, text) in files {

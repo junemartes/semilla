@@ -174,7 +174,7 @@ impl Causes<'_> {
     }
 
     /// True if an edit of the step is in the body. A body with no graph record has an edit when
-    /// an entry with a place lists it as its own body and not through a changed symbol.
+    /// an entry with a place lists it as its own body.
     fn edit(&self, key: &Key) -> bool {
         match self.record(key.name) {
             Some(at) => self.bodies[at].edit,
@@ -182,20 +182,8 @@ impl Causes<'_> {
                 .facts
                 .iter()
                 .filter(|fact| placed(fact) && !fact.positions.is_empty())
-                .any(|fact| key.listed(fact.affected.iter()) && !key.listed(fact.through.values().flatten())),
+                .any(|fact| key.listed(fact.affected.iter())),
         }
-    }
-
-    /// True if an entry names a body through a changed symbol: a symbol link of the entry
-    /// (design 44), or an item that it changes on the side of the body (R120.2-1).
-    fn names(fact: &Fact, changed: &Changed, key: &Key) -> bool {
-        let links: Vec<&String> = fact
-            .through
-            .iter()
-            .filter(|(_, bodies)| key.listed(bodies.iter()))
-            .map(|(symbol, _)| symbol)
-            .collect();
-        !links.is_empty() || changed.used_by(key)
     }
 
     /// The entries with an edit in the body: the causes of a direct difference.
@@ -249,7 +237,7 @@ impl Causes<'_> {
             self.facts
                 .iter()
                 .zip(&self.changed)
-                .filter(|(fact, changed)| cause(fact) && Self::names(fact, changed, key))
+                .filter(|(fact, changed)| cause(fact) && changed.used_by(key))
                 .map(|(fact, _)| fact.id.clone())
                 .collect(),
             "the body names a changed symbol",

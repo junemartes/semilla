@@ -21,8 +21,6 @@ use crate::StepOutcome;
 
 pub(crate) mod inner;
 
-/// [R90.2-1] The check words of an entry whose nodes each align with an equal MIR element.
-pub(crate) const SAME_WORDS: &str = "equal MIR";
 pub const RULE_PAIR: &str = "R90.2-5";
 pub const RULE_NO_EDIT: &str = "R92.4-1";
 
@@ -62,8 +60,6 @@ impl<'de> serde::Deserialize<'de> for NodeKind {
         })
     }
 }
-
-impl NodeKind {}
 
 /// [R90.3-1] Gives each fact of the step the fields of the one fact (design 90): its nodes, its
 /// kind, its check, its source, and the mark "not stated" (R90.5-2). It runs after the facts of

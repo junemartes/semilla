@@ -1,25 +1,5 @@
-//! The derived identity (design 24.2, rule 4).
-//!
-//! In a step with no identity claim, Semilla finds the candidate pairs: a removed and an added
-//! entity of the same kind. A rename keeps the owner and changes the name. A move keeps the name
-//! and changes the owner. The two texts must be similar ([`crate::PAIR_THRESHOLD`]): the score
-//! does not count a doc comment, an attribute, and a visibility.
-//!
-//! [R90.8-1] (design 90, rule M8) The pairs come from the hints of the agent first (`#[rename]`,
-//! `#[moved]`, and their short forms), then from the one map of the matcher of G2 over the other
-//! candidates (a minimum-cost assignment by the score). Semilla makes the pairs into `rename` and
-//! `move-item` claims and checks the step one time with them (R90.8-2). It does not try a second
-//! map. A pair that passes gives the facts "renamed `A` → `B`" or "moved `A` → `B`" with the
-//! compare result (design 35), and the forced edits fold under the fact.
-//!
-//! The step can have other changes (design 36.1). Each difference of a pair that the new name
-//! does not force is an edit under the name map, and it has its own fact at the new path. A
-//! changed body goes to the fact of its edit. A changed body with no such fact goes to the
-//! identity fact, which then has `code different` and the mismatch mark.
-//!
-//! Limits: at most 4 removed and 4 added entities of one kind in one owner. Above the limit,
-//! Semilla derives nothing and gives a note. A pair that does not pass shows as removed and
-//! added, with a note that gives the cause and a template (R90.8-3).
+//! The parts of an item path: the owner, the name, the module, a twin number, and the target of
+//! a name through the `use` items of a module (the syntax tree of one side).
 
 use semilla_syntax::rs::UseTree;
 use semilla_syntax::{ItemKind, Workspace};
