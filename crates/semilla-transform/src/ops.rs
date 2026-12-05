@@ -36,7 +36,7 @@ impl Eval<'_> {
             Op::ReplaceItem(name) => self.replace_item(id, name, ctx),
             Op::Remove { old, keep_comment } => self.remove(id, (old, *keep_comment), ctx),
             Op::RemoveItem(name) => self.remove_item(id, name, ctx),
-            Op::Add { new, at } => self.add(id, new, at.as_ref(), ctx),
+            Op::Add { new, at, inner } => self.add(id, new, (at.as_ref(), inner), ctx),
             Op::AddItem(name, at) => self.add_item(id, (name, at.as_ref()), ctx),
             Op::Move { old, to, file, inner } => {
                 let mv = Move {

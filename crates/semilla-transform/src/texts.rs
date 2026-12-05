@@ -341,7 +341,7 @@ impl Eval<'_> {
             text: format!("{text}\n"),
             line,
         };
-        let (mut edits, mut sites) = self.add(id, &new, Some(at), ctx)?;
+        let (mut edits, mut sites) = self.add(id, &new, (Some(at), &[]), ctx)?;
         // The moved text is the old comment with the edits of the inner statements.
         for edit in &mut edits {
             edit.parts = std::mem::take(&mut edit.parts)

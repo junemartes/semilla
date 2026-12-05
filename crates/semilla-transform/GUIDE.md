@@ -39,9 +39,9 @@ step "Why the change is made." {                 // a step holds statements for 
     add impl { Display for Gauge }               // an impl by its header
     add { c: … }                                 // a new field, variant, arm, statement, parameter, attribute
     add { macro_rules! a … b!(z); }              // a run of new nodes: the first tokens of A to the end of B
+    add { let p = take(&$a); } { move { base.join(&n) } to $a }   // old code into new code: the move fills the hole `$a` of NEW
     add { pub fn a … pub fn d }                  // a run of items: the last one by its first tokens (also `remove`)
-    add { : Index<usize> } after { pub trait S } // a bound: write its `:` or `+`
-    add comment "// Why." before { fn f … }      // a new comment above a node
+    add { : Index<usize> } after { pub trait S }   add comment "// Why." before { fn f … }   // a bound: write its `:` or `+`; a new comment above a node
     remove fn old_name   remove { b: u8 }   remove { let s = …; } keep comment   // a removed node with its docs, attributes, `,`; `keep comment`: the plain comment above it stays
     replace fn parse                             // the item is new code: read it in the new tree
     replace { OLD } => { NEW }                   // OLD fits exactly one site
@@ -51,7 +51,7 @@ step "Why the change is made." {                 // a step holds statements for 
     rewrite { fn $f:ident($..p) } => { fn ${f}_impl($..p) }   // a new name made from a hole
     move { OLD } to after { ANCHOR } { inner statements }
     move { pub struct Gauge<T> … } to file "src/b.rs" { inner }   // at the place of its code in the new tree
-    move fn g to impl { B } in file "src/b.rs"   wrap { a(); } => { if c { … } }   // a target with scopes; into new code
+    move fn g to impl { B } in file "src/b.rs"   wrap { a(); } => { if c { … } }   // a target with scopes; into new code (`move { S } to fn f`: into the block that a wrap or an `add` writes)
     copy fn new to new_with_hasher { inner statements }       // the old item stays; `to x in impl { B } { inner }`: the inner statements change the copy
     move { let s = 0; for … } => { sum(v) } to fn sum in impl { S } after { fn a … } { inner }  // extract (also `in file "P"`)
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
@@ -122,7 +122,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 ## Comments, docs, and attributes
 
 - The attributes, the doc comments, and the plain comments directly above a node belong to
-  it (`add { Busy }` takes them; an added node under the comment of an old node that stays takes that comment, and the old `///` run when its new doc starts with it and no `doc` names the old node); so do a comment at the end of its line and its `,`. `remove`, `move`, `add`, and an anchor
+  it (`add { Busy }` takes them; an added node under a plain comment that stays (its node stays, `keep comment`, a `replace` of it) takes that comment and writes only its new lines after it, and the old `///` run when its new doc starts with it and no `doc` names the old node); so do a comment at the end of its line and its `,`. `remove`, `move`, `add`, and an anchor
   take them; no other statement writes them. A plain comment above the first attribute is not its part.
 - An attribute is a node of its own (`add { #[must_use] }`, `remove { #[inline] }`), a part of the element after it (no `,`); added before a second attribute, it goes under the comment of it when the new tree has it so.
 - `replace` and `rewrite` keep the docs and comments above their site, up to the first comment

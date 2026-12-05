@@ -63,6 +63,11 @@ impl Slot {
 impl Eval<'_> {
     /// The edits of a move into an item by its path.
     pub(crate) fn move_into(&mut self, id: usize, (old, into, inner): (&Moved, &[ScopeName], &[Entry]), ctx: &[Place]) -> Result<Done, String> {
+        if let [hole] = into
+            && hole.kind == crate::intent::HOLE_KIND
+        {
+            return self.move_to_hole(id, (old, &hole.name, inner), ctx);
+        }
         let (place, found) = self.moved_site(old, ctx)?;
         let target = self.target_item(into);
         let src = self.old_src(&place);
@@ -127,6 +132,63 @@ impl Eval<'_> {
         let slot = Slot {
             unplaced: Some(placed),
             ..slot
+        };
+        Ok(self.slot_move(slot, (&place, &found), lines))
+    }
+
+    /// The inner statements of an `add` whose NEW has holes: each inner `move { OLD } to $x`
+    /// fills the node of the new tree that `$x` fits. The `add` has one site.
+    pub(crate) fn fill_holes(&mut self, inner: &[Entry], found: &[Found], ctx: &[Place]) -> Result<(), String> {
+        if inner.is_empty() {
+            return Ok(());
+        }
+        let [one] = found else {
+            return Err(format!("an `add` with inner statements needs one site; it fits {} sites", found.len()));
+        };
+        let file = ctx[one.place].new_file.clone();
+        let holes = one
+            .site
+            .binds
+            .iter()
+            .map(|bind| (bind.name.clone(), file.clone(), bind.lo, bind.hi))
+            .collect();
+        let outer = std::mem::replace(&mut self.add_holes, holes);
+        self.entries(inner, ctx);
+        self.add_holes = outer;
+        Ok(())
+    }
+
+    /// The edits of `move { OLD } to $x` inside an `add`: the old code leaves its place, and
+    /// `fill_slots` puts it into the text of the `add` at the node that the hole `$x` fits, so
+    /// its tokens are moved, not written.
+    fn move_to_hole(&mut self, id: usize, (old, hole, inner): (&Moved, &str, &[Entry]), ctx: &[Place]) -> Result<Done, String> {
+        let Some((_, file, lo, hi)) = self.add_holes.iter().find(|(name, ..)| name == hole).cloned() else {
+            return Err(format!(
+                "no hole `${hole}` in the NEW of an outer `add`: `move {{ … }} to ${hole}` is an inner statement of an `add` whose NEW has `${hole}` where the new tree has the moved code"
+            ));
+        };
+        let (place, found) = self.moved_site(old, ctx)?;
+        let new_place = Place {
+            new_file: file.clone(),
+            ..place.clone()
+        };
+        if !inner.is_empty() {
+            let mut site_place = self.site_place(&place, &found.site);
+            site_place.new_file.clone_from(&file);
+            site_place.new = self.new_src(&new_place).map(|src| Scope::of_range(src, lo, hi));
+            self.entries(inner, &[site_place]);
+        }
+        let lines = vec![
+            self.site_line(&place, Side::Old, found.site.lo),
+            self.site_line(&new_place, Side::New, lo),
+        ];
+        let slot = Slot {
+            stmt: id,
+            file,
+            lo,
+            hi,
+            target: format!("`${hole}`"),
+            unplaced: None,
         };
         Ok(self.slot_move(slot, (&place, &found), lines))
     }

@@ -241,7 +241,8 @@ impl Eval<'_> {
         // inside it above the wrapped code. It goes inside when the OLD pattern names it or the
         // new tree has a plain comment there; else it stays above the new outer node. The docs
         // and the attributes of the node go with it.
-        let inside = self.wrap_node(id, new, ctx).unwrap_or(true);
+        let texts: Vec<String> = src.tokens.toks[found.site.lo..found.site.hi].iter().map(|tok| tok.text.clone()).collect();
+        let inside = self.wrap_node(id, (new, &texts), ctx).unwrap_or(true);
         let src = self.old_src(&place);
         let (lead, end) = hole.unwrap_or(whole);
         let first = src.tokens.toks[src.snap_start(found.site.lo, found.site.hi)].start;
@@ -265,9 +266,12 @@ impl Eval<'_> {
 
     /// Records the one node of the new tree that the NEW of a wrap fits, with the text of
     /// the new tree before its `…`: a move can fill a slot in that text (see `fill_slots`).
-    /// The comments above the wrapped code belong to it, so the text ends before them. True
-    /// when the new tree has a plain comment there.
-    fn wrap_node(&mut self, id: usize, new: &Block, ctx: &[Place]) -> Option<bool> {
+    /// The comments above the wrapped code belong to it, so the text ends before them. When the
+    /// `…` of NEW holds more than the old code and ends with its tokens `old` (a statement that a
+    /// move puts into the new block before it), the wrapped code is that end, and the text
+    /// before it is a part of the text before `…`. True when the new tree has a plain comment
+    /// above the wrapped code.
+    fn wrap_node(&mut self, id: usize, (new, old): (&Block, &[String]), ctx: &[Place]) -> Option<bool> {
         let block = Block {
             text: new.text.replacen(if new.text.contains('…') { "…" } else { "$.." }, "$..wrapped", 1),
             line: new.line,
@@ -276,6 +280,11 @@ impl Eval<'_> {
         let place = &ctx[found.place];
         let src = self.new_src(place)?;
         let bind = found.site.binds.iter().find(|bind| bind.name == "wrapped")?;
+        let ends = bind.hi - bind.lo > old.len() && src.tokens.toks[bind.hi - old.len()..bind.hi].iter().map(|tok| &tok.text).eq(old.iter());
+        let bind = crate::pattern::Bind {
+            lo: if ends { bind.hi - old.len() } else { bind.lo },
+            ..bind.clone()
+        };
         let before = src.tokens.text.get(src.tokens.toks[found.site.lo].start..src.lead_of(bind.lo, bind.hi))?;
         self.wraps.push(crate::into::WrapNode {
             stmt: id,

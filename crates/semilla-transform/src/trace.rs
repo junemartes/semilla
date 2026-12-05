@@ -220,7 +220,12 @@ impl Build<'_> {
             let tok = &result.tokens.toks[*r];
             toks[*n] = resolve((tok.start, tok.end));
         });
-        let units = result.tokens.comment_units().into_iter().map(resolve).collect();
+        let units = result
+            .tokens
+            .comment_units()
+            .into_iter()
+            .map(|range| Build::kept_head(map, (&old, &trace.segs), range).unwrap_or_else(|| resolve(range)))
+            .collect();
         let resolve_tok = |r: usize| resolve((result.tokens.toks[r].start, result.tokens.toks[r].end));
         let kept: BTreeMap<usize, usize> = kr
             .iter()
@@ -268,6 +273,20 @@ impl Build<'_> {
                 (lo < hi).then(|| (byte + lo - seg.at, byte + hi - seg.at, stmt))
             })
             .collect()
+    }
+
+    /// The old comment unit at the start of a comment unit of a result that spans parts of its
+    /// trace, when the first part carries that old unit whole: the old lines stay, and the
+    /// statement after them adds lines to them (see `keptcomment`). So the new unit is the old
+    /// unit, kept or carried, as a doc line under a kept doc run is (part 28).
+    fn kept_head(map: &Map, (file, segs): (&str, &[Seg]), (start, end): (usize, usize)) -> Option<Prov> {
+        let k = segs.partition_point(|seg| seg.at <= start).saturating_sub(1);
+        let next = segs[k + 1..].iter().find(|seg| seg.at > segs[k].at).map_or(usize::MAX, |seg| seg.at);
+        let Src::Old(byte, carry) = segs[k].src else { return None };
+        let from = byte + start - segs[k].at;
+        let units = map.old.get(file)?.tokens.comment_units();
+        let (lo, hi) = units.iter().find(|(lo, _)| *lo == from).copied()?;
+        (end > next && start + (hi - lo) <= next).then(|| map.old_index(file, from, carry))
     }
 
     /// The source of a byte range of a result whose old file is `file` and trace is `segs`.

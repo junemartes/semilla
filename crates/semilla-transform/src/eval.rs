@@ -122,6 +122,12 @@ pub(crate) struct Eval<'a> {
     /// takes its code out first, so code that a `remove` takes away stays a site of them and of
     /// their inner statements.
     carriers: BTreeSet<usize>,
+    /// The `add` statements whose text starts with comment lines that the old tree can keep
+    /// (see `keptcomment`).
+    pub(crate) heads: Vec<crate::keptcomment::Head>,
+    /// The holes of the NEW of the `add` whose inner statements run now: the name, the new
+    /// file, and the token range in the new tree.
+    pub(crate) add_holes: Vec<(String, String, usize, usize)>,
 }
 
 /// Old code that a `remove` takes away whole. Each statement reads the old tree, and the code
@@ -158,6 +164,8 @@ impl<'a> Eval<'a> {
             deferred: Vec::new(),
             gone: Vec::new(),
             carriers: BTreeSet::new(),
+            heads: Vec::new(),
+            add_holes: Vec::new(),
         }
     }
 

@@ -24,6 +24,7 @@ mod inside;
 mod intent;
 mod into;
 mod inventory;
+mod keptcomment;
 mod keptdocs;
 mod letx;
 mod lex;
@@ -134,6 +135,8 @@ mod tests_part33;
 mod tests_part34;
 #[cfg(test)]
 mod tests_part35;
+#[cfg(test)]
+mod tests_part36;
 #[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]

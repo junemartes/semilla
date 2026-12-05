@@ -17,8 +17,8 @@ use crate::visowner::Owner;
 
 impl Eval<'_> {
     /// The sites of an `add` pattern in the new tree, with no site inside a new item.
-    pub(crate) fn add_sites(&self, new: &Block, ctx: &[Place]) -> Result<Vec<Found>, String> {
-        let search = |accept: Accept| self.search(new, ctx, (Side::New, Holes::RunsOnly, accept)).map(|(_, found)| found);
+    pub(crate) fn add_sites(&self, new: &Block, ctx: &[Place], holes: Holes) -> Result<Vec<Found>, String> {
+        let search = |accept: Accept| self.search(new, ctx, (Side::New, holes, accept)).map(|(_, found)| found);
         let found = search(Accept::Elem).or_else(|error| search(Accept::Node).or_else(|_| search(Accept::Head)).map_err(|_| error))?;
         let kept: Vec<Found> = found
             .iter()
@@ -123,8 +123,8 @@ impl Eval<'_> {
     }
 
     /// The one site of an `add` with an anchor.
-    pub(crate) fn anchored_site(&self, new: &Block, anchor: &Anchor, ctx: &[Place]) -> Result<Found, String> {
-        let found = self.add_sites(new, ctx)?;
+    pub(crate) fn anchored_site(&self, new: &Block, anchor: &Anchor, ctx: &[Place], holes: Holes) -> Result<Found, String> {
+        let found = self.add_sites(new, ctx, holes)?;
         if let [one] = found.as_slice() {
             return Ok(one.clone());
         }
