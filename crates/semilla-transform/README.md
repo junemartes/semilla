@@ -2316,3 +2316,76 @@ by chance.
   of the task, first part), the lines of several statements on one line or one literal (point
   3), and the points 4 to 9 of the task.
 
+
+## Part 41
+
+### Each entry of an intent file has an answer
+
+- **Rule:** each entry of an intent file has an answer: true, FALSE, COARSE, or an error of the
+  file. An entry that does not parse is one error, and its parts stay a part of it.
+- **The parse after an error** (`Parser::recover`) goes on at the next `;`, or at the next start
+  word that is the first word of its line or that comes after a `}`. A start word between the
+  other parts of the entry is a part of it. Before, the parse went on at `file` in
+  `move const N in file "A" to file "B" { remove { pub(crate) } }`, so the block became the
+  entry `file "B" { … }`, with an answer for a statement that the writer did not write.
+- **An error names the range that it does not check:** the place where the parse goes on is a
+  choice by the layout of the file, so the message of each error ends with that place ("no
+  statement is checked from there to the `remove` at line 7", or "to the end of its block").
+  Each token of the file is thus in an entry with an answer, or in the range that an error names.
+- **An error in a body that no evaluation reads** (`Eval::report_errors`): the body of an
+  `add file` that is false, the inner statements of a statement that does not apply. Each
+  parse error of the file (`Entry::errors`) is an error of the result. The statements there
+  are `not checked` (`Outcome::not_checked`), as before.
+- **The list of the forms with the same mechanism:** a start word after the word of the
+  statement (`add comment`, `remove file`: before, a special case of `recover`), `in` and
+  `file` inside a scope chain or a target (`move const N in file "A" to …`, `doc fn f in file
+  "P"`), and the bodies of `add file`, `file "A" => "B"`, `in`, `step`, and the inner
+  statements of each statement (`Op::inner`).
+- **`in let mut NAME`** names the `let` of the binding NAME, as `in let NAME` does.
+- **`move KIND NAME … to file "P"`** is an error that names the form: an item by its kind and
+  name moves into an item; a move to the top level of a file is `move { HEAD … } to file "P"`.
+- **Public types:** no new type. `Verdict::report` lists each error as `ERROR intent line N:
+  MESSAGE`. Example: `add file "src/x.rs" { in let mut { … } }` with no new file `src/x.rs`
+  answers `statement 1 … add: FALSE` and `ERROR intent line 2: a name expected`.
+
+### A scope names old code
+
+- **Rule:** a scope names OLD code. A statement that changes the head of a block does not hide
+  the block: `doc fn add in impl { Found<'_> }` with `replace { impl Found<'_> } => { impl
+  Found }` is true. The new node of an item scope with no new item of its name is the node of
+  its kind at its index when the two places have equal counts of such nodes, else the one
+  node between the new twins of its old neighbors (`Eval::scope_items_of`), as for a local
+  scope. A `remove` or a `replace` of an item does not use this rule: an item that goes has
+  no new node.
+- **The message** of a scope with no new node names the scope and its old line, never a file
+  that exists (`Eval::new_side`).
+
+### The alternatives of a pattern are list elements
+
+- **Rule:** the alternatives of an or-pattern are list elements with the separator `|`, with
+  the rules of the elements with `,`: an `add` of an alternative writes the `|` (before it when
+  the old token before its place ends a pattern, after it when the old token after its place
+  starts a pattern, `Source::alternative_join`); a `remove` (and each statement that takes a
+  whole element) takes one `|` with it (`Source::alternative_bytes`). An added alternative
+  whose text writes its own `|` takes no other one, and an anchor on an alternative is the
+  alternative with no `|`.
+- **Example:** `remove { (Some(7), _) }` on `(Some(7), _) | (None, 3) => 1` gives `(None, 3)
+  => 1` (before: `| (None, 3)`, a true statement and a file that differs); `add { 5 } before
+  { 4 }` in `Some(4)` gives `Some(5 | 4)`.
+
+### The braces of a `use` group follow its result
+
+- **Rule:** the braces of a `use` group follow the count of the leaves of the RESULT of its
+  scope, after each statement of the scope (`Eval::use_braces`). A group with braces whose
+  `remove` statements leave one plain leaf, and that no `add` writes into, loses its braces;
+  the cut belongs to the first statement that changes the group. The last leaf of a group
+  takes the `,` before it when no other removed leaf takes that `,` (`Eval::last_leaf_seps`).
+- **Example:** two `remove` statements on `use a::{E, K, W};` give `use a::W;` (before:
+  `use a::{ W};`); `remove { H }` and `remove { S }` on `use a::{B, H, S};` give `use a::B;`
+  (the last leaf takes the `,` before it only when no other removed leaf takes it); `remove { R }` and `add { F } before { M }` on `use a::{M, R};` give
+  `use a::{F, M};` (before: `use a:: F, M;`, which does not parse).
+
+### Not built in this part
+
+- Point 5 (sites in code that goes or comes), the view points 6 to 8d, and the forms of group C:
+  the part stopped at the limit of its context.

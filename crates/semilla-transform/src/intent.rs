@@ -263,8 +263,35 @@ pub(crate) enum Entry {
 impl Entry {
     /// Each statement of a list of entries, also the inner statements, in the order of the file.
     pub(crate) fn stmts<'a>(entries: &'a [Entry], out: &mut Vec<&'a Stmt>) {
+        Entry::walk(entries, &mut |entry| {
+            if let Entry::Stmt(stmt) = entry {
+                out.push(stmt);
+            }
+        });
+    }
+
+    /// The text of each parse error of a list of entries, also inside the bodies and the inner
+    /// statements, in the order of the file: `intent line N: MESSAGE`.
+    pub(crate) fn errors(entries: &[Entry]) -> Vec<String> {
+        let mut out = Vec::new();
+        Entry::walk(entries, &mut |entry| {
+            if let Entry::Error { line, message } = entry {
+                out.push(format!("intent line {line}: {message}"));
+            }
+        });
+        out
+    }
+
+    /// Calls `visit` on each entry of a list, then on the entries of its body or of its inner
+    /// statements, in the order of the file.
+    fn walk<'a>(entries: &'a [Entry], visit: &mut impl FnMut(&'a Entry)) {
         for entry in entries {
-            entry.stmts_of(out);
+            visit(entry);
+            match entry {
+                Entry::Files { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } => Entry::walk(body, visit),
+                Entry::Stmt(stmt) => Entry::walk(stmt.op.inner(), visit),
+                Entry::Error { .. } => {}
+            }
         }
     }
 
@@ -290,17 +317,6 @@ impl Entry {
                 }
                 Entry::Error { .. } => {}
             }
-        }
-    }
-
-    fn stmts_of<'a>(&'a self, out: &mut Vec<&'a Stmt>) {
-        match self {
-            Entry::Files { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } => Entry::stmts(body, out),
-            Entry::Stmt(stmt) => {
-                out.push(stmt);
-                Entry::stmts(stmt.op.inner(), out);
-            }
-            Entry::Error { .. } => {}
         }
     }
 }
@@ -391,7 +407,12 @@ impl Parser {
                             self.line(hi.saturating_sub(1))
                         ),
                     ),
-                    None => (next, message),
+                    // Each token of the file is in an entry with an answer or in the range that an
+                    // error names.
+                    None => (
+                        next,
+                        format!("{message}; no statement is checked from there to {}", self.resume(next, hi)),
+                    ),
                 };
                 entries.push(Entry::Error { line, message });
                 next
@@ -399,21 +420,25 @@ impl Parser {
         }
     }
 
+    /// The token where the parse goes on after an entry at token `i` that does not parse: the
+    /// next `;`, or the next start word of an entry at the same level that is the first word of
+    /// its line or comes after a `}`. A start word between the other parts of the entry (`in`,
+    /// `file`, `comment` in `move const A in file "P" to file "Q" { … }`) is a part of it, so
+    /// its blocks never become entries of their own.
     fn recover(&self, i: usize, hi: usize) -> usize {
         let toks = &self.src.tokens;
         let next = |at: usize| toks.tree_end.get(at).map_or(hi, |end| (*end).max(at + 1));
-        // A start word after the word of the statement is a part of it (`add comment "…"`,
-        // `remove file "P"`): no new statement starts there.
-        let first = if self.is(i + 1, "comment") || self.is(i + 1, "file") {
-            next(next(i))
-        } else {
-            next(i)
-        };
-        let after = std::iter::successors(Some(first), |at| Some(next(*at)));
-        after
-            .take_while(|at| *at < hi)
-            .find(|at| self.is(*at, ";") || STARTS.contains(&toks.toks[*at].text.as_str()))
-            .unwrap_or(hi)
+        let starts = |at: usize| STARTS.contains(&toks.toks[at].text.as_str()) && (self.line(at) != self.line(at - 1) || self.is(at - 1, "}"));
+        let after = std::iter::successors(Some(next(i)), |at| Some(next(*at)));
+        after.take_while(|at| *at < hi).find(|at| self.is(*at, ";") || starts(*at)).unwrap_or(hi)
+    }
+
+    /// The words that name the token where the parse goes on after an error.
+    fn resume(&self, next: usize, hi: usize) -> String {
+        match self.src.tokens.toks.get(next).filter(|_| next < hi) {
+            Some(tok) => format!("the `{}` at line {}", tok.text, self.line(next)),
+            None => "the end of its block".to_string(),
+        }
     }
 
     fn line(&self, i: usize) -> usize {
@@ -714,7 +739,8 @@ impl Parser {
         let (name, end) = if kind == "use" && !self.is(i + 1, "{") {
             self.use_path(i + 1)?
         } else if kind == "let" && !self.is(i + 1, "{") {
-            self.name(i + 1)?
+            // `let mut NAME` names the `let` of the binding NAME, as `let NAME` does.
+            self.name(i + 1 + usize::from(self.is(i + 1, "mut")))?
         } else {
             self.block(i + 1).map(|(block, end)| (block.text, end))?
         };
@@ -1036,6 +1062,12 @@ impl Parser {
 
     /// The rest of `move … to KIND NAME [in KIND NAME]… { inner }`.
     fn move_into(&mut self, old: Moved, i: usize) -> Parsed<Op> {
+        if self.is(i, "file") {
+            return Err(
+                "a move of an item by its kind and name goes into an item (`to fn x in impl { T }`); a move to the top level of a file is `move { HEAD … } to file \"P\" { inner }`"
+                    .to_string(),
+            );
+        }
         let (target, next) = self.scoped(i)?;
         if ["after", "before", "at"].iter().any(|word| self.is(next, word)) {
             return Err(format!(

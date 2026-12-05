@@ -421,6 +421,59 @@ impl Source {
             .collect()
     }
 
+    /// The or-pattern whose alternative is the token range `lo..hi`: the alternatives of a
+    /// pattern are list elements with the separator `|`.
+    fn or_pattern(&self, lo: usize, hi: usize) -> Option<SyntaxNode> {
+        let element = self.covering(lo, hi);
+        std::iter::successors(Some(element), |at| at.parent().map(NodeOrToken::Node))
+            .take_while(|at| self.tok_range(at) == (lo, hi))
+            .find_map(|at| at.parent().filter(|node| node.kind() == SyntaxKind::OR_PAT))
+    }
+
+    /// True if the token range `lo..hi` is one alternative of an or-pattern.
+    pub(crate) fn alternative(&self, lo: usize, hi: usize) -> bool {
+        lo < hi && self.or_pattern(lo, hi).is_some()
+    }
+
+    /// The byte range of the alternative `lo..hi` of an or-pattern with one `|`: the `|` after
+    /// it and the spaces up to the next alternative, or for the last alternative the `|` before
+    /// it and the spaces before that `|`. So the pattern keeps one `|` between two alternatives.
+    pub(crate) fn alternative_bytes(&self, lo: usize, hi: usize) -> (usize, usize) {
+        let toks = &self.tokens.toks;
+        let bar = |i: usize| toks.get(i).is_some_and(|tok| tok.text == "|");
+        if bar(hi) {
+            return (toks[lo].start, toks.get(hi + 1).map_or(toks[hi].end, |next| next.start));
+        }
+        if lo > 1 && bar(lo - 1) {
+            return (toks[lo - 2].end, toks[hi - 1].end);
+        }
+        self.tokens.bytes(lo, hi)
+    }
+
+    /// The parts of a new alternative of an or-pattern at a point of the old text: a `|`
+    /// before it when the old token before the point ends a pattern, and a `|` after it when
+    /// the old token after the point starts a pattern.
+    pub(crate) fn alternative_join(&self, point: usize, part: crate::edits::Part) -> Vec<crate::edits::Part> {
+        let toks = &self.tokens.toks;
+        let after = toks.partition_point(|tok| tok.start < point);
+        let before = toks[..after].iter().rposition(|tok| tok.end <= point);
+        let pattern_edge = |k: usize, end: bool| {
+            let NodeOrToken::Token(tok) = self.covering(k, k + 1) else {
+                return false;
+            };
+            std::iter::successors(tok.parent(), SyntaxNode::parent)
+                .take_while(|node| {
+                    let (lo, hi) = self.tok_range(&NodeOrToken::Node(node.clone()));
+                    if end { hi == k + 1 } else { lo == k }
+                })
+                .any(|node| <semilla_syntax::rs::ast::Pat as semilla_syntax::rs::AstNode>::can_cast(node.kind()))
+        };
+        let bar = || crate::edits::Part::Text(" | ".to_string());
+        let lead = before.filter(|k| toks[*k].text != "|" && pattern_edge(*k, true)).map(|_| bar());
+        let tail = (after < toks.len() && pattern_edge(after, false)).then(bar);
+        lead.into_iter().chain([part]).chain(tail).collect()
+    }
+
     /// True if token `k` ends a match arm whose body is a block (`_ => { … }`, `_ => if c { … }`).
     pub(crate) fn ends_block_arm(&self, k: usize) -> bool {
         let NodeOrToken::Token(tok) = self.covering(k, k + 1) else {

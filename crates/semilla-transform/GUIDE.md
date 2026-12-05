@@ -64,8 +64,8 @@ step "Why the change is made." {                 // a step holds statements for 
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it
     move comment "part" to before { fn b … } { text "a" => "b" }   // the one plain comment or run of `///` lines that holds it (`in fn x { … }` chooses); inner `text`/`comment` change it (`comment "// x" => "/// x"`: it becomes a doc)
     file "src/a.rs", "src/b.rs" { … }   in fn get { … }   in fn f in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // these files only; a scope
-    in let known { … }   in let { (a, b) } { … }   in stmt { v.push(…) } { … }   in arm { Carry::None } { … }   // one `let` by its pattern, one statement by its first tokens, one arm
-    in use a::b { add { C } after { B } }   in use { a::{B, C} } { remove { C } }   // a `use` item by its path; `use a::B;` gets braces, and loses them with the second-last leaf
+    in let known { … }   in let mut x { … }   in let { (a, b) } { … }   in stmt { v.push(…) } { … }   in arm { Carry::None } { … }   // one `let` by its pattern, one statement by its first tokens, one arm
+    in use a::b { add { C } after { B } }   in use { a::{B, C} } { remove { C } }   // a `use` item by its path; `use a::B;` gets braces; the braces follow the leaves of the result
 }
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
 file "src/a.rs" => mod a { … }   mod a => file "src/a.rs" { … }   // a module file becomes `mod a { … }`, and back
@@ -75,7 +75,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 
 - A target, and an item of `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
   after its name: `fn s in impl { D for K } in file "src/b.rs"` (a target scope names the new tree).
-- A scope and a `doc` name an old item by its old name (`in old fn new` says it when a statement
+- A scope and a `doc` name an old item by its old name and old head (`in old fn new` says it when a statement
   adds a new `fn new`); its new side is the item of its `rename fn new => x` (an impl: `impl B` after `rename struct A => B`).
   `in file "P"` keeps the item at the top level of P when P has twins of the name.
 - With no `file`, a statement applies in each Rust file of the new tree. `replace`, `remove`,
@@ -117,7 +117,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
   that occurs two times binds equal text: `g($x, $x)` fits `g(c, c)`, not `g(a, b)`.
 - A call `run($a)` fits no head `fn run(a: A)`. A pattern that ends with `;` fits only whole statements or items. An end `…` is not empty; an end
   `$..x` takes up to a list element end. A token fits a whole token only (not the `&` of `&&`). `a && …` fits the whole `&&` chain.
-- In a macro input, the runs between `,` are the elements (`vec![S { a: 1, b: 2 }]`: the fields). An end `,` of a list never counts, except in a macro input and in a tuple of one element. In OLD, write `$$` for a `$` of a macro. In `add`, each `$` is text except `$..`.
+- In a macro input, the runs between `,` are the elements (`vec![S { a: 1, b: 2 }]`: the fields); the alternatives of `A | B` are elements with `|`. An end `,` of a list never counts, except in a macro input and in a tuple of one element. In OLD, write `$$` for a `$` of a macro. In `add`, each `$` is text except `$..`.
 
 ## Comments, docs, and attributes
 

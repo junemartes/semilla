@@ -299,6 +299,17 @@ impl Eval<'_> {
             .map(|leaf| Source::group_parts(leaf, Part::Text(text.clone())));
         let (parts, brace) = match group {
             Some((parts, brace)) => (parts, Some(brace)),
+            // An alternative whose text writes its own `|` takes no other one.
+            None if comma.is_none()
+                && src.alternative(lo, hi)
+                && !src
+                    .tokens
+                    .toks
+                    .get(lo.wrapping_sub(1))
+                    .is_some_and(|tok| tok.text == "|" && tok.start >= start) =>
+            {
+                (old.alternative_join(point, Part::Text(text)), None)
+            }
             None => (Eval::join(old, point, comma, Part::Text(text)), None),
         };
         let origin = Eval::origin(place, src, (lo, hi));
@@ -310,6 +321,15 @@ impl Eval<'_> {
         edit.claim = claim;
         let braces = brace.map(|(at, text)| Eval::insert(&ctx[k], at, (vec![Part::Text(text.to_string())], None, None), id));
         self.heads.extend(kept_head);
+        if let Some(open) = comma.and_then(|_| old.group_at(point)) {
+            self.use_leaves.push(crate::usegroup::UseLeaf {
+                place: ctx[k].clone(),
+                open,
+                stmt: id,
+                removed: None,
+                sep: None,
+            });
+        }
         Ok((std::iter::once(edit).chain(braces).collect(), vec![self.site_line(place, Side::New, lo)]))
     }
 
