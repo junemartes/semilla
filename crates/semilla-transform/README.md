@@ -1831,3 +1831,60 @@ fate of the old unit at one place, for a person who reads a pair.
   form that the check accepts (83 %); 11 rows are refined, and 5 notes stay (a closure parameter
   in a tail expression has no scope that names it; a gap whose ends cut a node; a loop that
   becomes a call chain).
+
+## Part 32
+
+### The places of a name for `rename` with a kind
+
+- **The definition** (`renames.rs`): `rename KIND x => y` renames each token `x` whose place in
+  the syntax tree can name an item of KIND. A place is read from the node kinds around the
+  token:
+
+  | Kind | The places that it renames |
+  |---|---|
+  | `fn` | the definition (`fn x`, also in an impl or a trait); a call `x(…)` and a path `T::x`, `m::x` as a value; a method call `v.x(…)`, `v.x::<T>(…)` when the scope defines `fn x` in an impl or a trait; a `use` leaf; a shorthand field `S { x }` (it becomes `S { x: y }`) |
+  | `struct`, `enum`, `union`, `trait`, `type` | the definition; a path head `x::…`; a type or a path in an expression or a pattern; a `use` leaf |
+  | `const`, `static` | the definition; a path as a value; a `use` leaf; a shorthand field (`S { x: y }`) |
+  | `mod` | the definition; a path head `x::…`; a `use` leaf |
+  | `variant` | the definition in its enum; a path tail `E::x`, `Self::x` in an expression or a pattern; a `use` leaf |
+  | `field` | the definition in its struct; a field access `v.x` with no call; the name before `:` of a field of a struct expression or a struct pattern; a shorthand field `S { x }` (it becomes `S { y: x }`) |
+  | `local` | a binding (`let`, a parameter, a pattern of an arm, `if let`, `while let`, `for`) and its uses in its scope; a shorthand field binding (it becomes `S { x: y }`) |
+  | `macro` | the definition; a token before `!`; a `use` leaf |
+
+  No kind renames a label or a lifetime, and no kind but `field` renames a field access with no
+  call. A plain `rename x => y` renames each token `x` as before.
+- **Examples:** `rename fn inside => nested` renames `inside(c)` and leaves `c.inside.len()`;
+  `rename field at => pos` gives `S { pos: at }` from `S { at }` where `at` is a local;
+  `rename local n => k` gives `S { n: k }` from `S { n }`.
+- **On real files:** no closed file, open file, or dogfood row changes its result.
+
+### The new side of a moved item with a new name
+
+- **The definition** (`relocate.rs`, `renamed_twin`): the new side of a moved item (the scope of
+  its inner statements) is the one item in the target with the name that a `rename` with the
+  kind gives it; else its twin by key; else the nearest item of its kind. So an inner `doc fn
+  OLD` names the moved item by its old name and writes the docs of the moved item, never of a
+  new item at the old place or a new item that takes the old name.
+
+### A node that a hole carries is not written again
+
+- **The definition** (`pairs.rs`, `kept_alike`): an old element and a new element of a unit are
+  equal code that the statement writes again only when the statement writes a token of the new
+  element. A new element whose tokens a hole or a move carries (from any old place) is not
+  written again.
+- **The answer:** a `keep:` line gives the old and the new column when a line holds the text of
+  the element more than once. On one real file the equal element was the parameter of a
+  `.filter(|x| …)` closure that a `…` of NEW writes again (a COARSE that is right), and not the
+  `for` pattern that a hole carries on the same line.
+
+### The smallest form
+
+- **The definition** (`slots.rs`, `Finer::rewritten`): the count of the old tokens that a
+  statement writes again is, for each `replace`, `rewrite`, and `wrap`, the count of the tokens
+  of NEW (not a hole, not `…`) that OLD has too, each old token once; an `add` and a `remove`
+  write none. A form is finer only when its count is less than the count of the statement that
+  it replaces (with no count for the `rewrite … except` that keeps the other sites); the trials
+  take the forms in the order of the count.
+- **The gap of a slot** has no pair of children at its ends that the statement does not edit:
+  in `let known: T = v;` to `let known = w;`, where a `move` says the value, the gap is `: T`,
+  and the form is `in let { known } { remove { : T } }`, not a `replace` of the whole `let`.

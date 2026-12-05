@@ -702,9 +702,10 @@ impl Eval<'_> {
         let edits = hits
             .iter()
             .map(|(k, i)| {
-                let (start, end) = self.old_src(&ctx[*k]).tokens.bytes(*i, i + 1);
+                let src = self.old_src(&ctx[*k]);
+                let (start, end) = src.tokens.bytes(*i, i + 1);
                 Edit {
-                    parts: vec![Part::Text(to.clone())],
+                    parts: vec![Part::Text(src.name_use(*i).renamed(kind, from, to))],
                     ..Eval::cut(&ctx[*k], (start, end), id)
                 }
             })

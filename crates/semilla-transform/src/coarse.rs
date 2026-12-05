@@ -988,8 +988,23 @@ impl Finer<'_> {
         let (a, b) = (&pairs.old_els[ofile].list[*o], &pairs.new_els[nfile].list[*n]);
         let (ta, tb) = (&pairs.map.old[ofile].tokens, &pairs.map.new[nfile].tokens);
         let line = |tokens: &crate::lex::Tokens, lo: usize| tokens.line(tokens.toks[lo].start);
+        // A column tells two equal elements of one line apart (a closure parameter and a loop
+        // pattern of the same name); it shows only when a line holds the text more than once.
+        let column = |tokens: &crate::lex::Tokens, (lo, hi): (usize, usize)| {
+            let start = tokens.toks[lo].start;
+            let line_start = tokens.text[..start].rfind('\n').map_or(0, |at| at + 1);
+            let line_end = tokens.text[start..].find('\n').map_or(tokens.text.len(), |at| start + at);
+            let text = &tokens.text[start..tokens.toks[hi - 1].end];
+            (start - line_start + 1, tokens.text[line_start..line_end].matches(text).count() > 1)
+        };
+        let ((old_column, old_twice), (new_column, new_twice)) = (column(ta, (a.lo, a.hi)), column(tb, (b.lo, b.hi)));
+        let columns = if old_twice || new_twice {
+            format!(" (old column {old_column}, new column {new_column})")
+        } else {
+            String::new()
+        };
         format!(
-            "old line {} = new line {}: `{}`",
+            "old line {} = new line {}: `{}`{columns}",
             line(ta, a.lo),
             line(tb, b.lo),
             tb.short(b.lo, b.hi, 10)

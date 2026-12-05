@@ -630,13 +630,22 @@ impl Pairs {
     }
 
     /// True if two elements of one unit are code that did not change: equal counted tokens,
-    /// and not a doc line or a comment line with no text, which is like layout.
+    /// and not a doc line or a comment line with no text, which is like layout. The statement
+    /// must write the new element again: a new element whose tokens a hole or a move carries
+    /// (from any old place) is not written again.
     fn kept_alike(&self, o: &At, n: &At) -> bool {
         let (ofile, i) = o;
         let el = &self.old_els[ofile].list[*i];
         let text = &self.map.old[ofile].tokens.toks[el.lo].text;
         let blank = el.hi - el.lo == 1 && text.trim_start_matches(['/', '!']).trim().is_empty() && text.starts_with("//");
-        !blank && self.equal(o, n) && !self.carries(o, n)
+        !blank && self.equal(o, n) && !self.carries(o, n) && self.written(n)
+    }
+
+    /// True if a statement writes a token of new element `n`: a token that no hole and no move
+    /// carries from the old tree.
+    fn written(&self, (nfile, n): &At) -> bool {
+        let el = &self.new_els[nfile].list[*n];
+        self.map.toks[nfile].0[el.lo..el.hi].iter().any(|prov| !matches!(prov, Prov::Old { .. }))
     }
 
     /// True if two elements have equal tokens.

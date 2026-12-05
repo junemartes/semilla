@@ -25,7 +25,7 @@ file differs. It names the equal elements, and it shows a finer form only when i
 - Keep equal code with a hole, also at a new depth: `rewrite { { let g = $e; $..b } } => { let g = $e; $..b }`.
   One statement that becomes two (`a()` to `a()?; b()`) is coarse too, also when a hole keeps `a()`: `wrap { a() } => { …?; }` and `add { b() } after { a() }`.
   A statement that adds or removes a part of a node and writes an equal pattern, type, operand, or condition of it again is coarse: say only the part, in its scope (`in let known { remove { : T } }`, `in arm { None } { wrap … }`, `in let { (a, b) } { add { _ } after { b } }`), or keep the equal part with a hole.
-  These two rules make a statement coarse only when the check accepts a finer form in its place; else the answer is `note: possibly coarse: …` and the file can be `EQUAL`; `spike-transform refine OLD NEW FILE [OUT]` writes each accepted form in place of its statement (each other byte stays).
+  These two rules make a statement coarse only when the check accepts a finer form that writes fewer old tokens again; else the answer is `note: possibly coarse: …` and the file can be `EQUAL`; `spike-transform refine OLD NEW FILE [OUT]` writes each accepted form in place of its statement (each other byte stays).
 - A swap, an item that leaves its file or goes into a new item, and an equal definition (an item
   with a name, an impl, a `mod m { … }`) that one statement removes and a different one adds are a
   `move`; a run that goes into a new block is a
@@ -58,7 +58,7 @@ step "Why the change is made." {                 // a step holds statements for 
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
     move { E } => { a } to let a before { S } { inner }  // the reverse: each site of E becomes `a`; the `let` goes before S (default: where the new tree has it, as an `add`, with the plain comment above it); one site: `move { s($a) } => { s(a) } to let a`
-    rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it (not a local)
+    rename old_name => new_name   rename fn x => y   rename field f => g   rename local v => w   // each name token; with a kind (also `variant`): the places that can name it (`fn`: no `v.x` with no call)
     text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end; "a.\n" => "b.\n" fits a line end
                                     // each string of the file is a Rust string: `\"` is a `"`, `\\` is a `\`; an answer prints it so
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
