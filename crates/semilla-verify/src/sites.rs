@@ -1,61 +1,13 @@
-//! The sites of a rename (design section 51).
-//!
-//! The map of a rename is a map of the references to the item. A token with the old name is in
-//! one of four classes:
-//!
-//! 1. never a site: a literal, a comment, a lifetime, the declaration of a different thing;
-//! 2. a sure site: the declaration of the item, or a path that the syntax tree resolves to it;
-//! 3. a sure other thing: a path that resolves to a different item, to a local, or to an
-//!    external crate;
-//! 4. not sure (by name): a member after `.`, a path that the tree cannot resolve, a token in
-//!    the input of a macro that the syntax phase cannot read.
-//!
-//! The map changes a sure site. It changes a by-name site only if the name is free (rule R2).
-//! Each other token stays, so the compare gives its difference a fact.
+//! The sure binding of a name in an item (design 52.2). An identifier pattern is a binding of a
+//! local or a use of an item. The scope of the item and of its module decides. The checker of the
+//! claim `rename-local` reads the rule.
 
 use std::collections::BTreeSet;
 
-use semilla_syntax::sites::{Place, PlaceKind, ROOT, places};
+use semilla_syntax::sites::{PlaceKind, ROOT, places};
 use semilla_syntax::{Item, ItemKind, Workspace};
 
 use crate::identity::{module_of, owner, target_in, use_names};
-
-mod resolve;
-
-pub use resolve::resolve;
-
-/// One renamed item with a new last name.
-struct Rule {
-    old_path: String,
-    new_path: String,
-    new: String,
-    kind: ItemKind,
-    /// A function of an impl or of a trait.
-    method: bool,
-}
-
-/// The kind of a name that the tree cannot resolve (rule R2).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum NameKind {
-    /// The name of a method call (`x.name(…)`).
-    Method,
-    /// The name of a field (`x.name`, or a label of a struct literal).
-    Field,
-    /// A name in a path: a value or a type.
-    Path,
-    /// The name of a macro call.
-    Macro,
-    /// A token in a macro input: each kind of name.
-    Any,
-}
-
-enum Class {
-    Never,
-    /// The index of the rule in the rules of the name.
-    Sure(usize),
-    Other,
-    ByName(NameKind),
-}
 
 #[derive(Clone, PartialEq, Eq)]
 enum Lookup {
@@ -110,38 +62,6 @@ fn name_of(path: &str) -> &str {
     let last = crate::checks::last_segment(path);
     let last = last.split('#').next().unwrap_or(last);
     last.strip_suffix('!').unwrap_or(last)
-}
-
-fn without_twin(path: &str) -> &str {
-    crate::identity::twin_base(path).unwrap_or(path)
-}
-
-fn is_method(path: &str, workspace: &Workspace) -> bool {
-    workspace.items.get(path).is_some_and(|item| item.kind == ItemKind::Fn) && module_of(path, workspace) != Some(owner(path))
-}
-
-/// True if a declaration of the kind `kind` can have the name of a by-name place.
-fn of_kind(kind: NameKind, item: &Item, workspace: &Workspace) -> bool {
-    match kind {
-        NameKind::Method => is_method(&item.path, workspace),
-        NameKind::Field => item.kind == ItemKind::Field,
-        NameKind::Path => !matches!(item.kind, ItemKind::Field | ItemKind::Macro | ItemKind::Use | ItemKind::Impl),
-        NameKind::Macro => item.kind == ItemKind::Macro,
-        NameKind::Any => !matches!(item.kind, ItemKind::Use | ItemKind::Impl),
-    }
-}
-
-/// The compare texts of an item that the diff maps: the signature, the body, and the members
-/// of an impl or a trait (`true` for a member).
-fn texts(item: &Item) -> Vec<(&str, bool)> {
-    let mut out = vec![(item.signature.as_str(), false)];
-    if let Some(body) = &item.body {
-        out.push((body.text.as_str(), false));
-    }
-    if matches!(item.kind, ItemKind::Impl | ItemKind::Trait) {
-        out.extend(item.members.iter().map(|member| (member.as_str(), true)));
-    }
-    out
 }
 
 /// The names that an item binds: a local, a parameter, a generic parameter, an inner item.
@@ -233,52 +153,6 @@ impl<'a> Scope<'a> {
 
     fn is_module(&self, path: &str) -> bool {
         self.workspace.items.get(path).is_some_and(|item| item.kind == ItemKind::Mod) || self.workspace.crates.iter().any(|krate| krate.name == path)
-    }
-
-    /// The self type of the impl of the item: the item of the type, if the tree gives one.
-    fn self_type(&mut self) -> Option<String> {
-        let module = self.module?;
-        let path = without_twin(&self.item.path);
-        let tail = path.strip_prefix(module)?.strip_prefix("::")?;
-        let block = match self.item.kind {
-            ItemKind::Impl => tail.strip_prefix("impl ")?,
-            // A method: `Type::name`, or `<Type as Trait>::name`.
-            ItemKind::Fn => {
-                let block = owner(tail);
-                if block.is_empty()
-                    || self
-                        .workspace
-                        .items
-                        .get(&format!("{module}::{block}"))
-                        .is_some_and(|item| item.kind == ItemKind::Trait)
-                {
-                    return None;
-                }
-                block
-            }
-            _ => return None,
-        };
-        let block = without_twin(block);
-        let name = match block.strip_prefix('<') {
-            Some(rest) => rest.split_once(" as ")?.0,
-            None => block,
-        };
-        if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == ':') {
-            return None;
-        }
-        let segments: Vec<&str> = name.split("::").collect();
-        match self.resolve(&segments) {
-            Lookup::Item(path)
-                if self
-                    .workspace
-                    .items
-                    .get(&path)
-                    .is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Other)) =>
-            {
-                Some(path)
-            }
-            _ => None,
-        }
     }
 
     /// The item that the name `name` gives in the module `module`: an item of the module, a
@@ -522,45 +396,6 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// The item of a path from the place of the path in the item: the `use` lines of the
-    /// blocks of the body, then the module of the item.
-    fn resolve(&mut self, segments: &[&str]) -> Lookup {
-        let Some(module) = self.module else { return Lookup::Unknown };
-        let Some(first) = segments.first().copied() else {
-            return Lookup::Unknown;
-        };
-        if first == "Self" {
-            let Some(mut current) = self.self_type() else { return Lookup::Unknown };
-            for segment in &segments[1..] {
-                match self.step(&current, segment, 4) {
-                    Lookup::Item(next) => current = next,
-                    other => return other,
-                }
-            }
-            return Lookup::Item(current);
-        }
-        // A local or a generic parameter (`T::name`): the tree does not give its type.
-        if !matches!(first, "crate" | "self" | "super") && first != ROOT {
-            if self.bound().names.contains(first) {
-                return Lookup::Unknown;
-            }
-            match self.in_blocks(first) {
-                Some(Lookup::Item(mut current)) => {
-                    for segment in &segments[1..] {
-                        match self.step(&current, segment, 4) {
-                            Lookup::Item(next) => current = next,
-                            other => return other,
-                        }
-                    }
-                    return Lookup::Item(current);
-                }
-                Some(other) => return other,
-                None => {}
-            }
-        }
-        self.resolve_from(module, segments, 4)
-    }
-
     fn resolve_from(&self, module: &str, segments: &[&str], depth: usize) -> Lookup {
         let workspace = self.workspace;
         let Some((first, rest)) = segments.split_first() else {
@@ -612,130 +447,6 @@ impl<'a> Scope<'a> {
             Some(item) if !matches!(item.kind, ItemKind::Use | ItemKind::Impl) => Lookup::Item(item.path.clone()),
             _ if self.is_module(current) => self.in_module(current, segment, depth),
             _ => Lookup::Unknown,
-        }
-    }
-
-    /// The class of a place for the rules of its name.
-    fn classify(&mut self, place: &Place, rules: &[Rule]) -> Class {
-        let name = place.name.as_str();
-        let sure = |target: &str| sure_rule(rules, target);
-        let fields = rules.iter().any(|rule| rule.kind == ItemKind::Field);
-        let methods = rules.iter().any(|rule| rule.method);
-        let macros = rules.iter().any(|rule| rule.kind == ItemKind::Macro);
-        let paths = rules.iter().any(|rule| !matches!(rule.kind, ItemKind::Field | ItemKind::Macro));
-        if place.opaque {
-            return Class::ByName(NameKind::Any);
-        }
-        match &place.kind {
-            PlaceKind::Alias => Class::Never,
-            PlaceKind::Decl => self.classify_decl(name, rules),
-            PlaceKind::MacroName => {
-                if macros {
-                    Class::ByName(NameKind::Macro)
-                } else {
-                    Class::Never
-                }
-            }
-            PlaceKind::Member { call, on_self } => {
-                if !(if *call { methods } else { fields }) {
-                    return Class::Never;
-                }
-                // `self.name` in an impl of a type of the workspace: the member of the type.
-                if *on_self && let Some(owner) = self.self_type() {
-                    let member = if *call { format!("{owner}::{name}") } else { format!("{owner}.{name}") };
-                    if self.workspace.items.contains_key(&member) {
-                        return sure(&member);
-                    }
-                }
-                Class::ByName(if *call { NameKind::Method } else { NameKind::Field })
-            }
-            PlaceKind::Key { owner, .. } => {
-                if !fields {
-                    return Class::Never;
-                }
-                let Some(owner) = owner else { return Class::ByName(NameKind::Field) };
-                let segments: Vec<&str> = owner.split("::").collect();
-                match self.resolve(&segments) {
-                    Lookup::Item(path) if self.workspace.items.get(&path).is_some_and(|item| item.kind == ItemKind::Type) => {
-                        Class::ByName(NameKind::Field)
-                    }
-                    Lookup::Item(path) => sure(&format!("{path}.{name}")),
-                    Lookup::External | Lookup::Mixed => Class::Other,
-                    Lookup::Unknown => Class::ByName(NameKind::Field),
-                }
-            }
-            PlaceKind::Path { qualifier: None, .. } => {
-                if paths {
-                    Class::ByName(NameKind::Path)
-                } else {
-                    Class::Never
-                }
-            }
-            PlaceKind::Path {
-                qualifier: Some(qualifier), ..
-            } => {
-                if !paths {
-                    return Class::Never;
-                }
-                self.classify_qualified_path(name, qualifier, rules)
-            }
-        }
-    }
-
-    /// The class of the declaration of an item: a rule of the item, or of the member
-    /// `Owner::name` of an impl or of a trait.
-    fn classify_decl(&self, name: &str, rules: &[Rule]) -> Class {
-        if let Some(index) = rules.iter().position(|rule| rule.old_path == self.item.path) {
-            return Class::Sure(index);
-        }
-        // A member of an impl or of a trait: the item `Owner::name`.
-        if matches!(self.item.kind, ItemKind::Impl | ItemKind::Trait) {
-            let block = without_twin(&self.item.path);
-            let child = match block.rsplit_once("::impl ") {
-                Some((module, tail)) if self.item.kind == ItemKind::Impl => format!("{module}::{tail}::{name}"),
-                _ => format!("{block}::{name}"),
-            };
-            if let Some(index) = rules.iter().position(|rule| without_twin(&rule.old_path) == child) {
-                return Class::Sure(index);
-            }
-        }
-        Class::Never
-    }
-
-    /// The class of a path with a qualifier. An empty qualifier is a path of one segment.
-    fn classify_qualified_path(&mut self, name: &str, qualifier: &str, rules: &[Rule]) -> Class {
-        if qualifier.is_empty() {
-            // The header of a variant has the name of the variant.
-            if self.item.kind == ItemKind::Variant && name_of(&self.item.path) == name {
-                return match rules.iter().position(|rule| rule.old_path == self.item.path) {
-                    Some(index) => Class::Sure(index),
-                    None => Class::Never,
-                };
-            }
-            // A pattern with the name of an item that a pattern can name is a use of
-            // it (design 52.2). A pattern with each other name binds a local.
-            let constant = rules
-                .iter()
-                .all(|rule| self.workspace.items.get(&rule.old_path).is_some_and(pattern_item));
-            let bound = self.bound();
-            if bound.names.contains(name) && !(constant && bound.patterns.contains(name)) {
-                return Class::Never;
-            }
-            let Some(module) = self.module else {
-                return Class::ByName(NameKind::Path);
-            };
-            return match self.in_blocks(name).unwrap_or_else(|| self.in_module(module, name, 4)) {
-                Lookup::Item(path) => sure_rule(rules, &path),
-                Lookup::External | Lookup::Mixed => Class::Other,
-                Lookup::Unknown => Class::ByName(NameKind::Path),
-            };
-        }
-        let mut segments: Vec<&str> = qualifier.split("::").collect();
-        segments.push(name);
-        match self.resolve(&segments) {
-            Lookup::Item(path) => sure_rule(rules, &path),
-            Lookup::External | Lookup::Mixed => Class::Other,
-            Lookup::Unknown => Class::ByName(NameKind::Path),
         }
     }
 }
@@ -798,13 +509,5 @@ fn glob_prefixes(tree: &semilla_syntax::rs::UseTree, prefix: &mut Vec<String>, o
         UseTree::Glob => out.push(prefix.clone()),
         UseTree::Group(items) => items.iter().for_each(|tree| glob_prefixes(tree, prefix, out)),
         UseTree::Name(_) | UseTree::Rename(_, _) => {}
-    }
-}
-
-/// The class `Sure` of the rule of the old path `target`, or `Other`.
-fn sure_rule(rules: &[Rule], target: &str) -> Class {
-    match rules.iter().position(|rule| rule.old_path == target) {
-        Some(index) => Class::Sure(index),
-        None => Class::Other,
     }
 }

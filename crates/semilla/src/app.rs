@@ -227,14 +227,6 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.on(step).and_then(|inner| inner.truths_guess(step))
     }
 
-    fn tests(&self, step: &Step) -> Result<Option<[std::collections::BTreeSet<String>; 2]>> {
-        self.on(step).map_or(Ok(None), |inner| inner.tests(step))
-    }
-
-    fn made(&self, step: &Step) -> Result<Option<[semilla_verify::made::Made; 2]>> {
-        self.on(step).map_or(Ok(None), |inner| inner.made(step))
-    }
-
     fn defs(&self, step: &Step) -> Result<[semilla_verify::DefMap; 2]> {
         self.on(step).map_or_else(|| Ok(Default::default()), |inner| inner.defs(step))
     }
@@ -2918,7 +2910,6 @@ impl App {
             flows,
             graph,
             sources,
-            fact_sources: BTreeMap::new(),
         };
         // A failed write only costs time: the next command computes the data again.
         let write_span = semilla_core::tasks::span("the write of the review data");

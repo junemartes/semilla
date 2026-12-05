@@ -1,35 +1,8 @@
-//! The symbol links of a step (design 44).
-//!
-//! At N0, rustc copies no body into a different body. So the compiled code of a body can change
-//! with no edit at the place of an element only through a symbol that the element names (the
-//! driver records them, `symbols.rs`). This module finds the changed definitions of the step and
-//! the edits that change each one:
-//!
-//! 1. Each edit of the syntax diff changes the item of its anchor, on each side. These edits change
-//!    no definition: a doc, a comment, a visibility, a file, a harmless attribute; a rename or a
-//!    move that the item map derives (N1); an edit with the same meaning: a new order of the
-//!    members of an `impl` or a trait, a new order of bounds ("order only", "moved to the `where`
-//!    clause"), changed source text with no other fact.
-//! 2. An edit in the body of a function does not change the function for its callers: at N0 the
-//!    callers do not change. Two exceptions: a `const fn` that a constant evaluates (directly or
-//!    through a chain of `const fn` calls), and a function with an `impl Trait` type in its
-//!    signature (the type behind it comes from the body).
-//! 3. A change of a field or of a variant is also a change of its type. An added or a removed
-//!    member of an `impl` is also a change of the `impl`. A changed `derive` list changes the
-//!    impl set of its type: only a symbol of an impl (a call that resolves to it, a drop, a
-//!    projection that it normalizes) follows it, not a mention of the type.
-//! 4. A definition that names a changed definition is changed through it (the definition records
-//!    of the driver): `const A: u32 = B + 1;` with a changed `B`. The chain has at most
-//!    [`MAX_DEPTH`] steps. The cause is the edit at the end of the chain.
-//! 5. A `use` item is a cause only when the target of its name differs on the two sides after
-//!    the rename and move map: a new order of a `use` list, or a new path to a moved item, is no
-//!    cause. A name with no `use` item on the other side resolves to the item of the module
-//!    with the name.
+//! The items of a symbol link (design 44): the flags of a symbol that the driver records, and
+//! the item of a place.
 //!
 //! The item of a symbol is the smallest item of its side whose range contains the place of the
-//! definition. The rename and move map gives an old item its new path, so one definition has one
-//! key on the two sides. A symbol inside an `impl` or a trait with no item of its own (an
-//! associated constant or type) is changed by the edits of the container at its place.
+//! definition (`Places`). The member of an `impl` or a trait has its container (`enclosing`).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

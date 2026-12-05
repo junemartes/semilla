@@ -174,8 +174,6 @@ pub struct NameIndex {
     by_file: BTreeMap<String, Vec<usize>>,
     paths: BTreeMap<String, Vec<(usize, usize, Target)>>,
     unsafe_blocks: BTreeMap<String, Vec<(usize, usize)>>,
-    /// [R123-7] The places of the lint level attributes, by file.
-    lint_levels: BTreeMap<String, Vec<(usize, usize)>>,
     /// [R123-8] The names that the `use` items give, by file.
     given: BTreeMap<String, Vec<Given>>,
     cfgs: BTreeMap<String, Vec<Cfg>>,
@@ -303,7 +301,6 @@ impl NameIndex {
         self.add_paths(&unit, &local);
         self.add_given(&unit, &local);
         unit.add_places(&record.u, &mut self.unsafe_blocks);
-        unit.add_places(&record.l, &mut self.lint_levels);
         self.add_cfgs(&unit);
     }
 
@@ -424,7 +421,7 @@ impl NameIndex {
             list.sort_by_key(|(start, end, target)| (*start, *end, matches!(target, Target::Local)));
             list.dedup();
         }
-        for list in self.unsafe_blocks.values_mut().chain(self.lint_levels.values_mut()) {
+        for list in self.unsafe_blocks.values_mut() {
             list.sort_unstable();
             list.dedup();
         }
@@ -492,13 +489,6 @@ impl NameIndex {
                         .or(def.span.map(|(s, _)| (s, s + 1)))
                         .is_some_and(|(s, e)| start <= s && e <= end.max(s + 1) && s < end)
             })
-    }
-
-    /// [R123-7] True if a lint level attribute of the compiler contains the range. Such an
-    /// attribute sets only the level of a lint: it has no compiled form.
-    #[must_use]
-    pub fn lint_level_at(&self, file: &str, start: usize, end: usize) -> bool {
-        self.lint_levels.get(file).into_iter().flatten().any(|(s, e)| *s <= start && end <= *e)
     }
 
     /// [R123-8] The names that the `use` items in the range give (each item whose place is in
@@ -644,10 +634,6 @@ mod tests {
         assert!(index.unsafe_in("src/lib.rs", 41, 60));
         assert_eq!(index.cfgs_in("src/lib.rs", 80, 120).count(), 1);
         assert!(index.removes("h"));
-        // [R123-7] A range in a lint level attribute; a range that goes past it is not.
-        assert!(index.lint_level_at("src/lib.rs", 41, 50));
-        assert!(!index.lint_level_at("src/lib.rs", 41, 51));
-        assert!(!index.lint_level_at("src/other.rs", 41, 50));
         // [R123-8] The names of a `use` item in the range, in the order of their places.
         let given: Vec<&str> = index
             .given_in("src/lib.rs", 100, 121)

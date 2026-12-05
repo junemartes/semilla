@@ -33,7 +33,6 @@ pub mod itempairs;
 mod joint;
 pub mod links;
 pub mod macros;
-pub mod made;
 mod mapcheck;
 pub mod mirmap;
 mod moves;
@@ -786,25 +785,6 @@ pub trait BodyOracle {
         None
     }
 
-    /// The def path of each `#[test]` function in the tree before the step and in the tree
-    /// after it (batch 6a, B2). `None`: the oracle does not know the tests.
-    ///
-    /// # Errors
-    /// Returns an error when the oracle cannot read the tests.
-    fn tests(&self, _step: &Step) -> anyhow::Result<Option<[BTreeSet<String>; 2]>> {
-        Ok(None)
-    }
-
-    /// The expanded code of the tree before the step and of the tree after it (batch 6b, part
-    /// 2): each item after the macro expansion, and the macro call site of each body from a
-    /// macro. `None`: the oracle cannot list the items.
-    ///
-    /// # Errors
-    /// Returns an error when the oracle cannot read the expanded code.
-    fn made(&self, _step: &Step) -> anyhow::Result<Option<[made::Made; 2]>> {
-        Ok(None)
-    }
-
     /// The definitions of the workspace before the step and after it (design 44): each
     /// definition with the symbols that it names. Empty: no data.
     ///
@@ -1542,10 +1522,8 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
         ..Default::default()
     };
 
-    // 1. The renames from the identity claims.
-    let mut renames = checks::renames(step, input.before);
-    // The map of a rename is a map of the references to the item (design section 51).
-    sites::resolve(&mut renames, input.before, input.after);
+    // 1. The rename map of the step: the pairs of its tree intent file fill it below.
+    let mut renames = semilla_syntax::Renames::default();
     // [R99.7-1] Each part of the main chain is a task on the time line (design 99).
     let compare_span = semilla_core::tasks::span("the compare of the bodies of the step");
 
@@ -2963,10 +2941,6 @@ fn item_facts(found: &[BodyFacts], after: &Workspace) -> BTreeMap<String, ItemFa
     }
     facts
 }
-
-/// The pair threshold: a removed item and an added item with this similarity or more look like
-/// one changed item.
-pub const PAIR_THRESHOLD: f64 = 0.7;
 
 /// The last segment of the record name of a test harness `main`. The MIR driver has the same
 /// text (`semilla-mir/src/harness.rs`).

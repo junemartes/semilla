@@ -251,7 +251,6 @@ struct Joined {
     unsafe_code: bool,
     build_code: Option<usize>,
     other_edits: usize,
-    through: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl Joined {
@@ -285,25 +284,7 @@ impl Joined {
             unsafe_code: members.iter().any(|index| facts[*index].unsafe_code),
             build_code: members.iter().find_map(|index| facts[*index].build_code),
             other_edits: members.iter().map(|index| facts[*index].other_edits).max().unwrap_or_default(),
-            through: members.iter().fold(std::collections::BTreeMap::new(), |links, index| {
-                Self::links(links, &facts[*index].through)
-            }),
         }
-    }
-
-    /// The symbol links `links` with each link of `more` (design 44): each symbol with the
-    /// bodies of the two maps.
-    fn links(
-        mut links: std::collections::BTreeMap<String, Vec<String>>,
-        more: &std::collections::BTreeMap<String, Vec<String>>,
-    ) -> std::collections::BTreeMap<String, Vec<String>> {
-        for (symbol, bodies) in more {
-            let list = links.entry(symbol.clone()).or_default();
-            list.extend(bodies.iter().cloned());
-            list.sort();
-            list.dedup();
-        }
-        links
     }
 
     /// [R123-5] The notes of the members. A note that each member has is the note of the folded
@@ -335,7 +316,6 @@ impl Joined {
         fact.unsafe_code |= self.unsafe_code;
         fact.build_code = fact.build_code.or(self.build_code);
         fact.other_edits = fact.other_edits.max(self.other_edits);
-        fact.through = Self::links(std::mem::take(&mut fact.through), &self.through);
     }
 }
 

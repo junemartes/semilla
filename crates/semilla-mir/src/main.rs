@@ -193,10 +193,6 @@ struct BodyRecord {
     /// line lists the build rules that changed the term.
     term: Option<String>,
     span: Option<SpanInfo>,
-    /// For a body from a macro: the file, the line, and the column of the outermost macro call
-    /// (see `made::place`; batch 6b, part 2). At n0 only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    site: Option<(String, usize, usize)>,
     /// The compiled target: `<crate>.<kind>.<metadata hash>` in wrapper mode (the same for both
     /// versions of a workspace), empty in command mode. A body name can exist in more than one
     /// target (a lib and its test build), and each target has its own body.
@@ -800,7 +796,6 @@ impl Callbacks {
                 let mut unit = UnitLine {
                     unit: unit_record(tcx, &target),
                 };
-                unit.unit.made = self.made.take().and_then(|items| guarded(|| made::finish(tcx, items)));
                 unit.unit.expansions = self.expansions.take();
                 // R70.1-1: the name record, at the levels of the expansion records.
                 if level == Level::N0 {
@@ -892,9 +887,6 @@ struct UnitRecord {
     /// [R78.1-2] The identity of the crate (`StableCrateId`, 16 hex digits).
     identity: String,
 
-    /// Each item of the expanded code, with the place of the macro call that makes it (batch
-    /// 6b, part 2). `None`: the driver cannot list the items.
-    made: Option<Vec<made::MadeItem>>,
     /// The expansion of each macro call (batch 10c, design 63). At n0 only.
     #[serde(skip_serializing_if = "Option::is_none")]
     expansions: Option<Vec<expand::Expansion>>,
@@ -983,7 +975,6 @@ fn unit_record(tcx: TyCtxt<'_>, target: &str) -> UnitRecord {
         root,
         triple: tcx.sess.opts.target_triple.to_string(),
         identity: format!("{:016x}", tcx.stable_crate_id(rustc_span::def_id::LOCAL_CRATE).as_u64()),
-        made: None,
         expansions: None,
         defs: None,
         names: None,
@@ -1108,14 +1099,6 @@ fn test_crate_path(item: CrateItem) -> Option<String> {
     })
 }
 
-/// The place of the outermost macro call of a body from a macro expansion.
-fn body_site(body: &Body) -> Option<(String, usize, usize)> {
-    rustc_middle::ty::tls::with(|tcx| {
-        let span = rustc_public::rustc_internal::internal(tcx, body.span);
-        if span.from_expansion() { made::place(tcx, span) } else { None }
-    })
-}
-
 /// [R139-2] The lines of the outermost macro call of a body from a macro expansion.
 fn body_call(body: &Body) -> Option<(String, usize, usize)> {
     guarded(|| {
@@ -1206,7 +1189,6 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
         loop_free: false,
         term: None,
         span: None,
-        site: None,
         target: target.to_string(),
         externals: Vec::new(),
         // A property claim must not read a body with no record as examined.
@@ -1429,7 +1411,6 @@ struct Places {
     order: Vec<usize>,
     elements: Option<spans::Elements>,
     span: Option<SpanInfo>,
-    site: Option<(String, usize, usize)>,
 }
 
 /// The places of a body (see [`Places`]).
@@ -1451,11 +1432,6 @@ fn places(body: &Body, level: Level, item: Option<rustc_public::DefId>) -> Place
             input_place: if level == Level::N0 { made::input_place(body) } else { None },
         }
     });
-    let site = if level == Level::N0 {
-        guarded(|| body_site(body)).flatten()
-    } else {
-        None
-    };
     parts::add_time(parts::Part::Text, text_started);
     // [R93.5-1] The source ranges are a part of their own.
     let elements = if level == Level::N0 {
@@ -1470,7 +1446,6 @@ fn places(body: &Body, level: Level, item: Option<rustc_public::DefId>) -> Place
         order,
         elements,
         span,
-        site,
     }
 }
 
@@ -1605,7 +1580,6 @@ fn record(
         order,
         elements,
         span,
-        site,
     } = places(body, level, item);
     let text_started = std::time::Instant::now();
     let (printed, patterns) = record_text(&canonical, body, generics);
@@ -1638,7 +1612,6 @@ fn record(
         loop_free,
         term,
         span,
-        site,
         target: target.to_string(),
         externals: if level == Level::N0 {
             guarded(|| external_calls(&canonical)).unwrap_or_default()

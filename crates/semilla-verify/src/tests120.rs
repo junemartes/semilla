@@ -4,17 +4,12 @@ use std::collections::BTreeMap;
 
 use super::*;
 
-/// An entry that lists `depot::use_a` among its affected bodies, with a compare and the
-/// symbols that link it to the body.
-fn entry(id: &str, compare: semilla_core::Compare, through: &[&str]) -> Fact {
+/// An entry that lists `depot::use_a` among its affected bodies, with a compare.
+fn entry(id: &str, compare: semilla_core::Compare) -> Fact {
     Fact {
         id: id.into(),
         compare,
         affected: vec!["depot::use_a".into()],
-        through: through
-            .iter()
-            .map(|symbol| ((*symbol).to_string(), vec!["depot::use_a".to_string()]))
-            .collect(),
         ..Fact::default()
     }
 }
@@ -74,17 +69,20 @@ fn an_indirect_difference_names_the_entries_of_the_items_that_it_uses_and_never_
     // that list the body too, and not the comment.
     let mut check = Check {
         facts: vec![
-            entry("f1", Compare::CodeDifferent, &["depot::Tool::a"]),
-            entry("f2", Compare::CodeDifferent, &[]),
-            entry("f3", Compare::CodeDifferent, &[]),
-            entry("f4", Compare::NoCode, &[]),
+            entry("f1", Compare::CodeDifferent),
+            entry("f2", Compare::CodeDifferent),
+            entry("f3", Compare::CodeDifferent),
+            entry("f4", Compare::NoCode),
         ],
+        changed: vec![changed(Some("depot::Tool::a"), Some("depot::Tool::a"))],
+        uses: [["depot::Tool::a".to_string()].into(), ["depot::Tool::a".to_string()].into()],
         ..Check::default()
     };
     assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"]));
     // Negative: with no dependence of the compiler, the entries that list the body are the
     // possible causes, each one time, and still not the entry with no compiled code.
     check.facts.remove(0);
+    check.changed.clear();
     assert_eq!(
         check.run(),
         (vec!["f2".to_string(), "f3".to_string()], vec!["an affected body of the entry"])
@@ -101,9 +99,9 @@ fn a_symbol_of_a_changed_element_names_the_entry_that_changes_its_item_on_the_sa
     // on the old side. The entry of `Other` changes an item that the body does not use.
     let mut check = Check {
         facts: vec![
-            entry("f1", Compare::CodeEqual, &[]),
-            entry("f2", Compare::CodeDifferent, &[]),
-            entry("f3", Compare::NoCode, &[]),
+            entry("f1", Compare::CodeEqual),
+            entry("f2", Compare::CodeDifferent),
+            entry("f3", Compare::NoCode),
         ],
         changed: vec![
             changed(Some("depot::Old::a"), Some("depot::New::a")),

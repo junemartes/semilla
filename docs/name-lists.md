@@ -37,7 +37,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-normal/src/transform.rs` | `const PRIMITIVES` | language | the primitive types of the language (`bool`, `char`, `str`, the integers, the floats): a generic parameter with such a name hides the type in the text (R95.3-1), a scalar has no destructor (R95.3-1), and a symmetric operation of an integer, `bool`, or `char` has the order of the printer (R95.6-1) |
 | `crates/semilla-normal/src/transform.rs` | `fn class "return"` | language | the MIR terminators that jump with no value (`return`, `resume`, `unreachable`, `abort`): a part of a new order that is a jump depends on each other part (R94.4-3) |
 | `crates/semilla-normal/src/sandbox.rs` | `const SYSTEM_READ` | tool | the system folders that the sandbox lets a build read |
-| `crates/semilla-syntax/src/diff.rs` | `fn apply_fields "if"` | language | the keywords of the Rust language |
 | `crates/semilla-syntax/src/flow.rs` | `fn block "if"` | language | the block expressions of the Rust language (the node kinds of the syntax tree) |
 | `crates/semilla-syntax/src/flow.rs` | `fn block "return"` | language | the jump expressions of the Rust language |
 | `crates/semilla-syntax/src/flow.rs` | `fn returns_error "closure"` | language | the expressions that start a new body (a closure, an `async` block) |
@@ -77,7 +76,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/positions.rs` | `fn assign "["` | language | the tokens before an expression in a list |
 | `crates/semilla-verify/src/scope.rs` | `const PLAIN_TYPES` | tool | the modules of the standard library whose types hold no code (no trait object, no function pointer); a type outside the list can hold code (the safe side) |
 | `crates/semilla-verify/src/scope.rs` | `const STD_NO_IO` | default mode | the modules of the standard library with no input or output; each other function of `std` counts as I/O (the safe side); the compiled mode: the effect summary of each call (R64.3-1) |
-| `crates/semilla-verify/src/sites.rs` | `fn resolve "crate"` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |
 | `crates/semilla-verify/src/sites.rs` | `fn use_path "crate"` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |
 | `crates/semilla-verify/src/srcconfig.rs` | `const KEYWORDS` | language | the keywords of the Rust language (each edition) |
 | `crates/semilla-verify/src/srcconfig.rs` | `const LOCAL` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |

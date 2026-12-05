@@ -347,9 +347,6 @@ pub struct FlowReport {
     /// a line `… N more`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub facts: std::collections::BTreeMap<String, Vec<String>>,
-    /// The `equivalence:` lines of each fact, by the id of the fact (design 61, E1).
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub equivalence: std::collections::BTreeMap<String, Vec<String>>,
     /// The bodies that a change of the step reaches through the reverse call graph (design
     /// 61.10, part A): each caller with its result.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1456,55 +1453,15 @@ pub struct MirMapCounts {
     /// The first map errors: `FILE:LINE:COLUMN (bytes START..END)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub examples: Vec<String>,
-    /// The edits of a changed body that own no element that differs, when an element of the
-    /// body has no owner: these edits keep the result of design 38 (the doubt rule).
-    #[serde(default)]
-    pub doubt: usize,
-    /// The edits that own an element that differs.
-    #[serde(default)]
-    pub owners: usize,
-    /// The edits of a changed body that own no element that differs, when each element has
-    /// an owner: these edits get `code equal`.
-    #[serde(default)]
-    pub equal: usize,
-    /// The statement pairs of the mapper (a move, or the same text after replacements) whose
-    /// MIR elements do not align with each other (design 41.8).
-    #[serde(default)]
-    pub disagree: usize,
-    /// The statement pairs of the mapper that the check compared.
-    #[serde(default)]
-    pub checked: usize,
-    /// The checked pairs with no aligned element (no proof either way).
-    #[serde(default)]
-    pub unaligned: usize,
-    /// The first pairs that do not agree: `OLD → NEW (cause)`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub disagree_examples: Vec<String>,
-    /// The statement pairs of round 3, of the composite step, and of the gap rules of 8b in a
-    /// mapped body (design 41.8).
-    #[serde(default)]
-    pub round3: usize,
-    #[serde(default)]
-    pub composites: usize,
-    #[serde(default)]
-    pub gap_pairs: usize,
-    /// The MIR elements that a symbol link owns (design 44).
-    #[serde(default)]
-    pub linked: usize,
-    /// The bodies above the limit of the statement mapper (design 41.9).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub mapper_skipped: Vec<String>,
-    /// The changed MIR elements of the bodies with an edit, by their cause (design 45): the
-    /// names of [`CAUSES`].
+    /// The changed MIR elements of the bodies, by their cause (design 45): the names of
+    /// [`CAUSES`].
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub causes: std::collections::BTreeMap<String, usize>,
 }
 
-/// The causes of a changed MIR element (design 45), in the order of the status line: the edit at
-/// its place (rules 1 and 2 of 40.3), an edit inside its node (rule 1b), a symbol link (44), a
-/// dependence in its body (45), the kept rules (a jump, glue, the region of a move, the
-/// counterpart: the same node text with a link on the other side), and no cause.
-pub const CAUSES: &[&str] = &["rule 1", "rule 1b", "link", "dependence", "jump", "glue", "region", "counterpart", "none"];
+/// The causes of a changed MIR element (design 45), in the order of the status line: the kept
+/// rules (a jump with no value, glue at the end of a block), and no cause.
+pub const CAUSES: &[&str] = &["jump", "glue", "none"];
 
 impl MirMapCounts {
     #[must_use]
@@ -1515,13 +1472,7 @@ impl MirMapCounts {
     /// The line of `semilla status --verbose`.
     #[must_use]
     pub fn line(&self) -> String {
-        let mut line = format!(
-            "MIR map: {} map error(s); {} edit(s) own a changed MIR element; {} edit(s) with equal code in a changed body; {} edit(s) with the doubt rule",
-            self.errors, self.owners, self.equal, self.doubt
-        );
-        if self.linked > 0 {
-            let _ = write!(line, "; {} linked element(s)", self.linked);
-        }
+        let mut line = format!("MIR map: {} map error(s)", self.errors);
         if !self.causes.is_empty() {
             let parts: Vec<String> = CAUSES
                 .iter()
@@ -1531,31 +1482,6 @@ impl MirMapCounts {
         }
         if !self.examples.is_empty() {
             let _ = write!(line, " (first map errors: {})", self.examples.join(", "));
-        }
-        if self.checked > 0 {
-            let _ = write!(
-                line,
-                "; statement map: {} pair(s) checked, {} do not agree with the MIR alignment, {} with no aligned element",
-                self.checked, self.disagree, self.unaligned
-            );
-            if !self.disagree_examples.is_empty() {
-                let _ = write!(line, " (first: {})", self.disagree_examples.join("; "));
-            }
-        }
-        if self.round3 + self.composites + self.gap_pairs > 0 {
-            let _ = write!(
-                line,
-                "; mapper: {} round 3 pair(s), {} composite pair(s), {} pair(s) of the 8b gap rules",
-                self.round3, self.composites, self.gap_pairs
-            );
-        }
-        if !self.mapper_skipped.is_empty() {
-            let _ = write!(
-                line,
-                "; the statement mapper did not run for {} body(ies) above its limit: {}",
-                self.mapper_skipped.len(),
-                self.mapper_skipped.join(", ")
-            );
         }
         line
     }
@@ -1682,10 +1608,6 @@ pub struct Fact {
     /// is not a mismatch mark, and it asks for no reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branches: Option<String>,
-    /// The symbol links of the fact (design 44): each changed symbol that a body of `affected`
-    /// names, with the bodies. Each output shows "through: `T` (2 bodies)".
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub through: std::collections::BTreeMap<String, Vec<String>>,
     /// True if each place of the fact is in a test or in a bench (design 54.5). The agent
     /// writes no fact for such a place, and the gap list does not have it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

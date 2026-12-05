@@ -554,46 +554,6 @@ impl<'a> Model<'a> {
             .collect()
     }
 
-    /// The diff of a fact for the short report, or `None`.
-    ///
-    /// - No compare result hides a diff (design 35.7).
-    /// - A derived rename or move has no diff: its text gives the change in full.
-    /// - A new item, a removed item, and a part of a body show the source of the step.
-    /// - A change of an item that stays (its docs, its signature) shows the content of the fact:
-    ///   the source of the full item has too many lines.
-    /// - A change of one line that the description gives in full has no diff.
-    fn fact_diff(&self, view: &crate::summary::FactView) -> Option<String> {
-        let fact = &view.fact;
-        if fact.part == "identity" {
-            return None;
-        }
-        let pair = fact
-            .at
-            .as_ref()
-            .and_then(|at| self.data.fact_sources.get(&format!("{}:{at}", view.step)))
-            .filter(|pair| pair.before != pair.after);
-        let part = fact.at.as_ref().is_some_and(|at| !at.path.is_empty());
-        let lines = |text: &Option<String>| text.as_deref().map_or(0, |text| text.lines().count());
-        match (pair, &fact.content) {
-            (Some(pair), content) if part || pair.before.is_none() || pair.after.is_none() => {
-                let short = lines(&pair.before) <= 1 && lines(&pair.after) <= 1 && content.is_none();
-                // A diff block is never empty (batch 6a, A2): the content of the fact is
-                // the block if the diff of the sources has no line.
-                (!short)
-                    .then(|| {
-                        diff_text(
-                            &dedent(pair.before.as_deref().unwrap_or("")),
-                            &dedent(pair.after.as_deref().unwrap_or("")),
-                        )
-                    })
-                    .filter(|diff| !diff.trim().is_empty())
-                    .or_else(|| content.clone())
-            }
-            (_, Some(content)) => Some(content.clone()),
-            _ => None,
-        }
-    }
-
     fn source(&self, key: &str) -> &SourcePair {
         &self.data.sources[key]
     }
@@ -864,20 +824,6 @@ fn mermaid_text(flow: &FlowGraph) -> String {
                 line.to_string()
             }
         })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// The text without the indent that all its lines have.
-fn dedent(text: &str) -> String {
-    let indent = text
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| line.len() - line.trim_start().len())
-        .min()
-        .unwrap_or(0);
-    text.lines()
-        .map(|line| line.get(indent..).unwrap_or(line.trim_start()))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -1618,10 +1564,10 @@ fn build_code_title(count: usize) -> String {
 }
 
 /// The fact items of the full report (the content of each fact), or of the short report (the
-/// diff of [`Model::fact_diff`]). The order is the order of design 35.7: the spotlight facts,
-/// the facts with the mismatch mark, then the compare results. `code` selects the build code changes
-/// (`Some(true)`), the other facts (`Some(false)`), or each fact (`None`). A build code change
-/// has its diff in each report (design 28.3).
+/// content of each fact that is no derived rename or move). The order is the order of design
+/// 35.7: the spotlight facts, the facts with the mismatch mark, then the compare results. `code`
+/// selects the build code changes (`Some(true)`), the other facts (`Some(false)`), or each fact
+/// (`None`). A build code change has its diff in each report (design 28.3).
 fn fact_items(model: &Model, steps: Option<&[usize]>, full: bool, code: Option<bool>) -> Vec<(String, Option<String>)> {
     fact_items_where(model, steps, full, code, &|_| true)
 }

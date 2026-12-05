@@ -11035,7 +11035,7 @@ Date: 2026-11-27. The decisions of the user:
 
 Rule index: the identities are below.
 
-1. [R93.1-1] **The result of a step check (`StepOutcome`) has a stored form with each of its members.** Each type of the result has a serde form. The output form of a type leaves out some members (`Edit::refactor` places, `StepReport::node_mir`); such a member has `skip_serializing_if = "stored::output_only"`, and `stored::lossless` turns the skip off while Semilla writes the stored form, so the output form does not change. A member of type `&'static str` (a node kind) reads back through a set of kept texts. Two members are not in the stored form: `intent_answers` and `templates` (the check takes them in `intent::apply` and in the gate); a result with a value in one of them is not stored (`StepOutcome::storable`). Tests: `the_stored_form_has_each_member` (positive), `the_output_form_leaves_out_the_stored_members` (negative; `stored.rs`).
+1. [R93.1-1] **The result of a step check (`StepOutcome`) has a stored form with each of its members.** Each type of the result has a serde form. The output form of a type leaves out some members (the element table of a body pair, the tables of the graph compare); such a member has `skip_serializing_if = "stored::output_only"`, and `stored::lossless` turns the skip off while Semilla writes the stored form, so the output form does not change. A member of type `&'static str` (a node kind) reads back through a set of kept texts. Tests: `the_stored_form_has_each_member` (positive), `the_output_form_leaves_out_the_stored_members` (negative; `stored.rs`).
 2. [R93.1-2] **A step check reads the result of an equal check from the store: a step after a step does not check the step before again.** The memo of a process (design 37.21) asks the database when it has no result. A result from the store gives the log of the configurations of its step to the oracle (the output reads it) and reads the state of the records folders that its check read again (the warnings of the sandbox and of the other files). Tests: `a_step_after_a_step_takes_the_result_of_the_step_before_from_the_store` (positive), `the_first_step_computes_its_result` (negative; `tests/store88.rs`).
 3. [R93.1-3] **The key text of a stored step result is `step OLD:NEW DIGEST BINARY`**: the pair of trees (for the clean), the digest of each other input, and the identity of the Semilla binary; the format key is `semilla-step-2` (R144-13). A read checks the format key and the full key text (R88.4-1). Tests: `a_stored_step_result_is_read_with_its_key` (positive), `another_input_or_format_gives_no_stored_step_result` (negative; `recstore.rs`).
 4. [R93.1-4] **The digest of the inputs has each input of the check**: the JSON of the step with no result of the build check (the trees, the intent text, the claims, the reasons, the facts of the agent with the text of each intent file, the tags, the configuration list), its syntax state, the mode, the state "after the commit", the tools key (the Semilla binary, the driver, the solver, the cargo settings outside the tree), each variable `SEMILLA_*` but `SEMILLA_TIMING`, the state "not checked" of the step, the host files of the build code, and for each of the two trees its folder set (the key of the build code state) and the settings key of its builds. The check of one step reads no other stored step: the checks of design 67 part D (`later_claims`) run after the stored result. Tests: `an_equal_step_with_equal_inputs_has_the_same_key` (positive), `a_change_of_an_input_gives_another_key` (negative; `app.rs`).
@@ -17376,6 +17376,40 @@ results); the oracle methods `tests` and `made`.
 What stays, with its reader (a later part removes it): the rename map of the claims and
 `sites.rs` (the claims); the oracle methods `tests` and `made`; the count `MATCH_RUNS` of the
 case runner.
+
+### 144.10 Removal part 8e: what the empty edit list leaves behind
+
+1. [R144-14] **The rename map of a step is the map of its pairs.** The pairs of the tree intent
+   file fill `Renames::items` (R140-1, R145-1); the map has no other member. The rename map of the
+   claims (`checks::renames`), the site table (`sites::resolve`, design 51), the renames of words
+   and of fields, and the line "the only edit of the body is a renamed path" (R124-9) are gone.
+   The claims stay as a library: `rename-local` keeps its check of a sure binding (design 52.2)
+   and explains no edit, because no map of the locals exists.
+2. [R144-15] **A datum that no code of a tree step writes is gone, with its readers.** The oracle
+   methods `tests` and `made`, the store of the expanded items (R89.3-2), and the list of the
+   made items and the body sites of the unit record of the driver; the symbol links of a fact
+   (`Fact::through`, the line `through:`, and R68.6-2: no fact has the part `value`); the counts
+   of the edits of `MirMapCounts` (the line of `status --verbose` keeps the map errors and the
+   causes `jump`, `glue`, `none`); the source pairs of the facts of the review data
+   (`UiData::fact_sources`: the short report shows the content of a fact); the `equivalence:`
+   lines of the flow report. The rules that read the `equivalence:` line (R123-2, R123-4,
+   R123-6, R123-7, R128-12) wait for it: an entry with no MIR element of its own gets no note
+   from its body. The case runner has no check `no_syntax_match` (R142-6): no code can run a syntax match.
+3. [R144-16] **The map of the graph compare has the changed nodes; the owner rule has none.**
+   `mirmap::PairMap` holds the places of the pairs of code of the tree intent file (R142-1);
+   `MirMap::own` reads no changed node (R144-12). The entry of an implicit change by the smallest
+   changed node that holds its place (`MirMap::holder`, R98.3-1) is gone: no code asked for it.
+   The mark "implicit" stays (unit test
+   `a_change_of_a_body_with_a_changed_node_is_implicit_and_the_map_changes_no_fact`, which also
+   tests R98.9-1 and the negative case of R98.4-1).
+4. **A defect of the tree path (not corrected).** R112.1-4 has no input: no edit list names a
+   changed attribute of an item, so a made body follows its item also when a statement changes
+   the attributes of the item. The case `follow112/attribute_changes` (a known failure) adds
+   `#[ignore]` to a test; the controls `follow112/body_changes_control` and
+   `follow112/new_attribute_control` pass.
+
+What stays, with its reader: `sites.rs` (the sure binding of the claim `rename-local`); the claim
+checkers (each one explains no edit and waits for the edits of the step).
 
 ## 145. Judgment part 1: names and identity under a tree step
 

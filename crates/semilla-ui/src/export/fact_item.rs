@@ -82,12 +82,12 @@ impl<'v> FactItem<'_, 'v, '_> {
         self.push_flow(&mut text, flow);
         // [R92.5-1] The line "not stated" is the last part of the item.
         text.push_str(&open.replacen(" · ", "; ", 1));
+        // The short report shows the content of a fact (no compare result hides it, design
+        // 35.7). A derived rename or move has no diff: its text gives the change in full.
         let diff = if self.full {
             fact.content.clone()
         } else {
-            self.model
-                .fact_diff(view)
-                .or_else(|| fact.content.clone().filter(|_| fact.build_code_change))
+            fact.content.clone().filter(|_| fact.part != "identity" || fact.build_code_change)
         };
         // The blocks of the fact text have the full text of each side: no second diff.
         (
@@ -232,9 +232,6 @@ impl<'v> FactItem<'_, 'v, '_> {
         }
         for line in flow.and_then(|flow| flow.facts.get(&fact.id)).into_iter().flatten() {
             let _ = write!(text, "; control flow: {line}");
-        }
-        for line in flow.and_then(|flow| flow.equivalence.get(&fact.id)).into_iter().flatten() {
-            let _ = write!(text, "; equivalence: {line}");
         }
         // The changed expansions that the fact owns (design 63); the section "Macro
         // expansions" has the diff of each one.

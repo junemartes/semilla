@@ -351,25 +351,5 @@ impl<'a> Assign<'a> {
                 }
             }
         }
-        let rename_fact = |scope: Option<&String>| -> Option<usize> {
-            facts.iter().position(|fact| {
-                fact.category == Category::Rename
-                    && fact.at.as_ref().is_some_and(|at| {
-                        scope.is_none_or(|scope| {
-                            &at.item == scope || renames.items.get(scope) == Some(&at.item) || renames.items.get(&at.item) == Some(scope)
-                        })
-                    })
-            })
-        };
-        for (scope, old, new) in &renames.idents {
-            if let Some(fact) = rename_fact(scope.as_ref()) {
-                self.words.add(old, new, fact);
-            }
-        }
-        for (old, new) in &renames.fields {
-            if let Some(fact) = rename_fact(None) {
-                self.words.add(old, new, fact);
-            }
-        }
     }
 }

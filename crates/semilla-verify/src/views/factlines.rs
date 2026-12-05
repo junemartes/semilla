@@ -3,9 +3,7 @@
 use semilla_core::report::Fact;
 use semilla_core::{Compare, text};
 
-use super::{
-    DOC_TEST_LINES, EQUAL_SITES, Shared, THROUGH_LIMIT, body_list, fit_line, id_list, in_order, is_spotlight_line, shared_text, step_text_command,
-};
+use super::{DOC_TEST_LINES, EQUAL_SITES, Shared, body_list, fit_line, id_list, in_order, is_spotlight_line, shared_text, step_text_command};
 
 /// The state of the lines of one fact: the lines under the first line, and the line of each
 /// shown line before its cut.
@@ -175,21 +173,6 @@ impl<'a> FactLines<'a> {
             let list = body_list(&fact.equal_sites, self.names, &self.fact_command);
             self.put(&format!("      {EQUAL_SITES}{}: {list}", fact.part_mark()), false);
         }
-        // The symbol links (design 44): the line asks for no reason.
-        if !fact.through.is_empty() {
-            let list: Vec<String> = fact
-                .through
-                .iter()
-                .take(THROUGH_LIMIT)
-                .map(|(symbol, bodies)| format!("`{symbol}` ({} {})", bodies.len(), if bodies.len() == 1 { "body" } else { "bodies" }))
-                .collect();
-            let more = if fact.through.len() > THROUGH_LIMIT {
-                format!(", and {} more", fact.through.len() - THROUGH_LIMIT)
-            } else {
-                String::new()
-            };
-            self.put(&format!("      through: {}{more}", list.join(", ")), false);
-        }
     }
 
     /// The branch mark (design 40.4): the line asks for no reason. With the graph of each body
@@ -206,10 +189,6 @@ impl<'a> FactLines<'a> {
                 // Design 38.5: a long line has a cut; `status --verbose` shows the full line.
                 for line in flow.facts.get(&fact.id).into_iter().flatten() {
                     self.put(&format!("      control flow: {line}"), true);
-                }
-                // The equivalence of the body (design 61, E1).
-                for line in flow.equivalence.get(&fact.id).into_iter().flatten() {
-                    self.put(&format!("      equivalence: {line}"), true);
                 }
                 // The changed expansions that the fact owns (design 63, R63.3-3).
                 for line in flow.expansion_lines.get(&fact.id).into_iter().flatten() {

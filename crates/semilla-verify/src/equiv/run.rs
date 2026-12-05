@@ -28,7 +28,6 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle +
         }
     }
     run.take_answers(&queries, &owner, answers);
-    flow.equivalence = BTreeMap::new();
     run.body_lines(outcome, &mut flow);
     run.nested_lines(&mut flow);
     run.stop_lines(input, oracle, outcome.report.step, &mut flow);

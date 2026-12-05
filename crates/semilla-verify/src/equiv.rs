@@ -497,8 +497,8 @@ fn semilla_smt_mark() -> &'static str {
 }
 
 /// Adds the lines of the walk of the reverse call graph (design 61.10, A5): the part `reached
-/// bodies:` of the step section, the `reaches:` line of each fact whose body is in the start
-/// set, and the reached public functions of each fact for the Markdown review.
+/// bodies:` of the step section (each reached body with its place, its chain, and its suggested
+/// test), and the bodies where the walk stops.
 fn reach_lines(input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Sized), outcome: &mut crate::StepOutcome) {
     let renames: BTreeMap<String, String> = outcome.renames.items.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
     let Some(report) = oracle.reach(input.step, &renames) else { return };
