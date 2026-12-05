@@ -89,7 +89,7 @@ step "Move the weight to the box."
   [1] move fn weight in impl { Cart } to impl { Box2 } {
       moved src/lib.rs:6-8 impl Cart > fn weight -> src/lib.rs:14-16 impl Box2 > fn mass
       [2] rename fn weight => mass
-          see [1]: src/lib.rs:14-16
+          see [1]: src/lib.rs:14
       [3] replace { &self } => { c: &Cart }
           - src/lib.rs:6 impl Cart > fn weight
           -    6  pub fn weight(&self) -> u32 {

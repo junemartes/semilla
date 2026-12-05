@@ -55,26 +55,22 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 1; copied 0
+  measure: changed one to one 1 (own tokens 0); groups 0; added 0; removed 0; moved 1; copied 0
   changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -1 +1, moved 5, copied 0
+review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 1, copied 0
 flags: none
 
 contents:
 step "The attribute macro tag runs before the derive."
-  [1] move { #[depot::tag] } to before { #[derive(Debug)] }  (changed -1 +1, moved 5)
+  [1] move { #[depot::tag] } to before { #[derive(Debug)] }  (moved 1)
 
 step "The attribute macro tag runs before the derive."
   [1] move { #[depot::tag] } to before { #[derive(Debug)] }
-      moved shop/src/lib.rs:1-5 struct Item -> shop/src/lib.rs:1-5 struct Item
-      -    1  #[derive(Debug)]
+      moved shop/src/lib.rs:2 struct Item -> shop/src/lib.rs:1 struct Item
            1  #[depot::tag]
-      +    2  #[derive(Debug)]
-           3  pub struct Item {
-           4      pub a: u8,
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -83,15 +79,14 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -1 +1, moved 5, copied 0
+  review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 1, copied 0
   flags: none
   contents:
   step "The attribute macro tag runs before the derive."
-    [1] move { #[depot::tag] } to before { #[derive(Debug)] }  (changed -1 +1, moved 5)
+    [1] move { #[depot::tag] } to before { #[derive(Debug)] }  (moved 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-        public API: `shop::Item` changes, and a different crate can use it (in `<shop::Item as core::fmt::Debug>::fmt`)
         macro call `#[depot::tag]` at shop/src/lib.rs:1 (added): expansion added, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand shop/src/lib.rs:1 --step 0`
         macro call `#[derive]` at shop/src/lib.rs:1 (removed): expansion removed, after [1] the input of the call changes; makes 0 item(s); removed `impl ::core::fmt::Debug for Item`; texts: `semilla expand shop/src/lib.rs:-1 --step 0`
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
@@ -102,5 +97,6 @@ result: accepted · 1 step · 1 statement
 ~ change set
 └─ ~ step 0 "The attribute macro tag runs before the derive."
    └─ ~ [1] move { #[depot::tag] } to before { #[derive(Debug)] }   (no body: no pair of the statement is in a body or holds one)
-      └─ → moved shop/src/lib.rs:1-5 struct Item -> shop/src/lib.rs:1-5 struct Item
+      ├─ ~ changed shop/src/lib.rs:1-5 struct Item -> shop/src/lib.rs:1-5 struct Item
+      └─ → moved shop/src/lib.rs:2-2 attr `#[depot::tag …` -> shop/src/lib.rs:1-1 attr `#[depot::tag …`
 

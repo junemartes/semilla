@@ -69,7 +69,7 @@ step "Move far to the module b, which only a build that is not a test has, and r
              … 3 lines, moved from src/lib.rs:2-4 …
       +    8  }
   [2] move fn far to mod b
-      see [1]: src/lib.rs:3-8
+      see [1]: src/lib.rs:5-7
   [3] rename fn keep => hold
       src/lib.rs:7-9 fn keep -> src/lib.rs:10-12 fn hold
       -    7  pub fn keep(x: u32) -> u32 {
