@@ -314,7 +314,11 @@ step "Remove the commands of the removed parts from the command line, from the c
             remove { "ops" => { … } }
             remove { "fact" … "remaining" }
             remove { "pair_refuse" … "replay_abort" }
-            replace { { let options = crate::aftertag::TagOptions { again: self.flag("again") }; … } } => { app.tag(self.text("commit").unwrap_or("HEAD")) }
+            replace { {
+                    let options = crate::aftertag::TagOptions { again: self.flag("again") };
+                    // An open item is not an error of the tool: the text names each one.
+                    Ok(app.tag_command(self.text("commit"), &options)?.0)
+                } } => { app.tag(self.text("commit").unwrap_or("HEAD")), }
         }
         in fn step_tool {
             remove { let given = … ; }
@@ -349,7 +353,13 @@ step "Update the texts and the tests for the removed commands and options." {
             move { repo.write(".semilla/intent/step.intent", MAPPED); } to after { repo.write("src/lib.rs", NEW); }
             replace { 4 } => { 5 }
             add { &["--tree"] } after { &["--early-map"] }
-            replace { assert_eq!(error.trim_end(), …); } => { assert!(error.contains(&format!("unexpected argument '{}'", option[0])), "{error}"); }
+            replace { assert_eq!(
+                    error.trim_end(),
+                    format!(
+                        "error: `{}`: the option is removed; state each edit in the tree intent file `.semilla/intent/step.intent`",
+                        option[0]
+                    ),
+                ); } => { assert!(error.contains(&format!("unexpected argument '{}'", option[0])), "{error}"); }
             remove { let (_, error) = repo.run(&["step", "the change", "--tree"], 2); }
             remove { assert!(error.contains("`--tree`: the option is removed"), "{error}"); }
         }

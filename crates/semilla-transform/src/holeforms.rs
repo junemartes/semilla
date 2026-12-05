@@ -15,6 +15,10 @@ use crate::exact::Census;
 use crate::intent::Entry;
 use crate::refine::Refine;
 
+/// True when the check refuses a statement with a mixed hole; else the answer is a note and the
+/// verdict does not change.
+pub(crate) const REFUSE_MIXED: bool = false;
+
 /// The count of the rounds of `refine` in the trial of an exact form.
 const FORM_ROUNDS: usize = 8;
 
@@ -27,6 +31,8 @@ pub(crate) struct MixedAnswers {
     pub(crate) answers: BTreeMap<usize, String>,
     pub(crate) forms: Vec<Form>,
     pub(crate) trials: usize,
+    /// The counts of the full map.
+    pub(crate) map: Option<crate::MapCount>,
 }
 
 impl Checker<'_> {
@@ -37,6 +43,7 @@ impl Checker<'_> {
             answers: BTreeMap::new(),
             forms: Vec::new(),
             trials: 0,
+            map: None,
         };
         let Some(pairs) = checked.pairs.as_ref() else {
             return out;
@@ -46,7 +53,9 @@ impl Checker<'_> {
             trees: (self.old, self.new),
             text: self.text,
         };
-        let found = census.mixed();
+        let locals = census.locals();
+        out.map = Some(census.map_count(&locals));
+        let found = crate::holes::Mixed::of(locals);
         if found.is_empty() {
             return out;
         }

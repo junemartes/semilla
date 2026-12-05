@@ -46,6 +46,8 @@ pub(crate) struct Checked {
     /// The byte range of each coarse statement with a finer form that the check accepts, and
     /// that form.
     pub(crate) refined: Vec<((usize, usize), String)>,
+    /// The counts of the full map, when the result equals the new tree.
+    pub(crate) map: Option<crate::MapCount>,
 }
 
 /// The answers of the granularity rule: the coarse messages and the notes by statement, the
@@ -95,6 +97,7 @@ impl Checker<'_> {
     pub(crate) fn run_with(&self, forms: bool) -> Checked {
         let (mut checked, outcome) = self.plain();
         let mixed = self.mixed_answers(&checked, forms);
+        checked.map = mixed.map;
         let Some(pairs) = checked.pairs.as_ref().or(checked.part.as_ref()) else {
             return checked;
         };
@@ -188,6 +191,7 @@ impl Checker<'_> {
             entries,
             applies: 1,
             refined: Vec::new(),
+            map: None,
         };
         (checked, outcome)
     }

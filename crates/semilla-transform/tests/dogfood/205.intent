@@ -116,7 +116,16 @@ step "The spotlights of a tree step come from the records of the compiler at the
         }
         doc fn notes
         in fn a_spotlight_and_a_changed_expansion_show_under_the_statement_at_their_place {
-            replace { let spotlight = Fact { $..f }; } => { let spotlight = |first: usize, statements: Vec<usize>| TreeSpotlight { … }; }
+            replace { let spotlight = Fact {
+                    spotlight: true,
+                    spotlight_why: Some("unsafe block".into()),
+                    ..fact("f1", Compare::CodeDifferent, 4, 4)
+                }; } => { let spotlight = |first: usize, statements: Vec<usize>| TreeSpotlight {
+                    statements,
+                    place: lines(false, first, first),
+                    kind: "spotlight".into(),
+                    why: "unsafe code".into(),
+                }; }
             add comment "// Negative: a spotlight in no body names its place." before { facts: vec![spotlight] }
             replace { facts: vec![spotlight] } => { tree_spotlights: vec![spotlight(4, vec![1]), spotlight(30, vec![1])] }
             replace { "spotlight: unsafe block (in `shop::price`)" } => { "spotlight: unsafe code (in `shop::price`)" }
@@ -193,7 +202,17 @@ step "A changed type, field, variant, constant, or static with no compiled diffe
         add struct Walk
         in impl { Found<'a> } {
             replace { Vec<&'a CompiledDifference> } => { Vec<String> }
-            replace { let by_name: … let mut open = Vec::new(); } => { let mut walk = Walk { … }; }
+            replace { let by_name: BTreeMap<&str, &CompiledDifference> = self.differences.iter().map(|other| (other.body.as_str(), other)).collect();
+                let mut seen: BTreeSet<&str> = BTreeSet::from([difference.body.as_str()]);
+                let mut work: Vec<&str> = difference.named.iter().map(String::as_str).collect();
+                let mut statements = self.entries.get(difference.body.as_str()).cloned().unwrap_or_default();
+                let mut open = Vec::new(); } => { let mut walk = Walk {
+                    by_name: self.differences.iter().map(|other| (other.body.as_str(), other)).collect(),
+                    seen: BTreeSet::from([difference.body.as_str()]),
+                    work: difference.named.iter().map(String::as_str).collect(),
+                    statements: self.entries.get(difference.body.as_str()).cloned().unwrap_or_default(),
+                    open: Vec::new(),
+                }; }
             replace { work.pop() } => { walk.work.pop() }
             replace { (statements, open) } => { (walk.statements, walk.open) }
             // The body of the loop is the new fn visit; a definition with no difference of its own gives the statements of its pairs.

@@ -70,7 +70,11 @@ step "The new form `remove { OLD } keep comment` removes a node and keeps the pl
         }
         in fn op in impl { Parser } {
             // The parser reads `keep comment` after the block.
-            replace { self.block(i).map(|(old, end)| (Op::Remove(old), end)) } => { { let (old, end) = self.block(i)?; … } }
+            replace { self.block(i).map(|(old, end)| (Op::Remove(old), end)) } => { {
+                    let (old, end) = self.block(i)?;
+                    let keep_comment = self.is(end, "keep") && self.is(end + 1, "comment");
+                    Ok((Op::Remove { old, keep_comment }, if keep_comment { end + 2 } else { end }))
+                } }
         }
     }
     file "crates/semilla-transform/src/ops.rs" {
@@ -122,7 +126,23 @@ step "`move comment` takes inner `text` and `comment` statements that change the
             replace { &ctx[*k] } => { ctx[*k].clone() }
             // The inner statements run on the old comment; the new text is the old text with their edits.
             add { let (lo, hi) = (*lo, *hi); … if !inner.is_empty() { … } } after { let place = &ctx[*k]; }
-            replace { let text = self.old_src(place).tokens.text[*lo..*hi].to_string(); } => { let old = … text.push_str(&old[at_byte..hi]); }
+            replace { let text = self.old_src(place).tokens.text[*lo..*hi].to_string(); } => { let old = &self.old_src(&place).tokens.text;
+                let mut changes: Vec<&Edit> = self.edits[first..]
+                    .iter()
+                    .filter(|edit| edit.file == place.file && lo <= edit.start && edit.end <= hi)
+                    .collect();
+                changes.sort_by_key(|edit| edit.start);
+                let mut text = String::new();
+                let mut at_byte = lo;
+                for edit in changes {
+                    text.push_str(&old[at_byte..edit.start]);
+                    text.extend(edit.parts.iter().filter_map(|part| match part {
+                        Part::Text(text) => Some(text.as_str()),
+                        _ => None,
+                    }));
+                    at_byte = edit.end;
+                }
+                text.push_str(&old[at_byte..hi]); }
             add { for edit in &mut edits { … } }
             rewrite { *lo } => { lo }
             rewrite { *hi } => { hi }

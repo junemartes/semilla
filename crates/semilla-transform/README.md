@@ -2598,69 +2598,82 @@ by chance.
 
 ## Part 44
 
-### The mixed holes
+### The full map and the mixed holes
 
-- **The definition** (`holes.rs`): a hole of a statement stands for code that stays, or for a
-  whole thing that is new or goes. It never holds kept code with a change inside. The code that
-  a statement REMOVES under its holes is each old token that it removes and that its old side
-  does not write; the code that the check FILLS is each new token that it makes and that its new
-  side does not write (a `…` of NEW, the body of a `replace fn`). A token that an inner
-  statement makes or removes is a token of that statement. A close bracket is written when its
-  open bracket is written. A statement has a MIXED HOLE when:
-  - (a kept node) a node of the code that it removes under its holes is equal, token for token,
-    to a node of the code that the check fills, and a token under its holes changes. The node is
-    a statement, an arm, an item, a block, a closure, a call with its arguments (also a macro
-    call), or an operator expression (a binary or a prefix expression); a lone name, a lone
-    literal, a path, or a mark is no such node; or
-  - (the same statement) a statement element of the old code of an edit of the statement that
-    holds a token that the statement removes (an element that it carries whole stays) and a
-    statement element of its new code (from its first to its last made token or image) are the
-    same statement, and a token of the new element that the old element does not have at its
-    place (one longest common run of their tokens does not pair it) is a token that the check
-    fills. A token of a statement element inside the new element is a change of that inner
-    element, not of the outer one (a whole new inner `let` under a hole is a whole new thing),
-    and a `,` is never such a token. Two elements are the same statement by the same BINDING (two `let` with the same
-    pattern with no `mut`: the name is the binding; two items of one kind with one name; two
-    fields or two variants with one name; two arms with one pattern) or by the same HEAD (the
-    callee of a call statement with its receiver, the path of a macro call, the target of an
-    assignment, the condition of an `if` or a `while`, the scrutinee of a `match`, the pattern
-    and the iterable of a `for`; each `loop` has one head). A `?` and an `.await` take the head
-    of their expression. The tail expression of a block is a statement element.
-- **Not mixed:** holes over only new code (`add { let frame = …; }`), only removed code
-  (`remove { let x = …; }`), or a whole old and a whole new thing with no kept node, binding, or
-  head in common; a `…` whose code is equal on the two sides (kept code with no change); a named
-  hole (it carries old code); a `…` that an inner statement changes; a `doc`, a `text`, a
-  `rename`; a statement that names a whole item or file (`add fn f`, `remove file "P"`). Only a
-  token of the NEW element counts for the same statement: `replace { let b = …; } => { let b =
-  g(a, 3); }` writes the new value, and the old value under the hole is a whole removed thing.
+An accepted intent file is the certificate of a MAP of the two trees. The check builds the map
+from the token origins and from the local diff of each site of each statement.
+
+- **The full map** (`mapcount.rs`): each token of the new tree is KEPT from an old token, MOVED
+  (carried by a move or a copy), or made by a statement; each old token with no image is removed
+  by a statement. A trailing `,` that does not count is kept. A file has a FULL map when each
+  token has exactly one of these answers and no statement has a mixed hole. `check` prints one
+  line for an accepted file: `map: N kept, R removed, A added, M moved; U under a mixed hole; C
+  written again by a statement and equal at its place: S at the start or the end of the
+  statement (context), D in the middle`, then `; the map is full` or `; the map is not full`
+  (with `; X with no answer` when a token has no answer). The counts are tokens: a comment unit
+  is not in them.
+- **The site of a statement** (`holes.rs`): one edit of the statement in the old tree, with the
+  new code between the images of the kept old tokens before and after the edit. A statement
+  with one edit or none (an `add`) has one site; made or removed tokens of no edit form one more
+  site. O is the list of the old tokens that the statement removes at the site: the tokens that
+  its old side names and the tokens that its holes bind and that it does not carry. N is the
+  list of the new tokens that it makes there: the tokens that its new side writes and the tokens
+  that the check fills into a `…`. A token that a named hole carries is kept by the map and is in
+  neither. A token that an inner statement makes or removes is a token of the inner statement.
+- **The local diff of a site:** one longest common run of the token texts of O and N. It gives
+  each position of O and of N: kept at this site (with its partner), removed, or added. A kept
+  pair is written again by the statement unless both of its tokens are under a hole (then it is
+  code that stays under the hole, and the map counts it as kept).
+- **Two equal places:** a run of changed tokens of one side between two kept pairs can move
+  when the tokens at its two ends are equal (`b(1); b(1);` for one new `b(1);`). The run takes
+  the first place, in the order: its place, one token back, one token on, two back, two on, ...
+  where its tokens are one node of the tree, with or without a `,` at one end. With no such
+  place, the run stays where the longest common run puts it.
+- **A hole:** a run of the tokens of one side that the text of the statement does not write (a
+  close bracket is written when its open bracket is written). Its positions are all kept (code
+  that stays), all removed, or all added (a whole thing that goes or comes). A hole is MIXED
+  when it holds a kept WORD (a name, a keyword, a literal, a lifetime; not a bracket, a `,`, a
+  `;`, a `.`, or an operator) and a removed or added token. `replace { let b = …; } => { let b =
+  …; }` over `g(a, 2)` and `g(a, 3)` keeps `g` and `a` under the holes and changes `2` and `3`:
+  mixed. Its exact forms: `replace { let b = g(a, 2); } => { let b = g(a, 3); }`, or `in let b {
+  replace { 2 } => { 3 } }`.
+- **Not mixed:** `add { let frame = …; }` (all added); `remove { let x = …; }` (all removed); a
+  whole old value and a whole new value that keep only marks (`g(1)` and `k(3)` keep `(` and `)`:
+  a WHOLE PART, counted apart); a hole whose code is equal on the two sides; a named hole; a hole
+  whose change an inner statement states; a `doc`, a `text`, a `comment`; a statement that names
+  a whole thing (`add fn f`, `remove file "P"`) or writes each token (`rename`).
+- **Context:** the scope (`in …`), the anchor (`after { … }`), and the kept pairs from the first
+  position of the site on and back from its last position are context: they find the place and
+  claim nothing (S of the `map:` line).
+- **Kept code in the middle:** a kept pair outside a hole between the first and the last changed
+  position is code that the statement writes again (D of the `map:` line). `exact` counts the
+  largest elements (a statement, an arm, a block, a call with its arguments, an operator
+  expression, a field, a variant, an item) whose new tokens are all such pairs: `kept elements in
+  the middle`. Their exact form has a `$keep` hole there. They are not refused.
 - **Carried code:** a `move`, an extract, a `wrap`, or a `rename` carries old code; a change of
   that code with no inner statement gives a result that differs, so the check asks for an inner
-  statement for it (a test shows it for `wrap`, `move`, and `rename`).
-- **The answer** (`holeforms.rs`): a note of the statement, `note: mixed hole: a hole holds
-  code that stays with a change inside: N token(s) change under its holes …`, then each kept
-  node (`kept: TEXT: old FILE line, new FILE line`) and each same statement (`the same
-  statement (binding `let b`)` or `(head `call log`)`), at most 3. The note does not change the
-  verdict or the result line: the rule refuses a file only after the rows of the dogfood set
-  and the cases follow it.
+  statement for it.
+- **The answer** (`holeforms.rs`): `mixed hole: the hole of the statement holds code that stays
+  (old FILE line L, new FILE lines A-B) with N changed token(s) that no statement states; it
+  changes: KIND (old line L), …` (the smallest element of each changed token, at most 3), then
+  the exact form when the check accepts one, else what the writer must write.
 - **The exact form:** the same command with the code of its one site written out
   (`exactform.rs`). `refine` (`Mapping::check_forms`) tries it: the file with the form in place
   of the statement, after the rounds of `refine` (each equal element becomes a `$keep` hole),
-  must be accepted with no mixed hole; a group of forms is tried whole, then by halves. The
-  note then prints the accepted form, and `refine` writes it. `check` tries no form (its time
-  does not change); its note says that `refine` tries it.
-- **The measure:** `exact` prints `hole rule: refused; kept nodes N; same binding N; same head
-  N; …` on the line of each refused statement, and the line `exact holes:` with the counts of
-  the file and the compare with the class `mixed`.
+  must be accepted with no mixed hole; a group of forms is tried whole, then by halves. `refine`
+  writes the accepted forms. `check` tries no form.
+- **The measure:** `exact` prints `hole rule: refused; mixed holes N; changed N; kept words N:
+  WORDS` and `kept elements in the middle: KIND line L, …` on the line of a statement, the line
+  `exact holes:` with the counts of the file, and the line `exact map: …`.
 - **A fix:** a NEW text with a run `…` and named holes whose kept ranges do not follow each
   other in the new range takes the whole new text (before, the check stopped with a panic).
 
 ### Not built in this part
 
-- The refusal: the rows of the dogfood set, the open set, the closed files, the cases, and the
-  trial changes are not converted, so the rule gives a note only.
-- The definition by position in the commit diff (a minimal diff of the tokens of each file; a
-  hole is kept, removed, added, or mixed by the positions under it), which replaces the two
-  facts above (an equal kept node, the same statement).
+- The refusal is built behind a switch (`REFUSE_MIXED` in `holeforms.rs`), off: the rule
+  gives a note until the rows of the dogfood set and the cases follow it.
+- A comment unit is not in the local diff and not in the counts of the `map:` line.
+- Two holes with no written token between them are one run.
 
 ## The exact rule (a measure)
 

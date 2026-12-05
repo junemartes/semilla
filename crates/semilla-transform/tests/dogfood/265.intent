@@ -125,7 +125,9 @@ step "The driver records for each body a numbered path, its owner, and the byte 
             replace { span.get_mut("call") } => { span.get_mut(member) }
             move { let file = …; for at in 1..3 { … } } => { changed |= place_in_file(place, kind, visit); } to fn place_in_file {
                 rename call => place
-                replace { for at in 1..3 { … } } => { (1..3).fold(false, |changed, at| number(place.get_mut(at), kind, &file, visit) | changed) }
+                replace { for at in 1..3 {
+                        changed |= number(call.get_mut(at), Kind::Line, &file, visit);
+                    } } => { (1..3).fold(false, |changed, at| number(place.get_mut(at), kind, &file, visit) | changed) }
             }
         }
         add { "cb": ["src/lib.rs", at(101), at(110)], … "ip": ["src/lib.rs", at(104), at(105)] } after { "call": ["src/lib.rs", line(10), line(11)] }
@@ -202,7 +204,14 @@ step "The app builds the image map from the checked tree intent file, and the or
             replace { BTreeMap<String, BTreeSet<Lines>> } => { BTreeMap<String, Collected> }
             move { places.entry(record.name.clone()).or_default() } => { entry.0 } to let entry
             add { if let (None, Some(range)) = (&span.call, span.range) { … } … if span.call.is_some() { … } } after { places.entry(record.name.clone()).or_default().insert(Lines { old, file, first, last }); }
-            replace { |(name, lines)| (name, lines.into_iter().collect()) } => { |(name, (places, ranges, body))| { … } }
+            replace { |(name, lines)| (name, lines.into_iter().collect()) } => { |(name, (places, ranges, body))| {
+                    let body = Body {
+                        places: places.into_iter().collect(),
+                        ranges: ranges.into_iter().collect(),
+                        ..body
+                    };
+                    (name, body)
+                } }
         }
     }
 }

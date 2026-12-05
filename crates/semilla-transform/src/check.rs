@@ -225,9 +225,8 @@ pub(crate) struct Report<'a> {
     /// The notes of each statement that is possibly coarse: a unit of a rule that needs a
     /// finer form, with no finer form that the check accepts.
     pub(crate) notes: &'a std::collections::BTreeMap<usize, Vec<String>>,
-    /// The note of each statement that the rule of the mixed holes finds. The note does not
-    /// change the verdict: the rule refuses a file only after the rows of the dogfood set and
-    /// the cases follow it.
+    /// The answer of each statement with a mixed hole: a refusal when
+    /// [`crate::holeforms::REFUSE_MIXED`] holds, else a note.
     pub(crate) mixed: &'a std::collections::BTreeMap<usize, String>,
 }
 
@@ -253,11 +252,14 @@ impl Report<'_> {
             );
         }
         let equal = false_count == 0 && differ == 0 && self.outcome.errors.is_empty();
-        let verdict = match (equal, self.coarse.is_empty()) {
-            (false, _) => "NOT EQUAL",
-            (true, true) => "EQUAL",
-            (true, false) => "COARSE",
+        let refused = if crate::holeforms::REFUSE_MIXED { self.mixed.len() } else { 0 };
+        let verdict = match (equal, self.coarse.is_empty(), refused) {
+            (false, ..) => "NOT EQUAL",
+            (true, true, 0) => "EQUAL",
+            (true, true, _) => "MIXED",
+            (true, false, _) => "COARSE",
         };
+        let mixed = if refused == 0 { String::new() } else { format!(", {refused} mixed") };
         let units: usize = self.coarse.values().map(Vec::len).sum();
         let coarse = if units == 0 { String::new() } else { format!(", {units} coarse") };
         let notes: usize = self.notes.values().map(Vec::len).sum();
@@ -268,11 +270,11 @@ impl Report<'_> {
         };
         let _ = writeln!(
             out,
-            "result: {verdict}: {} statements, {false_count} false{coarse}{notes}; {} errors of the intent file; {differ} files differ",
+            "result: {verdict}: {} statements, {false_count} false{coarse}{mixed}{notes}; {} errors of the intent file; {differ} files differ",
             self.outcome.stmts.len(),
             self.outcome.errors.len()
         );
-        let equal = equal && self.coarse.is_empty();
+        let equal = equal && self.coarse.is_empty() && refused == 0;
         (out, equal)
     }
 
@@ -300,7 +302,8 @@ impl Report<'_> {
             let _ = writeln!(out, "    note: possibly coarse: {message}");
         });
         if let Some(message) = self.mixed.get(&stmt.id) {
-            let _ = writeln!(out, "    note: mixed hole: {message}");
+            let head = if crate::holeforms::REFUSE_MIXED { "MIXED:" } else { "note: mixed hole:" };
+            let _ = writeln!(out, "    {head} {message}");
         }
         ok
     }

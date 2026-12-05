@@ -110,32 +110,38 @@ impl Exact {
     }
 
     /// The text of the rule of the mixed holes on the line of a statement: the count of its
-    /// kept nodes, of its same statements by binding and by head, and its changed tokens.
+    /// mixed holes, of their changed tokens, and the words that they keep; and the kept
+    /// elements in the middle of its sites.
     fn hole_text(&self, id: usize) -> String {
-        self.holes.iter().find(|mixed| mixed.stmt == id).map_or_else(String::new, |mixed| {
-            let (kept, binding, head) = mixed.counts();
+        let mixed = self.holes.iter().find(|mixed| mixed.stmt == id).map_or_else(String::new, |mixed| {
+            let words: Vec<String> = mixed.holes.iter().map(|hole| hole.kept.join(" ")).collect();
             format!(
-                "; hole rule: refused; kept nodes {kept}; same binding {binding}; same head {head}; changed {}; kept words {}",
-                mixed.changed,
-                mixed.kept_words()
+                "; hole rule: refused; mixed holes {}; changed {}; kept words {}: {}",
+                mixed.holes.len(),
+                mixed.changed(),
+                mixed.kept_words(),
+                words.join(" | ")
             )
-        })
+        });
+        let middle = self
+            .middle
+            .iter()
+            .find(|(stmt, _)| *stmt == id)
+            .map_or_else(String::new, |(_, elements)| {
+                let all: Vec<String> = elements.iter().map(|(kind, line)| format!("{kind} line {line}")).collect();
+                format!("; kept elements in the middle: {}", all.join(", "))
+            });
+        mixed + &middle
     }
 
-    /// The summary line of the rule of the mixed holes: the refused statements, by the way
-    /// they hold kept code (a kept node, the same statement, both), by fact, and by command;
-    /// and the compare with the class `mixed` of the measure.
+    /// The summary lines of the rule of the mixed holes: the refused statements, their holes,
+    /// the holes that keep at most 3 words, the whole parts, the commands; the compare with the
+    /// class `mixed` of the measure; and the `map:` line.
     fn holes_text(&self) -> String {
         let refused: BTreeMap<usize, &crate::holes::Mixed> = self.holes.iter().map(|mixed| (mixed.stmt, mixed)).collect();
-        let ways = refused.values().fold([0usize; 6], |mut sum, mixed| {
-            let (kept, binding, head) = mixed.counts();
-            let same = binding + head > 0;
-            sum[usize::from(kept > 0) + 2 * usize::from(same) - 1] += 1;
-            sum[3] += usize::from(binding > 0);
-            sum[4] += usize::from(head > 0);
-            sum[5] += usize::from(kept > 0 && mixed.kept_words() <= 3);
-            sum
-        });
+        let holes: Vec<&crate::holes::MixedHole> = self.holes.iter().flat_map(|mixed| &mixed.holes).collect();
+        let small = holes.iter().filter(|hole| hole.kept.len() <= 3).count();
+        let small_stmts = self.holes.iter().filter(|mixed| mixed.kept_words() <= 3).count();
         let by_kind =
             self.stmts
                 .iter()
@@ -149,17 +155,16 @@ impl Exact {
         let both = self.stmts.iter().filter(mixed).filter(|stmt| refused.contains_key(&stmt.id)).count();
         let class = self.stmts.iter().filter(mixed).count();
         format!(
-            "exact holes: refused {}; kept node only {}; same statement only {}; both {}; by fact binding {}, head {}; kept node of at most 3 words {}; by command {}; class mixed {class}; mixed and refused {both}; mixed not refused {}; refused not mixed {}\n",
+            "exact holes: refused {}; mixed holes {}; holes with at most 3 kept words {small} (statements {small_stmts}); whole parts {}; kept elements in the middle {} (statements {}); by command {}; class mixed {class}; mixed and refused {both}; mixed not refused {}; refused not mixed {}\nexact {}\n",
             refused.len(),
-            ways[0],
-            ways[1],
-            ways[2],
-            ways[3],
-            ways[4],
-            ways[5],
+            holes.len(),
+            self.map.whole_parts,
+            self.map.elements,
+            self.middle.len(),
             if kinds.is_empty() { "none".to_string() } else { kinds.join(", ") },
             class - both,
-            refused.len() - both
+            refused.len() - both,
+            self.map.line()
         )
     }
 

@@ -105,6 +105,10 @@ pub struct Exact {
     pub mixed_lines: usize,
     /// The statements that the rule of the mixed holes refuses.
     pub holes: Vec<crate::holes::Mixed>,
+    /// The counts of the full map.
+    pub map: crate::MapCount,
+    /// The kept elements in the middle of the sites of each statement: kind and new line.
+    pub middle: Vec<(usize, Vec<(String, usize)>)>,
 }
 
 /// The text of a statement on its two sides, outside the holes.
@@ -157,12 +161,29 @@ impl Census<'_> {
             .filter(|line| lines.contains(line))
             .collect::<BTreeSet<_>>()
             .len();
+        let locals = self.locals();
+        let map = self.map_count(&locals);
+        let middle = locals
+            .iter()
+            .filter(|local| !local.elements.is_empty())
+            .map(|local| (local.stmt, local.elements.clone()))
+            .collect();
+        let holes = locals
+            .into_iter()
+            .filter(|local| !local.mixed.is_empty())
+            .map(|local| crate::holes::Mixed {
+                stmt: local.stmt,
+                holes: local.mixed,
+            })
+            .collect();
         Exact {
             stmts: measured,
             changed,
             hidden_lines,
             mixed_lines,
-            holes: self.mixed(),
+            holes,
+            map,
+            middle,
         }
     }
 

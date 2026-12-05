@@ -19,6 +19,17 @@ impl Pair {
         }
     }
 
+    /// The counts of the full map of an accepted file.
+    pub(crate) fn map(&self, text: &str) -> Option<crate::MapCount> {
+        Mapping {
+            old: &self.old,
+            new: &self.new,
+            text,
+        }
+        .check()
+        .map_count()
+    }
+
     /// True when the file is accepted, and the report of the check.
     pub(crate) fn check(&self, text: &str) -> (bool, String) {
         let verdict = Mapping {

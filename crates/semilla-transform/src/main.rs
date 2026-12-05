@@ -225,6 +225,9 @@ impl Command {
     /// The check, and the measure of a file whose result equals the new tree.
     fn check(verdict: &Verdict) -> bool {
         print!("{}", verdict.report());
+        if let Some(map) = verdict.map_count() {
+            println!("{}", map.line());
+        }
         if let Some(measure) = verdict.measure() {
             print!("{measure}");
         }

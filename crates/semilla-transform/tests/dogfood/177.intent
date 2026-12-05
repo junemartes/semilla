@@ -90,7 +90,10 @@ step "The transform library gives the pairs of an accepted file as data, and the
             replace { &self, run: &[At], old: bool } => { run: &[Place] }
             replace { let (Some((file, first)), Some((_, last))) } => { let (Some(first), Some(last)) }
             remove { let (a, b) = …; }
-            replace { let (lo, hi) = …; } => { let (lo, hi) = (first.lines.0, last.lines.1); }
+            replace { let (lo, hi) = (
+                    src.tokens.line(src.tokens.toks[a.lo].start),
+                    src.tokens.line(src.tokens.toks[b.hi - 1].start),
+                ); } => { let (lo, hi) = (first.lines.0, last.lines.1); }
             replace { els.path(*first) } => { first.path.clone() }
             rewrite { els.list[*$x].label } => { $x.label }
             replace { format!("{file}:{lines} {path}") } => { format!("{}:{lines} {path}", first.file) }

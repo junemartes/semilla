@@ -44,7 +44,40 @@ step "The judge of a step makes a body that a macro call makes indirect by the d
             doc fn notes
             replace { bodies: &[crate::causes::BodyPair] } => { compiled: &crate::causes::CompiledCauses }
             add { let bodies = &compiled.pairs; }
-            replace { let expansions = …; } => { let calls = …; }   // one note for each changed pair of calls under the statements of its direct changes
+            replace { let expansions = self
+                    .report
+                    .flow
+                    .iter()
+                    .flat_map(|flow| &flow.expansions)
+                    .filter(|site| site.result != "expansion equal")
+                    .map(|site| {
+                        let (file, line) = site.place.rsplit_once(':').unwrap_or((site.place.as_str(), "0"));
+                        let at = Lines {
+                            old: line.starts_with('-'),
+                            file: file.to_string(),
+                            first: line.trim_start_matches('-').parse().unwrap_or(0),
+                            last: line.trim_start_matches('-').parse().unwrap_or(0),
+                        };
+                        let facts = if site.facts.is_empty() {
+                            String::new()
+                        } else {
+                            format!(": {}", site.facts.join("; "))
+                        };
+                        (
+                            self.statements_at(&[at]),
+                            // The call in one pair of backticks: a call text in backticks loses its own
+                            // pair, a text with a code span inside it (`derive `Debug``) keeps it.
+                            format!(
+                                "{} `{}` ({}){facts}",
+                                site.result,
+                                site.call.strip_prefix('`').and_then(|call| call.strip_suffix('`')).unwrap_or(&site.call),
+                                site.place
+                            ),
+                        )
+                    }); } => { let calls = compiled.calls.iter().map(|call| {
+                    let statements: BTreeSet<usize> = call.direct.iter().map(|(statement, _)| *statement).collect();
+                    (statements, call.note(self.report.step))
+                }); }   // one note for each changed pair of calls under the statements of its direct changes
             replace { spotlights.chain(expansions) } => { spotlights.chain(calls) }
         }
         in fn a_spotlight_and_a_changed_expansion_show_under_the_statement_at_their_place {
@@ -243,7 +276,30 @@ step "The old call of a new call comes from `TokenOrigins::old_range`, the one s
         remove fn holder
         in fn partner {
             doc fn partner
-            replace { let olds … match holders … { … } } => { let olds … Some(olds[at].0) }
+            replace { let olds: Vec<(String, (usize, usize))> = self
+                    .origins?
+                    .range(file, (*start, *end))
+                    .into_iter()
+                    .filter_map(|origin| match origin {
+                        TokenOrigin::Old { file, bytes } => Some((file, bytes)),
+                        TokenOrigin::Made(_) => None,
+                    })
+                    .collect();
+                let in_order = olds.windows(2).all(|two| two[0].0 == two[1].0 && two[0].1.1 <= two[1].1.0);
+                let holders: std::collections::BTreeSet<Option<usize>> = olds.iter().map(|(file, bytes)| sides[0].holder(file, *bytes)).collect();
+                match holders.into_iter().collect::<Vec<_>>().as_slice() {
+                    [Some(old)] if in_order => Some(*old),
+                    _ => None,
+                } } => { let olds: Vec<(usize, OldPlace)> = sides[0]
+                    .calls
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, call)| call.place.as_ref().map(|(at, from, to)| (index, (at.clone(), (*from, *to)))))
+                    .collect();
+                let places: Vec<OldPlace> = olds.iter().map(|(_, place)| place.clone()).collect();
+                let found = self.origins?.old_range(file, (*start, *end), &places)?;
+                let at = places.iter().position(|place| std::ptr::eq(place, found))?;
+                Some(olds[at].0) }
         }
     }
 }

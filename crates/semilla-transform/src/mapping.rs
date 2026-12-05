@@ -225,6 +225,22 @@ impl Verdict<'_> {
         Some(census.run())
     }
 
+    /// The counts of the full map, when the result equals the new tree (see "The full map" in
+    /// `README.md`).
+    #[must_use]
+    pub fn map_count(&self) -> Option<crate::MapCount> {
+        if self.checked.map.is_some() {
+            return self.checked.map;
+        }
+        let pairs = self.checked.pairs.as_ref()?;
+        let census = crate::exact::Census {
+            pairs,
+            trees: (self.mapping.old, self.mapping.new),
+            text: self.mapping.text,
+        };
+        Some(census.map_count(&census.locals()))
+    }
+
     /// The measure of the mapping, when the result equals the new tree.
     #[must_use]
     pub fn measure(&self) -> Option<String> {
