@@ -113,25 +113,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-    [2] 6 bodies: 0 with equal compiled code, 6 with a compiled difference
-        differs: `<depot::tests::made::made_type::Flags as core::clone::Clone>::clone` (src/lib.rs:9): graph added: 3 points, 2 arrows; no edit in the body
-              + entry (src/tests/made.rs:5)
-              + arrow entry (src/tests/made.rs:5) → call `core::clone::impls::<impl core::clone::Clone for u32>::clone` (src/tests/made.rs:5)
-              + call `core::clone::impls::<impl core::clone::Clone for u32>::clone` (src/tests/made.rs:5)
-              + arrow call `core::clone::impls::<impl core::clone::Clone for u32>::clone` (src/tests/made.rs:5) → return (src/tests/made.rs:5) (return)
-              + return (src/tests/made.rs:5)
-        differs: `<depot::tests::made::made_type::Flags as core::cmp::Eq>::assert_fields_are_eq` (src/lib.rs:9): graph added: 2 points, 1 arrow; no edit in the body
-              + entry (src/tests/made.rs:5)
-              + arrow entry (src/tests/made.rs:5) → return (src/tests/made.rs:5)
-              + return (src/tests/made.rs:5)
-        differs: `<depot::tests::made::made_type::Flags as core::cmp::PartialEq>::eq` (src/lib.rs:9): graph added: 2 points, 1 arrow; no edit in the body
-              + entry (src/tests/made.rs:5)
-              + arrow entry (src/tests/made.rs:5) → return (src/tests/made.rs:5)
-              + return (src/tests/made.rs:5)
-        differs: `<depot::tests::made::made_type::Flags as depot::Named>::size` (src/lib.rs:13): graph added: 2 points, 1 arrow; no edit in the body
-              + entry (src/tests/made.rs:5)
-              + arrow entry (src/tests/made.rs:5) → return (src/tests/made.rs:5)
-              + return (src/tests/made.rs:5)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::tests::made::made_type` (src/tests/made.rs:4): graph added: 10 points, 11 arrows
               + entry (src/tests/made.rs:4)
               + arrow entry (src/tests/made.rs:4) → call `<depot::tests::made::made_type::Flags as core::clone::Clone>::clone` (src/tests/made.rs:6)
@@ -154,15 +136,15 @@ step 0  "the change"
               + arrow branch `Flags::NAME == "Flags"` (src/tests/made.rs:6) → panic `assert!(Flags(3).clone() == Flags(3) && Flags(3).size() == 3 && Flags::NAME == "Flags")` (src/tests/made.rs:6) (false)
               + arrow branch `Flags::NAME == "Flags"` (src/tests/made.rs:6) → return (src/tests/made.rs:7) (true)
               + return (src/tests/made.rs:7)
-        differs: `depot::tests::made::made_type::Flags` (src/lib.rs:10): graph added: 2 points, 1 arrow; no edit in the body
-              + entry (src/tests/made.rs:5)
-              + arrow entry (src/tests/made.rs:5) → return (src/tests/made.rs:5)
-              + return (src/tests/made.rs:5)
-        expansion added `#[test]` (src/tests/made.rs:3): makes `depot::tests::made::test`, `depot::tests::made::made_type`
-        expansion added `crate::make! { Flags }` (src/tests/made.rs:5): 6 line(s) of code
-        expansion added `assert!(Flags(3).clone() == Flags(3) && Flags(3).size() == 3 && Flags::NAME == "Flags")` (src/tests/made.rs:6): 4 line(s) of code
-  map check: 6 compiled difference(s): 6 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-    expansion changed `#[test]` (src/tests.rs:3): only the context of the call changes: a value that the macro makes at the call (`#[test]`); no pair of a statement is at its place
+        macro call `#[test]` at src/tests/made.rs:3 (added): expansion added, after [2] the input of the call changes; makes 2 item(s); new `depot::tests::made::made_type`, `depot::tests::made::test`; texts: `semilla expand src/tests/made.rs:3 --step 0`
+  map check: 6 compiled difference(s): 1 in a statement, 5 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<depot::tests::made::made_type::Flags as core::clone::Clone>::clone` (src/lib.rs:9): possible cause [2] (a macro call with an equal expansion makes the body; the body names a changed definition); graph added: 3 points, 2 arrows; no edit in the body
+    indirect: `<depot::tests::made::made_type::Flags as core::cmp::Eq>::assert_fields_are_eq` (src/lib.rs:9): possible cause [2] (a macro call with an equal expansion makes the body; the body names a changed definition); graph added: 2 points, 1 arrow; no edit in the body
+    indirect: `<depot::tests::made::made_type::Flags as core::cmp::PartialEq>::eq` (src/lib.rs:9): possible cause [2] (a macro call with an equal expansion makes the body; the body names a changed definition); graph added: 2 points, 1 arrow; no edit in the body
+    indirect: `<depot::tests::made::made_type::Flags as depot::Named>::size` (src/lib.rs:13): possible cause [2] (a macro call with an equal expansion makes the body; the body names a changed definition); graph added: 2 points, 1 arrow; no edit in the body
+    indirect: `depot::tests::made::made_type::Flags` (src/lib.rs:10): possible cause [2] (a macro call with an equal expansion makes the body; the body names a changed definition); graph added: 2 points, 1 arrow; no edit in the body
+    macro call `#[test]` at src/tests.rs:3 (old: src/tests.rs:1): expansion changed, no direct change; makes 2 item(s); only the context of the call changes: a value that the macro makes at the call (`#[test]`); texts: `semilla expand src/tests.rs:3 --step 0`; no pair of a statement is at its place
+    macro call `pass test harness` at no place in the source: expansion changed, no direct change; makes 0 item(s); texts: `semilla expand test harness! --step 0`; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
@@ -171,7 +153,7 @@ result: accepted · 1 step · 2 statements
 └─ ~ step 0 "Add a test of a type that the macro make makes."
    ├─ ~ [1] add { mod made; }   (no body: no pair of the statement is in a body or holds one)
    │  └─ + added src/tests.rs:1-1 mod made
-   └─ ~ [2] add file "src/tests/made.rs"   (6 bodies: 0 with equal compiled code, 6 with a compiled difference)
+   └─ ~ [2] add file "src/tests/made.rs"   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ + added src/tests/made.rs:1-1 item `use crate::Named;`
       └─ + added src/tests/made.rs:3-7 fn made_type
 

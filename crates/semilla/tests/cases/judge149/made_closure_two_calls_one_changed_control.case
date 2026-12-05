@@ -80,21 +80,21 @@ step 0  "the change"
     [1] replace { pairs!(ys, 1) } => { pairs!(ys, 2) }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 3 bodies: 1 with equal compiled code, 2 with a compiled difference
-        equal: `shop::both::{closure#0}` (src/lib.rs:3): equal MIR text at n0
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::both` (src/lib.rs:7): same structure: 1 changed check; MIR changes (the same MIR text; a changed callee: `shop::both::{closure#1}`)
               ~ check `overflow: pairs!(xs, 1) + pairs!(ys, 1)` → `overflow: pairs!(xs, 1) + pairs!(ys, 2)` (src/lib.rs:-8, src/lib.rs:8)
             equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::both::{closure#1}`; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::both::{closure#1}` (src/lib.rs:3): different: the MIR text changes; the control flow graph keeps each point
-        expansion changed `pairs!(ys, 2)` (src/lib.rs:8): changed literal `1` → `2` at `expansion/recv/args[0]/body/elems[1]` [semantics]
-  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+        macro call `pairs!` at src/lib.rs:8 (added): expansion added, after [1] the input of the call changes; makes 0 item(s); made bodies with a compiled difference: `shop::both::{closure#1}`; texts: `semilla expand src/lib.rs:8 --step 0`
+        macro call `pairs!` at src/lib.rs:8 (removed): expansion removed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:-8 --step 0`
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::both::{closure#1}` (src/lib.rs:3): possible cause [1] (the macro call `pairs!` at src/lib.rs:8 (added) makes the body; the body names a changed definition); different: the MIR text changes; the control flow graph keeps each point
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
 ~ change set
 └─ ~ step 0 "The second count uses 2."
-   └─ ~ [1] replace { pairs!(ys, 1) } => { pairs!(ys, 2) }   (3 bodies: 1 with equal compiled code, 2 with a compiled difference)
+   └─ ~ [1] replace { pairs!(ys, 1) } => { pairs!(ys, 2) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:7-9 fn both -> src/lib.rs:7-9 fn both
       └─ ~ changed src/lib.rs:8-8 expr `pairs!(xs, 1 …` -> src/lib.rs:8-8 expr `pairs!(xs, 1 …`
 

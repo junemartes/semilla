@@ -253,6 +253,7 @@ mod tests {
 
     fn body(name: &str, status: BodyStatus) -> BodyComparison {
         BodyComparison {
+            calls: Vec::new(),
             name: name.into(),
             span: Some(("src/lib.rs".into(), 1)),
             status,

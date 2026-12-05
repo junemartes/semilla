@@ -76,35 +76,23 @@ step 0  "the change"
     [2] remove { y: 0 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): graph changes: −1 call, +1 arrow, −2 arrows; no edit in the body; MIR changes; the expansion of derive `Clone` changes (semilla expand src/lib.rs:1 --step 0)
-              − call `core::clone::impls::<impl core::clone::Clone for i32>::clone` (src/lib.rs:-1)
-              − arrow call `core::clone::impls::<impl core::clone::Clone for i32>::clone` (src/lib.rs:-1) → return (src/lib.rs:-1) (return)
-              + arrow call `core::clone::impls::<impl core::clone::Clone for i32>::clone` (src/lib.rs:1) → return (src/lib.rs:1) (return)
-              − arrow call `core::clone::impls::<impl core::clone::Clone for i32>::clone` (src/lib.rs:-1) → call `core::clone::impls::<impl core::clone::Clone for i32>::clone` (src/lib.rs:-1) (return)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): graph changes: −1 branch, +1 arrow, −3 arrows; no edit in the body; MIR changes; the expansion of derive `PartialEq` changes (semilla expand src/lib.rs:1 --step 0)
-              − branch `PartialEq: pub x: i32` (src/lib.rs:-1)
-              − arrow branch `PartialEq: pub x: i32` (src/lib.rs:-1) → return (src/lib.rs:-1) (false)
-              − arrow branch `PartialEq: pub x: i32` (src/lib.rs:-1) → return (src/lib.rs:-1) (true)
-              + arrow entry (src/lib.rs:1) → return (src/lib.rs:1)
-              − arrow entry (src/lib.rs:-1) → branch `PartialEq: pub x: i32` (src/lib.rs:-1)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [1] no body: no pair of the statement is in a body or holds one
         public API: `probe::Point::y` changes, and a different crate can use it (old src/lib.rs:4)
         public API: `probe::Point` changes, and a different crate can use it (in `<probe::Point as core::clone::Clone>::clone`, `<probe::Point as core::cmp::PartialEq>::eq`)
-        expansion changed `derive `Clone`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`Clone`)
-        expansion changed `derive `PartialEq`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`PartialEq`)
+        macro call `#[derive]` at src/lib.rs:1: expansion changed, after [1] the input of the call changes; makes 3 item(s); made bodies with a compiled difference: `<probe::Point as core::clone::Clone>::clone`, `<probe::Point as core::cmp::PartialEq>::eq`; texts: `semilla expand src/lib.rs:1 --step 0`
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::origin` (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 3 compiled difference(s): 1 in a statement, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): possible cause [1] (the macro call `#[derive]` at src/lib.rs:1 makes the body; the body names a changed definition); graph changes: −1 call, +1 arrow, −2 arrows; no edit in the body; MIR changes
+    indirect: `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): possible cause [1] (the macro call `#[derive]` at src/lib.rs:1 makes the body; the body names a changed definition); graph changes: −1 branch, +1 arrow, −3 arrows; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
 ~ change set
 └─ ~ step 0 "The point loses the field `y`, and the origin sets one field."
-   ├─ ~ [1] remove { pub y: i32 }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   ├─ ~ [1] remove { pub y: i32 }   (no body: no pair of the statement is in a body or holds one)
    │  ├─ ~ changed src/lib.rs:1-5 struct Point -> src/lib.rs:1-4 struct Point
    │  └─ − removed src/lib.rs:4-4 field `pub y: i32`
    └─ ~ [2] remove { y: 0 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)

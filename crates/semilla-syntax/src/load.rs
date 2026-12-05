@@ -183,12 +183,6 @@ pub struct Workspace {
     /// start of the check of a step.
     #[serde(skip)]
     pub doc_tests: RecordCell<semilla_core::doctests::DocTestState>,
-    /// [R114-5] The effective visibility of each item of the virtual crate of an expansion
-    /// compare, by the compiler: the path of the item → true if a different crate can name it.
-    /// Only such a crate has it: the made items of the call give it, and the crate has no name
-    /// record.
-    #[serde(skip)]
-    pub made_public: RecordCell<BTreeMap<String, bool>>,
 }
 
 /// A record of the compiler for a tree, or none: the verifier sets it at the start of the check

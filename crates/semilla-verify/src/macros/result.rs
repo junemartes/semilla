@@ -101,6 +101,7 @@ impl Results<'_, '_> {
             kind,
             places,
             ranges: [0, 1].map(|side| calls[side].and_then(|call| call.place.clone())),
+            lines: [0, 1].map(|side| calls[side].and_then(|call| self.sides[side].lines(call))),
             direct,
             items: MadeItems::new(&listed),
             context,

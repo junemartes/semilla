@@ -1,6 +1,6 @@
 note: batch 11c, G7: two tests move one line down, and one of them has an edit in its body: the expansion of `#[test]` changes only by the place of the item (each changed value moves with the call), so no line goes under the fact of the edit, and the step section has one line for the two calls of the macro
 rule+: R71.1-1
-must_match: expansion changed `#\[test\]` \(src/lib.rs:8\): only the context of the call changes
+must_match: macro call `#\[test\]` at src/lib\.rs:8 \(old: src/lib\.rs:7\): expansion changed, no direct change; .*only the context of the call changes
 must_not_match: expansion: `#\[test\]`
 must_not_match: changed code `13usize
 command: verify
@@ -112,16 +112,14 @@ step 0  "the change"
         differs: `shop::tests::two` (src/lib.rs:14): same structure: 1 changed condition; MIR changes
               ~ branch `assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)` (src/lib.rs:-14, src/lib.rs:16)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `#[test]` (src/lib.rs:8): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
-        expansion changed `#[test]` (src/lib.rs:13): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        macro call `#[test]` at src/lib.rs:13 (old: src/lib.rs:12): expansion changed, after [2] the input of the call changes; [3] the input of the call changes; makes 2 item(s); only the context of the call changes: a value that the macro makes at the call (`#[test]`); texts: `semilla expand src/lib.rs:13 --step 0`
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::tests::two` (src/lib.rs:14): same structure: 1 changed condition; MIR changes
               ~ branch `assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)` (src/lib.rs:-14, src/lib.rs:16)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `#[test]` (src/lib.rs:8): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
-        expansion changed `#[test]` (src/lib.rs:13): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
-        expansion changed `assert_eq!(super::add(x), 3)` (src/lib.rs:16): changed expression `2` → `x` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]
+        macro call `#[test]` at src/lib.rs:13 (old: src/lib.rs:12): expansion changed, after [2] the input of the call changes; [3] the input of the call changes; makes 2 item(s); only the context of the call changes: a value that the macro makes at the call (`#[test]`); texts: `semilla expand src/lib.rs:13 --step 0`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+    macro call `#[test]` at src/lib.rs:8 (old: src/lib.rs:7): expansion changed, no direct change; makes 2 item(s); only the context of the call changes: a value that the macro makes at the call (`#[test]`); texts: `semilla expand src/lib.rs:8 --step 0`; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements

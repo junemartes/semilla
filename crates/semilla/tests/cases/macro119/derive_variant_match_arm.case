@@ -82,17 +82,10 @@ step 0  "the change"
     [2] add { Shape::Line => 1 }  (new 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `<probe::Shape as core::fmt::Debug>::fmt` (src/lib.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand src/lib.rs:1 --step 0)
-              + branch `Debug` (src/lib.rs:1)
-              + arrow branch `Debug` (src/lib.rs:1) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:1) (probe::Shape::Dot)
-              + arrow branch `Debug` (src/lib.rs:1) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:1) (probe::Shape::Line)
-              + arrow entry (src/lib.rs:1) → branch `Debug` (src/lib.rs:1)
-              − arrow entry (src/lib.rs:-1) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:-1)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [1] no body: no pair of the statement is in a body or holds one
         public API: `probe::Shape::Line` changes, and a different crate can use it (src/lib.rs:4)
         public API: `probe::Shape` changes, and a different crate can use it (in `<probe::Shape as core::fmt::Debug>::fmt`)
-        expansion changed `derive `Debug`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`Debug`)
+        macro call `#[derive]` at src/lib.rs:1: expansion changed, after [1] the input of the call changes; makes 1 item(s); only the context of the call changes: a value that the macro makes at the call (`Debug`); made bodies with a compiled difference: `<probe::Shape as core::fmt::Debug>::fmt`; texts: `semilla expand src/lib.rs:1 --step 0`
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::size` (src/lib.rs:7): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
               + branch `shape` (src/lib.rs:8)
@@ -101,14 +94,15 @@ step 0  "the change"
               + arrow entry (src/lib.rs:7) → branch `shape` (src/lib.rs:8)
               − arrow entry (src/lib.rs:-6) → return (src/lib.rs:-10)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<probe::Shape as core::fmt::Debug>::fmt` (src/lib.rs:1): possible cause [1] (the macro call `#[derive]` at src/lib.rs:1 makes the body; the body names a changed definition); graph changes: +1 branch, +3 arrows, −1 arrow; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
 ~ change set
 └─ ~ step 0 "A shape can be a line, and a line has the size 1."
-   ├─ ~ [1] add { Line }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   ├─ ~ [1] add { Line }   (no body: no pair of the statement is in a body or holds one)
    │  ├─ ~ changed src/lib.rs:1-4 enum Shape -> src/lib.rs:1-5 enum Shape
    │  └─ + added src/lib.rs:4-4 variant `Line`
    └─ ~ [2] add { Shape::Line => 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)

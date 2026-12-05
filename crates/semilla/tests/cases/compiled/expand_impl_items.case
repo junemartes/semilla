@@ -68,21 +68,18 @@ step 0  "the change"
     [1] add { field_get!(total, sum); }  (new 1)
   remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `shop::Cart::total` (src/lib.rs:1): graph added: 2 points, 1 arrow; no edit in the body
-              + entry (src/lib.rs:7)
-              + arrow entry (src/lib.rs:7) → return (src/lib.rs:7)
-              + return (src/lib.rs:7)
+    [1] no body: no pair of the statement is in a body or holds one
         public API: `shop::Cart` changes, and a different crate can use it (in `shop::Cart::total`)
-        expansion added `field_get!(total, sum)` (src/lib.rs:7): makes `shop::Cart::total`
-  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+        macro call `field_get!` at src/lib.rs:7 (added): expansion added, after [1] the input of the call changes; makes 1 item(s); new `shop::Cart::total`; made bodies with a compiled difference: `shop::Cart::total`; texts: `semilla expand src/lib.rs:7 --step 0`
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::Cart::total` (src/lib.rs:1): possible cause [1] (the macro call `field_get!` at src/lib.rs:7 (added) makes the body); graph added: 2 points, 1 arrow; no edit in the body
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
 ~ change set
 └─ ~ step 0 "Add a getter of the total to the cart."
-   └─ ~ [1] add { field_get!(total, sum); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   └─ ~ [1] add { field_get!(total, sum); }   (no body: no pair of the statement is in a body or holds one)
       ├─ ~ changed src/lib.rs:5-7 impl Cart -> src/lib.rs:5-8 impl Cart
       └─ + added src/lib.rs:7-7 item `field_get!(total, sum …`
 

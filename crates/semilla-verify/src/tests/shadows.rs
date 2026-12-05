@@ -171,6 +171,7 @@ pub(super) fn a_condition_with_the_name() {
     // A condition in a body that has the name: the note of the rename fact names it.
     let before = "fn item() {}\npub fn run() {\n    #[cfg(windows)]\n    let _piece = 1;\n    item();\n}\n";
     let body = |name: &str, stopped: &[&str]| BodyComparison {
+        calls: Vec::new(),
         graphs: Vec::new(),
         name: name.into(),
         span: None,

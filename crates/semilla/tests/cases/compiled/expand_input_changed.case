@@ -81,12 +81,13 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        macro call `other!` at src/lib.rs:5 (removed): expansion removed, after [1] the definition of the macro `other` changes; [3] the input of the call changes; makes 0 item(s); changed definitions: `other`: the `macro_rules!` definition in `src/lib.rs` changes (the new version calls it nowhere); texts: `semilla expand src/lib.rs:-5 --step 0`
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::f` (src/lib.rs:4): same structure: 2 changed checks; MIR changes
               ~ check `overflow: v + 1` → `overflow: v + 2` (src/lib.rs:-4, src/lib.rs:4)
               ~ check `overflow: (v + 1) * 3` → `overflow: (v + 2) * 3` (src/lib.rs:-4, src/lib.rs:4)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `scale!(v + 2)` (src/lib.rs:4): changed literal `1` → `2` at `expansion/lhs/rhs` [semantics]
+        macro call `scale!` at src/lib.rs:4: expansion changed, after [2] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:4 --step 0`
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::g` (src/lib.rs:5): graph changes: −1 check, −1 panic, +1 arrow, −3 arrows; MIR changes
               − check `overflow: v + 1` (src/lib.rs:-5)
@@ -96,7 +97,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:5) → return (src/lib.rs:5)
               − arrow entry (src/lib.rs:-5) → check `overflow: v + 1` (src/lib.rs:-5)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion removed `other!(v)` (src/lib.rs:-5): 1 line(s) of code
+        macro call `other!` at src/lib.rs:5 (removed): expansion removed, after [1] the definition of the macro `other` changes; [3] the input of the call changes; makes 0 item(s); changed definitions: `other`: the `macro_rules!` definition in `src/lib.rs` changes (the new version calls it nowhere); texts: `semilla expand src/lib.rs:-5 --step 0`
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

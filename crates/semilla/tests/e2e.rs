@@ -1664,7 +1664,10 @@ fn a_clean_filter_gives_the_same_tree_to_step_and_to_tag() {
     let tag = run(repo, &["tag"], 0);
     assert!(tag.contains("result: accepted"), "the tree of the step is the tree of the commit: {tag}");
     let status = run(repo, &["status", "HEAD", "--verbose", "--fresh"], 0);
-    assert!(status.contains("changed literal `10` → `30`"), "{status}");
+    assert!(
+        status.contains("macro call `println!` at crates/shop-app/src/main.rs:3: expansion changed"),
+        "{status}"
+    );
 }
 
 #[test]
@@ -6648,7 +6651,7 @@ fn a_doc_test_fence_change_gives_no_indirect_fact() {
     let out = run(repo, &["status", "--verbose", "--wait", "600"], 0);
     assert!(
         out.contains("differs: `shop_core::unit::one` (crates/shop-core/src/unit.rs:8)")
-            && out.contains("expansion changed `safety_assert!(2 == 2)`")
+            && out.contains("macro call `safety_assert!` at crates/shop-core/src/unit.rs:9: expansion changed")
             && out.contains("map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)"),
         "{out}"
     );
@@ -8013,17 +8016,17 @@ fn a_changed_expansion_has_its_facts_a_command_to_expand_it_and_a_section_of_the
     // The step owns the two changes: the line of the definition, and the line of the field.
     let out = run(repo, &["status", "--verbose", "--wait", "600"], 0);
     assert!(
-        out.contains("expansion changed `fee!(v)` (crates/shop-core/src/lib.rs:6): changed literal `10` → `12` at `expansion/lhs/rhs` [semantics]"),
+        out.contains("macro call `fee!` at crates/shop-core/src/lib.rs:6 (old: crates/shop-core/src/lib.rs:7): expansion changed"),
         "{out}"
     );
     assert!(
-        out.contains("expansion changed `derive `PartialEq`` (crates/shop-core/src/lib.rs:8): "),
+        out.contains("macro call `#[derive]` at crates/shop-core/src/lib.rs:8 (old: crates/shop-core/src/lib.rs:9): expansion changed"),
         "{out}"
     );
     // R63.3-7, R63.3-9: the body that holds the call, with its cause (the statement of the
     // definition), its graph, and its equivalence.
     assert!(
-        out.contains("indirect: `shop_core::price` (crates/shop-core/src/lib.rs:6): possible cause [2] (the expansion of a macro call); same structure: 2 changed checks"),
+        out.contains("indirect: `shop_core::price` (crates/shop-core/src/lib.rs:6): possible cause [2] (the body names a changed definition; the expansion of a macro call in the body changes); same structure: 2 changed checks"),
         "{out}"
     );
     // R63.4-1: a stored step, one side, a place by line, and a place by item.

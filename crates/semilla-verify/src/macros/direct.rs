@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 
 use super::class::Changed;
-use super::{Call, Lines, Side};
+use super::{Call, Side};
 
 /// [R147-2] The kind of a direct change of a macro call.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -34,13 +34,35 @@ pub struct Direct {
 impl Changed {
     /// [R147-2] The direct changes of a pair of calls: those of the old call in the old tree and
     /// those of the new call in the new tree, each one time.
+    /// A call with no partner (added or removed) whose input has no changed range has the
+    /// statements of the smallest changed range that holds the call: the statement adds or
+    /// removes the code that holds the call.
     pub(super) fn direct(&self, sides: &[Side<'_>; 2], calls: [Option<&Call>; 2]) -> Vec<Direct> {
-        let found: BTreeSet<Direct> = [0, 1]
+        let mut found: BTreeSet<Direct> = [0, 1]
             .into_iter()
             .filter_map(|side| Some((side, calls[side]?)))
             .flat_map(|(side, call)| self.call_direct(&sides[side], side, call))
             .collect();
+        let alone = [0, 1].into_iter().find(|side| calls[1 - side].is_none());
+        let place = alone.and_then(|side| Some((side, calls[side]?.place.as_ref()?)));
+        if let Some((side, (file, start, end))) = place.filter(|_| !found.iter().any(|direct| direct.kind == DirectKind::Input)) {
+            found.extend(self.holding(side, file, (*start, *end)).into_iter().map(|statement| Direct {
+                statement,
+                kind: DirectKind::Input,
+            }));
+        }
         found.into_iter().collect()
+    }
+
+    /// The statements of the smallest changed range of a side that holds a range of a file.
+    fn holding(&self, side: usize, file: &str, (start, end): (usize, usize)) -> Vec<usize> {
+        self.ranges[side]
+            .get(file)
+            .into_iter()
+            .flatten()
+            .filter(|((from, to), _)| *from <= start && end <= *to)
+            .min_by_key(|((from, to), _)| to - from)
+            .map_or_else(Vec::new, |(_, statements)| statements.clone())
     }
 
     /// The direct changes of one call of one side: each definition of an expansion of the call
@@ -91,8 +113,7 @@ impl Changed {
             .record
             .expansion(call.top)
             .filter(|expansion| matches!(expansion.k.as_str(), "attr" | "derive"))
-            .and_then(|_| found.item(file, *start, *end))
-            .and_then(|item| Lines::item(found.tree, item));
+            .and_then(|_| found.item(file, *start, *end));
         std::iter::once((*start, *end)).chain(item).map(|range| (file.clone(), range)).collect()
     }
 

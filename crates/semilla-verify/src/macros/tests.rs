@@ -12,7 +12,16 @@ use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_syntax::Workspace;
 
 use super::{CallResult, Direct, DirectKind, MadeItems, Outcome, TreeMap, Versions};
-use crate::expand::{ExpansionUnit, Scratch};
+use crate::expand::ExpansionUnit;
+
+/// A folder that a test removes at its end.
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 /// The two trees of two texts of a library root.
 fn trees(old: &str, new: &str) -> [Workspace; 2] {
@@ -136,6 +145,7 @@ fn a_stored_outcome_reads_back_with_the_same_calls() {
             kind: "bang".into(),
             places: [Some("src/lib.rs:4".into()), Some("src/lib.rs:5".into())],
             ranges: [Some(("src/lib.rs".into(), 30, 40)), Some(("src/lib.rs".into(), 31, 41))],
+            lines: [Some((4, 4)), Some((5, 5))],
             direct: vec![Direct {
                 statement: 2,
                 kind: DirectKind::Definition("demo::make".into()),

@@ -84,7 +84,8 @@ step 0  "the change"
               + arrow entry (src/lib.rs:7) → check `overflow: v * 2` (src/lib.rs:8)
               − arrow entry (src/lib.rs:-7) → check `overflow: v + 1` (src/lib.rs:-8)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `guard!(v * 2)` (src/lib.rs:8): changed expression `v` → `v * 2` at `expansion/lhs` [semantics]
+        macro call `guard!` at src/lib.rs:8 (added): expansion added, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:8 --step 0`
+        macro call `guard!` at src/lib.rs:8 (removed): expansion removed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:-8 --step 0`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

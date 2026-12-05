@@ -86,7 +86,7 @@ step 0  "the change"
               ~ panic `assert!(xs.iter().all(|x| *x < 100))` → `assert!(xs.iter().all(|x| *x < 200))` (src/lib.rs:-3, src/lib.rs:3)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `shop::total::{closure#1}` (src/lib.rs:3): different: the MIR text changes; the control flow graph keeps each point
-        expansion changed `assert!(xs.iter().all(|x| *x < 200))` (src/lib.rs:3): change condition `100` → `200` at `expansion/S0/cond/operand/args[0]/body/rhs` [semantics]; changed literal `"assertion failed: xs.iter().all(|x| *x < 100)"` → `"assertion failed: xs.iter().all(|x| *x < 200)"` at `expansion/S0/then/tail/args[0]` [semantics]
+        macro call `assert!` at src/lib.rs:3: expansion changed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:3 --step 0`
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

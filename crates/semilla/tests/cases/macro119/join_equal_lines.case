@@ -1,5 +1,4 @@
 note: a `macro_rules!` macro whose body changes is called at five places, and no fact states the edit: the five equal open lines join into one line with the count of the calls and the first three places (R119-14)
-must_match: expansion changed `unit!\(\)` \(src/lib.rs:24\): changed literal `1` → `2`
 must_match: changed definitions: `unit`: the `macro_rules!` definition at src/lib.rs:1 changes
 command: expand --macros --step 0
 command: verify
@@ -157,17 +156,17 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-  map check: 5 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 5 mismatch(es)
-    ! map check mismatch: `probe::f0` (src/lib.rs:7): no pair of the intent file holds a cause that the dependence data names
-    ! map check mismatch: `probe::f1` (src/lib.rs:11): no pair of the intent file holds a cause that the dependence data names
-    ! map check mismatch: `probe::f2` (src/lib.rs:15): no pair of the intent file holds a cause that the dependence data names
-    ! map check mismatch: `probe::f3` (src/lib.rs:19): no pair of the intent file holds a cause that the dependence data names
-    ! map check mismatch: `probe::f4` (src/lib.rs:23): no pair of the intent file holds a cause that the dependence data names
-    expansion changed `unit!()` (src/lib.rs:8): changed literal `1` → `2` at `expansion` [semantics]; no pair of a statement is at its place
-    expansion changed `unit!()` (src/lib.rs:12): changed literal `1` → `2` at `expansion` [semantics]; no pair of a statement is at its place
-    expansion changed `unit!()` (src/lib.rs:16): changed literal `1` → `2` at `expansion` [semantics]; no pair of a statement is at its place
-    expansion changed `unit!()` (src/lib.rs:20): changed literal `1` → `2` at `expansion` [semantics]; no pair of a statement is at its place
-    expansion changed `unit!()` (src/lib.rs:24): changed literal `1` → `2` at `expansion` [semantics]; no pair of a statement is at its place
+        macro call `unit!` at src/lib.rs:8: expansion changed, after [1] the definition of the macro `unit` changes; makes 0 item(s); changed definitions: `unit`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:8 --step 0`
+        macro call `unit!` at src/lib.rs:12: expansion changed, after [1] the definition of the macro `unit` changes; makes 0 item(s); changed definitions: `unit`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:12 --step 0`
+        macro call `unit!` at src/lib.rs:16: expansion changed, after [1] the definition of the macro `unit` changes; makes 0 item(s); changed definitions: `unit`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:16 --step 0`
+        macro call `unit!` at src/lib.rs:20: expansion changed, after [1] the definition of the macro `unit` changes; makes 0 item(s); changed definitions: `unit`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:20 --step 0`
+        macro call `unit!` at src/lib.rs:24: expansion changed, after [1] the definition of the macro `unit` changes; makes 0 item(s); changed definitions: `unit`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:24 --step 0`
+  map check: 5 compiled difference(s): 0 in a statement, 5 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `probe::f0` (src/lib.rs:7): possible cause [1] (the expansion of a macro call in the body changes); same graph; no edit in the body; MIR changes
+    indirect: `probe::f1` (src/lib.rs:11): possible cause [1] (the expansion of a macro call in the body changes); same graph; no edit in the body; MIR changes
+    indirect: `probe::f2` (src/lib.rs:15): possible cause [1] (the expansion of a macro call in the body changes); same graph; no edit in the body; MIR changes
+    indirect: `probe::f3` (src/lib.rs:19): possible cause [1] (the expansion of a macro call in the body changes); same graph; no edit in the body; MIR changes
+    indirect: `probe::f4` (src/lib.rs:23): possible cause [1] (the expansion of a macro call in the body changes); same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement

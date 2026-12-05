@@ -146,21 +146,20 @@ step 0  "the change"
     [2] replace { 3 } => { 4 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `shop::shop::total` (src/lib.rs:18): same graph; reads a changed constant: `shop::Rate::LIMIT` (3 → 4); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [1] no body: no pair of the statement is in a body or holds one
+        macro call `make!` at src/lib.rs:28: expansion changed, after [1] the definition of the macro `make` changes; makes 2 item(s); new `shop::shop::total`; removed `shop::shop::total_1`; changed definitions: `make`: the `macro_rules!` definition at src/lib.rs:13 changes; made bodies with a compiled difference: `shop::shop::total`; texts: `semilla expand src/lib.rs:28 --step 0`
+        macro call `make!` at src/lib.rs:31: expansion changed, after [1] the definition of the macro `make` changes; makes 2 item(s); new `shop::gauge::total`; removed `shop::gauge::total_1`; changed definitions: `make`: the `macro_rules!` definition at src/lib.rs:13 changes; texts: `semilla expand src/lib.rs:31 --step 0`
     [2] no body: no pair of the statement is in a body or holds one
         public API: `<shop::Shop as shop::Rate>::LIMIT` changes, and a different crate can use it (src/lib.rs:7)
-  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-    expansion changed `make!(crate::Shop)` (src/lib.rs:28): renamed `shop::shop::total_1` → `shop::shop::total` [rename]; no pair of a statement is at its place
-    expansion changed `make!(crate::Gauge)` (src/lib.rs:31): renamed `shop::gauge::total_1` → `shop::gauge::total` [rename]; no pair of a statement is at its place
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::shop::total` (src/lib.rs:18): possible cause [1] (the macro call `make!` at src/lib.rs:28 makes the body); same graph; reads a changed constant: `shop::Rate::LIMIT` (3 → 4); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
 ~ change set
 └─ ~ step 0 "The made function total_1 gets the name total."
-   ├─ ~ [1] rename total_1 => total   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   ├─ ~ [1] rename total_1 => total   (no body: no pair of the statement is in a body or holds one)
    │  └─ ~ changed src/lib.rs:13-25 macro make -> src/lib.rs:13-25 macro make
    └─ ~ [2] replace { 3 } => { 4 }   (no body: no pair of the statement is in a body or holds one)
       ├─ ~ changed src/lib.rs:6-8 impl Rate for Shop -> src/lib.rs:6-8 impl Rate for Shop

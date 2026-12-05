@@ -130,46 +130,31 @@ step 0  "the change"
     [3] replace { 2 } => { 4 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 3 bodies: 0 with equal compiled code, 3 with a compiled difference
-        differs: `shop::Cart::double` (shop/src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::Cart::half` (shop/src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::Cart::total` (shop/src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `#[depot_macros::helper]` (shop/src/lib.rs:5): only the context of the call changes: the output of the proc macro `depot_macros::helper`; changed code `1 }\n pub fn half(&self) -> u32 { self.sum / 2 }\n pub fn double(&self) -> u32 { self.sum * 2` → `2 }\n pub fn half(&self) -> u32 { self.sum / 3 }\n pub fn double(&self) -> u32 { self.sum * 4`
-    [2] 3 bodies: 0 with equal compiled code, 3 with a compiled difference
-        differs: `shop::Cart::double` (shop/src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::Cart::half` (shop/src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::Cart::total` (shop/src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `#[depot_macros::helper]` (shop/src/lib.rs:5): only the context of the call changes: the output of the proc macro `depot_macros::helper`; changed code `1 }\n pub fn half(&self) -> u32 { self.sum / 2 }\n pub fn double(&self) -> u32 { self.sum * 2` → `2 }\n pub fn half(&self) -> u32 { self.sum / 3 }\n pub fn double(&self) -> u32 { self.sum * 4`
-    [3] 3 bodies: 0 with equal compiled code, 3 with a compiled difference
-        differs: `shop::Cart::double` (shop/src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::Cart::half` (shop/src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::Cart::total` (shop/src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `#[depot_macros::helper]` (shop/src/lib.rs:5): only the context of the call changes: the output of the proc macro `depot_macros::helper`; changed code `1 }\n pub fn half(&self) -> u32 { self.sum / 2 }\n pub fn double(&self) -> u32 { self.sum * 2` → `2 }\n pub fn half(&self) -> u32 { self.sum / 3 }\n pub fn double(&self) -> u32 { self.sum * 4`
-  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+    [1] no body: no pair of the statement is in a body or holds one
+        macro call `#[depot_macros::helper]` at shop/src/lib.rs:5: expansion changed, after [1] the input of the call changes; [2] the input of the call changes; [3] the input of the call changes; makes 2 item(s); only the context of the call changes: the output of the proc macro `depot_macros::helper`; changed code `1 }\n pub fn half(&self) -> u32 { self.sum / 2 }\n pub fn double(&self) -> u32 { self.sum * 2` → `2 }\n pub fn half(&self) -> u32 { self.sum / 3 }\n pub fn double(&self) -> u32 { self.sum * 4`; made bodies with a compiled difference: `shop::Cart::double`, `shop::Cart::half`, `shop::Cart::total`; texts: `semilla expand shop/src/lib.rs:5 --step 0`
+    [2] no body: no pair of the statement is in a body or holds one
+        macro call `#[depot_macros::helper]` at shop/src/lib.rs:5: expansion changed, after [1] the input of the call changes; [2] the input of the call changes; [3] the input of the call changes; makes 2 item(s); only the context of the call changes: the output of the proc macro `depot_macros::helper`; changed code `1 }\n pub fn half(&self) -> u32 { self.sum / 2 }\n pub fn double(&self) -> u32 { self.sum * 2` → `2 }\n pub fn half(&self) -> u32 { self.sum / 3 }\n pub fn double(&self) -> u32 { self.sum * 4`; made bodies with a compiled difference: `shop::Cart::double`, `shop::Cart::half`, `shop::Cart::total`; texts: `semilla expand shop/src/lib.rs:5 --step 0`
+    [3] no body: no pair of the statement is in a body or holds one
+        macro call `#[depot_macros::helper]` at shop/src/lib.rs:5: expansion changed, after [1] the input of the call changes; [2] the input of the call changes; [3] the input of the call changes; makes 2 item(s); only the context of the call changes: the output of the proc macro `depot_macros::helper`; changed code `1 }\n pub fn half(&self) -> u32 { self.sum / 2 }\n pub fn double(&self) -> u32 { self.sum * 2` → `2 }\n pub fn half(&self) -> u32 { self.sum / 3 }\n pub fn double(&self) -> u32 { self.sum * 4`; made bodies with a compiled difference: `shop::Cart::double`, `shop::Cart::half`, `shop::Cart::total`; texts: `semilla expand shop/src/lib.rs:5 --step 0`
+  map check: 3 compiled difference(s): 0 in a statement, 3 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::Cart::double` (shop/src/lib.rs:5): possible cause [1], [2], [3] (the macro call `#[depot_macros::helper]` at shop/src/lib.rs:5 makes the body); same graph (the edit keeps the control flow); MIR changes
+    indirect: `shop::Cart::half` (shop/src/lib.rs:5): possible cause [1], [2], [3] (the macro call `#[depot_macros::helper]` at shop/src/lib.rs:5 makes the body); same graph (the edit keeps the control flow); MIR changes
+    indirect: `shop::Cart::total` (shop/src/lib.rs:5): possible cause [1], [2], [3] (the macro call `#[depot_macros::helper]` at shop/src/lib.rs:5 makes the body); same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
 
 ~ change set
 └─ ~ step 0 "Change the numbers of the three methods of the cart."
-   ├─ ~ [1] replace { 1 } => { 2 }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
+   ├─ ~ [1] replace { 1 } => { 2 }   (no body: no pair of the statement is in a body or holds one)
    │  ├─ ~ changed shop/src/lib.rs:5-18 impl Cart -> shop/src/lib.rs:5-18 impl Cart
    │  ├─ ~ changed shop/src/lib.rs:7-9 fn total -> shop/src/lib.rs:7-9 fn total
    │  └─ ~ changed shop/src/lib.rs:8-8 expr `self.sum + 1` -> shop/src/lib.rs:8-8 expr `self.sum + 2`
-   ├─ ~ [2] replace { 2 } => { 3 }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
+   ├─ ~ [2] replace { 2 } => { 3 }   (no body: no pair of the statement is in a body or holds one)
    │  ├─ ~ changed shop/src/lib.rs:5-18 impl Cart -> shop/src/lib.rs:5-18 impl Cart
    │  ├─ ~ changed shop/src/lib.rs:11-13 fn half -> shop/src/lib.rs:11-13 fn half
    │  └─ ~ changed shop/src/lib.rs:12-12 expr `self.sum / 2` -> shop/src/lib.rs:12-12 expr `self.sum / 3`
-   └─ ~ [3] replace { 2 } => { 4 }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
+   └─ ~ [3] replace { 2 } => { 4 }   (no body: no pair of the statement is in a body or holds one)
       ├─ ~ changed shop/src/lib.rs:5-18 impl Cart -> shop/src/lib.rs:5-18 impl Cart
       ├─ ~ changed shop/src/lib.rs:15-17 fn double -> shop/src/lib.rs:15-17 fn double
       └─ ~ changed shop/src/lib.rs:16-16 expr `self.sum * 2` -> shop/src/lib.rs:16-16 expr `self.sum * 4`

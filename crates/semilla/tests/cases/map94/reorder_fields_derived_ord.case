@@ -72,36 +72,20 @@ step 0  "the change"
     [1] move { pub b: u64 } to before { pub a: u32 }  (moved 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 3 bodies: 0 with equal compiled code, 3 with a compiled difference
-        differs: `<depot::Pair as core::cmp::Ord>::cmp` (src/lib.rs:1): graph changes: 1 changed condition, +4 arrows, −4 arrows; no edit in the body; MIR changes; the expansion of derive `Ord` changes (semilla expand src/lib.rs:1 --step 0)
-              ~ branch `Ord: pub a: u32` → `Ord: pub b: u64` (src/lib.rs:-1, src/lib.rs:1)
-              + arrow entry (src/lib.rs:1) → call `core::cmp::impls::<impl core::cmp::Ord for u64>::cmp` (src/lib.rs:1)
-              + arrow call `core::cmp::impls::<impl core::cmp::Ord for u64>::cmp` (src/lib.rs:1) → branch `Ord: pub b: u64` (src/lib.rs:1) (return)
-              + arrow branch `Ord: pub b: u64` (src/lib.rs:1) → call `core::cmp::impls::<impl core::cmp::Ord for u32>::cmp` (src/lib.rs:1) (core::cmp::Ordering::Equal)
-              + arrow call `core::cmp::impls::<impl core::cmp::Ord for u32>::cmp` (src/lib.rs:1) → return (src/lib.rs:1) (return)
-              − arrow entry (src/lib.rs:-1) → call `core::cmp::impls::<impl core::cmp::Ord for u32>::cmp` (src/lib.rs:-1)
-              − arrow call `core::cmp::impls::<impl core::cmp::Ord for u32>::cmp` (src/lib.rs:-1) → branch `Ord: pub a: u32` (src/lib.rs:-1) (return)
-              − arrow branch `Ord: pub a: u32` (src/lib.rs:-1) → call `core::cmp::impls::<impl core::cmp::Ord for u64>::cmp` (src/lib.rs:-1) (core::cmp::Ordering::Equal)
-              − arrow call `core::cmp::impls::<impl core::cmp::Ord for u64>::cmp` (src/lib.rs:-1) → return (src/lib.rs:-1) (return)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `<depot::Pair as core::cmp::PartialEq>::eq` (src/lib.rs:1): same structure: 1 changed condition; no edit in the body; MIR changes; the expansion of derive `PartialEq` changes (semilla expand src/lib.rs:1 --step 0)
-              ~ branch `PartialEq: pub a: u32` → `PartialEq: pub b: u64` (src/lib.rs:-1, src/lib.rs:1)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `<depot::Pair as core::fmt::Debug>::fmt` (src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand src/lib.rs:1 --step 0)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [1] no body: no pair of the statement is in a body or holds one
         public API: `depot::Pair::b` changes, and a different crate can use it (src/lib.rs:3)
-        expansion changed `derive `Debug`` (src/lib.rs:1): changed literal `"a"` → `"b"` at `depot::<Pair as ::core::fmt::Debug>::fmt/tail/args[2]` [semantics]; changed expression `self.a` → `self.b` at `depot::<Pair as ::core::fmt::Debug>::fmt/tail/args[3]/operand` [semantics]; changed literal `"b"` → `"a"` at `depot::<Pair as ::core::fmt::Debug>::fmt/tail/args[4]` [semantics]; changed expression `self.b` → `self.a` at `depot::<Pair as ::core::fmt::Debug>::fmt/tail/args[5]/operand/operand` [semantics]
-        expansion changed `derive `PartialEq`` (src/lib.rs:1): changed expression `self.a` → `self.b` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/lhs/lhs` [semantics]; changed expression `other.a` → `other.b` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/lhs/rhs` [semantics]; changed expression `self.b` → `self.a` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/rhs/lhs` [semantics]; changed expression `other.b` → `other.a` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/rhs/rhs` [semantics]
-        expansion changed `derive `Eq`` (src/lib.rs:1): moved statement `let _: ::core::cmp::AssertParamIsEq<u32>;` from `depot::<Pair as ::core::cmp::Eq>::assert_fields_are_eq/S0` to `depot::<Pair as ::core::cmp::Eq>::assert_fields_are_eq/S1` [semantics]
-        expansion changed `derive `Ord`` (src/lib.rs:1): changed expression `self.a` → `self.b` at `depot::<Pair as ::core::cmp::Ord>::cmp/S0/scrutinee/args[0]/operand` [semantics]; changed expression `other.a` → `other.b` at `depot::<Pair as ::core::cmp::Ord>::cmp/S0/scrutinee/args[1]/operand` [semantics]; changed expression `self.b` → `self.a` at `depot::<Pair as ::core::cmp::Ord>::cmp/S0/arm[0].body/args[0]/operand` [semantics]; changed expression `other.b` → `other.a` at `depot::<Pair as ::core::cmp::Ord>::cmp/S0/arm[0].body/args[1]/operand` [semantics]
-  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+        macro call `#[derive]` at src/lib.rs:1: expansion changed, after [1] the input of the call changes; makes 6 item(s); made bodies with a compiled difference: `<depot::Pair as core::cmp::Ord>::cmp`, `<depot::Pair as core::cmp::PartialEq>::eq`, `<depot::Pair as core::fmt::Debug>::fmt`; texts: `semilla expand src/lib.rs:1 --step 0`
+  map check: 3 compiled difference(s): 0 in a statement, 3 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<depot::Pair as core::cmp::Ord>::cmp` (src/lib.rs:1): possible cause [1] (the macro call `#[derive]` at src/lib.rs:1 makes the body; the body names a changed definition); graph changes: 1 changed condition, +4 arrows, −4 arrows; no edit in the body; MIR changes
+    indirect: `<depot::Pair as core::cmp::PartialEq>::eq` (src/lib.rs:1): possible cause [1] (the macro call `#[derive]` at src/lib.rs:1 makes the body; the body names a changed definition); same structure: 1 changed condition; no edit in the body; MIR changes
+    indirect: `<depot::Pair as core::fmt::Debug>::fmt` (src/lib.rs:1): possible cause [1] (the macro call `#[derive]` at src/lib.rs:1 makes the body; the body names a changed definition); same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
 ~ change set
 └─ ~ step 0 "Put the field b first."
-   └─ ~ [1] move { pub b: u64 } to before { pub a: u32 }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
+   └─ ~ [1] move { pub b: u64 } to before { pub a: u32 }   (no body: no pair of the statement is in a body or holds one)
       ├─ ~ changed src/lib.rs:1-5 struct Pair -> src/lib.rs:1-5 struct Pair
       └─ → moved src/lib.rs:4-4 field `pub b: u64` -> src/lib.rs:3-3 field `pub b: u64`
 

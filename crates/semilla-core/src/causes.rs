@@ -64,6 +64,96 @@ pub struct CompiledDifference {
     /// difference of its own (the links of the chain of R128-4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub named: Vec<String>,
+    /// [R147-4] For a body that a macro call makes: the call. Such a body is never in a
+    /// statement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made: Option<MadeBy>,
+}
+
+/// [R147-4] The outermost macro call of a body that a macro makes, on one side: true for the old
+/// tree, the file, and the byte range of the call.
+pub type CallPlace = (bool, String, (usize, usize));
+
+/// [R147-4] The macro call that makes a body: the index of its changed pair of calls in
+/// [`CompiledCauses::calls`], or `None` when the expansion of the call is equal.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MadeBy {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<usize>,
+}
+
+/// [R147-5] One pair of macro calls whose expansion changes (R147-3), for the note of the
+/// judgment.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangedCall {
+    /// The call as the source writes it: `make!`, `#[derive(Named)]`.
+    pub call: String,
+    /// The place of the call: `FILE:LINE`, with the old place when it changes, or `(added)`,
+    /// `(removed)`.
+    pub place: String,
+    /// The place for the command that prints the two texts.
+    pub command: String,
+    /// The lines of the call on each side where it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<crate::treejudge::Lines>,
+    /// `changed`, `added`, or `removed`.
+    pub expansion: String,
+    /// [R147-2] The direct changes: each statement with its kind in words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub direct: Vec<(usize, String)>,
+    /// The count of the items that the new call makes, and the made items that are new or
+    /// removed.
+    pub items: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_items: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_items: Vec<String>,
+    /// [R147-3] The changed definitions of the chain of the call that the record names, each
+    /// with its cause.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub record: Vec<String>,
+    /// [R147-3] "only the context of the call changes: …", or "only the position changes".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    /// [R147-4] The bodies that the call makes with a compiled difference.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bodies: Vec<String>,
+}
+
+impl ChangedCall {
+    /// [R147-5] The text of the note of the call.
+    #[must_use]
+    pub fn note(&self, step: usize) -> String {
+        let direct = if self.direct.is_empty() {
+            "no direct change".to_string()
+        } else {
+            let list: Vec<String> = self.direct.iter().map(|(statement, kind)| format!("[{statement}] {kind}")).collect();
+            format!("after {}", list.join("; "))
+        };
+        let mut parts = vec![
+            format!("macro call `{}` at {}: expansion {}, {direct}", self.call, self.place, self.expansion),
+            format!("makes {} item(s)", self.items),
+        ];
+        let named = |word: &str, names: &[String]| {
+            let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+            format!("{word} {}", names.join(", "))
+        };
+        if !self.new_items.is_empty() {
+            parts.push(named("new", &self.new_items));
+        }
+        if !self.removed_items.is_empty() {
+            parts.push(named("removed", &self.removed_items));
+        }
+        if !self.record.is_empty() {
+            parts.push(format!("changed definitions: {}", self.record.join("; ")));
+        }
+        parts.extend(self.context.clone());
+        if !self.bodies.is_empty() {
+            parts.push(named("made bodies with a compiled difference:", &self.bodies));
+        }
+        parts.push(format!("texts: `{}`", crate::budget::expansion_command(&self.command, step)));
+        parts.join("; ")
+    }
 }
 
 impl CompiledDifference {
@@ -156,6 +246,10 @@ pub struct CompiledCauses {
     /// a compiled difference names, from the records of the compiler on each side.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub definitions: std::collections::BTreeMap<String, Definition>,
+    /// [R147-5] For a step with a tree intent file: each pair of macro calls whose expansion
+    /// changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<ChangedCall>,
 }
 
 /// [R142-7] A changed definition with no compiled difference of its own, from the records of
@@ -374,6 +468,7 @@ mod tests {
             equal: Vec::new(),
             pairs: Vec::new(),
             definitions: std::collections::BTreeMap::new(),
+            calls: Vec::new(),
         };
         let lines = unknown.lines(true, "semilla expand --step 0");
         assert!(lines[0].ends_with("0 with no cause in the source; 1 mismatch(es)"), "{lines:?}");

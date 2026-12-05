@@ -2,6 +2,8 @@ note: G2: an attribute macro that changes the item moves after a derive: before,
 rule+: R72.1-1
 must_match: expansion changed `derive `Debug`` 
 must_not_match: expansion added
+known_failure: must_match: R147-1: the `#[derive]` attribute was a call in the expansion of `#[depot::tag]` and is now a call of the source, so it has no old partner (an added call), and the old `#[depot::tag]` call has no new partner
+known_failure: must_not_match: R147-1: the `#[derive]` attribute is a new call of the source (see the line above)
 command: verify
 === both Cargo.toml
 [workspace]
@@ -90,18 +92,17 @@ step 0  "the change"
     [1] move { #[derive(Debug, Clone)] } to before { #[depot::tag] }  (changed -1 +1, moved 5)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `<shop::Item as core::fmt::Debug>::fmt` (shop/src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand shop/src/lib.rs:1 --step 0)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `derive `Debug`` (shop/src/lib.rs:1): attributes of `shop::impl <Item as ::core::fmt::Debug>`: removed `#[allow(dead_code)]` [attribute]
-        expansion changed `derive `Clone`` (shop/src/lib.rs:1): attributes of `shop::impl <Item as ::core::clone::Clone>`: removed `#[allow(dead_code)]` [attribute]
-  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+    [1] no body: no pair of the statement is in a body or holds one
+        macro call `#[derive]` at shop/src/lib.rs:1 (added): expansion added, after [1] the input of the call changes; makes 2 item(s); new `impl ::core::clone::Clone for Item`, `impl ::core::fmt::Debug for Item`; texts: `semilla expand shop/src/lib.rs:1 --step 0`
+        macro call `#[depot::tag]` at shop/src/lib.rs:1 (removed): expansion removed, after [1] the input of the call changes; makes 0 item(s); removed `shop::Item`; made bodies with a compiled difference: `<shop::Item as core::fmt::Debug>::fmt`; texts: `semilla expand shop/src/lib.rs:-1 --step 0`
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<shop::Item as core::fmt::Debug>::fmt` (shop/src/lib.rs:1): possible cause [1] (the macro call `#[depot::tag]` at shop/src/lib.rs:1 (removed) makes the body); same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
 ~ change set
 └─ ~ step 0 "Put the derive before the attribute macro."
-   └─ ~ [1] move { #[derive(Debug, Clone)] } to before { #[depot::tag] }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   └─ ~ [1] move { #[derive(Debug, Clone)] } to before { #[depot::tag] }   (no body: no pair of the statement is in a body or holds one)
       └─ → moved shop/src/lib.rs:1-5 struct Item -> shop/src/lib.rs:1-5 struct Item
 

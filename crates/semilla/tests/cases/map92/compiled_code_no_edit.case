@@ -1,7 +1,7 @@
 note: the body of a trait impl that a macro makes in a function body has no node and no changed line of its own: its entry is in the section of the compiled code that changes with no edit, and it is no real edit
 rule+: R92.4-1
 command: verify
-must_match: differs: `<depot::f::Local as depot::Value>::get` \(src/lib.rs:9\): graph added: 2 points, 1 arrow; no edit in the body
+must_match: indirect: `<depot::f::Local as depot::Value>::get` \(src/lib.rs:9\): possible cause \[1\] .*graph added: 2 points, 1 arrow; no edit in the body
 === both Cargo.toml
 [package]
 name = "depot"
@@ -97,26 +97,23 @@ step 0  "the change"
     [1] replace { 1 } => { use crate::Value; make!(Local); Local.get() }  (changed -1 +3)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `<depot::f::Local as depot::Value>::get` (src/lib.rs:9): graph added: 2 points, 1 arrow; no edit in the body
-              + entry (src/lib.rs:18)
-              + arrow entry (src/lib.rs:18) → return (src/lib.rs:18)
-              + return (src/lib.rs:18)
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::f` (src/lib.rs:16): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
               + call `<depot::f::Local as depot::Value>::get` (src/lib.rs:19)
               + arrow call `<depot::f::Local as depot::Value>::get` (src/lib.rs:19) → return (src/lib.rs:20) (return)
               + arrow entry (src/lib.rs:16) → call `<depot::f::Local as depot::Value>::get` (src/lib.rs:19)
               − arrow entry (src/lib.rs:-16) → return (src/lib.rs:-18)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion added `make!(Local)` (src/lib.rs:18): 4 line(s) of code
-  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+        macro call `make!` at src/lib.rs:18 (added): expansion added, after [1] the input of the call changes; makes 0 item(s); made bodies with a compiled difference: `<depot::f::Local as depot::Value>::get`; texts: `semilla expand src/lib.rs:18 --step 0`
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<depot::f::Local as depot::Value>::get` (src/lib.rs:9): possible cause [1] (the macro call `make!` at src/lib.rs:18 (added) makes the body); graph added: 2 points, 1 arrow; no edit in the body
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
 ~ change set
 └─ ~ step 0 "Make f get its value from a local type that the macro make declares."
-   └─ ~ [1] replace { 1 } => { use crate::Value; make!(Local); Local.get() }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   └─ ~ [1] replace { 1 } => { use crate::Value; make!(Local); Local.get() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:16-18 fn f -> src/lib.rs:16-20 fn f
       └─ ~ group src/lib.rs:17-17 expr `1` -> src/lib.rs:17-17 item `use crate::Value;`, src/lib.rs:18-18 stmt `make!(Local);`, src/lib.rs:19-19 expr `Local.get()`
 

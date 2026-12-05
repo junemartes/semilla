@@ -86,8 +86,8 @@ step 0  "the change"
     [2] no code: no pair of the statement is in Rust code
   map check: 2 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 2 mismatch(es)
     ! map check mismatch: `shop::size` (src/lib.rs:8): no pair of the intent file is in a changed definition that the body names: `shop::size::DATA` (src/lib.rs:3-3, src/lib.rs:9-9, old src/lib.rs:3-3, old src/lib.rs:9-9)
-    ! map check mismatch: `shop::size::DATA` (src/lib.rs:3): no edit in the body, and the dependence data names no entry and no build input
-    expansion changed `table!("a")` (src/lib.rs:9): only the context of the call changes: the file `data/a.txt` (`include_bytes!(concat!("../data/", $name, ".txt"))`); changed code `n` → `ntwo\n`; no pair of a statement is at its place
+    ! map check mismatch: `shop::size::DATA` (src/lib.rs:3): the macro call `table!` at src/lib.rs:9 makes the body, and no statement changes the call directly
+    macro call `table!` at src/lib.rs:9: expansion changed, no direct change; makes 0 item(s); only the context of the call changes: the file `data/a.txt` (`include_bytes!(concat!("../data/", $name, ".txt"))`); changed code `n` → `ntwo\n`; made bodies with a compiled difference: `shop::size::DATA`; texts: `semilla expand src/lib.rs:9 --step 0`; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements

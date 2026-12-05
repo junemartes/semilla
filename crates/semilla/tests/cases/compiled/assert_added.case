@@ -68,7 +68,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:1) → branch `q > 0` (src/lib.rs:2)
               − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-3)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion added `assert!(q > 0, "no zero")` (src/lib.rs:2): 1 line(s) of code
+        macro call `assert!` at src/lib.rs:2 (added): expansion added, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:2 --step 0`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

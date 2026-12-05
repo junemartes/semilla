@@ -81,11 +81,11 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no code: no pair of the statement is in Rust code
-  map check: 2 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 2 mismatch(es)
-    ! map check mismatch: `shop::about` (src/lib.rs:9): no pair of the intent file holds a cause that the dependence data names
-    ! map check mismatch: `shop::home` (src/lib.rs:13): no pair of the intent file holds a cause that the dependence data names
-    expansion changed `env!("CARGO_PKG_DESCRIPTION")` from `about!()` (src/lib.rs:10): only the context of the call changes: the environment variable `CARGO_PKG_DESCRIPTION` (`env!("CARGO_PKG_DESCRIPTION")`); changed code `shop` → `small shop`; no pair of a statement is at its place
-    expansion changed `option_env!("CARGO_PKG_HOMEPAGE")` from `home!()` (src/lib.rs:14): only the context of the call changes: the environment variable `CARGO_PKG_HOMEPAGE` (`option_env!("CARGO_PKG_HOMEPAGE")`); changed code `` → `https://shop.example`; no pair of a statement is at its place
+  map check: 2 compiled difference(s): 0 in a statement, 0 indirect, 2 with no cause in the source; 0 mismatch(es)
+    no cause in the source: `shop::about` (src/lib.rs:9): a manifest, a lock file, or a tool chain file changes
+    no cause in the source: `shop::home` (src/lib.rs:13): a manifest, a lock file, or a tool chain file changes
+    macro call `about!` at src/lib.rs:10: expansion changed, no direct change; makes 0 item(s); only the context of the call changes: the environment variable `CARGO_PKG_DESCRIPTION` (`env!("CARGO_PKG_DESCRIPTION")`); changed code `shop` → `small shop`; texts: `semilla expand src/lib.rs:10 --step 0`; no pair of a statement is at its place
+    macro call `home!` at src/lib.rs:14: expansion changed, no direct change; makes 0 item(s); only the context of the call changes: the environment variable `CARGO_PKG_HOMEPAGE` (`option_env!("CARGO_PKG_HOMEPAGE")`); changed code `` → `https://shop.example`; texts: `semilla expand src/lib.rs:14 --step 0`; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement

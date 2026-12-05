@@ -106,9 +106,9 @@ step 0  "the change"
     [1] no body: no pair of the statement is in a body or holds one
         public API: `<shop::Shop as core::convert::From<u8>>` changes, and a different crate can use it (in `<shop::Shop as core::convert::From<u8>>::from`)
     [2] no body: no pair of the statement is in a body or holds one
-    [3] 1 body: 1 with equal compiled code, 0 with a compiled difference
-        equal: `<shop::Shop as core::convert::From<u8>>::from` (src/lib.rs:6): equal MIR text at n0
-        expansion added `from_small!(u8)` (src/lib.rs:13): makes `impl From<u8> for Shop`
+        macro call `from_small!` at src/lib.rs:13 (added): expansion added, after [2] the definition of the macro `from_small` changes; [3] the input of the call changes; makes 1 item(s); new `impl From<u8> for Shop`; changed definitions: `from_small`: the `macro_rules!` definition in `src/lib.rs` changes (the old version calls it nowhere); texts: `semilla expand src/lib.rs:13 --step 0`
+    [3] no body: no pair of the statement is in a body or holds one
+        macro call `from_small!` at src/lib.rs:13 (added): expansion added, after [2] the definition of the macro `from_small` changes; [3] the input of the call changes; makes 1 item(s); new `impl From<u8> for Shop`; changed definitions: `from_small`: the `macro_rules!` definition in `src/lib.rs` changes (the old version calls it nowhere); texts: `semilla expand src/lib.rs:13 --step 0`
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
@@ -120,6 +120,6 @@ result: accepted · 1 step · 3 statements
    │  └─ − removed src/lib.rs:3-7 impl From<u8> for Shop
    ├─ ~ [2] add macro from_small   (no body: no pair of the statement is in a body or holds one)
    │  └─ + added src/lib.rs:3-11 macro from_small
-   └─ ~ [3] add { from_small!(u8); }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   └─ ~ [3] add { from_small!(u8); }   (no body: no pair of the statement is in a body or holds one)
       └─ + added src/lib.rs:13-13 item `from_small!(u8);`
 

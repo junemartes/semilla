@@ -83,8 +83,8 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no code: no pair of the statement is in Rust code
+        macro call `gauge!` at src/lib.rs:13: expansion changed, after [1] the definition of the macro `gauge` changes; makes 1 item(s); changed definitions: `gauge`: the `macro_rules!` definition at src/lib.rs:1 changes; texts: `semilla expand src/lib.rs:13 --step 0`
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-    expansion changed `gauge!()` (src/lib.rs:13): doc test of `depot::inner::level` changed [docs]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement

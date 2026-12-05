@@ -183,6 +183,7 @@ mod tests {
 
     fn body(name: &str, status: BodyStatus) -> BodyComparison {
         BodyComparison {
+            calls: Vec::new(),
             name: name.to_string(),
             span: None,
             status,

@@ -92,18 +92,18 @@ step 0  "the change"
     [1] replace { 1 } => { 2 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `shop::one::{closure#0}` (src/lib.rs:3): different: the MIR text changes; the control flow graph keeps each point
-        differs: `shop::two::{closure#0}` (src/lib.rs:3): different: the MIR text changes; the control flow graph keeps each point
-  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-    expansion changed `pairs!(xs)` (src/lib.rs:8): changed literal `1` → `2` at `expansion/recv/args[0]/body/elems[1]` [semantics]; no pair of a statement is at its place
-    expansion changed `pairs!(xs)` (src/lib.rs:12): changed literal `1` → `2` at `expansion/recv/args[0]/body/elems[1]` [semantics]; no pair of a statement is at its place
+    [1] no body: no pair of the statement is in a body or holds one
+        macro call `pairs!` at src/lib.rs:8: expansion changed, after [1] the definition of the macro `pairs` changes; makes 0 item(s); changed definitions: `pairs`: the `macro_rules!` definition at src/lib.rs:1 changes; made bodies with a compiled difference: `shop::one::{closure#0}`; texts: `semilla expand src/lib.rs:8 --step 0`
+        macro call `pairs!` at src/lib.rs:12: expansion changed, after [1] the definition of the macro `pairs` changes; makes 0 item(s); changed definitions: `pairs`: the `macro_rules!` definition at src/lib.rs:1 changes; made bodies with a compiled difference: `shop::two::{closure#0}`; texts: `semilla expand src/lib.rs:12 --step 0`
+  map check: 2 compiled difference(s): 0 in a statement, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::one::{closure#0}` (src/lib.rs:3): possible cause [1] (the macro call `pairs!` at src/lib.rs:8 makes the body); different: the MIR text changes; the control flow graph keeps each point
+    indirect: `shop::two::{closure#0}` (src/lib.rs:3): possible cause [1] (the macro call `pairs!` at src/lib.rs:12 makes the body); different: the MIR text changes; the control flow graph keeps each point
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
 ~ change set
 └─ ~ step 0 "Each pair counts 2."
-   └─ ~ [1] replace { 1 } => { 2 }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   └─ ~ [1] replace { 1 } => { 2 }   (no body: no pair of the statement is in a body or holds one)
       └─ ~ changed src/lib.rs:1-5 macro pairs -> src/lib.rs:1-5 macro pairs
 

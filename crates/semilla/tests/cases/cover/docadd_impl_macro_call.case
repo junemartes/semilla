@@ -79,8 +79,7 @@ step 0  "the change"
     [1] add comment "/// The new doc.\n/// One more line." before { getter!(b); }  (new 2)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
-        equal: `depot::Tool::b` (src/lib.rs:5): equal MIR text at n0
+    [1] no body: no pair of the statement is in a body or holds one
         public API: `depot::Tool` changes, and a different crate can use it (src/lib.rs:9)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
@@ -89,7 +88,7 @@ result: accepted · 1 step · 1 statement
 
 ~ change set
 └─ ~ step 0 "Add a doc to the macro call in the impl block."
-   └─ ~ [1] add comment "/// The new doc.\n/// One more line." before { getter!(b); }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   └─ ~ [1] add comment "/// The new doc.\n/// One more line." before { getter!(b); }   (no body: no pair of the statement is in a body or holds one)
       ├─ ~ changed src/lib.rs:7-11 impl Tool -> src/lib.rs:7-13 impl Tool
       ├─ ~ changed src/lib.rs:9-9 item `getter!(b);` -> src/lib.rs:9-11 item `/// The new doc. /// One more line. getter!(b …`
       ├─ + added src/lib.rs:9-9 doc `/// The new doc.`

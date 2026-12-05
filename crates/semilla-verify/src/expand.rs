@@ -2,11 +2,10 @@
 //!
 //! Expanded code is code (the decision of the user). The driver gives the expansion of each
 //! macro call as text (R63.1-1). For each call site, this pass pairs the expansion before the
-//! step with the expansion after it. Two equal texts are `expansion equal`. For two different
-//! texts, the pass writes each text as a virtual file of a virtual crate and runs the normal
-//! pipeline of Semilla on the two crates: the lossless parse, the tree compare, the fact rules,
-//! the categories, and the effect hints (R63.2-1). Each fact of that compare is a line of the
-//! call site, with the place of the call and the path in the expansion.
+//! step with the expansion after it. Two equal texts are `expansion equal`. Two different texts
+//! give the changed part of the text (R63.9-8): no text of an expansion is parsed, and no check of
+//! a step runs on it (R147-6). A step with a tree intent file has the result of each pair of
+//! calls from the records of the driver instead (`macros`, R147-3).
 //!
 //! The owner of a changed expansion (R63.3-2): each changed macro definition of its chain, and
 //! each fact with an edit in the input of the call (the tokens of a function-like call; the
@@ -15,16 +14,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::PathBuf;
 
-use semilla_core::{Category, Step};
+use semilla_core::Step;
 use semilla_syntax::Workspace;
 
 use crate::inputs::{self, State};
 use semilla_core::matcher::{Key, Ladder, Thing};
 
-use crate::{ExprOracle, NoOracle, StepInput, StepOutcome};
+use crate::{StepInput, StepOutcome};
 
 mod docs;
 mod lines;
@@ -313,215 +311,6 @@ fn anchor(index: &semilla_syntax::ItemIndex, expansion: &Expansion) -> Option<se
     index
         .anchor_at(&expansion.file, expansion.line, Some(expansion.col))
         .or_else(|| index.anchor_at(&expansion.file, expansion.line, None))
-}
-
-/// A folder that the pass removes at its end.
-pub(crate) struct Scratch(pub(crate) PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// The text of the virtual file of an expansion (R63.2-1): the code in the form that the parser
-/// of a source file takes, inside the modules of the call. An expression or statements are the
-/// body of the function `expansion`; associated items are in their impl or trait.
-#[must_use]
-pub fn virtual_file(expansion: &Expansion) -> String {
-    let body = match expansion.form.as_str() {
-        "expr" => format!("fn expansion() {{\n{}\n}}\n", expansion.text),
-        // The `;` of a statement call (`guard!(v);`) is the end of the last statement of the
-        // expansion: `if … { … };`. The virtual file has no such `;` after a block, so a new
-        // statement before it is not a changed statement (the compare of the raw texts keeps
-        // it: R63.2-1 changes only the virtual file).
-        "stmts" => format!(
-            "fn expansion() {{\n{}\n}}\n",
-            expansion
-                .text
-                .strip_suffix("};")
-                .map_or_else(|| expansion.text.clone(), |text| format!("{text}}}"))
-        ),
-        "assoc" => format!("{} {{\n{}\n}}\n", expansion.container, expansion.text),
-        "pat" => format!("fn expansion() {{\nlet {} = ();\n}}\n", expansion.text),
-        "ty" => format!("type Expansion = {};\n", expansion.text),
-        _ => format!("{}\n", expansion.text),
-    };
-    let mut text = body;
-    for module in expansion
-        .module
-        .split("::")
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-    {
-        text = format!("mod {module} {{\n{text}}}\n");
-    }
-    text
-}
-
-/// [R114-5] The effective visibility of the made items of one tree, by the compiler: the module
-/// of an item and its text with no layout → true if a different crate can name the item. Two
-/// made items with one key and two answers give no answer.
-#[derive(Default)]
-pub struct MadePublic(BTreeMap<(String, String), Option<bool>>);
-
-impl MadePublic {
-    /// The answers of the made items of one tree.
-    #[must_use]
-    pub fn new(made: &crate::made::Made) -> MadePublic {
-        let mut answers: BTreeMap<(String, String), Option<bool>> = BTreeMap::new();
-        for item in &made.items {
-            let answer = answers.entry((item.module.clone(), Self::flat(&item.text))).or_insert(Some(item.public));
-            if *answer != Some(item.public) {
-                *answer = None;
-            }
-        }
-        MadePublic(answers)
-    }
-
-    /// A text with each run of white space as one space: the virtual file and the made item
-    /// have the text of the printer of the compiler, with a different indent.
-    fn flat(text: &str) -> String {
-        text.split_whitespace().collect::<Vec<_>>().join(" ")
-    }
-
-    /// The module of an item of the virtual crate `name`, as the made items name it (`a::b`;
-    /// empty for the crate root): the innermost module around the item.
-    fn module(ws: &Workspace, item: &semilla_syntax::Item, name: &str) -> String {
-        std::iter::successors(item.path.rsplit_once("::").map(|(outer, _)| outer), |path| {
-            path.rsplit_once("::").map(|(outer, _)| outer)
-        })
-        .find(|outer| *outer == name || ws.items.get(*outer).is_some_and(|module| module.kind == semilla_syntax::ItemKind::Mod))
-        .and_then(|outer| outer.strip_prefix(name))
-        .map_or_else(String::new, |rest| rest.trim_start_matches("::").to_string())
-    }
-
-    /// Gives the virtual crate `name` of an expansion the answer of the compiler for each of
-    /// its items whose module and text a made item has.
-    fn give(&self, ws: &Workspace, name: &str) {
-        let answers: BTreeMap<String, bool> = ws
-            .items
-            .values()
-            .filter_map(|item| {
-                let (file, start, end) = ws.item_place(item)?;
-                let text = ws.rust_files.get(&file)?.get(start..end)?;
-                let public = (*self.0.get(&(Self::module(ws, item, name), Self::flat(text)))?)?;
-                Some((item.path.clone(), public))
-            })
-            .collect();
-        ws.made_public.set(Some(std::sync::Arc::new(answers)));
-    }
-}
-
-/// What the compare of two expansions takes from one tree of the step: the answers of the
-/// made items (R114-5) and the doc test record of rustdoc (R123-19).
-#[derive(Default)]
-pub struct Side {
-    pub public: MadePublic,
-    pub doc_tests: Option<std::sync::Arc<semilla_core::doctests::DocTestState>>,
-}
-
-impl Side {
-    /// [R123-19] Gives the virtual crate of the code of one call the doc tests of the call: the
-    /// doc tests of the record at the place of the call. The place of a call inside an
-    /// expanded text is in a macro definition, not at the line of rustdoc: such a call takes
-    /// each doc test of the tree. With no record the virtual crate keeps its state.
-    fn give_doc_tests(&self, ws: &Workspace, expansion: &Expansion) {
-        let file = if expansion.outer.is_some() { "" } else { expansion.file.as_str() };
-        if let Some(state) = &self.doc_tests {
-            ws.doc_tests.set(Some(std::sync::Arc::new(state.of_call(file, expansion.line))));
-        }
-    }
-}
-
-/// One fact of the compare of two expansions: the text, the category, and true for a changed
-/// doc test of a made item (R123-19).
-pub type ExpandedFact = (String, Category, bool);
-
-/// The facts of the normal compare of two expansions (R63.2-1): each fact text with its
-/// category, in the order of the facts. The text names the function of the virtual file
-/// `expansion`, not a path of the virtual crate.
-///
-/// # Errors
-/// Returns the cause when an expansion does not parse.
-pub fn compare(old: &Expansion, new: &Expansion, crate_name: &str, exprs: &impl ExprOracle, sides: &[Side; 2]) -> Result<Vec<ExpandedFact>, String> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let root = std::env::temp_dir().join(format!(
-        "semilla-expansion-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _scratch = Scratch(root.clone());
-    let name = if crate_name.is_empty() { "expanded" } else { crate_name };
-    let write = |side: &str, expansion: &Expansion| -> std::io::Result<PathBuf> {
-        let dir = root.join(side);
-        std::fs::create_dir_all(dir.join("src"))?;
-        std::fs::write(
-            dir.join("Cargo.toml"),
-            format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n"),
-        )?;
-        std::fs::write(dir.join("src/lib.rs"), virtual_file(expansion))?;
-        Ok(dir)
-    };
-    // The manifest of the virtual crate names each fact of the record: one package with one
-    // library at `src/lib.rs`, in the edition 2021.
-    let load = |dir: &Path| {
-        let metadata = semilla_syntax::metadata::CargoMetadata::one_library(dir, name, "2021", &dir.join("src/lib.rs"));
-        Workspace::load_with_metadata(dir, &metadata).map_err(|error| format!("{error:#}"))
-    };
-    let before = load(&write("old", old).map_err(|error| error.to_string())?)?;
-    let after = load(&write("new", new).map_err(|error| error.to_string())?)?;
-    sides[0].public.give(&before, name);
-    sides[1].public.give(&after, name);
-    sides[0].give_doc_tests(&before, old);
-    sides[1].give_doc_tests(&after, new);
-    let step = Step {
-        index: 0,
-        intent: "expansion".into(),
-        claims: Vec::new(),
-        tree_before: "old".into(),
-        tree_after: "new".into(),
-        reasons: BTreeMap::default(),
-        syntax_only: true,
-        build_check: None,
-        agent: semilla_core::AgentFacts::default(),
-        tags: Vec::new(),
-        configurations: None,
-    };
-    let outcome = crate::verify_step_with(
-        &StepInput {
-            step: &step,
-            before: &before,
-            after: &after,
-        },
-        &NoOracle,
-        exprs,
-        true,
-    );
-    let module = if new.module.is_empty() {
-        String::new()
-    } else {
-        format!("::{}", new.module)
-    };
-    let function = format!("{name}{module}::expansion");
-    let mut out = Vec::new();
-    // The layout of the expanded code is the layout of the printer of the compiler, not of the
-    // author: a layout fact is not a fact of the expansion (R63.3-2).
-    for fact in outcome.report.facts.iter().filter(|fact| fact.category != Category::Layout) {
-        let mut text = fact.description.clone();
-        if matches!(new.form.as_str(), "expr") {
-            text = text
-                .replace(&format!("`{function}/tail/"), "`expansion/")
-                .replace(&format!("`{function}/tail`"), "`expansion`");
-        }
-        text = text
-            .replace(&format!("`{function}/"), "`expansion/")
-            .replace(&format!("`{function}`"), "`expansion`");
-        out.push((one_line(&text), fact.category, fact.part == "doc test"));
-    }
-    Ok(out)
 }
 
 /// A fact text on one line: the pretty printer of the compiler breaks a long line, and the
@@ -1029,7 +818,7 @@ pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &(impl crate::BodyOrac
 }
 
 /// Adds the facts of the expanded code to a step (R63.2-1 to R63.3-5).
-pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, exprs: &impl ExprOracle, outcome: &mut StepOutcome) {
+pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome: &mut StepOutcome) {
     let Some(units) = bodies.expansions(input.step) else {
         return;
     };
@@ -1046,23 +835,8 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, exprs: &
         .map(|e| (e.file.clone(), e.line, e.col))
         .collect();
     pass.flow.expansions_equal = equal.len();
-    let made = bodies.made(input.step).ok().flatten();
-    let [answers_before, answers_after] = made
-        .as_ref()
-        .map_or_else(Default::default, |[old, new]| [MadePublic::new(old), MadePublic::new(new)]);
-    let trees = [
-        Side {
-            public: answers_before,
-            doc_tests: input.before.doc_tests.get(),
-        },
-        Side {
-            public: answers_after,
-            doc_tests: input.after.doc_tests.get(),
-        },
-    ];
-    let compare = |old: &Expansion, new: &Expansion, crate_name: &str| compare(old, new, crate_name, exprs, &trees);
     for site in &sites {
-        pass.site(&sites, site, &compare);
+        pass.site(&sites, site);
     }
     pass.fact_lines();
     pass.stay_lines(&stay);
@@ -1587,6 +1361,7 @@ fn made_text(word: &str, expansion: &Expansion) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::NoOracle;
     use semilla_core::report::ExpansionSite;
 
     fn expansion(form: &str, text: &str) -> Expansion {
@@ -1653,122 +1428,6 @@ mod tests {
     fn the_line_diff_has_each_line_of_the_two_texts() {
         let diff = line_diff("a\nb\nc", "a\nx\nc");
         assert_eq!(diff, vec!["  a", "- b", "+ x", "  c"]);
-    }
-
-    /// The facts of the normal check of a crate with one function `f` with the body `text`.
-    fn code_facts(old: &str, new: &str) -> Vec<String> {
-        let write = |text: &str| {
-            let dir = tempfile::tempdir().unwrap();
-            std::fs::create_dir_all(dir.path().join("src")).unwrap();
-            std::fs::write(
-                dir.path().join("Cargo.toml"),
-                "[package]\nname = \"shop\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
-            )
-            .unwrap();
-            std::fs::write(dir.path().join("src/lib.rs"), format!("fn f() {{\n{text}\n}}\n")).unwrap();
-            let ws = Workspace::load_for_tests(dir.path()).unwrap();
-            (dir, ws)
-        };
-        let ((_a, before), (_b, after)) = (write(old), write(new));
-        let step = Step {
-            index: 0,
-            intent: "code".into(),
-            claims: Vec::new(),
-            tree_before: "a".into(),
-            tree_after: "b".into(),
-            reasons: BTreeMap::default(),
-            syntax_only: true,
-            build_check: None,
-            agent: semilla_core::AgentFacts::default(),
-            tags: Vec::new(),
-            configurations: None,
-        };
-        let outcome = crate::verify_step_with(
-            &StepInput {
-                step: &step,
-                before: &before,
-                after: &after,
-            },
-            &NoOracle,
-            &NoOracle,
-            true,
-        );
-        outcome
-            .report
-            .facts
-            .iter()
-            .map(|fact| {
-                format!(
-                    "{} [{}]",
-                    one_line(&fact.description)
-                        .replace("`shop::f/", "`expansion/")
-                        .replace("`shop::f`", "`expansion`"),
-                    fact.category.name()
-                )
-            })
-            .collect()
-    }
-
-    // rule+ R63.3-2
-    // rule- R63.3-2
-    #[test]
-    fn a_rule_of_the_normal_check_gives_the_same_fact_in_expanded_code() {
-        // Each pair is the code of a macro arm before and after a change, as the driver prints
-        // the expansion: a changed operator, an extracted variable, a renamed local, a moved
-        // statement, and a changed condition.
-        let pairs = [
-            (
-                "stmts",
-                "let total = n + 1;\ntotal",
-                "let total = n - 1;\ntotal",
-                "changed operator `n + 1` → `n - 1`",
-            ),
-            (
-                "stmts",
-                "let total = n * 3 + 1;\ntotal",
-                "let base = n * 3;\nlet total = base + 1;\ntotal",
-                "extracted variable `base` = `n * 3`",
-            ),
-            (
-                "stmts",
-                "let value = n;\nvalue + value",
-                "let amount = n;\namount + amount",
-                "renamed local `value` → `amount`",
-            ),
-            (
-                "stmts",
-                "a.push(1);\nb.push(2);\na.push(3);",
-                "b.push(2);\na.push(1);\na.push(3);",
-                "moved statement `a.push(1)`",
-            ),
-            (
-                "stmts",
-                "if v > 10 { 10 } else { v }",
-                "if v >= 10 { 10 } else { v }",
-                "changed operator `v > 10` → `v >= 10`",
-            ),
-        ];
-        for (form, old, new, want) in pairs {
-            let got: Vec<String> = compare(&expansion(form, old), &expansion(form, new), "shop", &NoOracle, &Default::default())
-                .unwrap()
-                .into_iter()
-                .map(|(text, category, _)| format!("{text} [{}]", category.name()))
-                .collect();
-            assert!(got.iter().any(|fact| fact.contains(want)), "{want}: {got:?}");
-            // The same rule gives the same fact text for the code of a function.
-            assert_eq!(got, code_facts(old, new), "{want}");
-        }
-        // The negative case: two texts that differ only in the layout of the printer give no
-        // fact.
-        let layout = compare(
-            &expansion("expr", "f(a,\n    b)"),
-            &expansion("expr", "f(a, b)"),
-            "shop",
-            &NoOracle,
-            &Default::default(),
-        )
-        .unwrap();
-        assert!(layout.is_empty(), "{layout:?}");
     }
 
     fn unit(target: &str, root: &str, calls: &[(&str, usize, &str)]) -> ExpansionUnit {
@@ -1986,13 +1645,6 @@ mod tests {
         assert_eq!(not_known(&at(16, "(1, 16u32)", &unknown(6))), [] as [std::string::String; 0]);
     }
 
-    #[test]
-    fn a_virtual_file_has_the_modules_of_the_call() {
-        let mut e = expansion("expr", "a + 1");
-        e.module = "a::b".into();
-        assert_eq!(virtual_file(&e), "mod a {\nmod b {\nfn expansion() {\na + 1\n}\n}\n}\n");
-    }
-
     /// The oracle of a test: the expansion records of the two trees (batch 10n2).
     struct Records([Vec<ExpansionUnit>; 2]);
 
@@ -2176,9 +1828,7 @@ mod tests {
             .map(|(_, lines)| lines.clone())
             .expect("a fact of the lock file");
         assert!(
-            lock_lines
-                .iter()
-                .any(|line| line.starts_with("`depot::m!(1)` at `shop::f") && line.contains("expansion changed: changed literal `100` → `101`")),
+            lock_lines.iter().any(|line| line.starts_with("`depot::m!(1)` at `shop::f")),
             "{lock_lines:?}"
         );
         assert!(
@@ -2214,7 +1864,7 @@ mod tests {
             owner
                 .1
                 .iter()
-                .any(|line| line.contains("`depot::m!(3)`") && line.contains("expansion changed: changed literal `1` → `3`")),
+                .any(|line| line.contains("`depot::m!(3)`") && line.contains("expansion changed")),
             "{facts:?}"
         );
         assert!(facts.iter().flat_map(|(_, lines)| lines).all(|line| !line.contains("stay")), "{facts:?}");
@@ -2305,42 +1955,6 @@ mod tests {
         );
     }
 
-    // The made items of the call give the public API note of an item of the expanded code: the
-    // compiler decides, also for a `pub` item in a private module. With no answer the note
-    // waits.
-    #[test]
-    fn the_made_items_give_the_public_api_note_of_the_expanded_code() {
-        let made = |module: &str, public: bool, value: &str| crate::made::Made {
-            items: vec![crate::made::MadeItem {
-                module: module.into(),
-                text: format!("pub const   A: u32 =\n    {value};"),
-                public,
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let side = |public: MadePublic| Side { public, doc_tests: None };
-        let sides = |module: &str, public: bool| {
-            [
-                side(MadePublic::new(&made(module, public, "1"))),
-                side(MadePublic::new(&made(module, public, "2"))),
-            ]
-        };
-        let note = |module: &str, sides: [Side; 2]| {
-            let mut old = expansion("items", "pub const A: u32 = 1;");
-            let mut new = expansion("items", "pub const A: u32 = 2;");
-            old.module = module.into();
-            new.module = module.into();
-            let facts = compare(&old, &new, "shop", &NoOracle, &sides).unwrap();
-            facts.iter().any(|(text, ..)| text.contains("(the public API can change"))
-        };
-        assert!(note("", sides("", true)));
-        assert!(note("inner", sides("inner", true)));
-        assert!(!note("inner", sides("inner", false)));
-        assert!(!note("", sides("inner", true)));
-        assert!(!note("", Default::default()));
-    }
-
     // rule+ R71.1-1
     // rule- R71.1-1
     #[test]
@@ -2364,17 +1978,6 @@ mod tests {
                 crate::num::count_f64(old.len()) / 1000.0,
                 crate::num::count_f64(new.len()) / 1000.0
             )]
-        );
-        // The negative case: a small text has the facts of the compare.
-        let (_, sites) = dependency_outcome(
-            ("1.0.0", "1", "depot::m!(1)", "let v7 = 1;"),
-            ("1.0.0", "1", "depot::m!(1)", "let v7 = 2;"),
-        );
-        let site = sites.iter().find(|site| site.result == "expansion changed").expect("a changed expansion");
-        assert!(
-            site.facts.iter().any(|fact| fact.contains("changed literal `1` → `2`")),
-            "{:?}",
-            site.facts
         );
     }
 }

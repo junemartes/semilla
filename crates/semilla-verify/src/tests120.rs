@@ -171,6 +171,7 @@ fn an_entry_whose_edits_are_each_a_plain_comment_is_no_cause_on_any_dependence()
 fn a_body_with_equal_mir_text_and_a_changed_verdict_is_a_compiled_difference() {
     use crate::equiv::Verdict;
     let body = |status: crate::BodyStatus| crate::BodyComparison {
+        calls: Vec::new(),
         name: "depot::name".into(),
         span: None,
         status,
