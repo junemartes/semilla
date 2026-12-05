@@ -3,6 +3,7 @@
 
 /// A count or an index as an `i64`. A count of items in memory is at most `isize::MAX`, so the
 /// conversion is exact.
+#[cfg(test)]
 pub(crate) fn count_i64(count: usize) -> i64 {
     i64::try_from(count).expect("a count of items in memory is at most isize::MAX")
 }

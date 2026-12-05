@@ -17,8 +17,7 @@
 //!    when Semilla has the identity of each input. Else the line says "the cause is not known"
 //!    and names the inputs that Semilla did not see.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
+use std::collections::BTreeSet;
 
 use semilla_core::report::{Fact, Position};
 use semilla_syntax::{Item, Workspace};
@@ -153,26 +152,6 @@ pub fn changed_files(trees: [&Workspace; 2], dir: &str) -> Vec<String> {
         .collect()
 }
 
-/// R73.1-1: the identity of each package of `Cargo.lock` (R65.10-1), by its crate name (`-` gives
-/// `_`): the set of its versions with the source and the checksum. A package with no source (a
-/// package of the workspace or a path package) has the entry `path VERSION`: its files are its
-/// identity. `None`: the tree has no readable `Cargo.lock`.
-pub fn lock_entries(ws: &Workspace) -> Option<BTreeMap<String, BTreeSet<String>>> {
-    let text = ws.other_files.get("Cargo.lock")?;
-    let table = text.parse::<toml::Table>().ok()?;
-    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for package in table.get("package").and_then(|value| value.as_array()).into_iter().flatten() {
-        let field = |name: &str| package.get(name).and_then(|value| value.as_str()).unwrap_or("").to_string();
-        let entry = if field("source").is_empty() {
-            format!("path {}", field("version"))
-        } else {
-            format!("{} {} {}", field("version"), field("source"), field("checksum"))
-        };
-        out.entry(field("name").replace('-', "_")).or_default().insert(entry);
-    }
-    Some(out)
-}
-
 /// The kind of a crate outside the tree for the rule R73.1-1, from the `Cargo.lock` of the two
 /// trees: a package of a registry or of a repository (its entry has a source), a path package
 /// outside the tree (its entry has no source), or a crate with no entry (a crate of the tool
@@ -184,31 +163,6 @@ pub enum Outside {
     ToolChain,
 }
 
-#[must_use]
-pub fn outside_kind(locks: &[Option<BTreeMap<String, BTreeSet<String>>>; 2], name: &str) -> Option<Outside> {
-    let [Some(old), Some(new)] = locks else { return None };
-    let entries: Vec<&String> = [old.get(name), new.get(name)].into_iter().flatten().flatten().collect();
-    if entries.is_empty() {
-        Some(Outside::ToolChain)
-    } else if entries.iter().all(|entry| entry.starts_with("path ")) {
-        Some(Outside::Path)
-    } else {
-        Some(Outside::Registry)
-    }
-}
-
-/// The facts of the tool chain and of its configuration (R73.1-1): the facts of each changed
-/// `rust-toolchain` file and cargo configuration file.
-#[must_use]
-pub fn tool_facts(facts: &[Fact]) -> Vec<usize> {
-    facts
-        .iter()
-        .enumerate()
-        .filter(|(_, fact)| fact.at.is_none() && fact.part != "indirect change" && fact.file.as_deref().is_some_and(crate::files::is_tool_config))
-        .map(|(index, _)| index)
-        .collect()
-}
-
 /// Adds the indices of a list to an owner list, with no repeat.
 pub fn extend(owners: &mut Vec<usize>, more: impl IntoIterator<Item = usize>) {
     for index in more {
@@ -217,21 +171,3 @@ pub fn extend(owners: &mut Vec<usize>, more: impl IntoIterator<Item = usize>) {
         }
     }
 }
-
-/// R73.3-1: the cause of a derived line with no owner. With an input that Semilla did not see,
-/// "the cause is not known" and the list of these inputs; with full data, the negative sentence.
-#[must_use]
-pub fn no_owner_cause(not_seen: &[String], negative: &str) -> String {
-    if not_seen.is_empty() {
-        return negative.to_string();
-    }
-    let limit = semilla_core::report::REACH_FOLD_NAMES;
-    let mut list = not_seen.iter().take(limit).cloned().collect::<Vec<_>>().join("; ");
-    if not_seen.len() > limit {
-        let _ = write!(list, "; and {} more", not_seen.len() - limit);
-    }
-    format!("{NOT_KNOWN}: Semilla does not see {list}")
-}
-
-/// The start of the cause of a derived line whose inputs Semilla did not see each (R73.3-1).
-pub const NOT_KNOWN: &str = "the cause is not known";

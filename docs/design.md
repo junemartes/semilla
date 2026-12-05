@@ -17334,6 +17334,21 @@ change tree is `change set`, not `workspace` (R144-7). Unit tests: `views::netma
 steps compose; a removed statement counts; white space is no change; nested own ranges) and
 `a_formatting_only_head_tree_is_accepted` (the answer of the caller, both ways).
 
+### 144.8 Removal part 8c: the check of a step with no tree intent file and the syntax diff
+
+1. [R144-10] **The check of a step takes a tree intent file.** `verify_step_with` has one path:
+   the path of a tree step. The item pairing of `identity.rs`, the facts of the expanded code of
+   a step with no file, and the item states of `itempairs` are gone.
+2. [R144-11] **Semilla has no syntax diff of two trees.** `diff_maps`, the statement mapper, and
+   the net of changed tokens are gone. The edit list of the core check is empty; each block that
+   reads only that list is gone.
+
+What stays, with its reader (a later part replaces it): the data types of
+`semilla-syntax/src/diff.rs` (the core check gives an empty edit list to the facts, the owner
+pass, the code that no configuration compiles, the claims, and the stored outcome); `sites.rs`
+(the rename map of the claims); the fact list of `facts.rs`; `expand::context_only` (the macro
+results); the oracle methods `tests` and `made`.
+
 ## 145. Judgment part 1: names and identity under a tree step
 
 Date: 2026-12-04.

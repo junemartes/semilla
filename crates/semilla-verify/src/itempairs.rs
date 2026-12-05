@@ -14,37 +14,14 @@
 use semilla_syntax::{ItemKind, Workspace};
 
 mod impls;
-mod state;
 
 pub(crate) use impls::impl_moves;
-pub(crate) use state::apply;
 
 /// The name of the phase in the timing of a step.
 pub const PHASE: &str = "the pairs of items (design 104)";
 
-pub const RULE_GATE: &str = "R104.1-2";
 pub const RULE_IMPL: &str = "R104.3-3";
 pub const RULE_STATE: &str = "R104.1-3";
-pub(crate) const RULE_PASS_A: &str = "R106.14-1";
-
-/// True if `path` is `root` or an item in it.
-fn under(path: &str, root: &str) -> bool {
-    path == root
-        || path
-            .strip_prefix(root)
-            .is_some_and(|rest| rest.starts_with("::") || rest.starts_with('.'))
-}
-
-/// The modules and the other owners of a path, from the nearest to the crate root.
-fn owners(path: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut current = crate::identity::owner(path);
-    while !current.is_empty() {
-        out.push(current);
-        current = crate::identity::owner(current);
-    }
-    out
-}
 
 /// The header of an impl block in its path: the text after `impl ` with no module and no twin
 /// number (`m::impl <&[u8] as Compare<Caseless<u8>>>#1` gives `<&[u8] as Compare<Caseless<u8>>>`).

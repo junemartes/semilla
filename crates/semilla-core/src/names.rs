@@ -114,12 +114,6 @@ pub fn std_macro(name: &str) -> Option<&'static StdMacro> {
     STD_MACROS.iter().find(|entry| entry.name == name)
 }
 
-/// True for a macro of the standard prelude.
-#[must_use]
-pub fn is_std_macro(name: &str) -> bool {
-    std_macro(name).is_some()
-}
-
 /// True for a macro of the standard prelude whose input is a list of expressions.
 #[must_use]
 pub fn has_expressions(name: &str) -> bool {
@@ -271,7 +265,6 @@ mod tests {
             "dbg",
         ];
         for name in old_std {
-            assert!(is_std_macro(name), "{name}");
             // `MACRO_FREE` was the same list with no `include`.
             assert_eq!(cfg_free_macro(name), name != "include", "{name}");
         }
@@ -370,7 +363,7 @@ mod tests {
         // The negative case: names that no list has.
         for name in ["my_assert", "serde", "cfg_attr", "path", "Display", "hashbrown"] {
             assert!(
-                !is_std_macro(name) && !attribute_no_mir(name) && !attribute_no_cfg(name) && !is_implicit_trait(name) && !is_std_crate(name),
+                !attribute_no_mir(name) && !attribute_no_cfg(name) && !is_implicit_trait(name) && !is_std_crate(name),
                 "{name}"
             );
         }

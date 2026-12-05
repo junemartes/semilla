@@ -319,14 +319,6 @@ pub fn parse_signature(text: &str) -> Option<ast::Fn> {
     (function.body().is_none() && function.visibility().is_none() && function.attrs().next().is_none()).then_some(function)
 }
 
-/// Parses a list of generic parameters (`<T: Clone>`). An empty text is an empty list.
-pub fn parse_generics(text: &str) -> Option<Option<ast::GenericParamList>> {
-    if text.trim().is_empty() {
-        return Some(None);
-    }
-    fragment(text, "fn _f", "() {}", |_: &ast::GenericParamList| true).map(Some)
-}
-
 /// Parses a block (`{ … }`).
 #[must_use]
 pub fn parse_block(text: &str) -> Option<ast::BlockExpr> {

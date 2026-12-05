@@ -12,7 +12,7 @@ use std::path::Path;
 
 use super::Work;
 
-/// The words of the timing line of the syntax match of Semilla (`semilla_syntax::MATCH_RUNS`).
+/// The words of a timing line of a syntax match of Semilla: no check of a step prints them.
 const MATCH_RUNS: &str = "the syntax match of Semilla";
 
 /// The words that a reader of a step with a tree intent file never prints, joined by `|`.

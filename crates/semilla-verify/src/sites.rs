@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 
 use semilla_syntax::sites::{Place, PlaceKind, ROOT, places};
-use semilla_syntax::{Item, ItemKind, Renames, Workspace};
+use semilla_syntax::{Item, ItemKind, Workspace};
 
 use crate::identity::{module_of, owner, target_in, use_names};
 
@@ -870,35 +870,6 @@ fn glob_prefixes(tree: &semilla_syntax::rs::UseTree, prefix: &mut Vec<String>, o
         UseTree::Group(items) => items.iter().for_each(|tree| glob_prefixes(tree, prefix, out)),
         UseTree::Name(_) | UseTree::Rename(_, _) => {}
     }
-}
-
-/// The count of the places of a token text that have one of the names and that are no
-/// declaration.
-pub(crate) fn name_places(text: &str, names: &[&str]) -> usize {
-    places(text, &|word: &str| names.contains(&word))
-        .iter()
-        .filter(|place| place.kind != PlaceKind::Decl)
-        .count()
-}
-
-/// The line of a rename fact with the count of its by-name sites (rule R3), or `None` if the
-/// fact has no such site. With the variable `SEMILLA_SITE_COUNTS`, each rename fact has a line
-/// with the count of each class (for a measure).
-#[must_use]
-pub fn count_line(renames: &Renames, old_path: &str) -> Option<String> {
-    let count = renames.counts.get(old_path).copied().unwrap_or_default();
-    if std::env::var_os("SEMILLA_SITE_COUNTS").is_some() {
-        return Some(format!(
-            "sites: {} sure, {} by name, {} with their own fact",
-            count.sure, count.by_name, count.own
-        ));
-    }
-    (count.by_name > 0).then(|| {
-        format!(
-            "{} site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)",
-            count.by_name
-        )
-    })
 }
 
 /// The class `Sure` of the rule of the old path `target`, or `Other`.

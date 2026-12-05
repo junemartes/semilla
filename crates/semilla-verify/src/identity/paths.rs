@@ -7,7 +7,7 @@
 use semilla_core::namerec::Def;
 use semilla_syntax::{ItemKind, Workspace};
 
-use super::{Candidate, name};
+use super::name;
 
 /// [R122-1] The head of an impl block by the name record of the compiler.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,25 +93,6 @@ impl<'a> OwnPaths<'a> {
             .map_or_else(|| path.to_string(), |head| head.compiled)
     }
 
-    /// [R110.6-3] The self type of a method of an inherent impl or of a trait impl
-    /// (`m::<Cart as Total>::total` gives `m::Cart`), by the record of the compiler. `None` for
-    /// an item that is no method of a struct or an enum of the tree.
-    pub(crate) fn owner_type(&self, path: &str) -> Option<String> {
-        let head = self.head(path)?;
-        self.tree
-            .items
-            .get(head.type_path())
-            .is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum))
-            .then(|| head.type_path().to_string())
-    }
-
-    /// The self type of an inherent method by its definition. `None` for an item that is no
-    /// inherent method of a type.
-    fn self_type(&self, path: &str) -> Option<String> {
-        self.head(path).filter(|head| head.of_trait.is_none())?;
-        self.owner_type(path)
-    }
-
     /// [R122-1] The head of the impl block of the method `path`, by the name record: the
     /// innermost impl block of the record whose place holds the definition of the method gives
     /// its self type and its trait (`t`) and its bounds (`b`), and the def path of the method is
@@ -139,37 +120,6 @@ impl<'a> OwnPaths<'a> {
     }
 }
 
-/// [R110.6-1] The pairs by path of the removed and the added items: a removed function and an
-/// added function with one path by their definition are one item (a move of the item). A pair
-/// by path needs no similar text: the body can change too.
-pub(crate) fn path_pairs(before: &Workspace, after: &Workspace, removed: &[(&str, ItemKind)], added: &[(&str, ItemKind)]) -> Vec<Candidate> {
-    let (old_paths, new_paths) = (OwnPaths::new(before), OwnPaths::new(after));
-    let new_own: Vec<(String, &str, ItemKind)> = added
-        .iter()
-        .filter(|(_, kind)| associated(*kind))
-        .map(|(path, kind)| (new_paths.of(path), *path, *kind))
-        .collect();
-    removed
-        .iter()
-        .filter(|(_, kind)| associated(*kind))
-        .filter_map(|(old, old_kind)| {
-            let own = old_paths.of(old);
-            let mut same = new_own
-                .iter()
-                .filter(|(path, _, kind)| *path == own && kind == old_kind)
-                .map(|(path, new, _)| (path, new));
-            match (same.next(), same.next()) {
-                (Some((_, new)), None) => Some(Candidate {
-                    old: (*old).to_string(),
-                    new: (*new).to_string(),
-                    op: "move-item",
-                }),
-                _ => None,
-            }
-        })
-        .collect()
-}
-
 /// [R136-2] The items of the version `other` with the identity of the item `path` of the version
 /// `tree`: the item with the same path, or an inherent method with the same self type and the
 /// same name by the record of the compiler (the module of its impl block is no part of it).
@@ -188,17 +138,6 @@ pub(crate) fn same_identity<'b>(path: &str, tree: &Workspace, other: &'b Workspa
         .filter(|item| other_paths.method_path(&item.path).as_deref() == Some(own.as_str()))
         .map(|item| item.path.as_str())
         .collect()
-}
-
-/// [R110.6-1] True when a removed method and an added method are methods of two different types
-/// that each version has: the method goes to another type, so the two are no pair of one item
-/// (a negative case of the pair by path).
-pub(crate) fn other_types(old: &str, new: &str, before: &Workspace, after: &Workspace) -> bool {
-    let (old_type, new_type) = (OwnPaths::new(before).self_type(old), OwnPaths::new(after).self_type(new));
-    match (old_type, new_type) {
-        (Some(a), Some(b)) => a != b && after.items.contains_key(&a) && before.items.contains_key(&b),
-        _ => false,
-    }
 }
 
 /// [R110.6-1] True when a pair is one item by its path, with equal visibility, an equal

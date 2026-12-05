@@ -16,8 +16,6 @@ use crate::{Reach, api_reach, records};
 /// One change of a public name of a module.
 pub(crate) struct NameChange {
     pub text: String,
-    /// True if code of a different crate can stop to compile or get a different item.
-    pub breaking: bool,
 }
 
 /// The public names of one module: each name with the def paths of its items.
@@ -158,16 +156,13 @@ impl<'a> Exports<'a> {
     fn change(module: &str, name: &str, glob: bool, sides: [Option<&BTreeSet<String>>; 2]) -> Option<NameChange> {
         let list = |paths: &BTreeSet<String>| paths.iter().map(|path| format!("`{path}`")).collect::<Vec<_>>().join(", ");
         let how = if glob { " through a glob import" } else { "" };
-        let (text, breaking) = match sides {
-            [None, Some(new)] => (format!("added the public name `{module}::{name}` ({}){how}", list(new)), false),
-            [Some(old), None] => (format!("removed the public name `{module}::{name}` ({}){how}", list(old)), true),
-            [Some(old), Some(new)] if old != new => (
-                format!("the public name `{module}::{name}` now is {} (before: {}){how}", list(new), list(old)),
-                true,
-            ),
+        let text = match sides {
+            [None, Some(new)] => format!("added the public name `{module}::{name}` ({}){how}", list(new)),
+            [Some(old), None] => format!("removed the public name `{module}::{name}` ({}){how}", list(old)),
+            [Some(old), Some(new)] if old != new => format!("the public name `{module}::{name}` now is {} (before: {}){how}", list(new), list(old)),
             _ => return None,
         };
-        Some(NameChange { text, breaking })
+        Some(NameChange { text })
     }
 
     /// [R114-6] The items that the old path `path` names in this tree through a public import,
