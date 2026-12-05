@@ -131,6 +131,8 @@ mod tests_part32;
 #[cfg(test)]
 mod tests_part33;
 #[cfg(test)]
+mod tests_part34;
+#[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
 mod tests_part5c;

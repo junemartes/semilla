@@ -402,6 +402,25 @@ impl Source {
         (sep && self.tokens.text[toks[k].end..start].trim().is_empty()).then_some(toks[k].start)
     }
 
+    /// The elements of a token tree: the token ranges of the runs of its children between two
+    /// `,` children (or a bracket of the tree). The input of a macro is a token tree, not parsed
+    /// nodes: a struct expression `S { a: x, b: y }` in it is the tokens `S` and the tree
+    /// `{ … }`, and the runs of that tree are its fields, the elements of the field list of a
+    /// struct expression. A tree with no `,` has one run.
+    pub(crate) fn tree_runs(&self, tree: &SyntaxNode) -> Vec<(usize, usize)> {
+        let children: Vec<SyntaxElement> = tree.children_with_tokens().filter(|child| !child.kind().is_trivia()).collect();
+        let inner = children.get(1..children.len().saturating_sub(1)).unwrap_or_default();
+        let sep = |child: &SyntaxElement| child.as_token().is_some_and(|tok| tok.text() == ",");
+        inner
+            .split(sep)
+            .filter_map(|run| {
+                let (lo, _) = self.tok_range(run.first()?);
+                let (_, hi) = self.tok_range(run.last()?);
+                (hi > lo).then_some((lo, hi))
+            })
+            .collect()
+    }
+
     /// True if token `k` ends a match arm whose body is a block (`_ => { … }`, `_ => if c { … }`).
     pub(crate) fn ends_block_arm(&self, k: usize) -> bool {
         let NodeOrToken::Token(tok) = self.covering(k, k + 1) else {
@@ -465,7 +484,7 @@ impl Source {
     }
 
     /// The end of the attribute or the doc comment that starts at token `i`.
-    fn attr_end(&self, i: usize) -> Option<usize> {
+    pub(crate) fn attr_end(&self, i: usize) -> Option<usize> {
         let toks = &self.tokens.toks;
         let text = |i: usize| toks.get(i).map(|tok| tok.text.as_str());
         match text(i)? {

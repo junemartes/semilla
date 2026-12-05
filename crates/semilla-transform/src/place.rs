@@ -665,24 +665,33 @@ impl Eval<'_> {
         if attr {
             return self.attr_place(place, new, &list, (lo, hi)).map(|point| (point, None));
         }
-        let elems: Vec<(usize, usize, SyntaxKind)> = list
-            .children()
-            .map(|child| {
-                let (a, b) = new.tok_range(&NodeOrToken::Node(child.clone()));
-                (a, b, child.kind())
-            })
-            .filter(|(a, b, _)| b > a)
-            .collect();
+        let runs = (list.kind() == SyntaxKind::TOKEN_TREE)
+            .then(|| new.tree_runs(&list))
+            .filter(|runs| runs.contains(&(lo, hi)));
+        let elems: Vec<(usize, usize, SyntaxKind)> = match &runs {
+            Some(runs) => runs.iter().map(|(a, b)| (*a, *b, SyntaxKind::TOKEN_TREE)).collect(),
+            None => list
+                .children()
+                .map(|child| {
+                    let (a, b) = new.tok_range(&NodeOrToken::Node(child.clone()));
+                    (a, b, child.kind())
+                })
+                .filter(|(a, b, _)| b > a)
+                .collect(),
+        };
         let prevs: Vec<&(usize, usize, SyntaxKind)> = elems.iter().rev().filter(|(_, b, _)| *b <= lo).collect();
         let nexts: Vec<&(usize, usize, SyntaxKind)> = elems.iter().filter(|(a, _, _)| *a >= hi).collect();
         let scope = self.owner_scope(place, new, &list);
-        let by_index = if index {
-            self.by_index(place, new, (&list, &elems), (lo, hi))
-        } else {
-            Vec::new()
+        let by_index = match &runs {
+            Some(_) => self.tree_partners(place, new, (&list, &elems), (lo, hi)),
+            None if index => self.by_index(place, new, (&list, &elems), (lo, hi)),
+            None => Vec::new(),
         };
         let partner = |elem: &(usize, usize, SyntaxKind)| {
-            Eval::twin((new, *elem), old, &scope).or_else(|| by_index.iter().find(|(at, _)| *at == elem.0).map(|(_, range)| *range))
+            runs.is_none()
+                .then(|| Eval::twin((new, *elem), old, &scope))
+                .flatten()
+                .or_else(|| by_index.iter().find(|(at, _)| *at == elem.0).map(|(_, range)| *range))
         };
         let hole = |(a, b): (usize, usize)| (old.lead_of(a, b), old.tokens.toks[b - 1].end);
         let after = |elem: &&(usize, usize, SyntaxKind)| {
@@ -744,6 +753,37 @@ impl Eval<'_> {
             return Vec::new();
         }
         rest.into_iter().zip(olds).collect()
+    }
+
+    /// The old partner of each element of a new token tree (its runs between `,`): the one run
+    /// of the old partner of the tree with equal tokens, else the run at the same index when
+    /// the two trees have as many runs besides the added node.
+    fn tree_partners(
+        &self,
+        place: &Place,
+        new: &Source,
+        (list, elems): (&semilla_syntax::rs::SyntaxNode, &[(usize, usize, SyntaxKind)]),
+        (lo, hi): (usize, usize),
+    ) -> Vec<(usize, (usize, usize))> {
+        let old = self.old_src(place);
+        let olds = self
+            .old_partner(place, new, list)
+            .and_then(|range| old.node_of(range, SyntaxKind::TOKEN_TREE))
+            .map_or_else(Vec::new, |tree| old.tree_runs(&tree));
+        let texts = |src: &Source, (a, b): (usize, usize)| src.tokens.toks[a..b].iter().map(|tok| tok.text.clone()).collect::<Vec<_>>();
+        let rest: Vec<(usize, usize)> = elems.iter().filter(|(a, b, _)| *b <= lo || *a >= hi).map(|(a, b, _)| (*a, *b)).collect();
+        let same = rest.len() == olds.len();
+        rest.iter()
+            .enumerate()
+            .filter_map(|(k, run)| {
+                let equal: Vec<&(usize, usize)> = olds.iter().filter(|o| texts(old, **o) == texts(new, *run)).collect();
+                let found = match equal.as_slice() {
+                    [one] => Some(**one),
+                    _ => same.then(|| olds[k]),
+                };
+                found.map(|range| (run.0, range))
+            })
+            .collect()
     }
 
     /// The start of the gap of spaces and line breaks that ends at byte `at`: an insertion

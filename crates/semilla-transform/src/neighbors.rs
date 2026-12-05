@@ -66,6 +66,44 @@ impl Source {
         crate::lex::Comment::is_doc(text)
     }
 
+    /// The elements of a list around the run `lo..hi`: for a token tree with a `,` whose runs
+    /// between `,` (`Source::tree_runs`) hold the run as whole runs (a `,` at its end does not
+    /// count), those runs, each outer attribute and doc comment at the start of a run an element of its own (an
+    /// attribute is a part of the element after it, but it has its own place); else its child
+    /// nodes and its doc comments.
+    pub(crate) fn elems_around(&self, list: &SyntaxNode, (lo, hi): (usize, usize)) -> Vec<Elem> {
+        let comma = list
+            .children_with_tokens()
+            .any(|child| child.as_token().is_some_and(|tok| tok.text() == ","));
+        let runs = (list.kind() == semilla_syntax::rs::SyntaxKind::TOKEN_TREE && comma).then(|| self.tree_runs(list));
+        let hi = if hi > lo + 1 && self.tokens.toks[hi - 1].text == "," {
+            hi - 1
+        } else {
+            hi
+        };
+        let runs = runs.map(|runs| runs.into_iter().flat_map(|run| self.split_attrs(run)).collect::<Vec<_>>());
+        let whole = |runs: &Vec<(usize, usize)>| runs.iter().any(|run| run.0 == lo) && runs.iter().any(|run| run.1 == hi);
+        match runs.filter(whole) {
+            Some(runs) => runs
+                .into_iter()
+                .map(|(lo, hi)| Elem {
+                    lo,
+                    hi,
+                    key: self.tok_key(lo, hi),
+                })
+                .collect(),
+            None => self.elems(list),
+        }
+    }
+
+    /// The outer attributes and doc comments at the start of the run `lo..hi`, each one alone,
+    /// and the rest of the run.
+    fn split_attrs(&self, (lo, hi): (usize, usize)) -> Vec<(usize, usize)> {
+        let starts: Vec<usize> = std::iter::successors(Some(lo), |at| self.attr_end(*at).filter(|end| *end < hi)).collect();
+        let ends = starts.iter().skip(1).copied().chain([hi]);
+        starts.iter().copied().zip(ends).collect()
+    }
+
     /// The elements of a list node that hold a token: its child nodes and its doc comments.
     pub(crate) fn elems(&self, list: &SyntaxNode) -> Vec<Elem> {
         list.children_with_tokens()
@@ -112,7 +150,7 @@ impl Source {
     /// its list.
     pub(crate) fn neighbors_in_list(&self, lo: usize, hi: usize) -> Option<(Option<Key>, Option<Key>, Vec<Key>)> {
         let list = self.list_of(lo, hi)?;
-        let elems = self.elems(&list);
+        let elems = self.elems_around(&list, (lo, hi));
         let prev = elems.iter().rev().find(|elem| elem.hi <= lo).map(|elem| elem.key.clone());
         let next = elems.iter().find(|elem| elem.lo >= hi).map(|elem| elem.key.clone());
         let others = elems
@@ -154,7 +192,7 @@ impl Origin {
         // hold the neighbor of the new tree and the new list does not hold the neighbor of the
         // result: that is no fact of the place. The edge of a list is in each list.
         let list = result.list_of(lo, hi)?;
-        let keys: Vec<Key> = result.elems(&list).into_iter().map(|elem| elem.key).collect();
+        let keys: Vec<Key> = result.elems_around(&list, (lo, hi)).into_iter().map(|elem| elem.key).collect();
         let in_result = |key: Option<&Key>| key.is_none_or(|key| keys.contains(key));
         let in_new = |key: Option<&Key>| key.is_none_or(|key| self.list.contains(key));
         let fits = |got: Option<&Key>, want: Option<&Key>| got == want || !(in_result(want) || in_new(got));
@@ -226,7 +264,7 @@ impl Source {
     /// not one element of a list.
     pub(crate) fn elem_key(&self, lo: usize, hi: usize) -> Option<Key> {
         let list = self.list_of(lo, hi)?;
-        self.elems(&list)
+        self.elems_around(&list, (lo, hi))
             .into_iter()
             .find(|elem| elem.lo == lo && elem.hi == hi)
             .map(|elem| elem.key)
@@ -319,7 +357,7 @@ impl Claim {
         match &self.want {
             Want::Next(after, _) => {
                 let list = result.list_of(lo, hi)?;
-                let elems = result.elems(&list);
+                let elems = result.elems_around(&list, (lo, hi));
                 let put = |elem: &&Elem| {
                     let (a, b) = result.tokens.bytes(elem.lo, elem.hi);
                     let around = |(start, end): &&(usize, usize)| *start <= span.0 && span.1 <= *end;

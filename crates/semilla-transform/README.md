@@ -1939,3 +1939,66 @@ fate of the old unit at one place, for a person who reads a pair.
 - **On real files:** the answers of this rule on the version files of the writers (14 trees):
   4 of 33 with an accepted form before, 17 of 33 after (of the rest, 14 are in one tree whose equal
   elements are inside a `…`).
+
+## Part 34
+
+### The elements of a macro input
+
+- **The definition** (`nodes.rs` `Source::tree_runs`, `place.rs` `tree_partners`,
+  `neighbors.rs` `Source::elems_around`): the input of a macro is a token tree, not parsed
+  nodes. A struct expression `S { a: x, b: y }` in it is the token `S` and the tree `{ … }`;
+  the elements of a token tree are the runs of its children between two `,` children (or a
+  bracket of the tree), so the runs of that tree are the fields of the struct expression, as
+  the field list of a struct expression outside a macro. A tree with no `,` has one run.
+- **The place of an `add` with no anchor:** when the added node is a whole run of a token tree,
+  its neighbors are the runs before and after it, and the old partner of a neighbor is the one
+  run of the old partner of the tree with equal tokens, else the run at the same index when the
+  two trees have as many runs besides the added node. Before, the neighbors were the child
+  nodes of the tree (the `()` of a call), so `add { calls: Vec::new() }` inside
+  `vec![S { graphs: Vec::new(), … }]` went into a later `f(Vec::new(), …)`, and
+  `add { b }` in `format!("{} {}", a, c)` went before the string and was "true".
+- **The check of the place:** the neighbors in the result and the keys of an anchor use the
+  same runs when the tree has a `,` and the range is whole runs (an end `,` does not count; a
+  tree with no `,`, `m! { mod a; mod b; }`, keeps its child nodes); an outer attribute or a
+  doc comment at the start of a run is an element of its own, as it is the place of an added
+  attribute. A range inside a run (`add { ! } before { lib.accepts(text) }`) keeps the child
+  nodes.
+
+### The place of an equal element
+
+- **The definition** (`elems.rs` `Els::place`, `Els::owner`, `pairs.rs` `same_place`): two
+  elements of one unit are one element, and an equal pair of them is code that did not change,
+  only when they are at the same place of the two sides of the changed pair: for each node
+  above the element up to the node of its parent element, the same kind and the same index
+  among the children of that kind (the index of the element in its own list does not count),
+  or when their owners (the node that holds their list: a closure for its parameters) have
+  equal tokens (a closure that stays whole and moves to a different call).
+- **The effect:** the parameter of a removed `filter` closure and the parameter of a new
+  `find_map` closure are no pair; the parameters of the `find_map` closures of the two chains
+  are. A parameter at a new index of its list (`fn u(a: u8)` to `fn u(b: u16, a: u8)`) is still
+  kept, and a closure that stays whole keeps its parameters.
+
+### The view lines of a moved and changed node
+
+- **The cause** (`viewfold.rs` `inner_pair`, `held_lines`): a pair inside a new node that moves
+  and changes (a `match` that moves into a new function of a new impl) drops the old lines that
+  a different pair shows, when an element of its old side is a side of that pair too (the
+  changed `let form = match … ;` of the old function). That pair prints only its own lines (the
+  first and the last line); the lines of the units inside it that move (the arms) show nowhere
+  when the view prints the new file first: their unit is skipped as its old lines are in the
+  span of the outer pair.
+- **The rule:** such a pair drops only the lines that the sharing pair holds itself: the lines
+  of its side, less the lines of the other moved units with a change whose side lies inside it
+  (an unchanged unit shows in the note on the units kept inside), and the lines that the view
+  printed already. The lines that it prints count as printed, so the moved unit is not
+  printed again.
+- **The closed file 58** misses 5 old lines by "Moved and changed stmt whole changes": a second
+  mechanism (a moved and changed statement whose unit has no line of its own); it stays open.
+
+### `refine` with false statements
+
+- `refine` replaces each coarse statement whose form the check accepts also when a statement is
+  false or a file differs: the trials of a form run on the files of its statement (part 33). A
+  round that adds a false statement, an error, or a file that differs is not kept, and the file
+  is then not written; with no form and a file that is not equal, the file is not written. The
+  answers of the last round show as `check` shows them.

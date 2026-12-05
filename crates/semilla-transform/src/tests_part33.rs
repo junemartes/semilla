@@ -81,14 +81,15 @@ fn the_statement_with_the_hole_is_accepted_as_it_is() {
 #[test]
 fn a_parameter_that_stays_gets_a_hole_at_its_place() {
     // The parameter text occurs two times in the new site: the hole goes at the occurrence of
-    // the equal element (the first one), not at a text that the statement writes again.
+    // the equal element, the parameter of the closure at the same place of the chain (the
+    // argument of the call before `collect`), not at a text that the statement writes again.
     let old = "pub fn f(v: &[u8]) -> Vec<u8> {\n    v.iter().filter_map(|n| Some(*n + 1)).collect()\n}\n";
     let new = "pub fn f(v: &[u8]) -> Vec<u8> {\n    v.iter().filter(|n| **n > 0).map(|n| *n + 2).collect()\n}\n";
     let lib = Lib::of(old, new);
     let text = "step \"s\" {\n    replace { v.iter().filter_map(|n| Some(*n + 1)) } => { v.iter().filter(|n| **n > 0).map(|n| *n + 2) }\n}\n";
     let refined = lib.refined(text);
     assert!(
-        refined.contains("filter_map(|$keep1|") && refined.contains("filter(|$keep1| **n > 0)"),
+        refined.contains("filter_map(|$keep1|") && refined.contains("map(|$keep1| *n + 2)"),
         "{refined}"
     );
 }
