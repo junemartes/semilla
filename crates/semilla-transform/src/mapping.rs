@@ -355,6 +355,13 @@ impl Verdict<'_> {
         NoteBlock(self.notes()).text()
     }
 
+    /// The head line of the block of the quality notes (`quality notes: 3 (…)`), with no line
+    /// break: empty with no note.
+    #[must_use]
+    pub fn notes_head(&self) -> String {
+        self.notes_text().lines().next().unwrap_or_default().to_string()
+    }
+
     fn noted(&self) -> &(Vec<Note>, String) {
         self.notes.get_or_init(|| {
             let notes = match &self.checked.pairs {

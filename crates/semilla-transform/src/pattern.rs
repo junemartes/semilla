@@ -14,7 +14,8 @@
 //! - `${x}` is the hole `$x`; on a NEW side it can be part of a name: `${f}_impl`.
 //!
 //! The match tries the shortest binding first and backtracks. The sites of a pattern are its
-//! smallest fits: a fit that holds a different fit is no site.
+//! smallest fits: a fit that holds a different fit is no site, unless that fit lies inside
+//! one hole of it. A site inside a hole of a different site is a site too.
 
 use crate::lex::Class;
 use crate::source::{HoleKind, Source};
@@ -249,21 +250,21 @@ impl<'a> Matcher<'a> {
     /// Each site in `lo..limit`: the sites of a pattern are its smallest fits. For each start
     /// the search keeps one fit, the one where each run and hole takes as little as it can. A
     /// fit that holds a different fit is no site, unless that fit lies inside one hole of it
-    /// (then it is code of the hole). Of two sites that overlap, the left one stays.
+    /// (then it is code of the hole). Of two sites that overlap, the left one stays, unless
+    /// the right one lies inside one named hole of each site that holds it: a site in the code
+    /// of a hole is a site too (`f(f(1))` has two sites of `f($a)`). A run `…` binds nothing,
+    /// so its code holds no site.
     pub(crate) fn sites(&mut self, lo: usize) -> Vec<Site> {
         let fits: Vec<Site> = (lo..self.limit).filter_map(|at| self.shortest(at)).collect();
-        let mut end = lo;
-        fits.iter()
-            .filter(|fit| !Matcher::holds_other(fit, &fits))
-            .filter(|fit| {
-                let free = fit.lo >= end;
-                if free {
-                    end = fit.hi;
-                }
-                free
-            })
-            .cloned()
-            .collect()
+        let mut kept: Vec<Site> = Vec::new();
+        fits.iter().filter(|fit| !Matcher::holds_other(fit, &fits)).for_each(|fit| {
+            let named = |bind: &&Bind| !bind.name.starts_with("..") && !bind.name.starts_with(MARK);
+            let in_hole = |site: &Site| site.binds.iter().filter(named).any(|bind| bind.lo <= fit.lo && fit.hi <= bind.hi);
+            if kept.iter().filter(|site| site.hi > fit.lo).all(in_hole) {
+                kept.push(fit.clone());
+            }
+        });
+        kept
     }
 
     /// The fit from token `at` where each run and hole takes as little as it can.

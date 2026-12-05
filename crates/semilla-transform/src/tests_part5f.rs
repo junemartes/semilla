@@ -125,12 +125,12 @@ fn a_rewrite_with_named_runs_fits_three_functions_and_not_the_one_before_a_site(
 const BOUNDS_NEW: &str = "fn a<T>(t: T) -> u8\nwhere\n    T: Clone,\n{\n    0\n}\n\nfn b<T>(t: T) -> u8\nwhere\n    T: Default,\n{\n    1\n}\n\nfn c<T, U>(t: T, u: U) -> u8\nwhere\n    U: Default,\n    T: Clone,\n{\n    2\n}\n\nfn d<T>(t: T) -> u8\nwhere\n    T: Clone,\n{\n    3\n}\n";
 
 #[test]
-fn a_fit_inside_one_hole_of_a_larger_fit_is_code_of_that_hole() {
+fn a_fit_inside_one_hole_of_a_larger_fit_is_a_site_too() {
     Sites {
         old: "fn f() -> u8 {\n    g(g(1))\n}\n",
-        new: "fn f() -> u8 {\n    h(g(1))\n}\n",
+        new: "fn f() -> u8 {\n    h(h(1))\n}\n",
         intent: "rewrite { g($x) } => { h($x) }",
-        wanted: &["rewrite: true at \"src/lib.rs\" line 2\n"],
+        wanted: &["rewrite: true at \"src/lib.rs\" lines 2, 2\n"],
     }
     .hold();
 }

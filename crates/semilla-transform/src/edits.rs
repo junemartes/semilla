@@ -524,6 +524,7 @@ impl Compose<'_> {
         let others = || edits.iter().enumerate().filter(|(_, other)| other.stmt != edit.stmt);
         let holes: Vec<(usize, u8, Home)> = others()
             .filter_map(|(j, other)| self.hole(edit, (j, other), text_of(other.stmt) == text_of(edit.stmt)))
+            .chain(Compose::own_hole(edits, i))
             .collect();
         let owners: BTreeSet<usize> = holes
             .iter()
@@ -537,6 +538,27 @@ impl Compose<'_> {
             .filter_map(|(j, other)| Compose::container(edit, (j, other), conflicts))
             .collect();
         holes.into_iter().chain(ranges).min().map_or(Home::Top, |(_, _, home)| home)
+    }
+
+    /// The smallest hole of old text of a different edit of the same statement whose range
+    /// holds edit `i`: a site of a pattern in the code of a hole of a different site of the
+    /// pattern. The insertion of a move holds the old range of its delete at a different
+    /// place, so it is no such edit.
+    fn own_hole(edits: &[&Edit], i: usize) -> Option<(usize, u8, Home)> {
+        let edit = edits[i];
+        let outer = |other: &Edit| other.start < other.end && Compose::in_hole(edit, (other.start, other.end));
+        let holes = edits
+            .iter()
+            .enumerate()
+            .filter(|(j, other)| *j != i && other.stmt == edit.stmt && edit.start < edit.end && outer(other));
+        holes
+            .flat_map(|(j, other)| {
+                other.parts.iter().enumerate().filter_map(move |(k, part)| match part {
+                    Part::Old(start, end) if Compose::in_hole(edit, (*start, *end)) => Some((end - start, 1, Home::Hole(j, k))),
+                    _ => None,
+                })
+            })
+            .min()
     }
 
     /// The hole of edit `j` that holds `edit`. An insertion at the edge of a moved node, or

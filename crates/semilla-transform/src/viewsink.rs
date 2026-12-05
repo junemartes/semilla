@@ -37,6 +37,7 @@ impl Sink {
         let statement = ReviewStatement {
             number,
             depth,
+            indent: ReviewStatement::indent_of(depth, number),
             scopes,
             head,
             ..ReviewStatement::default()
@@ -91,6 +92,19 @@ impl Sink {
     pub(crate) fn line(&mut self, indent: usize, line: ReviewLine) {
         if let Some(block) = self.block_for(indent, |block: &ReviewBlock| block.indent != indent) {
             block.lines.push(line);
+        }
+    }
+
+    /// Adds a block of `see` lines to the statement `number` that the view wrote before:
+    /// its lines print under later statements.
+    pub(crate) fn see_later(&mut self, number: usize, sees: Vec<ReviewLine>) {
+        let statements = self.data.steps.iter_mut().flat_map(|step| &mut step.statements);
+        if let Some(stmt) = statements.filter(|stmt| stmt.number == number).last() {
+            stmt.blocks.push(ReviewBlock {
+                indent: stmt.indent,
+                place: None,
+                lines: sees,
+            });
         }
     }
 

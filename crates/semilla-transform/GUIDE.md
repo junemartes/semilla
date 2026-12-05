@@ -111,13 +111,13 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 - `…` (or `$..`) is a run that binds nothing (inside a string it is text). A run takes whole token trees inside the
   brackets where it starts; it can run into later items or statements. A pattern that starts
   or ends with `…` fits only whole nodes or whole list elements. The sites are the smallest
-  fits: a fit that holds a different fit is no site, unless that fit lies in one hole of it.
+  fits: a fit that holds a different fit is no site, unless that fit lies in one hole of it (then both are sites: `f($a)` fits `f(f(1))` two times).
 - A site that starts after the attributes and docs of an item grows to the whole item; write
   its visibility (`pub(crate) fn a …`). A fit as an element and a fit as a node of one kind are two sites. A hole
   that occurs two times binds equal text: `g($x, $x)` fits `g(c, c)`, not `g(a, b)`.
 - A call `run($a)` fits no head `fn run(a: A)`. A pattern that ends with `;` fits only whole statements or items. An end `…` is not empty; an end
-  `$..x` takes up to a list element end. A token fits a whole token only (not the `&` of `&&`). `a && …` fits the whole `&&` chain.
-- In a macro input, the runs between `,` are the elements (`vec![S { a: 1, b: 2 }]`: the fields); the alternatives of `A | B` are elements with `|`. An end `,` of a list never counts, except in a macro input and in a tuple of one element. In OLD, write `$$` for a `$` of a macro. In `add`, each `$` is text except `$..`.
+  `$..x` takes up to a list element end. A token fits a whole token only (not the `&` of `&&`); a path, a whole path only (`F::g` fits no `m::F::g`: the answer names such sites; write `$p::g`). `a && …` fits the whole `&&` chain.
+- In a macro input, a hole `$x` binds a node of the parse of its element (`$d` fits `&e()`); the runs between `,` are the elements (`vec![S { a: 1, b: 2 }]`: the fields); the alternatives of `A | B` are elements with `|`. An end `,` of a list never counts, except in a macro input and in a tuple of one element. In OLD, write `$$` for a `$` of a macro. In `add`, each `$` is text except `$..`.
 
 ## Comments, docs, and attributes
 
@@ -129,7 +129,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
   of OLD. A `replace` whose NEW is read from the new tree (`…`) takes the new comments; its holes
   stay old code. A comment above a `wrap` site stays above the new node unless OLD or the new tree has it inside;
   an anchor on wrapped code names the place outside the new block (new code inside it goes in the NEW of the `wrap`).
-- A plain comment counts by its text and by its place. A line of a `text` TO after "\n" is the comment line as written (`"\n//!   x"`); with no marker, the marker and a space go first. A run of `//` lines is one comment; a `//` inside `{ }` runs to the line end: put the `}` of `{ /// doc` on the next line.
+- A plain comment counts by its text and by its place. A line after "\n" of a `text` (FROM and TO) with its marker is the comment line as written (`"\n//! - y"`: its spaces count); with no marker, it is the text after the marker and the spaces of the old line. A run of `//` lines is one comment; a `//` inside `{ }` runs to the line end: put the `}` of `{ /// doc` on the next line.
 
 ## Composition
 

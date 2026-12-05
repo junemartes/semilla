@@ -209,7 +209,7 @@ pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
 pub use viewcover::{SideLine, ViewLines};
-pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep};
+pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, view_escape};
 pub use viewfold::ViewFold;
 
 /// The guide for a writer of an intent file in the tree form.
@@ -229,4 +229,6 @@ mod tests_part40;
 mod tests_part41;
 #[cfg(test)]
 mod tests_part42;
+#[cfg(test)]
+mod tests_part43;
 pub use notes::{Note, NoteRule};

@@ -36,6 +36,9 @@ pub struct ReviewStatement {
     /// The depth of the statement: the count of the scopes around it, two for each statement
     /// that holds it.
     pub depth: usize,
+    /// The count of spaces before the second line of the head of the statement: the indent of
+    /// its depth and the width of its label `[N] `.
+    pub indent: usize,
     /// The header lines of the `file` and `in` scopes that the view prints before the
     /// statement, each with its indent.
     pub scopes: Vec<String>,
@@ -165,6 +168,16 @@ pub enum ReviewLine {
     Flag(String),
 }
 
+/// The escape of a text of the review view: each control character other than a line break
+/// and a tab as its escape (`\u{1b}` for an escape character). [`Verdict::review_with`] is
+/// [`ReviewData::text`] with this escape.
+///
+/// [`Verdict::review_with`]: crate::Verdict::review_with
+#[must_use]
+pub fn view_escape(text: &str) -> String {
+    crate::shown::Shown::block(text)
+}
+
 impl ReviewData {
     /// The text of the view: the head, the contents, and the code under each statement.
     #[must_use]
@@ -202,6 +215,19 @@ impl ReviewStep {
 }
 
 impl ReviewStatement {
+    /// The print of the statement in the view: its scope lines, its head, its outline, and
+    /// its blocks, with the escapes of the view (see [`view_escape`]).
+    #[must_use]
+    pub fn print(&self) -> String {
+        view_escape(&self.text())
+    }
+
+    /// The count of spaces before the second line of the head of a statement of this depth
+    /// and number.
+    pub(crate) fn indent_of(depth: usize, number: usize) -> usize {
+        2 * depth + format!("[{number}] ").len()
+    }
+
     fn text(&self) -> String {
         let pad = "  ".repeat(self.depth);
         let label = format!("[{}] ", self.number);
@@ -226,6 +252,13 @@ impl ReviewStatement {
 }
 
 impl ReviewBlock {
+    /// The print of the block in the view: its place line and its lines, each after the
+    /// indent of the block, with the escapes of the view (see [`view_escape`]).
+    #[must_use]
+    pub fn print(&self) -> String {
+        view_escape(&self.text())
+    }
+
     /// The text of the block. The code lines print with no indent that each of them has; the
     /// marks print in a column when the lines have more than one statement.
     fn text(&self) -> String {

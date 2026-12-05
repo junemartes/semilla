@@ -85,6 +85,9 @@ pub(crate) struct Source {
 struct Derived {
     items: std::cell::OnceCell<Vec<crate::scope::ItemScope>>,
     by_range: std::cell::OnceCell<std::collections::HashMap<(usize, usize), Vec<SyntaxNode>>>,
+    /// For each token index: the end index and the kind of each node of a macro input that
+    /// starts there (see `Source::macro_nodes`).
+    macro_nodes: std::cell::OnceCell<Vec<Vec<(usize, SyntaxKind)>>>,
 }
 
 thread_local! {
@@ -253,10 +256,78 @@ impl Source {
             .flatten()
             .filter(|(_, node)| kind.fits(*node))
             .map(|(end, _)| *end);
-        let mut ends: Vec<usize> = one.into_iter().chain(nodes).filter(|end| *end <= limit).collect();
+        let inputs = self
+            .nodes_at(at)
+            .is_empty()
+            .then(|| self.macro_nodes().get(at))
+            .flatten()
+            .into_iter()
+            .flatten()
+            .filter(|(_, node)| kind.fits(*node))
+            .map(|(end, _)| *end);
+        let mut ends: Vec<usize> = one.into_iter().chain(nodes).chain(inputs).filter(|end| *end <= limit).collect();
         ends.sort_unstable();
         ends.dedup();
         ends
+    }
+
+    /// The nodes of the macro inputs, by the token where each one starts. A macro input is a
+    /// token tree, not parsed code: each element of the input of a macro call (a run between
+    /// two `,` of its outer tree) that parses as the body of a block with no error gives the
+    /// nodes of that parse. So a hole in a macro input binds the nodes that it binds outside
+    /// one (`$d` fits `&e()` in `assert!(!m::render(&e(), false))`), with the same precedence.
+    fn macro_nodes(&self) -> &[Vec<(usize, SyntaxKind)>] {
+        self.derived.macro_nodes.get_or_init(|| {
+            let mut nodes = vec![Vec::new(); self.tokens.toks.len() + 1];
+            let inputs = self
+                .root
+                .descendants()
+                .filter(|node| node.kind() == SyntaxKind::TOKEN_TREE && node.parent().is_some_and(|parent| parent.kind() == SyntaxKind::MACRO_CALL));
+            inputs
+                .flat_map(|tree| Source::input_elements(&tree))
+                .flat_map(|(start, end)| self.element_nodes(start, end))
+                .for_each(|(lo, hi, kind)| nodes[lo].push((hi, kind)));
+            nodes
+        })
+    }
+
+    /// The byte range of each element of a macro input: the runs between the `,` children of
+    /// the tree, inside its brackets.
+    fn input_elements(tree: &SyntaxNode) -> Vec<(usize, usize)> {
+        let children: Vec<_> = tree.children_with_tokens().filter(|child| !child.kind().is_trivia()).collect();
+        let inner = children.get(1..children.len().saturating_sub(1)).unwrap_or_default();
+        inner
+            .split(|child| child.kind() == SyntaxKind::COMMA)
+            .filter_map(|run| {
+                Some((
+                    usize::from(run.first()?.text_range().start()),
+                    usize::from(run.last()?.text_range().end()),
+                ))
+            })
+            .collect()
+    }
+
+    /// The nodes of the parse of the text `start..end` as the body of a block, as token
+    /// ranges of this text; none when the parse has an error.
+    fn element_nodes(&self, start: usize, end: usize) -> Vec<(usize, usize, SyntaxKind)> {
+        const HEAD: &str = "const _: () = {";
+        let text = format!("{HEAD}{}\n}};", &self.tokens.text[start..end]);
+        let parse = ast::SourceFile::parse(&text, Edition::Edition2021);
+        if !parse.errors().is_empty() {
+            return Vec::new();
+        }
+        let inside = |node: &SyntaxNode| {
+            let range = node.text_range();
+            let (lo, hi) = (usize::from(range.start()), usize::from(range.end()));
+            (lo >= HEAD.len() && hi <= HEAD.len() + end - start && hi > lo).then(|| (lo - HEAD.len() + start, hi - HEAD.len() + start))
+        };
+        parse
+            .syntax_node()
+            .descendants()
+            .filter_map(|node| inside(&node).map(|(lo, hi)| (self.tokens.range_of(lo, hi), node.kind())))
+            .filter(|((lo, hi), _)| hi > lo)
+            .map(|((lo, hi), kind)| (lo, hi, kind))
+            .collect()
     }
 
     /// True if token `at` (or the end of the text) lies in a macro input, a token tree.

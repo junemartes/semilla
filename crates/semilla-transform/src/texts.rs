@@ -124,22 +124,45 @@ impl Eval<'_> {
             .collect()
     }
 
-    /// The text of `to` with each line break as `gap`: the end of a comment line and the
-    /// marker of the next. The text needs no marker; a marker of the same kind that the
-    /// text writes after a line break (with its spaces) is the marker of that line, so a line
-    /// never gets two markers.
+    /// The text of `to` with each line break as `gap`: the end of a comment line, the indent,
+    /// and the marker of the next line with its spaces. A line of `to` after a line break is
+    /// the comment line as written: a line that starts with the marker of `gap` keeps its
+    /// marker and its spaces as written, after the indent of the line; a line with no marker
+    /// gets the marker and the spaces of `gap`. FROM follows the same rule (see `line_hits`).
     fn broken(to: &str, gap: &str) -> String {
         let marker = gap.trim();
+        let after_break = gap.trim_start_matches('\n');
+        let indent = &after_break[..after_break.len() - after_break.trim_start().len()];
         let line = |piece: &str| {
             let rest = piece.trim_start_matches([' ', '\t']);
-            match rest.strip_prefix(marker).filter(|_| !marker.is_empty()) {
-                Some(text) if text.is_empty() || text.starts_with(' ') => text.strip_prefix(' ').unwrap_or(text).to_string(),
-                _ => piece.to_string(),
+            if !marker.is_empty() && rest.starts_with(marker) {
+                format!("\n{indent}{rest}")
+            } else {
+                format!("{gap}{piece}")
             }
         };
         let mut pieces = to.split('\n');
         let first = pieces.next().unwrap_or_default().to_string();
-        pieces.fold(first, |text, piece| text + gap + &line(piece))
+        pieces.fold(first, |text, piece| text + &line(piece))
+    }
+
+    /// The text of FROM to find in the joined lines of a run (`line_hits`), and for each line
+    /// after a line break the marker and the spaces that FROM writes for it: a line that starts
+    /// with the marker of the run is the comment line as written, so its marker and its spaces
+    /// must be the ones of the old line; a line with no marker is the text after them.
+    fn from_lines<'f>(from: &'f str, marker: &str) -> (String, Vec<Option<&'f str>>) {
+        let mut pieces = from.split('\n');
+        let first = pieces.next().unwrap_or_default().to_string();
+        pieces.fold((first, Vec::new()), |(text, mut heads), piece| {
+            let rest = piece.trim_start_matches([' ', '\t']);
+            let head = rest.strip_prefix(marker).filter(|_| !marker.is_empty()).map(|after| {
+                let body = after.trim_start_matches(' ');
+                &rest[..rest.len() - body.len()]
+            });
+            let body = head.map_or(piece, |head| &rest[head.len()..]);
+            heads.push(head);
+            (text + "\n" + body, heads)
+        })
     }
 
     /// The text of a line break in the comment line that starts at byte `lo`: the end of the
@@ -188,12 +211,21 @@ impl Eval<'_> {
                     let line = starts.partition_point(|start| *start <= at) - 1;
                     (line, run[line].0 + at - starts[line])
                 };
+                let gap_of = |line: usize| text.get(run.get(line)?.1..run.get(line + 1)?.0);
+                let marker = gap_of(0).map_or("", str::trim);
+                let (body, heads) = Eval::from_lines(from, marker);
+                // A line of FROM with its marker fits only an old line with that marker and those spaces.
+                let heads_fit = |line: usize| {
+                    heads.iter().enumerate().all(|(k, head)| {
+                        head.is_none_or(|head| gap_of(line + k).is_some_and(|gap| gap.trim_start_matches(['\n', ' ', '\t']) == head))
+                    })
+                };
                 let hits: Vec<(usize, usize, String)> = joined
-                    .match_indices(from)
+                    .match_indices(body.as_str())
                     .filter_map(|(at, _)| {
-                        let ((line, lo), (_, hi)) = (byte(at), byte(at + from.len()));
-                        let gap = text.get(run[line].1..run.get(line + 1)?.0)?;
-                        Some((lo, hi, Eval::broken(to, gap)))
+                        let ((line, lo), (_, hi)) = (byte(at), byte(at + body.len()));
+                        let gap = gap_of(line)?;
+                        heads_fit(line).then(|| (lo, hi, Eval::broken(to, gap)))
                     })
                     .collect();
                 hits
