@@ -17,6 +17,8 @@ struct ReviewOptions {
     md: Option<PathBuf>,
     html: Option<PathBuf>,
     full: bool,
+    /// [R152-3] The folds of the review view of each statement.
+    fold: semilla_transform::ViewFold,
     wait: u64,
     port: u16,
 }
@@ -53,15 +55,22 @@ impl App {
                 md,
                 html,
                 full,
+                folded,
                 wait,
                 port,
                 ..
             } => {
+                let fold = match (full, folded) {
+                    (true, _) => semilla_transform::ViewFold::Carried,
+                    (_, true) => semilla_transform::ViewFold::Large,
+                    _ => semilla_transform::ViewFold::default(),
+                };
                 let options = ReviewOptions {
                     target,
                     md,
                     html,
                     full,
+                    fold,
                     wait,
                     port,
                 };
@@ -109,6 +118,7 @@ impl App {
             md,
             html,
             full,
+            fold,
             wait,
             port,
         } = options;
@@ -117,7 +127,7 @@ impl App {
         let hash = background::changeset_hash(&set);
         // Design 37.21: the review data of this change set, if a step, the background
         // check, or a review stored it. Then the command checks nothing again.
-        let data = match self.stored_ui_data(&key, &set) {
+        let mut data = match self.stored_ui_data(&key, &set) {
             Some(data) => data,
             // An empty change set has no background check. The trees give the review data
             // now.
@@ -151,6 +161,12 @@ impl App {
                 }
             }
         };
+        // [R152-3] The review of each statement with the folds of the command, then its terminal
+        // text.
+        if fold != semilla_transform::ViewFold::default() {
+            self.put_tree_views(&set, &mut data.report, fold)?;
+        }
+        print!("{}", semilla_core::treeform::StepsReview { steps: &data.report.steps }.text());
         // R76.1-1: in the review of a commit, each full-text command names the commit.
         let scoped = |text: String| {
             if key == "session" {

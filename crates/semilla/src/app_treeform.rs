@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use anyhow::{Context, Result, bail};
-use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement};
+use anyhow::Result;
+use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement, ViewBlock};
 use semilla_core::treeimages::{NodeAt, NodeImages};
 use semilla_core::treejudge::{Judge, Lines, PairPlaces};
 use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
@@ -83,11 +83,7 @@ impl App {
         if let Some(checked) = self.tree_forms.0.get(&key) {
             return Ok(checked.clone());
         }
-        let load = |tree: &str| -> Result<semilla_transform::Files> {
-            let folder = self.repo.materialize(tree)?;
-            semilla_transform::Files::load(&folder).with_context(|| format!("cannot read the files of the tree {tree}"))
-        };
-        let (old, new) = (load(&step.tree_before)?, load(&step.tree_after)?);
+        let (old, new) = (self.tree_files(&step.tree_before)?, self.tree_files(&step.tree_after)?);
         let verdict = semilla_transform::Mapping {
             old: &old,
             new: &new,
@@ -95,17 +91,13 @@ impl App {
         }
         .check();
         let (true, Some(frame), Some(pairs)) = (verdict.accepted(), verdict.frame(), verdict.pairs()) else {
-            bail!(
-                "the store is not valid: step {} has the tree intent file `{}`, and its check on the stored trees no longer gives `EQUAL`: {}",
-                step.index,
-                file.path,
-                verdict.result_line()
-            );
+            return Err(TreeStep::not_valid(step, file, &verdict));
         };
         let form = TreeForm {
             path: file.path.clone(),
             result: verdict.result_line().to_string(),
             statements: TreeStep::numbers(&frame),
+            view: ViewBlock::cut(&verdict.review().unwrap_or_default(), &frame),
             frame,
             items: TreeStep::items(&pairs),
             ..TreeForm::default()
@@ -122,6 +114,38 @@ impl App {
         self.tree_forms.0.insert(key, checked.clone());
         Ok(checked)
     }
+
+    /// [R152-3] Puts the review view with the folds of `fold` in the form of each step with a
+    /// tree intent file.
+    pub(crate) fn put_tree_views(&self, set: &ChangeSet, report: &mut semilla_core::Report, fold: semilla_transform::ViewFold) -> Result<()> {
+        report.steps.iter_mut().try_for_each(|report| {
+            let found = set.steps.iter().find(|step| step.index == report.step);
+            let (Some(form), Some(step)) = (report.tree.as_mut(), found) else {
+                return Ok(());
+            };
+            let Some(file) = &step.agent.tree_intent else {
+                return Ok(());
+            };
+            form.view = self.tree_view(step, file, fold)?;
+            Ok(())
+        })
+    }
+
+    /// [R152-3] The review view of one stored step with the folds of `fold`, cut at each
+    /// statement. The check of the library runs again on the stored trees.
+    pub(crate) fn tree_view(&self, step: &Step, file: &IntentFile, fold: semilla_transform::ViewFold) -> Result<Vec<ViewBlock>> {
+        let (old, new) = (self.tree_files(&step.tree_before)?, self.tree_files(&step.tree_after)?);
+        let verdict = semilla_transform::Mapping {
+            old: &old,
+            new: &new,
+            text: &file.text,
+        }
+        .check();
+        let (Some(review), Some(frame)) = (verdict.review_with(fold), verdict.frame()) else {
+            return Err(TreeStep::not_valid(step, file, &verdict));
+        };
+        Ok(ViewBlock::cut(&review, &frame))
+    }
 }
 
 /// [R140-2] The kinds of the statements that write only comments and docs.
@@ -133,6 +157,17 @@ struct TreeStep<'r> {
 }
 
 impl TreeStep<'_> {
+    /// [R138-5] The error of a stored step whose file no longer gives `EQUAL` on its stored
+    /// trees.
+    fn not_valid(step: &Step, file: &IntentFile, verdict: &semilla_transform::Verdict<'_>) -> anyhow::Error {
+        anyhow::anyhow!(
+            "the store is not valid: step {} has the tree intent file `{}`, and its check on the stored trees no longer gives `EQUAL`: {}",
+            step.index,
+            file.path,
+            verdict.result_line()
+        )
+    }
+
     /// The result with the form: the parts of the step that do not come from a map (the errors,
     /// the line diff) stay; each fact, statement, proposal, and line of a map goes.
     fn reduced(&self, form: TreeForm) -> StepReport {

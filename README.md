@@ -130,14 +130,15 @@ semilla status HEAD                    # phase 1 again, and phase 2 from the use
 semilla status HEAD --no-wait          # the same, but it does not wait: a fact with no result shows as `pending`
 semilla --fresh status HEAD            # read no cache: compute each record again (a full build)
 semilla status HEAD --verbose          # the same, with each fact of each step
-semilla review HEAD                    # the review UI on http://127.0.0.1:7878
-semilla review HEAD --md review.md     # a short Markdown report: the result, the groups with their facts, the flow views of the bodies with a `semantics` fact
-semilla review HEAD --md review.md --full   # also the change tree, the public API changes, all flow views, and all sources
+semilla review HEAD                    # the review of each statement on the terminal, then the review UI on http://127.0.0.1:7878
+semilla review HEAD --md review.md     # a short Markdown report: the result, each statement with its lines and its judgment, the groups with their facts, the flow views of the bodies with a `semantics` fact
+semilla review HEAD --md review.md --full   # also each removed line, the change tree, the public API changes, all flow views, and all sources
+semilla review HEAD --md review.md --folded # the short form of the review of each statement: large new code, long doc texts, and tables fold
 semilla review HEAD --html review.html # a self-contained HTML report (works offline)
 semilla load HEAD && semilla show      # the change tree in the terminal
 ```
 
-The UI shows the change set by group and subgroup, the change tree, flow views (Mermaid), the workspace map (Cytoscape), and search. The change tree is one diff from the base to the head of the change set; a node shows the steps that changed it. The review state is in the cache folder of the user (`review.json`), and it follows the claims, not the lines.
+The UI shows first each statement of each step with a tree intent file, with the lines of the review view of the library under it and its judgment; then the change set by group and subgroup, the change tree, flow views (Mermaid), the workspace map (Cytoscape), and search. The change tree is one diff from the base to the head of the change set; a node shows the steps that changed it. The review state is in the cache folder of the user (`review.json`), and it follows the claims, not the lines.
 
 ## What Semilla trusts
 

@@ -350,6 +350,8 @@
     for (const text of cs.warnings) messages.push(h('li', { class: 'warning' }, '⚠ ', text));
     if (messages.length) root.appendChild(h('ul', { class: 'messages' }, messages));
     if (cs.lines_text) root.appendChild(h('p', { class: 'facts lines' }, cs.lines_text));
+    // [R152-5] The review by statement comes first: each statement with its lines and its judgment.
+    if (cs.statements && cs.statements.length) root.appendChild(renderStatements(cs.statements));
     if (cs.facts && cs.facts.length) {
       // Design 35.6: the scope of each compare result, the count of each category, and the
       // filters of the fact lists.
@@ -381,6 +383,34 @@
     }
     for (const group of cs.groups) root.appendChild(renderGroup(group));
     if (!cs.groups.length) root.appendChild(h('p', { class: 'empty' }, 'The change set has no groups.'));
+  }
+
+  // [R152-5] Each statement of a step with a tree intent file: its head, the lines of the view
+  // under it (a sign colors a line of code), and its judgment.
+  function renderStatements(list) {
+    const section = h('section', { class: 'statements' }, h('h3', {}, 'Review by statement'));
+    let step = null;
+    for (const st of list) {
+      if (st.step !== step) {
+        step = st.step;
+        section.appendChild(h('h4', {}, 'Step ' + step));
+      }
+      const lines = st.lines.map((line) => h('div', {
+        class: 'line' + (line.sign === '+' ? ' add' : line.sign === '-' ? ' del' : ''),
+        title: line.line ? (line.old ? 'old ' : 'new ') + line.file + ':' + line.line : '',
+      }, line.text));
+      section.appendChild(
+        h('details', { class: 'statement', open: true },
+          h('summary', null,
+            h('span', { class: 'twisty' }),
+            h('span', { class: 'gid' }, '[' + st.number + ']'),
+            h('span', { class: 'title mono' }, st.head),
+            st.judgment ? h('span', { class: 'right chip' }, st.judgment) : null),
+          st.before.length ? h('p', { class: 'why' }, st.before.join(' · ')) : null,
+          lines.length ? h('pre', { class: 'source' }, lines) : null,
+          st.details.length ? h('pre', { class: 'judgment' }, st.details.join('\n')) : null));
+    }
+    return section;
   }
 
   function renderGroup(group) {

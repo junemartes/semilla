@@ -448,3 +448,11 @@ details[open] > summary .twisty::before { content: "▾"; }
   .top { flex-wrap: wrap; }
   .panel { position: absolute; right: 0; top: 0; bottom: 0; width: 92vw; box-shadow: var(--shadow); z-index: 10; }
 }
+
+/* [R152-5] The review by statement. */
+.statements details.statement { border: 1px solid var(--border); border-radius: 6px; margin: 6px 0; padding: 4px 8px; }
+.statements details.statement > summary { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+.statements pre.judgment { white-space: pre-wrap; color: var(--muted); margin: 4px 0; }
+.statements details.statement > summary .gid { font-weight: 700; font-family: var(--mono); }
+.statements details.statement > summary .right { margin-left: auto; }
+.statements details.statement .why { color: var(--muted); margin: 0 0 8px; }

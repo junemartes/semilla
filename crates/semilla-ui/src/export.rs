@@ -29,10 +29,12 @@ use crate::{SourcePair, UiData};
 mod fact_item;
 mod html_facts;
 mod md_facts;
+mod md_review;
 
 use fact_item::fact_items_where;
 use html_facts::html_facts;
 use md_facts::md_facts;
+use md_review::MdReview;
 
 /// The vendored Mermaid library. The HTML report inlines it for the flow views.
 const MERMAID_JS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/vendor/mermaid/mermaid.min.js"));
@@ -195,6 +197,8 @@ pub fn render_markdown(data: &UiData, full: bool) -> String {
     let _ = writeln!(out, "# {}\n", md(&Model::title()));
     let _ = writeln!(out, "{}\n", md(text::AGENT_TEXT_NOTE));
     md_summary(&mut out, &model, full);
+    // [R152-4] The review of each statement with its lines comes before the groups.
+    MdReview::all(&mut out, &model);
     md_groups(&mut out, &model, full);
     md_uncovered(&mut out, &model);
     if full {
