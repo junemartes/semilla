@@ -55,7 +55,7 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
   measure: changed one to one 1 (own tokens 0); groups 2 (1 to 2, 1 to 2); added 0; removed 0; moved 0; copied 0
   changed lines by unit: group 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
@@ -87,7 +87,7 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
   review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +4, moved 0, copied 0
   flags: none
   contents:
