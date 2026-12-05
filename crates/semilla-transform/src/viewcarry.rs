@@ -69,14 +69,13 @@ impl View<'_> {
 
     /// Prints each unit of `children` that the view did not print yet, as a moved unit.
     pub(crate) fn carried_units(&mut self, children: &[usize], stmt: usize, indent: usize) {
-        let pad = " ".repeat(indent);
         for c in children {
             let record: Record = self.review.pairs.records[*c].clone();
             let lines: Vec<(bool, String, usize)> = self.child_lines(&[*c]).into_iter().collect();
             if !self.uncovered(&lines, stmt) {
                 continue;
             }
-            let shown = self.moved(&record, stmt, &pad);
+            let shown = self.moved(&record, stmt, indent);
             self.write(&shown, indent);
             self.cover(lines, stmt);
         }

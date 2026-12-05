@@ -75,13 +75,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 2 files; 2 statements (add 2); lines: new 7, removed 0, changed -0 +0, moved 0, copied 0
+review: 2 files; 2 statements (add 2); lines: new 8, removed 0, changed -0 +0, moved 0, copied 0
 flags: none
 
 contents:
 step "Add a test of a type that the macro make makes."
   [1] add { mod made; }  (new 1)
-  [2] add file "src/tests/made.rs"  (new 6)
+  [2] add file "src/tests/made.rs"  (new 7)
 
 step "Add a test of a type that the macro make makes."
   file "src/tests.rs"
@@ -89,8 +89,12 @@ step "Add a test of a type that the macro make makes."
         + src/tests.rs:1 mod made
         +    1  mod made;
   [2] add file "src/tests/made.rs"
+      outline:
+        use crate::Named  1-1
+        fn made_type  3-7
       + src/tests/made.rs:1 item `use crate::Named;`
       +    1  use crate::Named;
+      +    2  
       +    3  #[test]
       +    4  fn made_type() {
       +    5      crate::make! { Flags }
@@ -104,12 +108,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 2 files; 2 statements (add 2); lines: new 7, removed 0, changed -0 +0, moved 0, copied 0
+  review: 2 files; 2 statements (add 2); lines: new 8, removed 0, changed -0 +0, moved 0, copied 0
   flags: none
   contents:
   step "Add a test of a type that the macro make makes."
     [1] add { mod made; }  (new 1)
-    [2] add file "src/tests/made.rs"  (new 6)
+    [2] add file "src/tests/made.rs"  (new 7)
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

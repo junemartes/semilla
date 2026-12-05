@@ -8,7 +8,6 @@
 //! - The moves of one statement with the same old item and the same new item show one header.
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 
 use semilla_syntax::rs::{SyntaxKind, TextSize};
 
@@ -38,16 +37,20 @@ const HEADS: &[&str] = &["fn", "for", "while", "loop", "|", "||"];
 
 impl View<'_> {
     /// The header and the code of a moved or a copied unit.
-    pub(crate) fn moved(&mut self, record: &Record, stmt: usize, pad: &str) -> Vec<Line> {
+    pub(crate) fn moved(&mut self, record: &Record, stmt: usize, indent: usize) -> Vec<Line> {
         let word = if record.kind == crate::pairs::Kind::Moved { "moved" } else { "copied" };
         let paths = (self.flags.place(&record.old[0], true), self.flags.place(&record.new[0], false));
         if self.last_move.as_ref() != Some(&(stmt, paths.clone())) {
-            let _ = writeln!(
-                self.out,
-                "{pad}{word} {} -> {}",
-                self.place(&record.old, true),
-                self.place(&record.new, false)
-            );
+            let place = crate::viewdata::ReviewPlace {
+                kind: if word == "moved" {
+                    crate::viewdata::PlaceKind::Moved
+                } else {
+                    crate::viewdata::PlaceKind::Copied
+                },
+                old: Some(self.place(&record.old, true)),
+                new: Some(self.place(&record.new, false)),
+            };
+            self.out.place(indent, place);
         }
         self.last_move = Some((stmt, paths));
         let count = self.span(&record.old, true).len();

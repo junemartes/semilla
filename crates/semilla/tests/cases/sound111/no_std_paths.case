@@ -89,12 +89,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 3 statements (add 1, replace 2); lines: new 5, removed 0, changed -2 +2, moved 0, copied 0
+review: 1 files; 3 statements (add 1, replace 2); lines: new 6, removed 0, changed -2 +2, moved 0, copied 0
 flags: none
 
 contents:
 step "Make the crate no_std and name the items by core and alloc."
-  [1] add { #![no_std] extern crate alloc; use alloc::format; use alloc::string::Strin …  (new 5)
+  [1] add { #![no_std] extern crate alloc; use alloc::format; use alloc::string::Strin …  (new 6)
   [2] replace { std::ops::BitAnd } => { core::ops::BitAnd }  (changed -1 +1)
   [3] replace { std::mem::size_of::<usize>() } => { core::mem::size_of::<usize>() }  (changed -1 +1)
 
@@ -104,6 +104,7 @@ step "Make the crate no_std and name the items by core and alloc."
       + src/lib.rs:1 attr `#![no_std]`
       +    1  #![no_std]
       +    2  extern crate alloc;
+      +    3  
       +    4  use alloc::format;
       +    5  use alloc::string::String;
       +    6  use alloc::vec::Vec;
@@ -125,11 +126,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 3 statements (add 1, replace 2); lines: new 5, removed 0, changed -2 +2, moved 0, copied 0
+  review: 1 files; 3 statements (add 1, replace 2); lines: new 6, removed 0, changed -2 +2, moved 0, copied 0
   flags: none
   contents:
   step "Make the crate no_std and name the items by core and alloc."
-    [1] add { #![no_std] extern crate alloc; use alloc::format; use alloc::string::Strin …  (new 5)
+    [1] add { #![no_std] extern crate alloc; use alloc::format; use alloc::string::Strin …  (new 6)
     [2] replace { std::ops::BitAnd } => { core::ops::BitAnd }  (changed -1 +1)
     [3] replace { std::mem::size_of::<usize>() } => { core::mem::size_of::<usize>() }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no statement (an accepted tree intent file states each changed line)

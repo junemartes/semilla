@@ -187,11 +187,13 @@ mod trace;
 mod usegroup;
 mod viewcarry;
 mod viewcover;
+mod viewdata;
 mod viewflags;
 mod viewfold;
 mod viewlines;
 mod viewmove;
 mod viewplan;
+mod viewsink;
 mod viewstmts;
 mod viewtable;
 mod viewtext;
@@ -207,6 +209,7 @@ pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
 pub use viewcover::{SideLine, ViewLines};
+pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep};
 pub use viewfold::ViewFold;
 
 /// The guide for a writer of an intent file in the tree form.
@@ -220,4 +223,6 @@ mod notesteps;
 mod notetexts;
 #[cfg(test)]
 mod tests_part39;
+#[cfg(test)]
+mod tests_part40;
 pub use notes::{Note, NoteRule};

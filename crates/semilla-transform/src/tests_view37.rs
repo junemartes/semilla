@@ -8,13 +8,13 @@ use crate::mapping::Mapping;
 use crate::viewfold::ViewFold;
 
 /// Two trees with one file `src/lib.rs`.
-struct Lib {
+pub(crate) struct Lib {
     old: Files,
     new: Files,
 }
 
 impl Lib {
-    fn of(old: &str, new: &str) -> Lib {
+    pub(crate) fn of(old: &str, new: &str) -> Lib {
         let files = |text: &str| Files::from_texts(BTreeMap::from([("src/lib.rs".to_string(), text.to_string())]));
         Lib {
             old: files(old),
@@ -24,7 +24,13 @@ impl Lib {
 
     /// The view of an accepted file with the folds of `fold`; the property of the view lines
     /// holds.
-    fn view(&self, text: &str, fold: ViewFold) -> String {
+    pub(crate) fn view(&self, text: &str, fold: ViewFold) -> String {
+        self.verdict(text, fold).1
+    }
+
+    /// The verdict of an accepted file and its view with the folds of `fold`; the property
+    /// of the view lines holds.
+    pub(crate) fn verdict<'a>(&'a self, text: &'a str, fold: ViewFold) -> (crate::Verdict<'a>, String) {
         let verdict = Mapping {
             old: &self.old,
             new: &self.new,
@@ -35,7 +41,7 @@ impl Lib {
         let lines = verdict.view_lines().unwrap_or_default();
         let view = verdict.review_with(fold).unwrap_or_default();
         assert!(lines.complete(), "{}\n{view}", lines.text());
-        view
+        (verdict, view)
     }
 }
 

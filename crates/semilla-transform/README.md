@@ -2271,3 +2271,48 @@ set, and 60 closed files. The limits: rule 5 counts a name as named when any sta
 it as code, also as a different item (a field `made` names a new `fn made`); rule 3 sees a pasted
 block whose names all change, and also an edit whose old and new sides share a long common form
 by chance.
+
+## Part 40
+
+### The review view as data
+
+- **The definition** (`viewdata.rs`, `viewsink.rs`): the library gives the review view as data,
+  and the text of the view is a print of that data. `Verdict::review_data(fold)` gives a
+  `ReviewData` for each fold mode. `ReviewData::text` prints the view; `ReviewData::frame`
+  prints the head and the contents. `Verdict::review_with` and `Verdict::frame` are these
+  prints, with each control character other than a line break and a tab as its escape.
+- **The data**: the lines of the head; each step (`ReviewStep`) with its text (none for
+  statements outside each step), its lines of the contents, and its statements; each statement
+  (`ReviewStatement`) with its number, its depth, the header lines of its `file` and `in`
+  scopes, its text as the file has it, its text on one line, its count line, the outline of a
+  new Rust file, and its blocks; each block (`ReviewBlock`) with its indent, its place line
+  (`ReviewPlace`: the kind, and the old and the new place, each `FILE:LINES LABEL`), and its
+  lines; each line (`ReviewLine`): a line of code with its side (`LineSide`: old, new, or both
+  for a kept line), its file, its line number on its side, its text, and the numbers of the
+  statements that change it; a gap `…`; a note; a fold or a note of equal lines with the lines
+  that it counts; a `see` line with its target statement and its places; a flag.
+- **The print** of a block cuts the indent that each code line of the block has, and prints the
+  marks in a column when the code lines of the block have more than one statement. A block holds
+  the lines of one write of the view, so the print equals the text of part 39 byte for byte.
+- **Not built:** the old line number of a kept line (a kept line carries its new number).
+
+### A new Rust file in the view
+
+- **The outline** (`View::outline`): the statement `add file "P"` of a Rust file prints, under
+  its text, `outline:` and one line for each item at the top of the file: its kind, its name
+  (for a `use`, its path), its first and last line, and the first line of its doc text. The
+  data holds it as `ReviewStatement::outline` (`ReviewOutline`).
+- **Each line of a new file prints** (`View::gap_lines`): two new nodes of one statement that
+  print as one run (no place line between them) print the lines between them too, also the
+  empty ones, and count them as new lines. So a new file of 89 lines counts `new 89`.
+- **Example:** `add file "src/b.rs"` of `//! The b file.`, an empty line, `use std::fmt;`, an
+  empty line, `/// The first item.`, `pub struct A;`, an empty line, `fn f() {}` prints
+  `outline:`, `use std::fmt  3-3`, `struct A  5-6  The first item.`, `fn f  8-8`, then the
+  eight lines, and counts `new 8` (before: `new 5`, no outline).
+
+### Not built in this part
+
+- Moved code that prints at its old place as removed lines and at its new place again (point 2
+  of the task, first part), the lines of several statements on one line or one literal (point
+  3), and the points 4 to 9 of the task.
+

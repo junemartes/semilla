@@ -2,11 +2,11 @@
 //! pair, a group, the places of a statement with many units, and a file that is not Rust.
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 
 use crate::intent::{Op, Stmt};
 use crate::pairs::{At, Kind, Record};
 use crate::review::View;
+use crate::viewdata::{PlaceKind, ReviewPlace};
 use crate::viewlines::{Line, LineDiff, Spot};
 
 impl View<'_> {
@@ -28,14 +28,13 @@ impl View<'_> {
             return false;
         }
         let lines_of_unit = lines;
-        let pad = " ".repeat(indent);
         self.files.extend(record.old.iter().chain(&record.new).map(|(file, _)| file.clone()));
         let last = self.last.take().filter(|_| stmts.len() == 1);
         let lines = match record.kind {
             Kind::Added | Kind::Removed if part => {
                 let old = record.kind == Kind::Removed;
                 let run = if old { &record.old } else { &record.new };
-                let _ = writeln!(self.out, "{pad}{} {}", if old { '-' } else { '+' }, self.place(run, old));
+                self.side_place(run, old, indent);
                 self.own_lines(run, old, stmt)
             }
             Kind::Added | Kind::Removed => {
@@ -43,13 +42,16 @@ impl View<'_> {
                 let run = if old { &record.old } else { &record.new };
                 let span = self.span(run, old);
                 let (first, end) = (span.first().map_or(0, |line| line.0), span.last().map_or(0, |line| line.0));
-                let next = last.is_some_and(|(s, kind, file, line)| s == stmt && kind == record.kind && file == run[0].0 && first <= line + 2);
+                let next = last
+                    .as_ref()
+                    .is_some_and(|(s, kind, file, line)| *s == stmt && *kind == record.kind && *file == run[0].0 && first <= line + 2);
                 if !next {
-                    let _ = writeln!(self.out, "{pad}{} {}", if old { '-' } else { '+' }, self.place(run, old));
+                    self.side_place(run, old, indent);
                 }
+                let gap = last.filter(|_| next && !old).map_or(0..0, |(.., line)| line + 1..first);
                 self.last = Some((stmt, record.kind, run[0].0.clone(), end));
                 // A line that the view printed already prints one time.
-                let full = self.full(&run[0], old);
+                let full: Vec<Line> = self.gap_lines(&run[0].0, gap).into_iter().chain(self.full(&run[0], old)).collect();
                 let sign = if old { '-' } else { '+' };
                 let count = |lines: &[Line]| lines.iter().filter(|line| line.is_change(sign)).count();
                 let before = count(&full);
@@ -59,10 +61,10 @@ impl View<'_> {
                 *counted -= again;
                 lines
             }
-            Kind::Moved | Kind::Copied if !part => self.moved(record, stmt, &pad),
+            Kind::Moved | Kind::Copied if !part => self.moved(record, stmt, indent),
             _ => {
                 let lines = self.diff(record);
-                self.same_site(record, stmt, lines, &pad)
+                self.same_site(record, stmt, lines, indent)
             }
         };
         self.write(&lines, indent);
@@ -78,8 +80,9 @@ impl View<'_> {
     /// The place line of a pair or a group, and its lines. A place of a statement whose changed
     /// lines are equal token for token to those of an earlier place of the statement prints its
     /// place and a note in place of the lines; the note counts them.
-    fn same_site(&mut self, record: &Record, stmt: usize, lines: Vec<Line>, pad: &str) -> Vec<Line> {
+    fn same_site(&mut self, record: &Record, stmt: usize, lines: Vec<Line>, indent: usize) -> Vec<Line> {
         let place = self.pair_place(record);
+        let text = place.text();
         let key: Vec<(char, String)> = lines
             .iter()
             .filter_map(|line| match line {
@@ -89,15 +92,26 @@ impl View<'_> {
             .collect();
         let first = (!key.is_empty()).then(|| self.sites.get(&(stmt, key.clone())).cloned()).flatten();
         let Some(first) = first else {
-            let _ = writeln!(self.out, "{pad}{place}");
+            self.out.place(indent, place);
             if !key.is_empty() {
-                self.sites.insert((stmt, key), place.split(' ').next().unwrap_or_default().to_string());
+                self.sites.insert((stmt, key), text.split(' ').next().unwrap_or_default().to_string());
             }
             return lines;
         };
-        let _ = writeln!(self.out, "{pad}{place}");
+        self.out.place(indent, place);
         let spots = lines.iter().flat_map(Line::signed).map(|(sign, spot)| (sign, spot.clone())).collect();
         vec![Line::Same(format!("… the same changed lines as {first} …"), spots)]
+    }
+
+    /// The lines between two new nodes of one statement that print as one run: each prints as
+    /// a new line and counts as one.
+    fn gap_lines(&mut self, file: &str, gap: std::ops::Range<usize>) -> Vec<Line> {
+        let texts = self.lines.get(&(false, file.to_string()));
+        let lines: Vec<Line> = gap
+            .filter_map(|line| Some(Line::code('+', file, line, texts?.get(line - 1)?.clone())))
+            .collect();
+        self.counts.new += lines.len();
+        lines
     }
 
     /// The lines of new or removed code that an earlier statement shows and that print under
@@ -153,7 +167,7 @@ impl View<'_> {
             return;
         }
         if let Some(indent) = indent {
-            let _ = writeln!(self.out, "{}! {flag}", " ".repeat(indent));
+            self.out.line(indent, crate::viewdata::ReviewLine::Flag(flag.clone()));
             self.last = None;
         }
         self.flagged.push((stmt, flag));
@@ -170,19 +184,31 @@ impl View<'_> {
     }
 
     /// The two places of a pair: one path when the two sides have the same file and path.
-    fn pair_place(&self, record: &Record) -> String {
-        let (old, new) = (self.place(&record.old, true), self.place(&record.new, false));
-        let split = |place: &str| -> (String, String, String) {
-            let (at, path) = place.split_once(' ').unwrap_or((place, ""));
-            let (file, lines) = at.rsplit_once(':').unwrap_or((at, ""));
-            (file.to_string(), lines.to_string(), path.to_string())
-        };
-        let ((ofile, olines, opath), (nfile, nlines, npath)) = (split(&old), split(&new));
-        if ofile == nfile && opath == npath {
-            format!("{ofile}:{olines} -> {nlines} {npath}")
-        } else {
-            format!("{old} -> {new}")
+    fn pair_place(&self, record: &Record) -> ReviewPlace {
+        ReviewPlace {
+            kind: PlaceKind::Changed,
+            old: Some(self.place(&record.old, true)),
+            new: Some(self.place(&record.new, false)),
         }
+    }
+
+    /// Writes the place line of new (`+`) or removed (`-`) code.
+    fn side_place(&mut self, run: &[At], old: bool, indent: usize) {
+        let at = Some(self.place(run, old));
+        let place = if old {
+            ReviewPlace {
+                kind: PlaceKind::Removed,
+                old: at,
+                new: None,
+            }
+        } else {
+            ReviewPlace {
+                kind: PlaceKind::Added,
+                old: None,
+                new: at,
+            }
+        };
+        self.out.place(indent, place);
     }
 
     /// The lines of a run of elements of one side.
@@ -333,7 +359,12 @@ impl View<'_> {
         .hunks();
         self.counts.changed.0 += hunks.iter().filter(|line| line.is_change('-')).count();
         self.counts.changed.1 += hunks.iter().filter(|line| line.is_change('+')).count();
-        let _ = writeln!(self.out, "{}{path}", " ".repeat(indent));
+        let place = ReviewPlace {
+            kind: PlaceKind::File,
+            old: None,
+            new: Some(path.clone()),
+        };
+        self.out.place(indent, place);
         self.write(&hunks, indent);
     }
 }

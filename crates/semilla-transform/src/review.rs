@@ -28,10 +28,12 @@ use crate::files::Files;
 use crate::intent::{Entry, Op, Stmt};
 use crate::pairs::{At, Pairs};
 use crate::trace::Prov;
+use crate::viewdata::ReviewLine;
 use crate::viewflags::Flags;
 use crate::viewfold::ViewFold;
 use crate::viewlines::{Line, Spot};
 use crate::viewplan::Plan;
+use semilla_syntax::rs::SyntaxKind;
 
 /// The pairs, the entries, the text of an accepted intent file, and the two trees.
 pub(crate) struct Review<'a> {
@@ -61,7 +63,10 @@ pub(crate) struct View<'a> {
     pub(crate) flags: Flags<'a>,
     /// The statement under which each shown unit is.
     pub(crate) owner: BTreeMap<usize, usize>,
-    pub(crate) out: String,
+    /// The review data that the view writes.
+    pub(crate) out: crate::viewsink::Sink,
+    /// The step of the data for each entry at the top of the intent file.
+    pub(crate) step_of: Vec<usize>,
     pub(crate) counts: Counts,
     pub(crate) flagged: Vec<(usize, String)>,
     pub(crate) files: BTreeSet<String>,
@@ -153,8 +158,7 @@ impl Review<'_> {
 
     /// The view with the folds of `fold`.
     pub(crate) fn text_with(&self, fold: ViewFold) -> String {
-        let (frame, out) = self.parts(fold);
-        frame + &out
+        self.data(fold).text()
     }
 
     /// The view with the default folds, as it is written.
@@ -164,15 +168,7 @@ impl Review<'_> {
 
     /// The frame of the view: the head and the contents, with no code.
     pub(crate) fn frame(&self) -> String {
-        self.parts(ViewFold::default()).0
-    }
-
-    /// The frame (the head and the contents) and the code under each statement.
-    fn parts(&self, fold: ViewFold) -> (String, String) {
-        let view = self.written(fold);
-        let mut contents = String::from("\ncontents:\n");
-        self.entries.iter().for_each(|entry| view.contents(entry, 1, &mut contents));
-        (view.head() + &contents, view.out)
+        self.data(ViewFold::default()).frame()
     }
 
     /// The view with the code under each statement written.
@@ -193,7 +189,8 @@ impl Review<'_> {
             plan,
             flags: Flags::of(self.pairs),
             owner: BTreeMap::new(),
-            out: String::new(),
+            out: crate::viewsink::Sink::default(),
+            step_of: Vec::new(),
             counts: Counts::default(),
             flagged: Vec::new(),
             files: BTreeSet::new(),
@@ -214,15 +211,56 @@ impl Review<'_> {
             changed_lines,
             diffed: crate::viewcover::Cover { review: self }.text_diff_lines(),
         };
-        self.entries.iter().for_each(|entry| view.entry(entry, 0));
+        self.entries.iter().for_each(|entry| view.top(entry));
         view
+    }
+
+    /// The review view as data, with the folds of `fold`.
+    pub(crate) fn data(&self, fold: ViewFold) -> crate::viewdata::ReviewData {
+        let view = self.written(fold);
+        let mut data = view.out.data.clone();
+        data.head = view.head().lines().map(str::to_string).collect();
+        self.entries.iter().zip(&view.step_of).for_each(|(entry, step)| {
+            let mut contents = String::new();
+            view.contents(entry, 1, &mut contents);
+            data.steps[*step].contents.extend(contents.lines().map(str::to_string));
+        });
+        data.steps.iter_mut().flat_map(|step| &mut step.statements).for_each(|stmt| {
+            stmt.summary = view.heads.get(&stmt.number).cloned().unwrap_or_default();
+            stmt.counts = view
+                .per
+                .get(&stmt.number)
+                .map_or_else(String::new, |counts| counts.text(view.sees.get(&stmt.number)));
+        });
+        data
     }
 }
 
 impl View<'_> {
+    /// Writes an entry at the top of the intent file: a step starts a step of the data; a
+    /// different entry goes into a step with no text.
+    fn top(&mut self, entry: &Entry) {
+        let text = match entry {
+            Entry::Step { text, .. } => Some(text.clone()),
+            _ => None,
+        };
+        if text.is_some() || !self.out.in_loose_step() {
+            self.out.step(text);
+        }
+        self.step_of.push(self.out.data.steps.len() - 1);
+        self.entry(entry, 0);
+    }
+
     fn entry(&mut self, entry: &Entry, depth: usize) {
         let pad = "  ".repeat(depth);
         let (head, body) = match entry {
+            // A step at the top prints from the data of its step.
+            Entry::Step { body, .. } if depth == 0 => {
+                for entry in body {
+                    self.entry(entry, depth + 1);
+                }
+                return;
+            }
             Entry::Step { text, body, .. } => (format!("\n{pad}step \"{text}\""), body),
             Entry::Files { paths, body, .. } => {
                 let paths: Vec<String> = paths.iter().map(|path| format!("\"{path}\"")).collect();
@@ -232,7 +270,7 @@ impl View<'_> {
             Entry::Stmt(stmt) => return self.stmt(stmt, depth),
             Entry::Error { .. } => return,
         };
-        let _ = writeln!(self.out, "{head}");
+        self.out.scope(head);
         for entry in body {
             self.entry(entry, depth + 1);
         }
@@ -240,14 +278,14 @@ impl View<'_> {
 
     fn stmt(&mut self, stmt: &Stmt, depth: usize) {
         let before = self.counts.clone();
-        let pad = "  ".repeat(depth);
         self.at_stmt = Some(stmt.id);
         let label = format!("[{}] ", stmt.id);
         let text = self.stmt_text(stmt);
-        text.iter().enumerate().for_each(|(k, line)| {
-            let head = if k == 0 { label.clone() } else { " ".repeat(label.len()) };
-            let _ = writeln!(self.out, "{pad}{head}{line}");
-        });
+        self.out.statement(stmt.id, depth, text);
+        if let Op::AddFile { path, .. } = &stmt.op {
+            let outline = self.outline(path);
+            self.out.outline(outline);
+        }
         let indent = depth * 2 + label.len();
         self.not_rust(stmt, indent);
         let roots = self.plan.roots(stmt.id);
@@ -305,7 +343,12 @@ impl View<'_> {
     /// The place and the lines of one removed node, with each line that the view shows already
     /// left out.
     fn removed_node(&mut self, at: &(String, usize), indent: usize) {
-        let _ = writeln!(self.out, "{}- {}", " ".repeat(indent), self.place(std::slice::from_ref(at), true));
+        let place = crate::viewdata::ReviewPlace {
+            kind: crate::viewdata::PlaceKind::Removed,
+            old: Some(self.place(std::slice::from_ref(at), true)),
+            new: None,
+        };
+        self.out.place(indent, place);
         let lines = self.full(at, true);
         let lines = self.once(lines);
         self.write(&lines, indent);
@@ -436,16 +479,13 @@ impl View<'_> {
             return self.see(seen, stmt, indent);
         }
         self.sees.insert(stmt, by_owner.keys().copied().collect());
-        let pad = " ".repeat(indent);
-        let lines = by_owner.into_iter().fold(String::new(), |mut lines, (owner, files)| {
+        for (target, files) in by_owner {
             let places: Vec<String> = files
                 .into_iter()
                 .map(|((old, file), numbers)| format!("{}{file}:{}", if old { "old " } else { "" }, View::ranges(&numbers)))
                 .collect();
-            let _ = writeln!(lines, "{pad}see [{owner}]: {}", places.join(", "));
-            lines
-        });
-        self.out.push_str(&lines);
+            self.out.line(indent, ReviewLine::See { target, places });
+        }
     }
 
     /// Line numbers as runs: `3, 7-9`.
@@ -479,6 +519,48 @@ impl View<'_> {
         (!lines.is_empty()).then(|| format!("{file}:{}", View::ranges(&lines)))
     }
 
+    /// The outline of a new Rust file: each element at the top of the file with its kind, its
+    /// name, its lines, and the first line of its doc text. Empty for a file that is not Rust.
+    fn outline(&self, path: &str) -> Vec<crate::viewdata::ReviewOutline> {
+        let pairs = self.review.pairs;
+        let texts = self.lines.get(&(false, path.to_string()));
+        let (Some(els), Some(src), Some(texts)) = (pairs.new_els.get(path), pairs.map.new.get(path), texts) else {
+            return Vec::new();
+        };
+        let other = |el: &crate::elems::El| {
+            let (word, part) = match el.kind {
+                SyntaxKind::USE => ("use", SyntaxKind::USE_TREE),
+                SyntaxKind::MACRO_CALL => ("macro", SyntaxKind::PATH),
+                SyntaxKind::EXTERN_CRATE => ("extern crate", SyntaxKind::NAME_REF),
+                _ => return None,
+            };
+            // The name is the node that names the item: no visibility, attribute, or comment.
+            let name = el.node.as_ref()?.children().find(|child| child.kind() == part)?;
+            let name = name.text().to_string().split_whitespace().collect::<Vec<_>>().join(" ");
+            Some((word.to_string(), name))
+        };
+        let named = |el: &crate::elems::El| {
+            let (kind, name) = el.label.split_once(' ')?;
+            crate::intent::KINDS.contains(&kind).then(|| (kind.to_string(), name.to_string()))
+        };
+        els.list
+            .iter()
+            .filter(|el| el.parent.is_none() && el.lo < el.hi)
+            .filter_map(|el| {
+                let (kind, name) = named(el).or_else(|| other(el))?;
+                let lines = (src.tokens.line(el.start), src.tokens.line(el.end - 1));
+                // The doc text is in the lines of docs and attributes at the start of the item.
+                let doc = (lines.0..=lines.1)
+                    .filter_map(|line| texts.get(line - 1))
+                    .map(|text| text.trim_start())
+                    .take_while(|text| text.starts_with("//") || text.starts_with("#["))
+                    .find_map(|text| text.strip_prefix("///"))
+                    .map(|text| text.trim().to_string());
+                Some(crate::viewdata::ReviewOutline { kind, name, lines, doc })
+            })
+            .collect()
+    }
+
     /// The units of a statement that an earlier statement shows.
     fn see(&mut self, seen: &[usize], stmt: usize, indent: usize) {
         let by_owner = seen.iter().fold(BTreeMap::new(), |mut map: BTreeMap<usize, Vec<String>>, i| {
@@ -497,22 +579,19 @@ impl View<'_> {
             }
             map
         });
-        let pad = " ".repeat(indent);
         if !by_owner.is_empty() {
             self.sees.insert(stmt, by_owner.keys().copied().collect());
         }
-        let lines = by_owner.into_iter().fold(String::new(), |mut lines, (owner, places)| {
-            let _ = writeln!(lines, "{pad}see [{owner}]: {}", places.join(", "));
-            lines
-        });
-        self.out.push_str(&lines);
+        for (target, places) in by_owner {
+            self.out.line(indent, ReviewLine::See { target, places });
+        }
     }
 
     /// Writes lines of code with `indent` spaces before each, and keeps each line that they
     /// print or count with a sign.
     pub(crate) fn write(&mut self, lines: &[Line], indent: usize) {
-        let marks = self.line_stmts.marks(lines);
-        Line::text(lines, &marks, indent, &mut self.out);
+        let data = lines.iter().map(|line| line.data(self.line_stmts.line_marks(line))).collect();
+        self.out.code(indent, data);
         self.sign(lines);
     }
 

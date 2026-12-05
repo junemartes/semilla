@@ -1,0 +1,331 @@
+//! The review view as data. The text of the review view is a print of this data: each step,
+//! each statement, each block of lines, and each line carry the facts that the text prints.
+//! [`ReviewData::text`] gives the text with no other input.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
+/// The review view of an accepted intent file as data.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReviewData {
+    /// The lines of the head: the counts of files, statements, and lines, and the flags.
+    pub head: Vec<String>,
+    /// The steps of the intent file in the order of the file. Statements that no step holds
+    /// are in a step with no text.
+    pub steps: Vec<ReviewStep>,
+}
+
+/// One step of the view.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReviewStep {
+    /// The sentence of the step; `None` for statements outside each step.
+    pub text: Option<String>,
+    /// The lines of the contents for the step: the step line and one line for each statement
+    /// (or for a run of data file statements), with the indent of the text.
+    pub contents: Vec<String>,
+    /// The statements of the step in the order of the file, with their inner statements after
+    /// them.
+    pub statements: Vec<ReviewStatement>,
+}
+
+/// One statement of the view.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReviewStatement {
+    /// The number of the statement.
+    pub number: usize,
+    /// The depth of the statement: the count of the scopes around it, two for each statement
+    /// that holds it.
+    pub depth: usize,
+    /// The header lines of the `file` and `in` scopes that the view prints before the
+    /// statement, each with its indent.
+    pub scopes: Vec<String>,
+    /// The text of the statement as the file has it, line by line, with its comments.
+    pub head: Vec<String>,
+    /// The text of the statement on one line, as the contents print it.
+    pub summary: String,
+    /// The counts of the own lines of the statement (`new 3, changed -1 +2`), or the
+    /// statements that print its lines (`see [4]`), or `no own lines`.
+    pub counts: String,
+    /// The outline of the new Rust file that the statement adds: each item at the top of the
+    /// file. Empty for a different statement.
+    pub outline: Vec<ReviewOutline>,
+    /// The blocks of lines under the statement.
+    pub blocks: Vec<ReviewBlock>,
+}
+
+/// One item at the top of a new Rust file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReviewOutline {
+    /// The kind word of the item (`fn`, `struct`, `use`, `mod`, …).
+    pub kind: String,
+    /// The name of the item, or its first tokens when it has no name.
+    pub name: String,
+    /// The first and the last line of the item, with its docs and attributes.
+    pub lines: (usize, usize),
+    /// The first line of the doc text of the item, with no marker.
+    pub doc: Option<String>,
+}
+
+/// One block of lines under a statement: an optional place line and the lines after it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReviewBlock {
+    /// The count of spaces before each line of the block.
+    pub indent: usize,
+    /// The place of the lines.
+    pub place: Option<ReviewPlace>,
+    /// The lines of the block.
+    pub lines: Vec<ReviewLine>,
+}
+
+/// The kind of a place line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceKind {
+    /// New code: `+ FILE:LINES LABEL`.
+    Added,
+    /// Removed code: `- FILE:LINES LABEL`.
+    Removed,
+    /// A changed unit: `FILE:OLD -> NEW LABEL`, or the two full places when the file or the
+    /// label differs.
+    Changed,
+    /// Moved code: `moved OLD -> NEW`.
+    Moved,
+    /// Copied code: `copied OLD -> NEW`.
+    Copied,
+    /// A file that is not Rust: its path.
+    File,
+}
+
+/// One place line: the old and the new place, each as `FILE:LINES LABEL`, where the label is
+/// the path of the named items that hold the lines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewPlace {
+    /// The kind of the place.
+    pub kind: PlaceKind,
+    /// The place on the old side.
+    pub old: Option<String>,
+    /// The place on the new side (for a file that is not Rust: its path).
+    pub new: Option<String>,
+}
+
+/// The side of a line of code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineSide {
+    /// A line of the old tree that goes (`-`).
+    Old,
+    /// A line of the new tree that comes (`+`).
+    New,
+    /// A line that the two sides keep (no sign): the line number is the new one.
+    Both,
+}
+
+/// One line of a block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReviewLine {
+    /// A line of code.
+    Code {
+        /// The side of the line.
+        side: LineSide,
+        /// The file of the line on its side (the new file for a kept line).
+        file: String,
+        /// The number of the line on its side (the new number for a kept line).
+        line: usize,
+        /// The text of the line as the file has it.
+        text: String,
+        /// The statements that change the line, in the order of the file. The view prints
+        /// them only when the block has more than one statement.
+        marks: Vec<usize>,
+    },
+    /// `…`: kept lines that the view leaves out.
+    Gap,
+    /// A note in place of lines that the view does not count (`… 4 lines under [7] …`).
+    Note(String),
+    /// A fold: a note in place of lines that the view counts with a sign, and those lines.
+    Fold {
+        /// The text of the note.
+        text: String,
+        /// The lines of the fold: the sign (`-` or `+`), the file, and the line.
+        counted: Vec<(char, String, usize)>,
+    },
+    /// A note in place of changed lines that are equal to those of an earlier place of the
+    /// statement, and those lines.
+    Same {
+        /// The text of the note.
+        text: String,
+        /// The lines of the note: the sign (`-` or `+`), the file, and the line.
+        counted: Vec<(char, String, usize)>,
+    },
+    /// The lines of the statement print under a different statement.
+    See {
+        /// The statement under which they print.
+        target: usize,
+        /// Their places: `FILE:LINES`, with `old` before an old place.
+        places: Vec<String>,
+    },
+    /// A flag of the statement.
+    Flag(String),
+}
+
+impl ReviewData {
+    /// The text of the view: the head, the contents, and the code under each statement.
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.frame() + &self.body()
+    }
+
+    /// The frame of the view: the head and the contents, with no code.
+    #[must_use]
+    pub fn frame(&self) -> String {
+        let head = ReviewData::lines(self.head.iter());
+        let contents = ReviewData::lines(self.steps.iter().flat_map(|step| &step.contents));
+        format!("{head}\ncontents:\n{contents}")
+    }
+
+    /// Lines, each with a line break after it.
+    fn lines<'a>(list: impl Iterator<Item = &'a String>) -> String {
+        list.fold(String::new(), |mut text, line| {
+            let _ = writeln!(text, "{line}");
+            text
+        })
+    }
+
+    /// The code part of the view: each step with its statements.
+    fn body(&self) -> String {
+        self.steps.iter().map(ReviewStep::text).collect()
+    }
+}
+
+impl ReviewStep {
+    fn text(&self) -> String {
+        let head = self.text.as_ref().map_or_else(String::new, |text| format!("\nstep \"{text}\"\n"));
+        head + &self.statements.iter().map(ReviewStatement::text).collect::<String>()
+    }
+}
+
+impl ReviewStatement {
+    fn text(&self) -> String {
+        let pad = "  ".repeat(self.depth);
+        let label = format!("[{}] ", self.number);
+        let scopes = self.scopes.iter().map(|line| format!("{line}\n"));
+        let head = self.head.iter().enumerate().map(|(k, line)| {
+            let mark = if k == 0 { label.clone() } else { " ".repeat(label.len()) };
+            format!("{pad}{mark}{line}\n")
+        });
+        let indent = " ".repeat(pad.len() + label.len());
+        let outline = self.outline.iter().map(|item| {
+            let doc = item.doc.as_ref().map_or_else(String::new, |doc| format!("  {doc}"));
+            format!("{indent}  {} {}  {}-{}{doc}\n", item.kind, item.name, item.lines.0, item.lines.1)
+        });
+        let title = (!self.outline.is_empty()).then(|| format!("{indent}outline:\n"));
+        scopes
+            .chain(head)
+            .chain(title)
+            .chain(outline)
+            .chain(self.blocks.iter().map(ReviewBlock::text))
+            .collect()
+    }
+}
+
+impl ReviewBlock {
+    /// The text of the block. The code lines print with no indent that each of them has; the
+    /// marks print in a column when the lines have more than one statement.
+    fn text(&self) -> String {
+        let pad = " ".repeat(self.indent);
+        let place = self.place.as_ref().map_or_else(String::new, |place| format!("{pad}{}\n", place.text()));
+        let codes = self.lines.iter().filter_map(|line| match line {
+            ReviewLine::Code { text, marks, .. } => Some((text, marks)),
+            _ => None,
+        });
+        let margin = codes
+            .clone()
+            .filter(|(text, _)| !text.trim().is_empty())
+            .map(|(text, _)| text.len() - text.trim_start().len())
+            .min()
+            .unwrap_or(0);
+        let all: BTreeSet<usize> = codes.clone().flat_map(|(_, marks)| marks.iter().copied()).collect();
+        let marks = |marks: &[usize]| {
+            marks.iter().fold(String::new(), |mut text, stmt| {
+                let _ = write!(text, "[{stmt}]");
+                text
+            })
+        };
+        let width = codes.map(|(_, list)| marks(list).chars().count()).max().unwrap_or(0);
+        let lines: String = self
+            .lines
+            .iter()
+            .map(|line| match line {
+                ReviewLine::Code {
+                    side,
+                    line,
+                    text,
+                    marks: list,
+                    ..
+                } => {
+                    let code = text.get(margin..).unwrap_or(text.trim_start()).trim_end();
+                    let mark = if all.len() < 2 {
+                        String::new()
+                    } else {
+                        format!(" {:<width$}", marks(list))
+                    };
+                    format!("{pad}{}{line:>5}{mark}  {code}\n", side.sign())
+                }
+                ReviewLine::Gap => format!("{pad}       …\n"),
+                ReviewLine::Note(text) | ReviewLine::Fold { text, .. } | ReviewLine::Same { text, .. } => format!("{pad}       {text}\n"),
+                ReviewLine::See { target, places } => format!("{pad}see [{target}]: {}\n", places.join(", ")),
+                ReviewLine::Flag(flag) => format!("{pad}! {flag}\n"),
+            })
+            .collect();
+        place + &lines
+    }
+}
+
+impl ReviewPlace {
+    /// The text of the place line with no indent.
+    #[must_use]
+    pub fn text(&self) -> String {
+        let (old, new) = (self.old.as_deref().unwrap_or("-"), self.new.as_deref().unwrap_or("-"));
+        match self.kind {
+            PlaceKind::Added => format!("+ {new}"),
+            PlaceKind::Removed => format!("- {old}"),
+            PlaceKind::Moved => format!("moved {old} -> {new}"),
+            PlaceKind::Copied => format!("copied {old} -> {new}"),
+            PlaceKind::File => new.to_string(),
+            PlaceKind::Changed => Self::pair(old, new),
+        }
+    }
+
+    /// The two places of a pair: one path when the two sides have the same file and label.
+    fn pair(old: &str, new: &str) -> String {
+        let split = |place: &str| -> (String, String, String) {
+            let (at, path) = place.split_once(' ').unwrap_or((place, ""));
+            let (file, lines) = at.rsplit_once(':').unwrap_or((at, ""));
+            (file.to_string(), lines.to_string(), path.to_string())
+        };
+        let ((ofile, olines, opath), (nfile, nlines, npath)) = (split(old), split(new));
+        if ofile == nfile && opath == npath {
+            format!("{ofile}:{olines} -> {nlines} {npath}")
+        } else {
+            format!("{old} -> {new}")
+        }
+    }
+}
+
+impl LineSide {
+    /// The sign of the side: `-`, `+`, or a space.
+    #[must_use]
+    pub fn sign(self) -> char {
+        match self {
+            LineSide::Old => '-',
+            LineSide::New => '+',
+            LineSide::Both => ' ',
+        }
+    }
+
+    /// The side of a sign.
+    pub(crate) fn of(sign: char) -> LineSide {
+        match sign {
+            '-' => LineSide::Old,
+            '+' => LineSide::New,
+            _ => LineSide::Both,
+        }
+    }
+}
