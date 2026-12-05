@@ -8,16 +8,6 @@ use crate::notes::{Note, NoteRule, Notes};
 const ONE_SENTENCE: usize = 40;
 
 impl Notes<'_> {
-    /// The line of each step in the intent file, in the order of the steps: the line of each
-    /// `step "` at the start of a line.
-    fn step_lines(&self) -> Vec<usize> {
-        let lines = self.text.lines().enumerate();
-        lines
-            .filter(|(_, line)| line.trim_start().starts_with("step \""))
-            .map(|(at, _)| at + 1)
-            .collect()
-    }
-
     fn step_note(line: usize, text: String) -> Note {
         Note {
             rule: NoteRule::StepText,
@@ -41,8 +31,7 @@ impl Notes<'_> {
     /// Rule 7: (a) a step whose text equals the text of an earlier step after one word goes or
     /// changes; (b) a step with more than `ONE_SENTENCE` statements and a text of one sentence.
     pub(crate) fn step_texts(&self) -> Vec<Note> {
-        let lines = self.step_lines();
-        let line = |step: usize| lines.get(step).copied().unwrap_or(0);
+        let line = |step: usize| self.step_lines[step];
         let words = self
             .steps
             .iter()
@@ -83,13 +72,13 @@ impl Notes<'_> {
         })
     }
 
-    /// The count of the sentences of a text: a `.`, `;`, `?`, or `!` that ends the text or that
-    /// a space follows ends one.
-    fn sentences(text: &str) -> usize {
-        let ends = text
-            .trim_end()
+    /// The count of the sentences of a text: an end mark (`.`, `;`, `?`, `!`) with a space after
+    /// it ends a sentence, and the end of the text ends the last one.
+    pub(crate) fn sentences(text: &str) -> usize {
+        let text = text.trim();
+        let inner = text
             .char_indices()
-            .filter(|(at, c)| matches!(c, '.' | ';' | '?' | '!') && text[at + c.len_utf8()..].chars().next().is_none_or(char::is_whitespace));
-        ends.count().max(usize::from(!text.trim().is_empty()))
+            .filter(|(at, c)| matches!(c, '.' | ';' | '?' | '!') && text[at + c.len_utf8()..].starts_with(char::is_whitespace));
+        inner.count() + usize::from(!text.is_empty())
     }
 }

@@ -144,7 +144,12 @@ impl Verdict<'_> {
     /// The result line: `result: EQUAL: …`, `result: COARSE: …`, or `result: NOT EQUAL: …`.
     #[must_use]
     pub fn result_line(&self) -> &str {
-        self.report().lines().rfind(|line| line.starts_with("result: ")).unwrap_or_default()
+        Verdict::last_result(self.report())
+    }
+
+    /// The last line of a report that starts with `result: `.
+    fn last_result(report: &str) -> &str {
+        report.lines().rfind(|line| line.starts_with("result: ")).unwrap_or_default()
     }
 
     /// Each answer that makes the file not accepted, in full: a false statement or a
@@ -349,7 +354,7 @@ impl Verdict<'_> {
                 _ => Vec::new(),
             };
             let text = &self.checked.text;
-            let line = text.lines().rfind(|line| line.starts_with("result: ")).unwrap_or_default();
+            let line = Verdict::last_result(text);
             let at = text.rfind(line).filter(|_| !line.is_empty() && !notes.is_empty());
             let report = at.map_or_else(
                 || text.clone(),

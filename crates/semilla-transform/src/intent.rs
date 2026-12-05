@@ -250,6 +250,7 @@ pub(crate) enum Entry {
     Step {
         /// The sentence of the step.
         text: String,
+        line: usize,
         body: Vec<Entry>,
     },
     Stmt(Stmt),
@@ -535,7 +536,8 @@ impl Parser {
                 let (text, next) = self.string(i + 1)?;
                 let text = text.line();
                 let (body, end) = self.body(next)?;
-                Ok((Entry::Step { text, body }, end))
+                let line = self.line(i);
+                Ok((Entry::Step { text, line, body }, end))
             }
             _ if STARTS.contains(&word.as_str()) => self.stmt(i, word),
             _ => Err(format!("an entry expected ({}), found {}", STARTS.join(", "), self.found(i))),

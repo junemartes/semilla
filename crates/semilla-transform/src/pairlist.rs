@@ -87,7 +87,7 @@ impl Frame<'_> {
     fn walk(&self, entry: &Entry, holder: &Holder, out: &mut BTreeMap<usize, Statement>) {
         let mut inner = holder.clone();
         let body = match entry {
-            Entry::Step { text, body } => {
+            Entry::Step { text, body, .. } => {
                 inner.step.clone_from(text);
                 body.as_slice()
             }

@@ -8,7 +8,7 @@
 //! 4. a run of old code that one statement removes and a different statement writes again;
 //! 5. a new name under a `…` that the intent file does not name;
 //! 6. three or more statements of one step with one shape;
-//! 7. a step text that repeats, names what its step does not touch, or is short for its size.
+//! 7. a step text that repeats or is short for its size.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -32,7 +32,7 @@ pub enum NoteRule {
     HiddenName,
     /// Three or more statements of one step have one shape.
     OneShape,
-    /// A step text repeats, names what its step does not touch, or is short for its size.
+    /// A step text repeats or is short for its size.
     StepText,
 }
 
@@ -94,6 +94,8 @@ pub(crate) struct Notes<'a> {
     pub(crate) stmts: BTreeMap<usize, Stated<'a>>,
     /// The text of each step, in the order of the file.
     pub(crate) steps: Vec<String>,
+    /// The line of each step in the intent file.
+    pub(crate) step_lines: Vec<usize>,
 }
 
 impl Effects {
@@ -192,6 +194,7 @@ impl<'a> Notes<'a> {
             effects: Effects::of(pairs),
             stmts: BTreeMap::new(),
             steps: Vec::new(),
+            step_lines: Vec::new(),
         };
         let within = Within {
             step: None,
@@ -206,8 +209,9 @@ impl<'a> Notes<'a> {
 
     fn walk(&mut self, entry: &'a Entry, within: Within) {
         let (body, within) = match entry {
-            Entry::Step { text, body } => {
+            Entry::Step { text, line, body } => {
                 self.steps.push(text.clone());
+                self.step_lines.push(*line);
                 let step = Some(self.steps.len() - 1);
                 (body.as_slice(), Within { step, ..within })
             }

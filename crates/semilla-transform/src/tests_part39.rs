@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::files::Files;
 use crate::mapping::Mapping;
-use crate::notes::NoteRule;
+use crate::notes::{NoteRule, Notes};
 
 /// Two trees with one file `src/lib.rs`.
 struct Lib {
@@ -150,6 +150,31 @@ fn the_result_line_counts_the_notes() {
     assert!(report.contains("0 files differ; 1 quality note\n"), "{report}");
     assert!(
         report.contains("quality notes: 1 (a note does not change the result)\n  note: step text: step at intent line 1:"),
+        "{report}"
+    );
+}
+
+#[test]
+fn the_end_of_a_text_ends_its_last_sentence() {
+    assert_eq!(Notes::sentences("Do A. Do B"), 2);
+    assert_eq!(Notes::sentences("Do A. Do B."), 2);
+    assert_eq!(Notes::sentences("Do A; then do B. "), 2);
+    assert_eq!(Notes::sentences("Do A"), 1);
+    assert_eq!(Notes::sentences("Version 1.5 of A."), 1);
+    assert_eq!(Notes::sentences("  "), 0);
+}
+
+#[test]
+fn a_step_note_names_the_line_of_its_step() {
+    let lib = Lib::of(
+        "fn a() -> u8 {\n    1\n}\n\nfn b() -> u8 {\n    2\n}\n",
+        "fn a() -> u8 {\n    3\n}\n\nfn b() -> u8 {\n    4\n}\n",
+    );
+    let (_, report) = lib.rules(
+        "\n// The two values.\nstep \"The value changes.\" {\n    replace { 1 } => { 3 }\n}\n\nstep \"The value changes.\" {\n    replace { 2 } => { 4 }\n}\n",
+    );
+    assert!(
+        report.contains("note: step text: step at intent line 3: the steps at intent lines 7 have"),
         "{report}"
     );
 }
