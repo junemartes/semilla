@@ -155,10 +155,10 @@ pub struct ChangeSetSummary {
     /// [R152-5] Each statement of each step with a tree intent file, with its lines and its
     /// judgment: the first view of the change set.
     pub statements: Vec<crate::statements::StatementView>,
-    /// [R152-7] The head of the review of each step with quality notes: the count of the notes
-    /// and each note on a step.
+    /// [R152-7] The quality notes of each step with notes: the step, the count of the notes, and
+    /// each note with its statement.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub review_notes: Vec<String>,
+    pub review_notes: Vec<crate::statements::StepNotes>,
     pub groups: Vec<GroupSummary>,
 }
 

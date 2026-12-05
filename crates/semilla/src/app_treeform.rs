@@ -99,7 +99,7 @@ impl App {
             path: file.path.clone(),
             result: verdict.result_line().to_string(),
             statements: review.numbers(),
-            review: review.folds(),
+            review: review.review(),
             notes,
             notes_line,
             frame,

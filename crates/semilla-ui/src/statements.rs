@@ -6,7 +6,7 @@
 use serde::Serialize;
 
 use semilla_core::treeform::TreeForm;
-use semilla_core::treereview::{OutlineItem, ReviewRow, StatementReview};
+use semilla_core::treereview::{OutlineItem, ReviewNote, ReviewRow, StatementReview};
 
 /// One statement of a step with its lines and its judgment.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -36,6 +36,16 @@ pub struct StatementView {
     pub notes: Vec<String>,
 }
 
+/// [R152-7] The quality notes of one step.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct StepNotes {
+    pub step: usize,
+    /// The head line of the notes: their count, as the library prints it.
+    pub head: String,
+    /// Each note with its statement; a note on a step has no statement.
+    pub notes: Vec<ReviewNote>,
+}
+
 impl StatementView {
     /// The statements of each step of the report, in the order of the steps.
     #[must_use]
@@ -52,14 +62,20 @@ impl StatementView {
             .collect()
     }
 
-    /// [R152-7] The count of the quality notes of each step and each note on a step.
+    /// [R152-7] The quality notes of each step with notes, in the order of the steps.
     #[must_use]
-    pub fn notes(report: &semilla_core::Report) -> Vec<String> {
+    pub fn notes(report: &semilla_core::Report) -> Vec<StepNotes> {
         report
             .steps
             .iter()
-            .filter_map(|step| step.tree.as_ref())
-            .flat_map(|form| form.notes_head().into_iter().chain(form.notes_of(None)).map(str::to_string))
+            .filter_map(|step| {
+                let form = step.tree.as_ref()?;
+                Some(StepNotes {
+                    step: step.step,
+                    head: form.notes_head()?.to_string(),
+                    notes: form.notes.clone(),
+                })
+            })
             .collect()
     }
 

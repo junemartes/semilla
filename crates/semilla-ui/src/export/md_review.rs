@@ -31,9 +31,26 @@ impl<'r> MdReview<'r> {
                     form: step.tree.as_ref()?,
                 })
             })
-            .filter(|review| !review.form.statements_view().is_empty())
+            .filter(|review| !review.form.statements_view().is_empty() || review.form.review_message().is_some())
             .collect()
     }
+
+    /// True when the part "Review by statement" has content: a step with a stored review or
+    /// with the line of a step with no stored review.
+    pub(super) fn any(model: &'r Model) -> bool {
+        !MdReview::steps(model).is_empty()
+    }
+}
+
+/// One line of the contents of a step: the sentence of a step, or a statement with its link.
+enum Contents {
+    Step(String),
+    Statement {
+        anchor: String,
+        label: String,
+        /// The counts of the own lines in parentheses; `None` with no counts.
+        counts: Option<String>,
+    },
 }
 
 impl MdReview<'_> {
@@ -61,11 +78,31 @@ impl MdReview<'_> {
         }
     }
 
-    /// The head lines of the step: the count of the notes, each note on a step, and the head of
-    /// the view.
+    /// The head lines of the step: the count of the notes, each note on a step, the head of the
+    /// view, and the line of a step with no stored review.
     fn head(&self) -> Vec<String> {
         let notes = self.form.notes_head().into_iter().chain(self.form.notes_of(None)).map(str::to_string);
-        notes.chain(self.form.view_head().iter().cloned()).collect()
+        notes
+            .chain(self.form.view_head().iter().cloned())
+            .chain(self.form.review_message().map(str::to_string))
+            .collect()
+    }
+
+    /// The contents of the step: the sentence of each step of the file before its first
+    /// statement, and each statement with its link and its counts.
+    fn contents(&self) -> Vec<Contents> {
+        self.form
+            .statements_view()
+            .iter()
+            .flat_map(|statement| {
+                let step = statement.step_line().map(Contents::Step);
+                step.into_iter().chain([Contents::Statement {
+                    anchor: self.anchor(statement.number),
+                    label: format!("[{}] {}", statement.number, statement.summary),
+                    counts: (!statement.counts.is_empty()).then(|| format!("({})", statement.counts)),
+                }])
+            })
+            .collect()
     }
 
     fn title(&self) -> String {
@@ -76,22 +113,7 @@ impl MdReview<'_> {
         let _ = writeln!(out, "### {}\n", md(&self.title()));
         out.push_str(&fence("text", &self.head().join("\n"), ""));
         out.push_str("\nContents:\n\n");
-        self.form.statements_view().iter().for_each(|statement| {
-            if let Some(step) = &statement.step {
-                let _ = writeln!(out, "- step {}", md(&semilla_core::text::quoted(step)));
-            }
-            let counts = if statement.counts.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", md(&statement.counts))
-            };
-            let _ = writeln!(
-                out,
-                "  - [{}](#{}){counts}",
-                code(&format!("[{}] {}", statement.number, statement.summary)),
-                self.anchor(statement.number)
-            );
-        });
+        out.push_str(&self.contents().iter().map(Contents::markdown).collect::<String>());
         out.push('\n');
         self.form.statements_view().iter().for_each(|statement| self.statement(out, statement));
         out.push_str(&fence("text", &self.form.tail().join("\n"), ""));
@@ -106,9 +128,8 @@ impl MdReview<'_> {
     /// One statement: its step and scopes, its heading with its anchor, the rest of its text,
     /// its outline, its lines, its judgment, and its notes.
     fn statement(&self, out: &mut String, statement: &StatementReview) {
-        let step = statement.step.iter().map(|step| format!("step {}", semilla_core::text::quoted(step)));
-        step.chain(statement.scopes.iter().cloned()).for_each(|line| {
-            let _ = writeln!(out, "**{}**\n", md(&line));
+        statement.before_lines().iter().for_each(|line| {
+            let _ = writeln!(out, "**{}**\n", md(line));
         });
         let _ = writeln!(out, "<a id=\"{}\"></a>\n", self.anchor(statement.number));
         let _ = writeln!(out, "#### {}\n", code(&format!("[{}] {}", statement.number, statement.title())));
@@ -153,16 +174,7 @@ impl MdReview<'_> {
     fn write_html(&self, out: &mut String) {
         let _ = writeln!(out, "<h3>{}</h3>", esc(&self.title()));
         let _ = writeln!(out, "<pre>{}</pre>", esc_block(&self.head().join("\n")));
-        let items = self.form.statements_view().iter().fold(String::new(), |mut items, statement| {
-            let _ = writeln!(
-                items,
-                "<li><a href=\"#{}\"><code>{}</code></a> {}</li>",
-                self.anchor(statement.number),
-                esc(&format!("[{}] {}", statement.number, statement.summary)),
-                esc(&statement.counts)
-            );
-            items
-        });
+        let items: String = self.contents().iter().map(Contents::html).collect();
         let _ = writeln!(out, "<ul class=\"contents\">\n{items}</ul>");
         self.form
             .statements_view()
@@ -173,9 +185,8 @@ impl MdReview<'_> {
 
     /// One statement in HTML: the parts of [`MdReview::statement`]; a side colors a line.
     fn statement_html(&self, out: &mut String, statement: &StatementReview) {
-        let step = statement.step.iter().map(|step| format!("step {}", semilla_core::text::quoted(step)));
-        step.chain(statement.scopes.iter().cloned()).for_each(|line| {
-            let _ = writeln!(out, "<p><b>{}</b></p>", esc(&line));
+        statement.before_lines().iter().for_each(|line| {
+            let _ = writeln!(out, "<p><b>{}</b></p>", esc(line));
         });
         let _ = writeln!(
             out,
@@ -215,6 +226,30 @@ impl MdReview<'_> {
         let notes: Vec<String> = self.form.notes_of(Some(statement.number)).map(str::to_string).collect();
         if !notes.is_empty() {
             super::html_list(out, "notes", &notes);
+        }
+    }
+}
+
+impl Contents {
+    /// The line in the Markdown contents: a step at the top, a statement under it.
+    fn markdown(&self) -> String {
+        match self {
+            Contents::Step(step) => format!("- {}\n", md(step)),
+            Contents::Statement { anchor, label, counts } => {
+                let counts = counts.as_ref().map_or_else(String::new, |counts| format!(" {}", md(counts)));
+                format!("  - [{}](#{anchor}){counts}\n", code(label))
+            }
+        }
+    }
+
+    /// The item in the HTML contents.
+    fn html(&self) -> String {
+        match self {
+            Contents::Step(step) => format!("<li>{}</li>\n", esc(step)),
+            Contents::Statement { anchor, label, counts } => {
+                let counts = counts.as_ref().map_or_else(String::new, |counts| format!(" {}", esc(counts)));
+                format!("<li><a href=\"#{anchor}\"><code>{}</code></a>{counts}</li>\n", esc(label))
+            }
         }
     }
 }

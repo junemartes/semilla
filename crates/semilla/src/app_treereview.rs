@@ -3,15 +3,11 @@
 //! (`Verdict::review_data`), and the quality notes of the file (`Verdict::notes`). The library
 //! prints each line; this module copies the fields of its data and prints nothing.
 
-use semilla_core::treereview::{FoldReview, OutlineItem, ReviewFold, ReviewNote, ReviewRow, RowKind, RowSide, StatementReview};
+use semilla_core::treereview::{FoldReview, Folds, OutlineItem, Review, ReviewNote, ReviewRow, RowKind, RowSide, StatementReview};
 use semilla_transform::{LineSide, PlaceKind, ReviewData, ReviewLine, ReviewStatement, ReviewStep, Verdict, ViewFold};
 
-/// The folds of the view, each with its stored name.
-const FOLDS: [(ReviewFold, ViewFold); 3] = [
-    (ReviewFold::Removed, ViewFold::Removed),
-    (ReviewFold::Carried, ViewFold::Carried),
-    (ReviewFold::Large, ViewFold::Large),
-];
+/// The message of a check whose result gives no review view.
+const NO_VIEW: &str = "the review by statement is not stored: the check gives no review view";
 
 /// The review of one accepted verdict.
 pub(crate) struct StoredReview<'v, 'a> {
@@ -23,9 +19,21 @@ pub(crate) struct StoredReview<'v, 'a> {
 struct Body(Vec<String>);
 
 impl StoredReview<'_, '_> {
-    /// The review of each fold of the view.
-    pub(crate) fn folds(&self) -> Vec<FoldReview> {
-        FOLDS.iter().filter_map(|(fold, view)| self.fold(*fold, *view)).collect()
+    /// [R152-1] The review of each fold of the view, or the message of a print of the library
+    /// that does not cut into the prints of its statements.
+    pub(crate) fn review(&self) -> Review {
+        match self.folds() {
+            Ok(folds) => Review::Folds(Box::new(folds)),
+            Err(message) => Review::NotCut(message),
+        }
+    }
+
+    fn folds(&self) -> Result<Folds, String> {
+        Ok(Folds {
+            removed: self.fold(ViewFold::Removed)?,
+            carried: self.fold(ViewFold::Carried)?,
+            large: self.fold(ViewFold::Large)?,
+        })
     }
 
     /// The number of each statement of the view, in the order of the numbers.
@@ -36,7 +44,8 @@ impl StoredReview<'_, '_> {
     }
 
     /// [R152-7] The quality notes of the file, each as the library prints it, and the head line
-    /// of the notes (their count).
+    /// of the notes (their count). The library gives the head line only in the block of
+    /// [`Verdict::notes_text`]: the library must give a print of the head line alone.
     pub(crate) fn notes(&self) -> (Vec<ReviewNote>, String) {
         let notes = self
             .verdict
@@ -50,27 +59,20 @@ impl StoredReview<'_, '_> {
         (notes, self.verdict.notes_text().lines().next().unwrap_or_default().to_string())
     }
 
-    /// [R152-10] The view of `semilla step`: the head line of the notes and each note on a step,
-    /// the frame, then the print of each statement and its notes. With no note, the text of
-    /// [`Verdict::review`].
+    /// [R152-10] The view of `semilla step`: the lines of [`TreeForm::view_lines`] of the
+    /// review of the verdict. With no note, the text of [`Verdict::review`].
+    ///
+    /// [`TreeForm::view_lines`]: semilla_core::treeform::TreeForm::view_lines
     pub(crate) fn step_view(&self) -> Option<String> {
         let (notes, notes_line) = self.notes();
         let form = semilla_core::treeform::TreeForm {
             frame: self.verdict.frame()?,
-            review: vec![self.fold(ReviewFold::Removed, ViewFold::Removed)?],
+            review: self.review(),
             notes,
             notes_line,
             ..semilla_core::treeform::TreeForm::default()
         };
-        let statements = form.statements_view().iter().flat_map(|statement| {
-            let notes = form
-                .notes_of(Some(statement.number))
-                .map(|note| format!("{}{note}", " ".repeat(statement.indent)));
-            statement.print.iter().cloned().chain(notes)
-        });
-        let after = form.view_after().iter().cloned();
-        let lines: Vec<String> = form.head_lines().into_iter().chain(statements).chain(after).collect();
-        Some(lines.iter().fold(String::new(), |mut text, line| {
+        Some(form.view_lines().iter().fold(String::new(), |mut text, line| {
             text.push_str(line);
             text.push('\n');
             text
@@ -80,19 +82,14 @@ impl StoredReview<'_, '_> {
     /// The review with the folds of `view`. The print of each statement is the run of lines of
     /// the text of the library (with its escapes) that the print of its data has: the text is
     /// the frame, then each step and each statement in their order.
-    fn fold(&self, fold: ReviewFold, view: ViewFold) -> Option<FoldReview> {
-        let (data, text) = (self.verdict.review_data(view)?, self.verdict.review_with(view)?);
-        let mut printed = Printed {
-            lines: text.lines().skip(data.frame().lines().count()),
-            before: Vec::new(),
-            step: None,
-        };
-        let statements = data.steps.iter().flat_map(|step| printed.step(step)).collect();
-        Some(FoldReview {
-            fold,
+    fn fold(&self, view: ViewFold) -> Result<FoldReview, String> {
+        let data = self.verdict.review_data(view).ok_or(NO_VIEW)?;
+        let text = self.verdict.review_with(view).ok_or(NO_VIEW)?;
+        let (statements, after) = Cut::of(&data)?.apply(text.lines().skip(data.frame().lines().count()).collect())?;
+        Ok(FoldReview {
             head: data.head,
             statements,
-            after: printed.before.into_iter().chain(printed.lines.map(str::to_string)).collect(),
+            after,
         })
     }
 
@@ -107,6 +104,8 @@ impl StoredReview<'_, '_> {
             summary: statement.summary.clone(),
             counts: statement.counts.clone(),
             depth: statement.depth,
+            // The library gives the indent of the lines under a statement only on each of its
+            // blocks: the library must give it on the statement (`ReviewStatement::indent`).
             indent: 2 * statement.depth + format!("[{}] ", statement.number).len(),
             print,
             outline: statement
@@ -126,7 +125,8 @@ impl StoredReview<'_, '_> {
 
     /// Each line under a statement with its print. The print of a statement ends with one line
     /// for each place and each line of its blocks, in their order, each after the indent of its
-    /// block: the print of a row is that line with no indent.
+    /// block: the print of a row is that line with no indent. The library gives no public print
+    /// of one line of a block with its escapes: the library must give a print of one block.
     fn rows(statement: &ReviewStatement, print: &[String]) -> Vec<ReviewRow> {
         let rows: Vec<(usize, ReviewRow)> = statement
             .blocks
@@ -201,42 +201,105 @@ impl StoredReview<'_, '_> {
     }
 }
 
-/// The lines of the text of the library after its frame that no statement has taken yet, the
-/// lines of the steps before the next statement, and the sentence of the last step whose first
+/// One part of the print of the library after its frame: the head of a step (its sentence),
+/// or one statement.
+enum Part<'d> {
+    Step(Option<&'d str>),
+    Statement(&'d ReviewStatement),
+}
+
+/// The parts of the print of the library after its frame, in the order of the print, each with
+/// the count of the lines of its own print.
+struct Cut<'d> {
+    parts: Vec<(Part<'d>, usize)>,
+}
+
+impl<'d> Cut<'d> {
+    /// The parts of the print of `data`. An error when the prints of the parts, each alone, do
+    /// not join into the print of `data` after its frame.
+    fn of(data: &'d ReviewData) -> Result<Cut<'d>, String> {
+        let parts: Vec<(Part<'d>, Body)> = data
+            .steps
+            .iter()
+            .flat_map(|step| {
+                let head = Body::of(ReviewStep {
+                    text: step.text.clone(),
+                    ..ReviewStep::default()
+                });
+                let statements = step.statements.iter().map(|statement| {
+                    let own = Body::of(ReviewStep {
+                        statements: vec![statement.clone()],
+                        ..ReviewStep::default()
+                    });
+                    (Part::Statement(statement), own)
+                });
+                std::iter::once((Part::Step(step.text.as_deref()), head)).chain(statements)
+            })
+            .collect();
+        let text = data.text();
+        let print: Vec<&str> = text[data.frame().len()..].lines().collect();
+        let joined: Vec<&str> = parts.iter().flat_map(|(_, body)| &body.0).map(String::as_str).collect();
+        if joined != print {
+            return Err(Cut::error(print.len(), joined.len()));
+        }
+        Ok(Cut {
+            parts: parts.into_iter().map(|(part, body)| (part, body.0.len())).collect(),
+        })
+    }
+
+    /// Cuts `lines`, the lines of the text of the library after its frame, into the print of
+    /// each statement and the lines after the last statement. An error when the count of the
+    /// lines is not the count of the lines of the parts.
+    fn apply(self, lines: Vec<&str>) -> Result<(Vec<StatementReview>, Vec<String>), String> {
+        let count: usize = self.parts.iter().map(|(_, count)| count).sum();
+        if lines.len() != count {
+            return Err(Cut::error(lines.len(), count));
+        }
+        let mut printed = Printed {
+            lines: lines.into_iter(),
+            before: Vec::new(),
+            step: None,
+        };
+        let statements = self.parts.iter().filter_map(|(part, count)| printed.part(part, *count)).collect();
+        Ok((statements, printed.before))
+    }
+
+    /// The message of a print that does not cut into its parts.
+    fn error(print: usize, parts: usize) -> String {
+        format!(
+            "the review by statement is not stored: the print of the library has {print} lines after its frame, and the prints of its steps and statements do not give these lines ({parts} lines)"
+        )
+    }
+}
+
+/// The lines of the text of the library after its frame that no part has taken yet, the lines
+/// of the steps before the next statement, and the sentence of the last step whose first
 /// statement has not come yet.
-struct Printed<I> {
-    lines: I,
+struct Printed<'t> {
+    lines: std::vec::IntoIter<&'t str>,
     before: Vec<String>,
     step: Option<String>,
 }
 
-impl<'t, I: Iterator<Item = &'t str>> Printed<I> {
-    /// The statements of one step. The lines of the sentence of the step print before the next
-    /// statement: a step with no statement gives its lines to the statement after it.
-    fn step(&mut self, step: &ReviewStep) -> Vec<StatementReview> {
-        let head = Body::of(ReviewStep {
-            text: step.text.clone(),
-            ..ReviewStep::default()
-        });
-        let lines: Vec<String> = self.lines.by_ref().take(head.len()).map(str::to_string).collect();
-        self.before.extend(lines);
-        if step.text.is_some() {
-            self.step.clone_from(&step.text);
+impl Printed<'_> {
+    /// The next `count` lines of the text as the print of `part`. The lines of the head of a
+    /// step print before the next statement: a step with no statement gives its lines to the
+    /// statement after it.
+    fn part(&mut self, part: &Part<'_>, count: usize) -> Option<StatementReview> {
+        let lines = self.lines.by_ref().take(count).map(str::to_string);
+        match part {
+            Part::Step(text) => {
+                self.before.extend(lines);
+                if let Some(text) = text {
+                    self.step = Some((*text).to_string());
+                }
+                None
+            }
+            Part::Statement(statement) => {
+                let print = std::mem::take(&mut self.before).into_iter().chain(lines).collect();
+                Some(StoredReview::statement(statement, print, self.step.take()))
+            }
         }
-        step.statements.iter().map(|statement| self.statement(statement)).collect()
-    }
-
-    /// One statement with its print: the lines before it and the lines of the print of its data.
-    fn statement(&mut self, statement: &ReviewStatement) -> StatementReview {
-        let own = Body::of(ReviewStep {
-            statements: vec![statement.clone()],
-            ..ReviewStep::default()
-        });
-        let print = std::mem::take(&mut self.before)
-            .into_iter()
-            .chain(self.lines.by_ref().take(own.len()).map(str::to_string))
-            .collect();
-        StoredReview::statement(statement, print, self.step.take())
     }
 }
 
@@ -250,69 +313,8 @@ impl Body {
         let (text, frame) = (data.text(), data.frame());
         Body(text[frame.len()..].lines().map(str::to_string).collect())
     }
-
-    fn len(&self) -> usize {
-        self.0.len()
-    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The trees of a step whose code lines start with `[3]` and with `+ `.
-    fn files(text: &str) -> semilla_transform::Files {
-        semilla_transform::Files::from_texts([("src/lib.rs".to_string(), text.to_string())].into())
-    }
-
-    #[test]
-    fn each_statement_has_the_print_of_the_library_and_each_line_its_data() {
-        let old = files("pub fn f() -> [u8; 1] {\n    [2]\n}\n");
-        let new = files("pub fn f() -> [u8; 1] {\n    [3]\n}\n\npub fn g() -> i32 {\n    1\n    + 2\n}\n");
-        let text = "step \"Raise f, add g.\" {\n    file \"src/lib.rs\" {\n        rewrite { [2] } => { [3] }\n        add fn g after { pub fn f … }\n    }\n}\n";
-        let verdict = semilla_transform::Mapping { old: &old, new: &new, text }.check();
-        assert!(verdict.accepted(), "{}", verdict.result_line());
-        let review = StoredReview { verdict: &verdict };
-        let folds = review.folds();
-        assert_eq!(
-            folds.iter().map(|fold| fold.fold).collect::<Vec<_>>(),
-            [ReviewFold::Removed, ReviewFold::Carried, ReviewFold::Large]
-        );
-        // [R152-1] The prints of the statements are the lines of the view after its frame.
-        let view = verdict.review().unwrap_or_default();
-        let frame = verdict.frame().unwrap_or_default();
-        let printed: Vec<&str> = folds[0]
-            .statements
-            .iter()
-            .flat_map(|statement| &statement.print)
-            .map(String::as_str)
-            .collect();
-        assert_eq!(printed, view.lines().skip(frame.lines().count()).collect::<Vec<_>>(), "{view}");
-        assert_eq!(review.numbers(), [1, 2]);
-        // [R152-10] With no note, the view of the step is the view of the library.
-        assert_eq!(verdict.notes(), &[]);
-        assert_eq!(review.step_view(), verdict.review());
-        assert_eq!(folds[0].statements[0].step.as_deref(), Some("Raise f, add g."));
-        assert_eq!(folds[0].statements[1].step, None);
-        // [R152-5] Each field of a line comes from the data: a line whose text starts with `[3]`
-        // or with `+ ` keeps its text, and its marks are the statements of the data.
-        let code: Vec<(&str, usize, &[usize], Option<RowSide>)> = folds[0]
-            .statements
-            .iter()
-            .flat_map(|statement| &statement.lines)
-            .filter(|row| row.kind == RowKind::Code)
-            .map(|row| (row.text.as_str(), row.line, row.marks.as_slice(), row.side))
-            .collect();
-        assert!(code.contains(&("    [3]", 2, &[1][..], Some(RowSide::New))), "{code:?}");
-        assert!(code.contains(&("    [2]", 2, &[1][..], Some(RowSide::Old))), "{code:?}");
-        assert!(code.contains(&("    + 2", 7, &[2][..], Some(RowSide::New))), "{code:?}");
-        // Each row has the print of its line in its block: the place line first.
-        let rows = &folds[0].statements[0].lines;
-        assert_eq!(rows[0].kind, RowKind::Place);
-        assert!(
-            rows.iter()
-                .all(|row| folds[0].statements[0].print.iter().any(|line| line.ends_with(&row.print))),
-            "{rows:?}"
-        );
-    }
-}
+#[path = "app_treereview_tests.rs"]
+mod tests;

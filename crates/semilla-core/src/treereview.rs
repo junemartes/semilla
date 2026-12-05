@@ -22,7 +22,6 @@ pub enum ReviewFold {
 /// The review of a step with one fold of the view.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoldReview {
-    pub fold: ReviewFold,
     /// The lines of the head of the view: the counts of files, statements, and lines, and the
     /// flags.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -33,6 +32,50 @@ pub struct FoldReview {
     /// statement after it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<String>,
+}
+
+/// The review of a step with each fold of the view.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folds {
+    pub removed: FoldReview,
+    pub carried: FoldReview,
+    pub large: FoldReview,
+}
+
+impl Folds {
+    /// The review with the fold `fold`.
+    #[must_use]
+    pub fn get(&self, fold: ReviewFold) -> &FoldReview {
+        match fold {
+            ReviewFold::Removed => &self.removed,
+            ReviewFold::Carried => &self.carried,
+            ReviewFold::Large => &self.large,
+        }
+    }
+}
+
+/// [R152-1] The stored review of a step with a tree intent file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Review {
+    /// A step that an older version stored: it has no review of its statements.
+    #[default]
+    Missing,
+    /// The review of each fold of the view.
+    Folds(Box<Folds>),
+    /// The print of the library does not cut into the prints of its statements: the message.
+    NotCut(String),
+}
+
+/// [R152-3] The line of a stored step with no review of its statements.
+pub const MISSING: &str = "the stored step has no review of its statements (an older version stored it): check the step again";
+
+impl Review {
+    /// True for a step that an older version stored.
+    #[must_use]
+    pub fn is_missing(&self) -> bool {
+        matches!(self, Review::Missing)
+    }
 }
 
 /// One statement of the review view.
@@ -165,29 +208,62 @@ impl StatementReview {
     }
 }
 
+impl StatementReview {
+    /// The lines that the reports print before the heading of the statement: the sentence of
+    /// its step and the header line of each of its scopes.
+    #[must_use]
+    pub fn before_lines(&self) -> Vec<String> {
+        self.step_line().into_iter().chain(self.scopes.iter().cloned()).collect()
+    }
+
+    /// The line of the sentence of the step, on the first statement of a step with a sentence.
+    #[must_use]
+    pub fn step_line(&self) -> Option<String> {
+        self.step.as_ref().map(|step| format!("step {}", crate::text::quoted(step)))
+    }
+}
+
 impl crate::treeform::TreeForm {
-    /// The statements of the review that the readers print: the first stored fold.
+    /// The stored review of the fold that the readers print; `None` with no stored review.
+    fn fold_review(&self) -> Option<&FoldReview> {
+        match &self.review {
+            Review::Folds(folds) => Some(folds.get(self.fold)),
+            Review::Missing | Review::NotCut(_) => None,
+        }
+    }
+
+    /// The statements of the review that the readers print.
     #[must_use]
     pub fn statements_view(&self) -> &[StatementReview] {
-        self.review.first().map_or(&[], |review| review.statements.as_slice())
+        self.fold_review().map_or(&[], |review| review.statements.as_slice())
     }
 
-    /// The lines of the print after the last statement of the first stored fold.
+    /// The lines of the print after the last statement.
     #[must_use]
     pub fn view_after(&self) -> &[String] {
-        self.review.first().map_or(&[], |review| review.after.as_slice())
+        self.fold_review().map_or(&[], |review| review.after.as_slice())
     }
 
-    /// The lines of the head of the view of the first stored fold.
+    /// The lines of the head of the view.
     #[must_use]
     pub fn view_head(&self) -> &[String] {
-        self.review.first().map_or(&[], |review| review.head.as_slice())
+        self.fold_review().map_or(&[], |review| review.head.as_slice())
     }
 
-    /// [R152-3] Puts the review of `fold` first, so that each reader prints it.
+    /// [R152-3] The line in place of the statements of a step with no stored review: [`MISSING`],
+    /// or the message of a print that does not cut into its statements.
+    #[must_use]
+    pub fn review_message(&self) -> Option<&str> {
+        match &self.review {
+            Review::Missing => Some(MISSING),
+            Review::NotCut(message) => Some(message),
+            Review::Folds(_) => None,
+        }
+    }
+
+    /// [R152-3] Selects the fold of the review that each reader prints.
     pub fn show_fold(&mut self, fold: ReviewFold) {
-        let at = self.review.iter().position(|review| review.fold == fold).unwrap_or_default();
-        self.review.rotate_left(at);
+        self.fold = fold;
     }
 
     /// [R152-7] The notes of the statement `number`, or with `None` the notes on a step.
@@ -214,6 +290,23 @@ impl crate::treeform::TreeForm {
             .chain(self.notes_of(None))
             .map(str::to_string)
             .chain(self.frame.lines().map(str::to_string))
+            .collect()
+    }
+
+    /// [R152-10] The view of the step: the lines of the head, then the print of each statement
+    /// with its judgment and its notes, then the lines after the last statement. A step with no
+    /// stored review has its message in place of the statements.
+    #[must_use]
+    pub fn view_lines(&self) -> Vec<String> {
+        let statements = self
+            .statements_view()
+            .iter()
+            .flat_map(|statement| statement.print.iter().cloned().chain(self.after_lines(statement)));
+        self.head_lines()
+            .into_iter()
+            .chain(self.review_message().map(str::to_string))
+            .chain(statements)
+            .chain(self.view_after().iter().cloned())
             .collect()
     }
 

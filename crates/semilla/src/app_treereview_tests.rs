@@ -1,0 +1,153 @@
+use super::*;
+
+/// The trees of a step whose code lines start with `[3]` and with `+ `.
+fn files(text: &str) -> semilla_transform::Files {
+    semilla_transform::Files::from_texts([("src/lib.rs".to_string(), text.to_string())].into())
+}
+
+/// The stored review of each fold of an accepted verdict.
+fn folds(review: &StoredReview<'_, '_>) -> Folds {
+    match review.review() {
+        Review::Folds(folds) => *folds,
+        other => panic!("no review: {other:?}"),
+    }
+}
+
+#[test]
+fn each_statement_has_the_print_of_the_library_and_each_line_its_data() {
+    let old = files("pub fn f() -> [u8; 1] {\n    [2]\n}\n");
+    let new = files("pub fn f() -> [u8; 1] {\n    [3]\n}\n\npub fn g() -> i32 {\n    1\n    + 2\n}\n");
+    let text = "step \"Raise f, add g.\" {\n    file \"src/lib.rs\" {\n        rewrite { [2] } => { [3] }\n        add fn g after { pub fn f … }\n    }\n}\n";
+    let verdict = semilla_transform::Mapping { old: &old, new: &new, text }.check();
+    assert!(verdict.accepted(), "{}", verdict.result_line());
+    let review = StoredReview { verdict: &verdict };
+    let folds = folds(&review);
+    let folds = [folds.removed, folds.carried, folds.large];
+    // [R152-1] The prints of the statements are the lines of the view after its frame.
+    let view = verdict.review().unwrap_or_default();
+    let frame = verdict.frame().unwrap_or_default();
+    let printed: Vec<&str> = folds[0]
+        .statements
+        .iter()
+        .flat_map(|statement| &statement.print)
+        .map(String::as_str)
+        .collect();
+    assert_eq!(printed, view.lines().skip(frame.lines().count()).collect::<Vec<_>>(), "{view}");
+    assert_eq!(review.numbers(), [1, 2]);
+    // [R152-10] With no note, the view of the step is the view of the library.
+    assert_eq!(verdict.notes(), &[]);
+    assert_eq!(review.step_view(), verdict.review());
+    assert_eq!(folds[0].statements[0].step.as_deref(), Some("Raise f, add g."));
+    assert_eq!(folds[0].statements[1].step, None);
+    // [R152-5] Each field of a line comes from the data: a line whose text starts with `[3]`
+    // or with `+ ` keeps its text, and its marks are the statements of the data.
+    let code: Vec<(&str, usize, &[usize], Option<RowSide>)> = folds[0]
+        .statements
+        .iter()
+        .flat_map(|statement| &statement.lines)
+        .filter(|row| row.kind == RowKind::Code)
+        .map(|row| (row.text.as_str(), row.line, row.marks.as_slice(), row.side))
+        .collect();
+    assert!(code.contains(&("    [3]", 2, &[1][..], Some(RowSide::New))), "{code:?}");
+    assert!(code.contains(&("    [2]", 2, &[1][..], Some(RowSide::Old))), "{code:?}");
+    assert!(code.contains(&("    + 2", 7, &[2][..], Some(RowSide::New))), "{code:?}");
+    // Each row has the print of its line in its block: the place line first.
+    let rows = &folds[0].statements[0].lines;
+    assert_eq!(rows[0].kind, RowKind::Place);
+    assert!(
+        rows.iter()
+            .all(|row| folds[0].statements[0].print.iter().any(|line| line.ends_with(&row.print))),
+        "{rows:?}"
+    );
+}
+
+/// The old and the new trees of two files: a changed fn, a new fn, a fn that moves to a
+/// different file with a change, and a removed fn.
+fn four_kinds() -> (semilla_transform::Files, semilla_transform::Files) {
+    let tree = |lib: &str, x: &str| {
+        semilla_transform::Files::from_texts([("src/lib.rs".to_string(), lib.to_string()), ("src/x.rs".to_string(), x.to_string())].into())
+    };
+    (
+        tree(
+            "pub fn f() -> i32 {\n    1\n}\n\npub fn h() -> i32 {\n    2\n}\n\npub fn gone() -> i32 {\n    3\n}\n",
+            "pub fn k() {}\n",
+        ),
+        tree(
+            "pub fn f() -> i32 {\n    10\n}\n\npub fn g() -> i32 {\n    let a = 1;\n    a + 1\n}\n",
+            "pub fn k() {}\n\npub fn h() -> i32 {\n    5\n}\n",
+        ),
+    )
+}
+
+/// An intent file with two steps: a `move` with an inner statement and a `remove`, then a
+/// `replace` and an `add` of two lines.
+const FOUR_KINDS: &str = "step \"Move h, remove gone.\" {\n    file \"src/lib.rs\" {\n        move { pub fn h … } to file \"src/x.rs\" {\n            replace { 2 } => { 5 }\n        }\n        remove fn gone\n    }\n}\nstep \"Change f, add g.\" {\n    file \"src/lib.rs\" {\n        replace { 1 } => { 10 }\n        add fn g after { pub fn f … }\n    }\n}\n";
+
+#[test]
+fn the_print_of_each_statement_is_the_print_of_the_library_of_that_statement_alone() {
+    let (old, new) = four_kinds();
+    let verdict = semilla_transform::Mapping {
+        old: &old,
+        new: &new,
+        text: FOUR_KINDS,
+    }
+    .check();
+    assert!(verdict.accepted(), "{:#?}", verdict.answers());
+    let folds = folds(&StoredReview { verdict: &verdict });
+    [ViewFold::Removed, ViewFold::Carried, ViewFold::Large]
+        .into_iter()
+        .zip([&folds.removed, &folds.carried, &folds.large])
+        .for_each(|(view, fold)| {
+            let data = verdict.review_data(view).unwrap_or_default();
+            let statements: Vec<&ReviewStatement> = data.steps.iter().flat_map(|step| &step.statements).collect();
+            assert_eq!(statements.len(), 5, "{data:#?}");
+            assert_eq!(fold.statements.len(), statements.len(), "{fold:#?}");
+            fold.statements.iter().zip(statements).for_each(|(stored, statement)| {
+                // The lines of the step head come first on the first statement of a step.
+                let step = stored.step.as_ref().map_or(0, |_| 2);
+                let alone = Body::of(ReviewStep {
+                    statements: vec![statement.clone()],
+                    ..ReviewStep::default()
+                });
+                assert_eq!(stored.print[step..], alone.0, "statement {}: {stored:#?}", statement.number);
+                let head = format!("{}[{}] {}", "  ".repeat(statement.depth), statement.number, statement.head[0]);
+                assert_eq!(stored.print[step + statement.scopes.len()], head, "{stored:#?}");
+            });
+        });
+    let kinds: Vec<&str> = folds.removed.statements.iter().map(StatementReview::title).collect();
+    assert_eq!(kinds.len(), 5, "{kinds:?}");
+    assert!(
+        kinds[0].starts_with("move {") && kinds[1].starts_with("replace") && kinds[2].starts_with("remove fn gone"),
+        "{kinds:?}"
+    );
+    assert!(kinds[3].starts_with("replace") && kinds[4].starts_with("add fn g"), "{kinds:?}");
+    assert_eq!(
+        folds
+            .removed
+            .statements
+            .iter()
+            .map(|statement| statement.step.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("Move h, remove gone."), None, None, Some("Change f, add g."), None]
+    );
+}
+
+#[test]
+fn a_cut_with_a_wrong_count_is_an_error() {
+    let (old, new) = four_kinds();
+    let verdict = semilla_transform::Mapping {
+        old: &old,
+        new: &new,
+        text: FOUR_KINDS,
+    }
+    .check();
+    let data = verdict.review_data(ViewFold::Removed).unwrap_or_default();
+    let text = verdict.review_with(ViewFold::Removed).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().skip(data.frame().lines().count()).collect();
+    assert!(Cut::of(&data).and_then(|cut| cut.apply(lines.clone())).is_ok());
+    // One line more or one line less than the parts have is an error with one message.
+    let more: Vec<&str> = lines.iter().copied().chain(["extra"]).collect();
+    let error = Cut::of(&data).and_then(|cut| cut.apply(more)).map(|_| ()).unwrap_err();
+    assert!(error.starts_with("the review by statement is not stored: "), "{error}");
+    assert!(Cut::of(&data).and_then(|cut| cut.apply(lines[1..].to_vec())).is_err());
+}

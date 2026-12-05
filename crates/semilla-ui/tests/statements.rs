@@ -10,7 +10,7 @@ use tower::ServiceExt;
 
 use semilla_core::treeform::TreeForm;
 use semilla_core::treejudge::{Judgment, StatementJudgment};
-use semilla_core::treereview::{FoldReview, OutlineItem, ReviewNote, ReviewRow, RowKind, RowSide, StatementReview};
+use semilla_core::treereview::{FoldReview, Folds, OutlineItem, Review, ReviewNote, ReviewRow, RowKind, RowSide, StatementReview};
 use semilla_ui::UiData;
 use semilla_ui::fixture::demo_data;
 
@@ -83,11 +83,14 @@ fn form() -> TreeForm {
     };
     TreeForm {
         frame: "review: 1 files; 2 statements\n\ncontents:\n".into(),
-        review: vec![FoldReview {
-            head: vec!["review: 1 files; 2 statements".into()],
-            statements: vec![first, second],
-            ..FoldReview::default()
-        }],
+        review: Review::Folds(Box::new(Folds {
+            removed: FoldReview {
+                head: vec!["review: 1 files; 2 statements".into()],
+                statements: vec![first, second],
+                ..FoldReview::default()
+            },
+            ..Folds::default()
+        })),
         notes: vec![ReviewNote {
             statement: Some(2),
             text: "note: hidden name: statement 2 (intent line 3): f".into(),
@@ -166,8 +169,38 @@ async fn the_changeset_data_gives_each_statement_with_its_lines_and_its_judgment
     assert_eq!(statements[1]["outline"][0]["name"], "f");
     assert_eq!(
         changeset["review_notes"],
-        serde_json::json!(["quality notes: 1 (a note does not change the result)"])
+        serde_json::json!([{
+            "step": 1,
+            "head": "quality notes: 1 (a note does not change the result)",
+            "notes": [{ "statement": 2, "text": "note: hidden name: statement 2 (intent line 3): f" }]
+        }])
     );
+}
+
+#[test]
+fn each_note_of_the_ui_data_has_its_step_and_its_statement() {
+    let mut data = data();
+    let mut second = form();
+    second.notes = vec![ReviewNote {
+        statement: None,
+        text: "note: step text: step at intent line 1: short".into(),
+    }];
+    data.report.steps[1].tree = Some(second);
+    let notes = semilla_ui::statements::StatementView::notes(&data.report);
+    let seen: Vec<(usize, Option<usize>, &str)> = notes
+        .iter()
+        .flat_map(|step| step.notes.iter().map(move |note| (step.step, note.statement, note.text.as_str())))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (1, Some(2), "note: hidden name: statement 2 (intent line 3): f"),
+            (2, None, "note: step text: step at intent line 1: short"),
+        ]
+    );
+    // Negative: a step with no note has no entry.
+    data.report.steps[1].tree = Some(TreeForm { notes: Vec::new(), ..form() });
+    assert_eq!(semilla_ui::statements::StatementView::notes(&data.report).len(), 1);
 }
 
 #[test]
@@ -206,7 +239,7 @@ fn the_markdown_has_each_statement_with_its_lines_in_a_diff_block() {
     let review = &md[md.find("## Review by statement").expect("the review part")..];
     for text in [
         "quality notes: 1 (a note does not change the result)\nreview: 1 files; 2 statements",
-        "  - [`[1] rename fetch => load`](#step-1-statement-1) (changed -1 +1)",
+        "Contents:\n\n- step \"Use load.\"\n  - [`[1] rename fetch => load`](#step-1-statement-1) (changed -1 +1)",
         "<a id=\"step-1-statement-2\"></a>\n\n#### `[2] add file \"src/b.rs\"`",
         "```diff\nsrc/lib.rs:3 -> src/util.rs:4 fn twice\n-    3  fetch(a).unwrap()\n+    4 [1][2]  load(a).expect(\"e\")\n",
         "Judgment: 1 body: 1 with equal compiled code, 0 with a compiled difference",
@@ -229,7 +262,7 @@ fn the_html_report_has_the_review_by_statement_from_the_same_data() {
     let html = semilla_ui::export::render_html(&data());
     let review = &html[html.find("<h2 id=\"statements\">Review by statement</h2>").expect("the review part")..];
     for text in [
-        "<a href=\"#statements\">Review by statement</a>",
+        "<li>step &quot;Use load.&quot;</li>\n<li><a href=\"#step-1-statement-1\"><code>[1] rename fetch =&gt; load</code></a> (changed -1 +1)</li>",
         "<h4 id=\"step-1-statement-1\"><code>[1] rename fetch =&gt; load</code></h4>",
         "<span class=\"del\">-    3  fetch(a).unwrap()\n</span>",
         "<span class=\"add\">+    4 [1][2]  load(a).expect(&quot;e&quot;)\n</span>",
@@ -238,9 +271,27 @@ fn the_html_report_has_the_review_by_statement_from_the_same_data() {
         "<details><summary class=\"muted\">2 lines</summary>",
         "<li>note: hidden name: statement 2 (intent line 3): f</li>",
     ] {
-        assert!(html.contains(text), "{text}\n{review}");
+        assert!(review.contains(text), "{text}\n{review}");
     }
+    assert!(html.contains("<a href=\"#statements\">Review by statement</a>"), "{html}");
     assert!(html.find("Review by statement</h2>") < html.find("id=\"groups\""), "{html}");
     // Negative: data with no tree intent file has no part of the review by statement.
     assert!(!semilla_ui::export::render_html(&demo_data()).contains("Review by statement"));
+}
+
+#[test]
+fn the_link_to_the_review_shows_only_with_a_part_that_has_content() {
+    let mut data = data();
+    let mut empty = form();
+    empty.review = Review::Folds(Box::default());
+    data.report.steps[0].tree = Some(empty);
+    let html = semilla_ui::export::render_html(&data);
+    assert!(!html.contains("Review by statement"), "{html}");
+    // A step of an older version has the line that says to check it again, and the link.
+    let mut old = form();
+    old.review = Review::Missing;
+    data.report.steps[0].tree = Some(old);
+    let html = semilla_ui::export::render_html(&data);
+    assert!(html.contains("<a href=\"#statements\">Review by statement</a>"), "{html}");
+    assert!(html.contains(semilla_core::treereview::MISSING), "{html}");
 }

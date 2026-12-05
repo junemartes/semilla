@@ -388,15 +388,16 @@
   // [R152-5] Each statement of a step with a tree intent file: its head, the lines of the view
   // under it as the library prints them (the side of a line colors it; the file and the number
   // of a line come from its data), the outline of a new file, its judgment, and its notes.
-  // [R152-7] The count of the notes and each note on a step come first.
+  // [R152-7] The count of the notes of a step and each note on the step come after its head.
   function renderStatements(list, notes) {
     const section = h('section', { class: 'statements' }, h('h3', {}, 'Review by statement'));
-    if (notes && notes.length) section.appendChild(h('pre', { class: 'notes' }, notes.join('\n')));
     let step = null;
     for (const st of list) {
       if (st.step !== step) {
         step = st.step;
         section.appendChild(h('h4', {}, 'Step ' + step));
+        const own = (notes || []).find((item) => item.step === step);
+        if (own) section.appendChild(h('pre', { class: 'notes' }, [own.head].concat(own.notes.filter((note) => note.statement == null).map((note) => note.text)).join('\n')));
       }
       const lines = st.lines.map((line) => h('div', {
         class: 'line' + (line.kind !== 'code' ? ' note' : line.side === 'new' ? ' add' : line.side === 'old' ? ' del' : ''),

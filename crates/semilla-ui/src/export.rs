@@ -158,7 +158,7 @@ pub fn render_html(data: &UiData) -> String {
     } else {
         "<a href=\"#uncovered\">Uncovered changes</a>"
     };
-    let statements = if model.report().steps.iter().any(|step| step.tree.is_some()) {
+    let statements = if MdReview::any(&model) {
         "<a href=\"#statements\">Review by statement</a>"
     } else {
         ""

@@ -32,9 +32,12 @@ pub struct TreeForm {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<TreeStatement>,
     /// [R152-1] The review of each statement from the data of the library, for each fold of
-    /// the view. The readers print the first one.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub review: Vec<crate::treereview::FoldReview>,
+    /// the view.
+    #[serde(default, skip_serializing_if = "crate::treereview::Review::is_missing")]
+    pub review: crate::treereview::Review,
+    /// [R152-3] The fold of the review that the readers print.
+    #[serde(skip)]
+    pub fold: crate::treereview::ReviewFold,
     /// [R152-7] The quality notes of the intent file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<crate::treereview::ReviewNote>,
@@ -84,21 +87,11 @@ impl TreeForm {
             .collect()
     }
 
-    /// [R152-2] The review of the step: the count of the notes and the frame of the view (the
-    /// head and the contents), then for each statement the print of the library, its judgment,
-    /// and its notes, then the line of the map check. No indent.
+    /// [R152-2] The review of the step: the lines of [`TreeForm::view_lines`], then the line of
+    /// the map check. No indent.
     #[must_use]
     pub fn review_lines(&self) -> Vec<String> {
-        let statements = self
-            .statements_view()
-            .iter()
-            .flat_map(|statement| statement.print.iter().cloned().chain(self.after_lines(statement)));
-        self.head_lines()
-            .into_iter()
-            .chain(statements)
-            .chain(self.view_after().iter().cloned())
-            .chain(self.tail())
-            .collect()
+        self.view_lines().into_iter().chain(self.tail()).collect()
     }
 
     /// [R152-2] The judgment of the statement `number`; `None` with no compiled level.
@@ -300,20 +293,21 @@ mod tests {
 
     #[test]
     fn the_review_puts_the_judgment_and_the_notes_under_the_print_of_each_statement() {
-        use crate::treereview::{FoldReview, ReviewNote};
+        use crate::treereview::{FoldReview, Folds, Review, ReviewNote};
+        let removed = FoldReview {
+            statements: vec![
+                statement(
+                    1,
+                    Some("One."),
+                    &["", "step \"One.\"", "  [1] rewrite { 2 } => { 3 }", "      +    2  x(3)"],
+                ),
+                statement(2, None, &["  [2] add fn b", "      +    6  fn b() {}"]),
+            ],
+            ..FoldReview::default()
+        };
         let form = TreeForm {
             frame: "review: 1 files; 2 statements\n\ncontents:\nstep \"One.\"\n".into(),
-            review: vec![FoldReview {
-                statements: vec![
-                    statement(
-                        1,
-                        Some("One."),
-                        &["", "step \"One.\"", "  [1] rewrite { 2 } => { 3 }", "      +    2  x(3)"],
-                    ),
-                    statement(2, None, &["  [2] add fn b", "      +    6  fn b() {}"]),
-                ],
-                ..FoldReview::default()
-            }],
+            review: Review::Folds(Box::new(Folds { removed, ..Folds::default() })),
             notes: vec![
                 ReviewNote {
                     statement: Some(2),
@@ -363,5 +357,43 @@ mod tests {
         assert_eq!(lines.iter().filter(|line| line.contains("judgment:")).count(), 1, "{lines:#?}");
         let plain = TreeForm { notes: Vec::new(), ..form };
         assert_eq!(plain.review_lines().first().map(String::as_str), Some("review: 1 files; 2 statements"));
+    }
+
+    #[test]
+    fn each_fold_prints_its_own_review_and_a_step_with_no_review_prints_one_line() {
+        use crate::treereview::{FoldReview, Folds, MISSING, Review, ReviewFold};
+        let fold = |line: &str| FoldReview {
+            statements: vec![statement(1, None, &[line])],
+            ..FoldReview::default()
+        };
+        let form = TreeForm {
+            frame: "review: 1 files; 1 statements\n".into(),
+            review: Review::Folds(Box::new(Folds {
+                removed: fold("  [1] removed"),
+                carried: fold("  [1] carried"),
+                large: fold("  [1] large"),
+            })),
+            ..TreeForm::default()
+        };
+        // [R152-3] Each fold of the command prints the review of that fold.
+        let shown: Vec<String> = [ReviewFold::Removed, ReviewFold::Carried, ReviewFold::Large]
+            .into_iter()
+            .flat_map(|fold| {
+                let mut form = form.clone();
+                form.show_fold(fold);
+                form.view_lines().into_iter().skip(1)
+            })
+            .collect();
+        assert_eq!(shown, ["  [1] removed", "  [1] carried", "  [1] large"]);
+        // A step of an older version has no review: one line says to check it again.
+        let old: TreeForm = serde_json::from_str(r#"{"path":"p","result":"r","frame":"review: 1 files\n","changed_lines":1}"#).unwrap();
+        assert_eq!(old.view_lines(), ["review: 1 files", MISSING]);
+        assert_eq!(old.statements_view(), &[]);
+        // A print that does not cut into its statements gives its message and no statement.
+        let wrong = TreeForm {
+            review: Review::NotCut("the message".into()),
+            ..form
+        };
+        assert_eq!(wrong.view_lines(), ["review: 1 files; 1 statements", "the message"]);
     }
 }
