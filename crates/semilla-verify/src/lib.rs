@@ -1702,7 +1702,13 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
         }
     }
     // [R112.1-4] A made body that follows its item is no compared body of its own.
-    let (bodies, followers) = followers::Followers::split(bodies);
+    // [R153-1] A made body of an item whose attributes a statement changes is a body of its own.
+    let tree_map = oracle.tree_map(step);
+    let attributes = followers::Attributes {
+        trees: [input.before, input.after],
+        map: tree_map.as_ref(),
+    };
+    let (bodies, followers) = followers::Followers::split(bodies, &attributes);
     let body_index = checks::BodyIndex::new(&bodies, input.after, input.before);
 
     // The data of the property claims: the local calls (syntax), and the MIR facts (phase 2).
