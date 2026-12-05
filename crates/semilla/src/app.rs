@@ -2482,6 +2482,13 @@ impl App {
                 .collect(),
             None => Vec::new(),
         };
+        // [R146-1] [R144-8] The head tree differs from the tree of the last step only in its
+        // formatting when the check of the library accepts the empty mapping, as for each tree of
+        // a session.
+        let head_formatting_only = set.steps.last().is_some_and(|last| {
+            self.tree_difference(&last.tree_after, &set.head_tree)
+                .is_ok_and(|difference| difference.is_none())
+        });
         let (mut report, mut outcomes, started, cache) = std::thread::scope(|scope| -> Result<_> {
             if let (Some(normal), false) = (&normal, to_build.is_empty()) {
                 scope.spawn(move || {
@@ -2506,6 +2513,7 @@ impl App {
                 Options {
                     require_groups,
                     derive_edits: true,
+                    head_formatting_only,
                 },
             );
             Ok((report, outcomes, started, cache))
@@ -2610,33 +2618,14 @@ impl App {
         report.warnings.extend(self.tool_warnings());
         let text_span = semilla_core::tasks::span("the text and the change tree of a check");
         let text = format!("{}{}", semilla_verify::views::text_report(&report.steps), summary_line(&report));
-        let (base, head) = (
-            self.shared_workspace(&set.base_tree).unwrap_or_default(),
-            self.shared_workspace(&set.head_tree).unwrap_or_default(),
-        );
-        let empty = semilla_syntax::Workspace::default();
-        let step_trees: Vec<(&semilla_syntax::Workspace, &semilla_syntax::Workspace)> = set
-            .steps
-            .iter()
-            .map(|s| {
-                (
-                    cache.get(&s.tree_before).map_or(&empty, |ws| &**ws),
-                    cache.get(&s.tree_after).map_or(&empty, |ws| &**ws),
-                )
-            })
-            .collect();
-        // [R142-4] The change tree of a change set whose steps each have a tree intent file is the
-        // tree of the files: no syntax diff of Semilla.
+        // [R142-4] [R144-7] The change tree of a change set is the tree of the tree intent files of
+        // its steps: no syntax diff of Semilla. Each stored step has a file (R144-1).
         let forms: Vec<(usize, &semilla_core::treeform::TreeForm)> = report
             .steps
             .iter()
             .filter_map(|step| step.tree.as_ref().map(|form| (step.step, form)))
             .collect();
-        let mut tree = if !forms.is_empty() && forms.len() == set.steps.len() {
-            semilla_core::treeform::FormTree { forms }.tree()
-        } else {
-            semilla_verify::views::change_tree_with(&outcomes, &head, &base, &step_trees)
-        };
+        let mut tree = semilla_core::treeform::FormTree { forms }.tree();
         if let Some(note) = &report.build_code {
             // The tree of one step has no step numbers on its nodes.
             let lone = match set.steps.as_slice() {
@@ -2886,12 +2875,28 @@ impl App {
         let mut flows: Vec<FlowGraph> = Vec::new();
         let mut sources = BTreeMap::new();
         // The flow view of a function uses the head tree, so it shows the final names. The statuses
-        // come from one diff from the base tree to the head tree (brief 5f, D3): a statement path
-        // of an early step can name a different statement in the head tree.
+        // come from one map from the base tree to the head tree: a statement path of an early step
+        // can name a different statement in the head tree.
         let head_ws = self.shared_workspace(&set.head_tree).unwrap_or_default();
         let base_ws = self.shared_workspace(&set.base_tree).unwrap_or_default();
-        let finals = semilla_verify::views::final_edits(&result.outcomes, &base_ws, &head_ws);
-        for (item, (statuses, removed)) in semilla_verify::views::final_flow_inputs(&finals) {
+        // [R144-7] That map is the composition of the maps of the steps: the origins of the
+        // tokens of the new tree of each tree intent file.
+        let origins = set
+            .steps
+            .iter()
+            .filter_map(|step| {
+                step.agent
+                    .tree_intent
+                    .as_ref()
+                    .map(|file| self.tree_form(step, file).map(|checked| checked.4))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let net = semilla_verify::views::NetMap {
+            steps: origins.iter().map(|origins| &**origins).collect(),
+            base: &base_ws,
+            head: &head_ws,
+        };
+        for (item, (statuses, removed)) in net.flow_inputs() {
             if let Some(flow) = head_ws
                 .items
                 .get(&item)
@@ -2900,7 +2905,7 @@ impl App {
                 flows.push(flow);
             }
         }
-        for (key, (old, new)) in semilla_verify::views::final_sources(&finals, &base_ws, &head_ws) {
+        for (key, (old, new)) in net.sources() {
             sources.insert(key, semilla_ui::SourcePair { before: old, after: new });
         }
         // The source of the anchor of each fact, in the trees of its own step (D2). A statement

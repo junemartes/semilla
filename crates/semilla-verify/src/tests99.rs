@@ -84,6 +84,7 @@ fn the_check_with_shared_workspaces_gives_the_result_of_the_check_with_copies() 
     let options = Options {
         require_groups: false,
         derive_edits: true,
+        head_formatting_only: false,
     };
     let (copied, _) = verify_changeset(&set, &mut |tree| Ok((*trees[tree]).clone()), &mut (&WithNames, &NoOracle), options);
     let mut kept = Kept::default();
@@ -115,6 +116,7 @@ fn the_check_of_a_step_puts_its_name_records_into_its_own_copy() {
     let options = Options {
         require_groups: false,
         derive_edits: true,
+        head_formatting_only: false,
     };
     // The check sets the names of the workspaces that it gets (the control of the test).
     let (before, after) = ((*trees["a"]).clone(), (*trees["b"]).clone());

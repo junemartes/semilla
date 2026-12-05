@@ -1251,37 +1251,9 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
     derive_edits: bool,
     guessed: &joint::OpaqueBases<'a, B::Store>,
 ) -> StepOutcome {
-    // Design 38.3: an item that gets a twin keeps its key for the twin with its text.
-    let twins = semilla_core::timing::phase("the identity pairs of the trees", || identity::twin_keys(input.before, input.after));
-    let input = match &twins {
-        Some((before, after, _)) => &StepInput {
-            step: input.step,
-            before,
-            after,
-        },
-        None => input,
-    };
-    // Design 59, part C, and R72.1-1 (part a): the twins of one path pair by the one matcher.
-    let (twin_trees, mut twin_moves) =
-        semilla_core::timing::phase("the identity pairs of the trees", || identity::twin_pairs(input.before, input.after));
-    if let Some((_, _, listed)) = &twins {
-        twin_moves.extend(listed.iter().cloned());
-    }
+    let (rekeyed, twin_moves) = Rekey { input }.trees();
     let twin_moves = twin_moves.as_slice();
-    let input = match &twin_trees {
-        Some((before, after)) => &StepInput {
-            step: input.step,
-            before,
-            after,
-        },
-        None => input,
-    };
-    // R70.2-1 (d): an impl keeps its key when the text of its trait path changes and the compiler
-    // gives the same trait and self type.
-    let trait_pairs = semilla_core::timing::phase("the identity pairs of the trees", || {
-        identity::trait_path_pairs(input.before, input.after)
-    });
-    let input = match &trait_pairs {
+    let input = match &rekeyed {
         Some((before, after)) => &StepInput {
             step: input.step,
             before,
@@ -1373,6 +1345,40 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
     // [R106.23-1] The map check, after the classes of the compiled differences.
     semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut outcome));
     outcome
+}
+
+/// The re-key of the items of the two trees of a step with no tree intent file.
+struct Rekey<'i, 's, 'a> {
+    input: &'i StepInput<'s, 'a>,
+}
+
+impl Rekey<'_, '_, '_> {
+    /// The two trees with their new item keys, `None` when no key changes, and the twin pairs.
+    /// [R144-9] The items and the bodies of a step with a tree intent file pair by the rules of
+    /// design 148 and 149 only: Semilla re-keys no item of its two trees. Design 38.3 and R70.2-1
+    /// (d) hold only for a step with no tree intent file.
+    fn trees(&self) -> (Option<(Workspace, Workspace)>, Vec<identity::TwinPair>) {
+        let input = self.input;
+        if input.step.agent.tree_intent.is_some() {
+            return (None, Vec::new());
+        }
+        let phase = "the identity pairs of the trees";
+        // Design 38.3: an item that gets a twin keeps its key for the twin with its text.
+        let (mut trees, listed) = match semilla_core::timing::phase(phase, || identity::twin_keys(input.before, input.after)) {
+            Some((before, after, listed)) => (Some((before, after)), listed),
+            None => (None, Vec::new()),
+        };
+        // Design 59, part C, and R72.1-1 (part a): the twins of one path pair by the one matcher.
+        let (before, after) = trees.as_ref().map_or((input.before, input.after), |(before, after)| (before, after));
+        let (twin_trees, mut moves) = semilla_core::timing::phase(phase, || identity::twin_pairs(before, after));
+        moves.extend(listed);
+        trees = twin_trees.or(trees);
+        // R70.2-1 (d): an impl keeps its key when the text of its trait path changes and the
+        // compiler gives the same trait and self type.
+        let (before, after) = trees.as_ref().map_or((input.before, input.after), |(before, after)| (before, after));
+        let trait_trees = semilla_core::timing::phase(phase, || identity::trait_path_pairs(before, after));
+        (trait_trees.or(trees), moves)
+    }
 }
 
 /// [R119-5] The compare of the expanded code of the step, when the step has the records.
@@ -4464,6 +4470,10 @@ pub struct Options {
     pub require_groups: bool,
     /// Derive a fact for each edit with no claim (design 24.2).
     pub derive_edits: bool,
+    /// [R146-1] True when the head tree differs from the tree of the last step only in its
+    /// formatting: the check of the library accepts the empty mapping from the one tree to the
+    /// other. The caller runs that check, as for each tree of a session.
+    pub head_formatting_only: bool,
 }
 
 /// Checks a full change set. `load` gives the workspace of a git tree.
@@ -4632,12 +4642,8 @@ pub fn verify_changeset_shared(
         }
     }
     if !set.steps.is_empty() && previous_tree != set.head_tree && !set.head_tree.is_empty() {
-        // A difference in formatting only is allowed: the syntax diff ignores whitespace, but not
-        // comments.
-        let same = load(&previous_tree)
-            .and_then(|last| Ok((last, load(&set.head_tree)?)))
-            .is_ok_and(|(last, head)| semilla_syntax::diff(&last, &head, &semilla_syntax::Renames::default()).is_empty());
-        if same {
+        // [R146-1] A difference in formatting only is allowed.
+        if options.head_formatting_only {
             report
                 .warnings
                 .push("the head tree differs from the last step only in formatting".to_string());
