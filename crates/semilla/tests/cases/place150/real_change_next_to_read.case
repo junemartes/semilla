@@ -1,0 +1,107 @@
+note: R150-1 control: the step changes the build script and a literal in a body that also reads `env!("CARGO_MANIFEST_DIR")`; the real change stays a compiled difference of its statement; the body that only reads the place has equal compiled code
+must_match: map check: 1 compiled difference\(s\): 1 in a statement
+must_not_match: `place::root` \(
+command: verify
+=== both Cargo.toml
+[package]
+name = "place"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+=== old build.rs
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+}
+=== new build.rs
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=PLACE_FLAG");
+}
+=== old src/lib.rs
+pub fn root() -> &'static str {
+    env!("CARGO_MANIFEST_DIR")
+}
+
+pub fn root_size() -> usize {
+    env!("CARGO_MANIFEST_DIR").len() + 1
+}
+=== new src/lib.rs
+pub fn root() -> &'static str {
+    env!("CARGO_MANIFEST_DIR")
+}
+
+pub fn root_size() -> usize {
+    env!("CARGO_MANIFEST_DIR").len() + 2
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The size of the root adds 2, and the build script runs again when PLACE_FLAG changes." {
+    add { println!("cargo:rerun-if-env-changed=PLACE_FLAG"); }
+    in fn root_size { replace { 1 } => { 2 } }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The size of the root adds 2, and the build script runs again when PLACE_FLAG changes."
+  [1] add { println!("cargo:rerun-if-env-changed=PLACE_FLAG"); }  (new 1)
+  [2] replace { 1 } => { 2 }  (changed -1 +1)
+
+step "The size of the root adds 2, and the build script runs again when PLACE_FLAG changes."
+  [1] add { println!("cargo:rerun-if-env-changed=PLACE_FLAG"); }
+      + build.rs:3 fn main
+      +    3  println!("cargo:rerun-if-env-changed=PLACE_FLAG");
+  in fn root_size
+    [2] replace { 1 } => { 2 }
+        src/lib.rs:6 -> 6 fn root_size
+        -    6  env!("CARGO_MANIFEST_DIR").len() + 1
+        +    6  env!("CARGO_MANIFEST_DIR").len() + 2
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+! build code changed in step 0 (build.rs). The check ran it in the sandbox. It can change each result from step 0 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The size of the root adds 2, and the build script runs again when PLACE_FLAG changes."
+    [1] add { println!("cargo:rerun-if-env-changed=PLACE_FLAG"); }  (new 1)
+    [2] replace { 1 } => { 2 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `place::root_size` (src/lib.rs:5): same structure: 1 changed check; MIR changes
+              ~ check `overflow: env!("CARGO_MANIFEST_DIR").len() + 1` → `overflow: env!("CARGO_MANIFEST_DIR").len() + 2` (src/lib.rs:-6, src/lib.rs:6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements · build code changed from step 0
+
+~ change set
+└─ ~ step 0 "The size of the root adds 2, and the build script runs again when PLACE_FLAG changes."
+   ├─ ~ [1] add { println!("cargo:rerun-if-env-changed=PLACE_FLAG"); }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed build.rs:1-3 fn main -> build.rs:1-4 fn main
+   │  └─ + added build.rs:3-3 stmt `println!("cargo:rerun-if-env-changed=PLACE_FLAG");`
+   └─ ~ [2] replace { 1 } => { 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-7 fn root_size -> src/lib.rs:5-7 fn root_size
+      └─ ~ changed src/lib.rs:6-6 expr `env!("CARGO_MANIFEST_DIR"). …` -> src/lib.rs:6-6 expr `env!("CARGO_MANIFEST_DIR"). …`
+

@@ -991,8 +991,8 @@ fn place(tcx: TyCtxt<'_>, span: Span) -> (String, [i64; 2], usize, usize, usize,
 
 /// The text with the absolute path of the build folder as `$WORKSPACE` (R63.2-2). A macro that
 /// reads `file!()` or `env!("CARGO_MANIFEST_DIR")` (`snapbox::str!`) puts the path of the folder
-/// in its code. The two trees of a step build in two folders, so the path is not code of the
-/// author. Cargo starts the compiler in the workspace root.
+/// in its code. The path is the place of the build in the cache folder of Semilla (R150-1), not
+/// code of the author. Cargo starts the compiler in the workspace root.
 fn stable_paths(text: &str) -> String {
     let root = crate::current_folder().to_string_lossy().into_owned();
     if root.len() < 2 || !text.contains(&root) {

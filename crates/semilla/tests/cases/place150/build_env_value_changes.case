@@ -1,0 +1,82 @@
+note: R150-1 control: the build script gives the crate a different value of a variable, and a body reads it with `env!`; the two versions build at one place, and the compiled difference stays: its cause is the build code, not the place
+must_match: map check: 1 compiled difference\(s\)
+must_match: `place::rate`
+command: verify
+=== both Cargo.toml
+[package]
+name = "place"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+=== old build.rs
+fn main() {
+    println!("cargo:rustc-env=RATE=10");
+}
+=== new build.rs
+fn main() {
+    println!("cargo:rustc-env=RATE=12");
+}
+=== both src/lib.rs
+pub fn rate() -> &'static str {
+    env!("RATE")
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The build script gives a rate of 12." {
+    replace { "cargo:rustc-env=RATE=10" } => { "cargo:rustc-env=RATE=12" }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The build script gives a rate of 12."
+  [1] replace { "cargo:rustc-env=RATE=10" } => { "cargo:rustc-env=RATE=12" }  (changed -1 +1)
+
+step "The build script gives a rate of 12."
+  [1] replace { "cargo:rustc-env=RATE=10" } => { "cargo:rustc-env=RATE=12" }
+      build.rs:2 -> 2 fn main
+      -    2  println!("cargo:rustc-env=RATE=10");
+      +    2  println!("cargo:rustc-env=RATE=12");
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+! build code changed in step 0 (build.rs). The check ran it in the sandbox. It can change each result from step 0 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The build script gives a rate of 12."
+    [1] replace { "cargo:rustc-env=RATE=10" } => { "cargo:rustc-env=RATE=12" }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+  map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `place::rate` (src/lib.rs:1): no edit in the body, and the dependence data names no entry and no build input
+    macro call `env!` at src/lib.rs:2: expansion changed, no direct change; makes 0 item(s); only the context of the call changes: the environment variable `RATE` (`env!("RATE")`); changed code `10` → `12`; texts: `semilla expand src/lib.rs:2 --step 0`; no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement · build code changed from step 0
+
+~ change set
+└─ ~ step 0 "The build script gives a rate of 12."
+   └─ ~ [1] replace { "cargo:rustc-env=RATE=10" } => { "cargo:rustc-env=RATE=12" }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed build.rs:1-3 fn main -> build.rs:1-3 fn main
+      └─ ~ changed build.rs:2-2 stmt `println!("cargo:rustc-env=RATE=10");` -> build.rs:2-2 stmt `println!("cargo:rustc-env=RATE=12");`
+
