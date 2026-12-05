@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use semilla_core::{Anchor, Category, ClaimStatus, Fact, Step, StepReport};
-use semilla_syntax::{Edit, EditKind, ItemKind, Workspace};
+use semilla_syntax::{ItemKind, Workspace};
 
 use crate::checks::BodyIndex;
 use crate::{BodyComparison, BodyStatus, ItemFacts};
@@ -29,11 +29,6 @@ mod assign;
 /// The inputs of the owner assignment.
 pub struct Input<'a> {
     pub step: &'a Step,
-    pub edits: &'a [Edit],
-    /// The claim of each edit.
-    pub owners: &'a [Option<usize>],
-    /// The fact of each edit.
-    pub fact_of: &'a [Option<usize>],
     pub bodies: &'a [BodyComparison],
     pub body_index: &'a BodyIndex,
     pub before: &'a Workspace,
@@ -51,8 +46,6 @@ pub struct Input<'a> {
     /// old path, the new path (design 36.1).
     pub identity_pairs: &'a [(usize, String, String)],
     pub callees: Option<&'a BTreeMap<String, ItemFacts>>,
-    /// The statement maps of the bodies (design 41), for the MIR check of each map.
-    pub maps: &'a semilla_syntax::BodyMaps,
     /// The definitions of the two sides (design 44), for the symbol links.
     pub defs: &'a [crate::DefMap; 2],
     /// The old path → the new path of each item that N1 maps.
@@ -66,8 +59,6 @@ pub struct Input<'a> {
 enum Owner {
     Claim(usize),
     Fact(usize),
-    /// An edit with no claim and no fact: the report has an uncovered entry for it.
-    Uncovered,
 }
 
 /// True if the body is the `main` function of the test harness (see
@@ -92,41 +83,10 @@ fn changed(bodies: &[BodyComparison]) -> impl Iterator<Item = &BodyComparison> {
 /// The changed bodies with no edit for each item.
 type NoEdit = BTreeMap<String, Vec<(String, BTreeSet<(usize, crate::mirmap::Mapped)>)>>;
 
-/// The unowned edits of an item and the edits with no node.
-type Unowned = BTreeMap<String, (BTreeSet<(usize, crate::mirmap::Mapped)>, BTreeSet<usize>)>;
-
 /// Assigns an owner to each changed body. It adds the body to the `affected` list of its fact or
 /// claim, and adds the facts for the bodies with no known cause.
 pub fn assign(input: &Input, report: &mut StepReport) {
     assign::run(input, report);
-}
-
-/// [R90.2-1] The MIR evidence of the nodes that the element rule does not reach (design 90): a
-/// node of a body on one side only, a node of a changed body with no element data (no unique
-/// answer), and a node of an item whose bodies have equal MIR.
-fn node_states(input: &Input, report: &mut StepReport) {
-    for body in changed(input.bodies) {
-        let name = input.body_index.item_of(body).unwrap_or_else(|| body.name.clone());
-        let one_side = matches!(body.status, BodyStatus::BeforeOnly | BodyStatus::AfterOnly);
-        let no_data = matches!(body.status, BodyStatus::Different { .. }) && body.elements.is_none();
-        if !one_side && !no_data {
-            continue;
-        }
-        for edit in text_edits(input, body, &name) {
-            let entry = report.node_mir.entry(edit).or_default();
-            entry.one_side |= one_side;
-            entry.doubt |= no_data;
-        }
-    }
-    for (index, edit) in input.edits.iter().enumerate() {
-        if report.node_mir.contains_key(&index) {
-            continue;
-        }
-        let Some(item) = edit.item() else { continue };
-        if matches!(input.body_index.status(item), Some(BodyStatus::Equal { .. })) {
-            report.node_mir.entry(index).or_default().equal = true;
-        }
-    }
 }
 
 /// The most bodies with no edit of one crate that get a fact each (design 40.3).
@@ -134,91 +94,6 @@ const CRATE_BODIES: usize = 3;
 
 /// The most display texts in the fact of a body (design 40.3).
 const BODY_TEXTS: usize = 3;
-
-/// True for an edit of a form that can change the code at a different place (design 44, the
-/// safety rule): a path, a type, a signature, a pattern, a callee, a parameter, a bound, a
-/// generic parameter, or a `use` line. The old hint of design 40.3 used the same forms.
-fn remote_form(edit: &Edit) -> bool {
-    let kinds = [edit.node_before, edit.node_after];
-    let role = edit
-        .anchor()
-        .and_then(|anchor| anchor.path.last())
-        .map_or_default(std::string::ToString::to_string);
-    let first = edit
-        .anchor()
-        .and_then(|anchor| anchor.path.first())
-        .map_or_default(std::string::ToString::to_string);
-    kinds
-        .iter()
-        .flatten()
-        .any(|kind| matches!(*kind, "path" | "type" | "signature" | "pattern" | "use" | "generics" | "where"))
-        || matches!(edit.kind, EditKind::Signature)
-        || first == "sig"
-        || role == "ty"
-        || role == "pat"
-        || role == "callee"
-        || role.starts_with("param")
-        || edit.attr_before.as_deref() == Some("use")
-        || edit.attr_after.as_deref() == Some("use")
-}
-
-/// True for an edit of a binding whose whole value rule 3c (or 3d) of the normal form can move
-/// into its uses, at other places (fix round 1 of design 46): a pattern (of a `let`, an `if
-/// let`, a `for`), or a `let` statement or its init where the init is a place on one side (`t`,
-/// `t.0`, `&t`). An init with a call or an operator keeps its own elements at its place.
-fn binding_form(edit: &Edit) -> bool {
-    let roles: Vec<String> = [edit.before.as_ref(), edit.after.as_ref()]
-        .into_iter()
-        .flatten()
-        .flat_map(|anchor| anchor.path.iter())
-        .map(std::string::ToString::to_string)
-        .collect();
-    if roles.iter().any(|role| role == "pat") {
-        return true;
-    }
-    let statement = [edit.node_before, edit.node_after].into_iter().flatten().any(|kind| kind == "let");
-    let texts = [
-        edit.source_before.as_ref().or(edit.text_before.as_ref()),
-        edit.source_after.as_ref().or(edit.text_after.as_ref()),
-    ];
-    (statement || roles.iter().any(|role| role == "init")) && texts.into_iter().flatten().any(|text| place_init(text))
-}
-
-/// True if the init of a `let` statement text, or an init text, is a place: a name with fields
-/// (`t`, `t.0`, `self.a`), with a borrow or not. A part of an init (`0` of `t.0`, also a literal
-/// such as `2`) counts too: a doubt is safe.
-pub(crate) fn place_init(text: &str) -> bool {
-    let text = text.trim().trim_end_matches(';').trim();
-    let init = match text.strip_prefix("let ") {
-        Some(rest) => match rest.split_once('=') {
-            Some((_, init)) => init,
-            None => return false,
-        },
-        None => text,
-    };
-    let init = init.trim();
-    let init = init.strip_prefix("&mut ").or_else(|| init.strip_prefix('&')).unwrap_or(init);
-    let init: String = init.chars().filter(|c| !c.is_whitespace()).collect();
-    !init.is_empty()
-        && init
-            .split('.')
-            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
-}
-
-/// Adds the symbols of the links of a body to the facts of their edits (design 44).
-fn note_through(input: &Input, own: &crate::mirmap::Ownership, body: &str, through_of: &mut BTreeMap<usize, BTreeMap<String, BTreeSet<String>>>) {
-    for (edit, symbols) in &own.through {
-        let Some(fact) = input.fact_of[*edit] else { continue };
-        for symbol in symbols {
-            through_of
-                .entry(fact)
-                .or_default()
-                .entry(symbol.clone())
-                .or_default()
-                .insert(body.to_string());
-        }
-    }
-}
 
 /// The fact of the nodes of the MIR elements with no owner in one body (design 40.3): the
 /// outermost nodes, at most `BODY_TEXTS` display texts, and the lines in a note. With
@@ -540,7 +415,6 @@ fn record(report: &mut StepReport, owner: Owner, name: &str) {
             Some(fact) => &mut fact.affected,
             None => return,
         },
-        Owner::Uncovered => return,
     };
     if !list.iter().any(|known| known == name) {
         list.push(name.to_string());
@@ -568,53 +442,6 @@ fn names_pair(input: &Input, name: &str) -> Option<usize> {
         .iter()
         .find(|(_, old, new)| last(old) != last(new) && (has(input.before, &last(old)) || has(input.after, &last(new)) || derived(new)))
         .map(|(claim, _, _)| *claim)
-}
-
-/// The edits that can change the body: the edits of its item. For a body on one
-/// side only, also the edits of an item that contains it (a removed impl, a `cfg` attribute on a
-/// module, a new derive). A doc edit and a visibility edit never change a body. An attribute edit
-/// counts only when the attribute is not in the allow list of harmless attributes.
-fn text_edits(input: &Input, body: &BodyComparison, name: &str) -> Vec<usize> {
-    let one_side = matches!(body.status, BodyStatus::BeforeOnly | BodyStatus::AfterOnly);
-    let ws = if body.status == BodyStatus::BeforeOnly {
-        input.before
-    } else {
-        input.after
-    };
-    let mut items: BTreeSet<String> = crate::containers(ws, body.span.as_ref()).into_iter().collect();
-    items.insert(name.to_string());
-    let mut prefix = name;
-    while let Some((parent, _)) = prefix.rsplit_once("::") {
-        items.insert(parent.to_string());
-        prefix = parent;
-    }
-    let mut found = Vec::new();
-    for (index, edit) in input.edits.iter().enumerate() {
-        let Some(item) = edit.item() else { continue };
-        // An edit with a place only before the step: its item can have a new path (design 36.1).
-        let item = if edit.after.is_none() {
-            input
-                .identity_pairs
-                .iter()
-                .find(|(_, old, _)| old == item)
-                .map_or(item, |(_, _, new)| new.as_str())
-        } else {
-            item
-        };
-        // [R92.6-1] A part of the definition of the body (a field of a tuple struct or of a
-        // tuple variant, whose constructor is the body) is an edit of the body: one change of
-        // one definition.
-        let own = item == name || item.strip_prefix(name).is_some_and(|rest| rest.starts_with('.'));
-        let can_change = match edit.kind {
-            EditKind::Docs | EditKind::Comment | EditKind::Visibility | EditKind::FileAdded | EditKind::FileRemoved | EditKind::FileChanged => false,
-            EditKind::Attrs => !crate::facts::harmless_attribute_edit(edit) && items.contains(item),
-            _ => own || (one_side && items.contains(item)),
-        };
-        if can_change {
-            found.push(index);
-        }
-    }
-    found
 }
 
 /// A fact or a claim that causes the change of a body with no text edit, by evidence.
@@ -709,22 +536,6 @@ impl Evidence<'_> {
             return Some(owner);
         }
 
-        // 4. A new item that the body now calls (a new method that method selection picks, a new
-        //    trait impl). The MIR callee list is the evidence.
-        if let Some(facts) = input.callees.and_then(|map| map.get(name)).filter(|_| !symbols) {
-            for callee in facts.callees.iter().chain(&facts.externals) {
-                let new = input.edits.iter().position(|edit| {
-                    edit.kind == EditKind::ItemAdded
-                        && edit
-                            .item()
-                            .is_some_and(|added| added == callee || callee.starts_with(&format!("{added}::")))
-                });
-                if let Some(index) = new {
-                    return Some(owner_of_edit(input, index));
-                }
-            }
-        }
-
         // 5. A package key fact owns the bodies that read the package data with `env!`. The other
         //    build inputs come after the evidence, with their reach (`build_inputs`).
         let reads_package = text.contains("CARGO_PKG_");
@@ -795,9 +606,6 @@ impl Evidence<'_> {
             }) {
                 return Some(Owner::Fact(index));
             }
-            if let Some(index) = input.edits.iter().position(|edit| edit.file.as_deref() == Some(file.as_str())) {
-                return Some(owner_of_edit(input, index));
-            }
         }
         // A computed path (`concat!(env!("CARGO_MANIFEST_DIR"), "/notes.md")`) that has the name of
         // a changed file.
@@ -831,19 +639,9 @@ impl Evidence<'_> {
                 if crate::inputs::file_state(trees, file) != crate::inputs::State::Changed {
                     continue;
                 }
-                // The edit of the item at the place of the definition.
-                if let Some(item) = crate::inputs::item_at(trees[*side], file, *line) {
-                    let at_item = |anchor: &Option<Anchor>| anchor.as_ref().is_some_and(|anchor| anchor.item == item.path);
-                    let found = input.edits.iter().position(|edit| {
-                        !matches!(edit.kind, EditKind::Docs | EditKind::Comment | EditKind::Visibility)
-                            && if *side == 0 { at_item(&edit.before) } else { at_item(&edit.after) }
-                    });
-                    if let Some(index) = found {
-                        return Some(owner_of_edit(input, index));
-                    }
-                    if !proc {
-                        continue;
-                    }
+                // The definition is an item of the tree: the step has no edit of it.
+                if crate::inputs::item_at(trees[*side], file, *line).is_some() && !proc {
+                    continue;
                 }
                 // A file that Semilla does not parse (a path dependency that is not a member), or
                 // a proc macro: the fact of the file, else the fact of a changed file of its
@@ -861,9 +659,6 @@ impl Evidence<'_> {
                             && !crate::files::is_mode_fact(input.before, input.after, fact)
                     }) {
                         return Some(Owner::Fact(index));
-                    }
-                    if let Some(index) = input.edits.iter().position(|edit| edit.file.as_deref() == Some(changed.as_str())) {
-                        return Some(owner_of_edit(input, index));
                     }
                 }
             }
@@ -915,26 +710,6 @@ fn assoc_const(input: &Input, body: &BodyComparison) -> Option<(String, String)>
         _ => None,
     })?;
     Some((parent.path.clone(), text))
-}
-
-/// The owners of the edits of the text of an associated constant: the edits of its parent item
-/// (the impl or the trait) that have the name of the constant in a changed text. An edit of
-/// another member of the parent is not a cause.
-fn assoc_text_owners(input: &Input, name: &str, parent: &str) -> Vec<Owner> {
-    let short = name.rsplit("::").next().unwrap_or(name);
-    let mut found = Vec::new();
-    for (index, edit) in input.edits.iter().enumerate() {
-        let names = |text: &Option<String>| text.as_deref().is_some_and(|text| crate::hints::words(text).contains(&short));
-        let has_name = names(&edit.source_before) || names(&edit.source_after) || names(&edit.text_before) || names(&edit.text_after);
-        if edit.item() != Some(parent) || matches!(edit.kind, EditKind::Docs | EditKind::Comment | EditKind::Visibility) || !has_name {
-            continue;
-        }
-        let owner = owner_of_edit(input, index);
-        if !found.contains(&owner) {
-            found.push(owner);
-        }
-    }
-    found
 }
 
 /// A callee of the body that has an owner in this step and a changed MIR signature (batch 5n,
@@ -1026,15 +801,6 @@ fn build_inputs(input: &Input, report: &StepReport) -> Vec<(usize, Option<BTreeS
         }
     }
     out
-}
-
-/// The owner of one edit.
-fn owner_of_edit(input: &Input, index: usize) -> Owner {
-    match (input.owners[index], input.fact_of[index]) {
-        (Some(claim), _) => Owner::Claim(claim),
-        (None, Some(fact)) => Owner::Fact(fact),
-        (None, None) => Owner::Uncovered,
-    }
 }
 
 /// The files that an item includes, relative to the workspace root. The path of the macro is

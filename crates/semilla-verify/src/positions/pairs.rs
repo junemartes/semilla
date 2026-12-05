@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use semilla_syntax::Item;
 use semilla_syntax::cover::ModuleItem;
 
-use super::{Assign, EqualPlaces, ItemGroups, Lines, NEW, OLD, Open, RangePairs, Side, equal_token, matches, wider_ranges};
+use super::{Assign, EqualPlaces, ItemGroups, NEW, OLD, Open, Side, equal_token, matches};
 
 impl<'a> Assign<'a> {
     /// Step 9a. The item pair (design 55.5). The tree pairs an item of the old tree with an
@@ -171,7 +171,7 @@ impl<'a> Assign<'a> {
             if here.is_empty()
                 || !here
                     .iter()
-                    .all(|index| equal_token(side, file, &source.tokens()[*index], &trees.indexes, trees.node_pairs, &partner))
+                    .all(|index| equal_token(side, file, &source.tokens()[*index], &trees.indexes, &partner))
             {
                 continue;
             }
@@ -267,53 +267,5 @@ impl<'a> Assign<'a> {
                 }
             }
         }
-    }
-
-    /// Step 9c. A fact whose own lines are all equal lines of the command (design 55.2, rule 5;
-    /// a statement at a new place between equal lines). The fact gets the changed lines of the
-    /// smallest wider node that has a changed line: the node above the node of the edit, then
-    /// the item, then each item around it, then the file. The rule gives a position only. It
-    /// gives no line to the cover check: steps 7 to 9b already examined each of these lines.
-    pub(super) fn wider_lines(&mut self) {
-        for (fact, list) in self.scopes.edits_of.iter().enumerate() {
-            if list.is_empty() || !self.lines_of[fact].is_empty() {
-                continue;
-            }
-            let ranges: RangePairs = list
-                .iter()
-                .map(|index| [OLD, NEW].map(|side| wider_ranges(&self.edits[*index], side, self.trees.input, self.diffs, &self.trees.indexes)))
-                .collect();
-            let levels = ranges.iter().flat_map(|sides| sides.iter().map(Vec::len)).max().unwrap_or(0);
-            for level in 0..levels {
-                let found = self.level_lines(&ranges, level, levels);
-                if !found.is_empty() {
-                    self.lines_of[fact] = found;
-                    self.report.wider_facts += 1;
-                    break;
-                }
-            }
-        }
-    }
-
-    /// The changed lines of the ranges of one level (step 9c). The file is the last range of a
-    /// side: it waits for the last level.
-    fn level_lines(&self, ranges: &RangePairs, level: usize, levels: usize) -> Lines {
-        let mut found: Lines = BTreeMap::new();
-        for sides in ranges {
-            for side in [OLD, NEW] {
-                let Some((file, (start, end))) = sides[side].get(level).or_else(|| sides[side].last()) else {
-                    continue;
-                };
-                if level + 1 < levels && sides[side].len() <= level {
-                    continue;
-                }
-                let Some(lines) = self.changed.get(file.as_str()) else { continue };
-                let hit: Vec<usize> = lines[side].range(*start..=*end).copied().collect();
-                if !hit.is_empty() {
-                    found.entry(file.clone()).or_default()[side].extend(hit);
-                }
-            }
-        }
-        found
     }
 }

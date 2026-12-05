@@ -20,8 +20,6 @@
 //! The pass reads the data of the step and one check of the oracle for each set. No search over
 //! maps, no solver.
 
-use crate::StepOutcome;
-
 /// The name of the phase in the timing of a step.
 pub const PHASE: &str = "the map of code across functions (design 104)";
 
@@ -38,30 +36,4 @@ pub struct MapEntry {
     pub inside: Vec<usize>,
     /// "Semilla" for a map that Semilla derives alone (R104.7-1); empty for a statement.
     pub source: String,
-}
-
-/// [R104.6-1] The real edits inside each map, as links to their entries, in the check of the
-/// entry of the map (after the facts of the map exist).
-pub(crate) fn finish(outcome: &mut StepOutcome) {
-    let maps = outcome.transforms.maps.clone();
-    for entry in maps {
-        let Some(first) = outcome.fact_of.get(entry.first).copied().flatten() else {
-            continue;
-        };
-        let mut links: Vec<String> = entry
-            .inside
-            .iter()
-            .filter_map(|edit| outcome.fact_of.get(*edit).copied().flatten())
-            .filter(|fact| *fact != first)
-            .filter_map(|fact| outcome.report.facts.get(fact).map(|fact| fact.id.clone()))
-            .collect();
-        links.sort();
-        links.dedup();
-        if links.is_empty() {
-            continue;
-        }
-        if let Some(fact) = outcome.report.facts.get_mut(first) {
-            fact.check = format!("{}; the real edits inside the map: {}", fact.check, links.join(", "));
-        }
-    }
 }

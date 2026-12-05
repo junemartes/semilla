@@ -57,15 +57,6 @@ impl Assign<'_> {
             }
             self.report.facts[index].positions = files.iter().flat_map(|(file, lines)| position_list(diffs, file, lines)).collect();
         }
-        // [R102.2-1] The lines of each edit, and the lines of each fact with its edits.
-        self.edit_lines.lines = self
-            .own_lines
-            .iter()
-            .map(|(edit, files)| (*edit, files.iter().flat_map(|(file, lines)| position_list(diffs, file, lines)).collect()))
-            .collect();
-        self.edit_lines.facts = (0..self.fact_count)
-            .map(|index| (self.scopes.edits_of[index].clone(), self.report.facts[index].positions.clone()))
-            .collect();
     }
 
     /// Step 10a. The fact of each module with a new source place (step 6a). The fact of each

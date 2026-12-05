@@ -243,13 +243,6 @@ pub struct StepReport {
     /// text: CAUSE`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names_gap: Option<String>,
-    /// [R90.2-1] The MIR evidence of each changed node, by the index of its edit (design 90).
-    /// The check of the step uses it to give each node its kind. It is not stored: a stored
-    /// step keeps the kinds on its entries.
-    ///
-    /// [R93.1-1] The stored form of a step result has it (`stored::lossless`).
-    #[serde(default, skip_serializing_if = "crate::stored::output_only")]
-    pub node_mir: std::collections::BTreeMap<usize, NodeMir>,
     /// [R102.6-1] The sentences of the agent on a scope (design 102), with the lines of each
     /// scope.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -342,35 +335,6 @@ impl MethodStatement {
     pub fn rejects(&self) -> bool {
         matches!(self.result.as_str(), "false" | "not placed")
     }
-}
-
-/// [R90.2-1] The MIR evidence of one changed node of the syntax diff (design 90): the elements
-/// of the MIR alignment that the node owns (the owner rule of design 40.3: the smallest node
-/// that contains the node of the element), and the state of its bodies.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NodeMir {
-    /// The elements that differ that the node owns and that have a partner of the other side
-    /// in their aligned region (R90.1-1), on each side (0: old, 1: new).
-    pub paired: [usize; 2],
-    /// The elements that differ that the node owns with no partner: removed (0) or new (1).
-    pub alone: [usize; 2],
-    /// True: the node is in a body whose MIR is equal, or in a changed body where each element
-    /// that differs has an owner and the node owns none.
-    pub equal: bool,
-    /// True: the node is in a changed body, and the alignment gives no unique answer for it: an
-    /// element that differs has no owner, the owner rule keeps the doubt rule for the node, or
-    /// the body has no element data.
-    pub doubt: bool,
-    /// True: the body of the node is on one side only (an added or a removed function).
-    pub one_side: bool,
-    /// [R92.6-1] The other nodes (by the index of their edit) that own an element of this node
-    /// by its place: the nodes come from one change (design 92).
-    pub shared: std::collections::BTreeSet<usize>,
-    /// [R94.1-1] The token places of the elements that differ that the node owns: old (0) and
-    /// new (1) (design 94).
-    pub places: [std::collections::BTreeSet<(String, usize, usize)>; 2],
-    /// [R94.1-1] The bodies of the elements that the node owns (design 94).
-    pub bodies: std::collections::BTreeSet<String>,
 }
 
 /// The control flow graph diff of a step (design 60, part C).

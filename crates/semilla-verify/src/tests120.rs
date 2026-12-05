@@ -26,8 +26,6 @@ struct Check {
     facts: Vec<Fact>,
     changed: Vec<Changed>,
     uses: [BTreeSet<String>; 2],
-    /// [R124-1] The entries whose edits are each a plain comment.
-    comments: BTreeSet<String>,
     /// [R124-3] The verdicts of the equal-MIR check.
     verdicts: std::collections::BTreeMap<String, Vec<(String, crate::equiv::Verdict)>>,
 }
@@ -43,13 +41,10 @@ impl Check {
             facts: &self.facts,
             flow: &flow,
             bodies: &[],
-            by_macro: Vec::new(),
-            by_element: Vec::new(),
             index: crate::checks::BodyIndex::new(&[], &workspace, &workspace),
             changed,
             places: crate::links::Places::new([&workspace, &workspace]),
             sides: [&workspace, &workspace],
-            comments: self.comments.clone(),
             verdicts: &self.verdicts,
             texts_differ: BTreeSet::new(),
             moved: crate::moves::MovedCalls::default(),
@@ -60,7 +55,6 @@ impl Check {
             item: None,
             one_side: false,
             uses: self.uses.clone(),
-            fields: fields::BodyFields::default(),
             equal_text: false,
         })
     }
@@ -70,9 +64,6 @@ impl Check {
 fn changed(old: Option<&str>, new: Option<&str>) -> Changed {
     Changed {
         items: [old, new].map(|item| item.map(str::to_string).into_iter().collect()),
-        fields: fields::FieldChange::default(),
-        comment: false,
-        members: false,
     }
 }
 
@@ -147,28 +138,6 @@ fn the_item_that_defines_a_body_is_each_prefix_of_its_path_or_of_its_self_type()
 }
 
 #[test]
-fn an_entry_whose_edits_are_each_a_plain_comment_is_no_cause_on_any_dependence() {
-    use semilla_core::Compare;
-    // The comment entry `f2` has a compare with compiled code and a symbol link to the body (a
-    // comment inside a struct whose derived code changes): it is still no cause.
-    let mut check = Check {
-        facts: vec![
-            entry("f1", Compare::CodeDifferent, &["depot::Pt"]),
-            entry("f2", Compare::CodeDifferent, &["depot::Pt"]),
-        ],
-        comments: std::iter::once("f2".to_string()).collect(),
-        ..Check::default()
-    };
-    assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"]));
-    // Negative: an entry with an edit that is not a comment stays a cause.
-    check.comments.clear();
-    assert_eq!(
-        check.run(),
-        (vec!["f1".to_string(), "f2".to_string()], vec!["the body names a changed symbol"])
-    );
-}
-
-#[test]
 fn a_body_with_equal_mir_text_and_a_changed_verdict_is_a_compiled_difference() {
     use crate::equiv::Verdict;
     let body = |status: crate::BodyStatus| crate::BodyComparison {
@@ -204,39 +173,6 @@ fn a_body_with_equal_mir_text_and_a_changed_verdict_is_a_compiled_difference() {
     // Negative: two bodies of two targets with one name: the verdict is not known to be of this one.
     let two = [equal.clone(), equal.clone()];
     assert!(!compiled_change(&equal, &two, &verdict(Verdict::MirChanges("a constant".into()))));
-}
-
-#[test]
-fn an_added_or_a_removed_member_is_a_cause_only_of_a_body_that_names_the_member() {
-    use semilla_core::Compare;
-    // The three entries remove three methods of one `impl`; each links the body through the
-    // `impl`. The body calls only `area`.
-    let member = |item: &str| Changed {
-        members: true,
-        ..changed(Some(item), None)
-    };
-    let mut check = Check {
-        facts: vec![
-            entry("f1", Compare::CodeDifferent, &["<depot::Sq as depot::Shape>"]),
-            entry("f2", Compare::CodeDifferent, &["<depot::Sq as depot::Shape>"]),
-        ],
-        changed: vec![member("depot::<Sq as Shape>::area"), member("depot::<Sq as Shape>::half")],
-        uses: [
-            ["depot::<Sq as Shape>", "depot::<Sq as Shape>::area"]
-                .into_iter()
-                .map(str::to_string)
-                .collect(),
-            BTreeSet::new(),
-        ],
-        ..Check::default()
-    };
-    assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"]));
-    // Negative: an entry with an edit that is not a member keeps the link of the `impl`.
-    check.changed[1].members = false;
-    assert_eq!(
-        check.run(),
-        (vec!["f1".to_string(), "f2".to_string()], vec!["the body names a changed symbol"])
-    );
 }
 
 #[test]

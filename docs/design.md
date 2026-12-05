@@ -11037,7 +11037,7 @@ Rule index: the identities are below.
 
 1. [R93.1-1] **The result of a step check (`StepOutcome`) has a stored form with each of its members.** Each type of the result has a serde form. The output form of a type leaves out some members (`Edit::refactor` places, `StepReport::node_mir`); such a member has `skip_serializing_if = "stored::output_only"`, and `stored::lossless` turns the skip off while Semilla writes the stored form, so the output form does not change. A member of type `&'static str` (a node kind) reads back through a set of kept texts. Two members are not in the stored form: `intent_answers` and `templates` (the check takes them in `intent::apply` and in the gate); a result with a value in one of them is not stored (`StepOutcome::storable`). Tests: `the_stored_form_has_each_member` (positive), `the_output_form_leaves_out_the_stored_members` (negative; `stored.rs`).
 2. [R93.1-2] **A step check reads the result of an equal check from the store: a step after a step does not check the step before again.** The memo of a process (design 37.21) asks the database when it has no result. A result from the store gives the log of the configurations of its step to the oracle (the output reads it) and reads the state of the records folders that its check read again (the warnings of the sandbox and of the other files). Tests: `a_step_after_a_step_takes_the_result_of_the_step_before_from_the_store` (positive), `the_first_step_computes_its_result` (negative; `tests/store88.rs`).
-3. [R93.1-3] **The key text of a stored step result is `step OLD:NEW DIGEST BINARY`**: the pair of trees (for the clean), the digest of each other input, and the identity of the Semilla binary; the format key is `semilla-step-1`. A read checks the format key and the full key text (R88.4-1). Tests: `a_stored_step_result_is_read_with_its_key` (positive), `another_input_or_format_gives_no_stored_step_result` (negative; `recstore.rs`).
+3. [R93.1-3] **The key text of a stored step result is `step OLD:NEW DIGEST BINARY`**: the pair of trees (for the clean), the digest of each other input, and the identity of the Semilla binary; the format key is `semilla-step-2` (R144-13). A read checks the format key and the full key text (R88.4-1). Tests: `a_stored_step_result_is_read_with_its_key` (positive), `another_input_or_format_gives_no_stored_step_result` (negative; `recstore.rs`).
 4. [R93.1-4] **The digest of the inputs has each input of the check**: the JSON of the step with no result of the build check (the trees, the intent text, the claims, the reasons, the facts of the agent with the text of each intent file, the tags, the configuration list), its syntax state, the mode, the state "after the commit", the tools key (the Semilla binary, the driver, the solver, the cargo settings outside the tree), each variable `SEMILLA_*` but `SEMILLA_TIMING`, the state "not checked" of the step, the host files of the build code, and for each of the two trees its folder set (the key of the build code state) and the settings key of its builds. The check of one step reads no other stored step: the checks of design 67 part D (`later_claims`) run after the stored result. Tests: `an_equal_step_with_equal_inputs_has_the_same_key` (positive), `a_change_of_an_input_gives_another_key` (negative; `app.rs`).
 
 ### 93.2 No wait for a sync in a step (S2)
@@ -17348,6 +17348,34 @@ What stays, with its reader (a later part replaces it): the data types of
 pass, the code that no configuration compiles, the claims, and the stored outcome); `sites.rs`
 (the rename map of the claims); the fact list of `facts.rs`; `expand::context_only` (the macro
 results); the oracle methods `tests` and `made`.
+
+### 144.9 Removal part 8d: the empty edit list
+
+1. [R144-12] **The check of a step has no edit list.** `verify_core` makes no edit, no body map,
+   and no node pair. The claims, the owner pass, the code that no checked configuration
+   compiles, the positions, the graph compare, the causes, the equivalence check, and the map of
+   the diff read no edit. Each reader keeps its result for a step with no edit:
+   - a claim that explains the edits at its anchor is empty, or malformed by its anchor;
+   - the owner rule of a body has the kept rules only (a jump, glue): no changed node owns an
+     element;
+   - the map of the diff gives each fact the kind of an entry with no node (R90.3-2);
+   - the control-flow map gives a change of a body with an edit the entry of the body, with the
+     mark "implicit" (R98.3-1);
+   - a body that an attribute macro makes follows its item also when the attributes of the item
+     change (R112.1-4): no edit list names an attribute.
+
+   The proof: the only constructor of an edit was the read of a stored record. A probe there, at
+   the end of the core check, and after the rename map of the claims stopped no run of the case
+   set, of the integration tests, of the unit tests, or of the open set.
+2. [R144-13] **The stored form of a step result changes.** The stored outcome has no edit list,
+   no claim and no fact of each edit, no node pairs, and no MIR evidence of each node. The format
+   key of a stored step result is `semilla-step-2`. A store of an older version has entries with
+   the key `semilla-step-1` and the identity of an older binary in the key text: a read does not
+   take them (R93.1-3), and the check of the step runs again.
+
+What stays, with its reader (a later part removes it): the rename map of the claims and
+`sites.rs` (the claims); the oracle methods `tests` and `made`; the count `MATCH_RUNS` of the
+case runner.
 
 ## 145. Judgment part 1: names and identity under a tree step
 

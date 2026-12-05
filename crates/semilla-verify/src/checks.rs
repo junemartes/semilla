@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use semilla_core::ops::{self, OpKind, OpLevel};
 use semilla_core::report::Effect;
 use semilla_core::{Anchor, Category, Claim, ClaimStatus, Segment, Step};
-use semilla_syntax::{Edit, EditKind, Node, Renames, Resolved, Workspace};
+use semilla_syntax::{Renames, Resolved, Workspace};
 
 use crate::{BodyComparison, BodyStatus, ExprOracle};
 
@@ -27,7 +27,6 @@ pub struct Context<'a, E: ExprOracle + ?Sized> {
     pub step: &'a Step,
     pub before: &'a Workspace,
     pub after: &'a Workspace,
-    pub edits: &'a [Edit],
     pub bodies: &'a BodyIndex,
     pub exprs: &'a E,
     pub renames: &'a Renames,
@@ -41,8 +40,6 @@ pub struct Context<'a, E: ExprOracle + ?Sized> {
 #[derive(Clone, Debug)]
 pub struct Outcome {
     pub status: ClaimStatus,
-    /// The indexes of the edits that the claim explains.
-    pub explains: Vec<usize>,
     pub category: Option<Category>,
     pub effect: Option<Effect>,
     pub witness: Option<String>,
@@ -59,7 +56,6 @@ impl Outcome {
     fn new(status: ClaimStatus) -> Outcome {
         Outcome {
             status,
-            explains: Vec::new(),
             category: None,
             effect: None,
             witness: None,
@@ -75,10 +71,8 @@ impl Outcome {
         Outcome::new(ClaimStatus::Malformed { reason: reason.into() })
     }
 
-    fn verified(proof: &str, explains: Vec<usize>) -> Outcome {
-        let mut outcome = Outcome::new(ClaimStatus::Verified { proof: proof.to_string() });
-        outcome.explains = explains;
-        outcome
+    fn verified(proof: &str) -> Outcome {
+        Outcome::new(ClaimStatus::Verified { proof: proof.to_string() })
     }
 
     fn refuted(reason: impl Into<String>) -> Outcome {
@@ -854,14 +848,6 @@ fn parent(path: &str) -> &str {
     path.rsplit_once("::").map_or("", |(parent, _)| parent)
 }
 
-/// The path without the twin suffix (`demo::impl Foo#1` gives `demo::impl Foo`).
-fn without_twin(path: &str) -> &str {
-    match path.rsplit_once('#') {
-        Some((base, index)) if !index.is_empty() && index.chars().all(|c| c.is_ascii_digit()) && !base.ends_with("::use") => base,
-        _ => path,
-    }
-}
-
 /// The variable name of a `let` statement (without `mut` and a type).
 fn local_name(workspace: &Workspace, at: &Anchor) -> Option<String> {
     let node = semilla_syntax::resolve_node(workspace, at)?;
@@ -935,19 +921,17 @@ pub fn check(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> 
     let mut outcome = match claim.op.as_str() {
         "rewrite-item" => check_rewrite(context, claim),
         "rename" | "move-item" => check_rename(context, claim),
-        "add-item" => check_item_edit(context, claim, EditKind::ItemAdded, true),
-        "remove-item" => check_item_edit(context, claim, EditKind::ItemRemoved, false),
-        "change-signature" => check_signature(context, claim),
-        "edit-doc" => check_attribute(context, claim, &[EditKind::Docs]),
-        "extract-function" | "inline-function" => check_across(context, claim),
+        // The step has no edit: an op that explains the edits at its anchor explains nothing.
+        "add-item" | "remove-item" | "change-signature" | "edit-doc" | "swap-operands" => Outcome::new(ClaimStatus::Empty),
+        "extract-function" | "inline-function" => check_across(claim),
         // The compound ops first: `add-arm`, `add-else`, and `add-else-if` are not new statements.
         "remove-if" => check_remove_if(context, claim),
-        "add-else" | "add-else-if" | "remove-else" | "add-arm" | "remove-arm" | "move-arm" | "change-loop-kind" => check_compound(context, claim),
+        "add-else" | "add-else-if" | "remove-else" | "add-arm" | "remove-arm" | "move-arm" | "change-loop-kind" | "delete-statement" => {
+            check_node(context, claim, "statement")
+        }
         name if name.starts_with("add-") && info.level == OpLevel::Statement => check_add_statement(context, claim),
-        "delete-statement" => check_statement_edit(context, claim, EditKind::Deleted),
-        "move-statement" => check_move_statement(context, claim),
-        "wrap-statements" => check_wrap(context, claim, true),
-        "unwrap-statements" => check_wrap(context, claim, false),
+        "move-statement" => check_move_statement(claim),
+        "wrap-statements" | "unwrap-statements" => check_wrap(claim),
         "rename-local" => check_rename_local(context, claim),
         "extract-variable"
         | "inline-variable"
@@ -959,31 +943,22 @@ pub fn check(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> 
         | "match-to-if"
         | "guard-clause"
         | "reorder-statements"
-        | "question-mark" => check_neutral_region(context, claim),
-        "change-literal" => check_expression(context, claim, |b, a| b.node_before == Some("lit") && a.node_after == Some("lit")),
-        "change-path" => check_expression(context, claim, |b, a| b.node_before == Some("path") && a.node_after == Some("path")),
-        "change-operator" => check_operator(context, claim),
-        "change-condition" => check_condition(context, claim),
-        "negate" => check_expression(context, claim, |edit, _| {
-            let (old, new) = (edit.text_before.as_deref().unwrap_or(""), edit.text_after.as_deref().unwrap_or(""));
-            new.starts_with('!') && strip_paren(new.trim_start_matches('!').trim()) == strip_paren(old)
-                || old.starts_with('!') && strip_paren(old.trim_start_matches('!').trim()) == strip_paren(new)
-        }),
-        "swap-operands" => check_swap(context, claim),
-        "wrap-expression" | "chain-method" | "add-clone" => check_wrap_expression(context, claim, true),
-        "unwrap-expression" => check_wrap_expression(context, claim, false),
+        | "question-mark"
+        | "change-literal"
+        | "change-path"
+        | "change-operator"
+        | "negate"
+        | "wrap-expression"
+        | "chain-method"
+        | "add-clone"
+        | "unwrap-expression"
+        | "add-alternative"
+        | "remove-alternative" => check_node(context, claim, "node"),
+        "change-condition" => check_condition(claim),
         "add-argument" | "remove-argument" => check_argument(context, claim),
-        "rewrite-pattern" => crate::pattern::check(context, claim),
+        "rewrite-pattern" => crate::pattern::check(claim),
         "replace-expression" | "replace-pattern" | "replace-type" => check_free(context, claim),
         "replace-macro-input" => check_macro_input(context, claim),
-        "add-alternative" => check_expression(context, claim, |edit, _| {
-            edit.node_before == Some("pattern")
-                && alternatives_added(edit.text_before.as_deref().unwrap_or(""), edit.text_after.as_deref().unwrap_or(""))
-        }),
-        "remove-alternative" => check_expression(context, claim, |edit, _| {
-            edit.node_before == Some("pattern")
-                && alternatives_added(edit.text_after.as_deref().unwrap_or(""), edit.text_before.as_deref().unwrap_or(""))
-        }),
         other => Outcome::malformed(format!("the verifier has no checker for `{other}`")),
     };
 
@@ -992,438 +967,6 @@ pub fn check(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> 
         outcome.category = info.category;
     }
     outcome
-}
-
-fn texts(context: &Context<'_, impl ExprOracle + ?Sized>, indexes: &[usize], mut outcome: Outcome) -> Outcome {
-    if let Some(&first) = indexes.first() {
-        let edit = &context.edits[first];
-        // The source text is for the reviewer; the token text is the fallback.
-        outcome.before = edit.source_before.clone().or_else(|| edit.text_before.clone());
-        outcome.after = edit.source_after.clone().or_else(|| edit.text_after.clone());
-    }
-    outcome
-}
-
-/// The edits whose "before" anchor (or "after" anchor, when `after` is true) is inside `region`.
-fn edits_inside(context: &Context<'_, impl ExprOracle + ?Sized>, region: &Anchor, use_after: bool) -> Vec<usize> {
-    context
-        .edits
-        .iter()
-        .enumerate()
-        .filter(|(_, edit)| {
-            let anchor = if use_after {
-                edit.after.as_ref().or(edit.before.as_ref())
-            } else {
-                edit.before.as_ref().or(edit.after.as_ref())
-            };
-            anchor.is_some_and(|anchor| region.contains(anchor))
-        })
-        .map(|(index, _)| index)
-        .collect()
-}
-
-/// The names that the private `use` lines of a module import (batch 6a, B1): the name, the
-/// full path of the target, and the glob mark. `None` if a line does not parse.
-///
-/// - Only a private `use` line with no attribute counts. Each other line keeps its own fact.
-/// - `crate`, `self`, and `super` at the start of a path become the full path.
-/// - With `renames`, a path of an old item (or a path in it) becomes the path of the new item.
-pub(crate) fn module_imports(workspace: &Workspace, module: &str, renames: Option<&Renames>) -> Option<BTreeSet<(String, String, bool)>> {
-    let mut out = BTreeSet::new();
-    for item in workspace
-        .items
-        .values()
-        .filter(|item| item.kind == semilla_syntax::ItemKind::Use && parent(&item.path) == module && item.vis.is_empty() && item.attrs.is_empty())
-    {
-        for (name, mut target, glob) in use_line_names(workspace, item)? {
-            if let Some(renames) = renames {
-                let moved = renames
-                    .items
-                    .iter()
-                    .filter(|(old, new)| old != new)
-                    .find(|(old, _)| target == **old || target.strip_prefix(old.as_str()).is_some_and(|tail| tail.starts_with("::")));
-                if let Some((old, new)) = moved {
-                    target = format!("{new}{}", &target[old.len()..]);
-                }
-            }
-            out.insert((name, target, glob));
-        }
-    }
-    Some(out)
-}
-
-/// The names that one `use` line gives (batch 6a, A4 and B1): the name (`*` for a glob), the
-/// full path of the target, and the glob mark. `None` if the line does not parse.
-///
-/// - `crate`, `self`, and `super` at the start of a path become the full path.
-/// - A path that starts with an item of the module of the line gets the path of the module.
-/// - Each other path stays as it is in the text (a different crate).
-pub(crate) fn use_line_names(workspace: &Workspace, item: &semilla_syntax::Item) -> Option<Vec<(String, String, bool)>> {
-    let module = parent(&item.path);
-    let parsed = semilla_syntax::rs::parse_use(&item.signature).or_else(|| semilla_syntax::rs::parse_use(&item.source))?;
-    let mut leaves = Vec::new();
-    crate::use_leaves(&parsed.tree, &[], &mut leaves);
-    let mut out = Vec::new();
-    for (segments, alias, glob) in leaves {
-        let mut base: Vec<&str> = Vec::new();
-        let mut rest = segments.as_slice();
-        match rest.first().map(String::as_str) {
-            Some("crate") => {
-                base.push(module.split("::").next().unwrap_or(module));
-                rest = &rest[1..];
-            }
-            Some("self" | "super") => {
-                base = module.split("::").collect();
-                if rest[0] == "self" {
-                    rest = &rest[1..];
-                }
-                while rest.first().is_some_and(|segment| segment == "super") {
-                    base.pop()?;
-                    rest = &rest[1..];
-                }
-            }
-            Some(first) if !parsed.leading_colon && workspace.items.contains_key(&format!("{module}::{first}")) => {
-                base = module.split("::").collect();
-            }
-            _ => {}
-        }
-        let target = base.iter().copied().chain(rest.iter().map(String::as_str)).collect::<Vec<_>>().join("::");
-        let name = if glob {
-            "*".to_string()
-        } else {
-            alias.unwrap_or_else(|| segments.last().cloned().unwrap_or_default())
-        };
-        out.push((name, target, glob));
-    }
-    Some(out)
-}
-
-/// The owner of an item path: the path with no last name (`a::T.f` gives `a::T`).
-fn owner_path(path: &str) -> &str {
-    let owner = &path[..path.len() - last_segment(path).len()];
-    owner.strip_suffix("::").or_else(|| owner.strip_suffix('.')).unwrap_or(owner)
-}
-
-/// The target of a `use` name after the item map of the step (old path → new path).
-fn mapped_target(target: String, renames: Option<&Renames>) -> String {
-    let Some(renames) = renames else { return target };
-    let moved = renames
-        .items
-        .iter()
-        .filter(|(old, new)| old != new)
-        .find(|(old, _)| target == **old || target.strip_prefix(old.as_str()).is_some_and(|tail| tail.starts_with("::")));
-    match moved {
-        Some((old, new)) => format!("{new}{}", &target[old.len()..]),
-        None => target,
-    }
-}
-
-/// The item that a name gives in the scope of a module: an item of the module, or the target of
-/// a private `use` line. With `renames`, the result is the path after the item map of the step.
-fn scope_target(workspace: &Workspace, module: &str, name: &str, renames: Option<&Renames>) -> Option<String> {
-    let local = format!("{module}::{name}");
-    if workspace.items.contains_key(&local) {
-        return Some(mapped_target(local, renames));
-    }
-    module_imports(workspace, module, renames)?
-        .into_iter()
-        .find(|(import, _, glob)| !glob && import == name)
-        .map(|(_, target, _)| target)
-}
-
-/// Design 50: the private `use` lines of a module follow the name map of the step. This is true
-/// if each name of the module points to the same item after the map:
-///
-/// - the old imports, after the map, are the new imports, or
-/// - an import is gone because its item is now an item of the module, or
-/// - an import is new because its item was an item of the module and the map moves it, or
-/// - an import is new because an item that the map moves into the module uses the name, and the
-///   name gave the same item in the old module of that item, or
-/// - an import is gone because an item that the map moves out of the module used the name, and
-///   the name gives the same item in the new module of that item.
-///
-/// A `use` line is a forced edit if each of its names follows the map and the map is the cause
-/// of the edit ([`ImportMap::forced`]). A glob import with a difference does not follow the map.
-/// A line that does not parse gives `None`.
-fn imports_follow_map(context: &Context<'_, impl ExprOracle + ?Sized>, module: &str) -> Option<ImportMap> {
-    // The module can have a new path after the step (a rename of the module).
-    let before_module = context
-        .renames
-        .items
-        .iter()
-        .find(|(_, new)| new.as_str() == module)
-        .map_or(module, |(old, _)| old.as_str());
-    let (old, new) = (
-        module_imports(context.before, before_module, Some(context.renames))?,
-        module_imports(context.after, module, None)?,
-    );
-    let uses =
-        |workspace: &Workspace, item: &str, name: &str| workspace.items.get(item).is_some_and(|item| path_tokens(&item.source).contains(&name));
-    // The items that the map moves to a different module (an item, or an `impl` block that
-    // moves with its type), with the old module and the new module.
-    let moves: Vec<(&String, &String, &str, &str)> = context
-        .renames
-        .items
-        .iter()
-        .filter_map(|(from, to)| {
-            let (old_module, new_module) = (
-                crate::identity::module_of(from, context.before)?,
-                crate::identity::module_of(to, context.after)?,
-            );
-            (old_module != new_module).then_some((from, to, old_module, new_module))
-        })
-        .collect();
-    let with_item_in = |name: &str, target: &String| {
-        moves.iter().any(|(_, to, old_module, new_module)| {
-            *new_module == module
-                && *old_module != before_module
-                && uses(context.after, to, name)
-                && scope_target(context.before, old_module, name, Some(context.renames)).as_ref() == Some(target)
-        })
-    };
-    let with_item_out = |name: &str, target: &String| {
-        moves.iter().any(|(from, _, old_module, new_module)| {
-            *old_module == before_module
-                && *new_module != module
-                && uses(context.before, from, name)
-                && scope_target(context.after, new_module, name, None).as_ref() == Some(target)
-        })
-    };
-    let gone = |(name, target, glob): &(String, String, bool)| {
-        !glob && ((*target == format!("{module}::{name}") && context.after.items.contains_key(target)) || with_item_out(name, target))
-    };
-    let come = |(name, target, glob): &(String, String, bool)| {
-        !glob && (context.renames.items.get(&format!("{before_module}::{name}")) == Some(target) || with_item_in(name, target))
-    };
-    let raw = module_imports(context.before, before_module, None)?;
-    let (gone, come): (ImportNames, ImportNames) = (
-        old.difference(&new).filter(|entry| gone(entry)).cloned().collect(),
-        new.difference(&old).filter(|entry| come(entry)).cloned().collect(),
-    );
-    // The names of the lines that the map touches. The map touches an old line if it changes a
-    // target of the line, or if it explains a name that is gone. It touches a new line if the
-    // line has a target that the map gives, or a new name that the map explains.
-    let lines = |workspace: &Workspace, module: &str, renames: Option<&Renames>| -> Vec<ImportNames> {
-        let items = workspace.items.values().filter(|item| {
-            item.kind == semilla_syntax::ItemKind::Use && parent(&item.path) == module && item.vis.is_empty() && item.attrs.is_empty()
-        });
-        items
-            .filter_map(|item| {
-                Some(
-                    use_line_names(workspace, item)?
-                        .into_iter()
-                        .map(|(name, target, glob)| (name, mapped_target(target, renames), glob))
-                        .collect(),
-                )
-            })
-            .collect()
-    };
-    let mut map = ImportMap {
-        old_names: old
-            .iter()
-            .filter(|entry| new.contains(*entry) || gone.contains(*entry))
-            .cloned()
-            .collect(),
-        new_names: new
-            .iter()
-            .filter(|entry| old.contains(*entry) || come.contains(*entry))
-            .cloned()
-            .collect(),
-        raw,
-        old,
-        gone,
-        come,
-        old_touched: ImportNames::new(),
-        new_touched: ImportNames::new(),
-    };
-    let old_touched: ImportNames = lines(context.before, before_module, Some(context.renames))
-        .into_iter()
-        .filter(|line| map.touches_old(line))
-        .flatten()
-        .collect();
-    let new_touched: ImportNames = lines(context.after, module, None)
-        .into_iter()
-        .filter(|line| map.touches_new(line))
-        .flatten()
-        .collect();
-    (map.old_touched, map.new_touched) = (old_touched, new_touched);
-    Some(map)
-}
-
-/// The private `use` lines of one module under the name map of the step (design 50).
-struct ImportMap {
-    /// The old names with no map.
-    raw: ImportNames,
-    /// The old names after the map.
-    old: ImportNames,
-    /// The old names (after the map) and the new names that follow the map.
-    old_names: ImportNames,
-    new_names: ImportNames,
-    /// The names that are gone or new, and that the map explains.
-    gone: ImportNames,
-    come: ImportNames,
-    /// The names of the old lines and of the new lines that the map touches.
-    old_touched: ImportNames,
-    new_touched: ImportNames,
-}
-
-impl ImportMap {
-    fn touches_old(&self, line: &ImportNames) -> bool {
-        line.iter().any(|entry| !self.raw.contains(entry) || self.gone.contains(entry))
-    }
-
-    fn touches_new(&self, line: &ImportNames) -> bool {
-        line.iter()
-            .any(|entry| self.come.contains(entry) || (self.old.contains(entry) && !self.raw.contains(entry)))
-    }
-
-    /// The edit of a `use` line is a forced edit of the map: each name of its old line (after
-    /// the map) and each name of its new line follows the map, and the map is the cause. The
-    /// map is the cause if it touches a line of the edit, or if a name of the edit comes from
-    /// a line that the map touches, or goes to one (a line that splits or joins).
-    fn forced(&self, old: Option<&ImportNames>, new: Option<&ImportNames>) -> bool {
-        let follows = old.is_none_or(|line| line.is_subset(&self.old_names)) && new.is_none_or(|line| line.is_subset(&self.new_names));
-        let cause = old.is_some_and(|line| self.touches_old(line) || !line.is_disjoint(&self.new_touched))
-            || new.is_some_and(|line| self.touches_new(line) || !line.is_disjoint(&self.old_touched));
-        follows && cause
-    }
-}
-
-/// The names of the private `use` lines of a module: the name, the target, and the glob mark.
-type ImportNames = BTreeSet<(String, String, bool)>;
-
-/// One side of a path edit for [`forced_path`]: the name and the owner of the item of the
-/// pair, and the module of the edit.
-struct PathSide<'a, F: Fn() -> bool> {
-    name: &'a str,
-    owner: &'a str,
-    module: Option<String>,
-    workspace: &'a Workspace,
-    /// The item of the pair on this side, and the item of the edit.
-    target: &'a str,
-    item: Option<&'a str>,
-    /// The name of the pair is free (design 51, rule R2).
-    free: &'a F,
-}
-
-impl<F: Fn() -> bool> PathSide<'_, F> {
-    /// The qualifier of a path (the segments before the name) names the owner of the item.
-    /// An empty qualifier names the item through the scope: the name must resolve to the item
-    /// of the pair (design 51). A name that the tree cannot resolve is a site by name: it
-    /// names the item only if the name is free (rule R2).
-    fn names_owner(&self, qualifier: &[&str]) -> bool {
-        if qualifier.is_empty() {
-            return match self
-                .item
-                .and_then(|item| crate::sites::bare_name(self.workspace, item, self.name, self.target))
-            {
-                Some(found) => found,
-                None => (self.free)(),
-            };
-        }
-        // A first name from a `use` line in a block of the body (design 52.3).
-        if let Some(found) = self.item.and_then(|item| crate::sites::block_path(self.workspace, item, qualifier)) {
-            return found.as_deref() == Some(self.owner);
-        }
-        let owner: Vec<&str> = self.owner.split("::").collect();
-        let resolved = self.module.as_deref().and_then(|module| {
-            let (first, mut rest) = qualifier.split_first()?;
-            let mut base = match *first {
-                "crate" => module.split("::").next()?.to_string(),
-                "self" => module.to_string(),
-                "super" => parent(module).to_string(),
-                "Self" => return None,
-                name if self.workspace.crates.iter().any(|krate| krate.name == name)
-                    && !self.workspace.items.contains_key(&format!("{module}::{name}")) =>
-                {
-                    name.to_string()
-                }
-                name => crate::identity::target_in(module, name, self.workspace, 8)?,
-            };
-            while let Some((segment, tail)) = rest.split_first() {
-                base = if *segment == "super" {
-                    parent(&base).to_string()
-                } else {
-                    format!("{base}::{segment}")
-                };
-                rest = tail;
-            }
-            Some(base)
-        });
-        if let Some(path) = resolved {
-            path == self.owner
-        } else {
-            // No clear target (a type parameter, a glob import, a different crate): the text
-            // of the qualifier must be the end of the owner path.
-            let plain: Vec<&str> = qualifier
-                .iter()
-                .copied()
-                .skip_while(|segment| matches!(*segment, "crate" | "self" | "super"))
-                .collect();
-            !plain.is_empty() && owner.ends_with(&plain)
-        }
-    }
-}
-
-/// The words and the marks of a path text. `::` is one mark. Spaces give no token.
-fn path_tokens(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(c) = rest.chars().next() {
-        let len = if c.is_whitespace() {
-            rest = &rest[c.len_utf8()..];
-            continue;
-        } else if c.is_alphanumeric() || c == '_' {
-            rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len())
-        } else if rest.starts_with("::") {
-            2
-        } else {
-            c.len_utf8()
-        };
-        out.push(&rest[..len]);
-        rest = &rest[len..];
-    }
-    out
-}
-
-/// Design 50: a path edit is a forced edit of the pair (old item → new item) only if the old
-/// text is equal to the new text after the name map. The path names the item of the pair on
-/// each side: the name, with a qualifier that names the owner of the item. Each other part of
-/// the path is equal on the two sides. So `Fault::Low` → `Problem::High` is not a forced edit
-/// of `Fault` → `Problem`, and `other::over` → `util::over` is not a forced edit of
-/// `cart::over` → `util::over`.
-fn forced_path<F: Fn() -> bool>(before: &str, after: &str, old: &PathSide<F>, new: &PathSide<F>) -> bool {
-    let (b, a) = (path_tokens(before), path_tokens(after));
-    let word = |token: &str| token.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_');
-    // The start of the qualifier of the name at `at`: the chain of `segment ::` before it.
-    let start = |tokens: &[&str], at: usize| {
-        let mut start = at;
-        while start >= 2 && tokens[start - 1] == "::" && word(tokens[start - 2]) {
-            start -= 2;
-        }
-        start
-    };
-    for i in (0..b.len()).filter(|&i| b[i] == old.name) {
-        for j in (0..a.len()).filter(|&j| a[j] == new.name) {
-            let (sb, sa) = (start(&b, i), start(&a, j));
-            if b[i + 1..] != a[j + 1..] || b[..sb] != a[..sa] {
-                continue;
-            }
-            let segments = |tokens: &[&str]| -> Vec<String> {
-                tokens
-                    .iter()
-                    .filter(|token| **token != "::")
-                    .map(std::string::ToString::to_string)
-                    .collect()
-            };
-            let (qb, qa) = (segments(&b[sb..i]), segments(&a[sa..j]));
-            let (qb, qa): (Vec<&str>, Vec<&str>) = (qb.iter().map(String::as_str).collect(), qa.iter().map(String::as_str).collect());
-            if old.names_owner(&qb) && new.names_owner(&qa) {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 fn check_rename(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
@@ -1435,107 +978,8 @@ fn check_rename(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) 
     if !context.after.items.contains_key(&to) {
         return Outcome::malformed(format!("`{to}` does not exist after the step"));
     }
-    // The diff applied the rename first. The claim also explains the forced edits of the pair:
-    // a path that names the item, and a private `use` line. Design 50: the claim explains an
-    // edit only if the old text is equal to the new text after the name map (old path → new
-    // path). Each other edit keeps its own fact, with the full old text and the full new text.
-    // This rule uses no MIR. A `pub use` line is API, so it needs its own fact.
-    let (old_name, new_name) = (last_segment(&at.item), last_segment(&to));
-    let (old_owner, new_owner) = (owner_path(&at.item), owner_path(&to));
-    // The private `use` lines of a module are forced edits if the module imports the same
-    // names after the step. The old paths go through the map of the step (batch 6a, B1). So a
-    // `use` line can change, split, or join.
-    let mut import_modules: BTreeMap<&str, Option<ImportMap>> = BTreeMap::new();
-    let explains: Vec<usize> = context
-        .edits
-        .iter()
-        .enumerate()
-        .filter(|(_, edit)| {
-            let is_use = edit.attr_before.as_deref() == Some("use") || edit.attr_after.as_deref() == Some("use");
-            let is_path = edit.kind == EditKind::Replaced && edit.node_before == Some("path") && edit.node_after == Some("path");
-            if is_use {
-                let private = |anchor: &Option<Anchor>, ws: &Workspace| {
-                    anchor
-                        .as_ref()
-                        .is_none_or(|a| ws.items.get(&a.item).is_some_and(|item| item.vis.is_empty()))
-                };
-                if !private(&edit.before, context.before) || !private(&edit.after, context.after) {
-                    return false;
-                }
-                // One line: the names of the old line, after the map, are the names of the new line.
-                let line = |anchor: &Option<Anchor>, ws: &Workspace, renames: Option<&Renames>| {
-                    let item = anchor.as_ref().and_then(|a| ws.items.get(&a.item))?;
-                    let names: BTreeSet<(String, String, bool)> = use_line_names(ws, item)?
-                        .into_iter()
-                        .map(|(name, target, glob)| (name, mapped_target(target, renames), glob))
-                        .collect();
-                    Some((item.attrs.clone(), names))
-                };
-                let (old, new) = (
-                    line(&edit.before, context.before, Some(context.renames)),
-                    line(&edit.after, context.after, None),
-                );
-                // The map must change a target of the old line. Else the edit is not an effect
-                // of the map (for example a new order of the names), and it keeps its fact.
-                if old.is_some() && old == new && old != line(&edit.before, context.before, None) {
-                    return true;
-                }
-                let plain = |anchor: &Option<Anchor>, ws: &Workspace| {
-                    anchor
-                        .as_ref()
-                        .is_none_or(|a| ws.items.get(&a.item).is_some_and(|item| item.attrs.is_empty()))
-                };
-                let Some(module) = edit.item().map(parent) else { return false };
-                if !plain(&edit.before, context.before) || !plain(&edit.after, context.after) {
-                    return false;
-                }
-                // The module: each name of the old line and each name of the new line follows
-                // the map. Each other line keeps its own fact.
-                let Some(map) = import_modules.entry(module).or_insert_with(|| imports_follow_map(context, module)) else {
-                    return false;
-                };
-                // A side of the edit with a line that does not parse is not a forced edit.
-                if old.is_none() != edit.before.is_none() || new.is_none() != edit.after.is_none() {
-                    return false;
-                }
-                map.forced(old.as_ref().map(|(_, names)| names), new.as_ref().map(|(_, names)| names))
-            } else if is_path {
-                fn item(anchor: Option<&Anchor>) -> Option<&str> {
-                    anchor.map(|a| a.item.as_str())
-                }
-                let (Some(before), Some(after)) = (edit.text_before.as_deref(), edit.text_after.as_deref()) else {
-                    return false;
-                };
-                let module = |anchor: &Option<Anchor>, ws: &Workspace| {
-                    anchor.as_ref().and_then(|a| crate::identity::module_of(&a.item, ws).map(str::to_string))
-                };
-                let free = || crate::sites::path_name_free(context.before, context.after, &at.item, &to);
-                let old_side = PathSide {
-                    name: old_name,
-                    owner: old_owner,
-                    module: module(&edit.before, context.before),
-                    workspace: context.before,
-                    target: &at.item,
-                    item: item(edit.before.as_ref()),
-                    free: &free,
-                };
-                let new_side = PathSide {
-                    name: new_name,
-                    owner: new_owner,
-                    module: module(&edit.after, context.after),
-                    workspace: context.after,
-                    target: &to,
-                    item: item(edit.after.as_ref()),
-                    free: &free,
-                };
-                forced_path(before, after, &old_side, &new_side)
-            } else {
-                false
-            }
-        })
-        .map(|(index, _)| index)
-        .collect();
-    let mut outcome = Outcome::verified("N1", explains);
+    // The compare of the step applies the rename map first: the claim explains no edit of its own.
+    let mut outcome = Outcome::verified("N1");
     outcome.self_evident = true;
     outcome.before = Some(at.item.clone());
     outcome.after = Some(to.clone());
@@ -1575,196 +1019,22 @@ fn check_rename_local(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &C
     if context.renames.apply(&at.item, &before) == before {
         return Outcome::new(ClaimStatus::Empty);
     }
-    let mut outcome = Outcome::verified("N0", Vec::new());
+    let mut outcome = Outcome::verified("N0");
     outcome.self_evident = true;
     outcome.before = Some(old);
     outcome.after = Some(to.to_string());
     outcome
 }
 
-fn check_item_edit(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, kind: EditKind, added: bool) -> Outcome {
-    let at = claim.at.as_ref().unwrap();
-    let explains: Vec<usize> = context
-        .edits
-        .iter()
-        .enumerate()
-        .filter(|(_, edit)| {
-            let item = if added { edit.after.as_ref() } else { edit.before.as_ref() };
-            let own = edit.kind == kind && item.is_some_and(|item| item.item == at.item || is_child(&item.item, &at.item));
-            // A new or removed trait method changes the member list of its trait.
-            let trait_members = edit.kind == EditKind::Members
-                && edit.attr_before.as_deref() == Some("trait")
-                && edit.anchor().is_some_and(|anchor| anchor.item == parent(&at.item));
-            // A new method changes the member list of its impl.
-            own || trait_members || is_owner_members(edit, &at.item)
-        })
-        .map(|(index, _)| index)
-        .collect();
-    if explains.is_empty() {
-        return Outcome::new(ClaimStatus::Empty);
-    }
-    // The text of the item itself comes first, before the member list of its impl.
-    let mut ordered = explains.clone();
-    ordered.sort_by_key(|&i| context.edits[i].kind != kind);
-    let outcome = Outcome::verified("shape", explains);
-    let mut outcome = texts(context, &ordered, outcome);
-    outcome.category = Some(if added { Category::Added } else { Category::Removed });
-    outcome
-}
-
-/// `change-signature`: only the signature edits that no fact covers (a const or static value, a
-/// `macro_rules!` body, a function signature without a changed part).
-fn check_signature(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
-    let at = claim.at.as_ref().unwrap();
-    let explains: Vec<usize> = context
-        .edits
-        .iter()
-        .enumerate()
-        .filter(|(_, edit)| {
-            edit.kind == EditKind::Signature
-                && edit.anchor().is_some_and(|anchor| anchor.item == at.item)
-                && crate::facts::signature_part(edit).is_none()
-        })
-        .map(|(index, _)| index)
-        .collect();
-    if explains.is_empty() {
-        return Outcome::new(ClaimStatus::Empty);
-    }
-    // A doc test is code (brief 5h, B1): `edit-doc` explains a change of the doc text only.
-    // [R123-13] With no doc test record, the claim waits for the record.
-    let waits = explains
-        .iter()
-        .find_map(|&index| match crate::facts::doc_test_change(&context.edits[index]) {
-            Some(semilla_syntax::doc::DocTests::Waits(cause)) => Some(cause.clone()),
-            _ => None,
-        });
-    if let Some(cause) = waits {
-        return Outcome::new(ClaimStatus::Pending {
-            reason: format!("the doc change of `{}` can change a doc test: {cause}", at.item),
-        });
-    }
-    if explains
-        .iter()
-        .any(|&index| crate::facts::doc_test_change(&context.edits[index]).is_some())
-    {
-        let mut outcome = Outcome::refuted(format!(
-            "the doc change of `{}` adds, changes, or removes a code block: `cargo test` runs it as a doc test, so it is code",
-            at.item
-        ));
-        outcome.hint =
-            Some("Remove the claim `edit-doc`. Semilla shows the change as the fact \"doc test of … added\" (or \"changed\", \"removed\").".into());
-        return outcome;
-    }
-    let outcome = Outcome::verified("shape", explains.clone());
-    texts(context, &explains, outcome)
-}
-
-fn check_attribute(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, kinds: &[EditKind]) -> Outcome {
-    let at = claim.at.as_ref().unwrap();
-    let explains: Vec<usize> = context
-        .edits
-        .iter()
-        .enumerate()
-        .filter(|(_, edit)| kinds.contains(&edit.kind) && edit.anchor().is_some_and(|anchor| anchor.item == at.item))
-        .map(|(index, _)| index)
-        .collect();
-    if explains.is_empty() {
-        return Outcome::new(ClaimStatus::Empty);
-    }
-    let outcome = Outcome::verified("shape", explains.clone());
-    texts(context, &explains, outcome)
-}
-
 /// `extract-function` and `inline-function`: an item appears (or goes), and a region of the
-/// function changes. The body proof shows that the function keeps its behavior.
-fn check_across(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
+/// function changes. The step has no edit, so the claim explains nothing.
+fn check_across(claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let count = claim
-        .args
-        .get("count")
-        .and_then(serde_json::Value::as_u64)
-        .map_or(1, |count| usize::try_from(count).unwrap_or(usize::MAX));
-    let mut explains = Vec::new();
     if claim.op == "extract-function" {
         let new = full_path(&at.item, claim.arg_str("new").unwrap());
-        match context
-            .edits
-            .iter()
-            .position(|edit| edit.kind == EditKind::ItemAdded && edit.after.as_ref().is_some_and(|a| a.item == new))
-        {
-            Some(index) => explains.push(index),
-            None => return Outcome::malformed(format!("the new function `{new}` does not exist after the step")),
-        }
-    } else if let Some(callee) = claim.arg_str("removes") {
-        let callee = full_path(&at.item, callee);
-        explains.extend(
-            context
-                .edits
-                .iter()
-                .position(|edit| edit.kind == EditKind::ItemRemoved && edit.before.as_ref().is_some_and(|a| a.item == callee)),
-        );
+        return Outcome::malformed(format!("the new function `{new}` does not exist after the step"));
     }
-    let region = region_edits_with(context, at, count, false);
-    if region.is_empty() {
-        // The new item alone is not enough: the claim must also explain a change at its anchor.
-        return Outcome::new(ClaimStatus::Empty);
-    }
-    explains.extend(region);
-
-    texts(context, &explains.clone(), Outcome::verified("shape", explains))
-}
-
-/// The edits in a statement region: `count` statements from the anchor, in the same block, on
-/// the "before" side, and the statements next to them on the "after" side.
-fn region_edits(context: &Context<'_, impl ExprOracle + ?Sized>, at: &Anchor, count: usize) -> Vec<usize> {
-    region_edits_with(context, at, count, true)
-}
-
-/// The edits in a statement region. With `slack`, the region also has the statement just before
-/// the anchor (`extract-variable` inserts a `let` there).
-fn region_edits_with(context: &Context<'_, impl ExprOracle + ?Sized>, at: &Anchor, count: usize, slack: bool) -> Vec<usize> {
-    let position = split_statement(at).or_else(|| tail_position(context.before, at));
-    let Some((parent, first)) = position else {
-        return edits_inside(context, at, false);
-    };
-    context
-        .edits
-        .iter()
-        .enumerate()
-        .filter(|(_, edit)| {
-            let in_range = |anchor: Option<&Anchor>, extra: usize| {
-                anchor.is_some_and(|anchor| {
-                    anchor.item == at.item
-                        && anchor.path.len() > parent.len()
-                        && anchor.path.starts_with(&parent)
-                        && match &anchor.path[parent.len()] {
-                            Segment::Stmt(index) => *index + usize::from(slack) >= first && *index < first + count + extra,
-                            Segment::Tail => true,
-                            Segment::Role(_) => false,
-                        }
-                })
-            };
-            in_range(edit.before.as_ref(), 0) || in_range(edit.after.as_ref(), 1)
-        })
-        .map(|(index, _)| index)
-        .collect()
-}
-
-/// For a `tail` anchor: the block path, and the index after the last statement.
-fn tail_position(workspace: &Workspace, at: &Anchor) -> Option<(Vec<Segment>, usize)> {
-    if at.path.last() != Some(&Segment::Tail) {
-        return None;
-    }
-    let parent = at.path[..at.path.len() - 1].to_vec();
-    let block = semilla_syntax::resolve_node(
-        workspace,
-        &Anchor {
-            item: at.item.clone(),
-            path: parent.clone(),
-        },
-    )?;
-    let statements = block.children.iter().filter(|child| child.role.starts_with('S')).count();
-    Some((parent, statements))
+    Outcome::new(ClaimStatus::Empty)
 }
 
 /// Splits a statement anchor into its block path and its statement index.
@@ -1775,65 +1045,13 @@ fn split_statement(at: &Anchor) -> Option<(Vec<Segment>, usize)> {
     }
 }
 
-/// The node kinds that each `add-*` statement op creates.
-fn add_kinds(op: &str) -> &'static [&'static str] {
-    match op {
-        "add-let" => &["let"],
-        "add-if" | "add-early-exit" => &["if"],
-        "add-match" => &["match"],
-        "add-loop" => &["for", "while", "loop"],
-        "add-return" => &["return"],
-        "add-break" => &["break"],
-        "add-continue" => &["continue"],
-        "add-macro-statement" => &["macro"],
-        _ => &[],
-    }
-}
-
 /// `add-*` statement ops: one inserted statement at the anchor (an "after" anchor).
 fn check_add_statement(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let Some(index) = context
-        .edits
-        .iter()
-        .position(|edit| edit.kind == EditKind::Inserted && edit.after.as_ref() == Some(at))
-    else {
-        return match semilla_syntax::resolve_node(context.after, at) {
-            Some(_) => Outcome::new(ClaimStatus::Empty),
-            None => Outcome::malformed(format!("no statement at `{at}` after the step (`add-*` anchors use the new numbering)")),
-        };
-    };
-    let edit = &context.edits[index];
-    let kind = edit.node_after.unwrap_or("");
-    let expected = add_kinds(&claim.op);
-    let matches_kind = if expected.is_empty() {
-        // `add-expression-statement`: any statement that is not a let, a macro, or block-like.
-        !matches!(kind, "let" | "macro" | "item_stmt") && !edit.block_like
-    } else {
-        expected.contains(&kind)
-    };
-    if !matches_kind {
-        return Outcome::refuted(format!("the new statement is a `{kind}`, not the shape of `{}`", claim.op));
+    match semilla_syntax::resolve_node(context.after, at) {
+        Some(_) => Outcome::new(ClaimStatus::Empty),
+        None => Outcome::malformed(format!("no statement at `{at}` after the step (`add-*` anchors use the new numbering)")),
     }
-    let node = semilla_syntax::resolve_node(context.after, at);
-    if claim.op == "add-early-exit" {
-        let early = node.is_some_and(|node| {
-            node.child("else").is_none()
-                && node
-                    .child("then")
-                    .is_some_and(|then| then.children.len() == 1 && matches!(then.children[0].kind, "return" | "break" | "continue"))
-        });
-        if !early {
-            return Outcome::refuted("the new `if` is not an early exit (`if cond { return/break/continue }` without else)");
-        }
-    }
-    if let (Some(cond), Some(node)) = (claim.arg_str("cond"), node) {
-        let actual = node.child("cond").map_or_default(|c| c.text.clone());
-        if normalize_expr(cond) != Some(actual.clone()) {
-            return Outcome::refuted(format!("the condition is `{actual}`, not `{cond}`"));
-        }
-    }
-    texts(context, &[index], Outcome::verified("shape", vec![index]))
 }
 
 /// `remove-if keep=then|else`: the `if` goes, and the statements of the named branch take its
@@ -1862,11 +1080,7 @@ fn check_remove_if(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Clai
         if actual != Some(context.renames.apply(&at.item, &kept.children[0].text)) {
             return Outcome::refuted(format!("the expression after the step is not the `{keep}` branch"));
         }
-        let explains = edits_inside(context, at, false);
-        if explains.is_empty() {
-            return Outcome::new(ClaimStatus::Empty);
-        }
-        return texts(context, &explains.clone(), Outcome::verified("shape", explains));
+        return Outcome::new(ClaimStatus::Empty);
     };
     let Some(node) = semilla_syntax::resolve_node(context.before, at).filter(|node| node.kind == "if") else {
         return Outcome::malformed(format!("no `if` statement at `{at}` before the step"));
@@ -1906,278 +1120,38 @@ fn check_remove_if(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Clai
             "the block after the step is not the block with the `{keep}` branch in place of the `if`"
         ));
     }
-    let explains = edits_inside(context, &block_anchor, false);
-    if explains.is_empty() {
-        return Outcome::new(ClaimStatus::Empty);
-    }
-    texts(context, &explains.clone(), Outcome::verified("shape", explains))
+    Outcome::new(ClaimStatus::Empty)
 }
 
-/// Changes to the branches of an `if` or a `match`, or to the kind of a loop.
-fn check_compound(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
+/// An op on a statement or an expression: the step has no edit, so the claim explains nothing.
+/// A claim whose anchor has no node before the step is malformed.
+fn check_node(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, what: &str) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let before = semilla_syntax::resolve_node(context.before, at);
-    let Some(before) = before else {
-        return Outcome::malformed(format!("no statement at `{at}` before the step"));
-    };
-    let explains = edits_inside(context, at, false);
-    if explains.is_empty() {
-        return Outcome::new(ClaimStatus::Empty);
-    }
-    let after = context.edits[explains[0]]
-        .after
-        .as_ref()
-        .and_then(|a| semilla_syntax::resolve_node(context.after, a.parent().as_ref().filter(|_| a.path.len() > at.path.len()).unwrap_or(a)));
-    let ok = match claim.op.as_str() {
-        "add-else" | "add-else-if" => before.kind == "if" && before.child("else").is_none(),
-        "remove-else" => before.kind == "if" && before.child("else").is_some(),
-        "remove-if" => before.kind == "if",
-        "add-arm" | "remove-arm" | "move-arm" => before.kind == "match",
-        "change-loop-kind" => matches!(before.kind, "for" | "while" | "loop"),
-        _ => false,
-    };
-    if !ok {
-        return Outcome::refuted(format!("`{}` does not fit a `{}` statement", claim.op, before.kind));
-    }
-    // The arm ops are exact: the arm lists differ by one new arm, one removed arm, or the order.
-    if matches!(claim.op.as_str(), "add-arm" | "remove-arm" | "move-arm") {
-        let after_anchor = Anchor {
-            item: context.renames.items.get(&at.item).cloned().unwrap_or_else(|| at.item.clone()),
-            path: at.path.clone(),
-        };
-        let arms = |text: &str| -> Option<Vec<String>> {
-            match semilla_syntax::rs::parse_expr(text)? {
-                semilla_syntax::rs::ast::Expr::MatchExpr(m) => Some(
-                    m.match_arm_list()?
-                        .arms()
-                        .map(|arm| semilla_syntax::rs::compare(&arm).trim_end_matches(" ,").to_string())
-                        .collect(),
-                ),
-                _ => None,
-            }
-        };
-        let old = arms(&context.renames.apply(&at.item, &before.text));
-        let new = semilla_syntax::resolve_node(context.after, &after_anchor).and_then(|node| arms(&node.text));
-        let (Some(old), Some(new)) = (old, new) else {
-            return Outcome::refuted(format!("no `match` at `{at}` on both sides"));
-        };
-        let one_more = |short: &[String], long: &[String]| {
-            long.len() == short.len() + 1
-                && (0..long.len()).any(|skip| {
-                    let mut rest = long.to_vec();
-                    rest.remove(skip);
-                    rest == short
-                })
-        };
-        let exact = match claim.op.as_str() {
-            "add-arm" => one_more(&old, &new),
-            "remove-arm" => one_more(&new, &old),
-            _ => {
-                let (mut a, mut b) = (old.clone(), new.clone());
-                a.sort();
-                b.sort();
-                a == b && old != new
-            }
-        };
-        if !exact {
-            return Outcome::refuted(format!(
-                "the arms of the `match` changed in another way than `{}`: claim the other changes on their own",
-                claim.op
-            ));
-        }
-    }
-    let _ = after;
-    texts(context, &explains.clone(), Outcome::verified("shape", explains))
-}
-
-fn check_statement_edit(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, kind: EditKind) -> Outcome {
-    let at = claim.at.as_ref().unwrap();
-    match context
-        .edits
-        .iter()
-        .position(|edit| edit.kind == kind && edit.before.as_ref() == Some(at))
-    {
-        Some(index) => texts(context, &[index], Outcome::verified("shape", vec![index])),
-        None if semilla_syntax::resolve_node(context.before, at).is_none() => Outcome::malformed(format!("no statement at `{at}` before the step")),
-        None => Outcome::new(ClaimStatus::Empty),
+    match semilla_syntax::resolve_node(context.before, at) {
+        Some(_) => Outcome::new(ClaimStatus::Empty),
+        None => Outcome::malformed(format!("no {what} at `{at}` before the step")),
     }
 }
 
-fn check_move_statement(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
-    let at = claim.at.as_ref().unwrap();
+fn check_move_statement(claim: &Claim) -> Outcome {
     let to: Option<Anchor> = claim.arg_str("to").and_then(|to| to.parse().ok());
-    let Some(to) = to else {
-        return Outcome::malformed("`to` is not an anchor");
-    };
-    match context
-        .edits
-        .iter()
-        .position(|edit| edit.kind == EditKind::Moved && edit.before.as_ref() == Some(at) && edit.after.as_ref() == Some(&to))
-    {
-        Some(index) => texts(context, &[index], Outcome::verified("shape", vec![index])),
-        None => Outcome::new(ClaimStatus::Empty),
+    match to {
+        Some(_) => Outcome::new(ClaimStatus::Empty),
+        None => Outcome::malformed("`to` is not an anchor"),
     }
 }
 
 /// `wrap-statements`: `count` statements go into a new compound statement. `unwrap-statements`:
 /// the reverse.
-fn check_wrap(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, wrap: bool) -> Outcome {
+fn check_wrap(claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let Some((parent, first)) = split_statement(at) else {
-        return Outcome::malformed("the anchor is not a statement");
-    };
-    let block_anchor = Anchor {
-        item: at.item.clone(),
-        path: parent.clone(),
-    };
-    let (removed_kind, added_kind) = if wrap {
-        (EditKind::Deleted, EditKind::Inserted)
-    } else {
-        (EditKind::Inserted, EditKind::Deleted)
-    };
-    let (old_ws, new_ws) = if wrap {
-        (context.before, context.after)
-    } else {
-        (context.after, context.before)
-    };
-    let side = |edit: &Edit, removed: bool| if removed == wrap { edit.before.clone() } else { edit.after.clone() };
-    // The compound statement that holds the statements.
-    let Some(holder) = context.edits.iter().position(|edit| {
-        edit.kind == added_kind && side(edit, false).is_some_and(|a| a.path.len() == parent.len() + 1 && block_anchor.contains(&a)) && edit.block_like
-    }) else {
-        return Outcome::new(ClaimStatus::Empty);
-    };
-    let holder_anchor = side(&context.edits[holder], false).unwrap();
-    let holder_node = semilla_syntax::resolve_node(new_ws, &holder_anchor);
-    if let (Some(with), Some(node)) = (claim.arg_str("with"), holder_node) {
-        let expected = match with {
-            "block" => "block_expr",
-            other => other,
-        };
-        if wrap && node.kind != expected {
-            return Outcome::refuted(format!("the new statement is a `{}`, not `{with}`", node.kind));
-        }
+    match split_statement(at) {
+        Some(_) => Outcome::new(ClaimStatus::Empty),
+        None => Outcome::malformed("the anchor is not a statement"),
     }
-    let inner: Vec<String> = holder_node.map_or_default(|node| {
-        node.children
-            .iter()
-            .filter(|c| c.kind == "block")
-            .flat_map(|b| b.children.iter().map(|s| s.text.clone()))
-            .collect()
-    });
-    let mut explains = vec![holder];
-    let mut moved = Vec::new();
-    for (index, edit) in context.edits.iter().enumerate() {
-        // A statement that the statement mapper moves into the new block is a move edit
-        // (design 41).
-        if edit.kind != removed_kind && edit.kind != EditKind::Moved {
-            continue;
-        }
-        let Some(anchor) = side(edit, true) else { continue };
-        if anchor.path.len() == parent.len() + 1
-            && block_anchor.contains(&anchor)
-            && let Some(Segment::Stmt(i)) = anchor.path.last()
-            && *i >= first
-        {
-            let text = if wrap { edit.text_before.clone() } else { edit.text_after.clone() };
-            moved.push(text.unwrap_or_default());
-            explains.push(index);
-        }
-    }
-    let _ = old_ws;
-    let count = claim
-        .args
-        .get("count")
-        .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
-    if count.is_some_and(|count| usize::try_from(count).ok() != Some(moved.len())) {
-        return Outcome::refuted(format!("`count` is {}, but {} statements moved", count.unwrap_or(0), moved.len()));
-    }
-    if moved != inner || moved.is_empty() {
-        return Outcome::refuted("the statements inside the new block are not the moved statements");
-    }
-    texts(context, &[holder], Outcome::verified("shape", explains))
 }
 
-/// Statement-level neutral ops: they explain the edits in their region, and the body proof
-/// decides.
-fn check_neutral_region(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
-    let at = claim.at.as_ref().unwrap();
-    if semilla_syntax::resolve_node(context.before, at).is_none() {
-        return Outcome::malformed(format!("no node at `{at}` before the step"));
-    }
-    let count = claim
-        .args
-        .get("count")
-        .and_then(serde_json::Value::as_u64)
-        .map_or(1, |count| usize::try_from(count).unwrap_or(usize::MAX));
-    let explains = region_edits(context, at, count);
-    if explains.is_empty() {
-        return Outcome::new(ClaimStatus::Empty);
-    }
-    if explains.iter().any(|&index| context.edits[index].view != semilla_core::View::Syntax) {
-        return Outcome::refuted("the region has changes outside the function body");
-    }
-    // `extract-variable name`: the region has a new `let` with that name.
-    if claim.op == "extract-variable" {
-        let name = claim.arg_str("name").unwrap_or("");
-        let named = explains.iter().any(|&i| {
-            let edit = &context.edits[i];
-            edit.node_after == Some("let")
-                && edit.text_after.as_deref().is_some_and(|text| {
-                    let words: Vec<&str> = text.split(' ').collect();
-                    words.first() == Some(&"let") && (words.get(1) == Some(&name) || (words.get(1) == Some(&"mut") && words.get(2) == Some(&name)))
-                })
-        });
-        if !named {
-            return Outcome::refuted(format!("the region has no new `let {name}`"));
-        }
-    }
-
-    texts(context, &explains.clone(), Outcome::verified("shape", explains))
-}
-
-/// Expression ops that match one edit at the anchor (or one level below it).
-fn check_expression(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, shape: impl Fn(&Edit, &Edit) -> bool) -> Outcome {
-    let at = claim.at.as_ref().unwrap();
-    let explains: Vec<usize> = edits_inside(context, at, false)
-        .into_iter()
-        .filter(|&i| {
-            context.edits[i]
-                .before
-                .as_ref()
-                .is_some_and(|before| at.depth_to(before).is_some_and(|d| d <= 1))
-        })
-        .collect();
-    let all_inside = edits_inside(context, at, false);
-    if all_inside.is_empty() {
-        return match semilla_syntax::resolve_node(context.before, at) {
-            Some(_) => Outcome::new(ClaimStatus::Empty),
-            None => Outcome::malformed(format!("no node at `{at}` before the step")),
-        };
-    }
-    if explains.len() != all_inside.len() {
-        return Outcome::refuted(format!(
-            "`{}` explains one change at the anchor, but the anchor has deeper changes",
-            claim.op
-        ));
-    }
-    if !explains.iter().all(|&i| shape(&context.edits[i], &context.edits[i])) {
-        return Outcome::refuted(format!("the change at `{at}` does not have the shape of `{}`", claim.op));
-    }
-    texts(context, &explains.clone(), Outcome::verified("shape", explains))
-}
-
-fn check_operator(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
-    let mut outcome = check_expression(context, claim, |edit, _| {
-        edit.kind == EditKind::Modified && edit.attr_before != edit.attr_after && matches!(edit.node_before, Some("binary" | "unary"))
-    });
-    if outcome.status.is_verified() {
-        add_effect(context, claim.at.as_ref().unwrap(), &mut outcome);
-    }
-    outcome
-}
-
-fn check_condition(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
+fn check_condition(claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let is_condition = at
         .path
@@ -2186,101 +1160,7 @@ fn check_condition(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Clai
     if !is_condition {
         return Outcome::malformed("`change-condition` needs an anchor on a condition (`cond` or a guard)");
     }
-    let explains = edits_inside(context, at, false);
-    if explains.is_empty() {
-        return Outcome::new(ClaimStatus::Empty);
-    }
-    if explains.iter().any(|&i| context.edits[i].block_like) {
-        return Outcome::refuted("the condition change contains statements; use structured ops");
-    }
-    let mut outcome = texts(context, &explains.clone(), Outcome::verified("shape", explains));
-    add_effect(context, at, &mut outcome);
-    outcome
-}
-
-/// Computes the effect of a change inside a condition, with SMT.
-fn add_effect(context: &Context<'_, impl ExprOracle + ?Sized>, at: &Anchor, outcome: &mut Outcome) {
-    // The condition is the nearest ancestor with the role `cond` or a guard.
-    let mut condition = at.clone();
-    while !matches!(condition.path.last(), Some(Segment::Role(role)) if role == "cond" || role.as_bytes().ends_with(b".guard")) {
-        match condition.parent() {
-            Some(parent) => condition = parent,
-            None => return,
-        }
-    }
-    let before = semilla_syntax::resolve_node(context.before, &condition).map(|n| n.text.clone());
-    let after_anchor = context
-        .edits
-        .iter()
-        .find(|e| e.before.as_ref().is_some_and(|b| condition.contains(b)))
-        .and_then(|e| e.after.clone());
-    let after = after_anchor.and_then(|anchor| {
-        let mut current = anchor;
-        while current.path.len() > condition.path.len() {
-            current = current.parent()?;
-        }
-        semilla_syntax::resolve_node(context.after, &current).map(|n| n.text.clone())
-    });
-    let (Some(before), Some(after)) = (before, after) else { return };
-    // A const with a literal value is not a free variable: put its value in the condition, so that
-    // the counterexample is a real input.
-    let (before, after) = (with_const_values(context.before, &before), with_const_values(context.after, &after));
-    let types = local_types(context.before, &condition.item);
-    // A plain negation (`C` to `!(C)`) is `negate` by its syntax. The solver is not necessary, so
-    // the label does not change with the terms of the condition.
-    let check = if plain_negation(&before, &after) {
-        Some(crate::EffectCheck {
-            effect: Effect::Negate,
-            witness: None,
-        })
-    } else {
-        context.exprs.classify(&before, &after, &types)
-    };
-    if let Some(check) = check {
-        // The effect is a hint for the reviewer, not a proof (design 8.8.1). Only a definite
-        // answer shows: `narrow`, `widen`, and `negate` change which branch runs. `equivalent`
-        // does not show: only the MIR proves that a body has no change. `unrelated` does not
-        // show: it can be an equivalence that the solver cannot see (method calls, floats).
-        match check.effect {
-            Effect::Narrow | Effect::Widen | Effect::Negate => {
-                outcome.category = Some(Category::Semantics);
-                outcome.effect = Some(check.effect);
-                outcome.witness = check.witness;
-            }
-            Effect::Equivalent | Effect::Unrelated => {}
-        }
-    }
-    outcome.before = Some(before);
-    outcome.after = Some(after);
-}
-
-/// True if one side of a condition change is the `!` of the other side (`C` and `!(C)`), by the
-/// tokens. Parentheses around a side are not a difference.
-fn plain_negation(before: &str, after: &str) -> bool {
-    use semilla_syntax::rs::ast;
-    fn bare(mut expr: ast::Expr) -> ast::Expr {
-        loop {
-            expr = match expr {
-                ast::Expr::ParenExpr(inner) => match inner.expr() {
-                    Some(value) => value,
-                    None => return ast::Expr::ParenExpr(inner),
-                },
-                other => return other,
-            };
-        }
-    }
-    let side = |text: &str| semilla_syntax::rs::parse_expr(text).map(bare);
-    let (Some(before), Some(after)) = (side(before), side(after)) else {
-        return false;
-    };
-    let text = |expr: &ast::Expr| semilla_syntax::rs::compare(expr);
-    let negates = |outer: &ast::Expr, inner: &ast::Expr| match outer {
-        ast::Expr::PrefixExpr(unary) if unary.op_kind() == Some(ast::UnaryOp::Not) => {
-            unary.expr().is_some_and(|expr| text(&bare(expr)) == text(inner))
-        }
-        _ => false,
-    };
-    negates(&after, &before) || negates(&before, &after)
+    Outcome::new(ClaimStatus::Empty)
 }
 
 /// For the tests: [`with_const_values`].
@@ -2315,167 +1195,12 @@ fn with_const_values(workspace: &Workspace, text: &str) -> String {
         .join(" ")
 }
 
-/// The types of the parameters and the annotated `let` variables of a function.
-pub fn local_types(workspace: &Workspace, item: &str) -> BTreeMap<String, String> {
-    let mut types = BTreeMap::new();
-    let Some(item) = workspace.items.get(item) else { return types };
-    if let Some(signature) = semilla_syntax::rs::parse_signature(&item.signature) {
-        use semilla_syntax::rs::ast::{self, HasName};
-        for param in signature.param_list().into_iter().flat_map(|list| list.params()) {
-            if let (Some(ast::Pat::IdentPat(ident)), Some(ty)) = (param.pat(), param.ty())
-                && let Some(name) = ident.name()
-            {
-                types.insert(name.text().to_string(), semilla_syntax::rs::compare(&ty).replace(' ', ""));
-            }
-        }
-    }
-    // B3: the fields of a parameter whose type is a struct of the crate (`account.cents: u64`),
-    // so that the SMT check knows the integer width of a field read.
-    let krate = item.path.split("::").next().unwrap_or("");
-    let params: Vec<(String, String)> = types.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-    for (name, ty) in params {
-        let base = ty.trim_start_matches('&').trim_start_matches("mut").trim_start_matches('&');
-        if base.is_empty() || !base.chars().all(|c| c.is_alphanumeric() || c == '_' || c == ':') {
-            continue;
-        }
-        let last = base.rsplit("::").next().unwrap_or(base);
-        let structs: Vec<&semilla_syntax::Item> = workspace
-            .items
-            .values()
-            .filter(|i| {
-                i.kind == semilla_syntax::ItemKind::Struct && i.path.starts_with(&format!("{krate}::")) && i.path.rsplit("::").next() == Some(last)
-            })
-            .collect();
-        let [owner] = structs.as_slice() else { continue };
-        let prefix = format!("{}.", owner.path);
-        for field in workspace
-            .items
-            .values()
-            .filter(|i| i.kind == semilla_syntax::ItemKind::Field && i.path.starts_with(&prefix))
-        {
-            let field_name = &field.path[prefix.len()..];
-            if field_name.contains('.') || field_name.contains("::") {
-                continue;
-            }
-            let field_ty = field.signature.replace(' ', "");
-            types.entry(format!("{name} . {field_name}")).or_insert_with(|| field_ty.clone());
-            types.entry(format!("{name}.{field_name}")).or_insert(field_ty);
-        }
-    }
-    if let Some(body) = &item.body {
-        let mut path = Vec::new();
-        body.walk(&mut path, &mut |_, node| {
-            if node.kind == "let"
-                && let Some(pattern) = node.child("pat")
-                && let Some((name, ty)) = pattern.text.split_once(" : ")
-            {
-                types.insert(name.trim_start_matches("mut ").trim().to_string(), ty.replace(' ', ""));
-            }
-        });
-    }
-    types
-}
-
-fn check_swap(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
-    let at = claim.at.as_ref().unwrap();
-    let before = semilla_syntax::resolve_node(context.before, at);
-    let explains = edits_inside(context, at, false);
-    let after_anchor = explains.first().and_then(|&i| context.edits[i].after.clone()).map(|mut a| {
-        while a.path.len() > at.path.len() {
-            a = a.parent().unwrap();
-        }
-        a
-    });
-    let after = after_anchor.as_ref().and_then(|a| semilla_syntax::resolve_node(context.after, a));
-    let (Some(before), Some(after)) = (before, after) else {
-        return Outcome::new(ClaimStatus::Empty);
-    };
-    let swapped = before.kind == "binary"
-        && after.kind == "binary"
-        && before.attr == after.attr
-        && before.child("lhs").map(|n| &n.text) == after.child("rhs").map(|n| &n.text)
-        && before.child("rhs").map(|n| &n.text) == after.child("lhs").map(|n| &n.text);
-    if !swapped {
-        return Outcome::refuted("the operands are not swapped");
-    }
-    let mut outcome = texts(context, &explains.clone(), Outcome::verified("shape", explains));
-    outcome.before = Some(before.text.clone());
-    outcome.after = Some(after.text.clone());
-    // The solver does not run here (design 35): the MIR compare gives the result of the fact.
-    outcome
-}
-
-fn check_wrap_expression(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, wrap: bool) -> Outcome {
-    let method = match claim.op.as_str() {
-        "add-clone" => Some("clone".to_string()),
-        "chain-method" => claim.arg_str("method").map(str::to_string),
-        _ => None,
-    };
-    check_expression(context, claim, |edit, _| {
-        let (inner, outer) = if wrap {
-            (&edit.text_before, &edit.text_after)
-        } else {
-            (&edit.text_after, &edit.text_before)
-        };
-        let (Some(inner), Some(outer)) = (inner, outer) else { return false };
-        let outer_kind = if wrap { edit.node_after } else { edit.node_before };
-        let outer_attr = if wrap { &edit.attr_after } else { &edit.attr_before };
-        let wraps = outer.contains(inner.as_str())
-            && outer.len() > inner.len()
-            && matches!(outer_kind, Some("call" | "method_call" | "ref" | "try" | "cast" | "struct" | "unary"));
-        // `wrap-expression with`: the wrapper is the named call, operator, or method.
-        let named = claim.arg_str("with").is_none_or(|with| {
-            let with = with.trim();
-            outer.starts_with(&format!("{with} ("))
-                || outer.starts_with(&format!("{with} "))
-                || (with == "?" && outer.ends_with(" ?"))
-                || outer_attr.as_deref() == Some(with.trim_start_matches('.'))
-        });
-        wraps
-            && named
-            && method
-                .as_ref()
-                .is_none_or(|m| outer_kind == Some("method_call") && outer_attr.as_deref() == Some(m.as_str()))
-    })
-}
-
 fn check_argument(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
-    let before = semilla_syntax::resolve_node(context.before, at);
-    let Some(before) = before.filter(|n| matches!(n.kind, "call" | "method_call")) else {
-        return Outcome::malformed("the anchor is not a call");
-    };
-    let explains = edits_inside(context, at, false);
-    let Some(after) = explains
-        .first()
-        .and_then(|&i| context.edits[i].after.as_ref())
-        .and_then(|a| semilla_syntax::resolve_node(context.after, a))
-    else {
-        return Outcome::new(ClaimStatus::Empty);
-    };
-    let args = |node: &Node| {
-        node.children
-            .iter()
-            .filter(|c| c.role.starts_with("args["))
-            .map(|c| c.text.clone())
-            .collect::<Vec<_>>()
-    };
-    let (old, new) = (args(before), args(after));
-    let (short, long) = if claim.op == "add-argument" { (&old, &new) } else { (&new, &old) };
-    let one_more = long.len() == short.len() + 1
-        && (0..long.len()).any(|skip| {
-            let mut rest = long.clone();
-            rest.remove(skip);
-            &rest == short
-        });
-    let same_target = before.attr == after.attr && before.child("callee").map(|c| &c.text) == after.child("callee").map(|c| &c.text);
-    if !(one_more && same_target) {
-        return Outcome::refuted(format!(
-            "the call does not have one {} argument",
-            if claim.op == "add-argument" { "more" } else { "less" }
-        ));
+    match semilla_syntax::resolve_node(context.before, at).filter(|n| matches!(n.kind, "call" | "method_call")) {
+        Some(_) => Outcome::new(ClaimStatus::Empty),
+        None => Outcome::malformed("the anchor is not a call"),
     }
-    texts(context, &explains.clone(), Outcome::verified("shape", explains))
 }
 
 /// Free edits: the edits inside a block-free subtree, with the tightness rule.
@@ -2487,28 +1212,7 @@ fn check_free(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) ->
     if node.stmt || node.kind == "block" || matches!(semilla_syntax::resolve(context.before, at), Some(Resolved::Item(_))) {
         return Outcome::malformed("a free edit must be on an expression, a pattern, or a type, not on a statement or a block");
     }
-    let explains = edits_inside(context, at, false);
-    if explains.is_empty() {
-        return Outcome::new(ClaimStatus::Empty);
-    }
-    if node.has_block() || explains.iter().any(|&i| context.edits[i].block_like) {
-        return Outcome::malformed("a free edit must be block-free (no if, match, loop, or block inside); use structured ops");
-    }
-    // The tightness rule: the claim is at most one level above the lowest common node.
-    let anchors: Vec<&Anchor> = explains.iter().filter_map(|&i| context.edits[i].before.as_ref()).collect();
-    let mut common = anchors[0].clone();
-    while !anchors.iter().all(|a| common.contains(a)) {
-        common = common.parent().unwrap_or(common.clone());
-    }
-    let depth = at.depth_to(&common).unwrap_or(0);
-    if depth > 1 {
-        let mut outcome = Outcome::malformed(format!("the free edit is too wide: the change is only in `{common}`"));
-        outcome.hint = Some(format!("Put the claim on `{common}`."));
-        return outcome;
-    }
-    let mut outcome = texts(context, &explains.clone(), Outcome::verified("free", explains));
-    outcome.before = Some(node.text.clone());
-    outcome
+    Outcome::new(ClaimStatus::Empty)
 }
 
 /// `replace-macro-input`: the edits inside one macro call. The input of a macro is a token tree,
@@ -2521,84 +1225,7 @@ fn check_macro_input(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Cl
     if node.kind != "macro" {
         return Outcome::malformed(format!("`replace-macro-input` needs a macro call, not a `{}`", node.kind));
     }
-    let explains = edits_inside(context, at, false);
-    if explains.is_empty() {
-        return Outcome::new(ClaimStatus::Empty);
-    }
-    // The macro must stay the same macro: only its input changes.
-    if explains
-        .iter()
-        .any(|&i| context.edits[i].before.as_ref() == Some(at) && context.edits[i].attr_before != context.edits[i].attr_after)
-    {
-        return Outcome::refuted("the macro name changed, not only its input");
-    }
-    let mut outcome = texts(context, &explains.clone(), Outcome::verified("free", explains));
-    outcome.before = Some(node.text.clone());
-    outcome
-}
-
-/// The top-level alternatives of an or-pattern: `a | (b | c) | d` gives `a`, `(b | c)`, `d`.
-fn alternatives(pattern: &str) -> Vec<String> {
-    let mut parts = Vec::new();
-    let mut depth = 0i32;
-    let mut current = String::new();
-    let mut quote = false;
-    for c in pattern.chars() {
-        match c {
-            '\'' | '"' => quote = !quote,
-            '(' | '[' | '{' if !quote => depth += 1,
-            ')' | ']' | '}' if !quote => depth -= 1,
-            '|' if depth == 0 && !quote => {
-                parts.push(current.trim().to_string());
-                current.clear();
-                continue;
-            }
-            _ => {}
-        }
-        current.push(c);
-    }
-    parts.push(current.trim().to_string());
-    parts.retain(|p| !p.is_empty());
-    parts
-}
-
-/// True if `after` keeps all alternatives of `before`, in order, and adds at least one.
-#[must_use]
-pub fn alternatives_added(before: &str, after: &str) -> bool {
-    let (old, new) = (alternatives(before), alternatives(after));
-    let mut rest = new.iter();
-    new.len() > old.len() && old.iter().all(|alt| rest.any(|n| n == alt))
-}
-
-fn strip_paren(text: &str) -> &str {
-    let text = text.trim();
-    if text.starts_with('(') && text.ends_with(')') {
-        text[1..text.len() - 1].trim()
-    } else {
-        text
-    }
-}
-
-/// Parses an expression and returns its token text, so that the spacing is the same.
-fn normalize_expr(text: &str) -> Option<String> {
-    semilla_syntax::rs::parse_expr(text).map(|expr| semilla_syntax::rs::compare(&expr))
-}
-
-/// True if an anchor is in an item or in one of its members.
-fn in_item(anchor: Option<&Anchor>, item: &str) -> bool {
-    anchor.is_some_and(|anchor| anchor.item == item || is_child(&anchor.item, item))
-}
-
-/// True if an edit is the member list of the impl that owns `item` (a new or removed method).
-fn is_owner_members(edit: &Edit, item: &str) -> bool {
-    edit.kind == EditKind::Members && item.contains("::") && {
-        let owner = item.rsplit_once("::").map_or("", |(owner, _)| owner);
-        let owner = without_twin(owner);
-        edit.anchor().is_some_and(|anchor| {
-            let impl_path = without_twin(&anchor.item);
-            impl_path.ends_with(&format!("impl {}", last_segment(owner))) || impl_path.contains(&format!("impl {owner}"))
-        })
-    }
+    Outcome::new(ClaimStatus::Empty)
 }
 
 /// `rewrite-item`: a free edit of a whole item, with an optional new path. It explains every edit
@@ -2606,48 +1233,28 @@ fn is_owner_members(edit: &Edit, item: &str) -> bool {
 fn check_rewrite(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let new = claim.arg_str("new").map_or_else(|| at.item.clone(), |new| full_path(&at.item, new));
-    let Some(old_item) = context.before.items.get(&at.item) else {
+    if !context.before.items.contains_key(&at.item) {
         return Outcome::malformed(format!(
             "no item `{}` before the step{}",
             at.item,
             crate::name_hint(&at.item, context.before)
         ));
-    };
-    let Some(new_item) = context.after.items.get(&new) else {
+    }
+    if !context.after.items.contains_key(&new) {
         return Outcome::malformed(format!("no item `{new}` after the step; `new` names the path after the rewrite"));
-    };
+    }
     if claim.arg_str("note").is_none_or(|note| note.trim().len() < 10) {
         return Outcome::malformed("`rewrite-item` needs a `note` that says why the item is rewritten as a whole");
     }
-    let explains: Vec<usize> = context
-        .edits
-        .iter()
-        .enumerate()
-        .filter(|(_, edit)| {
-            in_item(edit.before.as_ref(), &at.item)
-                || in_item(edit.after.as_ref(), &new)
-                || is_owner_members(edit, &at.item)
-                || is_owner_members(edit, &new)
-        })
-        .map(|(index, _)| index)
-        .collect();
-    if explains.is_empty() {
-        let mut outcome = Outcome::new(ClaimStatus::Empty);
-        // With `new`, the name map pairs the old and the new item. Equal text means a pure move or
-        // rename, which is an identity claim, not a rewrite.
-        if new != at.item {
-            outcome.hint = Some(format!(
-                "`{}` has the same text at `{new}`: this is a move or a rename, not a rewrite. Remove the claim. Semilla derives the move or the rename.",
-                at.item
-            ));
-        }
-        return outcome;
+    let mut outcome = Outcome::new(ClaimStatus::Empty);
+    // With `new`, the name map pairs the old and the new item. Equal text means a pure move or
+    // rename, which is an identity claim, not a rewrite.
+    if new != at.item {
+        outcome.hint = Some(format!(
+            "`{}` has the same text at `{new}`: this is a move or a rename, not a rewrite. Remove the claim. Semilla derives the move or the rename.",
+            at.item
+        ));
     }
-    let mut outcome = Outcome::verified("rewrite", explains);
-    outcome.before = Some(old_item.source.clone());
-    outcome.after = Some(new_item.source.clone());
-    // Design 40.5, 42: an item rewrite is `semantics`; the compiled code does not decide it.
-    outcome.category = Some(Category::Semantics);
     outcome
 }
 

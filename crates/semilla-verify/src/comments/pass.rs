@@ -18,13 +18,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     }
     let comments: Vec<Vec<RelatedComment>> = {
         let mut pass = Pass::new(input, outcome);
-        outcome
-            .report
-            .facts
-            .iter()
-            .enumerate()
-            .map(|(index, fact)| pass.comments_of(index, fact))
-            .collect()
+        outcome.report.facts.iter().map(|fact| pass.comments_of(fact)).collect()
     };
     for (fact, comments) in outcome.report.facts.iter_mut().zip(comments) {
         fact.comments = comments;
@@ -89,12 +83,6 @@ impl<'i, 'o> Pass<'i, 'o> {
             pairs[OLD].insert(old.as_str(), new.as_str());
             pairs[NEW].insert(new.as_str(), old.as_str());
         }
-        for edit in &outcome.edits {
-            if let (Some(before), Some(after)) = (&edit.before, &edit.after) {
-                pairs[OLD].entry(before.item.as_str()).or_insert(after.item.as_str());
-                pairs[NEW].entry(after.item.as_str()).or_insert(before.item.as_str());
-            }
-        }
         Self {
             trees,
             outcome,
@@ -109,11 +97,11 @@ impl<'i, 'o> Pass<'i, 'o> {
     }
 
     /// The related comments of one fact.
-    fn comments_of(&mut self, index: usize, fact: &'o Fact) -> Vec<RelatedComment> {
+    fn comments_of(&mut self, fact: &'o Fact) -> Vec<RelatedComment> {
         if !fact.category.changes_item() {
             return Vec::new();
         }
-        let places = self.places_of(index, fact);
+        let places = self.places_of(fact);
         let sides = self.side_paths(&places);
         let pairs = self.pair_parts(&sides);
         let mut comments = Comments::default();
@@ -122,10 +110,8 @@ impl<'i, 'o> Pass<'i, 'o> {
         comments.out
     }
 
-    /// The places of the fact (design 58.2): the place of the fact, and each edit of the
-    /// fact in the item of that place. An edit in a different item is a site of the fact.
-    /// A `rename` fact has only its place: the item that declares the name.
-    fn places_of(&self, index: usize, fact: &'o Fact) -> [Vec<(Anchor, bool)>; 2] {
+    /// The places of the fact (design 58.2): the place of the fact.
+    fn places_of(&self, fact: &'o Fact) -> [Vec<(Anchor, bool)>; 2] {
         let mut places: [Vec<(Anchor, bool)>; 2] = [Vec::new(), Vec::new()];
         // A fact that is the fold of equal facts has the place of each of them.
         let mut ats: Vec<&Anchor> = fact.at.iter().collect();
@@ -136,58 +122,14 @@ impl<'i, 'o> Pass<'i, 'o> {
                 }
             }
         }
-        let own: Option<Vec<String>> = (!ats.is_empty()).then(|| {
-            ats.iter()
-                .flat_map(|at| [at.item.clone(), self.partner(OLD, &at.item), self.partner(NEW, &at.item)])
-                .collect()
-        });
-        // Design 58.2: an item that is in one tree only (a new item, a removed item) gives no
-        // comment. Its fact is the full item. A fact with a removed item and a new item is
-        // the fact of a changed item (a changed `use` line): the item is in the two trees.
-        let mut one_tree: Vec<&str> = Vec::new();
-        let edits = || {
-            self.outcome
-                .edits
-                .iter()
-                .zip(&self.outcome.fact_of)
-                .filter(|(_, owner)| **owner == Some(index))
-                .map(|(edit, _)| edit)
-        };
-        let full_item = |side: usize| {
-            edits().any(|edit| {
-                [&edit.before, &edit.after][side].as_ref().is_some_and(|anchor| anchor.path.is_empty())
-                    && [&edit.before, &edit.after][1 - side].is_none()
-            })
-        };
-        let pair = full_item(OLD) && full_item(NEW);
-        if fact.category != Category::Rename {
-            for edit in edits() {
-                if let (Some(anchor), None) | (None, Some(anchor)) = (&edit.before, &edit.after)
-                    && anchor.path.is_empty()
-                    && !pair
-                {
-                    one_tree.push(anchor.item.as_str());
-                    continue;
-                }
-                for (side, anchor) in [&edit.before, &edit.after].into_iter().enumerate() {
-                    let Some(anchor) = anchor else { continue };
-                    if own.as_ref().is_none_or(|own| own.contains(&anchor.item)) {
-                        places[side].push((anchor.clone(), side == OLD && edit.after.is_none()));
-                    }
-                }
-            }
-        }
-        self.add_at_places(&ats, &one_tree, &mut places);
+        self.add_at_places(&ats, &mut places);
         places
     }
 
     /// Adds the places of the anchors `ats` of the fact on each side that has no place of the
     /// item yet.
-    fn add_at_places(&self, ats: &[&Anchor], one_tree: &[&str], places: &mut [Vec<(Anchor, bool)>; 2]) {
+    fn add_at_places(&self, ats: &[&Anchor], places: &mut [Vec<(Anchor, bool)>; 2]) {
         for at in ats {
-            if at.path.is_empty() && one_tree.contains(&at.item.as_str()) {
-                continue;
-            }
             for side in [OLD, NEW] {
                 let workspace = self.trees[side].workspace;
                 let mut anchor = (*at).clone();

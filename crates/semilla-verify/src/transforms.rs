@@ -18,11 +18,10 @@
 
 use std::collections::BTreeMap;
 
-use semilla_core::EntryKind;
-use semilla_syntax::{EditKind, Workspace};
+use semilla_syntax::Workspace;
 
+use crate::MirPlace;
 use crate::diffmap::NodeKind;
-use crate::{BodyComparison, BodyStatus, MirPlace, StepOutcome};
 
 pub const RULE_SAME_ORDER: &str = "R94.4-1";
 pub const RULE_ORDER: &str = "R94.4-3";
@@ -214,56 +213,4 @@ pub fn disjoint(first_text: &str, second_text: &str) -> bool {
                 _ => false,
             })
         })
-}
-
-/// [R94.4-3] The changed bodies of a step with no edit at their place that a new order of the
-/// members of `ty` changes: a trait impl of the type (a derived `Debug`, `PartialOrd`, `Ord`,
-/// `Hash`), or a body whose changed elements name the type.
-#[must_use]
-pub fn changed_by<'o>(outcome: &'o StepOutcome, ty: &str) -> Vec<&'o BodyComparison> {
-    let impl_of = format!("<{ty} as ");
-    outcome
-        .bodies
-        .iter()
-        .filter(|body| matches!(body.status, BodyStatus::Different { .. }))
-        .filter(|body| {
-            body.name.starts_with(&impl_of)
-                || body.elements.as_ref().is_some_and(|diff| {
-                    diff.old.iter().chain(&diff.new).any(|element| {
-                        element
-                            .symbols
-                            .iter()
-                            .any(|symbol| symbol.path == ty || symbol.path.starts_with(&format!("{ty}::")))
-                    })
-                })
-        })
-        .collect()
-}
-
-/// [R94.4-3] The types of the step whose members get a new order (a reorder entry).
-#[must_use]
-pub fn reordered_types(outcome: &StepOutcome) -> Vec<(String, String)> {
-    outcome
-        .transforms
-        .nodes
-        .iter()
-        .filter(|(_, found)| found.kind == EntryKind::Reorder)
-        .filter_map(|(index, _)| {
-            let edit = outcome.edits.get(*index)?;
-            (edit.kind == EditKind::Members).then(|| {
-                edit.after.as_ref().map(|anchor| {
-                    (
-                        anchor.item.clone(),
-                        outcome
-                            .fact_of
-                            .get(*index)
-                            .copied()
-                            .flatten()
-                            .and_then(|fact| outcome.report.facts.get(fact))
-                            .map_or_default(|fact| fact.id.clone()),
-                    )
-                })
-            })?
-        })
-        .collect()
 }

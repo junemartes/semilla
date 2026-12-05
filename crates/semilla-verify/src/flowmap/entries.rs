@@ -8,51 +8,20 @@ use std::fmt::Write as _;
 use semilla_core::Fact;
 use semilla_core::report::{EntryGraph, FlowCover, FlowReport, NoEntryGraph};
 
-use super::{Placed, RULE_NO_ENTRY, anchor_places, best, check_words, head_whole, hidden_summary, no_edit, number, rank, summary, units};
+use super::{Placed, RULE_NO_ENTRY, anchor_places, check_words, head_whole, hidden_summary, no_edit, number, rank, summary, units};
 use crate::MirPlace;
 use crate::flow::{BodyChanges, Element, FACT_LINES, Part};
-
-/// The fact of each edit of the step.
-#[derive(Clone, Copy)]
-struct FactOf<'a> {
-    facts: &'a [Fact],
-    fact_of: &'a [Option<usize>],
-}
-
-impl FactOf<'_> {
-    /// The fact of an edit, if the edit has a fact of the report.
-    fn get(self, edit: usize) -> Option<usize> {
-        self.fact_of.get(edit).copied().flatten().filter(|fact| *fact < self.facts.len())
-    }
-}
 
 /// The tables that give each graph change its entry.
 pub(super) struct Placing<'a> {
     facts: &'a [Fact],
-    of: FactOf<'a>,
-    /// The owners of each element place: the edits whose nodes own it (design 90).
-    owners: BTreeMap<(usize, &'a MirPlace), Vec<usize>>,
-    map: crate::mirmap::MirMap<'a>,
     /// [R98.6-1] The places of the code that a transformation does not explain, with its entry.
     lefts: Vec<(usize, &'a MirPlace, usize)>,
 }
 
 impl<'a> Placing<'a> {
-    pub(super) fn new(input: &'a crate::StepInput, outcome: &'a crate::StepOutcome) -> Placing<'a> {
+    pub(super) fn new(outcome: &'a crate::StepOutcome) -> Placing<'a> {
         let facts = &outcome.report.facts;
-        let mut owners: BTreeMap<(usize, &MirPlace), Vec<usize>> = BTreeMap::new();
-        for (edit, mir) in &outcome.report.node_mir {
-            for (side, places) in mir.places.iter().enumerate() {
-                for place in places {
-                    owners.entry((side, place)).or_default().push(*edit);
-                }
-            }
-        }
-        let of = FactOf {
-            facts,
-            fact_of: &outcome.fact_of,
-        };
-        let map = crate::mirmap::MirMap::new(input.before, input.after, &outcome.edits);
         let by_id: BTreeMap<&str, usize> = facts.iter().enumerate().map(|(at, fact)| (fact.id.as_str(), at)).collect();
         let lefts: Vec<(usize, &MirPlace, usize)> = outcome
             .transforms
@@ -61,20 +30,14 @@ impl<'a> Placing<'a> {
             .filter_map(|left| by_id.get(left.fact.as_str()).map(|fact| (left, *fact)))
             .flat_map(|(left, fact)| (0..2).flat_map(move |side| left.places[side].iter().map(move |place| (side, place, fact))))
             .collect();
-        Placing {
-            facts,
-            of,
-            owners,
-            map,
-            lefts,
-        }
+        Placing { facts, lefts }
     }
 
     /// The entry of each element of each body (steps 1 to 5 of the module text).
     pub(super) fn place(&mut self, bodies: &[BodyChanges]) -> Vec<Vec<Option<Placed>>> {
         let mut placed: Vec<Vec<Option<Placed>>> = Vec::with_capacity(bodies.len());
         for body in bodies {
-            let list: Vec<Option<Placed>> = body.elements.iter().map(|element| self.place_element(body, element)).collect();
+            let list: Vec<Option<Placed>> = body.elements.iter().map(|element| Self::place_element(body, element)).collect();
             placed.push(list);
         }
         for (body, list) in bodies.iter().zip(placed.iter_mut()) {
@@ -86,62 +49,19 @@ impl<'a> Placing<'a> {
         placed
     }
 
-    /// The entry of one element by its own places. An element with no part has no entry.
-    fn place_element(&mut self, body: &BodyChanges, element: &Element) -> Option<Placed> {
+    /// The entry of one element by its own places. An element with no part has no entry. The
+    /// check of a step has no edit list, so no changed node holds the place of a change: the
+    /// entry comes from the body (steps 3 and 4). [R98.4-1] A change of a body with no edit
+    /// keeps its own mark; [R98.3-1] each other change is implicit.
+    fn place_element(body: &BodyChanges, element: &Element) -> Option<Placed> {
         if element.parts.is_empty() {
             return None;
         }
-        let of = self.of;
-        let implicit = element.anchor.implicit;
-        // [R98.4-1] A body with no edit has no node: its entry of the section of R92.4-1.
-        // [R100.7-1] A change whose point comes from the expansion of a macro whose definition
-        // the step changes goes to the entry of the changed node of the definition (the tokens
-        // of the point are in the definition): no search for another cause.
-        if !body.edit {
-            let by_macro = element
-                .anchor
-                .macro_tokens
-                .iter()
-                .find_map(|(side, place)| self.map.holder(*side, place).and_then(|edit| of.get(edit)));
-            return Some(Placed {
-                fact: by_macro,
-                implicit: implicit && by_macro.is_none(),
-                explained: None,
-            });
-        }
-        // 1. The projection of design 90.
-        let projected: Vec<usize> = element
-            .anchor
-            .elements
-            .iter()
-            .filter_map(|(side, place)| self.owners.get(&(*side, place)))
-            .flatten()
-            .filter_map(|edit| of.get(*edit))
-            .collect();
-        let mut found = best(self.facts, &projected).map(|fact| Placed {
-            fact: Some(fact),
-            implicit,
-            explained: None,
-        });
-        // 2. [R98.3-1] The smallest changed node that holds the place. A point whose MIR elements
-        // have no owner in an aligned body has no source node of its own: the change is
-        // implicit. With no table (a body that one tree has, an equal MIR), the place gives the
-        // node.
-        let unowned = implicit || (body.aligned && !element.anchor.elements.is_empty());
-        if found.is_none() {
-            found = anchor_places(element)
-                .find_map(|(side, place)| self.map.holder(*side, place).and_then(|edit| of.get(edit)))
-                .map(|fact| Placed {
-                    fact: Some(fact),
-                    implicit: unowned,
-                    explained: None,
-                });
-        }
-        Some(found.unwrap_or(Placed {
+        Some(Placed {
             fact: None,
-            implicit: true,
+            implicit: body.edit || element.anchor.implicit,
             explained: None,
-        }))
+        })
     }
 
     /// Steps 3 and 4: the entry of the body for a change with no entry yet, and the section of

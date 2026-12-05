@@ -182,53 +182,6 @@ fn the_claim_list_of_a_rejected_step_has_a_short_cause() {
 }
 
 #[test]
-fn each_file_spotlight_text_fits_its_fact() {
-    // Brief 5g, item 4: a mode change of a parsed `.rs` file had the text for Rust code that
-    // Semilla does not parse.
-    use crate::files::file_spotlight;
-    let why = |file: &str, note: &str, content_changed: bool, parsed: bool| {
-        file_spotlight(file, note, content_changed, parsed, file.as_bytes().ends_with(b".rs"), None, || false).unwrap_or_default()
-    };
-    let (mode, link, submodule) = ("a file mode", "a symbolic link", "a submodule");
-    let (unparsed, manifest, list) = (
-        "Rust code that Semilla does not parse",
-        "a manifest whose keys Semilla cannot compare",
-        "not on the allow list of files",
-    );
-    let texts = [mode, link, submodule, unparsed, manifest, list];
-    // The file, the note, "the content changed", "the loader parses the file", the causes.
-    let cases: [(&str, &str, bool, bool, &[&str]); 14] = [
-        ("src/lib.rs", "mode 100644 → 100755", false, true, &[mode]),
-        ("build.rs", "", true, false, &[unparsed]),
-        ("build.rs", "mode 100644 → 100755", false, false, &[mode]),
-        ("build.rs", "mode 100644 → 100755", true, false, &[mode, unparsed]),
-        ("src/gen.rs", "new symbolic link", true, false, &[link, unparsed]),
-        ("run.sh", "mode 100644 → 100755", false, false, &[mode]),
-        ("run.sh", "mode 100644 → 100755", true, false, &[mode, list]),
-        ("run.sh", "", true, false, &[list]),
-        ("logo.bin", "binary file changed", true, false, &[list]),
-        ("README.md", "mode 100755 → 100644", false, false, &[mode]),
-        ("vendor/lib", "new submodule", true, false, &[submodule, list]),
-        ("docs/link.md", "symbolic link changed", true, false, &[link]),
-        ("Cargo.toml", "", true, false, &[manifest]),
-        ("Cargo.toml", "new symbolic link", true, false, &[link, manifest]),
-    ];
-    for (file, note, content_changed, parsed, causes) in cases {
-        let text = why(file, note, content_changed, parsed);
-        for cause in texts {
-            assert_eq!(text.contains(cause), causes.contains(&cause), "{file} ({note}): `{cause}` in `{text}`");
-        }
-    }
-    // A file on the allow list with no special note: no spotlight, but for a doc include.
-    assert_eq!(file_spotlight("README.md", "", true, false, false, None, || false), None);
-    assert!(
-        file_spotlight("README.md", "", true, false, false, None, || true).is_some_and(|text| text.starts_with("a doc attribute includes this file"))
-    );
-    // A Rust file never goes without a text.
-    assert!(file_spotlight("src/lib.rs", "", true, true, true, None, || false).is_some());
-}
-
-#[test]
 fn no_io_decides_by_the_crate_that_defines_the_function() {
     use crate::scope::{Io, io_class};
     // `core` and `alloc`: no I/O. The printed path of a re-export does not count.
@@ -295,16 +248,6 @@ fn a_const_is_not_a_free_variable_of_a_condition() {
     assert_eq!(checks_const(&ws, "a > LIMIT"), "a > 50_000");
 }
 
-#[test]
-fn the_type_map_has_the_fields_of_a_struct_parameter() {
-    // B3 (trial 3, D7): the SMT check needs the width of `account.cents`.
-    let src = "pub struct Account {\n    pub cents: u64,\n    pub id: u32,\n}\npub fn over(account: &mut Account, cost: u64) -> bool {\n    cost > account.cents + 100\n}\n";
-    let (_d, ws) = load(src);
-    let types = checks::local_types(&ws, "demo::over");
-    assert_eq!(types.get("account . cents").map(String::as_str), Some("u64"), "{types:?}");
-    assert_eq!(types.get("account . id").map(String::as_str), Some("u32"), "{types:?}");
-}
-
 fn checks_const(ws: &Workspace, text: &str) -> String {
     checks::const_values_for_tests(ws, text)
 }
@@ -351,13 +294,8 @@ fn the_final_assertion_finds_a_changed_body_with_no_owner() {
     }];
     let index = checks::BodyIndex::new(&bodies, &ws, &ws);
     let none = BTreeSet::new();
-    let maps = semilla_syntax::BodyMaps::default();
     let input = owners::Input {
-        maps: &maps,
         step: &step,
-        edits: &[],
-        owners: &[],
-        fact_of: &[],
         bodies: &bodies,
         body_index: &index,
         before: &ws,
@@ -2244,28 +2182,6 @@ fn a_body_range_finds_its_item_on_a_line_with_two_items() {
     assert_eq!(checks::find_item_by_range("src/other.rs", (0, 23), &ws), None);
 }
 
-#[test]
-fn the_branch_mark_counts_the_branch_points_the_targets_and_the_exits() {
-    // Design 40.4.
-    let switch = |targets: usize| MirElement {
-        targets: Some(targets),
-        ..Default::default()
-    };
-    let exit = MirElement {
-        exit: true,
-        ..Default::default()
-    };
-    assert_eq!(
-        mirmap::branch_mark(&[vec![switch(2)], vec![switch(3)]]).as_deref(),
-        Some("the compiled code of this edit changes its branches (1 → 1 branch point(s), 2 → 3 targets)")
-    );
-    assert_eq!(
-        mirmap::branch_mark(&[vec![], vec![switch(2), exit]]).as_deref(),
-        Some("the compiled code of this edit changes its branches (0 → 1 branch point(s), 0 → 2 targets; 0 → 1 exit(s))")
-    );
-    assert_eq!(mirmap::branch_mark(&[vec![switch(2)], vec![switch(2)]]), None);
-}
-
 // Batch 8c (design 41): the statement mapper, the refactoring facts, and their compare results.
 
 #[test]
@@ -2293,8 +2209,7 @@ fn the_fold_key_has_no_compiled_data_and_the_folded_fact_joins_the_compiled_labe
         fact("demo::h", Compare::CodeEqual, false),
         other,
     ];
-    let mut fact_of = vec![Some(0), Some(1), Some(2), Some(3)];
-    edits::fold(&mut facts, &mut fact_of, |_| None);
+    edits::fold(&mut facts, |_| None);
     let texts: Vec<(&str, Compare, Option<&str>, Option<&str>)> = facts
         .iter()
         .map(|fact| (fact.description.as_str(), fact.compare, fact.branches.as_deref(), fact.note.as_deref()))
@@ -2312,7 +2227,6 @@ fn the_fold_key_has_no_compiled_data_and_the_folded_fact_joins_the_compiled_labe
         ],
         "{texts:#?}"
     );
-    assert_eq!(fact_of, [Some(0), Some(0), Some(0), Some(1)]);
 }
 
 // Batch 8f (design 44): the symbol links.
@@ -2327,7 +2241,7 @@ fn the_mir_map_parses_a_file_with_the_edition_of_its_package() {
         let mut ws = Workspace::default();
         ws.rust_files.insert("src/lib.rs".into(), text.into());
         ws.editions.insert("src/lib.rs".into(), edition);
-        let mut map = mirmap::MirMap::new(&ws, &ws, &[]);
+        let mut map = mirmap::MirMap::new(&ws, &ws);
         map.node(1, &("src/lib.rs".to_string(), start, start + "async + 5".len()))
             .map(|node| node.text)
     };
@@ -2350,19 +2264,6 @@ fn the_claims_of_an_extracted_or_an_inlined_variable_or_function_are_move() {
 // Batch 8f fix round 1 (design 44).
 
 // Batch 8g (design 45): the dependence in a body.
-
-#[test]
-fn a_changed_type_in_a_pattern_is_no_new_name_of_a_local() {
-    // Design 45, safety 1: `let x: u32` → `let x: u16` gave "renamed local `u32` → `u16`" (8f),
-    // and rule 7 of 36.1 gave it `code equal`. Only a name of the binding part is a new name.
-    assert_eq!(hints::pattern_name_change("x: u32", "x: u16"), None);
-    assert_eq!(hints::pattern_name_change("x: u32", "y: u32"), Some(("x".to_string(), "y".to_string())));
-    assert_eq!(
-        hints::pattern_name_change("(a, b): (u32, u32)", "(a, c): (u32, u32)"),
-        Some(("b".to_string(), "c".to_string()))
-    );
-    assert_eq!(hints::pattern_name_change("mut x: Vec<T>", "mut x: Vec<U>"), None);
-}
 
 // ---- Batch 9a (design 50): the syntax tree model is the default ----
 
@@ -2390,7 +2291,7 @@ fn a_second_look_up_of_a_place_in_the_mir_map_gives_the_first_result() {
     let text = "pub fn g(a: u32) -> u32 {\n    a + 5\n}\n";
     let mut ws = Workspace::default();
     ws.rust_files.insert("src/lib.rs".into(), text.into());
-    let mut map = mirmap::MirMap::new(&ws, &ws, &[]);
+    let mut map = mirmap::MirMap::new(&ws, &ws);
     let start = text.find("a + 5").unwrap();
     let place = ("src/lib.rs".to_string(), start, start + "a + 5".len());
     let first = map.node(1, &place);
@@ -2405,7 +2306,7 @@ fn a_second_look_up_of_a_bad_place_counts_a_second_map_error() {
     let text = "pub fn g(abc: u32) -> u32 {\n    abc + 5\n}\n";
     let mut ws = Workspace::default();
     ws.rust_files.insert("src/lib.rs".into(), text.into());
-    let mut map = mirmap::MirMap::new(&ws, &ws, &[]);
+    let mut map = mirmap::MirMap::new(&ws, &ws);
     // A range that starts inside a name is a map error, also the second time.
     let start = text.find("bc + 5").unwrap();
     let place = ("src/lib.rs".to_string(), start, start + 2);

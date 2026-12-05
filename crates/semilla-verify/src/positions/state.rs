@@ -5,18 +5,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::{Category, StepReport};
 use semilla_syntax::cover::LineToken;
-use semilla_syntax::{Edit, Item, ItemKind, NodePair, Renames};
+use semilla_syntax::{Item, ItemKind, Renames};
 
-use super::{Assign, Claims, EditScopes, FileDiff, ItemIndex, NEW, OLD, Scope, Trees, Words, claim, edit_scopes, follows};
+use super::{Assign, Claims, FileDiff, ItemIndex, NEW, OLD, Trees, Words, claim, follows};
 use crate::StepInput;
-use crate::positions::EditLines;
 
 impl<'a> Trees<'a> {
-    pub(super) fn new(input: &'a StepInput<'a, 'a>, renames: &'a Renames, node_pairs: &'a BTreeMap<String, Vec<NodePair>>) -> Self {
+    pub(super) fn new(input: &'a StepInput<'a, 'a>, renames: &'a Renames) -> Self {
         Trees {
             input,
             renames,
-            node_pairs,
             indexes: [ItemIndex::new(input.before), ItemIndex::new(input.after)],
             back: renames.items.iter().map(|(old, new)| (new, old)).collect(),
         }
@@ -120,37 +118,12 @@ impl Words {
     }
 }
 
-impl EditScopes {
-    /// Step 1: the lines of each edit that has a fact.
-    pub(super) fn new(trees: &Trees, edits: &[Edit], fact_of: &[Option<usize>], diffs: &BTreeMap<String, FileDiff>, fact_count: usize) -> Self {
-        let mut scopes: Vec<(usize, Vec<Scope>)> = Vec::new();
-        let mut scope_edit: Vec<usize> = Vec::new();
-        let mut edits_of: Vec<Vec<usize>> = vec![Vec::new(); fact_count];
-        for (index, edit) in edits.iter().enumerate() {
-            let Some(fact) = fact_of.get(index).copied().flatten().filter(|fact| *fact < fact_count) else {
-                continue;
-            };
-            scopes.push((fact, edit_scopes(edit, trees.input, diffs, &trees.indexes)));
-            scope_edit.push(index);
-            edits_of[fact].push(index);
-        }
-        EditScopes {
-            scopes,
-            scope_edit,
-            edits_of,
-        }
-    }
-
+impl Trees<'_> {
     /// Step 2: a block of added or removed lines goes to the place that agrees with the tree.
-    /// `good` has each line of an edit. `exact` has only the lines of the changed tokens of an
-    /// edit: a changed line in `exact` gets a fact. The lines of a moved item are good lines.
-    pub(super) fn slide(&self, diffs: &mut BTreeMap<String, FileDiff>, moves: &[(usize, &Item, &Item)]) {
+    /// `good` has the lines of each moved item. The check of a step has no edit list, so no line
+    /// is an exact line of an edit.
+    pub(super) fn slide(diffs: &mut BTreeMap<String, FileDiff>, moves: &[(usize, &Item, &Item)]) {
         let mut good: BTreeMap<&str, [BTreeSet<usize>; 2]> = BTreeMap::new();
-        let mut exact: BTreeMap<&str, [BTreeSet<usize>; 2]> = BTreeMap::new();
-        for scope in self.scopes.iter().flat_map(|(_, list)| list) {
-            good.entry(scope.file.as_str()).or_default()[scope.side].extend(scope.lines.iter().chain(&scope.wide).copied());
-            exact.entry(scope.file.as_str()).or_default()[scope.side].extend(scope.lines.iter().copied());
-        }
         for (_, old_item, new_item) in moves {
             for (side, item) in [(OLD, old_item), (NEW, new_item)] {
                 good.entry(item.file.as_str()).or_default()[side].extend(item.line_start..=item.line_end);
@@ -159,7 +132,7 @@ impl EditScopes {
         let none: [BTreeSet<usize>; 2] = Default::default();
         for (file, diff) in diffs {
             if diff.parsed {
-                diff.slide(good.get(file.as_str()).unwrap_or(&none), exact.get(file.as_str()).unwrap_or(&none));
+                diff.slide(good.get(file.as_str()).unwrap_or(&none), &none);
             }
         }
     }
@@ -169,27 +142,20 @@ impl<'a> Assign<'a> {
     pub(super) fn new(
         trees: Trees<'a>,
         report: &'a mut StepReport,
-        edits: &'a [Edit],
-        edit_lines: &'a mut EditLines,
         diffs: &'a BTreeMap<String, FileDiff>,
-        scopes: EditScopes,
         moves: Vec<(usize, &'a Item, &'a Item)>,
     ) -> Self {
         let fact_count = report.facts.len();
         Assign {
             trees,
             report,
-            edits,
-            edit_lines,
             diffs,
             fact_count,
-            scopes,
             moves,
             changed: BTreeMap::new(),
             endings: BTreeMap::new(),
             claims: Claims::new(),
             lines_of: vec![BTreeMap::new(); fact_count],
-            own_lines: BTreeMap::new(),
             words: Words::default(),
             place_facts: Vec::new(),
             seen_places: BTreeSet::new(),
@@ -223,57 +189,6 @@ impl<'a> Assign<'a> {
         }
         self.report.changed_lines = self.changed.values().map(|sides| sides[OLD].len() + sides[NEW].len()).sum::<usize>()
             + self.endings.values().map(|pairs| 2 * pairs.len()).sum::<usize>();
-    }
-
-    /// Step 4: the position of an edit: the changed lines in its lines.
-    pub(super) fn edit_positions(&mut self) {
-        for (at, (fact, list)) in self.scopes.scopes.iter().enumerate() {
-            let pick = |wide: bool| -> Vec<(&Scope, Vec<usize>)> {
-                list.iter()
-                    .map(|scope| {
-                        let lines = if wide { &scope.wide } else { &scope.lines };
-                        let hit = self
-                            .changed
-                            .get(scope.file.as_str())
-                            .map_or_default(|sides| lines.intersection(&sides[scope.side]).copied().collect());
-                        (scope, hit)
-                    })
-                    .collect()
-            };
-            let mut found = pick(false);
-            if found.iter().all(|(_, lines)| lines.is_empty()) {
-                found = pick(true);
-            }
-            for (scope, lines) in found {
-                for line in lines {
-                    self.lines_of[*fact].entry(scope.file.clone()).or_default()[scope.side].insert(line);
-                    // [R102.2-1] The changed lines of each edit: a later split or merge of the
-                    // facts moves the edit, and its lines go with it.
-                    self.own_lines
-                        .entry(self.scopes.scope_edit[at])
-                        .or_default()
-                        .entry(scope.file.clone())
-                        .or_default()[scope.side]
-                        .insert(line);
-                    claim(&mut self.claims, &scope.file, scope.side, line, *fact);
-                }
-            }
-        }
-        // A fact with no changed line in its edits (a statement at a new place between equal
-        // lines): the own lines of the edits are equal lines of the command. They are not a part
-        // of the position (design 55.2, rule 5). They stay as the place of the fact for the rule
-        // of the item pair (step 9a): a changed line of the item with equal tokens joins the
-        // nearest fact of the item.
-        for (fact, list) in &self.scopes.scopes {
-            if !self.lines_of[*fact].is_empty() {
-                continue;
-            }
-            for scope in list {
-                for line in &scope.lines {
-                    claim(&mut self.claims, &scope.file, scope.side, *line, *fact);
-                }
-            }
-        }
     }
 
     /// Step 4b. [R104.2-2] The lines of a pair of items (a true pair never makes the map worse):

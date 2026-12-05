@@ -782,7 +782,6 @@ impl semilla_verify::StepCache for StepMemo {
 /// The result of a check.
 pub(crate) struct CheckResult {
     pub report: Report,
-    pub outcomes: Vec<StepOutcome>,
     pub text: String,
     pub tree: TreeNode,
 }
@@ -2635,12 +2634,7 @@ impl App {
             mark_tree(&mut tree, note, lone);
         }
         drop(text_span);
-        Ok(CheckResult {
-            report,
-            outcomes,
-            text,
-            tree,
-        })
+        Ok(CheckResult { report, text, tree })
     }
 
     // ----- pair warnings -----
@@ -2908,39 +2902,10 @@ impl App {
         for (key, (old, new)) in net.sources() {
             sources.insert(key, semilla_ui::SourcePair { before: old, after: new });
         }
-        // The source of the anchor of each fact, in the trees of its own step (D2). A statement
-        // path such as `S1` can name a different statement in a different step.
-        let mut fact_sources = BTreeMap::new();
-        for (step, outcome) in set.steps.iter().zip(&result.outcomes) {
-            let before = self.shared_workspace(&step.tree_before)?;
-            let after = self.shared_workspace(&step.tree_after)?;
-            let step_sources = semilla_verify::views::sources(std::slice::from_ref(outcome), &before, &after);
-            for fact in result
-                .report
-                .steps
-                .iter()
-                .filter(|report| report.step == step.index)
-                .flat_map(|report| &report.facts)
-            {
-                if let Some((old, new)) = fact.at.as_ref().and_then(|at| step_sources.get(&at.to_string())) {
-                    fact_sources.insert(
-                        format!("{}:{}", step.index, fact.at.as_ref().unwrap()),
-                        semilla_ui::SourcePair {
-                            before: old.clone(),
-                            after: new.clone(),
-                        },
-                    );
-                }
-            }
-            // An anchor that the final diff does not have keeps the source of its step.
-            for (key, (old, new)) in step_sources {
-                sources.entry(key).or_insert(semilla_ui::SourcePair { before: old, after: new });
-            }
-        }
         drop(parts_span);
         let graph_span = semilla_core::tasks::span("the graph of the review data");
         let head = self.shared_workspace(&set.head_tree).unwrap_or_default();
-        let mut graph: WorkspaceGraph = semilla_verify::views::graph(&result.outcomes, &head);
+        let mut graph: WorkspaceGraph = semilla_verify::views::graph(&head);
         // The external calls come from the records of the compiled check.
         if !set.steps.is_empty() {
             self.add_external_calls(&mut graph, &head, &set.head_tree, &code);
@@ -2953,7 +2918,7 @@ impl App {
             flows,
             graph,
             sources,
-            fact_sources,
+            fact_sources: BTreeMap::new(),
         };
         // A failed write only costs time: the next command computes the data again.
         let write_span = semilla_core::tasks::span("the write of the review data");

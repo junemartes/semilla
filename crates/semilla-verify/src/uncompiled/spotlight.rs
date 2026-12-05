@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::{Anchor, Category, ClaimStatus, Compare, Fact, Step, StepReport};
-use semilla_syntax::{Edit, Renames, Workspace};
+use semilla_syntax::{Renames, Workspace};
 
 use super::{Dead, NO_COMPARE, START, span_of, spotlight_text};
 
@@ -55,20 +55,12 @@ fn no_compare(fact: &mut Fact) {
 /// 2. The fact with the smallest edit range around a dead line gets the spotlight, and it is
 ///    not neutral.
 /// 3. A dead line with no fact gets a new fact.
-pub(crate) fn apply(
-    dead: &[Dead],
-    sides: [&Workspace; 2],
-    step: &Step,
-    edits: &[Edit],
-    fact_of: &[Option<usize>],
-    renames: &Renames,
-    report: &mut StepReport,
-) {
+pub(crate) fn apply(dead: &[Dead], sides: [&Workspace; 2], step: &Step, renames: &Renames, report: &mut StepReport) {
     if dead.is_empty() {
         return;
     }
     refute_identity_claims(dead, sides, step, renames, report);
-    let spans = fact_spans(sides, edits, fact_of, report);
+    let spans = fact_spans(sides, report);
     let Marks {
         causes,
         free,
@@ -108,29 +100,11 @@ fn refute_identity_claims(dead: &[Dead], sides: [&Workspace; 2], step: &Step, re
     }
 }
 
-/// Part 2 of the rule, the ranges of each fact: (the fact, the side, the range). A fact with no edit has the
+/// Part 2 of the rule, the ranges of each fact: (the fact, the side, the range). A fact has the
 /// ranges of its anchor.
-fn fact_spans(sides: [&Workspace; 2], edits: &[Edit], fact_of: &[Option<usize>], report: &StepReport) -> Vec<(usize, usize, Span)> {
+fn fact_spans(sides: [&Workspace; 2], report: &StepReport) -> Vec<(usize, usize, Span)> {
     let mut spans: Vec<(usize, usize, Span)> = Vec::new();
-    for (edit, fact) in edits
-        .iter()
-        .zip(fact_of)
-        .filter_map(|(edit, fact)| fact.filter(|fact| *fact < report.facts.len()).map(|fact| (edit, fact)))
-    {
-        for (side, anchor) in [&edit.before, &edit.after].into_iter().enumerate() {
-            match anchor {
-                Some(anchor) => spans.extend(span_of(sides[side], anchor).map(|span| (fact, side, span))),
-                None if edit.before.is_none() && edit.after.is_none() => {
-                    spans.extend(edit.file.clone().map(|file| (fact, side, (file, edit.line, edit.line))));
-                }
-                None => {}
-            }
-        }
-    }
     for (index, fact) in report.facts.iter().enumerate() {
-        if spans.iter().any(|(owner, _, _)| *owner == index) {
-            continue;
-        }
         let Some(at) = &fact.at else { continue };
         for (side, tree) in sides.iter().enumerate() {
             spans.extend(span_of(tree, at).map(|span| (index, side, span)));

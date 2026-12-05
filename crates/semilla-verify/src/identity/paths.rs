@@ -120,26 +120,6 @@ impl<'a> OwnPaths<'a> {
     }
 }
 
-/// [R136-2] The items of the version `other` with the identity of the item `path` of the version
-/// `tree`: the item with the same path, or an inherent method with the same self type and the
-/// same name by the record of the compiler (the module of its impl block is no part of it).
-pub(crate) fn same_identity<'b>(path: &str, tree: &Workspace, other: &'b Workspace) -> Vec<&'b str> {
-    if let Some((found, _)) = other.items.get_key_value(path) {
-        return vec![found.as_str()];
-    }
-    let Some(own) = OwnPaths::new(tree).method_path(path) else {
-        return Vec::new();
-    };
-    let other_paths = OwnPaths::new(other);
-    other
-        .items
-        .values()
-        .filter(|item| tree.items.get(path).is_some_and(|own_item| own_item.kind == item.kind) && name(&item.path) == name(path))
-        .filter(|item| other_paths.method_path(&item.path).as_deref() == Some(own.as_str()))
-        .map(|item| item.path.as_str())
-        .collect()
-}
-
 /// [R110.6-1] True when a pair is one item by its path, with equal visibility, an equal
 /// signature, and (R122-1) an equal head of its impl block: the pair is no change of the public
 /// API.
@@ -170,19 +150,4 @@ pub(crate) fn head_change(old: &str, new: &str, before: &Workspace, after: &Work
             OwnPaths::new(before).of(old)
         )
     })
-}
-
-/// [R122-1] The head of the impl block `old` of the old version and of the impl block `new` of
-/// the new version by the name record, when the two heads are equal: the text of the head
-/// (`impl k::T for k::A where …`). `None` with no record of a version, for an item that is no
-/// impl block, and for two different heads.
-pub(crate) fn same_impl_head(old: &str, new: &str, before: &Workspace, after: &Workspace) -> Option<String> {
-    let head = |tree: &Workspace, path: &str| {
-        tree.items.get(path).filter(|item| item.kind == ItemKind::Impl)?;
-        let names = tree.names.get()?;
-        let block = tree.item_def(&names, path)?;
-        Head::of_block(&block, block.path.clone()).map(|head| head.text())
-    };
-    let old_head = head(before, old)?;
-    (head(after, new)? == old_head).then_some(old_head)
 }

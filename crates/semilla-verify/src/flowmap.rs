@@ -6,12 +6,12 @@
 //! its point. After the map of the diff is complete (the kinds, the merges, the splits, the
 //! entries of the code left by a transformation), this pass gives each change its entry:
 //!
-//! 1. [R98.2-1] the projection of design 90: the entry of the node that owns a MIR element of the
-//!    point (`StepReport::node_mir`, the owner rule of design 40.3);
-//! 2. [R98.3-1] else the entry of the smallest changed node that holds the place of the point,
-//!    with the mark "implicit"; a point that the source has no node for (a check, the panic of a
-//!    check, a point of a macro of another crate) has the mark too;
-//! 3. else the entry of the body (the entry with the most changes of the body, else its entry of
+//! 1. [R98.2-1] the check of a step has no edit list, so no node owns a MIR element of the
+//!    point, and no changed node holds the place of the point;
+//! 2. [R98.3-1] a change in a body with an edit has the mark "implicit"; a point that the source
+//!    has no node for (a check, the panic of a check, a point of a macro of another crate) has
+//!    the mark too;
+//! 3. the entry of the body (the entry with the most changes of the body, else its entry of
 //!    the section "compiled code that changes with no edit"), with the mark "implicit";
 //! 4. [R98.4-1] a body with no edit: its entry of the section "compiled code that changes with no
 //!    edit" (R92.4-1), else a line of its own in that section;
@@ -64,15 +64,6 @@ fn rank(fact: &Fact) -> u8 {
 
 fn number(fact: &Fact) -> usize {
     fact.id.strip_prefix('f').and_then(|number| number.parse().ok()).unwrap_or(usize::MAX)
-}
-
-/// The entry of a list of candidates: the first section, then the lowest number.
-fn best(facts: &[Fact], found: &[usize]) -> Option<usize> {
-    found
-        .iter()
-        .copied()
-        .filter(|at| *at < facts.len())
-        .min_by_key(|at| (rank(&facts[*at]), number(&facts[*at])))
 }
 
 /// [R98.6-1] The words of the check of a transformation entry.
@@ -181,14 +172,14 @@ fn anchor_places(element: &Element) -> impl Iterator<Item = &(usize, MirPlace)> 
 
 /// [R98.2-1] Gives each graph change of the step its entry (design 98), and the graph part of
 /// each entry. It runs after the map of the diff is complete (`diffmap::entries`).
-pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) {
+pub(crate) fn apply(outcome: &mut crate::StepOutcome) {
     let bodies: Vec<BodyChanges> = std::mem::take(&mut outcome.flow_changes);
     if bodies.is_empty() || outcome.report.flow.is_none() {
         outcome.flow_changes = bodies;
         return;
     }
     let full_step = semilla_core::budget::step_text_command(outcome.report.step);
-    let placed = entries::Placing::new(input, outcome).place(&bodies);
+    let placed = entries::Placing::new(outcome).place(&bodies);
     let facts = &outcome.report.facts;
     let mut tally = entries::Tally::default();
     for (body, list) in bodies.iter().zip(&placed) {

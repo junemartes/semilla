@@ -305,28 +305,6 @@ pub fn parse_expr(text: &str) -> Option<ast::Expr> {
     })
 }
 
-/// Parses a text that is one pattern (with no `|` at the top).
-#[must_use]
-pub fn parse_pat(text: &str) -> Option<ast::Pat> {
-    fragment(text, "fn _f() { let ", "\n; }", |pat: &ast::Pat| !matches!(pat, ast::Pat::OrPat(_)))
-}
-
-/// Parses the signature of a function: `fn name(…) -> T where …` with its qualifiers. The
-/// result is a function item with no body.
-#[must_use]
-pub fn parse_signature(text: &str) -> Option<ast::Fn> {
-    let function: ast::Fn = fragment(&format!("{text};"), "trait _T { ", "\n}", |_: &ast::Fn| true)?;
-    (function.body().is_none() && function.visibility().is_none() && function.attrs().next().is_none()).then_some(function)
-}
-
-/// Parses a block (`{ … }`).
-#[must_use]
-pub fn parse_block(text: &str) -> Option<ast::BlockExpr> {
-    fragment(text, "fn _f() ", "\n", |block: &ast::BlockExpr| {
-        block.syntax().parent().is_some_and(|parent| parent.kind() == SyntaxKind::FN)
-    })
-}
-
 /// The value of a string literal text (`"a\n"` gives `a` and a new line).
 #[must_use]
 pub fn string_value(text: &str) -> Option<String> {
@@ -414,10 +392,11 @@ fn wrap(path: Option<ast::Path>, mut tree: UseTree) -> UseTree {
     tree
 }
 
-use ast::{HasAttrs, HasName, HasVisibility};
+use ast::{HasName, HasVisibility};
 
 #[cfg(test)]
 mod tests {
+    use super::ast::HasAttrs;
     use super::*;
 
     #[test]
@@ -488,9 +467,6 @@ mod tests {
         assert!(parse_expr("a b").is_none());
         assert!(matches!(parse_item("impl < T > A for B < T > { }"), Some(ast::Item::Impl(_))));
         assert!(parse_item("fn a() {} fn b() {}").is_none());
-        assert!(parse_signature("fn f < T > (x : T) -> u8 where T : Copy").is_some());
-        assert!(parse_pat("Some(x)").is_some());
-        assert!(parse_pat("A | B").is_none());
         assert_eq!(string_value("\"a\\nb\"").as_deref(), Some("a\nb"));
         let item = parse_use("pub use ::a::{b as c, d::*, self};").unwrap();
         assert!(item.leading_colon && item.vis == "pub");

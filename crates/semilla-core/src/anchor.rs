@@ -84,12 +84,6 @@ impl Anchor {
             path,
         })
     }
-
-    /// The number of segments between `self` and a descendant `other`.
-    #[must_use]
-    pub fn depth_to(&self, other: &Anchor) -> Option<usize> {
-        self.contains(other).then(|| other.path.len() - self.path.len())
-    }
 }
 
 impl fmt::Display for Anchor {
@@ -190,7 +184,6 @@ mod tests {
         let inner: Anchor = "a::f/S1/cond/lhs".parse().unwrap();
         assert!(outer.contains(&inner));
         assert!(!inner.contains(&outer));
-        assert_eq!(outer.depth_to(&inner), Some(2));
         assert_eq!(inner.parent().unwrap().parent().unwrap(), outer);
     }
 

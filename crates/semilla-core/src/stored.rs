@@ -56,15 +56,6 @@ pub fn read_static<'de, D: Deserializer<'de>>(reader: D) -> Result<&'static str,
     Ok(static_text(&text))
 }
 
-/// Reads a member of type `[&'static str; 2]`.
-///
-/// # Errors
-/// Returns the error of `reader` when the member is not a pair of texts.
-pub fn read_static_pair<'de, D: Deserializer<'de>>(reader: D) -> Result<[&'static str; 2], D::Error> {
-    let [one, two] = <[String; 2]>::deserialize(reader)?;
-    Ok([static_text(&one), static_text(&two)])
-}
-
 /// [R93.1-1] A map with keys that are not texts (a tuple), as a list of pairs in the stored
 /// form (JSON has text keys only).
 pub mod pairs {

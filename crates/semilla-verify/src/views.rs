@@ -4,15 +4,13 @@
 use std::collections::BTreeMap;
 
 use semilla_core::report::TagGroup;
-use semilla_core::view::{FlowGraph, Status, WorkspaceGraph};
+use semilla_core::view::WorkspaceGraph;
 use semilla_core::{ClaimStatus, StepReport, text};
 
 /// The most symbols of the "through:" line of a fact (design 44).
 const THROUGH_LIMIT: usize = 3;
 
-use semilla_syntax::{Edit, EditKind, Workspace};
-
-use crate::StepOutcome;
+use semilla_syntax::Workspace;
 
 mod factlines;
 mod factlist;
@@ -26,134 +24,10 @@ pub use fit::fit_line;
 pub use netmap::{FlowInputs, NetMap, Sources};
 use report::StepWriter;
 
-fn edit_status(kind: EditKind, covered: bool) -> Status {
-    if !covered {
-        return Status::Uncovered;
-    }
-    match kind {
-        EditKind::ItemAdded | EditKind::Inserted | EditKind::FileAdded => Status::Added,
-        EditKind::ItemRemoved | EditKind::Deleted | EditKind::FileRemoved => Status::Removed,
-        EditKind::Moved => Status::Moved,
-        _ => Status::Changed,
-    }
-}
-
-/// Builds a flow view for each changed function.
-pub fn flows(outcomes: &[StepOutcome], after: &Workspace) -> Vec<FlowGraph> {
-    flow_inputs(outcomes)
-        .into_iter()
-        .filter_map(|(item, (statuses, removed))| {
-            after
-                .items
-                .get(&item)
-                .and_then(|item| semilla_syntax::flow::flow_view(item, &statuses, removed))
-        })
-        .collect()
-}
-
-/// The inputs of the flow views: for each changed function, the status of each changed path and
-/// the number of removed statements.
-#[must_use]
-pub fn flow_inputs(outcomes: &[StepOutcome]) -> BTreeMap<String, (BTreeMap<String, Status>, usize)> {
-    let mut per_item: BTreeMap<String, (BTreeMap<String, Status>, usize)> = BTreeMap::new();
-    for outcome in outcomes {
-        for (index, edit) in outcome.edits.iter().enumerate() {
-            let covered = outcome.owners[index].is_some() || fact_id(outcome, index).is_some();
-            if edit.kind == EditKind::Deleted {
-                if let Some(anchor) = &edit.before {
-                    per_item.entry(anchor.item.clone()).or_default().1 += 1;
-                }
-                continue;
-            }
-            let Some(anchor) = &edit.after else { continue };
-            if anchor.path.is_empty() {
-                continue;
-            }
-            let path: Vec<String> = anchor.path.iter().map(std::string::ToString::to_string).collect();
-            per_item
-                .entry(anchor.item.clone())
-                .or_default()
-                .0
-                .insert(path.join("/"), edit_status(edit.kind, covered));
-        }
-    }
-    per_item
-}
-
-/// Builds the workspace graph of the "after" side, with the statuses of the change set.
-pub fn graph(outcomes: &[StepOutcome], after: &Workspace) -> WorkspaceGraph {
-    let mut statuses: BTreeMap<String, Status> = BTreeMap::new();
-    let mut changes: BTreeMap<String, usize> = BTreeMap::new();
-    for outcome in outcomes {
-        for (index, edit) in outcome.edits.iter().enumerate() {
-            let Some(item) = edit.item() else { continue };
-            *changes.entry(item.to_string()).or_default() += 1;
-            let status = edit_status(edit.kind, outcome.owners[index].is_some() || fact_id(outcome, index).is_some());
-            let status = if edit.anchor().is_some_and(|a| !a.path.is_empty()) && status != Status::Uncovered {
-                Status::Changed
-            } else {
-                status
-            };
-            let entry = statuses.entry(item.to_string()).or_insert(status);
-            if status == Status::Uncovered {
-                *entry = status;
-            }
-        }
-    }
-    semilla_syntax::graph::workspace_graph(after, &statuses, &changes)
-}
-
-/// The source texts of the changed anchors, before and after.
-pub fn sources(outcomes: &[StepOutcome], before: &Workspace, after: &Workspace) -> BTreeMap<String, (Option<String>, Option<String>)> {
-    sources_of(&outcomes.iter().flat_map(|outcome| &outcome.edits).collect::<Vec<_>>(), before, after)
-}
-
-fn sources_of(edits: &[&Edit], before: &Workspace, after: &Workspace) -> BTreeMap<String, (Option<String>, Option<String>)> {
-    let mut map = BTreeMap::new();
-    {
-        for edit in edits {
-            let key = edit
-                .anchor()
-                .map(std::string::ToString::to_string)
-                .or_else(|| edit.file.clone())
-                .unwrap_or_default();
-            // An item-level change (docs, signature, members): the whole item on both sides, so that
-            // both sides have the same form.
-            if let Some(anchor) = edit.anchor().filter(|a| a.path.is_empty()) {
-                let old = edit.before.as_ref().and_then(|a| before.items.get(&a.item)).map(|i| i.source.clone());
-                let new = edit.after.as_ref().and_then(|a| after.items.get(&a.item)).map(|i| i.source.clone());
-                map.insert(anchor.to_string(), (old, new));
-                continue;
-            }
-            let entry = map.entry(key).or_insert((None, None));
-            if entry.0.is_none() {
-                entry.0 = edit.source_before.clone().or_else(|| edit.text_before.clone());
-            }
-            entry.1 = edit.source_after.clone().or_else(|| edit.text_after.clone());
-        }
-    }
-    // The full source of each changed function, for the flow views. Unchanged functions are not
-    // in the map.
-    let changed: std::collections::BTreeSet<String> = edits.iter().filter_map(|e| e.item().map(str::to_string)).collect();
-    for item in after
-        .items
-        .values()
-        .filter(|i| i.kind == semilla_syntax::ItemKind::Fn && changed.contains(&i.path))
-    {
-        let entry = map.entry(item.path.clone()).or_insert((None, None));
-        entry.1 = Some(item.source.clone());
-        if entry.0.is_none() {
-            entry.0 = before.items.get(&item.path).map(|i| i.source.clone());
-        }
-    }
-    map.retain(|_, (old, new)| old != new);
-    map
-}
-
-/// The ID of the fact that owns an edit, if any.
-fn fact_id(outcome: &StepOutcome, index: usize) -> Option<String> {
-    let fact = outcome.fact_of.get(index).copied().flatten()?;
-    outcome.report.facts.get(fact).map(|f| f.id.clone())
+/// The workspace graph of the "after" side. The check of a step has no edit list, so no item
+/// has a status of a change.
+pub fn graph(after: &Workspace) -> WorkspaceGraph {
+    semilla_syntax::graph::workspace_graph(after, &BTreeMap::new(), &BTreeMap::new())
 }
 
 /// A text report of the steps, for the CLI and the agent tools (design section 8.15).

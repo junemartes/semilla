@@ -165,7 +165,7 @@ impl<E: ExprOracle + ?Sized> Property<'_, '_, E> {
                 reason: "the trait impls and the `Drop` impls that can run come from the MIR in phase 2".into(),
             });
         };
-        let mut outcome = Outcome::verified(if scope.gaps.is_empty() { "mir" } else { "partial" }, Vec::new());
+        let mut outcome = Outcome::verified(if scope.gaps.is_empty() { "mir" } else { "partial" });
         outcome.after = Some(format!(
             "no `unsafe` in the local code that can run; {}; Semilla does not look for `unsafe` in the code of other crates",
             scope.text(facts, &[])
@@ -346,20 +346,20 @@ impl<E: ExprOracle + ?Sized> Property<'_, '_, E> {
                 let mut cause = None;
                 if !sure_call(facts, path, target, Some(should_panic), &mut cause) {
                     let cause = cause.unwrap_or_else(|| "the test can end before the call".to_string());
-                    let mut outcome = Outcome::verified("partial", Vec::new());
+                    let mut outcome = Outcome::verified("partial");
                     outcome.after = Some(format!(
                         "only partly verified: the test `{path}` calls `{target}` on each path from its start to its normal return, but {cause}. Semilla did not prove that the test runs the call."
                     ));
                     return outcome;
                 }
-                let mut outcome = Outcome::verified("mir", Vec::new());
+                let mut outcome = Outcome::verified("mir");
                 outcome.after = Some(format!(
                     "the test `{path}` calls `{target}` on each path from its start to its normal return. Semilla does not run the test and does not check what the test asserts."
                 ));
                 outcome
             }
             LiveCall::Found => {
-                let mut outcome = Outcome::verified("partial", Vec::new());
+                let mut outcome = Outcome::verified("partial");
                 outcome.after = Some(format!(
                     "only partly verified: the test `{path}` has a reachable call to `{target}`, but not on each path from its start to its normal return (the call is under a condition, in a loop, after an early return, or in a closure that a different function calls). Semilla did not prove that the test runs the call. Semilla does not run the test and does not check what the test asserts."
                 ));
@@ -415,7 +415,7 @@ impl<E: ExprOracle + ?Sized> Property<'_, '_, E> {
             ));
         }
         let partial = !more.is_empty() || !scope.gaps.is_empty();
-        let mut outcome = Outcome::verified(if partial { "partial" } else { "mir" }, Vec::new());
+        let mut outcome = Outcome::verified(if partial { "partial" } else { "mir" });
         let what = if claim.op == "no-io" {
             "no call to an I/O, process, network, or environment API in the code that can run (`core` and `alloc` do no I/O; `std` has an allow list of modules)"
         } else {
@@ -541,7 +541,7 @@ fn panic_free(facts: &Facts, scope: &Scope) -> Outcome {
         ));
     }
     let partial = !more.is_empty() || !scope.gaps.is_empty();
-    let mut outcome = Outcome::verified(if partial { "partial" } else { "mir" }, Vec::new());
+    let mut outcome = Outcome::verified(if partial { "partial" } else { "mir" });
     let start = if partial {
         "only partly verified: no panic site in the local code that can run"
     } else {
