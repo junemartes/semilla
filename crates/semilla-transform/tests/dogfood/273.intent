@@ -1,0 +1,124 @@
+step "The rename statement takes the kinds field, variant, and local, and each place of a name says which kinds it can name." {
+    file "crates/semilla-transform/src/intent.rs" {
+        // The parser accepts the three new kinds after `rename`.
+        wrap { KINDS.contains(&text(i)) } => { (… || ["field", "variant", "local"].contains(&text(i))) }
+    }
+    file "crates/semilla-transform/src/renames.rs" {
+        doc file "crates/semilla-transform/src/renames.rs"
+        doc variant Member
+        // A field access or a field name, a shorthand field, and a label or a lifetime.
+        add { Field … Label } after { Member }
+        in const VALUES {
+            replace { 5 } => { 6 }
+            add { "shorthand" }
+        }
+        // The kinds that a `use` tree never names.
+        add const BOUND
+        in fn fits {
+            add { NameUse::Def("shorthand") | NameUse::Shorthand { local: true } => kind == "field" || kind == "local" }
+            add { NameUse::Def("let") | NameUse::Local => kind == "local" }
+            add { NameUse::Field => kind == "field" }
+            add { NameUse::Shorthand { local: false } => kind == "field" || NameUse::Plain.fits(kind, method) }
+            in arm { NameUse::Import } { replace { true } => { !NameUse::BOUND.contains(&kind) } }
+            remove { NameUse::Local => false }
+            add { NameUse::Label => false } after { NameUse::Import => true }
+            in arm { NameUse::Plain } { replace { kind != "mod" && kind != "macro" } => { !["mod", "macro", "field", "local"].contains(&kind) } }
+        }
+        in fn name_use {
+            // A label or a lifetime names no item; `field` says if the name is a field of a struct expression or pattern.
+            add { if toks[i].text.starts_with('\'') … let field = grand.as_ref().and_then(NameUse::record_field); }
+            // A token after `.` with no call is a field.
+            wrap { NameUse::Member } => { if text(i + 1) == "(" || text(i + 1) == ":" { … } else { NameUse::Field } }
+            wrap { if text(i + 1) == "!" … } => { if field == Some(true) { NameUse::Field } else … }
+            wrap { if token.as_ref().is_some_and(NameUse::local) … } => { if field == Some(false) { NameUse::Shorthand { local: token.as_ref().is_some_and(NameUse::local), } } else … }
+        }
+        // `Some(true)` for a field name before `:`, `Some(false)` for a shorthand field.
+        add fn record_field
+        in fn def_kind {
+            add { SyntaxKind::IDENT_PAT if node.parent().is_some_and(|field| field.kind() == SyntaxKind::RECORD_PAT_FIELD) => "shorthand" }
+            add { SyntaxKind::RECORD_FIELD => "field" }
+            add { SyntaxKind::VARIANT => "variant" }
+        }
+    }
+}
+
+step "A rename at a shorthand field writes the field in full, so the edit writes the text that the place of the token gives." {
+    file "crates/semilla-transform/src/renames.rs" {
+        // The text that a rename writes at a token in this place.
+        add fn renamed after { pub(crate) fn fits … }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn rename {
+            in stmt { let (start, end) } { move { self.old_src(&ctx[*k]) } => { src } to let src }
+            replace { to.clone() } => { src.name_use(*i).renamed(kind, from, to) }
+        }
+    }
+}
+
+step "The renames of an impl header use only the type kinds in both directions." {
+    file "crates/semilla-transform/src/eval.rs" {
+        move { const TYPES: [&str; 5] = …; } to before { fn renamed_header … } {
+            doc const TYPES
+        }
+        in fn renamed_header { rewrite { TYPES.contains($a) } => { Eval::TYPES.contains($a) } }
+        in fn old_header {
+            replace { (_, _, to) } => { (kind, _, to) }
+            wrap { to == word } => { … && kind.as_deref().is_none_or(|kind| Eval::TYPES.contains(&kind)) }
+        }
+    }
+}
+
+step "The new side of a moved item with a new name is the item with the new name, before its twin and the nearest item." {
+    file "crates/semilla-transform/src/relocate.rs" {
+        in fn new_twin {
+            wrap { Eval::twin((src, (lo, hi, kind)), new_src, &scope) } => { self.renamed_twin((src, (lo, hi, kind)), new_src, &scope).or_else(|| …) }
+        }
+        // The one item in the new scope with the name that a kinded rename gives.
+        add fn renamed_twin
+    }
+}
+
+step "A new element whose tokens a hole or a move carries is not written again, so it is no equal element of a coarse answer." {
+    file "crates/semilla-transform/src/pairs.rs" {
+        doc fn kept_alike
+        in fn kept_alike { wrap { !blank && … } => { … && self.written(n) } }
+        // True if a statement writes a token of the new element.
+        add fn written
+    }
+}
+
+step "A keep line gives the old and the new column when a line holds the text of the element twice." {
+    file "crates/semilla-transform/src/coarse.rs" {
+        in fn keep {
+            add { let column = … let columns = … ; }
+            text "new line {}: `{}`" => "new line {}: `{}`{columns}"
+        }
+    }
+}
+
+step "A finer form must write fewer old tokens again than its statement, and a slot gap ends at the children that the statement does not edit." {
+    file "crates/semilla-transform/src/slots.rs" {
+        // The format has no scope for one `use` item, and `Entry` alone fits a second site.
+        replace { use crate::intent::Entry; } => { use crate::intent::{Entry, Op}; }
+        // The gap with no pair of unedited children at its ends.
+        add fn own_gap
+        in fn node { in arm { _ } { wrap { (gap_old, gap_new) } => { self.own_gap((os, ns), …) } } }
+        in fn statement_forms {
+            // Keep only the forms that write fewer old tokens again, in the order of the count.
+            add { let kept = … all.sort_by_key(count); }
+        }
+        // The count of the old tokens that a text writes again, and the tokens that a pattern writes.
+        add fn rewritten
+        add fn written_texts
+    }
+}
+
+step "The tests, the README, the guide, and the name list describe part 32." {
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part32; }
+    }
+}
+add file "crates/semilla-transform/src/tests_part32.rs"
+file "crates/semilla-transform/README.md" changed
+file "crates/semilla-transform/GUIDE.md" changed
+file "docs/name-lists.md" changed

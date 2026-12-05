@@ -1,0 +1,210 @@
+step "A new rule finds a changed element that writes an equal child again (a pattern, a type, an operand, a condition), and each unit knows its slot." {
+    add file "crates/semilla-transform/src/slots.rs"   // the rule of slots and the trial of the finer forms of the two new rules
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod slots; }
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        add { pub(crate) slot: … }
+        in fn build {
+            add { pairs.slots(); }
+        }
+    }
+    file "crates/semilla-transform/src/carried.rs", "crates/semilla-transform/src/pairs.rs" {
+        add { slot: None }
+    }
+}
+
+step "A second new rule finds a part that stays in a hole of a statement that also writes a new sibling; the helpers of the old rule move so that it can use them." {
+    file "crates/semilla-transform/src/inside.rs" {
+        doc file "crates/semilla-transform/src/inside.rs"
+        replace { use crate::coarse::{Budget, Checker, Finer, Spans}; } => { use crate::coarse::Finer; }
+        move { if old.len() == new.len() { … } new.iter().fold(…) } => { self.insides_of((old, new), false) } to fn insides_of in impl { Pairs } after { pub(crate) fn insides … } {
+            in stmt { if let Some(hit) … } {
+                add { held } after { n }
+            }
+        }
+        in impl { Pairs } {
+            rename fn inside => nested
+        }
+        doc fn inside
+        in fn inside {
+            add { held: bool } after { n: &At }
+            move { (written && !self.carries(o, n)) } => { stated } to let stated {
+                wrap { (written && !self.carries(o, n)) } => { held || … }
+            }
+        }
+        move { pub(crate) fn inside_message … } to before { pub(crate) fn split_run … } {
+            rename fn inside_message => inside_reason
+            text "The message of a coarse unit whose old element and new element are one element, one\ninside the other: the pairs, and the finer form when the check accepts it." => "The reason of a unit whose old element and new element are one element, one inside\nthe other: the two sides and each such pair."
+            remove { finer: &Finer }
+            remove { (spans, budget): (&Spans, &Budget) }
+            rewrite { finer.$x } => { self.$x }
+            remove { let span = …; }
+            remove { let form = …; }
+            remove { match form … }
+        }
+        remove fn split
+        remove impl { Checker<'_> }
+        add { impl Pairs { … pub(crate) fn held_insides … } }   // held_insides: a changed pair with siblings that its statement writes is coarse when one element is inside the other
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        in fn build {
+            add { pairs.held_insides(); }
+        }
+    }
+}
+
+step "The two new rules make a statement coarse only when the check accepts a finer form; else the answer is a note, and the check keeps each accepted form." {
+    file "crates/semilla-transform/src/check.rs" {
+        add { pub(crate) notes: … }
+        in fn text in impl { Report<'_> } {
+            add { let notes: usize = … ; }
+            add { let notes = if notes == 0 … ; }
+            text "false{coarse};" => "false{coarse}{notes};"
+        }
+        in fn stmt_line {
+            add { self.notes.get(&stmt.id) … ; }
+        }
+    }
+    file "crates/semilla-transform/src/coarse.rs" {
+        doc file "crates/semilla-transform/src/coarse.rs"
+        add { use crate::slots::Found; }
+        add { pub(crate) refined: … }
+        add struct Answers
+        doc const FORM_TRIES
+        add { pub(crate) } before { const FORM_TRIES: usize = 2; }
+        in fn run in impl { Checker<'_> } {
+            add comment "// The count of the sites of each true statement." before { let true_ids … ; }
+            replace { true_ids: std::collections::BTreeSet<usize> } => { sites: BTreeMap<usize, usize> }
+            replace { $s.filter(|$p| …).map(|stmt| stmt.id) } => { $s.filter_map(|$p| …) }
+            add { let true_ids: BTreeSet<usize> = sites.keys().copied().collect(); } after { let true_ids … ; }
+            replace { let messages = …; } => { let answers = self.messages((pairs, &checked.entries), (&budget, &sites), &outcome, checked.pairs.is_some()); }
+            replace { (text, _) } => { (text, accepted) }
+            replace { &messages } => { &answers.coarse }
+            add { notes: &answers.notes } after { coarse: &messages }
+            replace { checked.accepted = false; } => { checked.accepted = accepted; }
+            replace { budget.applies.get() } => { budget.applies.get() + answers.trials }
+            add { checked.refined = answers.forms; } after { checked.applies = budget.applies.get(); }
+        }
+        add { pub(crate) } before { fn plain … }
+        in fn plain {
+            add { notes: &BTreeMap::new() }
+            add { refined: Vec::new() }
+        }
+        doc fn messages
+        in fn messages {
+            replace { pairs: &Pairs, entries: &[Entry] } => { (pairs, entries): (&Pairs, &[Entry]) }
+            replace { (budget, true_ids): (&Budget, &BTreeSet<usize>) } => { (budget, sites): (&Budget, &BTreeMap<usize, usize>) }
+            add { outcome: &Outcome … equal: bool } after { (budget, true_ids): (&Budget, &BTreeSet<usize>) }
+            replace { BTreeMap<usize, Vec<String>> } => { Answers }
+            add { let site_files … ; let renames = &outcome.renames; }
+            add { let held = Entry::scope_texts(entries); }
+            remove { pairs.coarse.iter().filter(|coarse| true_ids.contains(&coarse.stmt)).fold(…) }
+            add { let strict: BTreeSet<usize> = … answers }   // a strict statement stays coarse; a unit of a new rule is coarse with an accepted form, else a note
+            move { let message = self.message(pairs, coarse, (&spans, budget)); } to fn messages
+        }
+        in fn message {
+            remove { if coarse.equal.is_empty() { … } }
+        }
+        move { let (old, new, count) = …; (count > 0).then(…) } => { Finer::holes_of(text, texts) } to fn holes_of in impl { Finer<'_> } after { fn holes … }
+        in fn holes {
+            move { let (old, new) = text.split_once("=>")?; … let once = …; } to before { let (old, new, count) = …; }
+        }
+        in fn pattern {
+            move { let last_lo = els.list[*last].lo; } to before { let (lo, hi) = (els.list[*first].lo, els.list[*last].hi); }
+            remove { let (lo, hi) = …; }
+            remove { let tokens = &src.tokens; }
+            add { let tail = (first != last).then_some(last_lo); }
+        }
+        move { let trees … if old { $..a } else { $..b } } => { Finer::cut(&src.tokens, (els.list[*first].lo, els.list[*last].hi), old, tail) } to fn cut in impl { Finer<'_> } after { pub(crate) fn pattern … } {
+            replace { if first != last && hi - last_lo <= 10 { last_lo } else { trees[trees.len() - 1].0 } } => { tail.filter(|at| hi - at <= 10).unwrap_or(trees[trees.len() - 1].0) }
+        }
+    }
+    file "crates/semilla-transform/src/intent.rs" {
+        add { use std::collections::BTreeMap; }
+        add fn scope_texts   // the scopes around each statement, as `in` texts, by statement number
+        add fn scopes_into
+    }
+}
+
+step "The scope of a local item (a `let`) whose pattern an inner statement changes finds its new node by its index." {
+    file "crates/semilla-transform/src/eval.rs" {
+        in fn items_of {
+            add { let local = … let found = old.len() == new.len(); }
+            move { new: new.get(k).copied() } to before { old: scope } {
+                wrap { new.get(k).copied() } => { if local && !found { by_index(&scope) } else { … } }
+            }
+        }
+    }
+}
+
+step "A new command `refine` writes each accepted finer form in place of its statement." {
+    add file "crates/semilla-transform/src/refine.rs"   // puts each form at the byte range of its statement with the indent of the file
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod refine; }
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        add fn refined
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        doc file "crates/semilla-transform/src/main.rs"
+        add { out: Option<PathBuf> }
+        add const REFINE_ROUNDS
+        text "FILE | spike-transform origin" => "FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin"
+        add { | "refine" } after { "origins" }
+        add { [name, old, new, intent, out] if name == "refine" => … , }
+        add { out: None }
+        add { "refine" => self.refine((&old, &new), text), }
+        add fn refine
+    }
+}
+
+step "New tests and changed tests show the two rules, the notes, and the refined forms." {
+    add file "crates/semilla-transform/src/tests_part31.rs"
+    add file "crates/semilla-transform/src/tests_part31b.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part31; #[cfg(test)] mod tests_part31b; }
+    }
+    file "crates/semilla-transform/src/tests_attr.rs" {
+        text "impl<'a> S" => "unsafe impl S"
+    }
+    file "crates/semilla-transform/src/tests_part17.rs" {
+        text "rewrite { 1 => { $e } } => { 1 => $e, }" => "rewrite { $p => { $e } } => { $p => $e, }"
+    }
+    file "crates/semilla-transform/src/tests_part29.rs" {
+        rename fn a_split_whose_old_call_a_hole_keeps_is_not_coarse => a_split_whose_old_call_a_hole_keeps_is_coarse
+        doc fn a_split_whose_old_call_a_hole_keeps_is_not_coarse
+        in fn a_split_whose_old_call_a_hole_keeps_is_not_coarse {
+            add { ! } before { lib.accepts(text) }
+            add { assert!(…) … assert!(lib.accepts(finer), "{}", lib.report(finer)); } after { assert!(lib.accepts(text), "{}", lib.report(text)); }
+        }
+    }
+}
+
+step "The guide and the README say the new rules and the command `refine`." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
+step "The dogfood rows and the cases that the new coarse rules name have the finer form of each named statement; the expected texts of the cases follow." {
+    file "crates/semilla-transform/tests/dogfood/167.intent" changed
+    file "crates/semilla-transform/tests/dogfood/184.intent" changed
+    file "crates/semilla-transform/tests/dogfood/200.intent" changed
+    file "crates/semilla-transform/tests/dogfood/205.intent" changed
+    file "crates/semilla-transform/tests/dogfood/219.intent" changed
+    file "crates/semilla-transform/tests/dogfood/227.intent" changed
+    file "crates/semilla-transform/tests/dogfood/229.intent" changed
+    file "crates/semilla-transform/tests/dogfood/233.intent" changed
+    file "crates/semilla-transform/tests/dogfood/239.intent" changed
+    file "crates/semilla-transform/tests/dogfood/246.intent" changed
+    file "crates/semilla-transform/tests/dogfood/250.intent" changed
+    file "crates/semilla-transform/tests/dogfood/263.intent" changed
+    file "crates/semilla-transform/tests/dogfood/265.intent" changed
+    file "crates/semilla/tests/cases/causes120/three_methods_one_callee.case" changed
+    file "crates/semilla/tests/cases/causes124/statement_causes_trait_impl.case" changed
+    file "crates/semilla/tests/cases/compiled/const_block_static_vis.case" changed
+    file "crates/semilla/tests/cases/cover/attr_match_arm.case" changed
+    file "crates/semilla/tests/cases/ident122/inherent_to_trait_impl.case" changed
+    file "crates/semilla/tests/cases/map98/implicit_drop.case" changed
+    file "crates/semilla/tests/cases/tree140/equal_bodies_removed.case" changed
+    file "crates/semilla/tests/cases/tree142/variant_changed.case" changed
+}
