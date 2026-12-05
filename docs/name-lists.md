@@ -105,6 +105,8 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/main.rs` | `fn parse "check"` | tool | the commands of the binary `spike-transform` (its own options) |
 | `crates/semilla-transform/src/pattern.rs` | `fn depth "("` | language | the open delimiters of Rust, for the count of open groups |
 | `crates/semilla-transform/src/pattern.rs` | `fn depth ")"` | language | the close delimiters of Rust, for the count of open groups |
+| `crates/semilla-transform/src/pattern.rs` | `fn input_run "("` | language | the open delimiters and the separators `,` and `|` of Rust, after which an element of a macro input starts |
+| `crates/semilla-transform/src/pattern.rs` | `fn input_run ")"` | language | the close delimiters and the separators `,` and `|` of Rust, before which an element of a macro input ends |
 | `crates/semilla-transform/src/pattern.rs` | `fn trailing ")"` | language | the close delimiters of Rust, before which a `,` does not count |
 | `crates/semilla-transform/src/place.rs` | `fn join ","` | language | the `,` and the close delimiters of Rust after an insertion point |
 | `crates/semilla-transform/src/renames.rs` | `const BOUND` | language | the kinds of a `rename` that a `use` tree never names: a struct field and a local binding |
