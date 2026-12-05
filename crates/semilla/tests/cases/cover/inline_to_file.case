@@ -73,30 +73,36 @@ flags: none
 
 contents:
 step "Move the inline module to its own file."
-  [1] move { use std::cmp::max; } to file "src/list.rs"  (removed 5, moved 11)
+  [1] move { use std::cmp::max; } to file "src/list.rs"  (removed 1, moved 11)
   [2] move { pub fn first … } to file "src/list.rs"  (see [1])
   [3] move { pub fn larger … } to file "src/list.rs"  (see [1])
-  [4] replace { pub mod list { … } } => { pub mod list; }  (new 1)
+  [4] replace { pub mod list { … } } => { pub mod list; }  (new 1, removed 4)
   [5] doc file "src/list.rs"  (new 2)
 
 step "Move the inline module to its own file."
   [1] move { use std::cmp::max; } to file "src/list.rs"
-      by [1], [2], [3], [4]
+      - src/lib.rs:3-18 mod list
+             … 3 lines under [4] …
+      -    6  
+             … 11 lines, moved to src/list.rs:4-14 …
+             … 1 line under [4] …
+  [2] move { pub fn first … } to file "src/list.rs"
+      see [1]: old src/lib.rs:3-18
+  [3] move { pub fn larger … } to file "src/list.rs"
+      see [1]: old src/lib.rs:3-18
+  [4] replace { pub mod list { … } } => { pub mod list; }
       - src/lib.rs:3-18 mod list
       -    3  pub mod list {
       -    4      //! Tools for lists.
       -    5      //! A second line.
-      -    6  
-             … 11 lines, moved to src/list.rs:5-14 …
+           6  
+           7      // A plain comment.
+             …
+          16          m
+          17      }
       -   18  }
-  [2] move { pub fn first … } to file "src/list.rs"
-      see [1]: src/lib.rs:3-18
-  [3] move { pub fn larger … } to file "src/list.rs"
-      see [1]: src/lib.rs:3-18
-  [4] replace { pub mod list { … } } => { pub mod list; }
       + src/lib.rs:3 mod list
       +    3  pub mod list;
-      see [1]: src/lib.rs:3-18
   [5] doc file "src/list.rs"
       + src/list.rs:1 doc `//! Tools for lists.`
       +    1  //! Tools for lists.
@@ -113,10 +119,10 @@ step 0  "the change"
   flags: none
   contents:
   step "Move the inline module to its own file."
-    [1] move { use std::cmp::max; } to file "src/list.rs"  (removed 5, moved 11)
+    [1] move { use std::cmp::max; } to file "src/list.rs"  (removed 1, moved 11)
     [2] move { pub fn first … } to file "src/list.rs"  (see [1])
     [3] move { pub fn larger … } to file "src/list.rs"  (see [1])
-    [4] replace { pub mod list { … } } => { pub mod list; }  (new 1)
+    [4] replace { pub mod list { … } } => { pub mod list; }  (new 1, removed 4)
     [5] doc file "src/list.rs"  (new 2)
   remaining diff: 0 hunk(s), 0 of 31 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

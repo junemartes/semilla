@@ -101,9 +101,9 @@ contents:
 step "The helper adds two."
   [1] replace { x + 1 } => { x + 2 }  (changed -1 +1)
 step "A copy of the bag that reads the last item and counts by the helper."
-  [2] copy mod a to b  (changed -3 +3, copied 14)
-    [3] replace { self.items.first() } => { self.items.last() }  (see [2])
-    [4] replace { self.items.len() } => { crate::helper(self.items.len()) }  (see [2])
+  [2] copy mod a to b  (changed -3 +1, copied 14)
+    [3] replace { self.items.first() } => { self.items.last() }  (changed -0 +1)
+    [4] replace { self.items.len() } => { crate::helper(self.items.len()) }  (changed -0 +1)
 
 step "The helper adds two."
   in fn helper
@@ -114,7 +114,6 @@ step "The helper adds two."
 
 step "A copy of the bag that reads the last item and counts by the helper."
   [2] copy mod a to b {
-      by [2], [3], [4]
       copied src/lib.rs:5-18 mod a -> src/lib.rs:20-33 mod b
       -    5  pub mod a {
       +   20  pub mod b {
@@ -124,17 +123,18 @@ step "A copy of the bag that reads the last item and counts by the helper."
           25      impl<T: Clone> Bag<T> {
           26          pub fn first(&self) -> Option<T> {
       -   12              self.items.first().cloned()
-      +   27              self.items.last().cloned()
+          27              self.items.last().cloned()
           28          }
           29          pub fn size(&self) -> usize {
       -   15              self.items.len()
-      +   30              crate::helper(self.items.len())
+          30              crate::helper(self.items.len())
           31          }
-          32      }
       [3] replace { self.items.first() } => { self.items.last() }
-          see [2]: src/lib.rs:20-33
+          src/lib.rs:12 mod a > impl Bag<T> > fn first -> src/lib.rs:27 mod b > impl Bag<T> > fn first
+          +   27  self.items.last().cloned()
       [4] replace { self.items.len() } => { crate::helper(self.items.len()) }
-          see [2]: src/lib.rs:20-33
+          src/lib.rs:15 mod a > impl Bag<T> > fn size -> src/lib.rs:30 mod b > impl Bag<T> > fn size
+          +   30  crate::helper(self.items.len())
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -149,9 +149,9 @@ step 0  "the change"
   step "The helper adds two."
     [1] replace { x + 1 } => { x + 2 }  (changed -1 +1)
   step "A copy of the bag that reads the last item and counts by the helper."
-    [2] copy mod a to b  (changed -3 +3, copied 14)
-      [3] replace { self.items.first() } => { self.items.last() }  (see [2])
-      [4] replace { self.items.len() } => { crate::helper(self.items.len()) }  (see [2])
+    [2] copy mod a to b  (changed -3 +1, copied 14)
+      [3] replace { self.items.first() } => { self.items.last() }  (changed -0 +1)
+      [4] replace { self.items.len() } => { crate::helper(self.items.len()) }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 17 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

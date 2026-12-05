@@ -115,23 +115,18 @@ flags: none
 
 contents:
 step "Move the type Tool to the end of the file, and grow by one more."
-  [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … }  (changed -1 +1, moved 17)
-    [2] replace { self.n += by; } => { self.n += by + 1; }  (see [1])
+  [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … }  (moved 17)
+    [2] replace { self.n += by; } => { self.n += by + 1; }  (changed -1 +1)
 
 step "Move the type Tool to the end of the file, and grow by one more."
   [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … } {
       moved src/lib.rs:1 struct Tool -> src/lib.rs:25 struct Tool
           25  pub struct Tool { n: u32 }
-      by [1], [2]
       moved src/lib.rs:3-18 impl Tool -> src/lib.rs:27-42 impl Tool
-          36      return self.n;
-          37  } else {
-      -   14      self.n += by;
-      +   38      self.n += by + 1;
-          39  }
-          40  self.n
       [2] replace { self.n += by; } => { self.n += by + 1; }
-          see [1]: src/lib.rs:27-42
+          src/lib.rs:14 -> 38 impl Tool > fn grow
+          -   14  self.n += by;
+          +   38  self.n += by + 1;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -144,8 +139,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Move the type Tool to the end of the file, and grow by one more."
-    [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … }  (changed -1 +1, moved 17)
-      [2] replace { self.n += by; } => { self.n += by + 1; }  (see [1])
+    [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … }  (moved 17)
+      [2] replace { self.n += by; } => { self.n += by + 1; }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 38 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

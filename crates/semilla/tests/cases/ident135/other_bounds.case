@@ -61,9 +61,9 @@ flags: none
 contents:
 step "Move the level of the gauge to the module tune and read the data."
   [1] add { mod tune; } before { pub struct Gauge<T> … }  (new 1)
-  [2] move { impl<T> Gauge<T> … } to file "src/tune.rs"  (changed -2 +3, moved 5)
-    [3] replace { impl<T> Gauge<T> } => { impl<T: Copy + Into<u64>> Gauge<T> }  (see [2])
-    [4] replace { 0 } => { let a = self.data; a.into() }  (see [2])
+  [2] move { impl<T> Gauge<T> … } to file "src/tune.rs"  (moved 5)
+    [3] replace { impl<T> Gauge<T> } => { impl<T: Copy + Into<u64>> Gauge<T> }  (changed -1 +1)
+    [4] replace { 0 } => { let a = self.data; a.into() }  (changed -1 +2)
   [5] add { use crate::Gauge; }  (new 1)
 
 step "Move the level of the gauge to the module tune and read the data."
@@ -71,21 +71,17 @@ step "Move the level of the gauge to the module tune and read the data."
       + src/lib.rs:1 mod tune
       +    1  mod tune;
   [2] move { impl<T> Gauge<T> … } to file "src/tune.rs" {
-      by [2], [3], [4]
       moved src/lib.rs:5-9 impl Gauge<T> -> src/tune.rs:3-8 impl Gauge<T>
-      -    5  impl<T> Gauge<T> {
-      +    3  impl<T: Copy + Into<u64>> Gauge<T> {
-           4      pub fn level(&self) -> u64 {
-      -    7          0
-      +    5          let a = self.data;
-      +    6          a.into()
-           7      }
-           8  }
       [3] replace { impl<T> Gauge<T> } => { impl<T: Copy + Into<u64>> Gauge<T> }
-          see [2]: src/tune.rs:3-8
+          src/lib.rs:5 impl Gauge<T> -> src/tune.rs:3 impl Gauge<T>
+          -    5  impl<T> Gauge<T> {
+          +    3  impl<T: Copy + Into<u64>> Gauge<T> {
       in fn level
         [4] replace { 0 } => { let a = self.data; a.into() }
-            see [2]: src/tune.rs:3-8
+            src/lib.rs:7 impl Gauge<T> > fn level -> src/tune.rs:5-6 impl Gauge<T> > fn level
+            -    7  0
+            +    5  let a = self.data;
+            +    6  a.into()
   file "src/tune.rs"
     [5] add { use crate::Gauge; }
         + src/tune.rs:1 item `use crate::Gauge;`
@@ -103,9 +99,9 @@ step 0  "the change"
   contents:
   step "Move the level of the gauge to the module tune and read the data."
     [1] add { mod tune; } before { pub struct Gauge<T> … }  (new 1)
-    [2] move { impl<T> Gauge<T> … } to file "src/tune.rs"  (changed -2 +3, moved 5)
-      [3] replace { impl<T> Gauge<T> } => { impl<T: Copy + Into<u64>> Gauge<T> }  (see [2])
-      [4] replace { 0 } => { let a = self.data; a.into() }  (see [2])
+    [2] move { impl<T> Gauge<T> … } to file "src/tune.rs"  (moved 5)
+      [3] replace { impl<T> Gauge<T> } => { impl<T: Copy + Into<u64>> Gauge<T> }  (changed -1 +1)
+      [4] replace { 0 } => { let a = self.data; a.into() }  (changed -1 +2)
     [5] add { use crate::Gauge; }  (new 1)
   remaining diff: 0 hunk(s), 0 of 16 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

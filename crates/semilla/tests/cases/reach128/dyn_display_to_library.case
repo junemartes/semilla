@@ -87,10 +87,15 @@ step "The fn side adds 2. The callers name their local second."
       src/lib.rs:15 -> 15 fn report
       -   15  let first: &dyn std::fmt::Display = item;
       +   15  let second: &dyn std::fmt::Display = item;
-      and 3 more places:
-        src/lib.rs:16 fn report
-        src/lib.rs:20 fn plain
-        src/lib.rs:21 fn plain
+      src/lib.rs:16 -> 16 fn report
+      -   16  format!("{}", first)
+      +   16  format!("{}", second)
+      src/lib.rs:20 -> 20 fn plain
+      -   20  let first = side(x);
+      +   20  let second = side(x);
+      src/lib.rs:21 -> 21 fn plain
+      -   21  first
+      +   21  second
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

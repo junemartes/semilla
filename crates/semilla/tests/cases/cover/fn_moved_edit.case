@@ -85,21 +85,18 @@ flags: none
 
 contents:
 step "Move beta to the end of the file, and keep an equal value as the best."
-  [1] move { pub fn beta … } to after { pub fn delta … }  (changed -1 +1, moved 9)
-    [2] replace { *x > best } => { *x >= best }  (see [1])
+  [1] move { pub fn beta … } to after { pub fn delta … }  (moved 9)
+    [2] replace { *x > best } => { *x >= best }  (changed -1 +1)
 
 step "Move beta to the end of the file, and keep an equal value as the best."
   [1] move { pub fn beta … } to after { pub fn delta … } {
-      by [1], [2]
       moved src/lib.rs:9-17 fn beta -> src/lib.rs:19-27 fn beta
-          20  let mut best = 0;
-          21  for x in v {
-      -   12      if *x > best {
-      +   22      if *x >= best {
-          23          best = *x;
-          24      }
       [2] replace { *x > best } => { *x >= best }
-          see [1]: src/lib.rs:19-27
+          src/lib.rs:12-14 -> 22-24 fn beta
+          -   12  if *x > best {
+          +   22  if *x >= best {
+              23      best = *x;
+              24  }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -112,8 +109,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Move beta to the end of the file, and keep an equal value as the best."
-    [1] move { pub fn beta … } to after { pub fn delta … }  (changed -1 +1, moved 9)
-      [2] replace { *x > best } => { *x >= best }  (see [1])
+    [1] move { pub fn beta … } to after { pub fn delta … }  (moved 9)
+      [2] replace { *x > best } => { *x >= best }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 20 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no code: no pair of the statement is in Rust code

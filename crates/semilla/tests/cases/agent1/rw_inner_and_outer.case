@@ -80,12 +80,11 @@ step "Read the total of c through its method, and wrap it with wrap2."
 step "Read the total of c through its method, and wrap it with wrap2."
   in fn both
     [1] rewrite { wrap($e) } => { wrap2($e) }
-        by [1], [2]
         src/lib.rs:8 -> 8 fn both
-        -    8  pub fn both(c: &Cart, d: &Cart) -> u32 { wrap(c.total + 1) + d.total }
-        +    8  pub fn both(c: &Cart, d: &Cart) -> u32 { wrap2(c.total() + 1) + d.total }
+        -    8 [1][2]  pub fn both(c: &Cart, d: &Cart) -> u32 { wrap(c.total + 1) + d.total }
+        +    8 [1][2]  pub fn both(c: &Cart, d: &Cart) -> u32 { wrap2(c.total() + 1) + d.total }
     [2] replace { c.total } => { c.total() }
-        see [1]: src/lib.rs:8
+        see [1]: src/lib.rs:8, old src/lib.rs:8
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

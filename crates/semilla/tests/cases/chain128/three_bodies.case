@@ -78,10 +78,15 @@ step "Add 2 in c, and call the local value second in a and d."
       src/lib.rs:10 -> 10 fn a
       -   10  let first = b(x);
       +   10  let second = b(x);
-      and 3 more places:
-        src/lib.rs:11 fn a
-        src/lib.rs:15 fn d
-        src/lib.rs:16 fn d
+      src/lib.rs:11 -> 11 fn a
+      -   11  first.wrapping_add(3)
+      +   11  second.wrapping_add(3)
+      src/lib.rs:15 -> 15 fn d
+      -   15  let first = c(x);
+      +   15  let second = c(x);
+      src/lib.rs:16 -> 16 fn d
+      -   16  first.wrapping_sub(4)
+      +   16  second.wrapping_sub(4)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

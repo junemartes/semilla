@@ -43,10 +43,9 @@ step "Keep only the values above 1, and double only the values above 5."
 
 step "Keep only the values above 1, and double only the values above 5."
   [1] wrap { v.iter() } => { ….filter(|x| **x > 1) }
-      by [1], [2]
       src/lib.rs:2 -> 2 fn total
-      -    2  v.iter().map(|x| x * 2).sum()
-      +    2  v.iter().filter(|x| **x > 1).map(|x| if *x > 5 { x * 2 } else { 0 }).sum()
+      -    2         v.iter().map(|x| x * 2).sum()
+      +    2 [1][2]  v.iter().filter(|x| **x > 1).map(|x| if *x > 5 { x * 2 } else { 0 }).sum()
   [2] wrap { x * 2 } => { if *x > 5 { … } else { 0 } }
       see [1]: src/lib.rs:2
 === command semilla verify

@@ -69,21 +69,21 @@ flags: none
 
 contents:
 step "Give three copies."
-  [1] replace { (T, T) } => { (T, T, T) }  (changed -2 +2)
-  [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }  (see [1])
+  [1] replace { (T, T) } => { (T, T, T) }  (changed -1 +1)
+  [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }  (changed -1 +1)
 
 step "Give three copies."
   in fn twice
     [1] replace { (T, T) } => { (T, T, T) }
-        by [1], [2]
         src/lib.rs:8-10 -> 8-10 impl Holder<T> > fn twice
         -    8  pub fn twice(&self) -> (T, T) {
-        -    9      (self.0, self.0)
         +    8  pub fn twice(&self) -> (T, T, T) {
-        +    9      (self.0, self.0, self.0)
+             9      (self.0, self.0, self.0)
             10  }
     [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }
-        see [1]: src/lib.rs:9
+        src/lib.rs:9 -> 9 impl Holder<T> > fn twice
+        -    9  (self.0, self.0)
+        +    9  (self.0, self.0, self.0)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -96,8 +96,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Give three copies."
-    [1] replace { (T, T) } => { (T, T, T) }  (changed -2 +2)
-    [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }  (see [1])
+    [1] replace { (T, T) } => { (T, T, T) }  (changed -1 +1)
+    [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

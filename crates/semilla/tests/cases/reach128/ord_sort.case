@@ -115,10 +115,15 @@ step "The fn side adds 2. The callers name their local second."
       src/lib.rs:29 -> 29 fn report
       -   29  let first = items;
       +   29  let second = items;
-      and 3 more places:
-        src/lib.rs:30 fn report
-        src/lib.rs:34 fn plain
-        src/lib.rs:35 fn plain
+      src/lib.rs:30 -> 30 fn report
+      -   30  first.sort();
+      +   30  second.sort();
+      src/lib.rs:34 -> 34 fn plain
+      -   34  let first = side(x);
+      +   34  let second = side(x);
+      src/lib.rs:35 -> 35 fn plain
+      -   35  first
+      +   35  second
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -56,12 +56,11 @@ step "Check the total of 3."
 step "Check the total of 3."
   in fn check
     [1] replace { 2 } => { 3 }
-        by [1], [2]
         src/lib.rs:6 -> 6 fn check
-        -    6  assert_eq!(total(2), 4);
-        +    6  assert_eq!(total(3), 6);
+        -    6 [1][2]  assert_eq!(total(2), 4);
+        +    6 [1][2]  assert_eq!(total(3), 6);
     [2] replace { 4 } => { 6 }
-        see [1]: src/lib.rs:6
+        see [1]: src/lib.rs:6, old src/lib.rs:6
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

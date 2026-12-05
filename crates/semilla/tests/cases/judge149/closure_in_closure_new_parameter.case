@@ -57,10 +57,9 @@ step "The closure adds a second value."
   file "src/lib.rs"
     in fn total
       [1] add { b: u32 } after { a: u32 }
-          by [1], [2]
           src/lib.rs:2 -> 2 fn total
-          -    2  let add = |a: u32| xs.iter().map(|x| x + 1).sum::<u32>() + a;
-          +    2  let add = |a: u32, b: u32| xs.iter().map(|x| x + 1).sum::<u32>() + a + b;
+          -    2         let add = |a: u32| xs.iter().map(|x| x + 1).sum::<u32>() + a;
+          +    2 [1][2]  let add = |a: u32, b: u32| xs.iter().map(|x| x + 1).sum::<u32>() + a + b;
       [2] add { + b } after { + a }
           see [1]: src/lib.rs:2
       [3] add { 5 } after { 2 }

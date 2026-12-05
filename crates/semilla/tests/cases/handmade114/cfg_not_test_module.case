@@ -66,10 +66,7 @@ step "The limits take a wider type."
              4      x
              5  }
         src/lib.rs:9-11 -> 9-11 mod open > fn limit
-        -    9  pub fn limit(x: u32) -> u32 {
-        +    9  pub fn limit(x: u64) -> u64 {
-            10      x
-            11  }
+               … the same changed lines as src/lib.rs:3-5 …
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

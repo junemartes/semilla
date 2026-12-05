@@ -86,14 +86,13 @@ step "The error gets the name `NewError`, and the test uses an empty slice."
       +    6  pub fn first(list: &[u32]) -> Result<u32, NewError> {
       +    7      list.first().copied().ok_or(NewError::Empty)
            8  }
-      by [1], [2], [3]
       src/lib.rs:16 -> 16 mod tests > fn empty_list
-      -   16  assert_eq!(first(&[]), Err(OldError::Empty), "an empty list");
-      +   16  assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list");
+      -   16 [1][2][3]  assert_eq!(first(&[]), Err(OldError::Empty), "an empty list");
+      +   16 [1][2][3]  assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list");
   [2] replace { &[] } => { &[0][..0] }
-      see [1]: src/lib.rs:16
+      see [1]: src/lib.rs:16, old src/lib.rs:16
   [3] replace { "an empty list" } => { "the empty list" }
-      see [1]: src/lib.rs:16
+      see [1]: src/lib.rs:16, old src/lib.rs:16
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

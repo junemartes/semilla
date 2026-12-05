@@ -93,12 +93,11 @@ step "Rename the local part to base in sum, and multiply by three."
         src/lib.rs:22 -> 22 fn sum
         -   22  let more = part + 1;
         +   22  let more = base + 1;
-        by [1], [2]
         src/lib.rs:23 -> 23 fn sum
-        -   23  more + part * 2
-        +   23  more + base * 3
+        -   23 [1][2]  more + part * 2
+        +   23 [1][2]  more + base * 3
     [2] replace { 2 } => { 3 }
-        see [1]: src/lib.rs:23
+        see [1]: src/lib.rs:23, old src/lib.rs:23
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -59,7 +59,6 @@ step "The count moves to a new function count."
 step "The count moves to a new function count."
   file "src/lib.rs"
     [1] add fn count
-        by [1], [2]
         + src/lib.rs:5-8 fn count
         +    5  fn count(xs: &[u32]) -> usize {
                … 2 lines, moved from src/lib.rs:2-3; now inside a new function at src/lib.rs:5 …

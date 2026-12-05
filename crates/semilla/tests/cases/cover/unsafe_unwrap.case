@@ -66,29 +66,30 @@ flags: none
 
 contents:
 step "Put only the pointer write in the unsafe block, with a safety comment."
-  [1] replace { unsafe { $..b } } => { $..b }  (removed 2, changed -1 +2, moved 1)
-  [2] wrap { *p = 0 } => { // SAFETY: the pointer is valid. unsafe { … } }  (see [1])
+  [1] replace { unsafe { $..b } } => { $..b }  (removed 2, changed -1 +0, moved 1)
+  [2] wrap { *p = 0 } => { // SAFETY: the pointer is valid. unsafe { … } }  (changed -0 +2)
 
 step "Put only the pointer write in the unsafe block, with a safety comment."
   in fn clear
     [1] replace { unsafe { $..b } } => { $..b }
-        by [1], [2]
         - src/lib.rs:10-15 fn clear
         -   10  unsafe {
                … changed on the way, now at src/lib.rs:10-14 fn clear …
             10  if *live {
         -   12          *p = 0;
-        +   11      // SAFETY: the pointer is valid.
-        +   12      unsafe { *p = 0 };
-            13      *live = false;
-            14  }
+            11      // SAFETY: the pointer is valid.
+            12      unsafe { *p = 0 };
                … kept inside: 1 moved with it (expr `*p = 0`), 1 line …
         -   15  }
     [2] wrap { *p = 0 } => {
         // SAFETY: the pointer is valid.
         unsafe { … }
         }
-        see [1]: src/lib.rs:10-14
+        src/lib.rs:12 -> 12 fn clear
+        +   12  unsafe { *p = 0 };
+        src/lib.rs:12 -> 11-12 fn clear
+        +   11  // SAFETY: the pointer is valid.
+            12  unsafe { *p = 0 };
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -101,8 +102,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Put only the pointer write in the unsafe block, with a safety comment."
-    [1] replace { unsafe { $..b } } => { $..b }  (removed 2, changed -1 +2, moved 1)
-    [2] wrap { *p = 0 } => { // SAFETY: the pointer is valid. unsafe { … } }  (see [1])
+    [1] replace { unsafe { $..b } } => { $..b }  (removed 2, changed -1 +0, moved 1)
+    [2] wrap { *p = 0 } => { // SAFETY: the pointer is valid. unsafe { … } }  (changed -0 +2)
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

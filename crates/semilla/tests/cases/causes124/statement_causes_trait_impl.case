@@ -110,18 +110,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 7 statements (add 1, replace 3, rewrite 1, wrap 2); lines: new 6, removed 0, changed -9 +13, moved 0, copied 0
+review: 1 files; 7 statements (add 1, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -9 +11, moved 0, copied 0
 flags: none
 
 contents:
 step "Move the methods of Cart into the new trait Basket, with tax and price."
   [1] add trait Basket  (new 6)
-  [2] replace { impl $keep1 } => { impl Basket for $keep1 }  (changed -9 +13)
-  [3] rewrite { pub } => { }  (see [2])
-  [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + …  (see [2])
-  [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }  (see [2])
-  [6] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first …  (see [2])
-  [7] replace { self.items.last().copied().unwrap_or(0) } => { tax(self.items.iter().c …  (see [2])
+  [2] replace { impl $keep1 } => { impl Basket for $keep1 }  (changed -3 +5)
+  [3] rewrite { pub } => { }  (changed -4 +0)
+  [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + …  (new 1, changed -0 +1)
+  [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }  (new 1)
+  [6] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first …  (changed -1 +4)
+  [7] replace { self.items.last().copied().unwrap_or(0) } => { tax(self.items.iter().c …  (changed -1 +1)
 
 step "Move the methods of Cart into the new trait Basket, with tax and price."
   [1] add trait Basket
@@ -133,55 +133,76 @@ step "Move the methods of Cart into the new trait Basket, with tax and price."
       +   17      fn last(&self) -> u32;
       +   18  }
   [2] replace { impl $keep1 } => { impl Basket for $keep1 }
-      by [2], [3], [4], [5], [6], [7]
       src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
       -   13  impl Cart {
-      -   14      pub fn total(&self) -> u32 {
       -   15          self.items.iter().map(|n| price(*n)).sum()
       +   20  impl Basket for Cart {
       +   21      fn total(&self) -> u32 {
-      +   22          let sum: u32 = self.items.iter().map(|n| price(*n)).sum();
-      +   23          sum + tax(sum)
+          22          let sum: u32 = self.items.iter().map(|n| price(*n)).sum();
+          23          sum + tax(sum)
           24      }
           25  
-      -   18      pub fn count(&self) -> usize {
       -   19          self.items.len()
       +   26      fn count(&self) -> usize {
-      +   27          if self.items.is_empty() { 0 } else { self.items.len() }
+          27          if self.items.is_empty() { 0 } else { self.items.len() }
           28      }
           29  
-      -   22      pub fn first(&self) -> u32 {
-      -   23          self.items.first().copied().unwrap_or(0)
       +   30      fn first(&self) -> u32 {
-      +   31          match self.items.first() {
-      +   32              Some(n) => price(*n),
-      +   33              None => 0,
-      +   34          }
+          31          match self.items.first() {
+          32              Some(n) => price(*n),
+             …
           35      }
           36  
-      -   26      pub fn last(&self) -> u32 {
-      -   27          self.items.last().copied().unwrap_or(0)
       +   37      fn last(&self) -> u32 {
-      +   38          tax(self.items.iter().copied().max().unwrap_or(0))
+          38          tax(self.items.iter().copied().max().unwrap_or(0))
           39      }
-          40  }
   in impl {  Cart  }
     [3] rewrite { pub } => { }
-        see [2]: src/lib.rs:21-24, src/lib.rs:26-28, src/lib.rs:30-35, src/lib.rs:37-39
+        src/lib.rs:14-16 impl Cart > fn total -> src/lib.rs:21-24 impl Basket for Cart > fn total
+        -   14  pub fn total(&self) -> u32 {
+            21  fn total(&self) -> u32 {
+            22      let sum: u32 = self.items.iter().map(|n| price(*n)).sum();
+            23      sum + tax(sum)
+        src/lib.rs:18-20 impl Cart > fn count -> src/lib.rs:26-28 impl Basket for Cart > fn count
+        -   18  pub fn count(&self) -> usize {
+            26  fn count(&self) -> usize {
+            27      if self.items.is_empty() { 0 } else { self.items.len() }
+            28  }
+        src/lib.rs:22-24 impl Cart > fn first -> src/lib.rs:30-35 impl Basket for Cart > fn first
+        -   22  pub fn first(&self) -> u32 {
+            30  fn first(&self) -> u32 {
+            31      match self.items.first() {
+            32          Some(n) => price(*n),
+        src/lib.rs:26-28 impl Cart > fn last -> src/lib.rs:37-39 impl Basket for Cart > fn last
+        -   26  pub fn last(&self) -> u32 {
+            37  fn last(&self) -> u32 {
+            38      tax(self.items.iter().copied().max().unwrap_or(0))
+            39  }
     in fn total
       [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + tax(sum) }
-          see [2]: src/lib.rs:22, src/lib.rs:23
+          src/lib.rs:15 impl Cart > fn total -> src/lib.rs:22 impl Basket for Cart > fn total
+          +   22  let sum: u32 = self.items.iter().map(|n| price(*n)).sum();
+          + src/lib.rs:23 impl Basket for Cart > fn total
+          +   23  sum + tax(sum)
     in fn count
       [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }
-          see [2]: src/lib.rs:27
+          + src/lib.rs:27 impl Basket for Cart > fn count
+          +   27  if self.items.is_empty() { 0 } else { self.items.len() }
     in fn first
       [6] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first() { Some(n) =>
           price(*n), None => 0, } }
-          see [2]: src/lib.rs:31-34
+          src/lib.rs:23 impl Cart > fn first -> src/lib.rs:31-34 impl Basket for Cart > fn first
+          -   23  self.items.first().copied().unwrap_or(0)
+          +   31  match self.items.first() {
+          +   32      Some(n) => price(*n),
+          +   33      None => 0,
+          +   34  }
     in fn last
       [7] replace { self.items.last().copied().unwrap_or(0) } => {
           tax(self.items.iter().copied().max().unwrap_or(0)) }
-          see [2]: src/lib.rs:38
+          src/lib.rs:27 impl Cart > fn last -> src/lib.rs:38 impl Basket for Cart > fn last
+          -   27  self.items.last().copied().unwrap_or(0)
+          +   38  tax(self.items.iter().copied().max().unwrap_or(0))
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -190,17 +211,17 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 7 statements, 0 false, 1 possibly coarse; 0 errors of the intent file; 0 files differ
-  review: 1 files; 7 statements (add 1, replace 3, rewrite 1, wrap 2); lines: new 6, removed 0, changed -9 +13, moved 0, copied 0
+  review: 1 files; 7 statements (add 1, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -9 +11, moved 0, copied 0
   flags: none
   contents:
   step "Move the methods of Cart into the new trait Basket, with tax and price."
     [1] add trait Basket  (new 6)
-    [2] replace { impl $keep1 } => { impl Basket for $keep1 }  (changed -9 +13)
-    [3] rewrite { pub } => { }  (see [2])
-    [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + …  (see [2])
-    [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }  (see [2])
-    [6] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first …  (see [2])
-    [7] replace { self.items.last().copied().unwrap_or(0) } => { tax(self.items.iter().c …  (see [2])
+    [2] replace { impl $keep1 } => { impl Basket for $keep1 }  (changed -3 +5)
+    [3] rewrite { pub } => { }  (changed -4 +0)
+    [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + …  (new 1, changed -0 +1)
+    [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }  (new 1)
+    [6] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first …  (changed -1 +4)
+    [7] replace { self.items.last().copied().unwrap_or(0) } => { tax(self.items.iter().c …  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 29 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

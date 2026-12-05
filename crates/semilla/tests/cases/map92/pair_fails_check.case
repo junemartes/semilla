@@ -63,7 +63,6 @@ step "Move far to the module b, which only a build that is not a test has, and r
 
 step "Move far to the module b, which only a build that is not a test has, and rename keep to hold."
   [1] add mod b
-      by [1], [2]
       + src/lib.rs:3-8 mod b
       +    3  #[cfg(not(test))]
       +    4  pub mod b {

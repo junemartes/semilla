@@ -53,28 +53,27 @@ flags: none
 
 contents:
 step "Widen the price to u64, raise the tax to 20 percent, and add two units for the box."
-  [1] rewrite { u32 } => { u64 }  (changed -3 +3)
-  [2] replace { x / 10 } => { x / 5 }  (see [1])
-  [3] replace { n + 1 } => { n + 2 }  (see [1])
+  [1] rewrite { u32 } => { u64 }  (changed -1 +1)
+  [2] replace { x / 10 } => { x / 5 }  (changed -1 +1)
+  [3] replace { n + 1 } => { n + 2 }  (changed -1 +1)
 
 step "Widen the price to u64, raise the tax to 20 percent, and add two units for the box."
   [1] rewrite { u32 } => { u64 }
-      by [1], [2], [3]
       src/lib.rs:1-7 -> 1-7 fn price
            1  /// Gives the price with a tax of 10 percent.
       -    2  pub fn price(x: u32, n: u32) -> u32 {
-      -    3      let tax = x / 10;
       +    2  pub fn price(x: u64, n: u64) -> u64 {
-      +    3      let tax = x / 5;
+           3      let tax = x / 5;
            4      // One unit more for the box.
-      -    5      let count = n + 1;
-      +    5      let count = n + 2;
-           6      (x + tax) * count
-           7  }
   [2] replace { x / 10 } => { x / 5 }
-      see [1]: src/lib.rs:3
+      src/lib.rs:3 -> 3 fn price
+      -    3  let tax = x / 10;
+      +    3  let tax = x / 5;
   [3] replace { n + 1 } => { n + 2 }
-      see [1]: src/lib.rs:4-5
+      src/lib.rs:4-5 -> 4-5 fn price
+           4  // One unit more for the box.
+      -    5  let count = n + 1;
+      +    5  let count = n + 2;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -87,9 +86,9 @@ step 0  "the change"
   flags: none
   contents:
   step "Widen the price to u64, raise the tax to 20 percent, and add two units for the box."
-    [1] rewrite { u32 } => { u64 }  (changed -3 +3)
-    [2] replace { x / 10 } => { x / 5 }  (see [1])
-    [3] replace { n + 1 } => { n + 2 }  (see [1])
+    [1] rewrite { u32 } => { u64 }  (changed -1 +1)
+    [2] replace { x / 10 } => { x / 5 }  (changed -1 +1)
+    [3] replace { n + 1 } => { n + 2 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

@@ -61,7 +61,6 @@ step "Move far to a new module b, and rename keep to hold."
 
 step "Move far to a new module b, and rename keep to hold."
   [1] add mod b
-      by [1], [2]
       + src/lib.rs:3-7 mod b
       +    3  pub mod b {
              … 3 lines, moved from src/lib.rs:2-4 …

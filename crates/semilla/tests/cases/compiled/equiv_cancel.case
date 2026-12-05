@@ -44,12 +44,11 @@ step "Change the two masks."
 
 step "Change the two masks."
   [1] replace { 5 } => { 6 }
-      by [1], [2]
       src/lib.rs:2 -> 2 fn mask
-      -    2  (x ^ 5) ^ 3
-      +    2  (x ^ 6) ^ 0
+      -    2 [1][2]  (x ^ 5) ^ 3
+      +    2 [1][2]  (x ^ 6) ^ 0
   [2] replace { 3 } => { 0 }
-      see [1]: src/lib.rs:2
+      see [1]: src/lib.rs:2, old src/lib.rs:2
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

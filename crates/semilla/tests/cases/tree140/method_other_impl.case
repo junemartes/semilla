@@ -75,20 +75,19 @@ flags: none
 
 contents:
 step "Move the price to the till."
-  [1] move fn price in impl { Cart } to impl { Till }  (changed -1 +1, moved 4)
-    [2] rename fn price => cost  (see [1])
+  [1] move fn price in impl { Cart } to impl { Till }  (moved 4)
+    [2] rename fn price => cost  (changed -1 +1)
   [3] rewrite { Cart::price() } => { Till::cost() }  (changed -1 +1)
 
 step "Move the price to the till."
   [1] move fn price in impl { Cart } to impl { Till } {
-      by [1], [2]
       moved src/lib.rs:4-7 impl Cart > fn price -> src/lib.rs:12-15 impl Till > fn cost
-      -    4  pub fn price() -> u32 {
-      +   12  pub fn cost() -> u32 {
-          13      let base = 40;
-          14      base + 2
       [2] rename fn price => cost
-          see [1]: src/lib.rs:12-15
+          src/lib.rs:4-7 impl Cart > fn price -> src/lib.rs:12-15 impl Till > fn cost
+          -    4  pub fn price() -> u32 {
+          +   12  pub fn cost() -> u32 {
+              13      let base = 40;
+              14      base + 2
   [3] rewrite { Cart::price() } => { Till::cost() }
       src/lib.rs:19 -> 19 fn total
       -   19  Cart::price()
@@ -105,8 +104,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Move the price to the till."
-    [1] move fn price in impl { Cart } to impl { Till }  (changed -1 +1, moved 4)
-      [2] rename fn price => cost  (see [1])
+    [1] move fn price in impl { Cart } to impl { Till }  (moved 4)
+      [2] rename fn price => cost  (changed -1 +1)
     [3] rewrite { Cart::price() } => { Till::cost() }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

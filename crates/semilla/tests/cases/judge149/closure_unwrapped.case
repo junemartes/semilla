@@ -74,7 +74,6 @@ step "Sum the list with no helper."
                6  let n: u32 = ys.iter().map(|x| x + 1).sum();
                7  n
       [3] remove { with_list(xs, |ys| { … }) }
-          by [2], [3]
           - src/lib.rs:6-9 fn total
           -    6  with_list(xs, |ys| {
                  … 2 lines, moved to src/lib.rs:6-7 …

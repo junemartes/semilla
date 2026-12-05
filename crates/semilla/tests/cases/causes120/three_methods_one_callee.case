@@ -82,8 +82,8 @@ flags: none
 contents:
 step "The methods of Tool are the trait Ops."
   [1] add trait Ops  (new 5)
-  [2] replace { impl $keep1 } => { impl Ops for $keep1 }  (changed -4 +4)
-  [3] rewrite { pub } => { }  (see [2])
+  [2] replace { impl $keep1 } => { impl Ops for $keep1 }  (changed -1 +4)
+  [3] rewrite { pub } => { }  (changed -3 +0)
 
 step "The methods of Tool are the trait Ops."
   [1] add trait Ops
@@ -94,27 +94,37 @@ step "The methods of Tool are the trait Ops."
       +    8      fn c(&self) -> u32;
       +    9  }
   [2] replace { impl $keep1 } => { impl Ops for $keep1 }
-      by [2], [3]
       src/lib.rs:5-17 impl Tool -> src/lib.rs:11-23 impl Ops for Tool
       -    5  impl Tool {
-      -    6      pub fn a(&self) -> u32 {
       +   11  impl Ops for Tool {
       +   12      fn a(&self) -> u32 {
           13          self.n
           14      }
           15  
-      -   10      pub fn b(&self) -> u32 {
       +   16      fn b(&self) -> u32 {
           17          self.n + 1
           18      }
           19  
-      -   14      pub fn c(&self) -> u32 {
       +   20      fn c(&self) -> u32 {
           21          self.n + 2
           22      }
   in impl {  Tool  }
     [3] rewrite { pub } => { }
-        see [2]: src/lib.rs:12-14, src/lib.rs:16-18, src/lib.rs:20-22
+        src/lib.rs:6-8 impl Tool > fn a -> src/lib.rs:12-14 impl Ops for Tool > fn a
+        -    6  pub fn a(&self) -> u32 {
+            12  fn a(&self) -> u32 {
+            13      self.n
+            14  }
+        src/lib.rs:10-12 impl Tool > fn b -> src/lib.rs:16-18 impl Ops for Tool > fn b
+        -   10  pub fn b(&self) -> u32 {
+            16  fn b(&self) -> u32 {
+            17      self.n + 1
+            18  }
+        src/lib.rs:14-16 impl Tool > fn c -> src/lib.rs:20-22 impl Ops for Tool > fn c
+        -   14  pub fn c(&self) -> u32 {
+            20  fn c(&self) -> u32 {
+            21      self.n + 2
+            22  }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -128,8 +138,8 @@ step 0  "the change"
   contents:
   step "The methods of Tool are the trait Ops."
     [1] add trait Ops  (new 5)
-    [2] replace { impl $keep1 } => { impl Ops for $keep1 }  (changed -4 +4)
-    [3] rewrite { pub } => { }  (see [2])
+    [2] replace { impl $keep1 } => { impl Ops for $keep1 }  (changed -1 +4)
+    [3] rewrite { pub } => { }  (changed -3 +0)
   remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

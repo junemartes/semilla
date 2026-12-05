@@ -79,23 +79,21 @@ step "Rename limit to cap, and raise the limit from 10 to 20."
 
 step "Rename limit to cap, and raise the limit from 10 to 20."
   [1] rename fn limit => cap
-      by [1], [2]
       src/lib.rs:11 fn limit -> src/lib.rs:11 fn cap
-      -   11  pub fn limit() -> u32 { 10 }
-      +   11  pub fn cap() -> u32 { 20 }
+      -   11 [1][2]  pub fn limit() -> u32 { 10 }
+      +   11 [1][2]  pub fn cap() -> u32 { 20 }
       src/lib.rs:12 -> 12 fn uses_limit
       -   12  pub fn uses_limit() -> u32 { limit() + limit() }
       +   12  pub fn uses_limit() -> u32 { cap() + cap() }
-      by [1], [3]
       src/lib.rs:19 -> 19 mod tests > fn t_limit
-      -   19  mod tests { use super::*; #[test] fn t_limit() { assert_eq!(limit(), 10); } }
-      +   19  mod tests { use super::*; #[test] fn t_limit() { assert_eq!(cap(), 20); } }
+      -   19 [1][3]  mod tests { use super::*; #[test] fn t_limit() { assert_eq!(limit(), 10); } }
+      +   19 [1][3]  mod tests { use super::*; #[test] fn t_limit() { assert_eq!(cap(), 20); } }
   in fn limit
     [2] replace { 10 } => { 20 }
-        see [1]: src/lib.rs:11
+        see [1]: src/lib.rs:11, old src/lib.rs:11
   in fn t_limit
     [3] replace { 10 } => { 20 }
-        see [1]: src/lib.rs:19
+        see [1]: src/lib.rs:19, old src/lib.rs:19
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
