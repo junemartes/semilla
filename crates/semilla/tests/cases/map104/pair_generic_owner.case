@@ -102,7 +102,6 @@ step 0  "the change"
         public API: `depot::Wrap` changes, and a different crate can use it (old src/lib.rs:1)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::Core::<T>::size` (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         public API: `depot::Core<T>` changes, and a different crate can use it (in `depot::Core::<T>::size`)
         public API: `depot::Wrap<'a, T>` changes, and a different crate can use it (in `depot::Core::<T>::size`)
         public API: `depot::Core` changes, and a different crate can use it (src/lib.rs:1)

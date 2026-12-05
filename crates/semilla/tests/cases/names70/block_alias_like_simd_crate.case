@@ -256,13 +256,8 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::Bits::with_capacity_and_blocks` (src/lib.rs:15): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
-              + check `overflow: words * BITS + first` (src/lib.rs:18)
-              + arrow check `overflow: words * BITS + first` (src/lib.rs:18) → call `core::cmp::impls::<impl core::cmp::Ord for usize>::min` (src/lib.rs:18) (ok)
-              + arrow check `overflow: words * BITS + first` (src/lib.rs:18) → panic `overflow` (src/lib.rs:18) (fail)
-              + panic `overflow` (src/lib.rs:18)
-              + arrow check `overflow: words * BITS` (src/lib.rs:18) → check `overflow: words * BITS + first` (src/lib.rs:18) (ok)
-              − arrow check `overflow: words * BITS` (src/lib.rs:-17) → call `core::cmp::impls::<impl core::cmp::Ord for usize>::min` (src/lib.rs:-17) (ok)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            6 more under [2]
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::Bits::with_capacity_and_blocks` (src/lib.rs:15): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
               + check `overflow: words * BITS + first` (src/lib.rs:18)
@@ -271,7 +266,6 @@ step 0  "the change"
               + panic `overflow` (src/lib.rs:18)
               + arrow check `overflow: words * BITS` (src/lib.rs:18) → check `overflow: words * BITS + first` (src/lib.rs:18) (ok)
               − arrow check `overflow: words * BITS` (src/lib.rs:-17) → call `core::cmp::impls::<impl core::cmp::Ord for usize>::min` (src/lib.rs:-17) (ok)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [3] 1 body: 1 with equal compiled code, 0 with a compiled difference
         equal: `shop::Bits::get_unchecked` (src/lib.rs:24): equivalent (proved by equal MIR)
         public API: `shop::Bits::get_unchecked` changes, and a different crate can use it (in `shop::Bits::get_unchecked`)
@@ -286,7 +280,6 @@ step 0  "the change"
               + arrow branch `self.data.is_empty()` (src/lib.rs:33) → return (src/lib.rs:38) (true)
               + call `<alloc::vec::Vec<shop::block::sse2::Block> as core::ops::index::Index<usize>>::index` (src/lib.rs:33)
               + arrow call `<alloc::vec::Vec<shop::block::sse2::Block> as core::ops::index::Index<usize>>::index` (src/lib.rs:33) → call `<shop::block::sse2::Block as core::cmp::PartialEq>::eq` (src/lib.rs:33) (return)
-              + return (src/lib.rs:38)
               + call `<shop::block::sse2::Block as core::cmp::PartialEq>::eq` (src/lib.rs:33)
               + arrow call `<shop::block::sse2::Block as core::cmp::PartialEq>::eq` (src/lib.rs:33) → branch `self.data[0] == SimdBlock::NONE` (src/lib.rs:33) (return)
               + branch `self.data[0] == SimdBlock::NONE` (src/lib.rs:33)
@@ -302,6 +295,8 @@ step 0  "the change"
               + arrow check `bounds: words[0]` (src/lib.rs:37) → return (src/lib.rs:38) (ok)
               + arrow check `bounds: words[0]` (src/lib.rs:37) → panic `bounds` (src/lib.rs:37) (fail)
               + panic `bounds` (src/lib.rs:37)
+            1 outside the changed lines:
+              + return (src/lib.rs:38)
         public API: `shop::Bits::first_block` changes, and a different crate can use it (in `shop::Bits::first_block`)
         spotlight: unsafe code (in `shop::Bits::first_block`)
     [5] 1 body: 1 with equal compiled code, 0 with a compiled difference

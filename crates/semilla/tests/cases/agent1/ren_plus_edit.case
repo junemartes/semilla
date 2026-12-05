@@ -122,13 +122,11 @@ step 0  "the change"
         macro call `#[test]` at src/lib.rs:19: expansion changed, after [1] the input of the call changes; [3] the input of the call changes; makes 2 item(s); texts: `semilla expand src/lib.rs:19 --step 0`
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::cap` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         public API: `depot::cap` changes, and a different crate can use it (in `depot::cap`)
         public API: `depot::limit` changes, and a different crate can use it (in `depot::cap`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::tests::t_limit` (src/lib.rs:19): same structure: 1 changed condition; MIR changes
-              ~ branch `assert_eq!(limit(), 10)` → `assert_eq!(cap(), 20)` (src/lib.rs:-19, src/lib.rs:19)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            1 more under [1]
         macro call `#[test]` at src/lib.rs:19: expansion changed, after [1] the input of the call changes; [3] the input of the call changes; makes 2 item(s); texts: `semilla expand src/lib.rs:19 --step 0`
   map check: 3 compiled difference(s): 2 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `depot::uses_limit` (src/lib.rs:12): possible cause [1], [2] (the body names a changed definition); same structure: 1 changed check; MIR changes (the same MIR text; a changed callee: `depot::cap`)

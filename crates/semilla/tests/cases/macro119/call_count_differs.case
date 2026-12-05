@@ -97,7 +97,6 @@ step 0  "the change"
         public API: `probe::arms` changes, and a different crate can use it (in `probe::arms`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::arms` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         public API: `probe::arms` changes, and a different crate can use it (in `probe::arms`)
         macro call `pick!` at src/lib.rs:8 (added): expansion added, after [2] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:8 --step 0`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

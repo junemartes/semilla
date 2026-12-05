@@ -101,6 +101,7 @@ step 0  "the change"
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:12) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:12) (return)
               + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:12)
               + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:12) → return (src/lib.rs:13) (return)
+            1 outside the changed lines:
               + return (src/lib.rs:13)
         differs: `depot::Cart::total` (src/lib.rs:7): graph changes: +1 call, −3 calls, 1 changed check, +2 arrows, −4 arrows; MIR changes
               + call `depot::Cart::subtotal` (src/lib.rs:8)
@@ -117,18 +118,7 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::Cart::total` (src/lib.rs:7): graph changes: +1 call, −3 calls, 1 changed check, +2 arrows, −4 arrows; MIR changes
-              + call `depot::Cart::subtotal` (src/lib.rs:8)
-              + arrow call `depot::Cart::subtotal` (src/lib.rs:8) → check `overflow: self.subtotal() + self.fee` (src/lib.rs:8) (return)
-              − call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:-8)
-              − arrow call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:-8) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-8) (return)
-              − call `core::slice::<impl [u32]>::iter` (src/lib.rs:-8)
-              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-8) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-8) (return)
-              − call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-8)
-              − arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-8) → check `overflow: sum + self.fee` (src/lib.rs:-9) (return)
-              ~ check `overflow: sum + self.fee` → `overflow: self.subtotal() + self.fee` (src/lib.rs:-9, src/lib.rs:8)
-              + arrow entry (src/lib.rs:7) → call `depot::Cart::subtotal` (src/lib.rs:8)
-              − arrow entry (src/lib.rs:-7) → call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:-8)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            11 more under [1]
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

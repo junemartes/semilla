@@ -103,8 +103,7 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `suite::beta::six` (tests/suite/beta.rs:2): same structure: 1 changed condition; no edit in the body; MIR changes
-              ~ branch `assert_eq!(shop::double(2), 4)` → `assert_eq!(shop::double(3), 6)` (tests/suite/beta.rs:-3, tests/suite/beta.rs:3)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            1 more under [2]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
     macro call `modules!` at tests/suite/main.rs:5: expansion changed, no direct change; makes 2 item(s); texts: `semilla expand tests/suite/main.rs:5 --step 0`; no pair of a statement is at its place
     macro call `pass test harness` at no place in the source: expansion changed, no direct change; makes 0 item(s); texts: `semilla expand test harness! --step 0`; no pair of a statement is at its place

@@ -30,6 +30,7 @@ pub mod timing;
 pub mod treebodies;
 pub mod treedefs;
 pub mod treeform;
+mod treegraph;
 pub mod treeimages;
 pub mod treejudge;
 pub mod treeorigins;

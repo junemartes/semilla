@@ -78,6 +78,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:5) → call `core::num::<impl u32>::saturating_add` (src/lib.rs:6)
               + call `core::num::<impl u32>::saturating_add` (src/lib.rs:6)
               + arrow call `core::num::<impl u32>::saturating_add` (src/lib.rs:6) → return (src/lib.rs:7) (return)
+            1 outside the changed lines:
               + return (src/lib.rs:7)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::total` (src/lib.rs:1): graph changes: +1 call, −1 check, −1 panic, +2 arrows, −3 arrows; MIR changes

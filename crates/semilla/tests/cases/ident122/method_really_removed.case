@@ -151,11 +151,12 @@ step 0  "the change"
               − arrow branch `(r + 1) * (r + 1) * (r + 1) <= self.v` (src/big.rs:-16) → return (src/big.rs:-20) (false)
               − arrow branch `(r + 1) * (r + 1) * (r + 1) <= self.v` (src/big.rs:-16) → check `overflow: r += 1` (src/big.rs:-17) (true)
               − panic `overflow` (src/big.rs:-16)
-              − return (src/big.rs:-20)
               − check `overflow: r += 1` (src/big.rs:-17)
               − arrow check `overflow: r += 1` (src/big.rs:-17) → loop `while` (src/big.rs:-16) (ok)
               − arrow check `overflow: r += 1` (src/big.rs:-17) → panic `overflow` (src/big.rs:-17) (fail)
               − panic `overflow` (src/big.rs:-17)
+            1 outside the changed lines:
+              − return (src/big.rs:-20)
         public API: `k::big::Big::cbrt` changes, and a different crate can use it (in `k::big::Big::cbrt`)
     [4] no body: no pair of the statement is in a body or holds one
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

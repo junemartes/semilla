@@ -93,6 +93,7 @@ step 0  "the change"
               + arrow call `<core::slice::iter::Iter<'_, i32> as core::iter::traits::iterator::Iterator>::filter::<shop::first::{closure#0}> (trait default)` (src/lib.rs:8) → call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, i32>, shop::first::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:8) (return)
               + call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, i32>, shop::first::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:8)
               + arrow call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, i32>, shop::first::{closure#0}> as core::iter::traits::iterator::Iterator>::count` (src/lib.rs:8) → return (src/lib.rs:9) (return)
+            1 outside the changed lines:
               + return (src/lib.rs:9)
         differs: `shop::first::{closure#0}` (src/lib.rs:8): added: no old body is its partner
         public API: `shop::first` changes, and a different crate can use it (in `shop::first`, `shop::first::{closure#0}`)

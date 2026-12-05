@@ -72,13 +72,12 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::total` (src/lib.rs:1): same structure: 2 changed checks; MIR changes
               ~ check `overflow: a * 2` → `overflow: a * 3` (src/lib.rs:-2, src/lib.rs:2)
-              ~ check `overflow: b + 1` → `overflow: b + 4` (src/lib.rs:-3, src/lib.rs:3)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            1 more under [2]
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::total` (src/lib.rs:1): same structure: 2 changed checks; MIR changes
-              ~ check `overflow: a * 2` → `overflow: a * 3` (src/lib.rs:-2, src/lib.rs:2)
               ~ check `overflow: b + 1` → `overflow: b + 4` (src/lib.rs:-3, src/lib.rs:3)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            1 more under [1]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

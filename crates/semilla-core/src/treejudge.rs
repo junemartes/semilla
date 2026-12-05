@@ -15,7 +15,9 @@
 //! - [R140-2] the line of a statement names its bodies: each body with equal compiled code that
 //!   a pair of the statement is inside (with its proof), and each body whose compiled difference
 //!   belongs to the statement (with its graph line and the lines of its changed graph); a
-//!   statement with no pair in Rust code has "no code".
+//!   statement with no pair in Rust code has "no code";
+//! - [R154-1] the lines of the changed graph of a body show under the statement whose pair
+//!   holds the place of each change (`treegraph`): each change shows one time.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,6 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::causes::{CauseClass, ChangedCall, CompiledDifference, MadeBy};
 use crate::report::{Fact, StepReport};
+use crate::treegraph::BodyLines;
 
 /// A range of lines of one file of one tree.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -374,7 +377,7 @@ pub struct StatementJudgment {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub equal: Vec<String>,
     /// The bodies whose compiled difference belongs to the statement, each with its graph line
-    /// and the lines of its changed graph.
+    /// and the lines of the graph changes that the statement owns (R154-1).
     pub bodies: Vec<String>,
     /// [R141-4] The spotlights and the changed macro expansions at the pairs of the statement.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -493,9 +496,16 @@ impl Judge<'_> {
                     .iter()
                     .filter(|difference| difference.class == CauseClass::Direct && difference.statements.contains(&number))
                     .map(|difference| {
-                        let details = flow.get(difference.body.as_str()).map_or(&[][..], |body| body.details.as_slice());
+                        let body = flow.get(difference.body.as_str());
+                        let lines = BodyLines {
+                            pairs: self.pairs,
+                            statements: &difference.statements,
+                            details: body.map_or(&[][..], |body| body.details.as_slice()),
+                            at: body.map_or(&[][..], |body| body.at.as_slice()),
+                        }
+                        .lines(number);
                         // The first detail line repeats the head of the graph line.
-                        let more = details.iter().filter(|detail| !difference.line.starts_with(detail.as_str()));
+                        let more = lines.into_iter().filter(|detail| !difference.line.starts_with(detail.as_str()));
                         std::iter::once(format!("`{}` ({}): {}", difference.shown(), difference.place, difference.line))
                             .chain(more.map(|detail| format!("    {detail}")))
                             .collect::<Vec<String>>()

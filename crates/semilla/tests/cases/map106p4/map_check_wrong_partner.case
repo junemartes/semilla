@@ -81,9 +81,10 @@ step 0  "the change"
               + branch `a > 3` (src/lib.rs:6)
               + arrow branch `a > 3` (src/lib.rs:6) → return (src/lib.rs:7) (false)
               + arrow branch `a > 3` (src/lib.rs:6) → call `shop::helper` (src/lib.rs:6) (true)
-              + return (src/lib.rs:7)
               + call `shop::helper` (src/lib.rs:6)
               + arrow call `shop::helper` (src/lib.rs:6) → return (src/lib.rs:7) (return)
+            1 outside the changed lines:
+              + return (src/lib.rs:7)
         differs: `shop::pick` (src/lib.rs:1): graph changes: +1 check, +1 panic, −1 branch, −1 call, +3 arrows, −4 arrows; MIR changes
               + check `overflow: a * 7` (src/lib.rs:2)
               + arrow check `overflow: a * 7` (src/lib.rs:2) → return (src/lib.rs:3) (ok)

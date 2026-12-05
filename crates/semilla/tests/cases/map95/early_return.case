@@ -94,6 +94,7 @@ step 0  "the change"
               + arrow branch `a > 9` (src/lib.rs:7) → return (src/lib.rs:11) (true)
               + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10)
               + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10) → return (src/lib.rs:11) (return)
+            1 outside the changed lines:
               + return (src/lib.rs:11)
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 call, +2 arrows, −4 arrows; MIR changes
               + call `depot::part` (src/lib.rs:2)
@@ -108,25 +109,9 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::part` (src/lib.rs:6): graph added: 4 points, 4 arrows
-              + entry (src/lib.rs:6)
-              + arrow entry (src/lib.rs:6) → branch `a > 9` (src/lib.rs:7)
-              + branch `a > 9` (src/lib.rs:7)
-              + arrow branch `a > 9` (src/lib.rs:7) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10) (false)
-              + arrow branch `a > 9` (src/lib.rs:7) → return (src/lib.rs:11) (true)
-              + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10)
-              + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:10) → return (src/lib.rs:11) (return)
-              + return (src/lib.rs:11)
+            8 more under [1]
         differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 call, +2 arrows, −4 arrows; MIR changes
-              + call `depot::part` (src/lib.rs:2)
-              + arrow call `depot::part` (src/lib.rs:2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:3) (return)
-              − branch `a > 9` (src/lib.rs:-2)
-              − arrow branch `a > 9` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-2) (false)
-              − arrow branch `a > 9` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-3) (true)
-              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-2)
-              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-3) (return)
-              + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:2)
-              − arrow entry (src/lib.rs:-1) → branch `a > 9` (src/lib.rs:-2)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            9 more under [1]
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

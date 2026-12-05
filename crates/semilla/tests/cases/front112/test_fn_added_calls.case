@@ -100,6 +100,7 @@ step 0  "the change"
               + arrow branch `assert_eq!(f(helper()), Some(33))` (src/lib.rs:15) → panic `assert_eq!(f(helper()), Some(33))` (src/lib.rs:15) (false)
               + arrow branch `assert_eq!(f(helper()), Some(33))` (src/lib.rs:15) → return (src/lib.rs:16) (true)
               + panic `assert_eq!(f(helper()), Some(33))` (src/lib.rs:15); callees `core::panicking::assert_failed::<core::option::Option<u32>, core::option::Option<u32>>`
+            1 outside the changed lines:
               + return (src/lib.rs:16)
         spotlight: inactive code: no checked configuration compiles the code (`#[cfg(test)]` at src/lib.rs:5) (in `shop::tests::t`)
         macro call `#[test]` at src/lib.rs:13 (added): expansion added, after [1] the input of the call changes; makes 2 item(s); new `shop::tests::t`, `shop::tests::test`; texts: `semilla expand src/lib.rs:13 --step 0`

@@ -80,12 +80,13 @@ step 0  "the change"
               − branch `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:-6)
               − arrow branch `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:-6) → panic `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:-6) (false)
               − arrow branch `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:-6) → branch `debug_assert!(a > 0)` (src/lib.rs:-7) (true)
-              − return (src/lib.rs:-9)
               − branch `a > 0` (src/lib.rs:-7)
               − arrow branch `a > 0` (src/lib.rs:-7) → panic `debug_assert!(a > 0)` (src/lib.rs:-7) (false)
               − arrow branch `a > 0` (src/lib.rs:-7) → return (src/lib.rs:-9) (true)
               − panic `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:-6); callees `core::fmt::Arguments::<'_>::from_str`, `core::panicking::assert_failed::<u32, u32>`
               − panic `debug_assert!(a > 0)` (src/lib.rs:-7); callees `core::panicking::panic`
+            1 outside the changed lines:
+              − return (src/lib.rs:-9)
         public API: `probe::check` changes, and a different crate can use it (in `probe::check`)
         macro call `debug_assert_eq!` at src/lib.rs:6 (removed): expansion removed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:-6 --step 0`
         macro call `debug_assert!` at src/lib.rs:7 (removed): expansion removed, after [1] the input of the call changes; makes 0 item(s); texts: `semilla expand src/lib.rs:-7 --step 0`

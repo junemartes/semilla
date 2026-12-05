@@ -605,6 +605,12 @@ pub struct FlowBody {
     /// changed point and each arrow that is not shared.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<String>,
+    /// [R154-1] The places of each line of `details`, in the same order: the places of the graph
+    /// change of the line (a point, its pair, or the ends of an arrow), each as the span of the
+    /// MIR statement or terminator, or as the outermost macro call when the span is in an
+    /// expansion. A result line and a change with no place have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub at: Vec<Vec<ChangePlace>>,
     /// The changed part of the graph for the flowchart of the Markdown review (design 60, C4):
     /// only for a body whose graph changes, with at most [`FLOW_CHART_POINTS`] points.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -613,6 +619,16 @@ pub struct FlowBody {
     /// shared, with the place of its first point (`FILE:LINE`, `FILE:-LINE` on the old side).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub list: Vec<(String, String)>,
+}
+
+/// [R154-1] The place of a graph change: the side, the file, and the byte range in the text of
+/// the file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangePlace {
+    /// True for a place of the old tree.
+    pub old: bool,
+    pub file: String,
+    pub bytes: (usize, usize),
 }
 
 /// The most points of the flowchart of one body (design 60, C4). A larger changed part has

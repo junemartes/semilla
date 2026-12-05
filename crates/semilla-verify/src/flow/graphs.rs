@@ -5,7 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use semilla_core::report::{FlowBody, FlowReport};
+use semilla_core::report::{ChangePlace, FlowBody, FlowReport};
+
+use crate::MirPlace;
 
 use super::elements::elements;
 use super::works::works;
@@ -325,6 +327,7 @@ impl<'r> StepLines<'r> {
             place: result.place.clone(),
             line,
             details,
+            at: StepLines::at(result),
             chart: first.chart.clone(),
             list,
         }
@@ -409,6 +412,27 @@ impl<'r> StepLines<'r> {
             );
         }
         details
+    }
+
+    /// [R154-1] The places of each line of [`StepLines::details`], in the same order: none for a
+    /// result line, the places of the element for each line of an element.
+    fn at(result: &BodyResult) -> Vec<Vec<ChangePlace>> {
+        let place = |(side, (file, start, end)): &(usize, MirPlace)| ChangePlace {
+            old: *side == 0,
+            file: file.clone(),
+            bytes: (*start, *end),
+        };
+        result
+            .outcomes
+            .iter()
+            .flat_map(|known| {
+                let elements = known
+                    .elements
+                    .iter()
+                    .flat_map(move |element| element.details.iter().map(move |_| element.places.iter().map(place).collect()));
+                std::iter::once(Vec::new()).chain(elements)
+            })
+            .collect()
     }
 }
 

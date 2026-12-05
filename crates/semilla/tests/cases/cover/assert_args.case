@@ -106,10 +106,11 @@ step 0  "the change"
               ~ call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` → `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-13, src/lib.rs:13)
               ~ branch `assert_eq!( v.iter().sum::<u32>(), 6 )` → `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )` (src/lib.rs:-12, src/lib.rs:12)
               ~ panic `assert_eq!( v.iter().sum::<u32>(), 6 )` → `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )` (src/lib.rs:-12, src/lib.rs:12); callees +`core::fmt::Arguments::<'_>::from_str`
-              ~ branch `assert_eq!( v.len(), 3 )` → `assert_eq!(v.len(), 3)` (src/lib.rs:-16, src/lib.rs:17)
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:13) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:13) (return)
               − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-13) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            1 outside the changed lines:
+              ~ branch `assert_eq!( v.len(), 3 )` → `assert_eq!(v.len(), 3)` (src/lib.rs:-16, src/lib.rs:17)
         macro call `#[test]` at src/lib.rs:9: expansion changed, after [1] the input of the call changes; makes 2 item(s); texts: `semilla expand src/lib.rs:9 --step 0`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

@@ -1,0 +1,121 @@
+note: R154-1: two statements change two `assert_eq!` calls of one test: the points of an expansion have the place of the macro call, so each graph change goes to the statement of its call
+must_match: accepted: step 0
+must_match: more under \[2\]
+must_match: more under \[1\]
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn add(a: u32, b: u32) -> u32 {
+    a.wrapping_add(b)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn adds() {
+        assert_eq!(super::add(1, 2), 3);
+        assert!(super::add(2, 2) > 3);
+    }
+}
+=== new src/lib.rs
+pub fn add(a: u32, b: u32) -> u32 {
+    a.wrapping_add(b)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn adds() {
+        assert!(super::add(1, 2) > 2);
+        assert_eq!(super::add(2, 2), 4);
+    }
+}
+=== new .semilla/intent/step.intent
+step "Swap the kinds of the two checks." {
+    replace { assert_eq!(super::add(1, 2), 3); } => { assert!(super::add(1, 2) > 2); }
+    replace { assert!(super::add(2, 2) > 3); } => { assert_eq!(super::add(2, 2), 4); }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes
+  measure: changed one to one 4 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+quality notes: 2 (a note does not change the result)
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Swap the kinds of the two checks."
+  [1] replace { assert_eq!(super::add(1, 2), 3); } => { assert!(super::add(1, 2) > 2); …  (changed -1 +1)
+  [2] replace { assert!(super::add(2, 2) > 3); } => { assert_eq!(super::add(2, 2), 4); …  (changed -1 +1)
+
+step "Swap the kinds of the two checks."
+  [1] replace { assert_eq!(super::add(1, 2), 3); } => { assert!(super::add(1, 2) > 2); }
+      src/lib.rs:9 -> 9 mod tests > fn adds
+      -    9  assert_eq!(super::add(1, 2), 3);
+      +    9  assert!(super::add(1, 2) > 2);
+      note: pasted code: statement 1 (intent line 2): the new side writes 12 of its 16 tokens again from its old side (75 %); the longest run (12 tokens, old line 9, new src/lib.rs:9) is `assert!(super::add(1, 2)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
+  [2] replace { assert!(super::add(2, 2) > 3); } => { assert_eq!(super::add(2, 2), 4); }
+      src/lib.rs:10 -> 10 mod tests > fn adds
+      -   10  assert!(super::add(2, 2) > 3);
+      +   10  assert_eq!(super::add(2, 2), 4);
+      note: pasted code: statement 2 (intent line 3): the new side writes 12 of its 16 tokens again from its old side (75 %); the longest run (12 tokens, old line 10, new src/lib.rs:10) is `assert_eq!(super::add(2, 2)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Swap the kinds of the two checks."
+    [1] replace { assert_eq!(super::add(1, 2), 3); } => { assert!(super::add(1, 2) > 2); …  (changed -1 +1)
+    [2] replace { assert!(super::add(2, 2) > 3); } => { assert_eq!(super::add(2, 2), 4); …  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::tests::adds` (src/lib.rs:8): same structure: 2 changed conditions, 2 changed panic calls; MIR changes
+              ~ branch `assert_eq!(super::add(1, 2), 3)` → `super::add(1, 2) > 2` (src/lib.rs:-9, src/lib.rs:9)
+              ~ panic `assert_eq!(super::add(1, 2), 3)` → `assert!(super::add(1, 2) > 2)` (src/lib.rs:-9, src/lib.rs:9); callees −`core::panicking::assert_failed::<u32, u32>` +`core::panicking::panic`
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+            2 more under [2]
+        macro call `#[test]` at src/lib.rs:7: expansion changed, after [1] the input of the call changes; [2] the input of the call changes; makes 2 item(s); texts: `semilla expand src/lib.rs:7 --step 0`
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::tests::adds` (src/lib.rs:8): same structure: 2 changed conditions, 2 changed panic calls; MIR changes
+              ~ branch `super::add(2, 2) > 3` → `assert_eq!(super::add(2, 2), 4)` (src/lib.rs:-10, src/lib.rs:10)
+              ~ panic `assert!(super::add(2, 2) > 3)` → `assert_eq!(super::add(2, 2), 4)` (src/lib.rs:-10, src/lib.rs:10); callees −`core::panicking::panic` +`core::panicking::assert_failed::<u32, u32>`
+            2 more under [1]
+        macro call `#[test]` at src/lib.rs:7: expansion changed, after [1] the input of the call changes; [2] the input of the call changes; makes 2 item(s); texts: `semilla expand src/lib.rs:7 --step 0`
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ change set
+└─ ~ step 0 "Swap the kinds of the two checks."
+   ├─ ~ [1] replace { assert_eq!(super::add(1, 2), 3); } => { assert!(super::add(1, 2) > 2); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-12 mod tests -> src/lib.rs:5-12 mod tests
+   │  ├─ ~ changed src/lib.rs:7-11 fn adds -> src/lib.rs:7-11 fn adds
+   │  └─ ~ changed src/lib.rs:9-9 stmt `assert_eq!(super:: …` -> src/lib.rs:9-9 stmt `assert!(super:: …`
+   └─ ~ [2] replace { assert!(super::add(2, 2) > 3); } => { assert_eq!(super::add(2, 2), 4); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-12 mod tests -> src/lib.rs:5-12 mod tests
+      ├─ ~ changed src/lib.rs:7-11 fn adds -> src/lib.rs:7-11 fn adds
+      └─ ~ changed src/lib.rs:10-10 stmt `assert!(super:: …` -> src/lib.rs:10-10 stmt `assert_eq!(super:: …`
+

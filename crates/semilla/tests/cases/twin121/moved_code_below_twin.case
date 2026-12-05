@@ -116,6 +116,7 @@ step 0  "the change"
               + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:17) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:17) (return)
               + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:17)
               + arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:17) → return (src/lib.rs:18) (return)
+            1 outside the changed lines:
               + return (src/lib.rs:18)
         public API: `shop::word::fwd` changes, and a different crate can use it (in `shop::word::fwd`)
         public API: `shop::word::helper` changes, and a different crate can use it (in `shop::word::helper`)
