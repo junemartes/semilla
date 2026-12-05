@@ -287,11 +287,19 @@ impl Outcome {
     }
 
     /// A site of a statement where each of its edits goes away with the code of a different
-    /// statement has no effect: it leaves the list of the sites, and a note names it.
+    /// statement has no effect: it leaves the list of the sites, and a note names it. A site in
+    /// a part of an outer site of the same statement that its NEW text does not take has a note
+    /// too: the result has the text of the outer site there, so the inner site has no place.
     fn note_gone(&mut self, path: &str, stmt: usize, (lost, live): &crate::edits::Gone) {
+        let own: BTreeSet<usize> = lost.iter().filter(|(outer, _)| *outer == stmt).map(|(_, line)| *line).collect();
+        let own_notes = own.iter().map(|line| {
+            format!(
+                "a site at \"{path}\" line {line} lies in a part of an outer site of this statement that its NEW text does not take (a hole that NEW drops, or a later place of a hole that occurs again): the result has the text of the outer site there"
+            )
+        });
         let dead: BTreeMap<usize, BTreeSet<usize>> =
             lost.iter()
-                .filter(|(_, line)| !live.contains(line))
+                .filter(|(outer, line)| *outer != stmt && !live.contains(line))
                 .fold(BTreeMap::new(), |mut dead, (outer, line)| {
                     dead.entry(*line).or_default().insert(*outer);
                     dead
@@ -305,6 +313,7 @@ impl Outcome {
                     names.join(", ")
                 )
             })
+            .chain(own_notes)
             .collect();
         self.stmts.iter_mut().filter(|result| result.id == stmt).for_each(|result| {
             if let StmtOutcome::Sites(sites) = &mut result.outcome {

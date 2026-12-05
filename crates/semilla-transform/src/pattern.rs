@@ -13,9 +13,10 @@
 //! - `$$` is one literal `$`, for the text of a macro.
 //! - `${x}` is the hole `$x`; on a NEW side it can be part of a name: `${f}_impl`.
 //!
-//! The match tries the shortest binding first and backtracks. The sites of a pattern are its
-//! smallest fits: a fit that holds a different fit is no site, unless that fit lies inside
-//! one hole of it. A site inside a hole of a different site is a site too.
+//! The match tries the shortest binding first and backtracks. A site of a pattern is a node
+//! of the tree (or a run of whole children of one node) that fits it. A fit that holds a
+//! different fit is no site, unless that fit lies inside one hole of it: then both are sites,
+//! also when they start at one token (`x + y` and `x + y + z` of `$a + $b`).
 
 use crate::lex::Class;
 use crate::source::{HoleKind, Source};
@@ -23,6 +24,10 @@ use crate::source::{HoleKind, Source};
 /// The name prefix of a run that the tool writes into a pattern to mark a point: it binds no
 /// token and records its place.
 pub(crate) const MARK: &str = "semilla_mark";
+
+/// The name of the run that the tool writes before a pattern that starts with a path, to find
+/// each site where the pattern fits the end of a longer path (`$..NAME :: PATTERN`).
+pub(crate) const LONGER_PATH: &str = "semilla_path";
 
 /// One element of a pattern.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +79,9 @@ pub(crate) struct Bind {
     pub(crate) name: String,
     pub(crate) lo: usize,
     pub(crate) hi: usize,
+    /// True for a later place of a hole that occurs again: the tokens there have the text of
+    /// the first binding of the name, which is the binding that a NEW text takes.
+    pub(crate) again: bool,
 }
 
 /// One site where a pattern fits.
@@ -201,6 +209,9 @@ pub(crate) struct Matcher<'a> {
     limit: usize,
     pub(crate) near: Near,
     start: usize,
+    /// The end that a fit must have: a site from the current start that is longer than its
+    /// shortest fit.
+    want: Option<usize>,
     /// For each element index: true when no hole name of the rest of the pattern occurs
     /// before it, so the fit of the rest from a token depends only on the two indexes.
     free: Vec<bool>,
@@ -225,6 +236,7 @@ impl<'a> Matcher<'a> {
             limit,
             near: Near::default(),
             start: 0,
+            want: None,
             free: Matcher::free(&pattern.elems),
             failed: std::collections::HashSet::new(),
             dead: std::collections::HashSet::new(),
@@ -247,24 +259,51 @@ impl<'a> Matcher<'a> {
             .collect()
     }
 
-    /// Each site in `lo..limit`: the sites of a pattern are its smallest fits. For each start
-    /// the search keeps one fit, the one where each run and hole takes as little as it can. A
-    /// fit that holds a different fit is no site, unless that fit lies inside one hole of it
-    /// (then it is code of the hole). Of two sites that overlap, the left one stays, unless
-    /// the right one lies inside one named hole of each site that holds it: a site in the code
-    /// of a hole is a site too (`f(f(1))` has two sites of `f($a)`). A run `…` binds nothing,
-    /// so its code holds no site.
+    /// Each site in `lo..limit`. The fits of each start are its shortest fit and each longer
+    /// node from that start whose fit holds the shortest fit in a named hole, the outer one
+    /// first. A fit that holds a different fit is no site, unless that fit lies inside one hole
+    /// of it (then it is code of the hole). Of two sites that overlap, the earlier one stays,
+    /// unless the later one lies inside one named hole of each site that holds it: a site in the
+    /// code of a hole is a site too (`f(f(1))` has two sites of `f($a)`, and `f($..a)` changes
+    /// both calls of `f(f(1), 2)`). A run `…` binds nothing, so its code holds no site.
     pub(crate) fn sites(&mut self, lo: usize) -> Vec<Site> {
-        let fits: Vec<Site> = (lo..self.limit).filter_map(|at| self.shortest(at)).collect();
+        let fits: Vec<Site> = (lo..self.limit).flat_map(|at| self.fits_at(at)).collect();
         let mut kept: Vec<Site> = Vec::new();
         fits.iter().filter(|fit| !Matcher::holds_other(fit, &fits)).for_each(|fit| {
-            let named = |bind: &&Bind| !bind.name.starts_with("..") && !bind.name.starts_with(MARK);
-            let in_hole = |site: &Site| site.binds.iter().filter(named).any(|bind| bind.lo <= fit.lo && fit.hi <= bind.hi);
-            if kept.iter().filter(|site| site.hi > fit.lo).all(in_hole) {
+            if kept.iter().filter(|site| site.hi > fit.lo).all(|site| site.named_hole_holds(fit)) {
                 kept.push(fit.clone());
             }
         });
         kept
+    }
+
+    /// The fits from token `at`: each longer node from `at` whose fit holds the shortest fit
+    /// in a named hole, the outer one first, then the shortest fit. A pattern that a whole list
+    /// element ends (`Accept::Head`) grows to the end of that element, so it has one fit.
+    fn fits_at(&mut self, at: usize) -> Vec<Site> {
+        let Some(first) = self.shortest(at) else {
+            return Vec::new();
+        };
+        let ends = match self.accept {
+            Accept::Head => Vec::new(),
+            Accept::Node | Accept::Elem => self.src.hole_ends(at, HoleKind::Any, self.limit),
+        };
+        let longer: Vec<Site> = ends
+            .into_iter()
+            .rev()
+            .filter(|end| *end > first.hi)
+            .filter_map(|end| self.fit_to(at, end))
+            .filter(|fit| fit.named_hole_holds(&first))
+            .collect();
+        longer.into_iter().chain([first]).collect()
+    }
+
+    /// The fit from token `at` that ends at token `end`.
+    fn fit_to(&mut self, at: usize, end: usize) -> Option<Site> {
+        self.want = Some(end);
+        let fit = self.shortest(at);
+        self.want = None;
+        fit
     }
 
     /// The fit from token `at` where each run and hole takes as little as it can.
@@ -279,14 +318,14 @@ impl<'a> Matcher<'a> {
     }
 
     /// True if `fit` holds a different fit of `fits` (in the order of their starts) that lies
-    /// in no one hole of `fit`. A longer fit from the same start holds the shortest one, so
-    /// only the shortest fit of each start can be a site.
+    /// in no one hole of `fit`. A fit from the same start is a different fit when its end
+    /// differs.
     fn holds_other(fit: &Site, fits: &[Site]) -> bool {
-        let first = fits.partition_point(|other| other.lo <= fit.lo);
+        let first = fits.partition_point(|other| other.lo < fit.lo);
         let last = fits.partition_point(|other| other.lo < fit.hi);
-        fits[first..last]
-            .iter()
-            .any(|other| other.hi <= fit.hi && !fit.binds.iter().any(|bind| bind.lo <= other.lo && other.hi <= bind.hi))
+        fits[first..last].iter().any(|other| {
+            other.hi <= fit.hi && (other.lo, other.hi) != (fit.lo, fit.hi) && !fit.binds.iter().any(|bind| bind.lo <= other.lo && other.hi <= bind.hi)
+        })
     }
 
     fn note(&mut self, k: usize, at: usize) {
@@ -361,14 +400,17 @@ impl<'a> Matcher<'a> {
     }
 
     fn bind(&mut self, k: usize, at: usize, binds: &mut Vec<Bind>, (name, ends): (&String, Vec<usize>)) -> Option<usize> {
-        if let Some(old) = binds.iter().find(|bind| bind.name == *name).cloned() {
-            return self.same(&old, at).and_then(|end| self.go(k + 1, end, binds));
-        }
+        let old = binds.iter().find(|bind| bind.name == *name).cloned();
+        let (ends, again) = match old {
+            Some(old) => (self.same(&old, at).into_iter().collect(), true),
+            None => (ends, false),
+        };
         ends.into_iter().filter(|end| !self.src.tokens.cuts(*end)).find_map(|end| {
             binds.push(Bind {
                 name: name.clone(),
                 lo: at,
                 hi: end,
+                again,
             });
             let found = self.go(k + 1, end, binds);
             if found.is_none() {
@@ -413,6 +455,9 @@ impl<'a> Matcher<'a> {
     /// elements for a statement pattern or for `Accept::Elem`, and the comments of the
     /// pattern in the site.
     fn accepts(&self, lo: usize, hi: usize) -> Option<usize> {
+        if self.want.is_some_and(|want| want != hi) {
+            return None;
+        }
         let start = self.src.snap_start(lo, hi);
         if self.accept == Accept::Head {
             return self
@@ -436,6 +481,11 @@ impl<'a> Matcher<'a> {
             return None;
         }
         let elem = || self.src.list_of(start, end).is_some();
+        // A site in an element of a macro input that parses is a node of that parse, or a run
+        // of elements of the input (between `,`, or the alternatives of `A | B`).
+        if let Some(node) = self.src.macro_node(lo, hi) {
+            return ((node || self.input_run(lo, hi)) && self.has_comments(self.src.lead(start), self.src.tokens.bytes(lo, hi).1)).then_some(hi);
+        }
         let whole = || elem() || (self.accept == Accept::Node && self.src.is_one_node(lo, hi));
         let shape = if open {
             whole() && !self.src.chain_part(lo, hi)
@@ -447,6 +497,15 @@ impl<'a> Matcher<'a> {
         // The leaf of a `use` tree with no braces is a list element (`B as X` in `use a::B as X;`).
         let shape = shape || self.src.is_bare_use_leaf(lo, hi);
         (shape && self.has_comments(self.src.lead(start), self.src.tokens.bytes(lo, hi).1)).then_some(hi)
+    }
+
+    /// True if the tokens `lo..hi` of a macro input are a run of its elements: the run starts
+    /// after an open bracket, a `,`, or a `|`, or at a `|`, and it ends before a close bracket,
+    /// a `,`, a `|`, or the end.
+    fn input_run(&self, lo: usize, hi: usize) -> bool {
+        let text = |at: usize| self.src.tokens.toks.get(at).map(|tok| tok.text.as_str());
+        let starts = matches!(lo.checked_sub(1).and_then(text), Some("(" | "[" | "{" | "," | "|")) || text(lo) == Some("|");
+        starts && matches!(text(hi), None | Some(")" | "]" | "}" | "," | "|"))
     }
 
     /// True if each comment of the pattern is a comment in the byte range, in order.
@@ -502,6 +561,17 @@ impl<'a> Matcher<'a> {
         std::iter::successors(Some(at), |i| (*i < self.limit && !tokens.is_close(*i)).then(|| tokens.tree_end[*i]))
             .take_while(|end| *end <= self.limit)
             .collect()
+    }
+}
+
+impl Site {
+    /// True if `inner` lies inside one named hole of this site: a hole with a name, not a run
+    /// `…` and not a mark.
+    fn named_hole_holds(&self, inner: &Site) -> bool {
+        self.binds
+            .iter()
+            .filter(|bind| !bind.name.starts_with("..") && !bind.name.starts_with(MARK))
+            .any(|bind| bind.lo <= inner.lo && inner.hi <= bind.hi)
     }
 }
 

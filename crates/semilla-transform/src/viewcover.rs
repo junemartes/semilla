@@ -304,7 +304,7 @@ impl Cover<'_> {
             .steps
             .iter()
             .flat_map(|step| &step.statements)
-            .filter(|stmt| stmt.counts == "no own lines" && view.line_stmts.writers.contains(&stmt.number))
+            .filter(|stmt| !stmt.shows_lines() && view.line_stmts.writers.contains(&stmt.number))
             .map(|stmt| stmt.number)
             .collect();
         ViewLines {

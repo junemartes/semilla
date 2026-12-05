@@ -5,13 +5,13 @@ use crate::files::Files;
 use crate::mapping::Mapping;
 
 /// Two trees with one file `src/lib.rs`.
-struct Pair {
+pub(crate) struct Pair {
     old: Files,
     new: Files,
 }
 
 impl Pair {
-    fn of(old: &str, new: &str) -> Pair {
+    pub(crate) fn of(old: &str, new: &str) -> Pair {
         let files = |text: &str| Files::from_texts([("src/lib.rs".to_string(), text.to_string())].into_iter().collect());
         Pair {
             old: files(old),
@@ -20,7 +20,7 @@ impl Pair {
     }
 
     /// True when the file is accepted, and the report of the check.
-    fn check(&self, text: &str) -> (bool, String) {
+    pub(crate) fn check(&self, text: &str) -> (bool, String) {
         let verdict = Mapping {
             old: &self.old,
             new: &self.new,
@@ -28,6 +28,27 @@ impl Pair {
         }
         .check();
         (verdict.accepted(), verdict.report().to_string())
+    }
+
+    /// The result text of `src/lib.rs`, or the old text when the result does not change it.
+    pub(crate) fn result(&self, text: &str) -> String {
+        let mapping = Mapping {
+            old: &self.old,
+            new: &self.new,
+            text,
+        };
+        let old = self.old.texts.get("src/lib.rs").cloned().unwrap_or_default();
+        mapping.result().remove("src/lib.rs").unwrap_or(old)
+    }
+
+    /// A file with one function whose body has one `let` of the expression `expr`.
+    pub(crate) fn body(expr: &str) -> String {
+        format!("fn a() {{\n    let x = {expr};\n}}\n")
+    }
+
+    /// A text with no white space: the tokens of a result in a form that a test can read.
+    pub(crate) fn tight(text: &str) -> String {
+        text.split_whitespace().collect()
     }
 }
 
@@ -106,17 +127,14 @@ fn a_field_that_becomes_the_base_of_a_struct_takes_its_comma_away() {
     assert!(accepted, "{report}");
 }
 
-/// The controls: a field that stays a field keeps its `,`, and the rest `..` of a struct
-/// pattern keeps the `,` that the compare does not count.
+/// The control: a field of a struct expression that stays a field keeps its `,`.
 #[test]
 fn a_field_that_stays_a_field_keeps_its_comma() {
     let pair = Pair::of(RECORD, &RECORD.replace("view: Vec::new(),", "view: vec![],"));
-    let (accepted, report) = pair.check("replace { view: Vec::new() } => { view: vec![] }\n");
+    let intent = "replace { view: Vec::new() } => { view: vec![] }\n";
+    let (accepted, report) = pair.check(intent);
     assert!(accepted, "{report}");
-    let pattern = "fn a(t: T) {\n    let T { a, b, } = t;\n}\n";
-    let pair = Pair::of(pattern, &pattern.replace("a, b, }", "a, .. }"));
-    let (accepted, report) = pair.check("replace { b } => { .. }\n");
-    assert!(accepted, "{report}");
+    assert!(Pair::tight(&pair.result(intent)).contains("view:vec![],}"), "{}", pair.result(intent));
 }
 
 /// A `//!` list whose second item has a line with an indent of three spaces.
@@ -226,7 +244,7 @@ fn a_statement_and_a_block_of_the_review_data_print_alone() {
     let blocks: String = statement.blocks.iter().map(crate::ReviewBlock::print).collect();
     assert!(statement.print().ends_with(&blocks), "{blocks}");
     let inner = &data.steps[0].statements[3];
-    assert_eq!((inner.number, inner.depth, inner.indent), (4, 2, 4 + "[4] ".len()));
+    assert_eq!((inner.number, inner.depth, inner.indent()), (4, 2, 4 + "[4] ".len()));
     assert_eq!(verdict.notes_head(), verdict.notes_text().lines().next().unwrap_or_default());
 }
 

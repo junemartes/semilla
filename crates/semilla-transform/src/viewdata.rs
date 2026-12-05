@@ -36,9 +36,6 @@ pub struct ReviewStatement {
     /// The depth of the statement: the count of the scopes around it, two for each statement
     /// that holds it.
     pub depth: usize,
-    /// The count of spaces before the second line of the head of the statement: the indent of
-    /// its depth and the width of its label `[N] `.
-    pub indent: usize,
     /// The header lines of the `file` and `in` scopes that the view prints before the
     /// statement, each with its indent.
     pub scopes: Vec<String>,
@@ -222,10 +219,24 @@ impl ReviewStatement {
         view_escape(&self.text())
     }
 
-    /// The count of spaces before the second line of the head of a statement of this depth
-    /// and number.
-    pub(crate) fn indent_of(depth: usize, number: usize) -> usize {
-        2 * depth + format!("[{number}] ").len()
+    /// True if a block of the statement has a line of the statement: a line of code, a fold
+    /// or a note of equal lines in place of such lines, or a `see` line to the statement that
+    /// prints them.
+    pub(crate) fn shows_lines(&self) -> bool {
+        let shown = |line: &ReviewLine| {
+            matches!(
+                line,
+                ReviewLine::Code { .. } | ReviewLine::Fold { .. } | ReviewLine::Same { .. } | ReviewLine::See { .. }
+            )
+        };
+        self.blocks.iter().flat_map(|block| &block.lines).any(shown)
+    }
+
+    /// The count of spaces before the second line of the head of the statement: the indent of
+    /// its depth and the width of its label `[N] `.
+    #[must_use]
+    pub fn indent(&self) -> usize {
+        2 * self.depth + format!("[{}] ", self.number).len()
     }
 
     fn text(&self) -> String {

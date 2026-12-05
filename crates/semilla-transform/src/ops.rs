@@ -133,7 +133,7 @@ impl Eval<'_> {
         (file.clone(), line)
     }
 
-    fn show_lines(&self, ctx: &[Place], found: &[Found], side: Side) -> String {
+    pub(crate) fn show_lines(&self, ctx: &[Place], found: &[Found], side: Side) -> String {
         let lines: Vec<String> = found
             .iter()
             .map(|f| {
@@ -167,7 +167,7 @@ impl Eval<'_> {
         let path =
             matches!(pattern.elems.first(), Some(crate::pattern::Elem::Tok(word)) if word.starts_with(|c: char| c.is_alphabetic() || c == '_'));
         let Some(longer) = path
-            .then(|| Pattern::parse(&format!("$..semilla_path :: {}", block.text), Holes::Strict).ok())
+            .then(|| Pattern::parse(&format!("$..{} :: {}", crate::pattern::LONGER_PATH, block.text), Holes::Strict).ok())
             .flatten()
         else {
             return String::new();
@@ -228,7 +228,10 @@ impl Eval<'_> {
                 "{head}: all {fit} elements fit at line {} (`{}`), but the site is not a whole node of the kind of the pattern{}",
                 tokens.line(tokens.bytes(near.start, near.start).0),
                 tokens.short(near.start, near.at.min(tokens.toks.len()), 8),
-                src.left_out(near.start, near.at.min(tokens.toks.len()))
+                // A parsed macro element has no node in the tree of the file, so no head to name.
+                (src.macro_node(near.start, near.at.min(tokens.toks.len())).is_none())
+                    .then(|| src.left_out(near.start, near.at.min(tokens.toks.len())))
+                    .flatten()
                     .map_or_else(String::new, |head| format!(
                         "; the node starts with `{head}`, which the pattern leaves out: a pattern starts at the first token of a node after its attributes and docs, so write `{head}` in it"
                     )),
@@ -346,12 +349,13 @@ impl Eval<'_> {
         };
         if let Some(first) = found.first() {
             let src = self.old_src(&ctx[first.place]);
-            let shown = first.site.binds.iter().filter(|bind| !bind.name.starts_with(".."));
+            let shown = first.site.binds.iter().filter(|bind| !bind.name.starts_with("..") && !bind.again);
             let texts = shown
                 .map(|bind| format!("${} = `{}`", bind.name, src.tokens.short(bind.lo, bind.hi, 12)))
                 .collect();
             self.binds.insert(id, texts);
         }
+        self.note_macro_sites(id, ctx, &found);
         let edits = found
             .iter()
             .map(|f| self.pair_edit(id, &ctx[f.place], (&f.site, &pattern), new))
@@ -421,19 +425,22 @@ impl Eval<'_> {
         })
     }
 
-    /// True if the site `lo..hi` is a field of a struct expression with a `,` after it, and
-    /// its NEW text `parts` is the base of the struct (`..T::default()`). The base is the last
-    /// element of the list, and the grammar takes no `,` after it, so the `,` goes with the
-    /// old field.
+    /// True if the site `lo..hi` is a field of a struct expression or of a struct pattern with
+    /// a `,` after it, and its NEW text `parts` is the base of the struct (`..T::default()`) or
+    /// the rest of the pattern (`..`). The base and the rest are the last element of the list,
+    /// and the grammar takes no `,` after them, so the `,` goes with the old field.
     fn rest_of_record(src: &Source, (lo, hi): (usize, usize), parts: &[Part]) -> bool {
         let comma = src.tokens.toks.get(hi).is_some_and(|tok| tok.text == ",");
         let rest = parts
             .iter()
             .find(|part| !matches!(part, Part::Text(text) if text.trim().is_empty()))
             .is_some_and(|part| matches!(part, Part::Text(text) if text.trim_start().starts_with("..")));
-        let list = src
-            .list_of(lo, hi)
-            .is_some_and(|list| list.kind() == semilla_syntax::rs::SyntaxKind::RECORD_EXPR_FIELD_LIST);
+        let list = src.list_of(lo, hi).is_some_and(|list| {
+            matches!(
+                list.kind(),
+                semilla_syntax::rs::SyntaxKind::RECORD_EXPR_FIELD_LIST | semilla_syntax::rs::SyntaxKind::RECORD_PAT_FIELD_LIST
+            )
+        });
         comma && rest && list
     }
 
@@ -547,6 +554,7 @@ impl Eval<'_> {
                         name: a.name.clone(),
                         lo: a.lo,
                         hi: b.lo,
+                        again: false,
                     }),
                     _ => None,
                 },

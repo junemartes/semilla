@@ -28,6 +28,7 @@ mod keptcomment;
 mod keptdocs;
 mod letx;
 mod lex;
+mod macrosites;
 mod mapping;
 mod modes;
 mod modfile;
@@ -231,4 +232,6 @@ mod tests_part41;
 mod tests_part42;
 #[cfg(test)]
 mod tests_part43;
+#[cfg(test)]
+mod tests_part43b;
 pub use notes::{Note, NoteRule};

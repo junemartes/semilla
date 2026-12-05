@@ -2448,8 +2448,10 @@ by chance.
 
 - **The definition:** a `rewrite` changes each site of its pattern in its scope. A site in the
   input of a macro call is a site, and a site in the code of a hole of a different site is a
-  site. A site that the statement does not change is only a site that a different statement
-  takes away (a note says so), or a site in an `except` scope.
+  site. A site is a node of the tree that fits the pattern. A site that the statement does not
+  change is only a site that a different statement takes away, a site in a part of an outer
+  site that its NEW text does not take (a note says so for both), or a site in an `except`
+  scope.
 - **A hole in a macro input** (`source.rs` `Source::macro_nodes`): a macro input is a token
   tree, not parsed code. Each element of the input of a macro call (a run between two `,` of
   its outer tree) that parses as the body of a block with no error gives the nodes of that
@@ -2459,8 +2461,48 @@ by chance.
   `assert!(…)`, and the statement was true while the site stayed.
 - **A site inside a hole** (`pattern.rs` `Matcher::sites`, `edits.rs` `Compose::own_hole`): the
   edit of the inner site has the hole of the outer site as its home, so `rewrite { f($a) } =>
-  { h($a) }` makes `f(f(1))` into `h(h(1))`. A statement for one site (`replace`) that fits
-  such a pair fits two sites, and the message names both.
+  { h($a) }` makes `f(f(1))` into `h(h(1))`. A hole is a named hole `$a` or a named run `$..a`
+  (`f($..a)` changes both calls of `f(f(1), 2)`); a run `…` binds nothing, so its code holds
+  no site. A statement for one site (`replace`) that fits such a pair fits two sites, and the
+  message names both.
+- **A site is a node** (`Matcher::fits_at`): each node of the tree that fits the pattern is a
+  site, also when two sites start at one token. `x + y + z` is `(x + y) + z`, so `rewrite { $a
+  + $b } => { add($a, $b) }` makes it `add(add(x, y), z)`: the inner site is in the hole `$a`
+  of the outer site. The fits of a start are its shortest fit and each longer node from that
+  start whose fit holds the shortest fit in a named hole. In an element of a macro input that
+  parses, a site is a node of that parse, the whole element, a run of whole children of one
+  node (`Source::macro_node`), or a run of elements of the input between `,` or `|`
+  (`Matcher::input_run`: `add { | "c" } after { "b" }` in `matches!(x, "a" | "b")`), as
+  outside a macro input; a path of a pattern fits only a whole path there too, and `$x == c`
+  binds `$x` = `(a) + b` in `assert!((a) + b == c)` (a `(` there starts a token tree of the
+  file and a node of the parse).
+- **A hole that occurs two times** (`Bind::again`): the first place of the hole is its binding,
+  and NEW takes the text of that binding. A fit inside the later place is code of a hole of
+  the outer site too, so the outer site stays a site: `rewrite { g($x, $x) } => { h($x) }` makes
+  `g(g(a, a), g(a, a))` into `h(h(a))`. When NEW uses a hole two times, each use gets the
+  changed text of the hole (`Edit::first_part`): `rewrite { f($a) } => { g($a, $a) }` makes
+  `f(f(1))` into `g(g(1, 1), g(1, 1))`. An insertion of a different statement at an edge of
+  the hole is a place next to the hole, not a change of its code, so it renders only at the
+  first use (`Compose::changes_only`).
+- **A site in a part that NEW does not take**: when NEW drops a hole that holds a site, or the
+  site is in the later place of a hole that occurs again, the code of the inner site is not in
+  the result, so its edit has no place. The result is the edit of the outer site alone, and
+  that is right: the outer site gives the text there, and the inner site has no code in the
+  result to change. A note names the inner site ("a site at "FILE" line N lies in a part of an
+  outer site of this statement that its NEW text does not take"). This rule holds only for an
+  outer edit with a hole: the removal of an item that an `inline` takes is no site with a hole,
+  and an edit inside it is a conflict as before.
+- **A macro input inside a macro input** (`Source::macro_nodes`): the input of a macro call in
+  the parse of an element of a macro input is a macro input too, so `f($a)` fits `f(&x)` in
+  `assert!(vec![f(&x)].len() == 1)`.
+- **The limit of a macro input** (`macrosites.rs`): Semilla does not know the grammar of a
+  macro. It reads an element of a macro input as Rust code when the element parses as the
+  body of a block, so a site there can be a node of a different grammar: the alternative
+  `A | B` of `matches!(x, A | B)` fits `$a | $b`, and `f($a)` changes the quoted tokens of
+  `quote! { f(x) }`. Each such site is a site, and the answer of the statement names them apart
+  ("N sites in the input of a macro call: LINES"), so a writer whose file DIFFERS sees them.
+  `except in` takes a local scope too (`except in let t`, `except in stmt { HEAD }`), so one
+  statement that holds a macro call can be left out. No scope names a macro call itself.
 - **The other forms with sites:** `rename` and `text` find each name token and each comment or
   string literal, also in a macro input; they have no holes, so neither cause applies to them.
   An `add` with no anchor finds its sites in the new tree with the same matcher, so it has the
@@ -2473,8 +2515,10 @@ by chance.
   the element. When a `replace` or a `rewrite` makes a field of a struct expression into the
   base of the struct (`..T::default()`), the `,` after the field goes with it: the base is the
   last element, and the grammar takes no `,` after it. Before, the `,` stayed, and the result
-  did not parse ("cannot use a comma after the base struct"). A field that stays a field keeps
-  its `,`; the `,` after the rest `..` of a struct pattern does not count in the compare.
+  did not parse ("cannot use a comma after the base struct"). The rest `..` of a struct pattern
+  is the last element of its list too: a field of a struct pattern that becomes `..` takes its
+  `,` away (`T { a, b, }` becomes `T { a, .. }`, not `T { a, .., }`, which the compiler rejects).
+  A field that stays a field keeps its `,`.
 
 ### The two sides of a `text` over line breaks follow one rule
 
@@ -2508,7 +2552,8 @@ by chance.
   statements of the smallest units that hold it, so a `rename` of a function whose line an
   `add` of a parameter and a `replace` of the body also change printed "(no own lines)" and was
   in no mark.
-- **The property of the view statements** (`viewcover.rs` `ViewLines::silent`, the line
+- **The property of the view statements** (`viewcover.rs` `ViewLines::silent`,
+  `ReviewStatement::shows_lines`: a fact of the data, not of the print, the line
   `view statements:` of `lines`): each statement that writes or removes a token or a comment
   unit of a changed line has a line of its own or a `see` line. So "no own lines" is possible
   only for a statement that changes no line of code: a `file "A" => "B"` or a `folder` move with
@@ -2524,8 +2569,8 @@ by chance.
 - `ReviewStatement::print` and `ReviewBlock::print` give the print of one statement and of
   one block, with the escapes of the view; `view_escape` is that escape for any text of the
   view (`Verdict::review_with` is `view_escape(ReviewData::text)`).
-- `ReviewStatement::indent` is the count of spaces before the second line of the head of the
-  statement and before its blocks; `Verdict::notes_head` is the head line of the notes.
+- `ReviewStatement::indent()` is the count of spaces before the second line of the head of the
+  statement and before its blocks: a method, as it follows from the depth and the number; `Verdict::notes_head` is the head line of the notes.
 - **The statements of a moved pair** name the `move` and a later `rename` of it (`move { fn
   a … } to file "src/b.rs"` and `rename fn a => c`: `by 1,2`; also for `move fn a in impl { S }
   to mod m`). A test asks it; the case of the product with no node for the move is not found
@@ -2538,8 +2583,15 @@ by chance.
   statement that the writer added for that site (because a hole there bound one token tree)
   now has no effect or meets the `rewrite`; row 250 has a `text` TO line `//! diff …` that
   now writes the one space that it has, where the new file has three.
+- The site rules change the answer of two real files, each by the rule that a site in a
+  parsed element of a macro input is a node: dogfood row 218 has `replace { !second.lines() }`
+  in a macro input where `!` applies to the whole call chain after it, so the pattern fits no
+  node (write `replace { second.lines() }`); one file of the closed set has a `replace` whose
+  short path fits only the end of a longer path in a macro input, and the answer names it.
 
 ### Not built in this part
 
 - Point 9b (a sink with no open step), the other shapes of point 6, the moved lines of points
   7 and 7b, point 8, and group C: the part stopped at the limit of its context.
+- A scope that names a macro call (`except in macro { NAME }`): a local scope names the
+  statement that holds the call, which is enough to leave one site out.

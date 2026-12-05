@@ -54,6 +54,16 @@ pub(crate) struct Edit {
 }
 
 impl Edit {
+    /// The index of the first part with the old range of part `k`: a hole that NEW uses again
+    /// renders the edits whose home is its first use, so each use gets the changed text.
+    fn first_part(&self, k: usize) -> usize {
+        let range = |part: &Part| match part {
+            Part::Old(start, end) | Part::Copy(start, end) => Some((*start, *end)),
+            Part::Text(_) | Part::Export(..) | Part::Import(_) => None,
+        };
+        self.parts.iter().position(|part| range(part) == range(&self.parts[k])).unwrap_or(k)
+    }
+
     /// The order of a node whose first token has index `tok` in the new tree.
     pub(crate) fn node_order(tok: usize) -> usize {
         tok * 2 + 1
@@ -540,23 +550,34 @@ impl Compose<'_> {
         holes.into_iter().chain(ranges).min().map_or(Home::Top, |(_, _, home)| home)
     }
 
-    /// The smallest hole of old text of a different edit of the same statement whose range
+    /// The smallest hole of old text or range of a different edit of the same statement that
     /// holds edit `i`: a site of a pattern in the code of a hole of a different site of the
-    /// pattern. The insertion of a move holds the old range of its delete at a different
-    /// place, so it is no such edit.
+    /// pattern. In a hole, the edit changes the text of the hole. In the range of an edit with
+    /// a hole but in no hole (a hole that NEW drops, or a later place of a hole that occurs
+    /// again), the code of the edit is not in the result: the edit goes away with the outer
+    /// edit. An edit with no hole is no site with a hole, so it is no such edit (the removal of
+    /// an item that an `inline` takes). The insertion of a move holds the old range of its
+    /// delete at a different place, so it is no such edit either.
     fn own_hole(edits: &[&Edit], i: usize) -> Option<(usize, u8, Home)> {
         let edit = edits[i];
-        let outer = |other: &Edit| other.start < other.end && Compose::in_hole(edit, (other.start, other.end));
+        let with_hole = |other: &Edit| other.parts.iter().any(|part| matches!(part, Part::Old(..)));
+        let outer = |other: &Edit| {
+            other.start < other.end
+                && Compose::in_hole(edit, (other.start, other.end))
+                && (other.start, other.end) != (edit.start, edit.end)
+                && with_hole(other)
+        };
         let holes = edits
             .iter()
             .enumerate()
             .filter(|(j, other)| *j != i && other.stmt == edit.stmt && edit.start < edit.end && outer(other));
         holes
-            .flat_map(|(j, other)| {
-                other.parts.iter().enumerate().filter_map(move |(k, part)| match part {
+            .map(|(j, other)| {
+                let parts = other.parts.iter().enumerate().filter_map(|(k, part)| match part {
                     Part::Old(start, end) if Compose::in_hole(edit, (*start, *end)) => Some((end - start, 1, Home::Hole(j, k))),
                     _ => None,
-                })
+                });
+                parts.min().unwrap_or((other.end - other.start, 0, Home::Gone(j)))
             })
             .min()
     }
@@ -742,7 +763,13 @@ impl Compose<'_> {
             .enumerate()
             .map(|(k, part)| match part {
                 Part::Text(text) => (text.clone(), Vec::new(), vec![Seg::at(0, Src::Text(edit.stmt))]),
-                Part::Old(start, end) | Part::Copy(start, end) => self.render(edits, homes, (*start, *end), Home::Hole(i, k)),
+                Part::Old(start, end) | Part::Copy(start, end) if edit.first_part(k) == k => {
+                    self.render(edits, homes, (*start, *end), Home::Hole(i, k))
+                }
+                Part::Old(start, end) | Part::Copy(start, end) => {
+                    let first = Home::Hole(i, edit.first_part(k));
+                    self.render(edits, &Compose::changes_only(edits, homes, first), (*start, *end), first)
+                }
                 Part::Export(..) => (String::new(), Vec::new(), Vec::new()),
                 Part::Import(stmt) => (
                     self.imports.get(stmt).cloned().unwrap_or_default(),
@@ -783,6 +810,26 @@ impl Compose<'_> {
         let string = (tokens.toks.iter())
             .any(|tok| tok.class == crate::lex::Class::Word && tok.start < edit.start && edit.end < tok.end && tok.text.contains('"'));
         edit.start < edit.end && ((first && last) || string)
+    }
+
+    /// The homes for a later use of a hole that NEW uses again: the use gets the changed text of
+    /// the hole, so each edit that changes code of the hole renders there again. An insertion at
+    /// an edge of the hole changes no code of it: it is a place next to the hole, so it renders
+    /// only at the first use.
+    fn changes_only(edits: &[&Edit], homes: &[Home], first: Home) -> Vec<Home> {
+        let Home::Hole(j, k) = first else {
+            return homes.to_vec();
+        };
+        let range = match edits[j].parts[k] {
+            Part::Old(start, end) | Part::Copy(start, end) => (start, end),
+            Part::Text(_) | Part::Export(..) | Part::Import(_) => (0, 0),
+        };
+        let edge = |edit: &Edit| edit.start == edit.end && (edit.start == range.0 || edit.start == range.1);
+        homes
+            .iter()
+            .zip(edits)
+            .map(|(home, edit)| if *home == first && edge(edit) { Home::Top } else { *home })
+            .collect()
     }
 
     /// Appends a piece of old text and its trace.

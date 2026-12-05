@@ -37,7 +37,6 @@ impl Sink {
         let statement = ReviewStatement {
             number,
             depth,
-            indent: ReviewStatement::indent_of(depth, number),
             scopes,
             head,
             ..ReviewStatement::default()
@@ -101,7 +100,7 @@ impl Sink {
         let statements = self.data.steps.iter_mut().flat_map(|step| &mut step.statements);
         if let Some(stmt) = statements.filter(|stmt| stmt.number == number).last() {
             stmt.blocks.push(ReviewBlock {
-                indent: stmt.indent,
+                indent: stmt.indent(),
                 place: None,
                 lines: sees,
             });
