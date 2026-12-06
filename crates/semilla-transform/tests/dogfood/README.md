@@ -4,15 +4,67 @@ Each pull request of this repository that Semilla reviews is a test of the check
 writes the tree intent file of the change, and the check accepts it. That file, with the two
 trees of the pull request, must stay accepted with each later version of Semilla.
 
-## The data
+## The list format
 
-- `list.tsv`: one row for each pull request, with three fields that a tab separates: the
-  number, the full id of the merge commit on `main` (the new tree), and the name of the intent
-  file. The old tree is the first parent of the merge commit. A line that starts with `#` is a
-  comment.
+A set of real pull requests is a list: a TSV file. A line that starts with `#` is a comment,
+and an empty line is no row. Each row is one pull request, with four fields that a tab
+separates:
+
+| Field    | Value |
+|----------|-------|
+| `id`     | The name of the row: a word with no space and no tab. |
+| `source` | `history COMMIT`: the new tree is that commit of the git history, and the old tree is its first parent. `trees DIR`: a folder with `old/` and `new/`, relative to the folder of the list. |
+| `intent` | The accepted intent file, relative to the folder of the list. |
+| `split`  | `open`: the writer of a file can read its check output. `validation`: a row that measures the check; its output is masked. |
+
+The row number is the place of the row in the list, from 1, with no count of the comment
+lines.
+
+This folder holds the list of this repository:
+
+- `list.tsv`: one row for each pull request of this repository. The id is the number of the
+  pull request, the source is `history` with the full id of the merge commit on `main`, and
+  the split is `open`.
 - `NNN.intent`: the accepted intent file of pull request NNN.
-- No tree is stored here. The test `tests/dogfood.rs` reads the two trees from the history of
-  the repository with `git archive`, and unpacks them with the `tar` program.
+- No tree is stored here. The runner reads the two trees from the history of the repository
+  with `git archive`, and unpacks them with the `tar` program.
+
+A list of real pull requests of other crates has the same format, with `trees` rows. Such a
+list and its files stay outside the repository.
+
+## The runner
+
+One function of the library runs a list: `SetList::run`. Each row gets the same checks, and
+one result line in one fixed format:
+
+```
+ID WORD statements=N false=N coarse=N mixed=N named=Y origins=Y nodes=Y lines=Y view-statements=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,under:N,context:N,middle:N,none:N view=HEX seconds=S
+```
+
+- `WORD`: `EQUAL`, `COARSE`, `MIXED`, or `NOT-EQUAL` (the word of the result line of
+  `check`); `PANIC` when the check panics; `ERROR` when the row cannot be read (no tree, no
+  intent file, no commit in a required history); `SKIPPED` for a missing history that is not
+  required. A line with `PANIC`, `ERROR`, or `SKIPPED` has only the time after the word.
+- `statements`, `false`, `coarse`, `mixed`: the counts of the result line of `check`.
+- Each property is `yes` or `no`, and `no` when the check does not accept the file:
+  `named` (each pair that is not kept names a statement), `origins` (the three origin
+  properties), `nodes` (the image map is one to one), `lines` (the view prints each changed
+  line exactly one time), `view-statements` (each statement that changes a line prints a line
+  or a `see` line), `map-full` (the full map has no token with no answer and no mixed hole).
+- `map=`: the totals of the `map:` line of `check`.
+- `view=`: a digest of the review texts of the three folds (`review`, `review --full`,
+  `review --folded`): two binaries with the same digest print the same review. `-` when the
+  result is not the new tree. `off` when the run asks for no digest: on a large row the three
+  texts cost about as much as the check.
+- `seconds=`: the time of the row, from the load of the trees to the last property. The time
+  to unpack a tree from the history does not count.
+
+A row passes when the check accepts the file, `named` is `yes`, and `origins` is `yes`. The
+other properties are a measure.
+
+The line of a `validation` row is masked: the id is `row-N` (N is the row number), and the
+line has no code, text, name, or file name. The reason of a failure prints only for an `open`
+row.
 
 ## The test
 
@@ -20,22 +72,57 @@ trees of the pull request, must stay accepted with each later version of Semilla
 cargo test -p semilla-transform --test dogfood
 ```
 
-For each row, the check must accept the file (each statement true, the result equal to the new
-tree, no coarse statement), and each pair that is not kept must name a statement. The test
-prints the result line and the time of each check. A failure names the pull request, its
-result line, and the first false or coarse answer. The test reports each failing pull request.
+The test runs `list.tsv` with the runner and prints the result line of each row, with
+`view=off`. Each row
+must pass. A failure names the pull request and its reason: the result line of `check` and
+the first false or coarse answer, a pair with no statement, or the origin property that fails.
 
 - `SEMILLA_DOGFOOD_GIT_DIR`: the git folder. Else the `.git` folder of the workspace root.
 - `SEMILLA_DOGFOOD=required`: a missing history (no git folder, or a commit that is not in it)
-  is a failure. Else the test prints one skip line for each such pull request and passes. The
-  CI sets `required` and checks out the full history.
-- `SEMILLA_DOGFOOD_ONLY=NNN`: the test checks only the row of pull request NNN.
+  is a failure. Else the row gets the word `SKIPPED`, and the test passes. The CI sets
+  `required` and checks out the full history.
+- `SEMILLA_DOGFOOD_ONLY=ID`: the test checks only the row with that id.
+
+## The command `set`
+
+```
+spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--out FILE]
+```
+
+The command runs the rows of LIST with the same runner, prints each result line, and writes
+the lines to FILE with `--out`. The reason of a failure of an `open` row goes to the standard
+error. The exit code is 0 only when each row passes. A missing history is always a failure.
+The git folder is `--git-dir`, else `SEMILLA_DOGFOOD_GIT_DIR`, else `.git`. `--view no` writes
+`view=off` in place of the digest of the review texts.
+
+## The compare
+
+```
+spike-transform compare BASE NEW
+```
+
+The command compares two result files of `set`, for example of the binary of `main` and of
+a new binary. It prints one line for each change of a row, and a summary line:
+
+- the rows that the base accepts (`EQUAL`) and the new binary does not, and the reverse;
+- each property that changes from `yes` to `no`;
+- each change of the word or of the counts of the answers;
+- each change of the digest of the review text (not when one side is `off`);
+- each row that is slower: more than two times the base time and more than 3 seconds.
+
+The exit code is 0 only when no row loses its accept and no property gets worse. The lines
+of a masked row stay masked.
+
+## The writer
+
+`WRITER.md` is the brief for the writer of the intent file of a row of any set.
 
 ## How to add a pull request
 
 1. Merge the pull request to `main`.
-2. Write its tree intent file on the two trees of the merge commit (see `../../GUIDE.md`):
-   the old tree is the first parent, the new tree is the merge commit.
+2. Write its tree intent file on the two trees of the merge commit (see `../../GUIDE.md`, and
+   `WRITER.md` for a writer agent): the old tree is the first parent, the new tree is the
+   merge commit.
 3. Run `scripts/dogfood-add.sh NUMBER COMMIT FILE`. The script checks that COMMIT is on
    `main`, copies FILE to `NUMBER.intent` here, adds the row to `list.tsv`, and runs the test
    for that row. It refuses an output outside the repository, a number that is in the list,

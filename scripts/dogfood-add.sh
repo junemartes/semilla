@@ -9,7 +9,8 @@
 #   FILE    its accepted tree intent file
 #
 # The script checks that COMMIT is on `main`, copies FILE to NUMBER.intent in the data folder
-# of the set, adds the row to list.tsv, and runs the test for that row. The git folder is
+# of the set, adds the row `NUMBER<TAB>history COMMIT<TAB>NUMBER.intent<TAB>open` to list.tsv,
+# and runs the test for that row. The git folder is
 # SEMILLA_DOGFOOD_GIT_DIR if it is set, else the `.git` folder of the repository.
 set -euo pipefail
 
@@ -51,7 +52,7 @@ full="$(git rev-parse --verify --quiet "$commit^{commit}")" || fail "the commit 
 git merge-base --is-ancestor "$full" main || fail "the commit $full is not on main"
 
 cp "$file" "$target"
-printf '%s\t%s\t%s\n' "$number" "$full" "$number.intent" >> "$set_dir/list.tsv"
+printf '%s\thistory %s\t%s\topen\n' "$number" "$full" "$number.intent" >> "$set_dir/list.tsv"
 echo "added pull request $number: $full"
 
 cd "$root"

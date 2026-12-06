@@ -54,6 +54,8 @@ mod relocate;
 mod renames;
 mod review;
 mod scope;
+mod set;
+mod setcompare;
 mod shown;
 mod slots;
 mod source;
@@ -187,6 +189,8 @@ mod tests_review2;
 #[cfg(test)]
 mod tests_review3;
 #[cfg(test)]
+mod tests_set;
+#[cfg(test)]
 mod tests_view37;
 mod textdiff;
 mod texts;
@@ -216,6 +220,8 @@ pub use origins::{Carrier, RangeOrigin, Token, TokenFate, TokenOrigin};
 pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
+pub use set::{RowResult, SetList, SetOptions, SetRow, Source as SetSource, Split};
+pub use setcompare::{Compared, SetCompare};
 pub use viewcover::{SideLine, ViewLines};
 pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, view_escape};
 pub use viewfold::ViewFold;
