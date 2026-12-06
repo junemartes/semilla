@@ -2625,12 +2625,27 @@ from the token origins and from the local diff of each site of each statement.
   not have) is a part of the list element next to it that also goes or comes and whose lines
   hold no token of a different element (the element before it, else the element after it).
   Each reader that decides the kind of a change asks this one rule (`Pairs::holder`): the own
-  change of a pair (`pairs`, the measure), the statements of a unit of the review, the lines
-  that a unit holds whole (`lines`), and the unit of a changed line in the measure. So
-  `struct P { x: u8, y: u8, }` to `struct P { x: u8, }` with `remove { y: u8 }` shows a removed
-  block of the line `y: u8,`, and `P` is `changed (in parts)`; the same for a field that a
+  change of a pair in the view (a unit of the review shows or hides it), the statements of a
+  unit of the review, the lines that a unit holds whole (`lines`), and the unit of a changed
+  line in the measure. So `struct P { x: u8, y: u8, }` to `struct P { x: u8, }` with
+  `remove { y: u8 }` shows a removed block of the line `y: u8,`, and the review shows no
+  changed block of `P`; the same for a field that a
   statement adds or a move carries on lines of its own. On a line with code that stays
   (`fn f(a: u8, b: u8)`), the `,` stays a token of the list and the line is a changed line.
+- **The pairs that a statement changes** (`stated.rs`): a second answer, for the judgment (the
+  `own` field of the pairs export), the check answers (`coarse.rs`, `slots.rs`), the `pairs`
+  text (`changed` or `changed (in parts)`), and the count `own tokens` of the measure line. A
+  changed pair is changed by its statements when its own tokens change, or when a list of a
+  shape that it holds gets or loses an element: the two lists have different counts, or an
+  element of one list has no partner in the other list. The rule reads the pairs of the
+  elements, never a separator. The lists of a shape are the fields, the variants, the items of
+  a trait, the parameters, the generic parameters, the leaves of a `use` group, and the fields
+  of a struct pattern or literal. The lists of code (the items of a file or a module, the
+  statements of a block, the arms of a match) are not in it. The items of an impl and of an
+  extern block are not in it: the impl and the block have no name of their own, each item is a
+  definition with its own pair, and the judgment reads a changed holder as a change of each
+  definition in it. So with `add { pub y: i32 }`, `struct P` is `changed` by the statement,
+  and the review shows the new block of the field. A trait that gets an item is `changed`.
 - **The written tokens** (`stmttokens.rs`): a token of a site is under a hole when a hole of
   the statement holds it. The match of a `replace` or a `rewrite` records the token ranges of
   the holes of OLD at each site, and of the holes of a NEW that the check reads from the new

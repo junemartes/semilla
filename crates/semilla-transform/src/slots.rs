@@ -68,7 +68,7 @@ impl Pairs {
         let changed: Vec<(At, At)> = self
             .records
             .iter()
-            .filter(|r| r.kind == crate::pairs::Kind::Changed && r.own && r.old.len() == 1 && r.new.len() == 1)
+            .filter(|r| r.kind == crate::pairs::Kind::Changed && r.stated && r.old.len() == 1 && r.new.len() == 1)
             .map(|r| (r.old[0].clone(), r.new[0].clone()))
             .collect();
         let found: Vec<crate::pairs::Coarse> = changed

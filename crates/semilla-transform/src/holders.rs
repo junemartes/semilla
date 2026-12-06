@@ -12,7 +12,9 @@
 //! statements of a unit of the view, the lines that a unit holds whole, and the kind of the
 //! unit of a changed line in the measure. So a statement that removes (adds, moves) whole list
 //! elements and their separators removes (adds, moves) whole nodes, and their parent pair has
-//! no change of its own.
+//! no change of its own in the view. The pairs that a statement changes (the judgment, the check
+//! answers) are a different answer: a pair that holds a list that gets or loses an element is
+//! changed (see `stated.rs`).
 
 use crate::pairs::Pairs;
 use crate::trace::{Carry, Prov};

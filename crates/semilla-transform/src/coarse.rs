@@ -755,7 +755,7 @@ impl Finer<'_> {
             .pairs
             .records
             .iter()
-            .filter(|r| r.stmts.contains(&self.coarse.stmt) && (r.kind != crate::pairs::Kind::Changed || r.own))
+            .filter(|r| r.stmts.contains(&self.coarse.stmt) && (r.kind != crate::pairs::Kind::Changed || r.stated))
             .collect();
         matches!(mine.as_slice(), [one] if one.new == self.coarse.new && one.old.is_empty())
     }

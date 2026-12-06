@@ -49,8 +49,12 @@ pub(crate) struct Record {
     pub(crate) stmts: BTreeSet<usize>,
     /// For a moved or a copied node: true when its tokens also change.
     pub(crate) changed: bool,
-    /// For a changed pair: true when tokens outside its child elements change.
+    /// For a changed pair: true when tokens outside its child elements change, for the kind of
+    /// a change in the view (a separator goes with its element: see `holders.rs`).
     pub(crate) own: bool,
+    /// True when the statements of the pair change it: its own tokens change, or a list of a
+    /// shape that it holds gets or loses an element (see `stated.rs`).
+    pub(crate) stated: bool,
     /// For a moved pair that only moves with its file: the statement that moves the file
     /// (`file "A" => "B"`, `folder`).
     pub(crate) with_file: Option<usize>,
@@ -137,6 +141,7 @@ impl Pairs {
         pairs.held_images();
         pairs.moved_docs();
         pairs.name_statements();
+        pairs.stated();
         pairs.slots();
         pairs.held_insides();
         let mut records = std::mem::take(&mut pairs.records);
@@ -825,6 +830,7 @@ impl Record {
             stmts,
             changed: false,
             own: false,
+            stated: false,
             with_file: None,
         }
     }

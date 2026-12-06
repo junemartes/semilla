@@ -53,7 +53,9 @@ pub struct Pair {
     pub kind: Kind,
     /// For a moved or a copied pair: true when its tokens also change.
     pub changed: bool,
-    /// For a changed pair: true when tokens outside its child elements change.
+    /// For a changed pair: true when its statements change the pair itself: tokens outside its
+    /// child elements change, or a list of a shape that it holds gets or loses an element (see
+    /// `stated.rs`). False for a pair that only holds changed pairs (`changed (in parts)`).
     pub own: bool,
     /// For a moved pair whose file only gets a new path: the number of the statement
     /// `file "A" => "B"` or `folder "A" => "B"` that moves the file.
@@ -160,7 +162,7 @@ impl Pairs {
         Pair {
             kind: record.kind,
             changed: record.changed,
-            own: record.own,
+            own: record.stated,
             with_file: record.with_file,
             small: self.small.iter().any(|(old, new)| record.old.contains(old) || record.new.contains(new)),
             depth,
