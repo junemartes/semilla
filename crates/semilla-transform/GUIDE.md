@@ -18,7 +18,7 @@ The statements state exactly the diff, and no code that did not change:
 - A `…` of NEW is read from the new tree, with the docs and comments above the site, and takes no inner edit; a named run does: `replace { if c { $..b } } => { if !c { $..b } } add { z(); } after { a(); }`.
 - Comment lines and doc lines under a hole follow the same rule: `replace { x(); … g(1); } => { x(); … g(2); }` is a `HOLE:` when a comment between them changes; write it with its code: `replace { // One.⏎ g(1); } => { // Two.⏎ g(2); }` (⏎ is a line break).
 - An empty side names a whole thing, as `remove` does: `rewrite { g(…); } => { }` removes each site whole.
-- Written text that is equal on the two sides is explicit context, also between two changes: `replace { a(); b(1); c(); } => { a(); b(2); c(); }`. Code that stays but goes to a new place inside the change is a named hole: `replace { let p = $j; } => { let p = match g { … None => ($j, None) }; }`; the note `pasted code` prints that form when the check accepts it, and `refine` writes it.
+- Written text that is equal on the two sides is explicit context, also between two changes: `replace { a(); b(1); c(); } => { a(); b(2); c(); }`. Code that stays but goes to a new place inside the change is a named hole: `replace { let p = $j; } => { let p = match g { … None => ($j, None) }; }`; `refine` writes that form when the check accepts it.
 - A whole new or removed thing is named whole; a `…` in it abbreviates that thing: `add fn f`, `remove { let x = …; }`.
 - A thing that changes in place is a `replace` (or a `rename`), not a removal and an addition: a removed and an added thing in one place that are more than 50 % similar are refused with `SIMILAR:`.
 - An equal definition that one statement removes and a different one adds is a `move` (`COARSE` names it).
@@ -26,6 +26,7 @@ The statements state exactly the diff, and no code that did not change:
   `add fn parse_v2 unlike fn parse: "a new format; parse stays for the old one"` (also `unlike file "P"`, `unlike { first tokens }`).
   A confirmation with no warning of its statement is refused (`UNLIKE:`); an empty reason is an error. `check --deny-warnings` refuses each open warning.
   Put the confirmation at the statement under which the warning prints: the one that writes the code again or adds the thing, not the remover (unless the warning names the removed thing).
+  `refine` writes the `move` of a warning when the check accepts it (a node, a new `let`, code into an `add` with `$moved`).
   The clause ends its statement, after the anchor and after the inner block: `add { … } after { … } { move { … } to $a } unlike { … }: "…"`; before the anchor it is an error.
   Copy the name of a run from the warning: `unlike { assert ! ( v [ 0 … ] ) }: "…"`; a clause whose brackets do not pair is an error at its line, and the statement is checked with no confirmation.
 - `check` prints the `map:` line of a file whose result equals the new tree; an accepted file has `0 holes over a change`.

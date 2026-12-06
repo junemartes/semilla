@@ -3041,15 +3041,22 @@ check, and `refine` applies it.
   largest whole node of at least 5 tokens that is no whole run and whose tokens occur one time
   in its made tokens as a whole new node becomes the named hole `$keepN` on the two sides. The
   hole goes at the one place of the tokens of the node in OLD and in NEW of the text of the
-  statement; a node with no such place gets no hole. The check proves the forms of the file
-  together (`Checker::proved_forms`; no trial starts after 20 s): the file with the form is accepted, and the
-  form states each token that the statement changes. A proved form is a part of the note
-  `pasted code` (a statement with no such note gets one): `replace { let parts = $keep1; } =>
-  { … None => ($keep1, None), … }` for a `replace` that wrote `Eval::join(…)` on its two sides.
+  statement; a node with no such place gets no hole. `refine` proves the forms of the file
+  together (`Checker::proved_forms`): the file with the form is accepted, and the form states
+  each token that the statement changes. `refine` writes a proved form: `replace { let parts =
+  $keep1; } => { … None => ($keep1, None), … }` for a `replace` that wrote `Eval::join(…)` on
+  its two sides.
+- **The check makes no trial of a form.** The check is a fixed function of the two trees and
+  the intent file. A note of the check names the weaker form and its measure, and says
+  "`refine` writes the better form when the check accepts it" (a statement with a trial form
+  and no note `pasted code` gets one with the count of the kept tokens). `refine` makes the
+  trials. Its bound is a count of the applies of the intent file in one round (`refine
+  --trials N`, default 400), never a time: two runs of `refine` on one file write the same
+  file. The time of `check` is the time with no trial: the sum of the dogfood rows and the
+  twenty open files is 218.0 s, and 220.9 s for the build before the trial forms. The trials
+  of `refine` take time: 3,600 s are not enough for the largest dogfood row.
 - A statement with a confirmation `unlike` gets no form: the form can take away the warning
   that the confirmation names, and the check then refuses the file (`UNLIKE:`).
-- The trials take time when the notes are read (`check`, `notes`, the set, the product): the
-  closed files take 291 s in place of 146 s (the sum of the rows).
 - `refine` writes the proved form of each note when the check has no other form (a converted
   form of a `HOLE:` answer goes first). The lines of the form keep the layout of the statement.
 - **Hidden name:** a name counts as named when the code of the file writes it, a comment or a
@@ -3066,5 +3073,32 @@ check, and `refine` applies it.
   the note prints the `rewrite`, and `refine` writes it. A group in different scopes (`in fn a`,
   `in fn b`) gets no proved form: the `rewrite` stays in the scope of the first statement.
 - Not built: the form of a smaller pair of nodes for kept code; the note `one shape` as a
-  warning with a confirmation, and a group of two statements; the proved `move` of a `warning:
-  similar:`; the `text` form of a whole comment or string written again.
+  warning with a confirmation, and a group of two statements; the `text` form of a whole
+  comment or string written again.
+
+## The forms of a move
+
+The top proposal of the reviewers for the tool: a removal and an addition where the code
+moved get the form that states the move (`moveforms.rs`). `refine` writes, for each open
+`warning: similar:`, the first form of the list below that the check proves: the check accepts
+the file with the form, the warning of the pair is closed, and no new warning is open. The
+forms of the file come before the better forms of the notes; a form whose edits overlap a
+proved form, or whose warning a proved form closes, gets no trial. `refine` prints one line
+for each written form (`refine: the form of a move (KIND) closes the warning at P (old Q)`).
+
+- **A node** (`remove { X }` and `add { Y } before { A }` with no inner block): one `move { X }
+  to before { A }` in place of the two. It goes after the outer statement of the writer (the
+  anchor can be in the code that an extract moves), else at the place of the writer, else at
+  the place of the remover.
+- **A new `let`** (`replace { E } => { a }` and `add { let a = …; }`): `move { E } => { a } to
+  let a` at the place of the `replace`; the `add` goes.
+- **Into new code** (an `add` that writes the run): the run in the `add` becomes the hole
+  `$moved`, and the inner statement `move { RUN } to $moved` fills it. When a `…` of the `add`
+  holds the run, the `add` gets the new code of its one run of made tokens, with `{ … }` for
+  each block that holds no token of the run: `add { let ((start, end), _) = if gone { … } else
+  { ((start, $moved), None) }; } { move { src.tokens.toks[site.hi - 1].end } to $moved }`.
+- **A whole thing**: the restated form of the pair (see "The similarity by place").
+- No form: the extract of a run with edits inside it (the inner edits are not found), a move
+  between two `in` scopes (the anchor of a `move` takes no scope), and code that goes into the
+  new side of a `replace`, a `rewrite`, or a `move … => { … }` (only an `add` has a hole that an
+  inner `move` fills).

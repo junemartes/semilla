@@ -1,5 +1,5 @@
-//! The tests of the better forms of the notes: each note of a weaker form prints the better
-//! form that the check accepts, and `refine` writes it (see "The better forms of the notes" in
+//! The tests of the better forms of the notes: `refine` writes the better form of each note of
+//! a weaker form when the check accepts it (see "The better forms of the notes" in
 //! `README.md`).
 
 use std::collections::BTreeMap;
@@ -72,10 +72,9 @@ fn a_replace_that_writes_a_kept_call_again_gets_the_form_with_a_named_hole() {
     let weak = "step \"A leaf makes a group.\" {\n    replace { let parts = Eval::join(old, point, comma, Part::Text(text)); }\n    => { let group = comma.and_then(|_| old.bare_use_leaf(point));\n        let (parts, brace) = match group {\n            Some((parts, brace)) => (parts, Some(brace)),\n            None => (Eval::join(old, point, comma, Part::Text(text)), None),\n        }; }\n}\n";
     let (notes, refined) = lib.noted(weak);
     assert!(notes.contains("note: pasted code: statement 1"), "{notes}");
-    assert!(notes.contains("let parts = $keep1;"), "{notes}");
-    assert!(notes.contains("None => ($keep1, None)"), "{notes}");
     let refined = refined.expect("refine writes the form");
     assert!(refined.contains("let parts = $keep1;"), "{refined}");
+    assert!(refined.contains("None => ($keep1, None)"), "{refined}");
     assert!(lib.accepts(&refined), "{refined}");
     assert!(!lib.rules(&refined).contains(&NoteRule::Pasted), "{refined}");
 }
@@ -121,7 +120,7 @@ fn a_rename_to_an_existing_function_that_leaves_the_old_one_is_no_rename() {
 }
 
 /// Three `replace` statements of one edit at three sites: the note `one shape` prints the one
-/// `rewrite` that the check accepts, and `refine` writes it in place of the three.
+/// `rewrite`, and `refine` writes it in place of the three when the check accepts it.
 #[test]
 fn three_replaces_of_one_edit_get_the_proved_rewrite() {
     let lib = Lib::of(
@@ -131,8 +130,9 @@ fn three_replaces_of_one_edit_get_the_proved_rewrite() {
     let weak = "step \"First.\" {\n    replace { x.get(0) } => { x.first() }\n    replace { y.get(0) } => { y.first() }\n    replace { z.get(0) } => { z.first() }\n}\n";
     let (notes, refined) = lib.noted(weak);
     assert!(notes.contains("note: one shape: statement 1"), "{notes}");
-    assert!(notes.contains("rewrite { $h1.get(0) } => { $h1.first() }"), "{notes}");
+    assert!(notes.contains("{ $h1.get(0) } => { $h1.first() }"), "{notes}");
     let refined = refined.expect("refine writes the rewrite");
+    assert!(refined.contains("rewrite { $h1.get(0) } => { $h1.first() }"), "{refined}");
     assert_eq!(refined.matches("rewrite").count(), 1, "{refined}");
     assert!(!refined.contains("replace"), "{refined}");
     assert!(lib.accepts(&refined), "{refined}");

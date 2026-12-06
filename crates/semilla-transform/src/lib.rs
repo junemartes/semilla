@@ -39,6 +39,7 @@ mod mapcount;
 mod mapping;
 mod modes;
 mod modfile;
+mod moveforms;
 mod named;
 mod narrow;
 mod neighbors;
@@ -295,4 +296,7 @@ mod tests_part48a;
 mod tests_part48b;
 #[cfg(test)]
 mod tests_part49a;
+#[cfg(test)]
+mod tests_part49d;
+pub use keptforms::NOTE_TRIALS;
 pub use notes::{Note, NoteRule};

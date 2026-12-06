@@ -135,7 +135,7 @@ impl Notes<'_> {
         };
         let shown = text.0.trim_end().to_string();
         let text = format!(
-            "{} statements of this step (intent lines {}) have one shape: one `rewrite` with holes can say them: `{shown}`; the sites{many}: {}",
+            "{} statements of this step (intent lines {}) have one shape: one `rewrite` with holes can say them: `{shown}`; the sites{many}: {}; `refine` writes the better form when the check accepts it",
             group.len(),
             lines.join(", "),
             sites.join(", ")

@@ -84,6 +84,8 @@ pub struct Warning {
     pub moved: Vec<String>,
     /// The pairs of the old and the new element of each line of [`Warning::moved`].
     pub(crate) small: Vec<(crate::pairs::At, crate::pairs::At)>,
+    /// For a run: the byte range of the run in the old file and in the new file.
+    pub(crate) bytes: Option<((usize, usize), (usize, usize))>,
 }
 
 /// One warning before its confirmation: the warning, and the code of the compared thing.
@@ -234,6 +236,7 @@ impl StmtTokens<'_> {
                 text,
                 moved: Vec::new(),
                 small: Vec::new(),
+                bytes: None,
             },
             code,
             lines: Some(span),
@@ -275,6 +278,7 @@ impl Raw {
                 text,
                 moved: Vec::new(),
                 small: moved.small,
+                bytes: Some(moved.bytes),
             },
             code: moved.code,
             lines: None,

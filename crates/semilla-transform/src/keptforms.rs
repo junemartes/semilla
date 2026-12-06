@@ -9,8 +9,9 @@
 //!   is code that stays: the form keeps it with the named hole `$keepN` on the two sides.
 //! - The hole goes at the place of the code in the text of the statement: the tokens of the
 //!   node occur exactly one time in OLD and one time in NEW. Else the node gets no hole.
-//! - The check PROVES each form with a trial (see [`Checker::proved_forms`]): the file with the
-//!   form is accepted, and the form states each token that the statement changes.
+//! - `refine` PROVES each form with a trial (see [`Checker::proved_forms`]): the file with the
+//!   form is accepted, and the form states each token that the statement changes. The check
+//!   makes no trial: it is a fixed function of the two trees and the intent file.
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -19,6 +20,7 @@ use crate::coarse::Checker;
 use crate::convert::{Form, Proof};
 use crate::holes::Local;
 use crate::intent::{Entry, Op, Stmt};
+use crate::mapcount::Sides;
 use crate::notes::{Note, NoteRule, Notes};
 use crate::refine::Refine;
 use crate::source::Source;
@@ -27,8 +29,12 @@ use crate::stmttokens::{At, StmtTokens};
 /// The least count of tokens of a whole node of kept code that gets a named hole.
 const KEPT_NODE: usize = 5;
 
-/// The bound in seconds of the trials of the better forms of one check.
-const NOTE_SECONDS: u64 = 20;
+/// The line of a note of the check whose better form `refine` tries.
+pub(crate) const REFINE_LINE: &str = "`refine` writes the better form when the check accepts it";
+
+/// The default bound of the trials of the better forms of one round of `refine`: a count of
+/// the applies of the intent file, so the result is the same on each run.
+pub const NOTE_TRIALS: usize = 400;
 
 /// The better form of a statement that writes code that stays.
 #[derive(Clone, Debug)]
@@ -192,7 +198,7 @@ impl StmtTokens<'_> {
     /// [`Refine::apply`] reads: on each line after the first, the indent of the statement goes,
     /// and each step of the indent of the file becomes 8 spaces. So `refine` writes the lines
     /// at their place in the file. The step of the file is never empty.
-    fn refine_layout(&self, at: usize, form: &str) -> String {
+    pub(crate) fn refine_layout(&self, at: usize, form: &str) -> String {
         let refine = Refine { text: self.text };
         let (indent, step) = (refine.indent(at), refine.step().len());
         let line = |line: &str| {
@@ -206,52 +212,61 @@ impl StmtTokens<'_> {
     }
 }
 
-impl Checker<'_> {
-    /// The notes of an accepted file with their better forms: the form of each statement that
-    /// writes code that stays (see the module doc), and the trial forms of each note, when the
-    /// check accepts them.
-    pub(crate) fn better_notes(&self, notes: &Notes, (stmt_tokens, entries): (&StmtTokens, &[Entry])) -> Vec<Note> {
-        let sides = stmt_tokens.sides();
-        let locals: Vec<Local> = stmt_tokens.locals(&sides);
-        let mut all = Vec::new();
-        Entry::stmts(entries, &mut all);
-        let proof = Proof {
-            until: Some(std::time::Instant::now() + std::time::Duration::from_secs(NOTE_SECONDS)),
-            ..Proof::of(&locals, &all, self.text)
-        };
-        let found: Vec<(usize, (Form, usize, String))> = (locals.iter())
-            .filter(|local| local.over.is_empty() && local.kept.len() >= KEPT_NODE)
+impl StmtTokens<'_> {
+    /// The trial form of each `replace` or `rewrite` with no hole over a change that writes at
+    /// least [`KEPT_NODE`] kept tokens in its middle (see the module doc). No trial runs here.
+    pub(crate) fn kept_forms(&self, (locals, all): (&[Local], &[&Stmt]), sides: &Sides) -> Vec<Kept> {
+        let found = (locals.iter()).filter(|local| local.over.is_empty() && local.kept.len() >= KEPT_NODE);
+        found
             .filter_map(|local| {
                 // A statement with a confirmation `unlike` keeps its text: the form can take away
                 // the warning that the confirmation names.
                 let stmt = all.iter().find(|stmt| stmt.id == local.stmt && stmt.unlike.is_empty())?;
                 let removed = sides.removed.get(&local.stmt).map_or(&[][..], Vec::as_slice);
                 let made = sides.made.get(&local.stmt).map_or(&[][..], Vec::as_slice);
-                Some((local.stmt, stmt_tokens.kept_form(stmt, (removed, made))?))
+                let (form, tokens, shown) = self.kept_form(stmt, (removed, made))?;
+                Some(Kept {
+                    stmt: local.stmt,
+                    tokens,
+                    shown,
+                    form,
+                })
             })
+            .collect()
+    }
+}
+
+impl Checker<'_> {
+    /// The notes of an accepted file with their better forms: the form of each statement of
+    /// `kept` (see the module doc), and the trial forms of each note, when the check accepts
+    /// them. No trial starts after `trials` applies of the intent file.
+    pub(crate) fn better_notes(&self, notes: &Notes, kept: &[Kept], (stmt_tokens, entries): (&StmtTokens, &[Entry]), trials: usize) -> Vec<Note> {
+        let sides = stmt_tokens.sides();
+        let locals: Vec<Local> = stmt_tokens.locals(&sides);
+        let mut all = Vec::new();
+        Entry::stmts(entries, &mut all);
+        let proof = Proof {
+            limit: Some(trials),
+            ..Proof::of(&locals, &all, self.text)
+        };
+        let count = Cell::new(0);
+        let forms: Vec<Form> = kept.iter().map(|found| found.form.clone()).collect();
+        let (accepted, _) = self.proved_forms((&forms, &[]), &proof, &count);
+        let proved: Vec<Kept> = (kept.iter())
+            .filter(|found| accepted.iter().any(|(form, _)| form.0 == found.form.0))
+            .cloned()
             .collect();
-        let forms: Vec<Form> = found.iter().map(|(_, (form, _, _))| form.clone()).collect();
-        let (accepted, _) = self.proved_forms((&forms, &[]), &proof, &Cell::new(0));
-        let kept: Vec<Kept> = found
-            .into_iter()
-            .filter_map(|(stmt, (form, tokens, shown))| {
-                accepted
-                    .iter()
-                    .any(|(proved, _)| proved.0 == form.0)
-                    .then_some(Kept { stmt, tokens, shown, form })
-            })
-            .collect();
-        let with_kept = notes.with_kept(notes.all(), &kept);
-        with_kept.into_iter().map(|note| self.tried(note, &proof)).collect()
+        let with_kept = notes.with_kept(notes.all(), (&proved, true));
+        with_kept.into_iter().map(|note| self.tried(note, &proof, &count)).collect()
     }
 
     /// The note with its trial forms as its forms when the check accepts them all, and the
     /// text that says so.
-    fn tried(&self, note: Note, proof: &Proof) -> Note {
+    fn tried(&self, note: Note, proof: &Proof, count: &Cell<usize>) -> Note {
         if note.trial.is_empty() {
             return note;
         }
-        let (accepted, _) = self.proved_forms((&note.trial, &[]), proof, &Cell::new(0));
+        let (accepted, _) = self.proved_forms((&note.trial, &[]), proof, count);
         if accepted.len() < note.trial.len() {
             return note;
         }
@@ -274,25 +289,30 @@ impl Checker<'_> {
 }
 
 impl Notes<'_> {
-    /// The notes `all` with the better form of each statement of `kept`: a note "pasted code"
-    /// of the statement gets the form; a statement with no such note gets one.
-    pub(crate) fn with_kept(&self, all: Vec<Note>, kept: &[Kept]) -> Vec<Note> {
+    /// The notes `all` with the trial form of each statement of `kept`. With `proved` (the
+    /// check accepts each form), a note "pasted code" of the statement gets the form, and a
+    /// statement with no such note gets one with the form. Else a statement with no such note
+    /// gets one that names the code that stays, with no form.
+    pub(crate) fn with_kept(&self, all: Vec<Note>, (kept, proved): (&[Kept], bool)) -> Vec<Note> {
         let mut all = all;
         for found in kept {
-            let line = Kept::text(found);
+            let line = if proved { Kept::text(found) } else { REFINE_LINE.to_string() };
+            let forms = if proved { vec![found.form.clone()] } else { Vec::new() };
             let pasted = all
                 .iter_mut()
                 .find(|note| note.rule == NoteRule::Pasted && note.statement == Some(found.stmt));
             if let Some(note) = pasted {
-                note.text = format!("{}; {line}", note.text);
-                note.forms = vec![found.form.clone()];
+                if proved {
+                    note.text = format!("{}; {line}", note.text);
+                }
+                note.forms = forms;
             } else {
                 let text = format!(
-                    "the statement writes {} tokens of code that stays on its two sides (`{}`); {line}",
+                    "the statement writes {} tokens of code that stays on its two sides (`{}`): keep it with a named hole (`$keep1`); {line}",
                     found.tokens, found.shown
                 );
                 let mut note = self.note(NoteRule::Pasted, found.stmt, text);
-                note.forms = vec![found.form.clone()];
+                note.forms = forms;
                 all.push(note);
             }
         }

@@ -343,6 +343,15 @@ impl<'a> Notes<'a> {
     }
 }
 
+impl Note {
+    /// The line of `refine` for a note whose better form it writes.
+    pub(crate) fn refine_line(&self) -> String {
+        let name = self.to_string();
+        let head = name.split(": ").take(2).collect::<Vec<&str>>().join(": ");
+        format!("refine: the better form of the {head} (intent line {})", self.line)
+    }
+}
+
 impl fmt::Display for Note {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let name = match self.rule {

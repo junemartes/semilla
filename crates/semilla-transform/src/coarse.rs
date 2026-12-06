@@ -53,6 +53,9 @@ pub(crate) struct Checked {
     pub(crate) converted: Vec<crate::convert::Converted>,
     /// The warnings of the similarity, when the result equals the new tree.
     pub(crate) warnings: Vec<crate::Warning>,
+    /// The trial form of each statement that writes code that stays, with no trial (see
+    /// [`crate::keptforms`]).
+    pub(crate) kept: Vec<crate::keptforms::Kept>,
 }
 
 /// The answers of the granularity rule: the coarse messages and the notes by statement, the
@@ -120,6 +123,7 @@ impl Checker<'_> {
         let mut holes = self.hole_answers(&checked, forms);
         checked.map = holes.map;
         checked.converted = std::mem::take(&mut holes.converted);
+        checked.kept = std::mem::take(&mut holes.kept);
         let warned = self.warned(&checked, forms);
         holes.refused.extend(warned.wrong);
         checked.warnings = warned.warnings;
@@ -241,6 +245,7 @@ impl Checker<'_> {
             map: None,
             converted: Vec::new(),
             warnings: Vec::new(),
+            kept: Vec::new(),
         };
         (checked, outcome)
     }

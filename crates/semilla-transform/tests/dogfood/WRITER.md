@@ -48,8 +48,9 @@ removed and added in one place, no equal definition removed and added.
    `{W}/vN.check.txt`. Read each `FALSE`, `HOLE`, `SIMILAR`, and `COARSE` answer. You need
    not clear the quality notes (`note:`). Answer each `warning:`: state what happened, or
    confirm with `unlike THING: "reason"` (see the guide). For the converted forms of the `HOLE`
-   answers and the better forms of the notes, run `{BIN} convert --seconds 300 {OLD} {NEW}
-   {W}/vN.intent {W}/vN+1.intent`, and read the line of each statement.
+   answers, the better forms of the notes, and the `move` of each warning, run `{BIN} convert
+   --seconds 300 {OLD} {NEW} {W}/vN.intent {W}/vN+1.intent`, and read the line of each
+   statement.
 4. Write the next version `vN+1.intent` and run the check again. Keep each version and each
    check output. Stop when the tool accepts the file, or after 20 runs.
 5. When the tool accepts the file, save the output of `pairs` as `pairs.txt`, the output of
