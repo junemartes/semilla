@@ -128,12 +128,7 @@ step "The binary spike-transform uses only the public interface Mapping and Verd
         rewrite { (&checker) } => { (&mapping.check()) }
         rewrite { let outcome = Outcome::apply(&old, &new, &Parser::parse(&text)); } => { }
         rewrite { outcome.files.texts.iter().filter($f).for_each($g); } => { mapping.result().iter().for_each($g); }
-        replace { let (text, count) = Inventory {
-                result: &outcome.files,
-                new: &new,
-                side,
-            }
-            .text(); } => { let inventory = mapping.inventory(side); }
+        replace { let (text, count) = Inventory { … }.text(); } => { let inventory = mapping.inventory(side); }
         replace { print!("{text}"); } => { print!("{}", inventory.text); }
         replace { Ok(count == 0) } => { Ok(inventory.count == 0) }
         rewrite { checker: &Checker } => { verdict: &Verdict }
@@ -141,31 +136,13 @@ step "The binary spike-transform uses only the public interface Mapping and Verd
         rewrite { report.text } => { verdict.report() }
         rewrite { report.accepted } => { verdict.accepted() }
         in fn check {
-            replace { if let Some(pairs) = &report.pairs {
-                    print!("{}", pairs.measure().text());
-                } } => { if let Some(measure) = verdict.measure() {
-                    print!("{measure}");
-                } }
+            replace { if let Some(pairs) = &report.pairs { … } } => { if let Some(measure) = verdict.measure() { print!("{measure}"); } }
         }
         text "only for an accepted file" => "only for a file whose result equals the new tree"
         in fn after_check {
             add { let shown = if self.name == "pairs" { … } else { verdict.review() }; } before { let Some(pairs) = &report.pairs else { … }; }
             replace { let Some(pairs) = &report.pairs else { $..b }; } => { let Some(shown) = shown else { $..b }; }
-            replace { if self.name == "pairs" {
-                    print!("{}{}", pairs.text(), pairs.measure().text());
-                } else {
-                    print!(
-                        "{}",
-                        Review {
-                            pairs,
-                            entries: &report.entries,
-                            text: checker.text,
-                            old: checker.old,
-                            new: checker.new,
-                        }
-                        .text()
-                    );
-                } } => { print!("{shown}"); }
+            replace { if self.name == "pairs" { … } else { … } } => { print!("{shown}"); }
         }
     }
 }

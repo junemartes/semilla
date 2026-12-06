@@ -189,7 +189,7 @@ step "The pairs of types go: the check runs a step one time, and no cause, pair 
             remove { relations: bool }
             remove { let typed = if relations { … } else { … }; … let mut relation_owned = by_identity.len() + pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>() < pairs_before; }
             in let { pairs } {
-                replace { : Vec<Candidate> = all_children.iter().filter(|pair| !relation_owns(pair)).cloned().collect() } => { = all_children }
+                replace { : Vec<Candidate> = … () } => { = all_children }
             }
             remove { relation_owned |= pairs.len() < all_children.len(); }
             replace { $g, relation_owned } => { $g }

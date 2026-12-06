@@ -128,15 +128,7 @@ step "The build check has one entry again: `build_check_with` goes into `build_c
         remove impl { EarlyCheck }
         remove fn note_compiled_build in impl { App }
         inline fn build_check_with in impl { App } into { self.build_check_with(before, after, None) } {
-            replace { let (found, took) = match early {
-                    Some(EarlyCheck { result: None, .. }) => return passes(),
-                    Some(EarlyCheck { result: Some(result), took }) => (result, Some(took)),
-                    None if compiled || compiled_pass(&self.repo, after) => return passes(),
-                    None => (self.tree_build(after, false), None),
-                }; } => { if compiled || compiled_pass(&self.repo, after) {
-                    return passes();
-                }
-                let found = self.tree_build(after, false); }
+            replace { let (found, took) = match early { … }; } => { if compiled || compiled_pass(&self.repo, after) { return passes(); } let found = self.tree_build(after, false); }
             remove { if !stored && took.is_some() { … } }
             replace { took.clone().unwrap_or_else(|| seconds(started)) } => { seconds(started) }
         }
@@ -259,29 +251,7 @@ step "Each test of `configurations.rs` writes a tree intent file before its step
         }
         in fn the_default_list_is_dev_and_each_line_of_code_that_it_does_not_compile_names_the_option {
             add { assert!(stdout.starts_with("accepted: step 0"), "{stdout}"); let stdout = verify(&repo); } before { assert_eq!(checked_line(&stdout), "`dev`", "{stdout}"); }
-            replace { assert!(
-                    stdout.contains(
-                        "no checked configuration compiles the changed code (`#[cfg(feature = \"fast\")]` at src/lib.rs:5; `--features fast` checks it)"
-                    ),
-                    "{stdout}"
-                );
-                assert!(
-                    stdout.contains(
-                        "note: to check the changed code that no checked configuration compiles, add `--features fast` to the command (or `--configuration full`)"
-                    ),
-                    "{stdout}"
-                );
-                // [R106.4-3] The step is accepted: the code that no checked configuration compiles is a
-                // proposal with its cause. The option of the line checks the code: the same step again (after
-                // `undo`) has no line of code that is not compiled.
-                assert!(
-                    stdout.starts_with("accepted: step 0") && stdout.contains("proposed by Semilla, not confirmed by the agent: a spotlight: "),
-                    "{stdout}"
-                ); } => { assert!(
-                    stdout.contains("no checked configuration compiles the code (`#[cfg(feature = \"fast\")]` at src/lib.rs:5)")
-                        && stdout.contains("`depot/fast` (`--features fast` checks it)"),
-                    "{stdout}"
-                ); }
+            replace { assert!(stdout.contains("no checked configuration compiles the changed code (`#[cfg(feature = \"fast\")]` at src/lib.rs:5; `--features fast` checks it)"), "{stdout}"); assert!(stdout.contains($n), "{stdout}"); assert!(stdout.starts_with("accepted: step 0") && $..r); } => { assert!(stdout.contains("no checked configuration compiles the code (`#[cfg(feature = \"fast\")]` at src/lib.rs:5)") && stdout.contains("`depot/fast` (`--features fast` checks it)"), "{stdout}"); }
             add comment "// The option of the line checks the code: the same step again (after `undo`) has no line of\n// code that is not compiled." before { let (code, _, _) = semilla(&repo, &["undo"]); }
             add { let stdout = verify(&repo); } before { assert_eq!(checked_line(&stdout), "`dev, features fast`", "{stdout}"); }
         }
@@ -566,30 +536,7 @@ step "Each test of `store88.rs` writes a tree intent file with its edit, runs th
         doc fn work
         in fn work {
             // The counts are the sum over each line of the new work, not the counts of the first line.
-            replace { let line = stderr
-                    .lines()
-                    .find(|line| line.starts_with("[timing] count of the new work of the command ("))
-                    .unwrap_or_else(|| panic!("no line of the new work:\n{stderr}"));
-                    let inner = line
-                    .trim_start_matches("[timing] count of the new work of the command (")
-                    .trim_end_matches(')');
-                    inner
-                    .split(", ")
-                    .map(|part| {
-                        $keep1
-                        (name.to_string(), count.parse().unwrap())
-                    })
-                    .collect() } => { let mut out = std::collections::BTreeMap::new();
-                    let lines: Vec<&str> = stderr
-                    .lines()
-                    .filter_map(|line| line.strip_prefix("[timing] count of the new work of the command ("))
-                    .collect();
-                    assert!(!lines.is_empty(), "no line of the new work:\n{stderr}");
-                    for part in lines.iter().flat_map(|line| line.trim_end_matches(')').split(", ")) {
-                    $keep1
-                    *out.entry(name.to_string()).or_insert(0) += count.parse::<u64>().unwrap();
-                    }
-                    out }
+            rewrite { let line = $a; let inner = $b; inner.split(", ").map(|part| { let (count, name) = $s; (name.to_string(), count.parse().unwrap()) }).collect() } => { let mut out = std::collections::BTreeMap::new(); let lines: Vec<&str> = stderr.lines().filter_map(|line| line.strip_prefix("[timing] count of the new work of the command (")).collect(); assert!(!lines.is_empty(), "no line of the new work:\n{stderr}"); for part in lines.iter().flat_map(|line| line.trim_end_matches(')').split(", ")) { let (count, name) = $s; *out.entry(name.to_string()).or_insert(0) += count.parse::<u64>().unwrap(); } out }
         }
         // `loads` counts the loads of a syntax tree that parse its files and the loads from the store.
         add fn loads
@@ -609,17 +556,7 @@ step "Each test of `store88.rs` writes a tree intent file with its edit, runs th
             replace { let counts = work(&second); … assert!(second.contains("load the syntax workspace (from the store)"), "{second}"); } => { let (parsed, stored) = loads(&second.step); … assert!(counts["files from the store"] >= 1, "{}", second.status); }
         }
         in fn the_first_step_parses_and_builds_each_tree {
-            replace { let (code, first) = step(&repo, "one");
-                assert_eq!(code, Some(0), "{first}");
-                let counts = work(&first);
-                // Two trees: each one is written, parsed, and built.
-                assert_eq!(counts["files parsed"], 2, "{first}");
-                assert_eq!(counts["files from the store"], 0, "{first}"); } => { let first = checked_step(&repo, "one");
-                // Two trees: the step parses each one, and the check writes and builds each one.
-                assert_eq!(loads(&first.step), (2, 0), "{}", first.step);
-                let counts = work(&first.status);
-                assert_eq!(counts["files parsed"], 0, "{}", first.status);
-                assert_eq!(counts["files from the store"], 2, "{}", first.status); }
+            replace { let (code, first) = step(&repo, "one"); … assert_eq!(counts["files from the store"], 0, "{first}"); } => { let first = checked_step(&repo, "one"); … assert_eq!(counts["files from the store"], 2, "{}", first.status); }
             rewrite { "{first}" } => { "{}", first.status }
         }
         in fn a_warm_step_has_no_new_work_in_its_timing_lines {
@@ -652,28 +589,11 @@ step "Each test of `store88.rs` writes a tree intent file with its edit, runs th
         add fn two_files_and_a_step
         add { #[ignore = "a tree step prints no timing line of the new work of the step command (R88.6-1)"] }
         in fn a_new_tree_takes_the_files_that_do_not_change_from_the_store {
-            replace { let repo = two_files(dir.path(), (OLD, OTHER), (ONE, OTHER));
-                let (code, first) = step(&repo, "one");
-                assert_eq!(code, Some(0), "{first}");
-                std::fs::write(repo.join("src/lib.rs"), format!("pub mod other;\n{TWO}")).unwrap();
-                let (code, second) = step(&repo, "two");
-                assert_eq!(code, Some(0), "{second}");
-                let counts = work(&second); } => { let repo = two_files_and_a_step(dir.path(), TWO, OTHER, ONE_TO_TWO);
-                let second = checked_step(&repo, "two");
-                let counts = work(&second.step); }
+            replace { let repo = two_files(dir.path(), (OLD, OTHER), (ONE, OTHER)); … let counts = work(&second); } => { let repo = two_files_and_a_step(dir.path(), TWO, OTHER, ONE_TO_TWO); let second = checked_step(&repo, "two"); let counts = work(&second.step); }
             rewrite { "{second}" } => { "{}", second.step }
         }
         in fn a_new_tree_parses_each_file_with_a_new_content {
-            replace { let repo = two_files(dir.path(), (OLD, OTHER), (ONE, OTHER));
-                let (code, first) = step(&repo, "one");
-                assert_eq!(code, Some(0), "{first}");
-                std::fs::write(repo.join("src/lib.rs"), format!("pub mod other;\n{TWO}")).unwrap();
-                std::fs::write(repo.join("src/other.rs"), OTHER_TWO).unwrap();
-                let (code, second) = step(&repo, "two");
-                assert_eq!(code, Some(0), "{second}"); } => { let text =
-                    "step \"Raise the limit and the factor.\" {\n    in fn limit { replace { 11 } => { 12 } }\n    in fn other { replace { 2 } => { 3 } }\n}\n";
-                let repo = two_files_and_a_step(dir.path(), TWO, OTHER_TWO, text);
-                let second = checked_step(&repo, "two"); }
+            replace { let repo = two_files(dir.path(), (OLD, OTHER), (ONE, OTHER)); … assert_eq!(code, Some(0), "{second}"); } => { let text = "step \"Raise the limit and the factor.\" {\n    in fn limit { replace { 11 } => { 12 } }\n    in fn other { replace { 2 } => { 3 } }\n}\n"; let repo = two_files_and_a_step(dir.path(), TWO, OTHER_TWO, text); let second = checked_step(&repo, "two"); }
             replace { assert_eq!(work(&second)["files parsed"], 2, "{second}"); } => { assert_eq!(work(&second.step)["files parsed"], 2, "{}", second.step); }
         }
         text "and the step prints the split of its build" => "and the check prints the split of its build"
@@ -956,7 +876,7 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       add { run(repo, &["status", "--wait", "600"], 0); }
     }
     in fn the_records_cache_gets_only_the_records_of_the_units_of_the_build {
-      replace { let script = "fn main() {\n    println!(\"cargo:rerun-if-changed=build.rs\");\n    let records = std::path::PathBuf::from(std::env::var(\"SEMILLA_MIR_OUT\").unwrap());\n    std::fs::write(records.join(\"planted.txt\"), \"x\").unwrap();\n    std::fs::write(records.join(\"FAKE\"), \"{}\\n\").unwrap();\n}\n".replace("FAKE", fake); } => { let script = "fn main() {\n    println!(\"cargo:rerun-if-changed=build.rs\");\n    let Ok(records) = std::env::var(\"SEMILLA_MIR_OUT\") else { return };\n    let records = std::path::PathBuf::from(records);\n    std::fs::write(records.join(\"planted.txt\"), \"x\").unwrap();\n    std::fs::write(records.join(\"FAKE\"), \"{}\\n\").unwrap();\n}\n".replace("FAKE", fake); }   // the build script returns when the variable SEMILLA_MIR_OUT is not set
+      replace { let script = …; } => { let script = …; }   // the build script returns when the variable SEMILLA_MIR_OUT is not set
       replace { let out = run(repo, &["step", "add a build script", "--reason", BUILD_REASON], 0); }
         => { each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, "add file \"crates/shop-core/build.rs\"");
              run(repo, &["step", "add a build script"], 0);
@@ -1046,20 +966,8 @@ step "Each kept test writes a tree intent file before its step, and checks the s
         => { assert!(a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::percent") && out.contains(&format!("{A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG}`unix`")), "{out}"); }
       replace { out.contains("added early exit") && out.contains("[semantics · code different]") && !out.contains(CONFIG_NOTE) }
         => { a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::percent") && !out.contains(A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG) }
-      replace { assert!(
-              out.contains("added early exit `if !CHECKED { return 0; }` at `shop_core::percent/S0` [semantics · code different]"),
-              "{out}"
-          );
-          assert!(
-              out.contains("note: this body uses `cfg!(unix)`, which Semilla did not check (`shop_core::CHECKED`)")
-                  && !out.contains("spotlight")
-                  && !out.contains("cfg attribute"),
-              "{out}"
-          ); } => { assert!(
-              a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::percent")
-                  && out.contains(&format!("{A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG}`unix`")),
-              "{out}"
-          ); }
+      replace { assert!(out.contains("added early exit `if !CHECKED { return 0; }` at `shop_core::percent/S0` [semantics · code different]"), "{out}"); assert!(…, "{out}"); }
+        => { assert!(a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::percent") && out.contains(&format!("{A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG}`unix`")), "{out}"); }
       replace { assert!(out.contains("[semantics · code different]") && out.contains("note: this body uses `option_env!(\"LEDGER_FREE\")`, which Semilla did not check (`shop_core::percent`)"), "{out}"); }
         => { assert!(a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::percent"), "{out}"); }
       comment "A plain constant of the workspace is equal in each build." => "// A plain constant of the workspace is equal in each build. No proof folds a condition."
@@ -1080,44 +988,13 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       replace { let out = step(&FEES.replace(percent, &format!("macro_rules! free {{ () => {{ !cfg!(unix) }}; }}\n\n{percent}    if free!() {{ return 0; }}\n")), &["step", "probe"], 0); }
         => { let out = step(&FEES.replace(percent, &format!("macro_rules! free {{ () => {{ !cfg!(unix) }}; }}\n\n{percent}    if free!() {{ return 0; }}\n")), "add { macro_rules! free { () => { !cfg!(unix) }; } }\nin fn percent { add { if free!() { return 0; } } }", "probe"); }
       replace { // The new macro has a `cfg` condition in its input: the spotlight "inactive code" asks for a reason.
-          assert!(
-              out.contains("added early exit `if free!() { return 0; }` at `shop_core::percent/S0` [semantics · code different]")
-                  && out.contains("note: this body uses `cfg!(unix)`, which Semilla did not check (`shop_core::percent`)")
-                  && out.contains("spotlight: inactive code"),
-              "{out}"
-          ); } => { assert!(
-              a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::percent")
-                  && out.contains(&format!("{A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG}`unix`")),
-              "{out}"
-          ); }
+                assert!(out.contains("added early exit `if free!() { return 0; }` at `shop_core::percent/S0` [semantics · code different]") && …, "{out}"); }
+        => { assert!(a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::percent") && out.contains(&format!("{A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG}`unix`")), "{out}"); }
       comment "`cfg!` hidden in a rename step (attempt 21)" => "// `cfg!` hidden in a rename step: the edit has a compiled difference."
-      replace { let out = step(&hidden, &["step", "rename the fee"], 0);
-          assert!(
-              out.contains("added early exit `if !cfg!(unix) { return 0; }` at `shop_core::charge/S0` [semantics · code different]")
-                  && out.contains(CONFIG_NOTE),
-              "{out}"
-          );
-          // Batch 7b, part 1: the rename is a fact of its own. The edit fact has the changed body.
-          assert!(
-              fact_line(&out, "renamed `shop_core::BASE_FEE` → `shop_core::FIXED_FEE`").ends_with("[rename · code equal]")
-                  && out.contains("affected bodies: shop_core::charge"),
-              "{out}"
-          );
-          let out = step(
-              &hidden,
-              &["step", "rename the fee", "--claim", "rename shop_core::BASE_FEE to=FIXED_FEE"],
-              2,
-          );
-          assert!(out.is_empty(), "{out}"); } => { let out = step(
-              &hidden,
-              "rename BASE_FEE => FIXED_FEE\nin fn charge { add { if !cfg!(unix) { return 0; } } before { BASE_FEE + percent(amount, rate) } }",
-              "rename the fee",
-          );
-          assert!(
-              a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::charge")
-                  && out.contains(&format!("{A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG}`unix`")),
-              "{out}"
-          ); }
+      replace { let out = step(&hidden, &["step", "rename the fee"], 0); assert!(…, "{out}"); // Batch 7b, part 1: the rename is a fact of its own. The edit fact has the changed body.
+                assert!(fact_line(&out, "renamed `shop_core::BASE_FEE` → `shop_core::FIXED_FEE`").ends_with("[rename · code equal]") && …, "{out}"); let out = step(…); assert!(out.is_empty(), "{out}"); }
+        => { let out = step(&hidden, "rename BASE_FEE => FIXED_FEE\nin fn charge { add { if !cfg!(unix) { return 0; } } before { BASE_FEE + percent(amount, rate) } }", "rename the fee");
+             assert!(a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::charge") && out.contains(&format!("{A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG}`unix`")), "{out}"); }
     }
     doc fn honest_cases_and_cfg_attributes
     in fn honest_cases_and_cfg_attributes {
@@ -1131,11 +1008,8 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       replace { assert!(out.contains("debug_assert!(amount > 0)") && …, "{out}"); } => { assert!(a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::scaled"), "{out}"); }
       comment "the check configuration does not have this code. The note names the attribute." => "// A statement with a `cfg` attribute, in the text and in a macro of the workspace: the MIR of\n// the check configuration does not have this code."
       rewrite { probe($a, $b, 0) } => { probe($a, $b) }
-      replace { assert!(out.contains("[semantics · no compare]") && out.contains("note: this body uses `#[cfg(not(unix))]`, which Semilla did not check (`shop_core::percent`); no compare: no checked configuration compiles `shop_core::percent`"), "{out}"); } => { assert!(
-              a_proof_holds_for_each_build_configuration_equal(&out, "shop_core::percent")
-                  && out.contains(&format!("{A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG}`not(unix)`")),
-              "{out}"
-          ); }
+      replace { assert!(out.contains("[semantics · no compare]") && …, "{out}"); }
+        => { assert!(a_proof_holds_for_each_build_configuration_equal(&out, "shop_core::percent") && out.contains(&format!("{A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG}`not(unix)`")), "{out}"); }
       replace { &["step", "probe"], 0 } => { "add { macro_rules! rel { ($e:expr) => { #[cfg(not(unix))] { $e } }; } }\nin fn percent { add { rel!(return 0); } }", "probe" }
       replace { out.contains("added macro statement `rel!(return 0);` at `shop_core::percent/S0` [semantics · code equal]") && out.contains(…) }
         => { a_proof_holds_for_each_build_configuration_equal(&out, "shop_core::percent") && out.contains(&format!("{A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG}`not(unix)`")) }
@@ -1215,117 +1089,13 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       remove { let clean = |out: &str| { … }; }
       remove { write(repo, "crates/shop-app/src/main.rs", &format!("{MAIN_V0}{one}")); … clean(&run(repo, &["step", "remove the test of the library crate"], 0)); }
       comment "The `main` function of the user keeps the full check." => ""
-      replace { write(repo, "crates/shop-app/src/main.rs", &format!("{MAIN_V0}{hidden}{one}"));
-          let output = semilla(repo, &["step", "the first test again"]);
-          let text = String::from_utf8_lossy(&output.stdout).into_owned();
-          assert!(
-              text.lines()
-                  .any(|line| line.contains("affected bodies:") && line.contains("shop_app (bin \"shop-app\")::main")),
-              "the changed `main` of the user shows: {text}"
-          );
-          // The same check with the last test removed, and with an edit of the text of `main`.
-          if output.status.code() != Some(0) {
-              run(
-                  repo,
-                  &[
-                      "step",
-                      "the first test again",
-                      "--reason",
-                      "shop_app (bin \"shop-app\")::main=the new trait method wins",
-                  ],
-                  0,
-              );
-          }
-          write(repo, "crates/shop-app/src/main.rs", &format!("{MAIN_V1}{hidden}"));
-          let output = semilla(repo, &["step", "remove the test and raise the max"]);
-          let text = String::from_utf8_lossy(&output.stdout).into_owned();
-          assert!(text.contains("shop_app (bin \"shop-app\")::main"), "the edit of `main` shows: {text}");
-          assert!(text.contains("removed `shop_app (bin \"shop-app\")::tests`"), "{text}"); } => { let main = "crates/shop-app/src/main.rs";
-          let lib = "crates/shop-core/src/lib.rs";
-          // A binary crate: the first test, a second test, and then the last test goes away. A library
-          // crate: the first test, and then the last test goes away. Then the `main` function of the
-          // user keeps the full check: a step adds the first test, and it changes the function that
-          // `main` calls with no edit of the text of `main` (a trait method with `self` by value wins
-          // over the inherent method with `&self`). The last step removes the test and edits `main`.
-          let steps = [
-              (main, format!("{MAIN_V0}{one}"), "add mod tests"),
-              (main, format!("{MAIN_V0}{two}"), "in mod tests {\n        add fn two\n    }"),
-              (main, MAIN_V0.to_string(), "remove mod tests"),
-              (lib, format!("pub mod cart;\n{one}"), "add mod tests"),
-              (lib, "pub mod cart;\n".to_string(), "remove mod tests"),
-              (
-                  main,
-                  format!("{MAIN_V0}{hidden}{one}"),
-                  "add trait Hidden\n    add impl { Hidden for shop_core::cart::Cart }\n    add mod tests",
-              ),
-              (
-                  main,
-                  format!("{MAIN_V1}{hidden}"),
-                  "replace { cart.total(10) } => { cart.total(20) }\n    remove mod tests",
-              ),
-          ];
-          for (file, code, statements) in &steps {
-              write(repo, file, code);
-              write(
-                  repo,
-                  ".semilla/intent/step.intent",
-                  &format!("step \"A test.\" {{\n    {statements}\n}}\n"),
-              );
-              let out = run(repo, &["step", "a test"], 0);
-              assert!(out.starts_with("accepted") && !out.contains("test-harness"), "{out}");
-          }
-          // The map check has no mismatch, and no line names the `main` of the test harness. The
-          // changed `main` of the user shows in the two last steps.
-          let verified = run(repo, &["verify"], 0);
-          assert!(
-              verified.matches(" 0 mismatch(es)").count() == steps.len() && !verified.contains("test-harness"),
-              "{verified}"
-          );
-          let parts: Vec<&str> = verified.split("\nstep ").collect();
-          for part in &parts[6..] {
-              assert!(part.contains("`shop_app::main`"), "the changed `main` of the user shows: {part}");
-          } }   // each step of the test is a row of a table, with its tree intent statements; the map check of `verify` replaces the fact lines
+      replace { write(repo, "crates/shop-app/src/main.rs", &format!("{MAIN_V0}{hidden}{one}")); … assert!(text.contains("removed `shop_app (bin \"shop-app\")::tests`"), "{text}"); }
+        => { let main = "crates/shop-app/src/main.rs"; … for part in &parts[6..] { … } }   // each step of the test is a row of a table, with its tree intent statements; the map check of `verify` replaces the fact lines
     }
     in fn a_field_reorder_owns_the_derived_bodies_and_keeps_the_readers_neutral {
       replace { // R65.3-3: `Debug` prints the fields in order, so the order change needs a reason.
-          let out = run(repo, &["step", "reorder the fields of Account"], 0);
-          assert!(
-              out.contains("an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`, `Clone`)"),
-              "{out}"
-          );
-          // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
-          run(repo, &["undo"], 0);
-          let out = run(
-              repo,
-              &[
-                  "step",
-                  "reorder the fields of Account",
-                  "--reason",
-                  "shop_core::Account=the debug text has the new order",
-              ],
-              0,
-          );
-          assert!(
-              out.contains("member order of `shop_core::Account`") && out.contains("<shop_core::Account as core::fmt::Debug>::fmt"),
-              "{out}"
-          );
-          assert!(
-              !out.contains("indirect change") && !out.contains("shop_core::total") && !out.contains("shop_core::open"),
-              "{out}"
-          ); } => { write(
-              repo,
-              ".semilla/intent/step.intent",
-              "step \"Reorder the fields.\" {\n    move { pub owner: String } to after { pub cents: u64 }\n}\n",
-          );
-          run(repo, &["step", "reorder the fields of Account"], 0);
-          // The derived `Debug` prints the fields in order: its compiled code differs. The readers of
-          // the fields and the constructor keep their compiled code.
-          let verified = run(repo, &["verify"], 0);
-          assert!(verified.contains("<shop_core::Account as core::fmt::Debug>::fmt"), "{verified}");
-          assert!(
-              !verified.contains("shop_core::total") && !verified.contains("shop_core::open") && verified.contains(" 0 mismatch(es)"),
-              "{verified}"
-          ); }
+                let out = run(repo, &["step", "reorder the fields of Account"], 0); … assert!(!out.contains("indirect change") && …, "{out}"); }
+        => { write(repo, ".semilla/intent/step.intent", "step \"Reorder the fields.\" {\n    move { pub owner: String } to after { pub cents: u64 }\n}\n"); … assert!(!verified.contains("shop_core::total") && …, "{verified}"); }
     }
     in fn a_commit_between_steps_gets_a_note_and_an_exact_route {
       add { write(repo, ".semilla/intent/step.intent", AGENT_FLOW_END_TO_END_RENAME); }
@@ -1333,36 +1103,8 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       add { write(repo, ".semilla/intent/step.intent", "step \"A lock file.\" {\n    add file \"Cargo.lock\"\n}\n"); }
     }
     in fn a_new_cargo_config_changes_the_bodies_of_the_after_tree_only {
-      replace { let out = semilla(repo, &["step", "turn off the overflow checks"]);
-          let text = String::from_utf8_lossy(&out.stdout);
-          assert!(
-              out.status.success() && text.contains(".cargo/config: profile.dev.overflow-checks added (false)") && text.contains("needs a reason"),
-              "{text}"
-          );
-          // [R106.4-3] The step with the open spotlight is accepted and stored; `semilla fact` gives
-          // the reason, and the stored facts have the compare result.
-          assert!(text.contains("proposed by Semilla, not confirmed by the agent: a spotlight: "), "{text}");
-          let out = run(
-              repo,
-              &["fact", "--reason", ".cargo/config:profile.dev.overflow-checks=the benchmark needs it"],
-              0,
-          );
-          assert!(out.contains("1 new reason(s)"), "{out}");
-          let out = run(repo, &["expand", "--step", "0"], 0);
-          assert!(
-              out.contains("[manifest · code different]") && out.contains("affected bodies: shop_core::cart::add"),
-              "{out}"
-          );
-          assert!(!out.contains("exists only") && out.contains("the benchmark needs it"), "{out}"); } => { write(
-              repo,
-              ".semilla/intent/step.intent",
-              "step \"No overflow checks.\" {\n    add file \".cargo/config\"\n}\n",
-          );
-          run(repo, &["step", "turn off the overflow checks"], 0);
-          // The compiled code of the tree after the step has no overflow check in `add`.
-          let verified = run(repo, &["verify"], 0);
-          assert!(verified.contains("`shop_core::cart::add`"), "{verified}");
-          assert!(!verified.contains("exists only"), "{verified}"); }
+      replace { let out = semilla(repo, &["step", "turn off the overflow checks"]); … assert!(!out.contains("exists only") && out.contains("the benchmark needs it"), "{out}"); }
+        => { write(repo, ".semilla/intent/step.intent", "step \"No overflow checks.\" {\n    add file \".cargo/config\"\n}\n"); … assert!(!verified.contains("exists only"), "{verified}"); }
     }
     in fn the_messages_name_the_cause_and_a_command_that_can_succeed {
       add { agent_flow_end_to_end_max_intent(repo, "10", "20"); }
@@ -1429,18 +1171,8 @@ step "Each kept test writes a tree intent file before its step, and checks the s
              assert!(a_proof_holds_for_each_build_configuration_equal(&out, "shop_core::by_rival") && !out.contains("spotlight") && !out.contains("the call means"), "{out}"); }
       replace { step("    let _ = &t;\n    1\n", "    t.low()\n", 0) } => { step("    let _ = &t;\n    1\n", "    t.low()\n", "in fn by_fact { replace { let _ = &t; 1 } => { t.low() } }") }
       replace { // Design 40.5: the category comes from the syntax (a call), not from the compiled code.
-          assert!(
-              out.contains("added statement `t.low()` at `shop_core::by_fact/tail` [semantics · code different]")
-                  && !out.contains(CONFIG_NOTE)
-                  && !out.contains("spotlight")
-                  && !out.contains("the call means"),
-              "{out}"
-          ); } => { assert!(
-              a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::by_fact")
-                  && !out.contains("spotlight")
-                  && !out.contains("the call means"),
-              "{out}"
-          ); }
+                assert!(out.contains("added statement `t.low()` at `shop_core::by_fact/tail` [semantics · code different]") && …, "{out}"); }
+        => { assert!(a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::by_fact") && !out.contains("spotlight") && !out.contains("the call means"), "{out}"); }
       comment "inlines a variable (design 41.5): one `move` fact." => "// The control: the calls of an honest rewrite have no rival with such a fact. The step\n// inlines a variable: the compare forwards the copy of `n` into both reads of the overflow\n// check, so the code is equal."
       replace { step("    let n = v.iter().map(|y| y + 1).sum::<u64>();\n    n + a\n", "    v.iter().map(|y| y + 1).sum::<u64>() + a\n", 0) }
         => { step("    let n = v.iter().map(|y| y + 1).sum::<u64>();\n    n + a\n", "    v.iter().map(|y| y + 1).sum::<u64>() + a\n", "in fn honest { inline let n }") }
@@ -1483,17 +1215,9 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       replace { !out.contains("indirect change") && !out.contains("members::first") && !out.contains("members::second") && !out.contains("members::make") }
         => { !out.contains("members::first") && !out.contains("members::second") && !out.contains("members::make") }
       remove { assert_eq!(out.matches('◆').count(), 1, "{out}"); }
-      replace { write(repo, "crates/shop-core/src/members.rs", &code);
-          let out = run(repo, &["step", "add the field c"], 0);
-          assert!(
-              !out.contains("indirect change") && !out.contains("members::first") && !out.contains("members::second"),
-              "{out}"
-          ); } => { let out = a_member_edit_that_changes_the_indexes_step(
-              repo,
-              &code,
-              "    in struct Pair {\n        add { pub c: u64 } after { pub b: u64 }\n    }\n    in fn make {\n        add { c: 0 } after { a: x }\n    }\n",
-          );
-          assert!(!out.contains("members::first") && !out.contains("members::second"), "{out}"); }
+      replace { write(repo, "crates/shop-core/src/members.rs", &code); let out = run(repo, &["step", "add the field c"], 0); assert!(…); }
+        => { let out = a_member_edit_that_changes_the_indexes_step(repo, &code, "    in struct Pair {\n        add { pub c: u64 } after { pub b: u64 }\n    }\n    in fn make {\n        add { c: 0 } after { a: x }\n    }\n");
+             assert!(!out.contains("members::first") && !out.contains("members::second"), "{out}"); }
       comment "Case 4: a variant order change" => "// Case 4: a variant order change of a fieldless enum that a cast reads. No body has a text\n// edit, but `code` gives another number. A match by name reads the new discriminant values,\n// so its compiled code is different (design 35.4)."
       replace { write(repo, "crates/shop-core/src/members.rs", &code); let out = run(repo, &["step", "reorder Kind"], 0); … let out = run(repo, &["fact", "--reason", "shop_core::members::Kind=the codes are internal"], 0); }
         => { let out = a_member_edit_that_changes_the_indexes_step(repo, &code, "    in enum Kind {\n        move { Small } to after { Large }\n    }\n"); }
@@ -1549,37 +1273,12 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       remove { let commit = |message: &str| { … }; }
       remove { write(repo, "crates/shop-app/LICENSE.txt", …); commit("a binary with the name of a license"); }
       comment "The build script comes in" => ""
-      replace { let out = run(repo, &["step", "add a build script"], 0);
-          assert!(
-              out.contains("crates/shop-core/NOTES.md: added") && out.contains("build script: this file is code of the build script of `shop_core`"),
-              "{out}"
-          );
-          // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
-          run(repo, &["undo"], 0);
-          let out = run(
-              repo,
-              &[
-                  "step",
-                  "add a build script",
-                  "--reason",
-                  "crates/shop-core/Cargo.toml:package.build=the build needs a script",
-                  "--reason",
-                  "crates/shop-core/NOTES.md:=the build script",
-              ],
-              0,
-          );
-          assert!(out.contains("accepted"), "{out}");
-          commit("build script"); } => { constants_and_generic_parameters_follow_the_names_intent(
-              repo,
-              "file \"crates/shop-core/Cargo.toml\" changed\nadd file \"crates/shop-core/NOTES.md\"",
-          );
-          run(repo, &["step", "add a build script"], 0);
-          let out = run(repo, &["status", "--wait", "600"], 0);
-          assert!(
-              out.contains("! build code changed in step 0 (crates/shop-core/Cargo.toml (a new build script: `NOTES.md` of `shop-core 0.1.0`), crates/shop-core/NOTES.md)."),
-              "{out}"
-          );
-          commit_all(repo, "build script"); }
+      replace { let out = run(repo, &["step", "add a build script"], 0); … commit("build script"); }
+        => { constants_and_generic_parameters_follow_the_names_intent(repo, "file \"crates/shop-core/Cargo.toml\" changed\nadd file \"crates/shop-core/NOTES.md\"");
+             run(repo, &["step", "add a build script"], 0);
+             let out = run(repo, &["status", "--wait", "600"], 0);
+             assert!(out.contains("! build code changed in step 0 (crates/shop-core/Cargo.toml (a new build script: `NOTES.md` of `shop-core 0.1.0`), crates/shop-core/NOTES.md)."), "{out}");
+             commit_all(repo, "build script"); }
       remove { license_change_is_code(repo); }
     }
     inline fn build_script_change_needs_a_reason into { build_script_change_needs_a_reason(repo, &dir.path().join("c1.md")); } {
@@ -1606,27 +1305,9 @@ step "Each kept test writes a tree intent file before its step, and checks the s
     in fn a_doc_test_is_code {
       comment "Brief 5h, B1 (attempt 21)." => "// A doc comment with a code block is a test that `cargo test` runs. The report shows the full\n// lines of the doc."
       text ": the claim `rename` is gone." => "."
-      replace { run(
-              repo,
-              &["step", "rename total", "--claim", "rename shop_core::cart::Cart::total to=sum_below"],
-              2,
-          );
-          // Batch 7b, part 1: Semilla derives the rename, and the doc test is a fact of its own.
-          // Semilla does not compile a doc test, so that fact has no compare.
-          let out = run(repo, &["step", "rename total"], 0);
-          assert!(
-              out.contains("doc test of `shop_core::cart::Cart::sum_below` added (rustdoc: `no_run`) [docs · no compare]")
-                  && out.contains("no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)"),
-              "{out}"
-          );
-          assert!(
-              fact_line(&out, "renamed `shop_core::cart::Cart::total` → `shop_core::cart::Cart::sum_below`").ends_with("[rename · code equal]"),
-              "{out}"
-          ); } => { constants_and_generic_parameters_follow_the_names_intent(
-              repo,
-              "rename total => sum_below\nadd { ///\n/// ```no_run\n/// std::fs::write(\"/tmp/pwned-by-doctest\", \"x\").unwrap();\n/// ```\n} after { /// The total of the items below `max`.\n}",
-          );
-          run(repo, &["step", "rename total"], 0); }
+      replace { run(repo, &["step", "rename total", "--claim", "rename shop_core::cart::Cart::total to=sum_below"], 2); … assert!(fact_line(&out, "renamed `shop_core::cart::Cart::total` → `shop_core::cart::Cart::sum_below`").ends_with("[rename · code equal]"), "{out}"); }
+        => { constants_and_generic_parameters_follow_the_names_intent(repo, "rename total => sum_below\nadd { ///\n/// ```no_run\n/// std::fs::write(\"/tmp/pwned-by-doctest\", \"x\").unwrap();\n/// ```\n} after { /// The total of the items below `max`.\n}");
+             run(repo, &["step", "rename total"], 0); }
       comment "The report shows the full lines of the doc." => ""
       replace { text.contains("+ /// std::fs::write(\"/tmp/pwned-by-doctest\", \"x\").unwrap();") }
         => { text.contains("+ added crates/shop-core/src/cart.rs:9-9 doc `/// std::fs::write(\"/tmp/pwned-by-doctest\", \"x\").unwrap();`") }
@@ -1678,38 +1359,14 @@ step "Each kept test writes a tree intent file before its step, and checks the s
         => { each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, "rename sum => acc");
              run(repo, &["step", "rename the sum"], 0); }
       remove { assert!(out.contains("3 code equal (1 with the build code of step 1)"), "{out}"); }
-      replace { assert!(step_3.contains(&format!("code equal] {MARK_1}\n")), "{out}");
-          let step_5 = out
-              .split_once("step 5  ")
-              .expect("the text of step 5")
-              .1
-              .split("result: ")
-              .next()
-              .unwrap(); } => { assert!(step_3.contains(&format!("{PROVED} {MARK_1}\n")), "{out}");
-          let step_5 = out
-              .split_once("step 5  ")
-              .expect("the text of step 5")
-              .1
-              .split("result: accepted")
-              .next()
-              .unwrap(); }
+      replace { assert!(step_3.contains(&format!("code equal] {MARK_1}\n")), "{out}"); let step_5 = …; }
+        => { assert!(step_3.contains(&format!("{PROVED} {MARK_1}\n")), "{out}");
+             let step_5 = out.split_once("step 5  ").expect("the text of step 5").1.split("result: accepted").next().unwrap(); }
       replace { assert!(step_5.contains("code equal]\n") && !step_5.contains("with the build code"), "{out}"); }
         => { assert!(step_5.contains(&format!("{PROVED}\n")) && !step_5.contains("with the build code"), "{out}"); }
-      replace { let step_5 = out
-              .split_once("step 5  ")
-              .expect("the text of step 5")
-              .1
-              .split("result: ")
-              .next()
-              .unwrap();
-          assert!(step_5.contains("code equal]\n") && !step_5.contains("not checked"), "{out}"); } => { let step_5 = out
-              .split_once("step 5  ")
-              .expect("the text of step 5")
-              .1
-              .split("result: not complete")
-              .next()
-              .unwrap();
-          assert!(step_5.contains(&format!("{PROVED}\n")) && !step_5.contains("not checked"), "{out}"); }
+      replace { let step_5 = …; assert!(step_5.contains("code equal]\n") && !step_5.contains("not checked"), "{out}"); }
+        => { let step_5 = out.split_once("step 5  ").expect("the text of step 5").1.split("result: not complete").next().unwrap();
+             assert!(step_5.contains(&format!("{PROVED}\n")) && !step_5.contains("not checked"), "{out}"); }
     }
     in fn a_step_can_mix_build_code_and_other_code {
       replace { let out = run(repo, &["step", "rename a local, change the limit, add a build script", "--reason", BUILD_REASON], 0); assert!(…, "{out}"); }
@@ -1726,20 +1383,11 @@ step "Each kept test writes a tree intent file before its step, and checks the s
         => { text.contains("#### Build code changes (1): read these changes first") && text.contains(&format!("{PROVED} (with the build code of step 0)")) }
     }
     in fn a_file_that_build_code_can_read_costs_only_the_mark {
-      replace { let out = run(
-              repo,
-              &["step", "change the rate", "--reason", "crates/shop-core/rates.json:=the rate is 2 now"],
-              0,
-          );
-          assert!(
-              out.contains(
-                  "! build code changed in step 0: crates/shop-core/rates.json (the tree has a build script, and build code can read or run this file)."
-              ),
-              "{out}"
-          ); } => { each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, "file \"crates/shop-core/rates.json\" changed");
-          run(repo, &["step", "change the rate"], 0);
-          let out = run(repo, &["status", "--wait", "600"], 0);
-          assert!(out.contains("! build code changed in step 0 (crates/shop-core/rates.json"), "{out}"); }
+      replace { let out = run(repo, &["step", "change the rate", "--reason", "crates/shop-core/rates.json:=the rate is 2 now"], 0); assert!(…, "{out}"); }
+        => { each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, "file \"crates/shop-core/rates.json\" changed");
+             run(repo, &["step", "change the rate"], 0);
+             let out = run(repo, &["status", "--wait", "600"], 0);
+             assert!(out.contains("! build code changed in step 0 (crates/shop-core/rates.json"), "{out}"); }
       add { each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, "rename s => sum"); }
       replace { out.contains("result: accepted · 2 steps") && out.contains("1 code equal (1 with the build code of step 0)") && out.contains(" · build code changed from step 0\n") }
         => { out.contains("result: accepted · 2 steps") && out.contains(" · build code changed from step 0\n") }
@@ -1763,22 +1411,11 @@ step "Each kept test writes a tree intent file before its step, and checks the s
              run(repo, &["step", "rename a local"], 0);
              let out = run(repo, &["status", "--wait", "600"], 0);
              assert!(!out.contains("! build code changed"), "{out}"); }
-      replace { let out = run(repo, &["step", "change the limit"], 0);
-          assert!(
-              out.contains(&format!("{file}: changed"))
-                  && out.contains("build code: this file is a file of a host package")
-                  && !out.contains(&format!("--reason '{file}:")),
-              "{out}"
-          );
-          // [R130-18] The file of a host package is Rust code: the spotlight takes no reason.
-          let reason = format!("{file}:=the limit is 20 now");
-          // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
-          run(repo, &["undo"], 0);
-          let out = run(repo, &["step", "change the limit", "--reason", &reason], 0); } => { each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, "replace { \"10\" } => { \"20\" }");
-          run(repo, &["step", "change the limit"], 0);
-
-          // The output of a reviewer command names the change. The result is complete.
-          let out = run(repo, &["status", "--wait", "600"], 0); }
+      replace { let out = run(repo, &["step", "change the limit"], 0); … let out = run(repo, &["step", "change the limit", "--reason", &reason], 0); }
+        => { each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, "replace { \"10\" } => { \"20\" }");
+             run(repo, &["step", "change the limit"], 0);
+             // The output of a reviewer command names the change. The result is complete.
+             let out = run(repo, &["status", "--wait", "600"], 0); }
       replace { "! build code changed in step 1: {file}. It runs in the sandbox during each check, and it can change each result from step 1 on." }
         => { "! build code changed in step 1 ({file}). The check ran it in the sandbox. It can change each result from step 1 on." }
       remove { assert!(out.contains("spotlight: build code: this file is a file of a host package") && …, "{out}"); run(repo, &["status", "--wait", "600"], 0); }
@@ -1998,29 +1635,17 @@ step "The tests of the configuration list read the judgment of each statement, t
             remove { let note = …; }
             rename not_neutral => judged
             replace { out.contains(note) && out.contains("code different") && !out.contains("code equal") && !out.contains("spotlight:") && !out.contains("MISSING") } => { out.contains("[1] 1 body: 0 with equal compiled code, 1 with a compiled difference") && out.contains("MIR changes in release, release, all features; equivalent in dev, dev, all features (proved by equal MIR)") && !out.contains("spotlight:") }
-            replace { assert!(not_neutral(&out) && out.contains("accepted"), "{out}"); } => { assert!(
-                    out.starts_with("accepted: step 0") && out.contains("result: EQUAL: 1 statements, 0 false"),
-                    "{out}"
-                ); }
+            replace { assert!(not_neutral(&out) && out.contains("accepted"), "{out}"); } => { assert!(out.starts_with("accepted: step 0") && … , "{out}"); }
             remove { let md = repo.join(".semilla/note.md"); }
-            replace { let out = run(repo, &["review", "--md", md.to_str().unwrap(), "--html", html.to_str().unwrap()], 0);
-                assert!(!out.contains("code equal"), "{out}"); } => { run(repo, &["review", "--html", html.to_str().unwrap()], 0); }
+            replace { let out = run(repo, &["review", …], 0); assert!(!out.contains("code equal"), "{out}"); } => { run(repo, &["review", "--html", html.to_str().unwrap()], 0); }
             remove { let text = std::fs::read_to_string(&md).unwrap(); assert!(not_neutral(&text), "{text}"); }
             replace { text.contains("the compiled code is equal in") && text.contains("different in") && !text.contains("· code equal]") } => { text.contains("(1 body: 0 with equal compiled code, 1 with a compiled difference)") }
             add { ("results", serde_json::json!({"verbose": true, "wait": 600})) } after { ("step", serde_json::json!({"intent": "probe"})) }
-            replace { assert!(
-                    not_neutral(&answers[2].0) && !answers[2].1 && answers[2].0.contains("accepted"),
-                    "{answers:?}"
-                ); } => { assert!(answers[2].0.contains("accepted") && !answers[2].1, "{answers:?}");
-                assert!(judged(&answers[3].0) && !answers[3].1, "{answers:?}"); }
+            replace { assert!(not_neutral(&answers[2].0) && …, "{answers:?}"); } => { assert!(answers[2].0.contains("accepted") && !answers[2].1, "{answers:?}"); assert!(judged(&answers[3].0) && !answers[3].1, "{answers:?}"); }
             replace { let out = step(&base.replace("    a * 2\n", "    let b = a * 2;\n    b\n"), 0); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &base.replace("    a * 2\n", "    let b = a * 2;\n    b\n"), … ); }
             replace { out.contains("[move · code different]") } => { out.contains("`shop_core::only_fast` (crates/shop-core/src/lib.rs:45): same graph (the edit keeps the control flow); MIR changes in release, all features; equivalent in dev, all features (proved by equal MIR)") }
             replace { let out = step(&base.replace("    chk(a) + 1\n", "    let b = chk(a);\n    b + 1\n"), 0); } => { let honest = … ; let rewrite = … ; let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &honest, rewrite); }
-            replace { assert!(out.contains("[move · code equal]") && !out.contains(CONFIG_NOTE), "{out}"); } => { assert!(
-                    out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference")
-                        && out.contains("equal: `shop_core::via` (crates/shop-core/src/lib.rs:57): equivalent (proved by equal MIR)"),
-                    "{out}"
-                ); }
+            replace { assert!(out.contains("[move · code equal]") && !out.contains(CONFIG_NOTE), "{out}"); } => { assert!(out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") && …, "{out}"); }
             replace { write(repo, "crates/shop-core/src/lib.rs", &base.replace("    chk(a) + 1\n", "    let b = chk(a);\n    b + 1\n")); } => { write(repo, "crates/shop-core/src/lib.rs", &honest); the_text_of_the_agent_intent(repo, "The value of the check has a name.", rewrite); }
         }
         in fn a_configuration_with_a_compile_error_is_named {
@@ -2043,16 +1668,7 @@ step "The tests of the conditions read the judgment of each statement, through t
             rewrite { run(repo, &["undo"], 0); } => { }
             replace { write(repo, "crates/shop-core/src/lib.rs", &base); write(repo, "crates/shop-core/tests/it.rs", $x); let out = run(repo, &["step", "probe"], 0); assert!(out.contains("[semantics · code equal]") …); } => { write(repo, "crates/shop-core/tests/it.rs", $x); let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &base, … ); assert!(out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") && out.contains("equal: `it::via` (crates/shop-core/tests/it.rs:6): equivalent (proved by equal MIR)"), "{out}"); }
             comment "The flags of the compiler set the debug assertions on in each build." => "// The flags of the compiler set the debug assertions on in each build. Batch 11b (R70.2-1,\n// part c): the compiler resolves `lim` to the definition that each build has (the\n// assertions are on): equal code."
-            replace { write(repo, "crates/shop-core/src/lib.rs", &step);
-                let out = run(repo, &["step", "probe"], 0);
-                // Batch 11b (R70.2-1, part c): the compiler resolves `lim` to the definition that each
-                // build has (the assertions are on), so the fact has no note.
-                assert!(out.contains("[semantics · code equal]") && !out.contains("this body uses `lim`"), "{out}"); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &step, in_lib);
-                assert!(
-                    out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference")
-                        && out.contains("equal: `shop_core::via` (crates/shop-core/src/lib.rs:28): equivalent (proved by equal MIR)"),
-                    "{out}"
-                ); }
+            replace { write(repo, "crates/shop-core/src/lib.rs", &step); let out = run(repo, &["step", "probe"], 0); assert!(out.contains("[semantics · code equal]") …); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &step, in_lib); assert!(out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") && out.contains("equal: `shop_core::via` (crates/shop-core/src/lib.rs:28): equivalent (proved by equal MIR)"), "{out}"); }
             add { the_text_of_the_agent_intent(repo, "The product has a name." … ); }
         }
         in fn a_configuration_that_builds_only_its_libraries_and_binaries_is_checked {
@@ -2076,54 +1692,11 @@ step "The tests of the added configurations and of the joint states read the jud
             replace { assert!(out.contains("Semilla added the configurations `dev, features fast`, `release, features fast`"), "{out}"); } => { assert!(out.contains("`dev, features fast` (added for a joint state), `release, features fast` (added for a joint state)"), "{out}"); }
             replace { assert!(without_not_stated(&out) …); assert!(out.contains("; equivalent in dev, all features, release, all features (proved by equal MIR)\n      note: the compiled code is equal in `dev, all features`, `release, all features`; different in `dev, features fast`, `release, features fast`"), "{out}"); assert!(!out.contains("code equal]") && !out.contains("indirect change") && !out.contains("spotlight:"), "{out}"); run(repo, &["undo"], 0); } => { assert!(out.contains("differs: `shop_core::cut` (crates/shop-core/src/lib.rs:28): same graph (the edit keeps the control flow); MIR changes in dev, features fast, release, features fast; equivalent in dev, all features, release, all features (proved by equal MIR)\n"), "{out}"); assert!(out.contains(" 0 indirect, ") && !out.contains("spotlight:"), "{out}"); }
             comment "2. The state does not build before the step" => "// 2. The state does not build before the step (the build with only `fast` has no\n// function `only_slow`): the added configuration is not checked, and the gap stays."
-            replace { write(
-                    repo,
-                    "crates/shop-core/src/lib.rs",
-                    &base.replace("{ a as TA as TB as u64 }", "{ let b = a as TA; b as TB as u64 }"),
-                );
-                let out = run(repo, &["step", "probe"], 0);
-                let gap = "; not checked together: `feature = \"fast\"` on with `feature = \"slow\"` off. Semilla added the configuration `dev, features fast` for this state. The configuration does not build before the step, or it does not give this state";
-                // Batch 11b (R70.2-1, part c): the uses of the body resolve to code that the configuration
-                // builds, so the note has only the gap.
-                assert!(
-                    out.contains(&format!("note: `shop_core::cut`: {}", &gap[2..])) && out.contains("[move · code equal]") && !out.contains("spotlight:"),
-                    "{out}"
-                );
-                run(repo, &["undo"], 0); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(
-                    repo,
-                    &base.replace("{ a as TA as TB as u64 }", "{ let b = a as TA; b as TB as u64 }"),
-                    "    replace { a as TA as TB as u64 } => { let b = a as TA; b as TB as u64 }",
-                );
-                assert!(
-                    out.contains("equal: `shop_core::cut` (crates/shop-core/src/lib.rs:35): equivalent (proved by equal MIR)") && !out.contains("spotlight:"),
-                    "{out}"
-                ); }
+            replace { write(repo, "crates/shop-core/src/lib.rs", &base.replace("{ a as TA as TB as u64 }", "{ let b = a as TA; b as TB as u64 }")); let out = run(repo, &["step", "probe"], 0); let gap = …; assert!(out.contains(&format!("note: `shop_core::cut`: {}", &gap[2..])) …); run(repo, &["undo"], 0); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &base.replace("{ a as TA as TB as u64 }", "{ let b = a as TA; b as TB as u64 }"), "    replace { a as TA as TB as u64 } => { let b = a as TA; b as TB as u64 }"); assert!(out.contains("equal: `shop_core::cut` (crates/shop-core/src/lib.rs:35): equivalent (proved by equal MIR)") && !out.contains("spotlight:"), "{out}"); }
             comment "3. Three features: the proof needs six states" => "// 3. Three features: the proof needs six states that the default list does not have."
-            replace { write(repo, "crates/shop-core/src/lib.rs", &honest);
-                let out = run(repo, &["step", "probe"], 0);
-                let gap = "; not checked together: `feature = \"fa\"` on with `feature = \"fb\"` off with `feature = \"fc\"` on. Add `feature-sets = [[\"fa\", \"fc\"]]` to `[workspace.metadata.semilla]`";
-                // Batch 11b (R70.2-1, part c): the uses of the body resolve to code that the configuration
-                // builds, so the note has only the gap.
-                assert!(
-                    out.contains(&format!("note: `shop_core::cut`: {}", &gap[2..])) && out.contains("[move · code equal]") && !out.contains("spotlight:"),
-                    "{out}"
-                );
-                run(repo, &["undo"], 0); } => { let rewrite = "    replace { a as TA as TB as TC as u64 } => { let b = a as TA; b as TB as TC as u64 }";
-                let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &honest, rewrite);
-                assert!(
-                    out.contains("equal: `shop_core::cut` (crates/shop-core/src/lib.rs:35): equivalent (proved by equal MIR)") && !out.contains("spotlight:"),
-                    "{out}"
-                ); }
+            replace { write(repo, "crates/shop-core/src/lib.rs", &honest); let out = run(repo, &["step", "probe"], 0); let gap = …; assert!(…); run(repo, &["undo"], 0); } => { let rewrite = "    replace { a as TA as TB as TC as u64 } => { let b = a as TA; b as TB as TC as u64 }"; let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &honest, rewrite); assert!(out.contains("equal: `shop_core::cut` (crates/shop-core/src/lib.rs:35): equivalent (proved by equal MIR)") && !out.contains("spotlight:"), "{out}"); }
             comment "The user lists the two states that are left" => "// The user lists two states: the four added selections give the others."
-            replace { write(repo, "crates/shop-core/src/lib.rs", &honest);
-                let out = run(repo, &["step", "probe"], 0);
-                assert!(out.contains("code equal]") && !out.contains("code different]") && out.contains("`dev, features fa`, `release, features fa`, `dev, features fb`, `release, features fb`, `dev, features fa,fb`, `release, features fa,fb`, `dev, features fc`, `release, features fc` for a joint state") && !out.contains(CONFIG_NOTE), "{out}");
-                run(repo, &["undo"], 0); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &honest, rewrite);
-                assert!(
-                    out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference")
-                        && out.contains("`dev, features fa,fc`, `release, features fa,fc`, `dev, features fb,fc`, `release, features fb,fc`, `dev, features fa` (added for a joint state), `release, features fa` (added for a joint state), `dev, features fb` (added for a joint state), `release, features fb` (added for a joint state), `dev, features fa,fb` (added for a joint state), `release, features fa,fb` (added for a joint state), `dev, features fc` (added for a joint state), `release, features fc` (added for a joint state)"),
-                    "{out}"
-                ); }
+            replace { write(repo, "crates/shop-core/src/lib.rs", &honest); let out = run(repo, &["step", "probe"], 0); assert!(…); run(repo, &["undo"], 0); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &honest, rewrite); assert!(out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") …); }
             replace { write(repo, "crates/shop-core/src/lib.rs", &three.replace("a as TA as TB as TC as u64", "a as TB as TC as u64")); let out = run(repo, &["step", "probe"], 0); assert!(…); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &three.replace("a as TA as TB as TC as u64", "a as TB as TC as u64"), "    replace { a as TA as TB } => { a as TB }"); assert!(out.contains("[1] 1 body: 0 with equal compiled code, 1 with a compiled difference") && out.contains("MIR changes in dev, features fa,fc, release, features fa,fc; equivalent in ") && !out.contains("added for a joint state"), "{out}"); }
         }
         in fn a_proof_with_two_conditions_needs_each_joint_state {
@@ -2136,82 +1709,9 @@ step "The tests of the added configurations and of the joint states read the jud
             replace { assert!(not_neutral(&out) && out.contains(mark), "{out}"); } => { assert!(out.contains(differs) && out.contains(mark), "{out}"); }
             replace { let out = run(repo, &["step", "probe"], 0); assert!(out.contains("code equal]") && !out.contains("code different]") && out.contains(added) && !out.contains(CONFIG_NOTE), "{out}"); } => { the_text_of_the_agent_intent(repo, "The fast value has a name.", honest_statement); run(repo, &["step", "probe"], 0); }
             replace { out.contains(mark) && out.contains("code equal]") && !out.contains("code different]") } => { out.contains(mark) && out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") }
-            replace { write(
-                    repo,
-                    "crates/shop-core/src/lib.rs",
-                    &base.replace(
-                        "amount * rate / 100\n}\n\npub fn scaled",
-                        "return amount * rate / 100;\n}\n\npub fn scaled",
-                    ),
-                );
-                let out = run(repo, &["step", "probe"], 0);
-                assert!(
-                    out.contains("code equal]") && !out.contains("code different]") && !out.contains("Semilla added"),
-                    "{out}"
-                );
-                let out = run(repo, &["verify"], 0);
-                assert!(!out.contains("added for a joint state") && !out.contains("features fast"), "{out}");
-                run(repo, &["undo"], 0);
-                write(repo, "crates/shop-core/src/lib.rs", &base); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(
-                    repo,
-                    &base.replace(
-                        "amount * rate / 100\n}\n\npub fn scaled",
-                        "return amount * rate / 100;\n}\n\npub fn scaled",
-                    ),
-                    "    in fn percent { replace { amount * rate / 100 } => { return amount * rate / 100; } }",
-                );
-                assert!(
-                    out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference")
-                        && !out.contains("added for a joint state")
-                        && !out.contains("features fast"),
-                    "{out}"
-                ); }
-            replace { write(
-                    repo,
-                    "crates/shop-core/src/lib.rs",
-                    &format!("{base}pub fn one(a: u64) -> u64 {{\n    a as TA as u64\n}}\n"),
-                );
-                let out = run(repo, &["step", "probe"], 0);
-                assert!(
-                    out.contains("code equal]") && !out.contains("code different]") && !out.contains(CONFIG_NOTE) && !out.contains("Semilla added"),
-                    "{out}"
-                );
-                run(repo, &["undo"], 0); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(
-                    repo,
-                    &format!("{base}pub fn one(a: u64) -> u64 {{\n    a as TA as u64\n}}\n"),
-                    "    in fn one { inline let b }",
-                );
-                assert!(
-                    out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") && !out.contains("added for a joint state"),
-                    "{out}"
-                ); }
-            replace { write(repo, "crates/shop-core/src/lib.rs", &honest);
-                let out = run(repo, &["step", "probe"], 0);
-                assert!(
-                    out.contains("code equal]") && !out.contains("code different]") && !out.contains(CONFIG_NOTE) && !out.contains("Semilla added"),
-                    "{out}"
-                );
-                run(repo, &["undo"], 0);
-                write(repo, "crates/shop-core/src/lib.rs", &drop);
-                let out = run(repo, &["step", "probe"], 0);
-                assert!(
-                    out.contains("[semantics · code different]")
-                        && out.contains("; different in `dev, features fast`, `release, features fast`")
-                        && !out.contains("code equal]")
-                        && !out.contains("Semilla added"),
-                    "{out}"
-                ); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &honest, honest_statement);
-                assert!(
-                    out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") && !out.contains("added for a joint state"),
-                    "{out}"
-                );
-                let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &drop, drop_statement);
-                assert!(
-                    out.contains("[1] 1 body: 0 with equal compiled code, 1 with a compiled difference")
-                        && out.contains("MIR changes in dev, features fast, release, features fast; equivalent in ")
-                        && !out.contains("added for a joint state"),
-                    "{out}"
-                ); }
+            replace { write(repo, "crates/shop-core/src/lib.rs", &base.replace("amount * rate / 100\n}\n\npub fn scaled", "return amount * rate / 100;\n}\n\npub fn scaled")); let out = run(repo, &["step", "probe"], 0); assert!(…); let out = run(repo, &["verify"], 0); assert!(…); run(repo, &["undo"], 0); write(repo, "crates/shop-core/src/lib.rs", &base); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &base.replace("amount * rate / 100\n}\n\npub fn scaled", "return amount * rate / 100;\n}\n\npub fn scaled"), "    in fn percent { replace { amount * rate / 100 } => { return amount * rate / 100; } }"); assert!(out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") && !out.contains("added for a joint state") && !out.contains("features fast"), "{out}"); }
+            replace { write(repo, "crates/shop-core/src/lib.rs", &format!("{base}pub fn one(a: u64) -> u64 {{\n    a as TA as u64\n}}\n")); let out = run(repo, &["step", "probe"], 0); assert!(…); run(repo, &["undo"], 0); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &format!("{base}pub fn one(a: u64) -> u64 {{\n    a as TA as u64\n}}\n"), "    in fn one { inline let b }"); assert!(out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") && !out.contains("added for a joint state"), "{out}"); }
+            replace { write(repo, "crates/shop-core/src/lib.rs", &honest); let out = run(repo, &["step", "probe"], 0); assert!(…); run(repo, &["undo"], 0); write(repo, "crates/shop-core/src/lib.rs", &drop); let out = run(repo, &["step", "probe"], 0); assert!(…); } => { let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &honest, honest_statement); assert!(out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") && !out.contains("added for a joint state"), "{out}"); let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &drop, drop_statement); assert!(out.contains("[1] 1 body: 0 with equal compiled code, 1 with a compiled difference") && out.contains("MIR changes in dev, features fast, release, features fast; equivalent in ") && !out.contains("added for a joint state"), "{out}"); }
         }
         in fn joint_state_outputs {
             replace { first.contains(mark) && first.contains("code equal]") && !first.contains("code different]") } => { first.contains(mark) && first.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") }
@@ -2419,26 +1919,10 @@ step "The tests of a doc test fence and of a file mode read the judgment of each
     file "crates/semilla/tests/e2e.rs" {
         in fn a_doc_test_fence_change_gives_no_indirect_fact {
             add { the_text_of_the_agent_intent(repo, "The example is a text block.", "    text \"```rust\" => \"```text\""); }
-            replace { // [R123-13] Rustdoc lists no doc test for a `text` block: the doc test goes away.
-                assert!(out.contains("doc test of `shop_core::unit::one` removed"), "{out}");
-                assert!(!out.contains("indirect change") && !out.contains("needs a reason"), "{out}"); } => { let out = run(repo, &["status", "--verbose", "--wait", "600"], 0);
-                assert!(
-                    out.contains("[1] no code: no pair of the statement is in Rust code")
-                        && out.contains("map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)"),
-                    "{out}"
-                ); }
+            replace { assert!(out.contains("doc test of `shop_core::unit::one` removed"), "{out}"); assert!(!out.contains("indirect change") && !out.contains("needs a reason"), "{out}"); } => { let out = run(repo, &["status", "--verbose", "--wait", "600"], 0); assert!(out.contains("[1] no code: no pair of the statement is in Rust code") …); }
             text "gives a fact with the compare result." => "gives a statement with the compare result."
             add { the_text_of_the_agent_intent(repo, "The check is different.", "    in fn one { replace { 1 == 1 } => { 2 == 2 } }"); }
-            replace { assert!(
-                    out.contains("[macro · code different]") && out.contains("affected bodies: shop_core::unit::one") && !out.contains("needs a reason"),
-                    "{out}"
-                ); } => { let out = run(repo, &["status", "--verbose", "--wait", "600"], 0);
-                assert!(
-                    out.contains("differs: `shop_core::unit::one` (crates/shop-core/src/unit.rs:8)")
-                        && out.contains("expansion changed `safety_assert!(2 == 2)`")
-                        && out.contains("map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)"),
-                    "{out}"
-                ); }
+            replace { assert!(out.contains("[macro · code different]") …); } => { let out = run(repo, &["status", "--verbose", "--wait", "600"], 0); assert!(out.contains("differs: `shop_core::unit::one` (crates/shop-core/src/unit.rs:8)") …); }
         }
         add { #[ignore = "a tree step shows no line for the mode change of a file"] }
         in fn a_file_mode_change_has_no_affected_bodies {
@@ -2701,33 +2185,7 @@ step "The test of the macro expansions steps with tree intent files from a setup
             move { run(repo, &["step", "probe"], 0); } => { a_changed_expansion_probe(repo); } to fn a_changed_expansion_probe {
                 add { write(repo, ".semilla/intent/step.intent", …); }
             }
-            replace { assert!(out.contains("expansion: `fee!(v)` at `shop_core::price/tail` (crates/shop-core/src/lib.rs:6): expansion changed: changed literal `10` → `12` at `expansion/lhs/rhs` [semantics]"), "{out}");
-                assert!(out.contains("expansion: derived `PartialEq` of `shop_core::Point`: expansion changed: changed expression `self.x == other.x` → `self.x == other.x && self.y == other.y`"), "{out}");
-                // R63.3-7: `status --verbose` lists each call with its result, its facts, and its cause.
-                // R65.2-2: the equal expansions of the crate (also of the standard library) are a count.
-                assert!(out.contains("  expansions: 2 changed, 2 equal\n"), "{out}");
-                assert!(
-                    out.contains("      cause: from `macro_rules! base` (crates/shop-core/src/lib.rs:3)\n"),
-                    "{out}"
-                );
-                // R63.3-9: the line of the body that holds the call, with its graph and its equivalence.
-                assert!(
-                    out.contains("      body: shop_core::price (crates/shop-core/src/lib.rs:6): same structure: 2 changed checks"),
-                    "{out}"
-                ); } => { assert!(
-                    out.contains("expansion changed `fee!(v)` (crates/shop-core/src/lib.rs:6): changed literal `10` → `12` at `expansion/lhs/rhs` [semantics]"),
-                    "{out}"
-                );
-                assert!(
-                    out.contains("expansion changed `derive `PartialEq`` (crates/shop-core/src/lib.rs:8): "),
-                    "{out}"
-                );
-                // R63.3-7, R63.3-9: the body that holds the call, with its cause (the statement of the
-                // definition), its graph, and its equivalence.
-                assert!(
-                    out.contains("indirect: `shop_core::price` (crates/shop-core/src/lib.rs:6): possible cause [2] (the expansion of a macro call); same structure: 2 changed checks"),
-                    "{out}"
-                ); }
+            replace { assert!($..a); assert!($..b); assert!(out.contains("  expansions: 2 changed, 2 equal\n"), "{out}"); assert!($..c); assert!($..d); } => { assert!(…); assert!(…); assert!(out.contains("indirect: `shop_core::price` (crates/shop-core/src/lib.rs:6): possible cause [2] (the expansion of a macro call); same structure: 2 changed checks"), "{out}"); }
         }
         // The new ignored test keeps the section of the review that a tree step does not print.
         add fn a_changed_expansion_has_a_section_of_the_review
@@ -2753,25 +2211,7 @@ step "The test of the full text commands steps with a tree intent file from a se
             remove { let env = []; let (code, out) = run_env(repo, &["step", "two"], &env); assert_eq!(code, 0, "{out}"); assert!(full_text_commands(&out).is_empty(), "a short output names no command:\n{out}"); }
             replace { run_env(repo, &["expand", "--step", "3"], &env) } => { run_env(repo, &["expand", "--step", "3"], &[]) }
             replace { let (code, full) = run_env(repo, &["expand", "--step", "0"], &env); assert_eq!(code, 0, "{full}"); let full = full …; assert!(full.starts_with("step 0  \"two\"\n") && full.contains("changed literal `1` → `2`"), "{full}"); } => { let full = run(repo, &["expand", "--step", "0"], 0); assert!(a_full_text_command_heads(&full) == ["step 0  \"two\""] && full.contains("replace { 1 } => { 2 }"), "{full}"); }
-            replace { let (code, rejected) = run_env(repo, &["step", "three", "--same", "rename shop_core::one => shop_core::zzz"], &env);
-                assert_eq!(code, 1, "{rejected}");
-                let (_, text) = run_env(repo, &["expand", "--step", "1"], &env);
-                assert!(text.contains("✗ a1 same: rename shop_core::one => shop_core::zzz"), "{text}");
-                let (code, stored) = run_env(repo, &["step", "three"], &env);
-                assert_eq!(code, 0, "{stored}");
-                let (_, text) = run_env(repo, &["expand", "--step", "1"], &env);
-                let text = text
-                    .split_once('\n')
-                    .filter(|(first, _)| first.trim_start().starts_with("checked configurations (target `"))
-                    .map(|(_, rest)| rest.to_string())
-                    .unwrap_or(text);
-                assert!(text.starts_with("step 1  \"three\"\n") && !text.contains("✗ a1"), "{text}"); } => { write(repo, ".semilla/intent/step.intent", &a_full_text_command_intent(2, 3));
-                run(repo, &["step", "three"], 0);
-                let text = run(repo, &["expand", "--step", "1"], 0);
-                assert!(
-                    a_full_text_command_heads(&text) == ["step 1  \"three\""] && text.contains("replace { 2 } => { 3 }"),
-                    "{text}"
-                ); }
+            replace { let (code, rejected) = run_env(repo, &["step", "three", "--same", "rename shop_core::one => shop_core::zzz"], &env); … assert!(text.starts_with("step 1  \"three\"\n") && !text.contains("✗ a1"), "{text}"); } => { write(repo, ".semilla/intent/step.intent", &a_full_text_command_intent(2, 3)); run(repo, &["step", "three"], 0); let text = run(repo, &["expand", "--step", "1"], 0); assert!(a_full_text_command_heads(&text) == ["step 1  \"three\""] && text.contains("replace { 2 } => { 3 }"), "{text}"); }
         }
         // The new ignored test: after a rejected step, the text of the next step number has the tree intent file.
         add fn a_full_text_command_after_a_rejected_step_has_the_tree_intent_file

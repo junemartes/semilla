@@ -25,17 +25,7 @@ step "Above the align limit, the line diff of the view uses the split of the tex
         add { use crate::textdiff::TextDiff; }
         in fn ops_by {
             // `ids` of the trimmed lines, `lines` of the two sides, then the split with the equality of the view.
-            replace { Vec::new() } => { let mut ids: BTreeMap<&str, usize> = BTreeMap::new();
-                let lines: Vec<usize> = mid_a
-                    .iter()
-                    .chain(mid_b)
-                    .map(|line| {
-                        let next = ids.len();
-                        *ids.entry(line.trim()).or_insert(next)
-                    })
-                    .collect();
-                let (ia, ib) = lines.split_at(mid_a.len());
-                TextDiff::matched_by(ia, ib, |i, j| eq(head + i, head + j)) }
+            replace { Vec::new() } => { let mut ids … TextDiff::matched_by(ia, ib, |i, j| eq(head + i, head + j)) }
         }
     }
 }
@@ -47,13 +37,7 @@ step "A changed pair also takes the statements that write or remove only its own
             rename local own => texts
             move { let els = …; } to fn own_spans
             move { let el = &els.list[i]; let children … .collect(); } to fn own_spans
-            replace { src.tokens
-                .comments
-                .iter()
-                .filter(|c| el.start <= c.start && c.end <= el.end && !children.iter().any(|(a, b)| *a <= c.start && c.end <= *b))
-                .map(|c| c.text.clone()) } => { Plan::own_spans(pairs, (old, file, i), src.tokens.comments.iter().map(|c| (c.start, c.end)))
-                .into_iter()
-                .map(|k| src.tokens.comments[k].text.clone()) }
+            replace { src.tokens.comments.iter().filter(…).map(|c| c.text.clone()) } => { Plan::own_spans(pairs, (old, file, i), src.tokens.comments.iter().map(|c| (c.start, c.end))).into_iter().map(|k| src.tokens.comments[k].text.clone()) }
         }
         in fn stmts_of {
             // `token_stmts` write or remove a token of the pair; `units`, `removed_units`, `made_units` give the statements of its own comment units; `comment_only` keeps the others.
@@ -94,20 +78,7 @@ step "`ReviewPlace::side` is the one constructor of the place of removed or new 
         replace { $t { kind: crate::viewdata::PlaceKind::Removed, old: Some($p), new: None, } } => { $t::side($p, true) }
     }
     file "crates/semilla-transform/src/viewunit.rs" {
-        replace { let at = Some(self.place(run, old));
-            let place = if old {
-                ReviewPlace {
-                    kind: PlaceKind::Removed,
-                    old: at,
-                    new: None,
-                }
-            } else {
-                ReviewPlace {
-                    kind: PlaceKind::Added,
-                    old: None,
-                    new: at,
-                }
-            }; } => { let place = ReviewPlace::side(self.place(run, old), old); }
+        replace { let at = Some($p); let place = if old { … } else { … }; } => { let place = ReviewPlace::side($p, old); }
     }
     file "crates/semilla-transform/src/viewmove.rs" {
         replace { let word = if $k { "moved" } else { "copied" }; } => { let moved = $k; }

@@ -37,44 +37,10 @@ step "The stored form of a step holds the review data of the library for each fo
         doc fn review_lines in impl { TreeForm }
         in mod tests {
             replace { $t { $..a view: Vec::new(), } } => { $t { $..a ..TreeForm::default() } }
-            replace { /// A view of the library with two steps, a scope, and a statement on two lines.
-                const VIEW: &str = "review: 1 files; 3 statements\nflags: none\n\ncontents:\nstep \"One.\"\n  [1] rewrite { 2 } => { 3 }  (changed -1 +1)\nstep \"Two.\"\n  [2] replace { a } => {\n  [3] add fn b  (new 1)\n\nstep \"One.\"\n  [1] rewrite { 2 } => { 3 }\n      src/lib.rs:2 -> 2 fn a\n      -    2  x(2)\n      +    2  x(3)\n\nstep \"Two.\"\n  file \"src/lib.rs\"\n    [2] replace { a } => {\n            b\n        }\n        src/lib.rs:4 -> 4 fn c\n        -    4  a\n        +    4  b\n    [3] add fn b\n        + src/lib.rs:6 fn b\n        +    6  fn b() {}\n"; } => { /// A stored statement with its print and one line of code.
-                fn statement(number: usize, step: Option<&str>, print: &[&str]) -> crate::treereview::StatementReview {
-                    crate::treereview::StatementReview {
-                        number,
-                        step: step.map(str::to_string),
-                        indent: 6,
-                        print: print.iter().map(|line| (*line).to_string()).collect(),
-                        ..Default::default()
-                    }
-                } }
+            replace { const VIEW: &str = …; } => { fn statement … }
             rename fn the_view_is_cut_at_each_statement_and_keeps_each_line => the_review_puts_the_judgment_and_the_notes_under_the_print_of_each_statement
             in fn the_view_is_cut_at_each_statement_and_keeps_each_line {
-                replace { let frame = &VIEW[..=VIEW.find("\n\nstep \"One.\"\n  [1] rewrite { 2 } => { 3 }\n      src").unwrap_or(0)];
-                    let blocks = ViewBlock::cut(VIEW, frame);
-                    assert_eq!(blocks.iter().map(|block| block.number).collect::<Vec<_>>(), vec![1, 2, 3]);
-                    // Each line of the view after the frame is in one block, in its order.
-                    let joined: Vec<&str> = blocks
-                        .iter()
-                        .flat_map(|block| block.before.iter().chain(&block.lines))
-                        .map(String::as_str)
-                        .collect();
-                    assert_eq!(joined, VIEW.lines().skip(frame.lines().count()).collect::<Vec<_>>());
-                    assert_eq!(blocks[1].before, vec!["", "step \"Two.\"", "  file \"src/lib.rs\""]);
-                    assert_eq!((blocks[1].indent(), blocks[1].head()), (8, "replace { a } => {"));
-                    assert_eq!(blocks[1].under()[..3], ["    b".to_string(), "}".into(), "src/lib.rs:4 -> 4 fn c".into()]);
-                    assert_eq!(blocks[2].under(), vec!["+ src/lib.rs:6 fn b", "+    6  fn b() {}"]); } => { use crate::treereview::{FoldReview, Folds, Review, ReviewNote};
-                    let removed = FoldReview {
-                        statements: vec![
-                            statement(
-                                1,
-                                Some("One."),
-                                &["", "step \"One.\"", "  [1] rewrite { 2 } => { 3 }", "      +    2  x(3)"],
-                            ),
-                            statement(2, None, &["  [2] add fn b", "      +    6  fn b() {}"]),
-                        ],
-                        ..FoldReview::default()
-                    }; }
+                replace { let frame = …; … assert_eq!(blocks[2].under(), …); } => { use crate::treereview::{FoldReview, Folds, Review, ReviewNote}; let removed = FoldReview { … }; }
                 replace { frame: frame.to_string(), view: blocks } => { frame: …, review: …, notes: …, notes_line: … }
                 add { assert_eq!(lines[..3], …); } after { let at = …; }
                 replace { assert_eq!(lines.first().map(String::as_str), Some("review: 1 files; 3 statements")); } => { assert!(at("      +    6  fn b() {}") < at("      note: hidden name: statement 2 (intent line 4): b"), "{lines:#?}"); }
@@ -110,11 +76,7 @@ step "The semilla binary fills the stored review from the review data of the lib
         // The numbers of the statements come from the review data, not from the frame text.
         move fn numbers in impl { TreeStep<'_> } to impl { StoredReview<'_, '_> } in file "crates/semilla/src/app_treereview.rs" {
             replace { fn numbers(frame: &str) } => { pub(crate) fn numbers(&self) }
-            replace { let numbers: std::collections::BTreeSet<usize> = frame
-                    .lines()
-                    .filter_map(|line| line.trim_start().strip_prefix('[')?.split_once("] ")?.0.parse().ok())
-                    .collect(); } => { let data = self.verdict.review_data(ViewFold::default()).unwrap_or_default();
-                let numbers: std::collections::BTreeSet<usize> = data.steps.iter().flat_map(|step| &step.statements).map(|stmt| stmt.number).collect(); }
+            replace { let numbers: std::collections::BTreeSet<usize> = frame.lines().filter_map(…).collect(); } => { let data = …; let numbers: std::collections::BTreeSet<usize> = …; }
             doc fn numbers
         }
     }
@@ -219,9 +181,7 @@ step "The Markdown and the HTML report print the review of each statement from t
             remove { let head: Vec<&str> = …; }
             replace { head.join("\n").trim_end() } => { &self.head().join("\n") }
             replace { self.form.frame.lines() … .for_each(|line| self.contents_line(out, line)); } => { out.push_str(&self.contents().iter().map(Contents::markdown).collect::<String>()); }
-            replace { for block in &self.form.view {
-                    self.statement(out, block, self.form.judgment_of(block.number));
-                } } => { self.form.statements_view().iter().for_each(|statement| self.statement(out, statement)); }
+            replace { for block in &self.form.view { … } } => { self.form.statements_view().iter().for_each(|statement| self.statement(out, statement)); }
             inline let tail
         }
         remove fn contents_line
@@ -232,23 +192,7 @@ step "The Markdown and the HTML report print the review of each statement from t
             rewrite { block.number } => { statement.number }
             replace { block.head() } => { statement.title() }
             add { if statement.head.len() > 1 { … } if statement.new_file() { … } } after { let _ = writeln!(out, "#### {}\n", …); }
-            replace { let under = block.under();
-                if !under.is_empty() {
-                    out.push_str(&fence("diff", &under.join("\n"), ""));
-                    out.push('\n');
-                } } => { let lines: Vec<&str> = statement.lines.iter().map(|row| row.print.as_str()).collect();
-                if !lines.is_empty() {
-                    let diff = fence("diff", &lines.join("\n"), "");
-                    let _ = if statement.new_file() {
-                        writeln!(
-                            out,
-                            "<details>\n<summary>{} lines of the new file</summary>\n\n{diff}\n</details>\n",
-                            lines.len()
-                        )
-                    } else {
-                        writeln!(out, "{diff}")
-                    };
-                } }
+            replace { let under = block.under(); if !under.is_empty() { … } } => { let lines: Vec<&str> = …; if !lines.is_empty() { … } }
             replace { if let Some(judgment) = judgment } => { if let Some(judgment) = self.form.judgment_of(statement.number) }
             add { self.form.notes_of(Some(statement.number)).for_each(|note| { … }); out.push('\n'); } after { if let Some(judgment) = judgment { … } }
         }

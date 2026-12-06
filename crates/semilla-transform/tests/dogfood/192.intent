@@ -85,14 +85,7 @@ step "[R140-1] Under a step with a tree intent file, the pairs of the file pair 
         in fn places in impl { TreeStep<'_> } {
             text "of a pair that is not kept." => "of a pair."
             replace { Option<PairPlaces> } => { PairPlaces }
-            replace { (pair.kind != semilla_transform::PairKind::Kept && !statements.is_empty()).then(|| PairPlaces {
-                    statements,
-                    places: side(true, &pair.old).into_iter().chain(side(false, &pair.new)).collect(),
-                }) } => { PairPlaces {
-                    statements,
-                    places: side(true, &pair.old).into_iter().chain(side(false, &pair.new)).collect(),
-                    copy: pair.kind == semilla_transform::PairKind::Copied,
-                } }
+            rewrite { ($..c).then(|| PairPlaces { $..f }) } => { PairPlaces { $..f, copy: pair.kind == semilla_transform::PairKind::Copied } }
         }
         in impl { TreeStep<'_> } {
             // [R141-5] A pair inside the new places of a copy is a pair of the copy.
@@ -168,14 +161,7 @@ step "[R140-2] The judgment of a statement names its bodies: the equal ones with
             rewrite { $r.map(|number| $b) } => { $r.map(|&number| $b) }
             replace { compare: self.compare(number) } => { code: coded.contains(&number) }
             add { equal: equal … } after { compare: self.compare(number) }
-            replace { let line = lines.get(difference.body.as_str()).map_or_default(|line| format!(": {line}"));
-                format!("`{}` ({}){line}", difference.body, difference.place) } => { let details = flow.get(difference.body.as_str()).map_or(&[][..], |body| body.details.as_slice());
-                // The first detail line repeats the head of the graph line.
-                let more = details.iter().filter(|detail| !difference.line.starts_with(detail.as_str()));
-                std::iter::once(format!("`{}` ({}): {}", difference.body, difference.place, difference.line))
-                    .chain(more.map(|detail| format!("    {detail}")))
-                    .collect::<Vec<String>>()
-                    .join("\n") }
+            replace { let line = … ; format!( … ) } => { let details = … .join("\n") }
             remove { let bodies = self … ; }
         }
         in fn statements_at {
@@ -189,49 +175,9 @@ step "[R140-2] The judgment of a statement names its bodies: the equal ones with
             doc fn lines
         }
         in fn lines in impl { StatementJudgment } {
-            replace { let compare: Vec<String> = self
-                    .compare
-                    .iter()
-                    .map(|(name, count)| format!("{name} ({count} fact{})", if *count == 1 { "" } else { "s" }))
-                    .collect();
-                let compare = if compare.is_empty() {
-                    "no fact of the compiled level".to_string()
-                } else {
-                    compare.join(", ")
-                }; } => { let count = self.equal.len() + self.bodies.len(); }
-            replace { let head = if self.bodies.is_empty() {
-                    format!("  [{}] {compare}; no compiled difference in its bodies", self.number)
-                } else {
-                    format!(
-                        "  [{}] {compare}; compiled differences in {} bod{}:",
-                        self.number,
-                        self.bodies.len(),
-                        if self.bodies.len() == 1 { "y" } else { "ies" }
-                    )
-                }; } => { let head = match (self.code, count) {
-                    (false, _) => format!("  [{}] no code: no pair of the statement is in Rust code", self.number),
-                    (true, 0) => format!("  [{}] no body: no pair of the statement is in a body or holds one", self.number),
-                    (true, _) => format!(
-                        "  [{}] {count} bod{}: {} with equal compiled code, {} with a compiled difference",
-                        self.number,
-                        if count == 1 { "y" } else { "ies" },
-                        self.equal.len(),
-                        self.bodies.len()
-                    ),
-                }; }
-            replace { std::iter::once(head)
-                    .chain(self.bodies.iter().map(|body| format!("      {body}")))
-                    .collect() } => { let equal = self.equal.iter().map(|body| format!("      equal: {body}"));
-                let differs = self.bodies.iter().flat_map(|body| {
-                    let mut lines = body.lines();
-                    let first = lines.next().map(|line| format!("      differs: {line}"));
-                    first
-                        .into_iter()
-                        .chain(lines.map(|line| format!("      {line}")))
-                        .collect::<Vec<String>>()
-                });
-                let notes = self.notes.iter().map(|note| format!("      {note}"));
-                std::iter::once(head).chain(equal).chain(differs).chain(notes).collect() }
+            replace { let compare: … ; let compare = … ; } => { let count = self.equal.len() + self.bodies.len(); }
+            replace { let head = … ; } => { let head = match (self.code, count) { … }; }
+            replace { std::iter::once(head) … .collect() } => { let equal = … ; let differs = … ; let notes = … ; std::iter::once(head).chain(equal).chain(differs).chain(notes).collect() }
         }
         in fn line in impl { TreeDifference } {
             replace { "  indirect: `{}` ({}): possible cause {} ({})" } => { "  indirect: `{}` ({}): possible cause {} ({}){}" }
@@ -240,20 +186,7 @@ step "[R140-2] The judgment of a statement names its bodies: the equal ones with
         in fn each_compiled_difference_goes_to_the_statement_with_a_pair_in_its_body {
             add { equal: vec![ … ] }
             remove { assert_eq!(judgment.statements[0].compare, … ); assert_eq!(judgment.statements[1].compare, … ); }
-            replace { assert!(
-                    text.iter()
-                        .any(|line| line == "  [2] code equal (1 fact); no compiled difference in its bodies"),
-                    "{text:?}"
-                ); } => { let wanted = [
-                    "  [1] 1 body: 0 with equal compiled code, 1 with a compiled difference",
-                    "  [2] 1 body: 1 with equal compiled code, 0 with a compiled difference",
-                    "      equal: `shop::kept` (src/lib.rs:8): equal MIR text at n1 after rename-map",
-                    "  [3] no body: no pair of the statement is in a body or holds one",
-                    "  [5] no code: no pair of the statement is in Rust code",
-                ];
-                assert!(wanted.iter().all(|line| text.iter().any(|found| found == line)), "{text:?}");
-                // Negative: no line counts facts.
-                assert!(!text.iter().any(|line| line.contains(" fact")), "{text:?}"); }
+            replace { assert!( text.iter() .any(|line| line == "  [2] code equal (1 fact); no compiled difference in its bodies"), "{text:?}" ); } => { let wanted = … ; assert!(wanted … ); assert!(!text … ); }
         }
         in fn each_compiled_difference_goes_to_the_statement_with_a_pair_in_its_body {
             add { statements: &[1, 2, 3, 4, 5] }
@@ -314,17 +247,7 @@ step "[R141-1] Each pair of bodies of the compare is recorded with its verdict, 
         add type PairResults
         in fn compiled_problems {
             doc fn compiled_problems
-            replace { let (tree, typed) = (TreeCase::tree_set(&with), TreeCase::plain_set(&without));
-                if tree == typed {
-                    return Ok(Vec::new());
-                }
-                Ok(vec![format!(
-                    "the compiled level depends on the form of the intent file:\n  with the tree intent file: {tree:?}\n  with no intent file: {typed:?}"
-                )]) } => { let step = |json: &serde_json::Value, pointer: &str| json["steps"][0].pointer(pointer).cloned().unwrap_or_default();
-                Ok(TreeCase::pair_problems(
-                    &step(&with, "/tree/judgment/pairs"),
-                    &step(&without, "/compiled/pairs"),
-                )) }
+            replace { let (tree, typed) = … ; if tree == typed { … } Ok(vec![ … ]) } => { let step = … ; Ok(TreeCase::pair_problems( … )) }
         }
         remove fn text
         remove fn tree_set
@@ -344,21 +267,7 @@ step "[R141-2] An indirect difference takes the statements of its own entries, a
         in fn causes {
             doc fn causes
             replace { let (mut statements, mut open) = (BTreeSet::new(), Vec::new()); } => { let mut statements = self.entries.get(difference.body.as_str()).cloned().unwrap_or_default(); let mut open = Vec::new(); }
-            replace { let direct = self.direct.get(name).cloned().unwrap_or_default();
-                match (direct.is_empty(), cause.named.is_empty()) {
-                    (false, _) => statements.extend(direct),
-                    (true, true) => open.push(*cause),
-                    (true, false) => work.extend(cause.named.iter().map(String::as_str)),
-                } } => { if let Some(direct) = self.direct.get(name).filter(|direct| !direct.is_empty()) {
-                    statements.extend(direct.iter().copied());
-                    continue;
-                }
-                let entries = self.entries.get(name).cloned().unwrap_or_default();
-                if entries.is_empty() && cause.named.is_empty() {
-                    open.push(*cause);
-                }
-                statements.extend(entries);
-                work.extend(cause.named.iter().map(String::as_str)); }
+            replace { let direct = … ; match (direct.is_empty(), cause.named.is_empty()) { … } } => { if let Some(direct) = … ; work.extend(cause.named.iter().map(String::as_str)); }
         }
         move fn difference in impl { Judge<'_> } to impl { Found<'a> } {
             remove { found: &Found }
@@ -423,7 +332,7 @@ step "[R141-3] The patterns of a case also apply to a tree step and to the text 
     file "crates/semilla/tests/casetree/mod.rs" {
         in fn has_paste {
             doc fn has_paste
-            replace { let before = line[..at].chars().next_back(); } => { let own = line[..at].trim().is_empty() || line[..at].ends_with('`'); }
+            replace { let before = … ; } => { let own = line[..at].trim().is_empty() || line[..at].ends_with('`'); }
             add { let rest = &line[at + 2 + name.len()..]; }
             replace { !before.is_some_and(|c| c.is_alphanumeric() || c == '_') } => { own }
             replace { line[at + 2 + name.len()..].starts_with('(') } => { TreeCase::statement_end(rest) }

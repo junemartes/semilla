@@ -15,12 +15,7 @@ step "Each pair that is not kept names its statements; a moved node that an inne
         replace { fn stmts_of } => { pub(crate) fn stmts_of }
         replace { fn carrier } => { pub(crate) fn carrier }
     }
-    file "crates/semilla-transform/src/tests_review.rs" {
-        in const PB_VIEW {
-            text "see [5]: src/util.rs:1\n" => "see [5]: src/util.rs:1-7\n"
-            text "see [5]: src/util.rs:5\n" => "see [5]: src/util.rs:1-7\n"
-        }
-    }
+    file "crates/semilla-transform/src/tests_review.rs" { replace const PB_VIEW }
 }
 
 step "A pair that differs only by a `,` at the end of a list is kept." {

@@ -104,14 +104,7 @@ step "The re-key of twins and of impls by their trait path text moves into the n
                     add { let input = self.input; … let phase = …; } before { let twins = …; }   // R144-9: a tree step re-keys no item
                     rewrite { "the identity pairs of the trees" } => { phase }
                     replace { let twins = $e; } => { let (mut trees, listed) = match $e { … }; }
-                    replace { let input = match &twins {
-                            Some((before, after, _)) => &StepInput {
-                                step: input.step,
-                                before,
-                                after,
-                            },
-                            None => input,
-                        }; } => { let (before, after) = trees.as_ref().map_or((input.before, input.after), |(before, after)| (before, after)); }
+                    replace { let input = match &twins { … }; } => { let (before, after) = trees.as_ref().map_or((input.before, input.after), |(before, after)| (before, after)); }
                     move comment "Design 59, part C" to before { let input = match &twins { … }; }
                     rename local twin_moves => moves
                     replace { identity::twin_pairs(input.before, input.after) } => { identity::twin_pairs(before, after) }
@@ -122,20 +115,8 @@ step "The re-key of twins and of impls by their trait path text moves into the n
                 move comment "R70.2-1 (d)" to before { let input = match &twin_trees { … }; } {
                     comment "R70.2-1 (d)" => "// R70.2-1 (d): an impl keeps its key when the text of its trait path changes and the\n// compiler gives the same trait and self type."
                 }
-                replace { let input = match &twin_trees {
-                        Some((before, after)) => &StepInput {
-                            step: input.step,
-                            before,
-                            after,
-                        },
-                        None => input,
-                    }; } => { let (before, after) = trees.as_ref().map_or((input.before, input.after), |(before, after)| (before, after)); }
-                replace { // R70.2-1 (d): an impl keeps its key when the text of its trait path changes and the compiler
-                    // gives the same trait and self type.
-                    let trait_pairs = semilla_core::timing::phase("the identity pairs of the trees", || {
-                        identity::trait_path_pairs(input.before, input.after)
-                    }); } => { let trait_trees = semilla_core::timing::phase(phase, || identity::trait_path_pairs(before, after));
-                        (trait_trees.or(trees), moves) }   // the tail: an `add` of it here is false (see the notes)
+                replace { let input = match &twin_trees { … }; } => { let (before, after) = trees.as_ref().map_or((input.before, input.after), |(before, after)| (before, after)); }
+                replace { let trait_pairs = …; } => { let trait_trees = semilla_core::timing::phase(phase, || identity::trait_path_pairs(before, after)); (trait_trees.or(trees), moves) }   // the tail: an `add` of it here is false (see the notes)
             }
             replace { &trait_pairs } => { &rekeyed }
         }

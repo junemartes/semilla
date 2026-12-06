@@ -92,44 +92,8 @@ step "The oracle, the store, and the driver keep no list of the expanded items a
             remove { public: false, owner: String::new() }
             replace { Some((crate::pretty::ty(&value.self_ty).unwrap_or_else(|cause| crate::pretty::not_known(&cause)), &value.items,)) } => { Some(&value.items) }
             replace { Some((value.ident.to_string(), &value.items)) } => { Some(&value.items) }
-            replace { if let Some((owner, list)) = assoc {
-                    for inner in list.iter().filter(|inner| inner.span.from_expansion()) {
-                        let Some((file, line, col)) = place(tcx, inner.span) else { continue };
-                        let text = crate::pretty::assoc_item(inner).unwrap_or_else(|cause| crate::pretty::not_known(&cause));
-                        out.push((
-                            def_id(inner.id),
-                            MadeItem {
-                                file,
-                                line,
-                                col,
-                                expanded: true,
-                                module: module.to_string(),
-                                text,
-                                test: false,
-                                public: false,
-                                owner: owner.clone(),
-                            },
-                        ));
-                    }
-                } } => { let made = assoc.into_iter().flatten().filter(|inner| inner.span.from_expansion());
-                out.extend(made.filter_map(|inner| {
-                    let (file, line, col) = place(tcx, inner.span)?;
-                    Some((
-                        def_id(inner.id),
-                        MadeItem {
-                            file,
-                            line,
-                            col,
-                            test: false,
-                        },
-                    ))
-                })); }
-            replace { if let Some((name, inner)) = inner {
-                    let path = if module.is_empty() { name } else { format!("{module}::{name}") };
-                    walk(tcx, def_id, inner, &path, out);
-                } } => { if let ItemKind::Mod(_, _, ModKind::Loaded(inner, ..)) = &item.kind {
-                    walk(tcx, def_id, inner, out);
-                } }
+            replace { if let Some((owner, list)) = assoc { … } } => { let made = …; out.extend(…); }
+            replace { if let Some((name, inner)) = inner { … } } => { if let ItemKind::Mod(_, _, ModKind::Loaded(inner, ..)) = &item.kind { … } }
         }
         remove fn finish
     }
@@ -392,10 +356,7 @@ step "The new map `PairMap` holds the places of the pairs of the tree intent fil
 step "The graph compare and the reasons of a point pair use `PairMap`, also for a step with no pair." {
     file "crates/semilla-verify/src/flow/graphs.rs" {
         in struct BodyPass { rewrite { crate::mirmap::MirMap<$l> } => { crate::mirmap::PairMap<$l> } }
-        in let map { replace { match &outcome.report.tree_pairs {
-        Some(pairs) => crate::mirmap::MirMap::of_pairs(before, after, pairs),
-        None => crate::mirmap::MirMap::new(before, after),
-    } } => { crate::mirmap::PairMap::of_pairs(before, after, outcome.report.tree_pairs.as_ref().map_or(&[], |pairs| &pairs[..])) } }
+        in let map { replace { match &outcome.report.tree_pairs { … } } => { crate::mirmap::PairMap::of_pairs(before, after, outcome.report.tree_pairs.as_ref().map_or(&[], |pairs| &pairs[..])) } }
         remove { let tree = outcome.report.tree_pairs.is_some(); }
         remove { if tree }
     }

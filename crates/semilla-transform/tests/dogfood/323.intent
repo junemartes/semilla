@@ -107,9 +107,7 @@ step "A changed line prints under the first statement that changes a token of it
                 rewrite { $w.map($f).filter(|(_, stmts)| !stmts.is_empty()).collect() } => { $w.filter_map($f).unzip() }
                 add { let unit_stmts = … ; let printers: BTreeSet<usize> = … ; } after { let held = … ; }
                 // The line prints under the first statement that has a unit that holds it.
-                replace { let stmts = [both, held, own].into_iter().find(|set| !set.is_empty()).unwrap_or_default(); } => { let at = [printers, both, held.clone(), own.clone()].iter().find_map(first)?;
-                    let mut stmts = if own.is_empty() { held } else { own };
-                    stmts.insert(at); }
+                replace { let stmts = … ; } => { let at = … ; let mut stmts = … ; stmts.insert(at); }
                 wrap { (line.clone(), stmts) } => { Some(( … , (line.clone(), at))) }
             }
             remove { let target = … ; }
@@ -228,13 +226,7 @@ step "The corrections of the review: a site is a node of the tree, also when two
             replace { |$p| other.hi <= fit.hi && $b } => { |$p| { other.hi <= fit.hi && (other.lo, other.hi) != (fit.lo, fit.hi) && $b } }
         }
         in fn bind in impl { Matcher<'a> } {
-            replace { if let Some(old) = binds.iter().find(|bind| bind.name == *name).cloned() {
-                    return self.same(&old, at).and_then(|end| self.go(k + 1, end, binds));
-                } } => { let old = binds.iter().find(|bind| bind.name == *name).cloned();
-                let (ends, again) = match old {
-                    Some(old) => (self.same(&old, at).into_iter().collect(), true),
-                    None => (ends, false),
-                }; }
+            replace { if let Some(old) = $e { … } } => { let old = $e; let (ends, again) = match old { … }; }
             in stmt { binds.push … } { add { again, } after { hi: end, } }
         }
         in fn accepts in impl { Matcher<'a> } {

@@ -44,40 +44,7 @@ step "The judge of a step makes a body that a macro call makes indirect by the d
             doc fn notes
             replace { bodies: &[crate::causes::BodyPair] } => { compiled: &crate::causes::CompiledCauses }
             add { let bodies = &compiled.pairs; }
-            replace { let expansions = self
-                    .report
-                    .flow
-                    .iter()
-                    .flat_map(|flow| &flow.expansions)
-                    .filter(|site| site.result != "expansion equal")
-                    .map(|site| {
-                        let (file, line) = site.place.rsplit_once(':').unwrap_or((site.place.as_str(), "0"));
-                        let at = Lines {
-                            old: line.starts_with('-'),
-                            file: file.to_string(),
-                            first: line.trim_start_matches('-').parse().unwrap_or(0),
-                            last: line.trim_start_matches('-').parse().unwrap_or(0),
-                        };
-                        let facts = if site.facts.is_empty() {
-                            String::new()
-                        } else {
-                            format!(": {}", site.facts.join("; "))
-                        };
-                        (
-                            self.statements_at(&[at]),
-                            // The call in one pair of backticks: a call text in backticks loses its own
-                            // pair, a text with a code span inside it (`derive `Debug``) keeps it.
-                            format!(
-                                "{} `{}` ({}){facts}",
-                                site.result,
-                                site.call.strip_prefix('`').and_then(|call| call.strip_suffix('`')).unwrap_or(&site.call),
-                                site.place
-                            ),
-                        )
-                    }); } => { let calls = compiled.calls.iter().map(|call| {
-                    let statements: BTreeSet<usize> = call.direct.iter().map(|(statement, _)| *statement).collect();
-                    (statements, call.note(self.report.step))
-                }); }   // one note for each changed pair of calls under the statements of its direct changes
+            replace { let expansions = …; } => { let calls = …; }   // one note for each changed pair of calls under the statements of its direct changes
             replace { spotlights.chain(expansions) } => { spotlights.chain(calls) }
         }
         in fn a_spotlight_and_a_changed_expansion_show_under_the_statement_at_their_place {
@@ -146,22 +113,7 @@ step "The pass over the expanded code no longer parses the two texts of a change
             replace { &mut self } => { &self }
             remove { compare: … }
             rewrite { ($a, $b, false) } => { ($a, $b) }
-            replace {
-                let found = self
-                    .cache
-                    .entry([(old.module.clone(), old.text.clone()), (new.module.clone(), new.text.clone())])
-                    .or_insert_with(|| compare(old, new, &site.crate_name));
-                let doc_test = found.as_ref().is_ok_and(|list| list.iter().any(|(.., doc_test)| *doc_test));
-                let facts: Vec<String> = match found {
-                    Ok(list) if list.is_empty() => vec!["no fact: the two texts differ only in the layout".to_string()],
-                    // R63.9-8: a fact of the whole virtual file (`src/lib.rs: changed`) names
-                    // a file that the author does not have: the line gives the changed text.
-                    Ok(list) if list.iter().all(|(text, ..)| text.starts_with("src/lib.rs:")) => vec![changed_text(&old.text, &new.text)],
-                    Ok(list) => list.iter().map(|(text, category, _)| format!("{text} [{}]", category.name())).collect(),
-                    Err(error) => vec![format!("not compared: {error}"), changed_text(&old.text, &new.text)],
-                };
-                ("expansion changed", facts, doc_test)
-            } => { … ("expansion changed", vec![changed_text(&old.text, &new.text)]) }   // the changed part of the text, with no check on it
+            replace { let found = … ("expansion changed", facts, doc_test) } => { … ("expansion changed", vec![changed_text(&old.text, &new.text)]) }   // the changed part of the text, with no check on it
         }
     }
     file "crates/semilla-verify/src/lib.rs" {
@@ -291,30 +243,7 @@ step "The old call of a new call comes from `TokenOrigins::old_range`, the one s
         remove fn holder
         in fn partner {
             doc fn partner
-            replace { let olds: Vec<(String, (usize, usize))> = self
-                    .origins?
-                    .range(file, (*start, *end))
-                    .into_iter()
-                    .filter_map(|origin| match origin {
-                        TokenOrigin::Old { file, bytes } => Some((file, bytes)),
-                        TokenOrigin::Made(_) => None,
-                    })
-                    .collect();
-                let in_order = olds.windows(2).all(|two| two[0].0 == two[1].0 && two[0].1.1 <= two[1].1.0);
-                let holders: std::collections::BTreeSet<Option<usize>> = olds.iter().map(|(file, bytes)| sides[0].holder(file, *bytes)).collect();
-                match holders.into_iter().collect::<Vec<_>>().as_slice() {
-                    [Some(old)] if in_order => Some(*old),
-                    _ => None,
-                } } => { let olds: Vec<(usize, OldPlace)> = sides[0]
-                    .calls
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, call)| call.place.as_ref().map(|(at, from, to)| (index, (at.clone(), (*from, *to)))))
-                    .collect();
-                let places: Vec<OldPlace> = olds.iter().map(|(_, place)| place.clone()).collect();
-                let found = self.origins?.old_range(file, (*start, *end), &places)?;
-                let at = places.iter().position(|place| std::ptr::eq(place, found))?;
-                Some(olds[at].0) }
+            replace { let olds … match holders … { … } } => { let olds … Some(olds[at].0) }
         }
     }
 }

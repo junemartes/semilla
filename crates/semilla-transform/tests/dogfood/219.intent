@@ -132,10 +132,7 @@ step "Give the scope of an inner statement the plain comments above its site, an
         in fn site_place {
             comment "finds them." => "// A site that starts after the docs of its item holds them: an inner `doc` or `text`\n// finds them. The plain comments directly above the site belong to its node, so an\n// inner `comment` finds them too."
             add { let scope = Scope::of_range(src, src.docs_above(site.lo), site.hi); }
-            replace { old: Scope::of_range(src, src.docs_above(site.lo), site.hi) } => { old: Scope {
-                    outer: (src.lead(site.lo).min(scope.outer.0), scope.outer.1),
-                    ..scope
-                } }
+            replace { old: $e } => { old: Scope { outer: (src.lead(site.lo).min(scope.outer.0), scope.outer.1), ..scope } }
         }
     }
     file "crates/semilla-transform/src/carried.rs" {

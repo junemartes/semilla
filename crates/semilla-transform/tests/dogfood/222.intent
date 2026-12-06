@@ -63,11 +63,7 @@ step "A new form `move { EXPR } => { USE } to let NAME` moves an expression into
         add { ExtractLet { … } }
         add { | Op::ExtractLet { inner, .. } } after { Op::Extract { inner, .. } }
         // The form `move { E } => { U } to let N` fits each of the four sites of `self.word(next, "to")?` in `fn move_op`, so this edit is a `replace`.
-        replace { let (item, next) = self.scoped(self.word(next, "to")?)?; } => { let to = self.word(next, "to")?;
-            if self.is(to, "let") {
-                return self.move_to_let(old, call, to + 1);
-            }
-            let (item, next) = self.scoped(to)?; }
+        replace { let (item, next) = self.scoped(self.word(next, "to")?)?; } => { let to = self.word(next, "to")?; if self.is(to, "let") { … } let (item, next) = self.scoped(to)?; }
         add fn move_to_let
     }
     file "crates/semilla-transform/src/ops.rs" {

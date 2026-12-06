@@ -76,19 +76,9 @@ step "The two new rules make a statement coarse only when the check accepts a fi
         in fn run in impl { Checker<'_> } {
             add comment "// The count of the sites of each true statement." before { let true_ids … ; }
             replace { true_ids: std::collections::BTreeSet<usize> } => { sites: BTreeMap<usize, usize> }
-            replace { outcome
-                    .stmts
-                    .iter()
-                    .filter(|stmt| matches!(stmt.outcome, crate::eval::Outcome::Sites(_)))
-                    .map(|$keep1| stmt.id) } => { outcome
-                    .stmts
-                    .iter()
-                    .filter_map(|$keep1| match &stmt.outcome {
-                    crate::eval::Outcome::Sites(sites) => Some((stmt.id, sites.len())),
-                    crate::eval::Outcome::Fail(_) => None,
-                    }) }
+            replace { $s.filter(|$p| …).map(|stmt| stmt.id) } => { $s.filter_map(|$p| …) }
             add { let true_ids: BTreeSet<usize> = sites.keys().copied().collect(); } after { let true_ids … ; }
-            replace { let messages = self.messages(pairs, &checked.entries, (&budget, &true_ids)); } => { let answers = self.messages((pairs, &checked.entries), (&budget, &sites), &outcome, checked.pairs.is_some()); }
+            replace { let messages = …; } => { let answers = self.messages((pairs, &checked.entries), (&budget, &sites), &outcome, checked.pairs.is_some()); }
             replace { (text, _) } => { (text, accepted) }
             replace { &messages } => { &answers.coarse }
             add { notes: &answers.notes } after { coarse: &messages }

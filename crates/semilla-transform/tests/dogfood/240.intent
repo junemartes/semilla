@@ -49,17 +49,7 @@ step "`base_problem` takes `HEAD` as the commit of the work also when its tree d
 step "`check_tagged` and `check_head` of `TagRun` call `tree_difference` in place of the syntax diff, and their messages name the difference." {
     file "crates/semilla/src/app_tag.rs" {
         in fn check_tagged {
-            replace { let fits = self.parent_tree.as_ref() == Some(&set.base_tree) && {
-                    let (last, head) = (app.workspace(&set.head_tree)?, app.workspace(&self.tree)?);
-                    set.head_tree == self.tree || semilla_syntax::diff(&last, &head, &semilla_syntax::Renames::default()).is_empty()
-                }; } => { let difference = if self.parent_tree.as_ref() == Some(&set.base_tree) {
-                    match app.tree_difference(&set.head_tree, &self.tree)? {
-                        None => return Ok(()),
-                        Some(difference) => format!(" {difference}"),
-                    }
-                } else {
-                    String::new()
-                }; }
+            replace { let fits = $c && { … }; } => { let difference = if $c { match app.tree_difference(&set.head_tree, &self.tree)? { None => return Ok(()), Some(difference) => format!(" {difference}"), } } else { String::new() }; }
             remove { if fits { return Ok(()); } }
             text "then `semilla tag`." => "then `semilla tag`.{difference}"
         }
@@ -67,7 +57,7 @@ step "`check_tagged` and `check_head` of `TagRun` call `tree_difference` in plac
             remove { if set.head_tree == *tree { return Ok(()); } }
             remove { let (last, head) = … ; }
             replace { !semilla_syntax::diff(&last, &head, &semilla_syntax::Renames::default()).is_empty() } => { let Some(difference) = app.tree_difference(&set.head_tree, tree)? }
-            replace { (work == set.head_tree || semilla_syntax::diff(&last, &app.workspace(&work)?, &semilla_syntax::Renames::default()).is_empty()) } => { app.tree_difference(&set.head_tree, &work)?.is_none() }
+            replace { (work == set.head_tree || …) } => { app.tree_difference(&set.head_tree, &work)?.is_none() }
             text "then `semilla tag`." => "then `semilla tag`. {difference}"
         }
     }
