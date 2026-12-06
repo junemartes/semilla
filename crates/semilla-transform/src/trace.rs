@@ -74,6 +74,15 @@ pub(crate) type Image = Option<(String, usize)>;
 #[derive(Clone, Debug)]
 pub(crate) struct SiteHoles {
     pub(crate) stmt: usize,
+    /// The token range of the old site.
+    pub(crate) site: (usize, usize),
+    /// With a NEW that the check reads from the new tree: the old byte range above the site that
+    /// the edit takes away (the docs, the attributes, and the comments up to the first comment
+    /// that OLD writes).
+    pub(crate) lead: Option<(usize, usize)>,
+    /// With a NEW that the check reads from the new tree: the first byte of its new code and
+    /// the token range of the new site.
+    pub(crate) lead_new: Option<(usize, (usize, usize))>,
     pub(crate) old: (String, Vec<(usize, usize)>),
     pub(crate) new: Option<(String, Vec<(usize, usize)>)>,
     /// The token ranges of the runs `…` of OLD, in their order.

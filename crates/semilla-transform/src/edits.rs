@@ -687,15 +687,22 @@ impl Compose<'_> {
     }
 
     /// The added items that take the name of an old item that keeps it: no edit of a
-    /// different statement writes new text over the old name token.
+    /// different statement writes new text over the old name token or removes it (a `remove`
+    /// of the old item, in the same scope or in a different one, frees the name).
     fn taken(edits: &[&Edit]) -> BTreeMap<usize, String> {
+        let holds = |edit: &&Edit, (start, end): (usize, usize)| {
+            (edit.parts.iter()).any(|part| matches!(part, Part::Old(a, b) | Part::Copy(a, b) | Part::Export(a, b) if *a <= start && end <= *b))
+        };
+        // An edit with no parts takes the old name away; the name stays when an edit carries it.
+        let gone = |range: (usize, usize)| !edits.iter().any(|edit| holds(edit, range));
         let renamed = |stmt: usize, (start, end): (usize, usize)| {
             edits.iter().any(|edit| {
-                let kept = edit
-                    .parts
-                    .iter()
-                    .any(|part| matches!(part, Part::Old(a, b) | Part::Copy(a, b) | Part::Export(a, b) if *a <= start && end <= *b));
-                edit.stmt != stmt && edit.start <= start && end <= edit.end && !edit.parts.is_empty() && !kept
+                let over = edit.stmt != stmt && edit.start <= start && end <= edit.end;
+                over && if edit.parts.is_empty() {
+                    gone((start, end))
+                } else {
+                    !holds(edit, (start, end))
+                }
             })
         };
         edits

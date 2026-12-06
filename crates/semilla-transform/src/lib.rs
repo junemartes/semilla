@@ -279,4 +279,6 @@ mod tests_part46;
 mod tests_part46b;
 #[cfg(test)]
 mod tests_part46c;
+#[cfg(test)]
+mod tests_part47a;
 pub use notes::{Note, NoteRule};

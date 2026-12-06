@@ -145,10 +145,18 @@ impl Similar {
 
     /// The quality note `similar:` of a whole item or file that [`RULE`] does not refuse and
     /// whose best candidate at a different place or of the same name is above
-    /// [`crate::convert::SIMILAR_PERCENT`]; `None` for each other self.
+    /// [`crate::convert::SIMILAR_PERCENT`]; `None` for each other self. A candidate in the same
+    /// place gets no note: the pair is one answer `SIMILAR:`, on its added thing. A pair of a
+    /// removed and an added thing at a different place gets one note, on its added thing (the
+    /// measure is the same in the two directions).
     pub(crate) fn note(&self) -> Option<String> {
         let wide = matches!(self.group, "file" | "item") && self.refused(RULE).is_none();
-        let class = self.refused(Rule::Each).filter(|_| wide)?;
+        let base = crate::convert::SIMILAR_PERCENT;
+        let own = |class: &usize| *class == 2 || self.added;
+        let above = (1..CLASSES.len())
+            .filter(own)
+            .filter(|class| self.percent(*class).is_some_and(|percent| percent > base));
+        let class = above.rev().max_by_key(|class| self.percent(*class)).filter(|_| wide)?;
         Some(format!("note: similar: {}: a move, a rename, or a copy states it", self.head(class)?))
     }
 

@@ -311,19 +311,20 @@ impl Command {
         for hole in &holes {
             let text: String = hole.text.chars().take(160).collect();
             println!(
-                "statement {} {}: {} hole over a change at \"{}\" line {}: {} tokens, {} changed: `{text}`",
+                "statement {} {}: {} hole over a change at \"{}\" line {}: {} units, {} changed{}: `{text}`",
                 hole.stmt,
                 hole.kind,
                 if hole.old { "old" } else { "new" },
                 hole.at.0,
                 hole.at.1,
                 hole.tokens,
-                hole.changed
+                hole.changed,
+                if hole.comments { ", only comments differ" } else { "" }
             );
         }
         let stmts: std::collections::BTreeSet<usize> = holes.iter().map(|hole| hole.stmt).collect();
         println!(
-            "holes over a change: {} in {} statements, {} tokens",
+            "holes over a change: {} in {} statements, {} units",
             holes.len(),
             stmts.len(),
             holes.iter().map(|hole| hole.tokens).sum::<usize>()

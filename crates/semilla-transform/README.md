@@ -2745,6 +2745,24 @@ states.
   site inside the code of a later place of a repeated name is a part of that place. The order of
   the statements does not count: the token origins of the full apply give each token to one
   statement.
+- **The units under a hole:** the code under a hole is a list of units: its tokens (a doc
+  comment is a token) and its comment units (a plain comment, or a run of `//` lines), in their
+  order. A comment unit is under a run when it lies between the end of the token before the run
+  and the start of the token after it, inside the site. So a comment line or a doc line that
+  differs on the two sides makes a hole over a change, as a token does. With the lead (below),
+  this refuses no statement of the 92 dogfood rows, of the 7 open files, and of the 58 closed
+  files. The form of the converter writes a changed comment with the list element that it is
+  above (`replace { // One.⏎ c(4); } => { // Two.⏎ c(4); }`, ⏎ is a line break): the key of
+  a token of the form holds the comments before it, and a pair whose first tokens have
+  different comments before them is a list element.
+- **The lead:** a NEW that the check reads from the new tree takes the docs, the attributes,
+  and the comments above the new site in place of those above the old site. That code is one
+  more hole of the site, with no comment that the text of the statement writes:
+  `in fn a { replace { g(1); } => { … g(2); } }` over `// One.` to `// Two.` above `g(…)` is a
+  hole over a change.
+- **An empty side:** a `replace` or a `rewrite` with an empty side names one whole removed (or
+  added) thing, as a `remove` (or an `add`) does: `rewrite { g(…); } => { }` removes each site
+  whole, and its holes abbreviate the thing.
 - **A whole thing** (`add fn f`, `remove fn f`, `add file`, `remove file`, `add { … }` and
   `remove { … }` of whole elements, `replace fn f` and `replace item`): the statement names one
   whole new or removed thing; a `…` in it abbreviates the thing. Its guard is the similarity: a
@@ -2772,7 +2790,12 @@ states.
   constant `SIMILAR_PERCENT` (50, the choice of the user).
 - `note: similar: …` for a whole item or file that is more than 50 % similar to a removed or
   added thing at a different place, or to the element with the same name: a quality note, no
-  refusal (at a different place, most such pairs are code of the same idiom).
+  refusal (at a different place, most such pairs are code of the same idiom). A pair in the same
+  place gets no note (its added thing has the `SIMILAR:` answer), and a pair of a removed and
+  an added thing at a different place gets one note, on the added thing.
+- An inner statement in code that a run `…` of NEW reads from the new tree has no effect: its
+  answer names the outer statement that reads its NEW from the new tree and gives the form with
+  a named run (`replace { if c { $..b } } => { if !c { $..b } }`).
 - The result line gets `, N holes over a change` (the count of the holes) and `, N similar
   pairs at one place` (the count of the `SIMILAR:` answers); the verdict is `HOLE` or
   `SIMILAR` (the word of the first answer) when no statement is coarse. The `map:` line has `H

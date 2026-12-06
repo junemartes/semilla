@@ -13,6 +13,11 @@ spike-transform review    OLD_DIR NEW_DIR FILE     # each statement with its `//
 The statements state exactly the diff, and no code that did not change:
 - The written text that differs on the two sides is the change: `replace { g(1) } => { g(2) }`.
 - A hole (`…`, `$x`, `$..x`, `$keepN`) is code that stays: `replace { if c { $..b } } => { if !c { $..b } }`. A hole over code that goes or comes is refused with `HOLE:`; `convert` (or `refine`) writes its converted form when the tool has one (`convert --seconds N` bounds the trials).
+- A `…` of OLD over code that goes is a `HOLE:`: for `g(1)` to `g()`, `replace { g(…) } => { g() }` is refused; write `replace { g(1) } => { g() }`.
+- The k-th `…` of OLD pairs with the k-th `…` of NEW; a named hole that NEW does not use is a change: `replace { g($a, $b) } => { g($a) }` is a `HOLE:` over the code of `$b`.
+- A `…` of NEW is read from the new tree, with the docs and comments above the site, and takes no inner edit; a named run does: `replace { if c { $..b } } => { if !c { $..b } } add { z(); } after { a(); }`.
+- Comment lines and doc lines under a hole follow the same rule: `replace { x(); … g(1); } => { x(); … g(2); }` is a `HOLE:` when a comment between them changes; write it with its code: `replace { // One.⏎ g(1); } => { // Two.⏎ g(2); }` (⏎ is a line break).
+- An empty side names a whole thing, as `remove` does: `rewrite { g(…); } => { }` removes each site whole.
 - Written text that is equal on the two sides is explicit context, also between two changes: `replace { a(); b(1); c(); } => { a(); b(2); c(); }`.
 - A whole new or removed thing is named whole; a `…` in it abbreviates that thing: `add fn f`, `remove { let x = …; }`.
 - A thing that changes in place is a `replace` (or a `rename`), not a removal and an addition: a removed and an added thing in one place that are more than 50 % similar are refused with `SIMILAR:`.
@@ -81,7 +86,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
   result must have it between its neighbors of the new tree.
 - A visibility is named by its item or field: `add { pub } before { mod a; }`, `add { pub } before { f: u8 }`, `in mod a { remove { pub } }`. A variant that gets fields is `replace { V } => { V(u8) }`. A changed or twin neighbor does not fix the place of an `add` (also in code that a move fills): give `after { OLD }` (of equal new nodes, the one next to the anchor). With no anchor, `add { _ }` is false when its list has more such nodes than new ones. A run
   that moves into a fn takes a changed neighbor by index. A new neighbor needs a true statement.
-- `add fn level` is false when the old tree has `fn level` and no statement renames or moves it.
+- `add fn level` is false when the old tree has `fn level` and no statement renames, moves, or removes it.
 - A site inside an item that a statement adds whole is no site of an `add`. In a new file that
   moves fill, an `add` takes its place from the new tree; `in` and an anchor name a moved node by its new place.
 - A trait fn that the old tree declares with `;` takes a body: `add { { … } }` in its scope, or

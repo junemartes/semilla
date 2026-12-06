@@ -22,6 +22,13 @@
 //!   is context when its code is equal on the two sides, else it is a HOLE OVER A CHANGE. A run
 //!   with no partner, and a named hole of OLD that NEW does not use, hold code that changes. A
 //!   named hole that NEW uses carries its code: it is context.
+//! - The code under a hole is a list of UNITS: its tokens (a doc comment is a token) and its
+//!   comment units, in their order. A comment line under a hole counts as a token does.
+//! - A NEW that the check reads from the new tree takes the docs, the attributes, and the
+//!   comments above the new site in place of those above the old site: that code (the LEAD)
+//!   is one more hole, with no comment that the text of the statement writes.
+//! - A `replace` or a `rewrite` with an empty side names one whole removed (or added) thing: a
+//!   hole in it abbreviates the thing and is no hole over a change.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,10 +63,13 @@ pub struct HoleOverChange {
     pub kind: String,
     /// True for a hole of the old side.
     pub old: bool,
-    /// The count of the tokens under the hole.
+    /// The count of the units under the hole: the tokens and the comment units.
     pub tokens: usize,
-    /// The count of the tokens under the hole that the local diff does not pair.
+    /// The count of the units under the hole that the local diff does not pair.
     pub changed: usize,
+    /// True when only the comment lines and the doc lines under the hole differ on the two
+    /// sides: the other tokens are equal.
+    pub comments: bool,
     /// The file and the line (from 1) of the first token under the hole.
     pub at: (String, usize),
     /// The first and the last line (from 1) of the code under the hole.
@@ -116,7 +126,7 @@ impl StmtTokens<'_> {
             site.add_to(&mut local);
         }
         if let Some(kind) = sided {
-            local.over = self.over_holes((stmt.id, kind), (made, removed));
+            local.over = self.over_holes((stmt, kind), (made, removed));
         }
         local
     }
@@ -129,7 +139,11 @@ impl StmtTokens<'_> {
     /// named hole of OLD whose code goes (NEW does not use it) hold code that changes.
     /// A site of the statement inside a different site of it (`rewrite { f($a) } => { g($a) }`
     /// over `f(f(1))`) changes its own tokens: they are no code under a hole of the outer site.
-    fn over_holes(&self, (stmt, kind): (usize, &str), (made, removed): (&[At], &[At])) -> Vec<HoleOverChange> {
+    fn over_holes(&self, (statement, kind): (&Stmt, &str), (made, removed): (&[At], &[At])) -> Vec<HoleOverChange> {
+        if statement.op.one_side() {
+            return Vec::new();
+        }
+        let stmt = statement.id;
         let edits = self.edit_ranges(stmt);
         let nested = edits.iter().filter(|(file, lo, hi)| {
             let outer = |(to, a, b): &&(&String, usize, usize)| to == file && a <= lo && hi <= b && (a, b) != (lo, hi);
@@ -159,21 +173,36 @@ impl StmtTokens<'_> {
             removed.iter().filter(|at| !inner_old(at)).collect(),
             made.iter().filter(|at| !inner_new(at)).collect(),
         );
-        let holes = records.iter().flat_map(|holes| holes.pairs(&mine));
+        let under = Under {
+            stmt_tokens: self,
+            stmt,
+            mine,
+            written: Under::written(&statement.op),
+        };
+        let holes = records.iter().flat_map(|holes| under.pairs(holes));
         holes.flat_map(|pair| self.hole_over_change((stmt, kind), &pair)).collect()
     }
 
     /// The sides of one hole that hold code that changes: none when the code under the hole is
-    /// equal on the two sides. The count `changed` of a side is its tokens with no partner in one
+    /// equal on the two sides. The count `changed` of a side is its units with no partner in one
     /// longest common run of the two sides.
-    fn hole_over_change(&self, (stmt, kind): (usize, &str), (old, new): &(Vec<At>, Vec<At>)) -> Vec<HoleOverChange> {
-        let texts = |is_old: bool, side: &[At]| -> Vec<&str> { side.iter().map(|at| self.text_of(is_old, at)).collect() };
+    fn hole_over_change(&self, (stmt, kind): (usize, &str), (old, new): &(Vec<Unit>, Vec<Unit>)) -> Vec<HoleOverChange> {
+        let texts = |is_old: bool, side: &[Unit]| -> Vec<String> { side.iter().map(|unit| self.unit_text(is_old, unit)).collect() };
         let (old_texts, new_texts) = (texts(true, old), texts(false, new));
         if old_texts == new_texts {
             return Vec::new();
         }
-        let pairs = Align::pairs(&new_texts, &old_texts);
-        let side = |is_old: bool, all: &[At], texts: &[&str]| {
+        let code = |is_old: bool, side: &[Unit]| -> Vec<String> {
+            let code = side.iter().filter(|unit| !self.is_comment(is_old, unit));
+            code.map(|unit| self.unit_text(is_old, unit)).collect()
+        };
+        let comments = code(true, old) == code(false, new);
+        let (old_refs, new_refs): (Vec<&str>, Vec<&str>) = (
+            old_texts.iter().map(String::as_str).collect(),
+            new_texts.iter().map(String::as_str).collect(),
+        );
+        let pairs = Align::pairs(&new_refs, &old_refs);
+        let side = |is_old: bool, all: &[Unit], texts: &[&str]| {
             let changed = all.len() - pairs.len();
             (changed > 0).then(|| HoleOverChange {
                 stmt,
@@ -181,15 +210,39 @@ impl StmtTokens<'_> {
                 old: is_old,
                 tokens: all.len(),
                 changed,
-                at: self.line_of(is_old, &all[0]),
-                lines: (self.line_of(is_old, &all[0]).1, self.line_of(is_old, &all[all.len() - 1]).1),
+                comments,
+                at: self.unit_line(is_old, &all[0]),
+                lines: (self.unit_line(is_old, &all[0]).1, self.unit_line(is_old, &all[all.len() - 1]).1),
                 text: texts.join(" "),
             })
         };
-        [side(true, old, &old_texts), side(false, new, &new_texts)]
-            .into_iter()
-            .flatten()
-            .collect()
+        [side(true, old, &old_refs), side(false, new, &new_refs)].into_iter().flatten().collect()
+    }
+
+    /// The text of a unit: the text of a token, or the text of a comment unit with its spaces
+    /// cut to one.
+    fn unit_text(&self, old: bool, (comment, at): &Unit) -> String {
+        if !*comment {
+            return self.text_of(old, at).to_string();
+        }
+        let range = self.source(old, &at.0).and_then(|src| src.tokens.comment_units().get(at.1).copied());
+        let text = |(lo, hi): (usize, usize)| self.source(old, &at.0).map_or("", |src| &src.tokens.text[lo..hi]);
+        crate::pattern::Pattern::normal(range.map_or("", text))
+    }
+
+    /// True for a comment unit and for a doc comment token.
+    fn is_comment(&self, old: bool, (comment, at): &Unit) -> bool {
+        let doc = |src: &crate::source::Source| src.tokens.toks[at.1].class == crate::lex::Class::Doc;
+        *comment || self.source(old, &at.0).is_some_and(doc)
+    }
+
+    /// The file and the line (from 1) of a unit.
+    fn unit_line(&self, old: bool, (comment, at): &Unit) -> (String, usize) {
+        if !*comment {
+            return self.line_of(old, at);
+        }
+        let line = |src: &crate::source::Source| src.tokens.comment_units().get(at.1).map_or(0, |(lo, _)| src.tokens.line(*lo));
+        (at.0.clone(), self.source(old, &at.0).map_or(0, line))
     }
 
     /// The sites of a statement: the removed tokens of each edit and the made tokens between
@@ -253,30 +306,17 @@ impl StmtTokens<'_> {
     }
 }
 
-impl crate::trace::SiteHoles {
-    /// The holes of the site as the tokens under them on the two sides: the k-th run `…` of
-    /// OLD with the k-th run `…` of NEW, each run with no partner, and the first binding of each
-    /// named hole of OLD.
-    /// A token is under a hole only when the statement removes it (OLD) or makes it (NEW): `mine`.
-    fn pairs(&self, (removed, made): &(BTreeSet<&At>, BTreeSet<&At>)) -> Vec<(Vec<At>, Vec<At>)> {
-        let under = |file: &str, set: &BTreeSet<&At>, range: Option<&(usize, usize)>| -> Vec<At> {
-            let tokens = range.map_or(0..0, |(lo, hi)| *lo..*hi).map(|i| (file.to_string(), i));
-            tokens.filter(|at| set.contains(at)).collect()
-        };
-        let (old_file, new_file) = (self.old.0.as_str(), self.new.as_ref().map_or("", |(file, _)| file.as_str()));
-        let count = self.old_runs.len().max(self.new_runs.len());
-        let runs = (0..count).map(|k| {
-            (
-                under(old_file, removed, self.old_runs.get(k)),
-                under(new_file, made, self.new_runs.get(k)),
-            )
-        });
-        let named = self.old_named.iter().map(|range| (under(old_file, removed, Some(range)), Vec::new()));
-        runs.chain(named).collect()
-    }
-}
-
 impl Op {
+    /// True for a `replace` or a `rewrite` with an empty side: the statement names one whole
+    /// removed (or added) thing, as a `remove` (or an `add`) does, and a hole in it abbreviates
+    /// that thing.
+    fn one_side(&self) -> bool {
+        match self {
+            Op::Replace { old, new, .. } | Op::Rewrite { old, new, .. } => old.text.trim().is_empty() || new.text.trim().is_empty(),
+            _ => false,
+        }
+    }
+
     /// The kind of a statement with an old side and a new side that its text writes; `None`
     /// for each other statement.
     pub(crate) fn two_sided(&self) -> Option<&'static str> {
@@ -407,6 +447,144 @@ impl Site<'_, '_> {
                 local.middle += 1;
             }
         });
+    }
+}
+
+/// A unit of code under a hole: a token, or a comment unit (`true`: a plain comment or a run of
+/// `//` lines on lines that follow each other). A doc comment is a token.
+pub(crate) type Unit = (bool, At);
+
+/// The units that a statement removes (OLD) and makes (NEW), as the holes of its sites hold
+/// them (see "A hole is context" in `README.md`).
+struct Under<'c, 'a> {
+    stmt_tokens: &'c StmtTokens<'a>,
+    stmt: usize,
+    /// The removed and the made tokens of the statement, with no token of a nested site.
+    mine: (BTreeSet<&'c At>, BTreeSet<&'c At>),
+    /// The plain comments that OLD and NEW write, with their spaces cut to one.
+    written: (BTreeSet<String>, BTreeSet<String>),
+}
+
+impl Under<'_, '_> {
+    /// The plain comments that the two sides of a `replace` or a `rewrite` write.
+    fn written(op: &Op) -> (BTreeSet<String>, BTreeSet<String>) {
+        let comments = |block: &crate::intent::Block| -> BTreeSet<String> {
+            let src = crate::source::Source::parse(&block.text);
+            src.tokens
+                .comments
+                .iter()
+                .map(|comment| crate::pattern::Pattern::normal(&comment.text))
+                .collect()
+        };
+        match op {
+            Op::Replace { old, new, .. } | Op::Rewrite { old, new, .. } => (comments(old), comments(new)),
+            _ => (BTreeSet::new(), BTreeSet::new()),
+        }
+    }
+
+    /// The holes of the site as the units under them on the two sides: the k-th run `…` of OLD
+    /// with the k-th run `…` of NEW, each run with no partner, the first binding of each named
+    /// hole of OLD, and the LEAD: the code above the site that a NEW from the new tree takes in
+    /// place of the code above the old site. A unit is under a hole only when the statement
+    /// removes it (OLD) or makes it (NEW); a comment of the lead that the text writes is no
+    /// unit of it.
+    fn pairs(&self, holes: &crate::trace::SiteHoles) -> Vec<(Vec<Unit>, Vec<Unit>)> {
+        let (old_file, new_file) = (holes.old.0.as_str(), holes.new.as_ref().map_or("", |(file, _)| file.as_str()));
+        let new_site = holes.lead_new.map_or((0, 0), |(_, site)| site);
+        let count = holes.old_runs.len().max(holes.new_runs.len());
+        let runs = (0..count).map(|k| {
+            (
+                self.in_range((true, old_file), holes.old_runs.get(k), holes.site),
+                self.in_range((false, new_file), holes.new_runs.get(k), new_site),
+            )
+        });
+        let named = (holes.old_named.iter()).map(|range| (self.in_range((true, old_file), Some(range), holes.site), Vec::new()));
+        let src = |old: bool, file: &str| self.stmt_tokens.source(old, file);
+        let old_lead = holes
+            .lead
+            .zip(src(true, old_file))
+            .map(|((lo, _), src)| (lo, src.tokens.toks[holes.site.0].start));
+        let new_lead = holes
+            .lead_new
+            .zip(src(false, new_file))
+            .map(|((lo, site), src)| (lo, src.tokens.toks[site.0].start));
+        let lead = (old_lead.is_some() || new_lead.is_some()).then(|| {
+            (
+                self.in_bytes((true, old_file), old_lead.unwrap_or_default()),
+                self.in_bytes((false, new_file), new_lead.unwrap_or_default()),
+            )
+        });
+        runs.chain(named).chain(lead).collect()
+    }
+
+    /// The units of a token range of a site that the statement removes or makes: its tokens,
+    /// and the comment units in its bytes. The bytes of a range run from the end of the token
+    /// before it to the start of the token after it, inside the site.
+    fn in_range(&self, (old, file): (bool, &str), range: Option<&(usize, usize)>, (first, end): (usize, usize)) -> Vec<Unit> {
+        let (Some(&(lo, hi)), Some(src)) = (range, self.stmt_tokens.source(old, file)) else {
+            return Vec::new();
+        };
+        let toks = &src.tokens.toks;
+        let from = if lo > first { toks[lo - 1].end } else { toks[lo].start };
+        let to = if hi < end { toks[hi].start } else { toks[hi - 1].end };
+        self.units((old, file), (lo, hi), (from, to), false)
+    }
+
+    /// The units of a byte range that the statement removes or makes, with no comment that the
+    /// text writes.
+    fn in_bytes(&self, (old, file): (bool, &str), (from, to): (usize, usize)) -> Vec<Unit> {
+        let Some(src) = self.stmt_tokens.source(old, file) else {
+            return Vec::new();
+        };
+        let toks = &src.tokens.toks;
+        let (lo, hi) = (toks.partition_point(|tok| tok.start < from), toks.partition_point(|tok| tok.end <= to));
+        self.units((old, file), (lo, hi.max(lo)), (from, to), true)
+    }
+
+    /// The tokens `lo..hi` and the comment units of the bytes `from..to` that the statement
+    /// removes or makes, in their order.
+    fn units(&self, (old, file): (bool, &str), (lo, hi): (usize, usize), bytes: (usize, usize), written: bool) -> Vec<Unit> {
+        let Some(src) = self.stmt_tokens.source(old, file) else {
+            return Vec::new();
+        };
+        let mine = if old { &self.mine.0 } else { &self.mine.1 };
+        let tokens = (lo..hi).map(|i| (file.to_string(), i)).filter(|at| mine.contains(at));
+        let mut units: Vec<(usize, Unit)> = tokens.map(|at| (src.tokens.toks[at.1].start, (false, at))).collect();
+        units.extend(self.comments((old, file), bytes, written));
+        units.sort_by_key(|(start, _)| *start);
+        units.into_iter().map(|(_, unit)| unit).collect()
+    }
+
+    /// The comment units inside a byte range that the statement removes (OLD) or makes (NEW),
+    /// with their first byte; with `written` true, no unit whose comments the text writes.
+    fn comments(&self, (old, file): (bool, &str), (from, to): (usize, usize), written: bool) -> Vec<(usize, Unit)> {
+        let map = &self.stmt_tokens.pairs.map;
+        let Some(src) = self.stmt_tokens.source(old, file) else {
+            return Vec::new();
+        };
+        let ours = |k: usize| {
+            if old {
+                let gone = map.images.get(file).is_some_and(|images| images.1.get(k).is_some_and(Option::is_none));
+                gone && map.deleters.get(file).is_some_and(|deleters| deleters.1.get(k) == Some(&Some(self.stmt)))
+            } else {
+                map.toks
+                    .get(file)
+                    .is_some_and(|toks| toks.1.get(k) == Some(&crate::trace::Prov::Made(self.stmt)))
+            }
+        };
+        let texts = if old { &self.written.0 } else { &self.written.1 };
+        let by_text = |(lo, hi): (usize, usize)| {
+            let inside = src.tokens.comments.iter().filter(|comment| lo <= comment.start && comment.end <= hi);
+            inside
+                .map(|comment| crate::pattern::Pattern::normal(&comment.text))
+                .all(|text| texts.contains(&text))
+        };
+        let units = src.tokens.comment_units().into_iter().enumerate();
+        let units = units.filter(|(_, (lo, hi))| from <= *lo && *hi <= to && lo < hi);
+        units
+            .filter(|(k, range)| ours(*k) && !(written && by_text(*range)))
+            .map(|(k, (lo, _))| (lo, (true, (file.to_string(), k))))
+            .collect()
     }
 }
 
