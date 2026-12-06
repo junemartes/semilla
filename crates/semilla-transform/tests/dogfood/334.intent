@@ -1,0 +1,278 @@
+step "A separator goes with its list element in the token origins: an old `,` with no statement goes with the statement of the element next to it, and a kept trailing `,` is the image of its old `,`." {
+    file "crates/semilla-transform/src/trace.rs" {
+        // `Free::dropped` and its source go: no reader asks for a dropped trailing `,` now.
+        remove { pub(crate) dropped: Vec<Prov> }
+        in fn provs {
+            remove { let dropped = … ; }
+            remove { dropped }
+        }
+        doc fn deleters
+        in fn deleters {
+            replace { let tok_owner = $e; } => { let own: Vec<Option<usize>> = $e; }
+            // The new rule (`held`, `removed`, `separator`): an old `,` with no statement goes with
+            // the removed token before it, else after it, else with the smallest edit that holds one of them.
+            add { let held = … let tok_owner = … ; }
+        }
+        in fn fill_images {
+            add { let free = … ; }
+            in let links { wrap { toks } => { free.chain(…) } }
+        }
+    }
+    file "crates/semilla-transform/src/origins.rs" {
+        doc variant Free in enum TokenFate
+        remove { free_back: BTreeMap<(String, usize), (String, usize)> }
+        remove { dropped: BTreeSet<(String, usize)> }
+        in fn of in impl { OriginIndex } {
+            remove { let free_back = … let dropped = … ; }
+            remove { free_back }
+            remove { dropped }
+        }
+        doc fn image
+        in fn image {
+            replace { let image = $c; image.clone().or_else(…) } => { $c.clone() }
+        }
+        in fn fate {
+            remove { let dropped = …; }
+            replace { deleter.filter(|_| !dropped) } => { deleter }
+        }
+    }
+    file "crates/semilla-transform/src/mapcount.rs" {
+        doc fn removed_token
+        in fn removed_token {
+            remove { let own = … let before = … ; }
+            replace { own.or(before) } => { deleters[i] }
+        }
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        text "a trailing `,` that the new tree does not have" => "a trailing `,` of the old tree with no image and no statement"
+    }
+    file "crates/semilla-transform/src/originprops.rs" {
+        add { let counted = … ; }
+        in let own { add { && counted(*k) } after { *k < new.hi } }
+    }
+}
+
+step "The written tokens of a `replace` and of a `rewrite` come from the match of the pattern: each site records the token ranges of its holes." {
+    file "crates/semilla-transform/src/trace.rs" {
+        add { pub(crate) struct SiteHoles … }
+        add { pub(crate) holes: Vec<SiteHoles> }
+        add { pub(crate) repeats: std::collections::BTreeSet<At> }
+        add { holes: self.outcome.holes.clone() }
+        add { repeats: std::collections::BTreeSet::new() }
+        in fn repeats_are_made {
+            add { let tokens = … self.repeats = … ; }
+        }
+    }
+    file "crates/semilla-transform/src/eval.rs" {
+        add { pub(crate) holes: Vec<crate::trace::SiteHoles> }
+        add { holes: Vec::new() }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        add { pub(crate) holes: Vec<crate::trace::SiteHoles> }
+        add { holes: eval.holes }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        add { use crate::trace::SiteHoles; }
+        add { type TokenRanges = Vec<(usize, usize)>; }
+        in fn pair {
+            in let edits {
+                replace { edits } => { (edits, holes): (Vec<Edit>, Vec<SiteHoles>) }
+                replace { Vec<Edit> } => { Vec<(Edit, SiteHoles)> }
+                wrap { found.iter().map(…).collect::<…>()? } => { ….into_iter().unzip() }
+            }
+            add { self.holes.extend(holes); }
+        }
+        doc fn pair_edit
+        in fn pair_edit {
+            replace { Result<Edit, String> } => { Result<(Edit, SiteHoles), String> }
+            in let { (new_parts, from_new) } { replace { from_new } => { new_holes } }
+            add { let from_new = new_holes.is_some(); }
+            add { let holes = SiteHoles { … }; }
+            move { Edit { … } } => { (edit, holes) } to let edit
+        }
+        doc fn new_parts
+        in fn new_parts {
+            replace { (Vec<Part>, bool) } => { (Vec<Part>, Option<TokenRanges>) }
+            replace { return Ok((parts, false)); } => { return Ok((parts, None)); }
+            in let kept { wrap { self.kept_holes(…) } => { ….unwrap_or_default() } }
+            add { let runs = … let holes = … ; } after { let kept = self.kept_holes(…); }
+            replace { Ok((Eval::with_holes($a, $b, &kept.unwrap_or_default()), true)) } => { Ok((Eval::with_holes($a, $b, &kept), Some(holes))) }
+        }
+    }
+    file "crates/semilla-transform/src/stmttokens.rs" {
+        doc file "crates/semilla-transform/src/stmttokens.rs"
+        // `At` moves to `trace.rs`; this module uses it from there.
+        move { pub(crate) type At = (String, usize); } to file "crates/semilla-transform/src/trace.rs" { }
+        add { use crate::trace::SiteHoles; pub(crate) use crate::trace::At; } after { use crate::textdiff::TextDiff; }
+        in fn writes {
+            replace { op: &Op } => { (id, op): (usize, &Op) }
+            add { let map = … if !holes.is_empty() { … } }
+        }
+        // `SiteHoles::holds`: true when a hole of the site holds a token of one side.
+        add impl { SiteHoles }
+    }
+    file "crates/semilla-transform/src/holes.rs" {
+        wrap { &stmt.op } => { (stmt.id, …) }
+    }
+}
+
+step "One method `Pattern::side_text` writes a code text as a statement side: `$$` for each `$` token, and a `$` in a literal or a comment stays." {
+    file "crates/semilla-transform/src/pattern.rs" {
+        // New: the text of a statement side that the parser reads back as the code.
+        add fn side_text
+    }
+    rewrite { Finer::show($t, $r, $o) } => { Finer::show($t, $r) }
+    file "crates/semilla-transform/src/coarse.rs" {
+        doc fn show
+        in fn show {
+            remove { old: bool }
+            replace { if old { text.replace('$', "$$") } else { text } } => { crate::pattern::Pattern::side_text(&text) }
+        }
+    }
+    file "crates/semilla-transform/src/equalforms.rs" {
+        in let place { remove { old: bool } }
+        rewrite { place($a, $b, $c, $d) } => { place($a, $b, $c) }
+    }
+    file "crates/semilla-transform/src/slots.rs" {
+        in fn node_hole {
+            in let side { remove { old: bool } }
+            rewrite { side($a, $b, $c, $d) } => { side($a, $b, $c) }
+        }
+    }
+    file "crates/semilla-transform/src/holeforms.rs" {
+        rewrite { $x.replace('$', "$$") } => { crate::pattern::Pattern::side_text(&$x) }
+    }
+}
+
+step "A new module `holders.rs` gives a separator to its list element for the kind of a change, and each reader of that kind asks `Pairs::holder`." {
+    // New: `Pairs::holder` gives a `,` that goes or comes to the element next to it.
+    add file "crates/semilla-transform/src/holders.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod holders; }
+    }
+    file "crates/semilla-transform/src/pairlines.rs" {
+        doc fn whole_lines
+        rewrite { $a && el.lo <= toks.start && toks.end <= el.hi } => { $a && toks.clone().all(|k| (el.lo <= k && k < el.hi) || self.holder(old, file, k) == Some(i)) }
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        doc field own
+        doc fn own_change
+        in fn own_change {
+            replace { let (oe, ne) = (&$o, &$n); let (a, b) = (&oe.list[*o], &ne.list[*n]); } => { let (a, b) = (&$o.list[*o], &$n.list[*n]); }
+            replace { oe.at_tok(*i) } => { self.holder(true, ofile, *i) }
+            replace { ne.at_tok(*i) } => { self.holder(false, nfile, *i) }
+        }
+    }
+    file "crates/semilla-transform/src/pairtext.rs" {
+        replace { els.at_tok(tok) } => { self.holder(old, file, tok) }
+    }
+    file "crates/semilla-transform/src/viewplan.rs" {
+        doc file "crates/semilla-transform/src/viewplan.rs"
+        replace { oe.at_tok(*k) } => { pairs.holder(true, ofile, *k) }
+        replace { ne.at_tok(*k) } => { pairs.holder(false, nfile, *k) }
+    }
+}
+
+step "A new module `stated.rs` says which pairs a statement changes: a pair whose list of a shape gets or loses an element is changed, and the judgment, the check answers, and the measure read that answer." {
+    // New: `Pairs::stated` sets `Record::stated` from the own tokens and the lists of a shape.
+    add file "crates/semilla-transform/src/stated.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod stated; }
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        add { pub(crate) stated: bool }
+        add { pairs.stated(); }
+        add { stated: false }
+    }
+    file "crates/semilla-transform/src/pairlist.rs" {
+        doc field own
+        rewrite { record.own } => { record.stated }
+    }
+    file "crates/semilla-transform/src/pairtext.rs" {
+        doc field pairs
+        rewrite { record.own } => { record.stated }
+    }
+    file "crates/semilla-transform/src/coarse.rs", "crates/semilla-transform/src/slots.rs" {
+        rewrite { r.own } => { r.stated }
+    }
+}
+
+step "Three new test files test the full map, the separators in the view, and the list rule." {
+    add file "crates/semilla-transform/src/tests_part44c.rs"
+    add file "crates/semilla-transform/src/tests_part44d.rs"
+    add file "crates/semilla-transform/src/tests_part44e.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        // The modules `tests_part44c`, `tests_part44d`, and `tests_part44e`, each under `#[cfg(test)]`.
+        add { #[cfg(test)] mod tests_part44c; … mod tests_part44e; }
+    }
+}
+
+step "The README, the guide, and the list of name lists describe the new rules." {
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "docs/name-lists.md" changed
+}
+
+step "The expected texts of the case set follow the change."  {
+    file "crates/semilla/tests/cases/adverse/o_enum_variant_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_struct_field_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_tuple_field_order.case" changed
+    file "crates/semilla/tests/cases/causes120/rename_callee_and_variants.case" changed
+    file "crates/semilla/tests/cases/causes124/comment_in_struct_derive.case" changed
+    file "crates/semilla/tests/cases/causes124/field_drop_glue_tests.case" changed
+    file "crates/semilla/tests/cases/causes124/removed_methods_siblings.case" changed
+    file "crates/semilla/tests/cases/causes124/use_line_same_target.case" changed
+    file "crates/semilla/tests/cases/chain128/layout_kinds.case" changed
+    file "crates/semilla/tests/cases/chain128/layout_size.case" changed
+    file "crates/semilla/tests/cases/cover/add_enum_variant.case" changed
+    file "crates/semilla/tests/cases/cover/add_struct_field.case" changed
+    file "crates/semilla/tests/cases/cover/add_trait_const.case" changed
+    file "crates/semilla/tests/cases/cover/add_trait_impl_type.case" changed
+    file "crates/semilla/tests/cases/cover/add_trait_method.case" changed
+    file "crates/semilla/tests/cases/cover/add_trait_type.case" changed
+    file "crates/semilla/tests/cases/cover/rem_enum_variant.case" changed
+    file "crates/semilla/tests/cases/cover/rem_struct_field.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_const.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_impl_type.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_method.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_type.case" changed
+    file "crates/semilla/tests/cases/expand_default/order_changed_code.case" changed
+    file "crates/semilla/tests/cases/expand_default/order_same_code.case" changed
+    file "crates/semilla/tests/cases/glue128/callee_and_glue.case" changed
+    file "crates/semilla/tests/cases/glue128/drop_only.case" changed
+    file "crates/semilla/tests/cases/glue128/enum_variant_glue.case" changed
+    file "crates/semilla/tests/cases/glue128/field_of_field.case" changed
+    file "crates/semilla/tests/cases/glue128/generic_body.case" changed
+    file "crates/semilla/tests/cases/glue128/move_out_control.case" changed
+    file "crates/semilla/tests/cases/glue128/outside_test_drop.case" changed
+    file "crates/semilla/tests/cases/glue128/plain_field_control.case" changed
+    file "crates/semilla/tests/cases/glue128/vec_of_type.case" changed
+    file "crates/semilla/tests/cases/graph125/glue_field.case" changed
+    file "crates/semilla/tests/cases/graph125/glue_plain_field_control.case" changed
+    file "crates/semilla/tests/cases/ident122/trait_move_closure_macro.case" changed
+    file "crates/semilla/tests/cases/ident135/added_variant.case" changed
+    file "crates/semilla/tests/cases/judge145/variant_added_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_trait_methods_removed.case" changed
+    file "crates/semilla/tests/cases/macro118/derive_field_added.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_literal_stated.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_removed.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_removed_literal.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_stated.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_variant_added.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_variant_match_arm.case" changed
+    file "crates/semilla/tests/cases/macro119/field_removed_struct_moves.case" changed
+    file "crates/semilla/tests/cases/macro119/field_removed_struct_stays.case" changed
+    file "crates/semilla/tests/cases/macro119/proc_derive_field_changed_crate.case" changed
+    file "crates/semilla/tests/cases/macro147/derive_input_new_field.case" changed
+    file "crates/semilla/tests/cases/map94/reorder_fields.case" changed
+    file "crates/semilla/tests/cases/map94/reorder_fields_derived_ord.case" changed
+    file "crates/semilla/tests/cases/map94/reorder_fields_repr_c.case" changed
+    file "crates/semilla/tests/cases/names/order_debug.case" changed
+    file "crates/semilla/tests/cases/names/order_no_derive.case" changed
+    file "crates/semilla/tests/cases/names/order_third_party.case" changed
+    file "crates/semilla/tests/cases/r68/u5_new_impl_and_required_method.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target_inner.case" changed
+    file "crates/semilla/tests/cases/tree139/derive_field.case" changed
+    file "crates/semilla/tests/cases/tree142/struct_field_layout.case" changed
+}
