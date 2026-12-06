@@ -719,13 +719,17 @@ impl Pairs {
         gone || made
     }
 
-    /// True if the tokens of a pair outside its child elements differ.
+    /// True if the tokens of a pair outside its child elements differ. A separator that goes
+    /// or comes with a child is a part of that child (see `holders.rs`).
     pub(crate) fn own_change(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
-        let (oe, ne) = (&self.old_els[ofile], &self.new_els[nfile]);
-        let (a, b) = (&oe.list[*o], &ne.list[*n]);
+        let (a, b) = (&self.old_els[ofile].list[*o], &self.new_els[nfile].list[*n]);
         let (ta, tb) = (&self.map.old[ofile].tokens, &self.map.new[nfile].tokens);
-        let own_a = (a.lo..a.hi).filter(|i| oe.at_tok(*i) == Some(*o)).map(|i| &ta.toks[i].text);
-        let own_b = (b.lo..b.hi).filter(|i| ne.at_tok(*i) == Some(*n)).map(|i| &tb.toks[i].text);
+        let own_a = (a.lo..a.hi)
+            .filter(|i| self.holder(true, ofile, *i) == Some(*o))
+            .map(|i| &ta.toks[i].text);
+        let own_b = (b.lo..b.hi)
+            .filter(|i| self.holder(false, nfile, *i) == Some(*n))
+            .map(|i| &tb.toks[i].text);
         !own_a.eq(own_b)
     }
 

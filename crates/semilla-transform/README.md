@@ -2620,6 +2620,17 @@ from the token origins and from the local diff of each site of each statement.
   statement (context), D in the middle`, then `; the map is full` or `; the map is not full`
   (with `; X with no answer` when a token has no answer). The counts are tokens: a comment unit
   is not in them.
+- **The kind of a change** (`holders.rs`): a `,` that goes (no image, or an image that a move
+  carries) or comes (made, carried by a move or a copy, or a trailing `,` that the result does
+  not have) is a part of the list element next to it that also goes or comes and whose lines
+  hold no token of a different element (the element before it, else the element after it).
+  Each reader that decides the kind of a change asks this one rule (`Pairs::holder`): the own
+  change of a pair (`pairs`, the measure), the statements of a unit of the review, the lines
+  that a unit holds whole (`lines`), and the unit of a changed line in the measure. So
+  `struct P { x: u8, y: u8, }` to `struct P { x: u8, }` with `remove { y: u8 }` shows a removed
+  block of the line `y: u8,`, and `P` is `changed (in parts)`; the same for a field that a
+  statement adds or a move carries on lines of its own. On a line with code that stays
+  (`fn f(a: u8, b: u8)`), the `,` stays a token of the list and the line is a changed line.
 - **The written tokens** (`stmttokens.rs`): a token of a site is under a hole when a hole of
   the statement holds it. The match of a `replace` or a `rewrite` records the token ranges of
   the holes of OLD at each site, and of the holes of a NEW that the check reads from the new

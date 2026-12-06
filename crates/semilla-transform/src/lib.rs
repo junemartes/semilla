@@ -17,6 +17,7 @@ mod extract;
 mod filemoves;
 mod files;
 mod held;
+mod holders;
 mod holeforms;
 mod holes;
 mod imagefate;
@@ -245,4 +246,6 @@ mod tests_part44;
 mod tests_part44b;
 #[cfg(test)]
 mod tests_part44c;
+#[cfg(test)]
+mod tests_part44d;
 pub use notes::{Note, NoteRule};

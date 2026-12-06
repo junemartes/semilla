@@ -239,8 +239,9 @@ impl Pairs {
         best.into_iter().map(|(key, (_, r, own))| (key, (r, own))).collect()
     }
 
-    /// The lines whose tokens each lie in element `i` of one side, each with true when a
-    /// statement removes (old) or writes (new) each of its tokens.
+    /// The lines whose tokens each lie in element `i` of one side (a separator that goes or
+    /// comes with the element lies in it: see `holders.rs`), each with true when a statement
+    /// removes (old) or writes (new) each of its tokens.
     fn whole_lines(&self, old: bool, file: &str, i: usize) -> Vec<((bool, String, usize), bool)> {
         let own = |k: usize| {
             if old {
@@ -261,7 +262,7 @@ impl Pairs {
         (src.tokens.line(first.start)..=src.tokens.line(last.start))
             .filter(|line| {
                 let toks = src.tokens.line_toks(*line);
-                !toks.is_empty() && el.lo <= toks.start && toks.end <= el.hi
+                !toks.is_empty() && toks.clone().all(|k| (el.lo <= k && k < el.hi) || self.holder(old, file, k) == Some(i))
             })
             .map(|line| ((old, file.to_string(), line), src.tokens.line_toks(line).all(own)))
             .collect()

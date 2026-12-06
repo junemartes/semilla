@@ -161,7 +161,7 @@ impl Pairs {
     /// The kind of the innermost unit that holds a token.
     fn unit_kind(&self, units: &BTreeMap<(bool, String, usize), Kind>, (old, file, tok): (bool, &String, usize)) -> Option<Kind> {
         let els = if old { &self.old_els[file] } else { &self.new_els[file] };
-        std::iter::successors(els.at_tok(tok), |i| els.list[*i].parent).find_map(|i| units.get(&(old, file.clone(), i)).copied())
+        std::iter::successors(self.holder(old, file, tok), |i| els.list[*i].parent).find_map(|i| units.get(&(old, file.clone(), i)).copied())
     }
 }
 
