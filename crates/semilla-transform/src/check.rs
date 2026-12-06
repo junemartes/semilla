@@ -233,6 +233,8 @@ pub(crate) struct Report<'a> {
     /// The quality notes of the rule "a hole is context": each line starts with `note:` and
     /// refuses nothing.
     pub(crate) quality: &'a std::collections::BTreeMap<usize, Vec<String>>,
+    /// The warnings of the similarity, and true when each open warning refuses the file.
+    pub(crate) warnings: (&'a [crate::Warning], bool),
 }
 
 impl Report<'_> {
@@ -257,7 +259,10 @@ impl Report<'_> {
             );
         }
         let equal = false_count == 0 && differ == 0 && self.outcome.errors.is_empty();
-        let other = self.refused.values().flatten().next().and_then(|line| line.split(':').next());
+        let (warnings, deny) = self.warnings;
+        let open = warnings.iter().filter(|warning| warning.open()).count();
+        let denied = (deny && open > 0).then_some("WARNING");
+        let other = self.refused.values().flatten().next().and_then(|line| line.split(':').next()).or(denied);
         let verdict = match (equal, self.coarse.is_empty(), other) {
             (false, ..) => "NOT EQUAL",
             (true, true, None) => "EQUAL",
@@ -267,6 +272,12 @@ impl Report<'_> {
         let pairs = self.refused.values().flatten().filter(|line| line.starts_with("SIMILAR:")).count();
         let refused = Report::counted(self.holes, "hole over a change", "holes over a change")
             + &Report::counted(pairs, "similar pair at one place", "similar pairs at one place");
+        let warned = if warnings.is_empty() {
+            String::new()
+        } else {
+            let word = if open == 1 { "warning" } else { "warnings" };
+            format!(", {open} {word} open, {} confirmed", warnings.len() - open)
+        };
         let units: usize = self.coarse.values().map(Vec::len).sum();
         let coarse = if units == 0 { String::new() } else { format!(", {units} coarse") };
         let notes: usize = self.notes.values().map(Vec::len).sum();
@@ -277,11 +288,11 @@ impl Report<'_> {
         };
         let _ = writeln!(
             out,
-            "result: {verdict}: {} statements, {false_count} false{coarse}{refused}{notes}; {} errors of the intent file; {differ} files differ",
+            "result: {verdict}: {} statements, {false_count} false{coarse}{refused}{warned}{notes}; {} errors of the intent file; {differ} files differ",
             self.outcome.stmts.len(),
             self.outcome.errors.len()
         );
-        let equal = equal && self.coarse.is_empty() && self.refused.is_empty();
+        let equal = equal && self.coarse.is_empty() && self.refused.is_empty() && denied.is_none();
         (out, equal)
     }
 
@@ -320,6 +331,9 @@ impl Report<'_> {
         let lines = self.refused.get(&stmt.id).into_iter().chain(self.quality.get(&stmt.id));
         lines.flatten().for_each(|line| {
             let _ = writeln!(out, "    {line}");
+        });
+        self.warnings.0.iter().filter(|warning| warning.stmt == stmt.id).for_each(|warning| {
+            let _ = writeln!(out, "    {}", warning.answer());
         });
         ok
     }

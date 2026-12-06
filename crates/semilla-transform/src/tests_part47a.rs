@@ -126,8 +126,8 @@ fn a_similar_pair_in_one_place_gets_one_answer_and_no_note() {
     assert!(!text.contains("note: similar"), "{text}");
 }
 
-/// A removed file and a similar added file are at no place of one list: one note `similar:`,
-/// on the added file, names the pair as one at a different place.
+/// A removed file and a similar added file are at no place of one list: one warning
+/// `similar:`, on the added file, names the pair as one at a different place.
 #[test]
 fn a_similar_removed_and_added_file_is_at_a_different_place() {
     let body = "pub fn alpha(x: u8) -> u8 {\n    let y = x + 1;\n    y * 2\n}\n";
@@ -143,8 +143,8 @@ fn a_similar_removed_and_added_file_is_at_a_different_place() {
     let verdict = Mapping { old: &old, new: &new, text }.check();
     let report = verdict.report();
     assert!(!report.contains("in the same place"), "{report}");
-    assert_eq!(report.matches("note: similar:").count(), 1, "{report}");
-    assert!(report.contains("note: similar: the added file src/b.rs"), "{report}");
+    assert_eq!(report.matches("warning: similar:").count(), 1, "{report}");
+    assert!(report.contains("warning: similar: the added file src/b.rs"), "{report}");
 }
 
 /// An old `fn f` of a different impl that a `remove` takes away frees the name: `add fn f` in

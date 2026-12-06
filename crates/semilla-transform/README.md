@@ -2788,11 +2788,9 @@ states.
   form (`restate` writes and tries it; the check does not try it). Only the added thing of a
   pair gets the answer (the measure is the same in the two directions). The limit is the
   constant `SIMILAR_PERCENT` (50, the choice of the user).
-- `note: similar: …` for a whole item or file that is more than 50 % similar to a removed or
-  added thing at a different place, or to the element with the same name: a quality note, no
-  refusal (at a different place, most such pairs are code of the same idiom). A pair in the same
-  place gets no note (its added thing has the `SIMILAR:` answer), and a pair of a removed and
-  an added thing at a different place gets one note, on the added thing.
+- `warning: similar: …` for a whole item or file at a different place (see "The warnings of
+  the similarity"); `note: similar: …` only for a near copy (above 90 %) of a small item of a
+  kind that gets no warning.
 - An inner statement in code that a run `…` of NEW reads from the new tree has no effect: its
   answer names the outer statement that reads its NEW from the new tree and gives the form with
   a named run (`replace { if c { $..b } } => { if !c { $..b } }`).
@@ -2875,3 +2873,63 @@ written in the code docs of `convert.rs`, `sitepairs.rs`, `similar.rs`, and `res
   writer then writes the change by hand.
 - A `…` of NEW with no run of OLD is always a hole over a change, also for code that a writer
   sees as layout.
+
+## The warnings of the similarity
+
+The decisions of the user: a whole thing that is added or removed and that is similar to a
+thing at a DIFFERENT place gets a WARNING, not a refusal; the writer answers it; an option
+refuses each open warning, as `-D warnings` of the Rust compiler.
+
+### The measures
+
+`similar.rs` has three measures of the similarity (`Measure`): the common tokens of one longest
+common run, in order, divided by the tokens of the larger of the two things.
+
+- M1 (`All`): each token (no layout, no plain comment), as before.
+- M2 (`Content`): only the leaves with content, by the kind of the syntax token: a name
+  (`IDENT`, a lifetime, `self`, `Self`), a literal (also `true`, `false`), or an operator (a
+  punctuation that is no bracket `( [ {`, no `<` or `>` outside a binary expression, and no
+  separator `, ; : :: . => -> #`). No keyword and no doc comment.
+- M3 (`Unnamed`): M2 without the token of the name of the item itself (its `NAME` node). A
+  thing with no counted token has no candidate.
+
+`similar` prints the three measures of each thing; `set --measure yes` writes them in the
+field `measure=` (kind names and numbers only).
+
+### The scope
+
+A whole item of the kinds `fn`, `struct`, `enum`, `trait`, `impl`, `union`, or a whole file,
+that a statement adds or removes and whose best candidate at a different place (a thing that
+the file removes or adds, or the node with the same name) is more than 50 % similar by M3,
+gets a warning (`warnings.rs`: `SCOPE_MEASURE`, `SCOPE_KINDS`). A removed thing whose best
+candidate is an added thing with a warning for this pair gets no second warning. A run of old
+code that one statement removes and a different one writes again (the note "possibly moved"
+before) is a warning of 100 %, when its writer has no warning of a whole thing. The `SIMILAR:`
+refusal in the same place does not change.
+
+### The answers
+
+- Under the statement: `warning: similar: the added fn g ("F" line L, N tokens) is P % similar
+  to the removed fn f (…, at a different place): state the move, the copy with its edits, or
+  the rename; or confirm at the statement that it is new: `unlike fn f: "reason"``; a confirmed
+  one: `warning: similar (confirmed: "reason"): …`.
+- The result line: `, W warning(s) open, C confirmed` when the file has a warning. The set line:
+  `warnings=open:W,confirmed:C,runs:R`.
+- `Verdict::warnings` gives each warning as data (`Warning`: the statement, the two things and
+  their places, the share, `run`, the state); `ReviewData::warnings` carries them. `semilla
+  step` prints them in its review view, after the quality notes, each under its statement, and
+  the head line of the notes counts them.
+
+### The confirmation
+
+`add fn g unlike fn f: "reason"` (also after `remove`, `add { … }`, `add file`, `replace fn`): the
+clause `unlike THING: "reason"` ends a statement; `THING` is `KIND NAME`, `file "P"`, or `{ CODE }`
+(the first tokens of the compared code). It confirms the warning of its statement whose
+compared thing it names. Two errors: a confirmation that names no warning of its statement
+refuses the file (`UNLIKE:`, the verdict `UNLIKE`); an empty reason is an error of the intent
+file.
+
+### The option
+
+`check --deny-warnings` and `set … --deny-warnings` (`Mapping::check_denying`): each open
+warning is an error, and the verdict is `WARNING`. The dogfood test does not use it.

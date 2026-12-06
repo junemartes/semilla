@@ -21,7 +21,10 @@ The statements state exactly the diff, and no code that did not change:
 - Written text that is equal on the two sides is explicit context, also between two changes: `replace { a(); b(1); c(); } => { a(); b(2); c(); }`.
 - A whole new or removed thing is named whole; a `…` in it abbreviates that thing: `add fn f`, `remove { let x = …; }`.
 - A thing that changes in place is a `replace` (or a `rename`), not a removal and an addition: a removed and an added thing in one place that are more than 50 % similar are refused with `SIMILAR:`.
-- An equal definition that one statement removes and a different one adds is a `move` (`COARSE` names it); a similar item at a different place gets the note `similar:`.
+- An equal definition that one statement removes and a different one adds is a `move` (`COARSE` names it).
+- A new or removed whole item or file that is more than 50 % similar to a thing at a different place gets `warning: similar:` (also code that one statement removes and a different one writes again). A warning does not refuse the file; answer it: state the `move`, `copy`, `replace`, or `rename`, or confirm at the statement that the thing is new, name the compared thing, and give the reason:
+  `add fn parse_v2 unlike fn parse: "a new format; parse stays for the old one"` (also `unlike file "P"`, `unlike { first tokens }`).
+  A confirmation with no warning of its statement is refused (`UNLIKE:`); an empty reason is an error. `check --deny-warnings` refuses each open warning.
 - `check` prints the `map:` line of a file whose result equals the new tree; an accepted file has `0 holes over a change`.
 
 ## The statements

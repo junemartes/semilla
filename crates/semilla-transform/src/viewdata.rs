@@ -13,6 +13,10 @@ pub struct ReviewData {
     /// The steps of the intent file in the order of the file. Statements that no step holds
     /// are in a step with no text.
     pub steps: Vec<ReviewStep>,
+    /// The warnings of the similarity, open or confirmed, in the order of the statements (see
+    /// "The warnings of the similarity" in `README.md`). [`ReviewData::text`] does not print
+    /// them: a frontend prints them with the answers of the check.
+    pub warnings: Vec<crate::Warning>,
 }
 
 /// One step of the view.

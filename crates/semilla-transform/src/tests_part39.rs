@@ -83,21 +83,6 @@ fn a_small_replace_is_no_pasted_code() {
 }
 
 #[test]
-fn a_run_that_one_statement_removes_and_a_second_one_writes_is_possibly_moved() {
-    let lib = Lib::of(
-        "fn f() {\n    log((2.0f64).sqrt() * 3.5);\n}\n\nfn g() {}\n",
-        "fn f() {}\n\nfn g() {\n    log((2.0f64).sqrt() * 3.5);\n}\n",
-    );
-    lib.pair(
-        NoteRule::PossiblyMoved,
-        (
-            "step \"The log goes to g.\" {\n    in fn f { remove { log((2.0f64).sqrt() * 3.5); } }\n    in fn g { add { log((2.0f64).sqrt() * 3.5); } }\n}\n",
-            "step \"The log goes to g.\" {\n    move { log((2.0f64).sqrt() * 3.5); } to fn g\n}\n",
-        ),
-    );
-}
-
-#[test]
 fn a_cut_that_hides_a_new_function_names_it() {
     let lib = Lib::of("fn a() {}\n", "fn a() {}\n\nfn alpha() {}\n\nfn beta() {}\n\nfn gamma() {}\n");
     lib.pair(

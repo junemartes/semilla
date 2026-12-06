@@ -231,6 +231,19 @@ pub(crate) struct Stmt {
     pub(crate) op: Op,
     /// The byte range of the statement in the intent file.
     pub(crate) span: (usize, usize),
+    /// The confirmations `unlike THING: "reason"` at the end of the statement.
+    pub(crate) unlike: Vec<Unlike>,
+}
+
+/// A confirmation of a writer: the thing that the statement adds or removes is new (or really
+/// removed), not a move or a copy of the compared thing, for the reason given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Unlike {
+    /// The compared thing: `KIND NAME` (`fn h`), `file PATH`, or `{ CODE }` with the first
+    /// tokens of its code.
+    pub(crate) thing: String,
+    pub(crate) reason: String,
+    pub(crate) line: usize,
 }
 
 /// One entry of an intent file.
@@ -258,6 +271,23 @@ pub(crate) enum Entry {
         line: usize,
         message: String,
     },
+}
+
+impl Unlike {
+    /// The words of a text joined by one space.
+    pub(crate) fn flat(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<&str>>().join(" ")
+    }
+
+    /// True when the confirmation names a compared thing: its label (`fn h`, `file P`), or the
+    /// start of its code for `{ CODE }` (the spaces do not count).
+    pub(crate) fn names(&self, label: &str, code: &str) -> bool {
+        let bare = |text: &str| text.split_whitespace().collect::<String>();
+        match self.thing.strip_prefix("{ ").and_then(|thing| thing.strip_suffix(" }")) {
+            Some(start) => bare(code).starts_with(&bare(start)),
+            None => bare(&self.thing) == bare(label),
+        }
+    }
 }
 
 impl Entry {
@@ -585,7 +615,17 @@ impl Parser {
                 (Op::ModeFile(path.clone()), "file mode".to_string())
             };
             let span = self.span(i, next + 1);
-            return Ok((Entry::Stmt(Stmt { id, line, word, op, span }), next + 1));
+            return Ok((
+                Entry::Stmt(Stmt {
+                    id,
+                    line,
+                    word,
+                    op,
+                    span,
+                    unlike: Vec::new(),
+                }),
+                next + 1,
+            ));
         }
         if let Ok(after) = self.arrow(next) {
             let [from] = paths.as_slice() else {
@@ -624,7 +664,17 @@ impl Parser {
         let op = Op::MoveFile { from, to, changed, inner };
         let span = self.span(i.saturating_sub(1), end);
         let word = "file move".to_string();
-        Ok((Entry::Stmt(Stmt { id, line, word, op, span }), end))
+        Ok((
+            Entry::Stmt(Stmt {
+                id,
+                line,
+                word,
+                op,
+                span,
+                unlike: Vec::new(),
+            }),
+            end,
+        ))
     }
 
     /// `mod NAME => file "P" { inner }`.
@@ -650,7 +700,17 @@ impl Parser {
         let line = self.line(i);
         let span = self.span(i.saturating_sub(1), end);
         let word = "module file".to_string();
-        Ok((Entry::Stmt(Stmt { id, line, word, op, span }), end))
+        Ok((
+            Entry::Stmt(Stmt {
+                id,
+                line,
+                word,
+                op,
+                span,
+                unlike: Vec::new(),
+            }),
+            end,
+        ))
     }
 
     /// One or more paths: `"a.rs", "b.rs"`.
@@ -805,13 +865,52 @@ impl Parser {
         let line = self.line(i);
         let id = self.next_id;
         self.next_id += 1;
-        let parsed = self.op(i + 1, &word);
+        let parsed = self
+            .op(i + 1, &word)
+            .and_then(|(op, end)| self.unlikes(end).map(|(unlike, end)| ((op, unlike), end)));
         if parsed.is_err() {
             self.next_id = id;
         }
-        let (op, end) = parsed?;
+        let ((op, unlike), end) = parsed?;
         let span = self.span(i, end);
-        Ok((Entry::Stmt(Stmt { id, line, word, op, span }), end))
+        Ok((
+            Entry::Stmt(Stmt {
+                id,
+                line,
+                word,
+                op,
+                span,
+                unlike,
+            }),
+            end,
+        ))
+    }
+
+    /// The confirmations `unlike THING: "reason"` from token `i` on: `THING` is `KIND NAME`,
+    /// `file "PATH"`, or `{ CODE }`; the reason is a string that is not empty.
+    fn unlikes(&self, i: usize) -> Parsed<Vec<Unlike>> {
+        if !self.is(i, "unlike") {
+            return Ok((Vec::new(), i));
+        }
+        let (thing, next) = match self.src.tokens.toks.get(i + 1).map(|tok| tok.text.as_str()) {
+            Some("file") => self.path(i + 2).map(|(path, next)| (format!("file {path}"), next))?,
+            Some("{") => self
+                .block(i + 1)
+                .map(|(block, next)| (format!("{{ {} }}", Unlike::flat(&block.text)), next))?,
+            _ => self.target(i + 1).map(|(name, next)| (format!("{} {}", name.kind, name.name), next))?,
+        };
+        let (reason, next) = self.string(self.word(next, ":")?)?;
+        if reason.trim().is_empty() {
+            return Err("the reason of an `unlike` confirmation is empty: say why the thing is new and not a move or a copy".to_string());
+        }
+        let unlike = Unlike {
+            thing,
+            reason,
+            line: self.line(i),
+        };
+        let (mut rest, end) = self.unlikes(next)?;
+        rest.insert(0, unlike);
+        Ok((rest, end))
     }
 
     /// The byte range of the tokens `lo..hi`.

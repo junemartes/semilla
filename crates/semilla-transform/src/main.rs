@@ -45,7 +45,7 @@
 //!   list of pairs), it also writes `OUT/loop.intent` with the forms of those pairs together.
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
-//! - `set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]`
+//! - `set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] [--measure yes] [--deny-warnings]`
 //!   runs each row of a list of real pull requests and prints a header line and one result line
 //!   for each row (see `tests/dogfood/README.md`). The exit code is 0 only when each row passes.
 //!   The repository `.` of a row is the git folder: `--git-dir`, else `SEMILLA_DOGFOOD_GIT_DIR`,
@@ -57,7 +57,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use semilla_transform::{
-    Carrier, Files, Mapping, Restated, SetCompare, SetList, SetOptions, Split, Token, TokenFate, TokenOrigin, Verdict, ViewFold,
+    Carrier, Files, Mapping, Measure, Restated, SetCompare, SetList, SetOptions, Similar, Split, Token, TokenFate, TokenOrigin, Verdict, ViewFold,
+    Warnings,
 };
 
 /// The command line.
@@ -97,7 +98,7 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert [--seconds N] OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
+            "usage: spike-transform check [--deny-warnings] OLD_DIR NEW_DIR FILE | spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert [--seconds N] OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
@@ -132,6 +133,9 @@ impl Command {
                     place: Some(place),
                     ..Command::new(name, (old, new), Some(intent))
                 })
+            }
+            [name, flag, old, new, intent] if name == "check" && flag == "--deny-warnings" => {
+                Ok(Command::new("check-deny", (old, new), Some(intent)))
             }
             [name, flag, old, new, intent] if name == "review" && matches!(flag.as_str(), "--full" | "--folded") => Ok(Command {
                 fold: if flag == "--full" { ViewFold::Carried } else { ViewFold::Large },
@@ -185,6 +189,7 @@ impl Command {
         match self.name.as_str() {
             "check" => Ok(Command::check(&mapping.check())),
             "check-all-files" => Ok(Command::check(&mapping.check_all_files())),
+            "check-deny" => Ok(Command::check(&mapping.check_denying())),
             "pairs" | "review" => Ok(self.after_check(&mapping.check())),
             "nodes" => Ok(Command::nodes(&mapping.check())),
             "lines" => Ok(Command::lines(&mapping.check())),
@@ -341,7 +346,22 @@ impl Command {
             return false;
         }
         let all = verdict.similar();
-        for thing in &all {
+        let others = [verdict.similar_by(Measure::Content), verdict.similar_by(Measure::Unnamed)];
+        for (k, thing) in all.iter().enumerate() {
+            let measures: Vec<String> = [Some(thing), others[0].get(k), others[1].get(k)]
+                .iter()
+                .zip(["m1", "m2", "m3"])
+                .map(|(measured, name)| {
+                    let apart = measured.and_then(Similar::apart);
+                    apart.map_or_else(
+                        || format!("{name} - {} tokens", measured.map_or(0, |m| m.tokens)),
+                        |(_, percent, best)| {
+                            let tokens = measured.map_or(0, |m| m.tokens);
+                            format!("{name} {percent} {tokens} tokens: {} at \"{}\" line {}", best.label, best.at.0, best.at.1)
+                        },
+                    )
+                })
+                .collect();
             let percent = |class: usize| thing.percent(class).map_or("-".to_string(), |percent| percent.to_string());
             let best = |class: usize| {
                 thing.best[class].as_ref().map_or("-".to_string(), |best| {
@@ -349,7 +369,7 @@ impl Command {
                 })
             };
             println!(
-                "similar: statement {} {} {} {} {} tokens: {} {} {} refused {} | {} at \"{}\" line {} | (i-same) {} | (i-other) {} | (ii) {}",
+                "similar: statement {} {} {} {} {} tokens: {} {} {} refused {} | {} at \"{}\" line {} | (i-same) {} | (i-other) {} | (ii) {} || {}",
                 thing.stmt,
                 if thing.added { "added" } else { "removed" },
                 thing.kind,
@@ -364,7 +384,8 @@ impl Command {
                 thing.at.1,
                 best(0),
                 best(1),
-                best(2)
+                best(2),
+                measures.join(" | ")
             );
         }
         println!("similar: {} whole things", all.len());
@@ -511,10 +532,12 @@ impl Command {
 
 impl SetCommand {
     fn parse(args: &[String]) -> Result<SetCommand, String> {
-        let usage = "usage: spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]";
+        let usage = "usage: spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] [--measure yes] [--deny-warnings]";
         let [list, flags @ ..] = args else {
             return Err(usage.to_string());
         };
+        let deny_warnings = flags.iter().any(|flag| flag == "--deny-warnings");
+        let flags: Vec<String> = flags.iter().filter(|flag| *flag != "--deny-warnings").cloned().collect();
         let git_dir = std::env::var_os("SEMILLA_DOGFOOD_GIT_DIR").map_or_else(|| PathBuf::from(".git"), PathBuf::from);
         let start = SetCommand {
             list: PathBuf::from(list),
@@ -526,6 +549,8 @@ impl SetCommand {
                 split: None,
                 view: true,
                 timeout: SetOptions::DEFAULT_TIMEOUT,
+                warnings: if deny_warnings { Warnings::Deny } else { Warnings::Allow },
+                measure: false,
             },
             out: None,
         };
@@ -548,6 +573,7 @@ impl SetCommand {
             ("--cache", dir) => command.options.cache = Some(PathBuf::from(dir)),
             ("--view", "yes") => command.options.view = true,
             ("--view", "no") => command.options.view = false,
+            ("--measure", "yes") => command.options.measure = true,
             ("--timeout", seconds) => command.options.timeout = seconds.parse().ok()?,
             ("--out", file) => command.out = Some(PathBuf::from(file)),
             _ => return None,

@@ -31,6 +31,24 @@ const PASTED_WORDS: usize = 8;
 /// The least share (in percent) of the words of an old comment that a `comment` writes again.
 const PASTED_KEPT: usize = 80;
 
+/// A run of old code that one statement removes and a different statement writes again: the
+/// code possibly moved (see [`crate::warnings`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Moved {
+    pub(crate) writer: usize,
+    /// The statement that removes the run and its intent line.
+    pub(crate) remover: (usize, usize),
+    /// The run as a short text.
+    pub(crate) shown: String,
+    /// The token texts of the run joined by one space.
+    pub(crate) code: String,
+    pub(crate) tokens: usize,
+    /// The old file and line of the run.
+    pub(crate) old: (String, usize),
+    /// The new file and line of the run.
+    pub(crate) new: (String, usize),
+}
+
 /// The token texts of one side of a statement in one file: each run of indexes that follow
 /// each other.
 struct Side<'a> {
@@ -309,7 +327,7 @@ impl Notes<'_> {
     /// run is no common code: it occurs at most `COMMON` times in the files of each side that
     /// the check reads. The elements that the measure lists as "possibly moved" are notes of
     /// this rule too. One note for each pair of statements, on B.
-    pub(crate) fn possibly_moved(&self) -> Vec<Note> {
+    pub(crate) fn possibly_moved(&self) -> Vec<Moved> {
         let olds: Vec<(usize, Side)> = (self.effects.removed.iter())
             .flat_map(|(stmt, files)| files.keys().filter_map(|file| Some((*stmt, self.side(true, *stmt, file)?))))
             .collect();
@@ -347,34 +365,32 @@ impl Notes<'_> {
         let kept = longest
             .into_iter()
             .filter(|(_, (_, new, echo))| self.rare(&new.window(echo.new, echo.len)));
-        let mut texts: BTreeMap<(usize, usize), String> = kept
-            .map(|(pair, (k, new, echo))| (pair, self.moved_text(pair.1, (&olds[k].1, new), echo)))
+        let mut moves: BTreeMap<(usize, usize), Moved> = kept
+            .map(|(pair, (k, new, echo))| (pair, self.moved(pair, (&olds[k].1, new), echo)))
             .collect();
-        self.small_moves().into_iter().for_each(|(pair, text)| {
-            texts.entry(pair).or_insert(text);
+        self.small_moves().into_iter().for_each(|(pair, moved)| {
+            moves.entry(pair).or_insert(moved);
         });
-        texts
-            .into_iter()
-            .map(|((writer, _), text)| self.note(NoteRule::PossiblyMoved, writer, text))
-            .collect()
+        moves.into_values().collect()
     }
 
-    fn moved_text(&self, remover: usize, (old, new): (&Side, &Side), echo: Echo) -> String {
+    /// The run that a statement removes and a different statement writes again.
+    fn moved(&self, (writer, remover): (usize, usize), (old, new): (&Side, &Side), echo: Echo) -> Moved {
         let line = self.stmts.get(&remover).map_or(0, |stated| stated.stmt.line);
-        format!(
-            "statement {remover} (intent line {line}) removes `{}` ({} tokens) at old {}:{}, and this statement writes it again at {}:{}: the code possibly moved; say `move` (or an `add` with a hole `$a` and an inner `move {{ … }} to $a`)",
-            new.shown(echo.new, echo.len),
-            echo.len,
-            old.file,
-            old.line(echo.old),
-            new.file,
-            new.line(echo.new)
-        )
+        Moved {
+            writer,
+            remover: (remover, line),
+            shown: new.shown(echo.new, echo.len),
+            code: new.window(echo.new, echo.len).join(" "),
+            tokens: echo.len,
+            old: (old.file.to_string(), old.line(echo.old)),
+            new: (new.file.to_string(), new.line(echo.new)),
+        }
     }
 
     /// The elements that the measure lists as possibly moved (a removed element and an added
     /// element with equal tokens under two statements), by the writer and the remover.
-    fn small_moves(&self) -> Vec<((usize, usize), String)> {
+    fn small_moves(&self) -> Vec<((usize, usize), Moved)> {
         let of = |stmts: &BTreeMap<usize, BTreeMap<String, Vec<usize>>>, file: &str, at: usize| {
             stmts
                 .iter()
@@ -394,7 +410,7 @@ impl Notes<'_> {
                 new: new.lo,
                 len: el.hi - el.lo,
             };
-            Some(((writer, remover), self.moved_text(remover, (&old, &new_side), echo)))
+            Some(((writer, remover), self.moved((writer, remover), (&old, &new_side), echo)))
         });
         found.collect()
     }

@@ -46,17 +46,26 @@ impl StoredReview<'_, '_> {
     /// [R152-7] The quality notes of the file, each as the library prints it, and the head line
     /// of the notes (their count). The library gives the head line only in the block of
     /// [`Verdict::notes_text`]: the library must give a print of the head line alone.
+    /// The warnings of the similarity of the review data print as notes of their statements,
+    /// after the quality notes, and the head line counts them.
     pub(crate) fn notes(&self) -> (Vec<ReviewNote>, String) {
-        let notes = self
-            .verdict
-            .notes()
-            .iter()
-            .map(|note| ReviewNote {
-                statement: note.statement,
-                text: note.to_string(),
-            })
-            .collect();
-        (notes, self.verdict.notes_text().lines().next().unwrap_or_default().to_string())
+        let notes = self.verdict.notes().iter().map(|note| ReviewNote {
+            statement: note.statement,
+            text: note.to_string(),
+        });
+        let data = self.verdict.review_data(ViewFold::default()).unwrap_or_default();
+        let warnings = data.warnings.iter().map(|warning| ReviewNote {
+            statement: Some(warning.stmt),
+            text: format!("statement {} (intent line {}): {}", warning.stmt, warning.line, warning.answer()),
+        });
+        let open = data.warnings.iter().filter(|warning| warning.open()).count();
+        let head = self.verdict.notes_text().lines().next().unwrap_or_default().to_string();
+        let head = match (data.warnings.len(), head.is_empty()) {
+            (0, _) => head,
+            (count, true) => format!("warnings of the similarity: {open} open, {} confirmed", count - open),
+            (count, false) => format!("{head}; warnings of the similarity: {open} open, {} confirmed", count - open),
+        };
+        (notes.chain(warnings).collect(), head)
     }
 
     /// [R152-10] The view of `semilla step`: the lines of [`TreeForm::view_lines`] of the
@@ -309,6 +318,7 @@ impl Body {
         let data = ReviewData {
             head: Vec::new(),
             steps: vec![step],
+            warnings: Vec::new(),
         };
         let (text, frame) = (data.text(), data.frame());
         Body(text[frame.len()..].lines().map(str::to_string).collect())

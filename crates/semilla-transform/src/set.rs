@@ -79,6 +79,21 @@ pub struct SetOptions {
     pub view: bool,
     /// The time limit of a row in seconds. A row over the limit gets the word `TIMEOUT`.
     pub timeout: NonZeroU64,
+    /// What an open warning of the check does (see "The warnings of the similarity" in
+    /// `README.md`).
+    pub warnings: Warnings,
+    /// True: the result line has the field `measure=` with the similarity of each whole item and
+    /// file by the three measures (see [`crate::Verdict::measure_words`]).
+    pub measure: bool,
+}
+
+/// What an open warning of the check does to a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Warnings {
+    /// An open warning does not refuse the file.
+    Allow,
+    /// Each open warning is an error (`--deny-warnings`).
+    Deny,
 }
 
 /// The result of one row: its result line, true when the row passes, and for a row that fails
@@ -344,7 +359,12 @@ impl RowCheck<'_> {
             new: &new,
             text: &text,
         };
-        Ok(self.verdict(&mapping.check(), start))
+        let verdict = if self.options.warnings == Warnings::Deny {
+            mapping.check_denying()
+        } else {
+            mapping.check()
+        };
+        Ok(self.verdict(&verdict, start))
     }
 
     /// The result line of a verdict, and the reason when the row fails: the check does not
@@ -360,11 +380,14 @@ impl RowCheck<'_> {
         let properties = Properties::of(verdict);
         let map = verdict.map_count().unwrap_or_default();
         let line = format!(
-            "{word} statements={} false={} coarse={} refused={} {} map=kept:{},removed:{},added:{},moved:{},over:{},context:{},middle:{},none:{} view={} seconds={:.2}",
+            "{word} statements={} false={} coarse={} refused={} warnings=open:{},confirmed:{},runs:{} {} map=kept:{},removed:{},added:{},moved:{},over:{},context:{},middle:{},none:{} view={} seconds={:.2}",
             counts.statements,
             counts.false_count,
             counts.coarse,
             counts.refused,
+            verdict.warnings().iter().filter(|warning| warning.open()).count(),
+            verdict.warnings().iter().filter(|warning| !warning.open()).count(),
+            verdict.warnings().iter().filter(|warning| warning.open() && warning.run).count(),
             properties.fields(),
             map.kept,
             map.removed,
@@ -376,7 +399,11 @@ impl RowCheck<'_> {
             map.none,
             Properties::view_digest(verdict, self.options.view),
             start.elapsed().as_secs_f64()
-        );
+        ) + &if self.options.measure {
+            format!(" measure={}", verdict.measure_words())
+        } else {
+            String::new()
+        };
         let reason = if verdict.accepted() {
             properties.failure().map(|name| RowCheck::property_reason(name, verdict))
         } else {

@@ -5,7 +5,8 @@
 //! 1. a statement that changes no unit of the two trees;
 //! 2. a comment that a statement removes and a different statement writes again;
 //! 3. a `replace` or a `rewrite` whose new side writes a run of its old side again;
-//! 4. a run of old code that one statement removes and a different statement writes again;
+//! 4. a run of old code that one statement removes and a different statement writes again (a
+//!    warning of the check, see [`crate::warnings`]);
 //! 5. a new name under a `…` that the intent file does not name;
 //! 6. three or more statements of one step with one shape;
 //! 7. a step text that repeats or is short for its size.
@@ -26,8 +27,6 @@ pub enum NoteRule {
     MovedComment,
     /// The new side of an edit writes a run of its old side again.
     Pasted,
-    /// A run of removed code is written again by a different statement.
-    PossiblyMoved,
     /// A `…` covers a new name that the file does not name.
     HiddenName,
     /// Three or more statements of one step have one shape.
@@ -249,7 +248,6 @@ impl<'a> Notes<'a> {
             self.no_effect(),
             self.moved_comments(),
             self.pasted(),
-            self.possibly_moved(),
             self.hidden_names(),
             self.one_shape(),
             self.step_texts(),
@@ -338,7 +336,6 @@ impl fmt::Display for Note {
             NoteRule::NoEffect => "no effect",
             NoteRule::MovedComment => "moved comment",
             NoteRule::Pasted => "pasted code",
-            NoteRule::PossiblyMoved => "possibly moved",
             NoteRule::HiddenName => "hidden name",
             NoteRule::OneShape => "one shape",
             NoteRule::StepText => "step text",

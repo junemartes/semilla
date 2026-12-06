@@ -74,6 +74,8 @@ impl Fixture {
             split,
             view: true,
             timeout: NonZeroU64::MIN,
+            warnings: crate::Warnings::Allow,
+            measure: false,
         }
     }
 }
@@ -93,7 +95,7 @@ fn the_runner_gives_one_line_for_each_row_and_masks_the_validation_row() {
     let lines: Vec<&str> = results.iter().map(|result| result.line.as_str()).collect();
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(
-        lines[0].starts_with("secret-name EQUAL statements=1 false=0 coarse=0 refused=0 named=yes origins=yes"),
+        lines[0].starts_with("secret-name EQUAL statements=1 false=0 coarse=0 refused=0 warnings=open:0,confirmed:0,runs:0 named=yes origins=yes"),
         "{lines:?}"
     );
     assert!(lines[1].starts_with("row-2 EQUAL statements=1 "), "{lines:?}");
