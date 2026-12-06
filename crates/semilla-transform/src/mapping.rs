@@ -76,7 +76,15 @@ impl<'a> Mapping<'a> {
     /// forms.
     #[must_use]
     pub fn check_forms(&self) -> Verdict<'a> {
-        self.check_as(crate::coarse::Forms::Refine)
+        self.check_forms_within(crate::convert::TRIAL_SECONDS)
+    }
+
+    /// The check of [`Mapping::check_forms`] whose converter tries forms for at most `seconds`
+    /// seconds: at the bound, each form that is not proved gets the answer "not tried".
+    #[must_use]
+    pub fn check_forms_within(&self, seconds: u64) -> Verdict<'a> {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+        self.check_as(crate::coarse::Forms::Refine(until))
     }
 
     /// The check of [`Mapping::check_forms`] with no converted form: a later round of `refine`

@@ -23,6 +23,7 @@
 //!   count of the tokens of X that Y also holds, by text, divided by the larger count), and a
 //!   candidate whose bound is not more than the best similarity found so far is not compared.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_syntax::rs::SyntaxKind;
@@ -183,6 +184,16 @@ impl Similar {
     }
 }
 
+/// The token texts of a thing or of a candidate, with the count of each text.
+#[derive(Clone)]
+struct Counted<'t> {
+    texts: Vec<&'t str>,
+    counts: BTreeMap<&'t str, usize>,
+}
+
+/// The counted texts of each whole thing, by its side (true for old) and its element.
+type Counts<'t> = BTreeMap<(bool, Ref), Counted<'t>>;
+
 /// One whole thing of one side: an element, or a whole file.
 #[derive(Clone)]
 struct Thing {
@@ -196,6 +207,19 @@ struct Thing {
 impl StmtTokens<'_> {
     /// The similarity of each whole thing of an accepted file, in the order of the statements.
     pub(crate) fn similar(&self, sides: &Sides) -> Vec<Similar> {
+        self.similar_with(sides, true)
+    }
+
+    /// The similarity of each whole thing that the answers of the check read: the class
+    /// (i-same) of each thing, and the classes (i-other) and (ii) of a whole item or file only
+    /// (the note `similar:`); the other classes are empty.
+    pub(crate) fn similar_answers(&self, sides: &Sides) -> Vec<Similar> {
+        self.similar_with(sides, false)
+    }
+
+    /// The similarity of each whole thing; with `full` false, only the classes that the answers
+    /// of the check read.
+    fn similar_with(&self, sides: &Sides, full: bool) -> Vec<Similar> {
         let entries = Parser::parse(self.text);
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
@@ -214,7 +238,21 @@ impl StmtTokens<'_> {
                 .concat()
             })
             .collect();
-        things.iter().map(|thing| self.similar_of(thing, &things)).collect()
+        let counted: Counts = things
+            .iter()
+            .map(|thing| ((thing.old, thing.at.clone()), self.counted(thing.old, &thing.at)))
+            .collect();
+        things.iter().map(|thing| self.similar_of(thing, (&things, &counted), full)).collect()
+    }
+
+    /// The token texts of a thing or of a candidate of one side, with the count of each text.
+    fn counted(&self, old: bool, at: &Ref) -> Counted<'_> {
+        let texts = self.texts_of(old, at);
+        let counts = texts.iter().fold(BTreeMap::new(), |mut map: BTreeMap<&str, usize>, text| {
+            *map.entry(*text).or_insert(0) += 1;
+            map
+        });
+        Counted { texts, counts }
     }
 
     /// The whole things of the tokens of one side that a statement makes or removes.
@@ -273,9 +311,10 @@ impl StmtTokens<'_> {
         (line, el.map_or_else(String::new, |el| el.label.clone()))
     }
 
-    /// The similarity of one thing with the best candidate of each class.
-    fn similar_of(&self, thing: &Thing, all: &[Thing]) -> Similar {
-        let x = self.texts_of(thing.old, &thing.at);
+    /// The similarity of one thing with the best candidate of each class; with `full` false,
+    /// the classes (i-other) and (ii) of a thing that is no item and no file are empty.
+    fn similar_of(&self, thing: &Thing, (all, counted): (&[Thing], &Counts), full: bool) -> Similar {
+        let x = &counted[&(thing.old, thing.at.clone())];
         let other = !thing.old;
         let gap = |that: &Thing| {
             if thing.old {
@@ -288,18 +327,24 @@ impl StmtTokens<'_> {
             .iter()
             .filter(|that| that.old == other && that.kind == thing.kind)
             .partition(|that| gap(that));
+        let group = Similar::group_of(self.el_of(thing.old, &thing.at).map(|el| el.kind));
+        let wide = full || matches!(group, "file" | "item");
         let refs = |things: Vec<&Thing>| things.into_iter().map(|that| that.at.clone()).collect::<Vec<Ref>>();
-        let classes = [refs(same), refs(apart), self.named_or_placed(thing)];
-        let best = classes.map(|class| self.best(&x, other, &class));
+        let placed = if wide { self.named_or_placed(thing) } else { Vec::new() };
+        let classes = [refs(same), if wide { refs(apart) } else { Vec::new() }, placed];
+        // The answers of the check read a class only above the limit: a candidate whose bound
+        // is below the limit cannot be the best candidate of such a class.
+        let floor = if full { 0 } else { crate::convert::SIMILAR_PERCENT };
+        let best = classes.map(|class| self.best(x, (other, counted), (&class, floor)));
         let (at, label) = self.place_of(thing.old, &thing.at);
         Similar {
             stmt: thing.stmt,
             added: !thing.old,
             kind: thing.kind.clone(),
-            group: Similar::group_of(self.el_of(thing.old, &thing.at).map(|el| el.kind)),
+            group,
             label,
             at,
-            tokens: x.len(),
+            tokens: x.texts.len(),
             best,
             el: thing.at.clone(),
         }
@@ -331,20 +376,20 @@ impl StmtTokens<'_> {
 
     /// The best candidate of a class: the candidates in the order of their bound, and a
     /// candidate whose bound is not more than the best similarity so far is not compared. A
+    /// candidate whose bound is below `floor` percent is not compared. A
     /// share is the pair (common tokens, larger count); two shares compare by cross products.
-    fn best(&self, x: &[&str], old: bool, class: &[Ref]) -> Option<Candidate> {
-        let counts = x.iter().fold(BTreeMap::new(), |mut map: BTreeMap<&str, usize>, text| {
-            *map.entry(*text).or_insert(0) += 1;
-            map
-        });
-        let share = |common: usize, y: &[&str]| (common, x.len().max(y.len()));
+    fn best(&self, x: &Counted, (old, counted): (bool, &Counts), (class, floor): (&[Ref], usize)) -> Option<Candidate> {
+        let share = |common: usize, y: &[&str]| (common, x.texts.len().max(y.len()));
         let above = |(a, b): (usize, usize), (c, d): (usize, usize)| a * d > c * b;
-        let mut bounded: Vec<((usize, usize), &Ref, Vec<&str>)> = class
+        let mut bounded: Vec<((usize, usize), &Ref, Cow<Counted>)> = class
             .iter()
             .map(|at| {
-                let y = self.texts_of(old, at);
-                (share(Thing::bound(&counts, &y), &y), at, y)
+                let y = counted
+                    .get(&(old, at.clone()))
+                    .map_or_else(|| Cow::Owned(self.counted(old, at)), Cow::Borrowed);
+                (share(Thing::bound(&x.counts, &y.counts), &y.texts), at, y)
             })
+            .filter(|((common, larger), _, _)| common * 100 >= floor * larger)
             .collect();
         bounded.sort_by(|(a, _, _), (b, _, _)| (b.0 * a.1).cmp(&(a.0 * b.1)));
         let found = bounded
@@ -353,11 +398,11 @@ impl StmtTokens<'_> {
                 if best.is_some_and(|(top, _, _)| !above(*bound, top)) {
                     return Err(best);
                 }
-                let now = share(Align::pairs(x, y).len(), y);
+                let now = share(Align::pairs(&x.texts, &y.texts).len(), &y.texts);
                 Ok(if best.is_some_and(|(top, _, _)| !above(now, top)) {
                     best
                 } else {
-                    Some((now, *at, y.len()))
+                    Some((now, *at, y.texts.len()))
                 })
             })
             .unwrap_or_else(|best| best);
@@ -487,11 +532,7 @@ impl Thing {
     }
 
     /// The count of the tokens of X that Y also holds, by text: no common run is longer.
-    fn bound(counts: &BTreeMap<&str, usize>, y: &[&str]) -> usize {
-        let held = y.iter().fold(BTreeMap::new(), |mut map: BTreeMap<&str, usize>, text| {
-            *map.entry(*text).or_insert(0) += 1;
-            map
-        });
+    fn bound(counts: &BTreeMap<&str, usize>, held: &BTreeMap<&str, usize>) -> usize {
         counts
             .iter()
             .map(|(text, count)| (*count).min(held.get(text).copied().unwrap_or(0)))

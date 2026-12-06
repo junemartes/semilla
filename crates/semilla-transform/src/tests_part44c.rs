@@ -64,7 +64,7 @@ const DOLLARS: [&str; 4] = ["s(\"$x\");", "c('$');", "m!($x $$y $..z);", "/// $x
 
 /// For each token kind that can hold a `$`, the converted form of a statement with a hole over
 /// a change writes each `$` of its two sides so that the check accepts it: the `HOLE:` answer
-/// shows the form.
+/// of `refine` shows the form.
 #[test]
 fn each_converted_form_with_a_dollar_is_accepted() {
     let file = |body: &str| format!("fn f() {{\n    a();\n{body}}}\n");
@@ -72,7 +72,7 @@ fn each_converted_form_with_a_dollar_is_accepted() {
     for (k, code) in DOLLARS.iter().enumerate() {
         let next = DOLLARS[(k + 1) % DOLLARS.len()];
         let pair = Pair::of(&file(&format!("    {code}\n")), &file(&format!("    {next}\n")));
-        let (accepted, report) = pair.check(intent);
+        let (accepted, report) = pair.check_forms(intent);
         assert!(
             accepted != crate::tests::Case::switch("HOLE") && (accepted || report.contains("the form with the change written")),
             "{code}: {report}"

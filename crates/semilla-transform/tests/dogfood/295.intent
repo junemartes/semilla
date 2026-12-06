@@ -33,7 +33,7 @@ step "The check of a step with no tree intent file goes: each step pairs its ite
         in fn verify_step_records {
             remove { let (rekeyed, twin_moves) … let input = match &rekeyed { … }; }
             // The path of a step with a tree intent file is now the one path of the function.
-            rewrite { if $c { $..b return plain; } } => { $..b plain }
+            rewrite { if !derive_edits || input.step.claims.iter().any(is_identity) || input.step.agent.tree_intent.is_some() { $..b return plain; } } => { $..b plain }
             remove { twin_notes(twin_moves, &mut plain.report); }
             remove { let plan … semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut outcome)); outcome }
         }
@@ -91,7 +91,13 @@ step "Semilla has no syntax diff of two trees: the diff, the statement mapper, a
     }
     file "crates/semilla-verify/src/lib.rs" {
         in fn verify_core {
-            rewrite { let $p = if step.agent.tree_intent.is_some() { $v } else …; } => { let $p: (Vec<Edit>, semilla_syntax::BodyMaps) = $v; }
+            rewrite { let $p = if step.agent.tree_intent.is_some() { $v } else if step.syntax_only {
+                // [R143-11] The check of the virtual crate of an expansion compare matches expanded
+                // code, not the two source trees of a step.
+                semilla_syntax::diff_expanded_maps(input.before, input.after, &renames)
+            } else {
+                semilla_syntax::diff_maps(input.before, input.after, &renames)
+            }; } => { let $p: (Vec<Edit>, semilla_syntax::BodyMaps) = $v; }
         }
     }
     file "crates/semilla/tests/casetree/mod.rs" {
@@ -152,7 +158,10 @@ step "Each block that reads only the edit list goes, because the list is now emp
         in fn expansion_owner {
             in let { Evidence { … } } { remove { body } }
             remove { let call = site_call(…)…; }
-            in let at_body { rewrite { { $a || call.as_ref() … } } => { $a } }
+            in let at_body { replace { {
+    link.items.iter().any(|item| name == item || name.starts_with(&format!("{item}::")))
+        || call.as_ref().is_some_and(|call| link.items.contains(call))
+} } => { link.items.iter().any(|item| name == item || name.starts_with(&format!("{item}::"))) } }
         }
     }
     file "crates/semilla-verify/src/owners/assign.rs" {
@@ -177,7 +186,12 @@ step "Each block that reads only the edit list goes, because the list is now emp
         in struct NameChange { remove { pub breaking: bool } }
         in fn change {
             replace { (text, breaking) } => { text }
-            rewrite { ($e:expr, $b:literal) } => { $e }
+            replace { (format!("added the public name `{module}::{name}` ({}){how}", list(new)), false) } => { format!("added the public name `{module}::{name}` ({}){how}", list(new)) }
+            replace { (format!("removed the public name `{module}::{name}` ({}){how}", list(old)), true) } => { format!("removed the public name `{module}::{name}` ({}){how}", list(old)) }
+            replace { (
+                format!("the public name `{module}::{name}` now is {} (before: {}){how}", list(new), list(old)),
+                true,
+            ) } => { format!("the public name `{module}::{name}` now is {} (before: {}){how}", list(new), list(old)) }
             rewrite { NameChange { $keep1, breaking } } => { NameChange { $keep1 } }
         }
     }
@@ -280,10 +294,24 @@ step "The unit tests of the removed behavior go, with their helpers and their mo
     }
     file "crates/semilla-verify/src/cfgcond.rs" {
         in mod tests {
-            rewrite { assert_eq!(has_cfg_attribute($..a), $..b); } => { }
+            in fn a_cfg_attribute_of_the_code_is_found_at_each_depth {
+                remove {
+                    assert_eq!(has_cfg_attribute("#[cfg(feature = \"x\")] fn f() {}"), Some(true));
+                    assert_eq!(has_cfg_attribute("fn f() { #[cfg(unix)] let a = 1; }"), Some(true));
+                    assert_eq!(has_cfg_attribute("m! { #[cfg_attr(unix, inline)] fn f() {} }"), Some(true));
+                    assert_eq!(has_cfg_attribute("mod m { #![cfg(unix)] }"), Some(true));
+                    assert_eq!(has_cfg_attribute("mod m { #![cfg(test)] }"), Some(true));
+                }
+                remove { assert_eq!(has_cfg_attribute("fn f() { #[cfg(unix)"), None); }
+            }
+            in fn the_text_of_a_comment_or_a_string_is_not_an_attribute {
+                remove {
+                    assert_eq!(has_cfg_attribute(docs), Some(false));
+                    assert_eq!(has_cfg_attribute("#[cfg(test)] mod t {}"), Some(false));
+                }
+                remove { assert_eq!(has_cfg_attribute("fn f() { cfg(1); [cfg(2)]; }"), Some(false)); }
+            }
             remove { let docs = …; }
-            comment "A text that does not parse: the caller uses the text match." => ""
-            comment "A function with the name `cfg` is not an attribute." => ""
         }
     }
     file "crates/semilla-verify/src/expand.rs" {

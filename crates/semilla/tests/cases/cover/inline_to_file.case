@@ -53,7 +53,9 @@ step "Move the inline module to its own file." {
     move { use std::cmp::max; } to file "src/list.rs"
     move { pub fn first … } to file "src/list.rs"
     move { pub fn larger … } to file "src/list.rs"
-    replace { pub mod list { … } } => { pub mod list; }
+    replace { pub mod list { //! Tools for lists.
+        //! A second line.
+        … } } => { pub mod list; }
     doc file "src/list.rs"
 }
 === expected

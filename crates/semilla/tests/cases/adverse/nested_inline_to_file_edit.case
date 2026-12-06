@@ -34,7 +34,8 @@ step "Move the inline module `inner` to its own file and change the result of `d
         replace { k + 1 } => { k + 2 }
     }
     doc file "src/outer/inner.rs"
-    replace { pub mod inner { … } } => { pub mod inner; }
+    replace { pub mod inner { //! Inner docs.
+        … } } => { pub mod inner; }
 }
 === expected
 exit: 0

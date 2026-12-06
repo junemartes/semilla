@@ -23,17 +23,24 @@ use crate::stmttokens::{At, StmtTokens};
 
 /// True when the check refuses a statement with a hole over a change (the answer `HOLE:`); else
 /// the statement stays as it is and only `refine` and `convert` write its form.
-pub(crate) const REFUSE_HOLE_OVER_CHANGE: bool = false;
+pub(crate) const REFUSE_HOLE_OVER_CHANGE: bool = true;
 
 /// True when the check refuses a whole removed thing and a whole added thing in the same place
 /// that are more than [`SIMILAR_PERCENT`] similar (the answer `SIMILAR:`, see "A hole is
 /// context" in `README.md`); else the measure refuses nothing.
-pub(crate) const REFUSE_SIMILAR_WHOLE: bool = false;
+pub(crate) const REFUSE_SIMILAR_WHOLE: bool = true;
 
 /// The similarity in percent above which a whole added or removed thing is the same thing with
 /// edits. The number is the choice of the user: "if they're more than 50% similar then there is
 /// something wrong".
 pub(crate) const SIMILAR_PERCENT: usize = 50;
+
+/// The default bound in seconds of the trials of the converter (`convert --seconds N`).
+pub const TRIAL_SECONDS: u64 = 600;
+
+/// The answer of a form that the converter does not try because the bound of the time is
+/// reached.
+const NOT_TRIED: &str = "not tried: the trials reached the bound of the time (`convert --seconds N`)";
 
 /// The count of the texts that a `HOLE:` answer shows.
 const SHOWN: usize = 2;
@@ -124,7 +131,8 @@ impl Converted {
                 "; no form that the check accepts ({}): write the change, and keep a named hole for the code that stays",
                 converted.why
             ),
-            None => "; write the change, and keep a named hole for the code that stays".to_string(),
+            None => "; write the change, and keep a named hole for the code that stays (`refine` or `convert` writes the form when the tool has one)"
+                .to_string(),
         };
         format!(
             "HOLE: a hole of the statement holds code that changes: {}{more}; a hole is context, the code under it stays{tail}",
@@ -175,6 +183,8 @@ pub(crate) struct Proof {
     /// For each form: the new file and the first and the last line of the new code of each of
     /// its sites.
     pub(crate) lines: BTreeMap<(usize, usize), Vec<Lines>>,
+    /// The time after which no trial starts.
+    pub(crate) until: Option<std::time::Instant>,
 }
 
 /// The forms that a trial accepts with their rounds, and the reason for each form that it does
@@ -211,6 +221,7 @@ impl Proof {
                 .collect(),
             wider: BTreeMap::new(),
             lines: BTreeMap::new(),
+            until: None,
         }
     }
 
@@ -316,7 +327,7 @@ impl Checker<'_> {
         &self,
         stmt_tokens: &StmtTokens,
         (locals, all): (&[Local], &[&Stmt]),
-        made: &BTreeMap<usize, Vec<At>>,
+        (made, until): (&BTreeMap<usize, Vec<At>>, std::time::Instant),
         trials: &Cell<usize>,
     ) -> (Vec<Form>, Vec<Converted>) {
         let over: BTreeSet<usize> = locals.iter().filter(|local| !local.over.is_empty()).map(|local| local.stmt).collect();
@@ -351,6 +362,7 @@ impl Checker<'_> {
         let proof = Proof {
             wider,
             lines,
+            until: Some(until),
             ..Proof::of(locals, all, self.text)
         };
         let (accepted, refused) = self.proved_forms((&forms, &[]), &proof, trials);
@@ -387,10 +399,14 @@ impl Checker<'_> {
     /// accepted forms of the first half are found, then those of the second half on top of
     /// them. A file that differs at a line in the new code of a form, or by a plain comment that
     /// the text of a form holds, names that form. So the
-    /// accepted forms are accepted together, and each form is tried.
+    /// accepted forms are accepted together, and each form is tried. After the time of the
+    /// proof, no trial starts: each form that is left gets the answer [`NOT_TRIED`].
     pub(crate) fn proved_forms(&self, (forms, base): (&[Form], &[Form]), proof: &Proof, trials: &Cell<usize>) -> Trials {
         if forms.is_empty() {
             return (Vec::new(), Vec::new());
+        }
+        if proof.until.is_some_and(|until| std::time::Instant::now() >= until) {
+            return (Vec::new(), forms.iter().map(|(span, _)| (*span, NOT_TRIED.to_string())).collect());
         }
         let refusal = match self.proof_trial((forms, base), proof, trials) {
             Ok(rounds) => return (forms.iter().map(|form| (form.clone(), rounds)).collect(), Vec::new()),
@@ -552,7 +568,7 @@ impl StmtTokens<'_> {
         let holes = (locals.iter())
             .filter(|local| holes && REFUSE_HOLE_OVER_CHANGE && !local.over.is_empty())
             .map(|local| (local.stmt, Converted::hole_line(local, converted)));
-        let similar = if REFUSE_SIMILAR_WHOLE { self.similar(sides) } else { Vec::new() };
+        let similar = if REFUSE_SIMILAR_WHOLE { self.similar_answers(sides) } else { Vec::new() };
         let refused = similar.iter().filter_map(|thing| Some((thing.stmt, self.similar_line(thing)?)));
         let notes = similar.iter().filter_map(|thing| Some((thing.stmt, thing.note()?)));
         (Converted::by_stmt(holes.chain(refused)), Converted::by_stmt(notes))

@@ -28,7 +28,8 @@ pub(crate) struct HoleAnswers {
 
 impl Checker<'_> {
     /// The answers of the rule "a hole is context" for a file whose result equals the new tree.
-    /// `refine` and a check with the switch `HOLE:` on run the converter.
+    /// Only `refine` (and `convert`) runs the converter: the check names each hole over a change
+    /// and makes no trial of a form.
     pub(crate) fn hole_answers(&self, checked: &Checked, wanted: Forms) -> HoleAnswers {
         let mut out = HoleAnswers {
             forms: Vec::new(),
@@ -53,18 +54,40 @@ impl Checker<'_> {
         Entry::stmts(&checked.entries, &mut all);
         let trials = Cell::new(0);
         let switches = wanted != Forms::Trial;
-        let (converted, answers) = if wanted == Forms::Refine || (switches && crate::convert::REFUSE_HOLE_OVER_CHANGE) {
-            self.convert(&stmt_tokens, (&locals, &all), &sides.made, &trials)
+        let (converted, answers) = if let Forms::Refine(until) = wanted {
+            self.convert(&stmt_tokens, (&locals, &all), (&sides.made, until), &trials)
         } else {
             (Vec::new(), Vec::new())
         };
         // A trial of a form gets the `SIMILAR:` answers too: a form that removes and adds a
         // similar thing in one place is no form of the rule.
         (out.refused, out.similar) = stmt_tokens.refusals((&locals, &answers), &sides, switches);
+        // A trial ignores the answer of a statement outside its forms: the file has the answer
+        // with each form, so the answer says nothing about a form.
+        if wanted == Forms::Trial {
+            let ranges = Checker::form_ranges(self.text);
+            let spans: BTreeMap<usize, (usize, usize)> = all.iter().map(|stmt| (stmt.id, stmt.span)).collect();
+            let inside = |(lo, hi): &(usize, usize)| ranges.iter().any(|(a, b)| a <= lo && hi <= b);
+            out.refused.retain(|stmt, _| spans.get(stmt).is_some_and(inside));
+        }
         out.converted = answers;
         out.forms = converted;
         out.trials = trials.get();
         out
+    }
+
+    /// The byte ranges of the forms of a trial text: from each marker `/* form K */` to the
+    /// next marker `/* form K end */`. The forms of a trial do not nest.
+    fn form_ranges(text: &str) -> Vec<(usize, usize)> {
+        let marks = text
+            .match_indices("/* form ")
+            .map(|(at, _)| (at, text[at..].split(' ').nth(3) == Some("end")));
+        let (ends, starts): (Vec<_>, Vec<_>) = marks.partition(|(_, end)| *end);
+        starts
+            .iter()
+            .zip(&ends)
+            .map(|((lo, _), (hi, _)): (&(usize, bool), _)| (*lo, *hi))
+            .collect()
     }
 
     /// A form with the lines of its code in the layout of `refine`: the first line as it is,

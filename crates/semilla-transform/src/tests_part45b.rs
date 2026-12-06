@@ -66,23 +66,26 @@ fn equal_sites_get_one_rewrite_of_the_written_code() {
 }
 
 /// The switch of the holes over a change: on, the check refuses the statement with a `HOLE:`
-/// answer that shows the converted form; off, the answer of the check does not change.
+/// answer, and the answer of `refine` shows the converted form; off, the answer of the check
+/// does not change.
 #[test]
 fn the_switch_of_the_holes_over_a_change() {
     let (o, n) = trees("fn f() {\n    let b = g(a, 2);\n}\n", "fn f() {\n    let b = g(a, 3);\n}\n");
-    let verdict = Mapping {
+    let mapping = Mapping {
         old: &o,
         new: &n,
         text: "replace { let b = …; } => { let b = …; }\n",
-    }
-    .check();
+    };
+    let verdict = mapping.check();
     let report = verdict.report();
     if crate::convert::REFUSE_HOLE_OVER_CHANGE {
         assert!(
             !verdict.accepted() && report.contains("    HOLE: a hole of the statement holds code that changes"),
             "{report}"
         );
-        assert!(report.contains("result: HOLE:") && report.contains("replace { 2 } => { 3 }"), "{report}");
+        assert!(report.contains("result: HOLE:") && !report.contains("replace { 2 } => { 3 }"), "{report}");
+        let forms = mapping.check_forms();
+        assert!(forms.report().contains("replace { 2 } => { 3 }"), "{}", forms.report());
     } else {
         assert!(verdict.accepted() && !report.contains("HOLE:"), "{report}");
     }

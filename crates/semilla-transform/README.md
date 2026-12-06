@@ -2717,9 +2717,9 @@ The rule of the user: the intent file explains exactly the diff and nothing more
 text of a statement states the change; the code that stays is in holes or is written as
 explicit context. With its switch on (`REFUSE_HOLE_OVER_CHANGE`, `REFUSE_SIMILAR_WHOLE` in
 `convert.rs`), the check refuses a hole over a change (`HOLE:`) and a removed and an added thing
-in one place that are more than 50 % similar (`SIMILAR:`). The two switches are off until each
-dogfood row passes with them on (see "On real files"); off, the two answers are not shown and
-the verdict does not change, and the unit tests pass in the two states.
+in one place that are more than 50 % similar (`SIMILAR:`). The two switches are on; off, the
+two answers are not shown and the verdict does not change, and the unit tests pass in the two
+states.
 
 ### The definition
 
@@ -2755,11 +2755,16 @@ the verdict does not change, and the unit tests pass in the two states.
 ### The answers
 
 - `HOLE: a hole of the statement holds code that changes: SIDE "FILE" lines A-B: `CODE`, …; a
-  hole is context, the code under it stays` and the converted form that the check accepts
-  (`refine` writes it), else `no form that the check accepts (WHY): write the change, and keep a
-  named hole for the code that stays`. The check runs the converter only for a file with such a
-  hole. Example (`g(a, 2)` to `g(a, 3)` with `replace { let b = …; } => { let b = …; }`): the
-  form is `replace { 2 } => { 3 }`.
+  hole is context, the code under it stays; write the change, and keep a named hole for the code
+  that stays (`refine` or `convert` writes the form when the tool has one)`. The check makes no
+  trial of a form: its time is the time of the check with the switches off and the similarity
+  measure. `refine` and `convert` run the converter: their answer shows the converted form that
+  the check accepts, else `no form that the check accepts (WHY)`. Example (`g(a, 2)` to `g(a, 3)`
+  with `replace { let b = …; } => { let b = …; }`): the form is `replace { 2 } => { 3 }`.
+- The trials of the converter start for at most N seconds (`convert --seconds N`, default 600):
+  at the bound, the forms that are proved are written, and each other form gets `no form: not
+  tried`. A trial reads only the answers of the statements of its forms: an answer of a
+  different statement (a `SIMILAR:` answer that the file has with each form) does not refuse it.
 - `SIMILAR: the added KIND NAME ("FILE" line L, N tokens) is P % similar to the removed … (…, in
   the same place): state the change, the move, or the copy with its edits` and the restated
   form (`restate` writes and tries it; the check does not try it). Only the added thing of a
@@ -2772,8 +2777,11 @@ the verdict does not change, and the unit tests pass in the two states.
   `SIMILAR` (the word of the first answer) when no statement is coarse. The `map:` line has `H
   holes over a change` in place of the count under a mixed hole; with the switch on, an
   accepted file has 0, and the map is full only with 0.
-- A trial of a form of the converter gets the `SIMILAR:` answers too, so the converter writes
-  no removed and added similar pair in one place.
+- A trial of a form of the converter gets the `SIMILAR:` answers of its forms too, so the
+  converter writes no removed and added similar pair in one place.
+- The check reads the similarity only where an answer can use it: the class (i-same) of each
+  thing, and the classes (i-other) and (ii) of a whole item or file; a candidate whose bound is
+  below 50 % is not compared. The command `similar` shows the full measure.
 - The rule of the mixed holes and its answer `MIXED:` are gone: a mixed hole is one case of a
   hole over a change.
 
@@ -2807,34 +2815,33 @@ written in the code docs of `convert.rs`, `sitepairs.rs`, `similar.rs`, and `res
 ### On real files
 
 - **The dogfood rows** (the switches on): at the start 51 of 90 rows are accepted (34 `HOLE`,
-  4 `SIMILAR`, 1 row that does not end). After the conversion, 84 of 90 rows are accepted: 26
-  rows by `convert` alone (1 to 3 rounds), 7 rows with a part by hand (a similar pair written as
-  one `replace` or as `text` statements in a literal; a removed branch or an old text written in
-  place of a hole). Not accepted: 218 (196 holes over a change; `check` with the switch on runs
-  the converter and does not end in 900 s), 295, 296, 306, 308 (the converter has no form: a
-  form that holds code of a different statement, new code in two files, a rename with edits),
-  and 315 (a `SIMILAR:` answer of a different statement refuses each trial). The converted files
-  are in the dogfood set; they are accepted with the switches off too.
+  4 `SIMILAR`, 1 row that does not end). After the conversion, 90 of 90 rows are accepted: 26
+  rows by `convert` alone (1 to 3 rounds), 13 rows with a part by hand. The hand forms: a
+  similar pair written as one `replace` (also with the comment of the removed code), or as
+  `text` statements in a literal; a rename with edits as `rename` with its inner `replace`; the
+  removed code (a branch, a condition, a closure, the asserts of a test, with its plain
+  comments) written in place of a hole; and for a form that the converter cannot prove (a form
+  that holds the code of a `comment` or `text` statement), the old code written in the
+  statement. Row 218 (196 holes over a change in 123 statements): one round of `convert` (110
+  forms in 600 s), 13 statements and 10 similar pairs by hand and by `restate`; it grows from
+  2185 to 3743 lines.
 - **The open files** (the switches on): 5 of 7 accepted; refused: 2 statements of one file (a
   `rewrite` whose `$d:tt` holds the changed string literals; a `replace` with a removed `match`
-  under a run) and 1 statement of a second file.
+  under a run) and 1 statement of a second file. One run of `convert` converts the 3 statements:
+  the 2 files are then accepted.
 - **The closed files** (65 files, masked): the switches off: 65 accepted; on: 31 accepted, 32
-  `HOLE`, 2 `SIMILAR` (127 refused statements). The check takes 104 s in place of 99 s off; on,
-  305 s, because the check runs the converter for each refused file.
-- **The time of the similarity:** row 218 (the largest) 6.5-7.4 s to 7.9-8.7 s; the closed files
-  99 s to 102 s.
-- **The unit tests:** 568 pass in the two states of the switches (630 before). 69 tests of the
-  removed causes of `COARSE`, of their finer forms, and of the rule of the mixed holes go; 7 new
-  tests; 15 tests assert the answer of a switch
+  `HOLE`, 2 `SIMILAR` (127 refused statements). The check takes 98.3 s on and 97.8 s off (the
+  sum of the rows).
+- **The time of the check** (the switches on / off): row 218 (the largest) 6.8-7.4 s / 6.0-6.2 s (3
+  runs each); the closed files 98.3 s / 97.8 s.
+- **The unit tests:** 571 pass in the two states of the switches (630 before). 69 tests of the
+  removed causes of `COARSE`, of their finer forms, and of the rule of the mixed holes go; 10 new
+  tests (3 of them: the check makes no trial, a trial ignores an answer outside its forms, the
+  bound of the time); 15 tests assert the answer of a switch
   when it is on and the accepted file when it is off; the fixtures with a `…` over a change get
   the form of the rule (the run holds equal code, or the change is written).
 
 ### Limits
-
-- A `SIMILAR:` answer of a statement that is no form refuses each trial of the converter: a
-  writer fixes it first.
-- With the switch `HOLE:` on, `check` runs the converter for each refused file: a large file with
-  many holes over a change (row 218) does not end. A limit of the trials in `check` is not built.
 
 - The `SIMILAR:` answer shows its restated form untried; `restate` and `refine` try it.
 - The converter has no form for a statement with inner statements, a `wrap`, or an extract; a

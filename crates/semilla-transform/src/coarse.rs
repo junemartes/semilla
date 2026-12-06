@@ -95,8 +95,8 @@ pub(crate) enum Forms {
     Trial,
     /// The check: the answers of the switches that are on, with the converted forms.
     Check,
-    /// `refine`: the converted forms.
-    Refine,
+    /// `refine`: the converted forms, with the trials of the converter until the time.
+    Refine(std::time::Instant),
     /// A later round of `refine`: no converted form.
     Rounds,
 }

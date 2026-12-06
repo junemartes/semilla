@@ -34,9 +34,11 @@
 //! - `similar OLD_DIR NEW_DIR FILE` prints, for each whole thing that a statement of a file
 //!   whose result equals the new tree adds or removes, its best candidate in the other tree in
 //!   three classes and the group of its kind (see "The similarity by place" in `README.md`).
-//! - `convert OLD_DIR NEW_DIR FILE OUT` prints the answer of the converter for each statement
-//!   with a hole over a change (see "The converter" in `README.md`), runs `refine` with OUT,
-//!   and prints the size of the file before and after.
+//! - `convert [--seconds N] OLD_DIR NEW_DIR FILE OUT` prints the answer of the converter for
+//!   each statement with a hole over a change (see "The converter" in `README.md`), runs
+//!   `refine` with OUT, and prints the size of the file before and after. The trials of the
+//!   converter start for at most N seconds (default 600): at the bound, the proved forms are
+//!   written and each other form is "not tried".
 //! - `restate OLD_DIR NEW_DIR FILE OUT [KEYS]` prints one line for each pair of similar whole
 //!   things above the limit of each class and writes the trial file `OUT/K.intent` with the
 //!   restated form of pair K (see "The similarity by place" in `README.md`). With KEYS (a comma
@@ -72,6 +74,8 @@ struct Command {
     fold: ViewFold,
     /// The pairs of the loop file of the command `restate`.
     keys: Option<String>,
+    /// The bound in seconds of the trials of the converter in `refine` and `convert`.
+    seconds: u64,
 }
 
 /// The command `set`: the list, the options of the run, and the result file.
@@ -93,7 +97,7 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert [--seconds N] OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
@@ -137,6 +141,11 @@ impl Command {
                 out: Some(PathBuf::from(out)),
                 ..Command::new(name, (old, new), Some(intent))
             }),
+            [name, flag, seconds, old, new, intent, out] if name == "convert" && flag == "--seconds" => Ok(Command {
+                out: Some(PathBuf::from(out)),
+                seconds: seconds.parse().map_err(|_| format!("`{seconds}` is no count of seconds"))?,
+                ..Command::new(name, (old, new), Some(intent))
+            }),
             [name, old, new, intent, out, keys] if name == "restate" => Ok(Command {
                 out: Some(PathBuf::from(out)),
                 keys: Some(keys.clone()),
@@ -157,6 +166,7 @@ impl Command {
             out: None,
             fold: ViewFold::default(),
             keys: None,
+            seconds: semilla_transform::TRIAL_SECONDS,
         }
     }
 
@@ -211,7 +221,11 @@ impl Command {
         let mut before = None;
         loop {
             let mapping = Mapping { old, new, text: &text };
-            let verdict = if rounds == 0 { mapping.check_forms() } else { mapping.check_rounds() };
+            let verdict = if rounds == 0 {
+                mapping.check_forms_within(self.seconds)
+            } else {
+                mapping.check_rounds()
+            };
             if rounds == 0 && self.name == "convert" {
                 verdict.converted().iter().for_each(|converted| println!("{}", converted.line()));
             }

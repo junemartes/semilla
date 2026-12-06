@@ -213,7 +213,7 @@ mod viewtext;
 mod viewunit;
 mod visowner;
 
-pub use convert::{Converted, IntentSize};
+pub use convert::{Converted, IntentSize, TRIAL_SECONDS};
 pub use files::Files;
 pub use holes::HoleOverChange;
 pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};
@@ -275,4 +275,6 @@ mod tests_part45d;
 mod tests_part45e;
 #[cfg(test)]
 mod tests_part46;
+#[cfg(test)]
+mod tests_part46b;
 pub use notes::{Note, NoteRule};

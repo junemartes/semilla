@@ -12,7 +12,7 @@ spike-transform review    OLD_DIR NEW_DIR FILE     # each statement with its `//
 
 The statements state exactly the diff, and no code that did not change:
 - The written text that differs on the two sides is the change: `replace { g(1) } => { g(2) }`.
-- A hole (`…`, `$x`, `$..x`, `$keepN`) is code that stays: `replace { if c { $..b } } => { if !c { $..b } }`. A hole over code that goes or comes is refused with `HOLE:` and its converted form (`refine` writes it).
+- A hole (`…`, `$x`, `$..x`, `$keepN`) is code that stays: `replace { if c { $..b } } => { if !c { $..b } }`. A hole over code that goes or comes is refused with `HOLE:`; `convert` (or `refine`) writes its converted form when the tool has one (`convert --seconds N` bounds the trials).
 - Written text that is equal on the two sides is explicit context, also between two changes: `replace { a(); b(1); c(); } => { a(); b(2); c(); }`.
 - A whole new or removed thing is named whole; a `…` in it abbreviates that thing: `add fn f`, `remove { let x = …; }`.
 - A thing that changes in place is a `replace` (or a `rename`), not a removal and an addition: a removed and an added thing in one place that are more than 50 % similar are refused with `SIMILAR:`.

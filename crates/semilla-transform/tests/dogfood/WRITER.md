@@ -47,7 +47,9 @@ removed and added in one place, no equal definition removed and added.
    - Each sentence must be true for exactly the statements in its step.
 3. Run `{BIN} check {OLD} {NEW} {W}/vN.intent` with `timeout 300`. Save the output as
    `{W}/vN.check.txt`. Read each `FALSE`, `HOLE`, `SIMILAR`, and `COARSE` answer. You need
-   not clear the quality notes (`note:`).
+   not clear the quality notes (`note:`). For the converted forms of the `HOLE` answers, run
+   `{BIN} convert --seconds 300 {OLD} {NEW} {W}/vN.intent {W}/vN+1.intent`, and read the line
+   of each statement.
 4. Write the next version `vN+1.intent` and run the check again. Keep each version and each
    check output. Stop when the tool accepts the file, or after 20 runs.
 5. When the tool accepts the file, save the output of `pairs` as `pairs.txt`, the output of
