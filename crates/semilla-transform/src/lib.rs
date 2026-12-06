@@ -17,6 +17,8 @@ mod extract;
 mod filemoves;
 mod files;
 mod held;
+mod holeforms;
+mod holes;
 mod imagefate;
 mod imagemap;
 mod inlet;
@@ -29,6 +31,7 @@ mod keptdocs;
 mod letx;
 mod lex;
 mod macrosites;
+mod mapcount;
 mod mapping;
 mod modes;
 mod modfile;
@@ -54,6 +57,7 @@ mod shown;
 mod slots;
 mod source;
 mod splitrun;
+mod stmttokens;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -203,6 +207,7 @@ mod visowner;
 
 pub use files::Files;
 pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};
+pub use mapcount::MapCount;
 pub use mapping::{Inventoried, Mapping, Verdict};
 pub use originprops::OriginProperties;
 pub use origins::{Carrier, RangeOrigin, Token, TokenFate, TokenOrigin};
@@ -234,4 +239,6 @@ mod tests_part42;
 mod tests_part43;
 #[cfg(test)]
 mod tests_part43b;
+#[cfg(test)]
+mod tests_part44;
 pub use notes::{Note, NoteRule};

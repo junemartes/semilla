@@ -70,6 +70,31 @@ impl<'a> Mapping<'a> {
         }
     }
 
+    /// The check of [`Mapping::check`] that also tries the exact form of each statement with a
+    /// mixed hole (see "The mixed holes" in `README.md`): `refine` writes the accepted forms.
+    #[must_use]
+    pub fn check_forms(&self) -> Verdict<'a> {
+        let (old, new) = Narrow {
+            old: self.old,
+            new: self.new,
+            text: self.text,
+        }
+        .files();
+        let checked = Checker {
+            old: &old,
+            new: &new,
+            text: self.text,
+        }
+        .run_with(true);
+        Verdict {
+            mapping: *self,
+            checked,
+            nodes: OnceCell::new(),
+            origin_index: OnceCell::new(),
+            notes: OnceCell::new(),
+        }
+    }
+
     /// The check on each file of the two trees, also the files that it does not need to read.
     #[must_use]
     pub fn check_all_files(&self) -> Verdict<'a> {
@@ -184,6 +209,23 @@ impl Verdict<'_> {
     pub fn refined(&self) -> Option<String> {
         let edits = &self.checked.refined;
         (!edits.is_empty()).then(|| crate::refine::Refine { text: self.mapping.text }.apply(edits))
+    }
+
+    /// The counts of the full map, when the result equals the new tree (see "The full map" in
+    /// `README.md`).
+    #[must_use]
+    pub fn map_count(&self) -> Option<crate::MapCount> {
+        if self.checked.map.is_some() {
+            return self.checked.map;
+        }
+        let pairs = self.checked.pairs.as_ref()?;
+        let stmt_tokens = crate::stmttokens::StmtTokens {
+            pairs,
+            trees: (self.mapping.old, self.mapping.new),
+            text: self.mapping.text,
+        };
+        let sides = stmt_tokens.sides();
+        Some(sides.map_count(&stmt_tokens.locals(&sides)))
     }
 
     /// The measure of the mapping, when the result equals the new tree.

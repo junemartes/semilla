@@ -19,6 +19,17 @@ impl Pair {
         }
     }
 
+    /// The counts of the full map of an accepted file.
+    pub(crate) fn map(&self, text: &str) -> Option<crate::MapCount> {
+        Mapping {
+            old: &self.old,
+            new: &self.new,
+            text,
+        }
+        .check()
+        .map_count()
+    }
+
     /// True when the file is accepted, and the report of the check.
     pub(crate) fn check(&self, text: &str) -> (bool, String) {
         let verdict = Mapping {
@@ -28,6 +39,18 @@ impl Pair {
         }
         .check();
         (verdict.accepted(), verdict.report().to_string())
+    }
+
+    /// The text that `refine` writes in one round, when a statement has a form (also an exact
+    /// form of a mixed hole).
+    pub(crate) fn refined(&self, text: &str) -> Option<String> {
+        Mapping {
+            old: &self.old,
+            new: &self.new,
+            text,
+        }
+        .check_forms()
+        .refined()
     }
 
     /// The result text of `src/lib.rs`, or the old text when the result does not change it.

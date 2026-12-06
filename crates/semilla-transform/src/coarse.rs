@@ -46,6 +46,8 @@ pub(crate) struct Checked {
     /// The byte range of each coarse statement with a finer form that the check accepts, and
     /// that form.
     pub(crate) refined: Vec<((usize, usize), String)>,
+    /// The counts of the full map, when the result equals the new tree.
+    pub(crate) map: Option<crate::MapCount>,
 }
 
 /// The answers of the granularity rule: the coarse messages and the notes by statement, the
@@ -83,9 +85,19 @@ impl Budget {
 }
 
 impl Checker<'_> {
-    /// The check with the granularity rule and the finer forms.
+    /// The check with the granularity rule, the notes of the rule of the mixed holes, and the
+    /// finer forms of the coarse statements; the exact forms of the mixed holes are tried only by
+    /// [`Checker::run_with`] with `forms` (the command `refine`).
     pub(crate) fn run(&self) -> Checked {
+        self.run_with(false)
+    }
+
+    /// The check of [`Checker::run`]; with `forms` false, the rule of the mixed holes tries no
+    /// exact form (a trial of a form runs so).
+    pub(crate) fn run_with(&self, forms: bool) -> Checked {
         let (mut checked, outcome) = self.plain();
+        let mixed = self.mixed_answers(&checked, forms);
+        checked.map = mixed.map;
         let Some(pairs) = checked.pairs.as_ref().or(checked.part.as_ref()) else {
             return checked;
         };
@@ -99,26 +111,39 @@ impl Checker<'_> {
             })
             .collect();
         let true_ids: BTreeSet<usize> = sites.keys().copied().collect();
-        if !pairs.coarse.iter().any(|coarse| true_ids.contains(&coarse.stmt)) {
+        let coarse = pairs.coarse.iter().any(|coarse| true_ids.contains(&coarse.stmt));
+        if !coarse && mixed.answers.is_empty() {
             return checked;
         }
         // A file that is not equal gets no tries: no form can make it accepted.
         let budget = Budget {
-            left: Cell::new(if checked.pairs.is_some() { FORM_TRIES } else { 0 }),
+            left: Cell::new(if checked.pairs.is_some() && coarse { FORM_TRIES } else { 0 }),
             applies: Cell::new(checked.applies),
         };
-        let answers = self.messages((pairs, &checked.entries), (&budget, &sites), &outcome);
+        let answers = if coarse {
+            self.messages((pairs, &checked.entries), (&budget, &sites), &outcome)
+        } else {
+            Answers {
+                coarse: BTreeMap::new(),
+                notes: BTreeMap::new(),
+                forms: Vec::new(),
+                trials: 0,
+            }
+        };
         let (text, accepted) = Report {
             outcome: &outcome,
             new: self.new,
             coarse: &answers.coarse,
             notes: &answers.notes,
+            mixed: &mixed.answers,
         }
         .text();
         checked.text = text.block();
         checked.accepted = accepted;
-        checked.applies = budget.applies.get() + answers.trials;
-        checked.refined = answers.forms;
+        checked.applies = budget.applies.get() + answers.trials + mixed.trials;
+        let taken: BTreeSet<(usize, usize)> = answers.forms.iter().map(|(span, _)| *span).collect();
+        let more = mixed.forms.into_iter().filter(|(span, _)| !taken.contains(span));
+        checked.refined = answers.forms.into_iter().chain(more).collect();
         checked
     }
 
@@ -138,6 +163,7 @@ impl Checker<'_> {
             new: self.new,
             coarse: &BTreeMap::new(),
             notes: &BTreeMap::new(),
+            mixed: &BTreeMap::new(),
         }
         .text();
         let (old, new) = if equal {
@@ -165,6 +191,7 @@ impl Checker<'_> {
             entries,
             applies: 1,
             refined: Vec::new(),
+            map: None,
         };
         (checked, outcome)
     }

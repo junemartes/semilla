@@ -16,12 +16,12 @@ const ASSERTS_NEW: &str = "fn f(out: &str) {\n    let a = 1;\n    assert!(\n    
 /// `"{out}"` and `);` in two ways.
 #[test]
 fn a_line_that_a_statement_writes_is_never_kept_with_a_line_that_a_statement_removes() {
-    let intent = "in fn f {\n    replace { assert!($..a); assert!($..b); assert!($..c); assert!($..d); } => { assert!(…); assert!(…); // c\n    assert!(out.contains(\"C\"), \"{out}\"); }\n    replace { 2 } => { 3 }\n}";
+    let intent = "in fn f {\n    replace { assert!(out.contains(\"a\"), \"{out}\"); assert!(out.contains(\"b\"), \"{out}\"); assert!(out.contains(\"d\"), \"{out}\"); assert!(out.contains(\"e\"), \"{out}\"); } => { assert!(out.contains(\"A\"), \"{out}\"); assert!(out.contains(\"B\"), \"{out}\"); // c\n    assert!(out.contains(\"C\"), \"{out}\"); }\n    replace { 2 } => { 3 }\n}";
     let lines = view_lines(ASSERTS_OLD, ASSERTS_NEW, intent);
     assert!(lines.contains("view lines: complete (5 old, 8 new)"), "{lines}");
     // Control: with no second statement, the two diffs are one diff.
     let new = ASSERTS_NEW.replace("let z = 3;", "let z = 2;");
-    let intent = "in fn f {\n    replace { assert!($..a); assert!($..b); assert!($..c); assert!($..d); } => { assert!(…); assert!(…); // c\n    assert!(out.contains(\"C\"), \"{out}\"); }\n}";
+    let intent = "in fn f {\n    replace { assert!(out.contains(\"a\"), \"{out}\"); assert!(out.contains(\"b\"), \"{out}\"); assert!(out.contains(\"d\"), \"{out}\"); assert!(out.contains(\"e\"), \"{out}\"); } => { assert!(out.contains(\"A\"), \"{out}\"); assert!(out.contains(\"B\"), \"{out}\"); // c\n    assert!(out.contains(\"C\"), \"{out}\"); }\n}";
     let lines = view_lines(ASSERTS_OLD, &new, intent);
     assert!(lines.contains("view lines: complete ("), "{lines}");
 }
@@ -80,7 +80,7 @@ fn a_comment_line_of_a_removed_file_is_a_line_of_the_text_diff() {
     let lines = view_lines(
         ASSERTS_OLD,
         ASSERTS_NEW,
-        "in fn f {\n    replace { assert!($..a); assert!($..b); assert!($..c); assert!($..d); } => { assert!(…); assert!(…); // c\n    assert!(out.contains(\"C\"), \"{out}\"); }\n    replace { 2 } => { 3 }\n}",
+        "in fn f {\n    replace { assert!(out.contains(\"a\"), \"{out}\"); assert!(out.contains(\"b\"), \"{out}\"); assert!(out.contains(\"d\"), \"{out}\"); assert!(out.contains(\"e\"), \"{out}\"); } => { assert!(out.contains(\"A\"), \"{out}\"); assert!(out.contains(\"B\"), \"{out}\"); // c\n    assert!(out.contains(\"C\"), \"{out}\"); }\n    replace { 2 } => { 3 }\n}",
     );
     assert!(lines.contains("extra new src/lib.rs:"), "{lines}");
 }

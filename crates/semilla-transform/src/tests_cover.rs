@@ -20,9 +20,10 @@ fn the_named_forms_take_items_with_several_units() {
     holds((TWO_FNS, new), "add fn c", &["add: true at \"src/lib.rs\" line 6\n"]);
     holds((TWO_FNS, new), "add fn c after { fn a … }", &["add: true at \"src/lib.rs\" line 6\n"]);
     holds((new, TWO_FNS), "remove fn c", &["remove: true at \"src/lib.rs\" line 6\n"]);
+    // A whole new function: `replace fn a` keeps no code under its holes.
     let changed = TWO_FNS.replacen(
-        "fn a(v: &mut Vec<u8>) {\n    v.push(1);\n    v.push(2);",
-        "fn a(w: &mut Vec<u8>) {\n    w.push(5);\n    w.push(6);",
+        "fn a(v: &mut Vec<u8>) {\n    v.push(1);\n    v.push(2);\n}",
+        "fn a() -> bool {\n    true\n}",
         1,
     );
     holds((TWO_FNS, leak(changed)), "replace fn a", &["replace: true at \"src/lib.rs\" line 1\n"]);
