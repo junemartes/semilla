@@ -3029,3 +3029,49 @@ a removal and an addition where the code moved, was copied, or was split.
   - Not built in this part: a choice of one of two `impl B` for `move fn f … to impl { B }`, and
     `after { … }` for a move into an item; `move { E } => { a } to $a`; a `rename fn` in a
     `file` entry that reaches a call in a different file.
+
+## The places of the view lines
+
+The view writes each changed line one time and counts it there (the property `lines`). The
+review data then places the lines of each statement by the origins of the tokens: the statement
+that removes each old token and comment unit, and the statement that makes each new one.
+
+### The rules
+
+- **Moved code** (`viewacross.rs`): a line of a side of a changed pair whose tokens each move
+  across the pair with one `move` or `copy` statement is moved code. The diff of the pair leaves
+  it out and prints one note for each carrier and direction: `… 4 lines, moved to FILE:LINES
+  under [S] …`. A moved or a copied unit with no change on the way that a different statement
+  shows (a new function that holds it, or a fold) prints again under the statement that moves
+  it: `moved OLD -> NEW` and its lines by the rules of a moved unit. The head counts it one time.
+- **Context** (`viewalso.rs`): a line of Rust code with a sign under a statement that removes or
+  makes no token or comment unit of it is context there: a new line prints with no sign, and an
+  old line goes. An empty line and a line of a file that is not Rust keep their sign.
+- **One time under a statement**: under one statement, each line prints one time; a line with
+  a sign wins over a context line of the same line.
+- **Each statement shows its lines**: each statement that removes or makes a token or a comment
+  unit that starts on a line shows the line with its sign and the marks of the statements of the
+  line. A context line of the statement gets the sign; else the line prints in a block at the end
+  of the lines of the statement. The view does not count such a line again, so `lines` and the
+  counts of the head do not change.
+
+### The properties (`viewprops.rs`, `ViewPlaces`)
+
+- **P1** (`foreign`): a line with a `-` or a `+` under statement S (as code, or counted by a fold
+  or a note of equal lines) holds a token or a comment unit that S removes or makes. A token over
+  more than one line is on each of its lines. A line with no token and no origin is layout.
+- **P2** (`unshown`): each statement that removes or makes a token or a comment unit shows the
+  line where it starts with a sign.
+- **P3** (`twice`): under one statement, no line of a side prints two times as code.
+
+The command `lines` prints `view places: complete` or the count of each kind and the first one.
+The `set` runner and the dogfood test give the field `view-places=yes|no`, a measure.
+
+### Not built
+
+- The marks of the changed tokens inside a line (`[-…-]`, `{+…+}`).
+- The fold of the head of a statement when the lines below show the same code, and a `text` or
+  `doc` statement in a long doc that shows only its lines.
+- A comment that becomes the doc of an extracted function still shows as removed and added: its
+  text changes, so a statement writes it.
+

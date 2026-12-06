@@ -215,6 +215,7 @@ impl Review<'_> {
         };
         self.entries.iter().for_each(|entry| view.top(entry));
         view.see_later();
+        view.places();
         view
     }
 
@@ -305,6 +306,7 @@ impl View<'_> {
         // of it) prints with that unit.
         let swept = fresh.iter().filter(|i| self.part(**i, stmt.id, indent)).count() > 0;
         let shown = shown || swept;
+        self.moved_again(stmt.id, indent);
         self.see_lines(&seen, stmt.id, indent);
         if !shown && matches!(stmt.op, Op::Remove { .. } | Op::RemoveItem(_)) {
             self.removed_code(stmt.id, indent);
@@ -529,7 +531,7 @@ impl View<'_> {
     }
 
     /// Line numbers as runs: `3, 7-9`.
-    fn ranges(numbers: &BTreeSet<usize>) -> String {
+    pub(crate) fn ranges(numbers: &BTreeSet<usize>) -> String {
         let list: Vec<usize> = numbers.iter().copied().collect();
         let runs: Vec<String> = list
             .chunk_by(|a, b| a + 1 == *b)

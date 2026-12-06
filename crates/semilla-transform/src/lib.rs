@@ -199,6 +199,8 @@ mod textdiff;
 mod texts;
 mod trace;
 mod usegroup;
+mod viewacross;
+mod viewalso;
 mod viewcarry;
 mod viewcover;
 mod viewdata;
@@ -207,6 +209,7 @@ mod viewfold;
 mod viewlines;
 mod viewmove;
 mod viewplan;
+mod viewprops;
 mod viewsink;
 mod viewstmts;
 mod viewtable;
@@ -233,6 +236,7 @@ pub use similar::{CLASSES, Candidate, Measure, Similar};
 pub use viewcover::{SideLine, ViewLines};
 pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, view_escape};
 pub use viewfold::ViewFold;
+pub use viewprops::ViewPlaces;
 pub use warnings::{Warning, WarningState};
 
 /// The guide for a writer of an intent file in the tree form.
@@ -292,4 +296,6 @@ mod tests_part47c;
 mod tests_part48a;
 #[cfg(test)]
 mod tests_part48b;
+#[cfg(test)]
+mod tests_part49b;
 pub use notes::{Note, NoteRule};

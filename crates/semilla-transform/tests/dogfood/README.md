@@ -62,7 +62,7 @@ one result line in one fixed format. The command `set` writes a header line befo
 `# list rows=N`, with N the count of the rows of the list (also with `--only` or `--split`).
 
 ```
-ID WORD statements=N false=N coarse=N mixed=N warnings=open:N,confirmed:N,runs:N named=Y origins=Y nodes=Y lines=Y view-statements=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,under:N,context:N,middle:N,none:N view=HEX seconds=S
+ID WORD statements=N false=N coarse=N mixed=N warnings=open:N,confirmed:N,runs:N named=Y origins=Y nodes=Y lines=Y view-statements=Y view-places=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,under:N,context:N,middle:N,none:N view=HEX seconds=S
 ```
 
 - `WORD`: `EQUAL`, `COARSE`, `MIXED`, or `NOT-EQUAL` (the word of the result line of
@@ -78,7 +78,8 @@ ID WORD statements=N false=N coarse=N mixed=N warnings=open:N,confirmed:N,runs:N
   `named` (each pair that is not kept names a statement), `origins` (the three origin
   properties), `nodes` (the image map is one to one), `lines` (the view prints each changed
   line exactly one time), `view-statements` (each statement that changes a line prints a line
-  or a `see` line), `map-full` (the full map has no token with no answer and no mixed hole).
+  or a `see` line), `view-places` (the three properties of the places of the view lines: see
+  "The places of the view lines" in the README of the crate), `map-full` (the full map has no token with no answer and no mixed hole).
 - `map=`: the totals of the `map:` line of `check`.
 - `view=`: a digest of the review texts of the three folds (`review`, `review --full`,
   `review --folded`): two binaries with the same digest print the same review. The digest is
@@ -91,7 +92,7 @@ ID WORD statements=N false=N coarse=N mixed=N warnings=open:N,confirmed:N,runs:N
 
 A row passes only when the check accepts the file, and `named`, `origins`, and `map-full` are
 `yes`. Each of the three is required. The other properties (`nodes`, `lines`,
-`view-statements`) are a measure. Each required property that is not `yes` gives a reason.
+`view-statements`, `view-places`) are a measure. Each required property that is not `yes` gives a reason.
 
 The line of a `validation` row is masked: the id is `row-N` (N is the row number), and the
 line has no code, text, name, or file name. The reason of a failure prints only for an `open`

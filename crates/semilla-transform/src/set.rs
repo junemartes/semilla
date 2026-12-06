@@ -138,16 +138,17 @@ struct Counts {
 
 /// The properties of an accepted file by name, each one true when it holds, in the order of
 /// the result line.
-pub(crate) struct Properties([(&'static str, bool); 6]);
+pub(crate) struct Properties([(&'static str, bool); 7]);
 
 /// The names of the properties in the order of the result line, each one with true when a row
 /// passes only if it holds.
-const PROPERTIES: [(&str, bool); 6] = [
+const PROPERTIES: [(&str, bool); 7] = [
     ("named", true),
     ("origins", true),
     ("nodes", false),
     ("lines", false),
     ("view-statements", false),
+    ("view-places", false),
     ("map-full", true),
 ];
 
@@ -496,12 +497,13 @@ impl Properties {
             accepted && nodes,
             view.as_ref().is_some_and(crate::ViewLines::complete),
             view.as_ref().is_some_and(crate::ViewLines::statements_complete),
+            accepted && verdict.view_places().is_some_and(|places| places.complete()),
             accepted && verdict.map_count().is_some_and(|map| map.full()),
         ])
     }
 
     /// The properties with these values, in the order of the result line.
-    pub(crate) fn from_holds(holds: [bool; 6]) -> Properties {
+    pub(crate) fn from_holds(holds: [bool; 7]) -> Properties {
         let mut values = holds.into_iter();
         Properties(PROPERTIES.map(|(name, _)| (name, values.next().unwrap_or_default())))
     }

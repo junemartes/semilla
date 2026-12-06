@@ -450,6 +450,14 @@ impl Verdict<'_> {
         self.view().map(|review| crate::viewcover::Cover { review: &review }.lines())
     }
 
+    /// The three properties of the places of the view lines, when the result equals the new
+    /// tree (see [`ViewPlaces`]).
+    #[must_use]
+    pub fn view_places(&self) -> Option<crate::ViewPlaces> {
+        self.view()
+            .map(|review| crate::ViewPlaces::of(review.pairs, &review.data(crate::viewfold::ViewFold::default())))
+    }
+
     /// The frame of the review view, when the result equals the new tree: its head (the counts
     /// and the flags) and its contents (each step with its sentence, each statement with the
     /// counts of its own lines), with no code.

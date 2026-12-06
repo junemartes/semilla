@@ -131,7 +131,7 @@ fn a_short_path_fits_no_longer_path_in_a_macro_input() {
 /// A statement before the statement that prints its line (`View::see_later`): the comment line
 /// above a statement that a later `replace` writes into a statement of a different kind is in
 /// the unit of the `replace`, so the line prints under the `replace`, and the `comment` gets a
-/// `see` line to it.
+/// `see` line to it, and prints the line that it changes with its sign.
 #[test]
 fn a_statement_before_the_statement_that_prints_its_line_says_where_it_prints() {
     let old = "fn a() {\n    // one\n    f(1);\n}\n";
@@ -143,7 +143,14 @@ fn a_statement_before_the_statement_that_prints_its_line_says_where_it_prints() 
         view.contains("[1] comment \"one\" => \"// two\"\n    see [2]: src/lib.rs:2, old src/lib.rs:2\n"),
         "{view}"
     );
-    assert!(view.contains("    -    2 [1][2]  // one\n"), "{view}");
+    assert!(
+        view.contains("    see [2]: src/lib.rs:2, old src/lib.rs:2\n    -    2  // one\n    +    2  // two\n[2]"),
+        "{view}"
+    );
+    assert!(
+        view.contains("    -    3  f(1);\n         2  // two\n    +    3  let y = g(2);\n"),
+        "{view}"
+    );
 }
 
 /// Semilla does not know the grammar of a macro: a site in a macro input is a site, the answer

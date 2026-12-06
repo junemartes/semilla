@@ -253,11 +253,20 @@ fn the_list_format_refuses_a_bad_id_a_second_id_and_a_carriage_return() {
 /// `yes`. The other properties are a measure.
 #[test]
 fn a_required_property_that_is_not_yes_fails_the_row() {
-    assert_eq!(Properties::from_holds([true; 6]).failure(), None);
-    assert_eq!(Properties::from_holds([true, false, true, true, true, true]).failure(), Some("origins"));
-    assert_eq!(Properties::from_holds([false, true, true, true, true, true]).failure(), Some("named"));
-    assert_eq!(Properties::from_holds([true, true, true, true, true, false]).failure(), Some("map-full"));
-    assert_eq!(Properties::from_holds([true, true, false, false, false, true]).failure(), None);
+    assert_eq!(Properties::from_holds([true; 7]).failure(), None);
+    assert_eq!(
+        Properties::from_holds([true, false, true, true, true, true, true]).failure(),
+        Some("origins")
+    );
+    assert_eq!(
+        Properties::from_holds([false, true, true, true, true, true, true]).failure(),
+        Some("named")
+    );
+    assert_eq!(
+        Properties::from_holds([true, true, true, true, true, true, false]).failure(),
+        Some("map-full")
+    );
+    assert_eq!(Properties::from_holds([true, true, false, false, false, false, true]).failure(), None);
 }
 
 /// The digest of the review is FNV-1a with 64 bits: its value is fixed for a fixed input.
