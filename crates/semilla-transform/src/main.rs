@@ -31,11 +31,18 @@
 //!   measure, with their count at the end of the result line.
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
+//! - `set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]`
+//!   runs each row of a list of real pull requests and prints a header line and one result line
+//!   for each row (see `tests/dogfood/README.md`). The exit code is 0 only when each row passes.
+//!   The repository `.` of a row is the git folder: `--git-dir`, else `SEMILLA_DOGFOOD_GIT_DIR`,
+//!   else `.git`. `--cache` names a folder for the trees of the commits that stays after the run.
+//! - `compare BASE NEW [--list-changed]` compares two result files of `set`. The exit code is 0
+//!   only when no row loses its accept, no row is lost, and no property gets worse.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use semilla_transform::{Carrier, Files, Mapping, Token, TokenFate, TokenOrigin, Verdict, ViewFold};
+use semilla_transform::{Carrier, Files, Mapping, SetCompare, SetList, SetOptions, Split, Token, TokenFate, TokenOrigin, Verdict, ViewFold};
 
 /// The command line.
 struct Command {
@@ -51,6 +58,13 @@ struct Command {
     fold: ViewFold,
 }
 
+/// The command `set`: the list, the options of the run, and the result file.
+struct SetCommand {
+    list: PathBuf,
+    options: SetOptions,
+    out: Option<PathBuf>,
+}
+
 /// The count of the rounds of `refine`: a form of a round can have a finer form in turn.
 const REFINE_ROUNDS: usize = 8;
 
@@ -63,7 +77,7 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE]"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
@@ -313,6 +327,93 @@ impl Command {
     }
 }
 
+impl SetCommand {
+    fn parse(args: &[String]) -> Result<SetCommand, String> {
+        let usage = "usage: spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]";
+        let [list, flags @ ..] = args else {
+            return Err(usage.to_string());
+        };
+        let git_dir = std::env::var_os("SEMILLA_DOGFOOD_GIT_DIR").map_or_else(|| PathBuf::from(".git"), PathBuf::from);
+        let start = SetCommand {
+            list: PathBuf::from(list),
+            options: SetOptions {
+                git_dir,
+                required: true,
+                cache: None,
+                only: None,
+                split: None,
+                view: true,
+                timeout: SetOptions::DEFAULT_TIMEOUT,
+            },
+            out: None,
+        };
+        flags
+            .chunks(2)
+            .try_fold(start, |command, flag| command.with(flag).ok_or_else(|| usage.to_string()))
+    }
+
+    /// The command with one flag and its value.
+    fn with(self, flag: &[String]) -> Option<SetCommand> {
+        let [name, value] = flag else {
+            return None;
+        };
+        let mut command = self;
+        match (name.as_str(), value.as_str()) {
+            ("--only", id) => command.options.only = Some(id.to_string()),
+            ("--split", "open") => command.options.split = Some(Split::Open),
+            ("--split", "validation") => command.options.split = Some(Split::Validation),
+            ("--git-dir", dir) => command.options.git_dir = PathBuf::from(dir),
+            ("--cache", dir) => command.options.cache = Some(PathBuf::from(dir)),
+            ("--view", "yes") => command.options.view = true,
+            ("--view", "no") => command.options.view = false,
+            ("--timeout", seconds) => command.options.timeout = seconds.parse().ok()?,
+            ("--out", file) => command.out = Some(PathBuf::from(file)),
+            _ => return None,
+        }
+        Some(command)
+    }
+
+    /// Runs the rows. The header line and each result line go to the standard output (and to
+    /// the result file); the reason of a failure of an `open` row goes to the standard error. A
+    /// panic of a row prints no panic message: its row gets the word `PANIC`.
+    fn run(&self) -> Result<bool, String> {
+        let list = SetList::read(&self.list)?;
+        std::panic::set_hook(Box::new(|_| {}));
+        let header = list.header();
+        println!("{header}");
+        let results = list.run(&self.options, |result| {
+            println!("{}", result.line);
+            if !result.reason.is_empty() {
+                eprintln!("{}", result.reason);
+            }
+        });
+        if let Some(out) = &self.out {
+            let lines = std::iter::once(header.as_str()).chain(results.iter().map(|result| result.line.as_str()));
+            let text: String = lines.flat_map(|line| [line, "\n"]).collect();
+            std::fs::write(out, text).map_err(|error| format!("{}: {error}", out.display()))?;
+        }
+        Ok(results.iter().all(|result| result.passed))
+    }
+
+    /// `compare BASE NEW [--list-changed]`: the report of the two result files.
+    fn compare(args: &[String]) -> Result<bool, String> {
+        let (base, new, list_changed) = match args {
+            [base, new] => (base, new, false),
+            [base, new, flag] if flag == "--list-changed" => (base, new, true),
+            _ => return Err("usage: spike-transform compare BASE NEW [--list-changed]".to_string()),
+        };
+        let read = |path: &String| std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"));
+        let compared = SetCompare {
+            base: &read(base)?,
+            new: &read(new)?,
+            list_changed,
+        }
+        .compare()?;
+        print!("{}", compared.text);
+        Ok(compared.same_or_better)
+    }
+}
+
 impl Places<'_> {
     fn text(&self, old: bool, path: &str) -> Option<&str> {
         let files = if old { self.old } else { self.new };
@@ -368,7 +469,12 @@ impl Places<'_> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match Command::parse(&args).and_then(|command| command.run()) {
+    let outcome = match args.split_first() {
+        Some((name, rest)) if name == "set" => SetCommand::parse(rest).and_then(|command| command.run()),
+        Some((name, rest)) if name == "compare" => SetCommand::compare(rest),
+        _ => Command::parse(&args).and_then(|command| command.run()),
+    };
+    match outcome {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(error) => {

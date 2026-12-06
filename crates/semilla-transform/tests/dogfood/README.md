@@ -4,15 +4,102 @@ Each pull request of this repository that Semilla reviews is a test of the check
 writes the tree intent file of the change, and the check accepts it. That file, with the two
 trees of the pull request, must stay accepted with each later version of Semilla.
 
-## The data
+## The list format
 
-- `list.tsv`: one row for each pull request, with three fields that a tab separates: the
-  number, the full id of the merge commit on `main` (the new tree), and the name of the intent
-  file. The old tree is the first parent of the merge commit. A line that starts with `#` is a
-  comment.
+A set of real pull requests is a list: a TSV file. A line that starts with `#` is a comment,
+and an empty line is no row. Each row is one pull request, with six fields that a tab
+separates, and a seventh field that is optional:
+
+| Field      | Value |
+|------------|-------|
+| `id`       | The name of the row: one word of the characters `A-Z a-z 0-9 . _ -`, not empty. Each id of a list is unique. |
+| `repo`     | The git repository that holds the two commits. `.` is the repository of the list: the git folder of the run (see the test and the command). Else a path relative to the folder of the list, for example a bare clone. |
+| `old`      | The full hash of the commit of the old tree (40 or 64 digits `0-9 a-f`). |
+| `new`      | The full hash of the commit of the new tree. |
+| `intent`   | The accepted intent file, relative to the folder of the list. |
+| `split`    | `open`: the writer of a file can read its check output. `validation`: a row that measures the check; its output is masked. |
+| `upstream` | Optional: the address that the clone came from and the reference of the pull request. Free text for a human; the runner does not read it. |
+
+So a row names its two trees by their commits, and each row can be made again from the list
+and its repositories.
+
+The row number is the place of the row in the list file as written, from 1. The comment lines
+and the empty lines do not count. The key `row-N` of a masked row has this number, so the key
+of a row changes when a row is added before it (see the compare).
+
+An error of the list names the line of the file, from 1, and each line counts (the comment
+lines too). A line that ends with a carriage return is an error: a list has only LF line ends.
+
+This folder holds the list of this repository:
+
+- `list.tsv`: one row for each pull request of this repository. The id is the number of the
+  pull request, the repo is `.`, the new commit is the merge commit on `main`, the old commit
+  is its first parent, and the split is `open`.
 - `NNN.intent`: the accepted intent file of pull request NNN.
-- No tree is stored here. The test `tests/dogfood.rs` reads the two trees from the history of
-  the repository with `git archive`, and unpacks them with the `tar` program.
+
+A list of real pull requests of other crates has the same format. The repo of a row is a bare
+clone next to the list that holds the two commits, and the field `upstream` names its source.
+Such a list and its files stay outside the repository.
+
+## The trees are a cache
+
+No tree is data of a set. The runner makes the tree of a commit from the repository of the
+row with `git archive`, and unpacks it with the `tar` program, into a cache folder: the folder
+`HASH` holds the tree of the commit HASH. The runner writes a tree under a temporary name and
+then renames it, so a tree in the cache is complete or absent. The cache folder is a
+temporary folder that the run removes, or a folder that the run names (`--cache DIR` of the
+command `set`): such a folder stays, and a later run uses each tree that it has. A tree of
+the cache can be removed at each time; the next run makes it again.
+
+A tree has only the files of the commit. A file that a build writes and that the commit does
+not have (for example an ignored `Cargo.lock`) is not in the tree, so an intent file has no
+statement about it.
+
+## The runner
+
+One function of the library runs a list: `SetList::run`. Each row gets the same checks, and
+one result line in one fixed format. The command `set` writes a header line before the rows:
+`# list rows=N`, with N the count of the rows of the list (also with `--only` or `--split`).
+
+```
+ID WORD statements=N false=N coarse=N mixed=N named=Y origins=Y nodes=Y lines=Y view-statements=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,under:N,context:N,middle:N,none:N view=HEX seconds=S
+```
+
+- `WORD`: `EQUAL`, `COARSE`, `MIXED`, or `NOT-EQUAL` (the word of the result line of
+  `check`); `PANIC` when a part of the row panics; `TIMEOUT` when the row takes more time than
+  the limit; `ERROR` when the row cannot be read (no tree, no intent file, a commit that is
+  not in the repository when the commits are required); `SKIPPED` for a missing commit that
+  is not required. A line with
+  `PANIC`, `TIMEOUT`, `ERROR`, or `SKIPPED` has only the time after the word.
+- `statements`, `false`, `coarse`, `mixed`: the counts of the result line of `check`.
+- Each property is `yes` or `no`, and `no` when the check does not accept the file:
+  `named` (each pair that is not kept names a statement), `origins` (the three origin
+  properties), `nodes` (the image map is one to one), `lines` (the view prints each changed
+  line exactly one time), `view-statements` (each statement that changes a line prints a line
+  or a `see` line), `map-full` (the full map has no token with no answer and no mixed hole).
+- `map=`: the totals of the `map:` line of `check`.
+- `view=`: a digest of the review texts of the three folds (`review`, `review --full`,
+  `review --folded`): two binaries with the same digest print the same review. The digest is
+  FNV-1a with 64 bits over the bytes of each text, with the byte 0xFF after each text. Its
+  definition is fixed, so it stays the same across Rust releases and machines. `-` when the
+  result is not the new tree. `off` when the run asks for no digest: on a large row the three
+  texts cost about as much as the check.
+- `seconds=`: the time of the row, from the load of the trees to the last property. The time
+  to make a tree in the cache does not count.
+
+A row passes only when the check accepts the file, and `named`, `origins`, and `map-full` are
+`yes`. Each of the three is required. The other properties (`nodes`, `lines`,
+`view-statements`) are a measure. Each required property that is not `yes` gives a reason.
+
+The line of a `validation` row is masked: the id is `row-N` (N is the row number), and the
+line has no code, text, name, or file name. The reason of a failure prints only for an `open`
+row.
+
+A panic of a row does not stop the run, and the command and the test print no panic message:
+the row gets the word `PANIC` and fails. The reason of an `open` row has the message of the
+panic. A row over the time limit gets the word `TIMEOUT` and fails. The work of a row has no
+point where it can stop, and a thread cannot be stopped from outside. So the runner waits for
+the late answer, gives the row the word `TIMEOUT`, and then starts the next row.
 
 ## The test
 
@@ -20,24 +107,69 @@ trees of the pull request, must stay accepted with each later version of Semilla
 cargo test -p semilla-transform --test dogfood
 ```
 
-For each row, the check must accept the file (each statement true, the result equal to the new
-tree, no coarse statement), and each pair that is not kept must name a statement. The test
-prints the result line and the time of each check. A failure names the pull request, its
-result line, and the first false or coarse answer. The test reports each failing pull request.
+The test runs `list.tsv` with the runner and prints the result line of each row, with
+`view=off`. Each row
+must pass. A failure names the pull request and its reason: the result line of `check` and
+the first false or coarse answer, a pair with no statement, the origin property that fails,
+or the `map:` line of a map that is not full. The time limit of a row is 300 seconds.
 
 - `SEMILLA_DOGFOOD_GIT_DIR`: the git folder. Else the `.git` folder of the workspace root.
-- `SEMILLA_DOGFOOD=required`: a missing history (no git folder, or a commit that is not in it)
-  is a failure. Else the test prints one skip line for each such pull request and passes. The
-  CI sets `required` and checks out the full history.
-- `SEMILLA_DOGFOOD_ONLY=NNN`: the test checks only the row of pull request NNN.
+- `SEMILLA_DOGFOOD=required`: a missing commit (no git folder, or a commit that is not in it)
+  is a failure. Else the row gets the word `SKIPPED`, and the test passes. The CI sets
+  `required` and checks out the full history.
+- `SEMILLA_DOGFOOD_ONLY=ID`: the test checks only the row with that id.
+
+## The command `set`
+
+```
+spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]
+```
+
+The command runs the rows of LIST with the same runner, prints the header line and each
+result line, and writes the lines to FILE with `--out`. `--timeout` is the time limit of a row
+(default 300 seconds, not 0). The reason of a failure of an `open` row goes to the standard
+error. The exit code is 0 only when each row passes. A missing commit is always a failure.
+The git folder of the repo `.` is `--git-dir`, else `SEMILLA_DOGFOOD_GIT_DIR`, else `.git`.
+`--cache DIR` is the cache folder of the trees; it stays after the run. `--view no` writes
+`view=off` in place of the digest of the review texts.
+
+## The compare
+
+```
+spike-transform compare BASE NEW [--list-changed]
+```
+
+The command compares two result files of `set`, for example of the binary of `main` and of
+a new binary. It prints one line for each change of a row, and a summary line:
+
+- the rows that the base accepts (`EQUAL`) and the new binary does not, and the reverse;
+- each property that changes from `yes` to `no`;
+- each change of the word or of the counts of the answers;
+- each change of the digest of the review text (not when one side is `off`);
+- each row that is slower: more than two times the base time and more than 3 seconds;
+- each row that is only in the base file (a lost row, or a run that did not end), and each
+  row that is only in the new file.
+
+A property is worse when the base has `yes` and the new file has `no` or no field (`-`). The
+exit code is 0 only when no row loses its accept, no row is only in the base file, and no
+property gets worse. A file with a row two times, or with no header line, is an error. Two
+files whose header lines give other row counts are an error, because a key `row-N` can then
+name another row: `--list-changed` compares them all the same. The lines of a masked row stay
+masked.
+
+## The writer
+
+`WRITER.md` is the brief for the writer of the intent file of a row of any set.
 
 ## How to add a pull request
 
 1. Merge the pull request to `main`.
-2. Write its tree intent file on the two trees of the merge commit (see `../../GUIDE.md`):
-   the old tree is the first parent, the new tree is the merge commit.
+2. Write its tree intent file on the two trees of the merge commit (see `../../GUIDE.md`, and
+   `WRITER.md` for a writer agent): the old tree is the first parent, the new tree is the
+   merge commit.
 3. Run `scripts/dogfood-add.sh NUMBER COMMIT FILE`. The script checks that COMMIT is on
-   `main`, copies FILE to `NUMBER.intent` here, adds the row to `list.tsv`, and runs the test
+   `main`, copies FILE to `NUMBER.intent` here, adds the row to `list.tsv` (the old commit is
+   the first parent of COMMIT, written out), and runs the test
    for that row. It refuses an output outside the repository, a number that is in the list,
    and a number that is not a decimal number.
 4. Commit the two files.

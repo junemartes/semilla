@@ -1,0 +1,101 @@
+step "The MIXED answer names the lines of each list element that stays, not the line range of the hole." {
+    file "crates/semilla-transform/src/holes.rs" {
+        rename field lines => kept
+        in struct MixedHole {
+            wrap { (String, usize, usize) } => { Vec<…> }
+        }
+        doc field lines in struct MixedHole
+        doc field elements in struct MixedHole
+        in fn pair_elements in impl { Site<'_, '_> } {
+            // Each kept pair adds its old and its new element to the kept list.
+            add { lists.kept.extend(…); } after { let kept = Align::pairs(…); }
+        }
+        in struct Lists {
+            add { kept: Vec<(bool, Ref)>, }
+        }
+        doc fn mixed_hole
+        in fn mixed_hole in impl { Site<'_, '_> } {
+            replace { let (first, last) = (under.first()?, under.last()?); } => { under.first()?; }
+            // A closure that takes the elements of one side from a list: the old filter of `changed` moves into it.
+            add { let side = |all: &[(bool, Ref)]| -> Vec<Ref> { $..a }; } before { let changed: Vec<Ref> = …; } {
+                move { lists.changed.iter().filter(…).map(…).collect() } to $a {
+                    replace { lists.changed } => { all }
+                }
+            }
+            replace { let changed: Vec<Ref> = …; } => { let changed = side(&lists.changed); }
+            remove { let (file, line) = stmt_tokens.line_of(old, first); }
+            // The file, the first line, and the last line of each kept element of this side.
+            add { let kept = side(&lists.kept) … ; }
+            replace { lines: (file, line, stmt_tokens.line_of(old, last).1), } => { kept, }
+        }
+        doc fn reason
+        in fn reason in impl { Mixed } {
+            replace { let mut lines = $a.map(|hole| &hole.lines); } => { let kept: Vec<&(String, usize, usize)> = $a.flat_map(|hole| &hole.kept).collect(); }
+            remove { let first = …; let last = …; }
+            // `one_file`: all kept elements are in one file; `range` and `ranges`: "L" or "L-M" for each kept element, at most SHOWN, then "and N more".
+            add { let (file, first, last) = kept.first()?; … let more = if more > 0 { … } else { … }; } after { let word = if old { "old" } else { "new" }; }
+            replace { Some(if first.0 == last.0 && first.1 == last.2 { … } else { … }) } => { Some(…) }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part44.rs" {
+        text "lines 3-5" => "lines 3, 5"
+    }
+}
+
+step "The MIXED answer counts only the elements that change at the deepest paired level: a pair with a changed child is no changed element." {
+    file "crates/semilla-transform/src/holes.rs" {
+        doc field changed in struct MixedHole
+        doc fn gap
+        in fn gap in impl { Site<'_, '_> } {
+            add { let before = lists.changed.len(); } before { match (old, new) { … } }
+            wrap { match (old, new) { … } } => { let kept = …; }
+            // Only a gap with no changed element at a deeper level adds its own elements.
+            add { if lists.changed.len() == before { $..a } kept } after { match (old, new) { … } } { move { lists.changed.extend(…); lists.changed.extend(…); } to $a }
+        }
+    }
+}
+
+step "The exact form of an add escapes each $ of its new text." {
+    file "crates/semilla-transform/src/holeforms.rs" {
+        in fn form in impl { StmtTokens<'_> } {
+            text "add {{ {new} }}{anchor}" => "add {{ {} }}{anchor}"
+            add { new.replace('$', "$$") } after { "add {{ {new} }}{anchor}" }
+        }
+    }
+}
+
+step "In the layout of a form, a close bracket at the least indent is at the level of the statement." {
+    file "crates/semilla-transform/src/holeforms.rs" {
+        doc fn layout in impl { Checker<'_> }
+        add { pub(crate) } before { fn layout }
+        in fn layout in impl { Checker<'_> } {
+            add { let closes = …; let base = …; }
+            in let depth { replace { 1 } => { base } }
+        }
+    }
+}
+
+step "A comma after a removed token is an old token of the statement that removes that token, in the map and in the counts." {
+    file "crates/semilla-transform/src/mapcount.rs" {
+        doc fn removed_token
+        in fn removed_token in impl { Sides } {
+            remove { if let Some(stmt) = own { … } }
+            in arm { Some(stmt) } {
+                wrap { self.count.removed += 1 } => { { …; } }
+            }
+            move { self.removed.entry(stmt).or_default().push((file.clone(), i)); } to fn removed_token in impl { Sides }
+        }
+    }
+}
+
+step "The guide and the README say that the map line is for a file whose result equals the new tree, and they describe a group of changed elements." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
+
+step "New unit tests test the four fixes." {
+    add file "crates/semilla-transform/src/tests_part44b.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part44b; }
+    }
+}
