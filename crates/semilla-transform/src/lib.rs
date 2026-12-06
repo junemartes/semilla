@@ -7,6 +7,7 @@ mod carried;
 mod chain;
 mod check;
 mod coarse;
+mod convert;
 mod depth;
 mod docs;
 mod edits;
@@ -52,11 +53,14 @@ mod place;
 mod refine;
 mod relocate;
 mod renames;
+mod restate;
 mod review;
 mod scope;
 mod set;
 mod setcompare;
 mod shown;
+mod similar;
+mod sitepairs;
 mod slots;
 mod source;
 mod splitrun;
@@ -211,7 +215,9 @@ mod viewtext;
 mod viewunit;
 mod visowner;
 
+pub use convert::{Converted, IntentSize};
 pub use files::Files;
+pub use holes::HoleOverChange;
 pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};
 pub use mapcount::MapCount;
 pub use mapping::{Inventoried, Mapping, Verdict};
@@ -220,8 +226,10 @@ pub use origins::{Carrier, RangeOrigin, Token, TokenFate, TokenOrigin};
 pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
+pub use restate::{Restated, TextEdit};
 pub use set::{RowResult, SetList, SetOptions, SetRow, Split};
 pub use setcompare::{Compared, SetCompare};
+pub use similar::{CLASSES, Candidate, Similar};
 pub use viewcover::{SideLine, ViewLines};
 pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, view_escape};
 pub use viewfold::ViewFold;
@@ -257,4 +265,14 @@ mod tests_part44c;
 mod tests_part44d;
 #[cfg(test)]
 mod tests_part44e;
+#[cfg(test)]
+mod tests_part45;
+#[cfg(test)]
+mod tests_part45b;
+#[cfg(test)]
+mod tests_part45c;
+#[cfg(test)]
+mod tests_part45d;
+#[cfg(test)]
+mod tests_part45e;
 pub use notes::{Note, NoteRule};

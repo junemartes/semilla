@@ -89,6 +89,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla/src/git.rs` | `fn tree_entries "100644"` | tool | the file modes of git |
 | `crates/semilla/src/relocate.rs` | `const NO_PLACE` | tool | the members of the body record of the Semilla driver with no place (its own record format, design 99.8) |
 | `crates/semilla-transform/src/addsite.rs` | `fn open_list "{"` | language | the open brackets of Rust (`{`, `(`, `[`), where an added node goes into an empty list |
+| `crates/semilla-transform/src/convert.rs` | `const REFUSALS` | tool | the words of the answers of the own check that refuse a statement or the file |
 | `crates/semilla-transform/src/eval.rs` | `const TYPES` | language | the item kinds of Rust that define a type (`struct`, `enum`, `union`, `trait`, `type`): a `rename` of one renames the name tokens of the header of an impl block |
 | `crates/semilla-transform/src/files.rs` | `fn item_head "#"` | language | the tokens of Rust before the kind of an item (attributes, visibility, qualifiers); the kind and the name of an added item come after them |
 | `crates/semilla-transform/src/intent.rs` | `const KINDS` | language | the item kinds of Rust that a target of the tree intent file names (`fn`, `struct`, `enum`, …; the grammar of design 137) |
@@ -115,6 +116,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/source.rs` | `fn end_commas ")"` | language | the close delimiters of Rust, before which a `,` ends a list |
 | `crates/semilla-transform/src/setcompare.rs` | `const ANSWERS` | tool | the keys of the counts of the answers in a result line of a set (its own data: the runner of the same crate writes them) |
 | `crates/semilla-transform/src/setcompare.rs` | `const PROPERTIES` | tool | the keys of the properties in a result line of a set (its own data: the runner of the same crate writes them) |
+| `crates/semilla-transform/src/similar.rs` | `const CLASSES` | tool | the names of the three classes of the candidates of the similarity of a whole thing (its own data: the measure of the same crate gives the classes in this order) |
 | `crates/semilla-transform/src/tests_review2.rs` | `const NAMES` | tool | test data: the text of a Rust file in a test of the review view, not a list of the code |
 | `crates/semilla-transform/src/tests_part44c.rs` | `const DOLLARS` | tool | test data: Rust code with a `$` in each token kind that can hold one (a literal, a macro input, a doc comment), not a list of the code |
 | `crates/semilla-transform/src/viewfold.rs` | `const MARKS` | tool | the tokens that the review view of the tree form shows in a folded node (its own data: a reviewer must not miss them) |

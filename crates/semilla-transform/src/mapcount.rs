@@ -36,6 +36,8 @@ pub struct MapCount {
     pub none: usize,
     /// The statements with a mixed hole.
     pub mixed: usize,
+    /// The holes over a change of the statements with two sides.
+    pub over: usize,
 }
 
 impl MapCount {
@@ -54,7 +56,7 @@ impl MapCount {
             format!("; {} with no answer", self.none)
         };
         format!(
-            "map: {} kept, {} removed, {} added, {} moved; {} under a mixed hole; {} written again by a statement and equal at its place: {} at the start or the end of the statement (context), {} in the middle{none}; the map is {}",
+            "map: {} kept, {} removed, {} added, {} moved; {} under a mixed hole; {} written again by a statement and equal at its place: {} at the start or the end of the statement (context), {} in the middle{none}; {} holes over a change; the map is {}",
             self.kept,
             self.removed,
             self.added,
@@ -63,6 +65,7 @@ impl MapCount {
             self.context + self.middle,
             self.context,
             self.middle,
+            self.over,
             if self.full() { "full" } else { "not full" }
         )
     }
@@ -80,6 +83,7 @@ impl MapCount {
             middle: self.middle + other.middle,
             none: self.none + other.none,
             mixed: self.mixed + other.mixed,
+            over: self.over + other.over,
         }
     }
 }
@@ -137,6 +141,7 @@ impl Sides {
             count.middle += local.middle;
             count.under += local.mixed.iter().map(|hole| hole.tokens).sum::<usize>();
             count.mixed += usize::from(!local.mixed.is_empty());
+            count.over += local.over.len();
         }
         count
     }

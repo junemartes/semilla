@@ -228,6 +228,9 @@ pub(crate) struct Report<'a> {
     /// The answer of each statement with a mixed hole: a refusal when
     /// [`crate::holeforms::REFUSE_MIXED`] holds, else a note.
     pub(crate) mixed: &'a std::collections::BTreeMap<usize, String>,
+    /// The answers of the switches of the rule "a hole is context" that are on: each line starts
+    /// with `HOLE:` or `SIMILAR:` and refuses its statement.
+    pub(crate) refused: &'a std::collections::BTreeMap<usize, Vec<String>>,
 }
 
 impl Report<'_> {
@@ -253,13 +256,20 @@ impl Report<'_> {
         }
         let equal = false_count == 0 && differ == 0 && self.outcome.errors.is_empty();
         let refused = if crate::holeforms::REFUSE_MIXED { self.mixed.len() } else { 0 };
-        let verdict = match (equal, self.coarse.is_empty(), refused) {
+        let other = self.refused.values().flatten().next().and_then(|line| line.split(':').next());
+        let verdict = match (equal, self.coarse.is_empty(), refused, other) {
             (false, ..) => "NOT EQUAL",
-            (true, true, 0) => "EQUAL",
-            (true, true, _) => "MIXED",
-            (true, false, _) => "COARSE",
+            (true, true, 0, None) => "EQUAL",
+            (true, true, 0, Some(word)) => word,
+            (true, true, _, _) => "MIXED",
+            (true, false, _, _) => "COARSE",
         };
         let mixed = if refused == 0 { String::new() } else { format!(", {refused} mixed") };
+        let mixed = match self.refused.len() {
+            0 => mixed,
+            count => format!("{mixed}, {count} refused by the rule of the holes"),
+        };
+        let refused = refused + self.refused.len();
         let units: usize = self.coarse.values().map(Vec::len).sum();
         let coarse = if units == 0 { String::new() } else { format!(", {units} coarse") };
         let notes: usize = self.notes.values().map(Vec::len).sum();
@@ -305,6 +315,9 @@ impl Report<'_> {
             let head = if crate::holeforms::REFUSE_MIXED { "MIXED:" } else { "note: mixed hole:" };
             let _ = writeln!(out, "    {head} {message}");
         }
+        self.refused.get(&stmt.id).into_iter().flatten().for_each(|line| {
+            let _ = writeln!(out, "    {line}");
+        });
         ok
     }
 

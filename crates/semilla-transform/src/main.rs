@@ -29,6 +29,18 @@
 //! - `notes OLD_DIR NEW_DIR FILE` prints the quality notes of an accepted file: what a reviewer
 //!   of the file does not see (see "Part 39" in `README.md`). `check` prints them after the
 //!   measure, with their count at the end of the result line.
+//! - `holes OLD_DIR NEW_DIR FILE` prints each hole over a change of a file whose result equals
+//!   the new tree (see "A hole is context" in `README.md`), then their count.
+//! - `similar OLD_DIR NEW_DIR FILE` prints, for each whole thing that a statement of a file
+//!   whose result equals the new tree adds or removes, its best candidate in the other tree in
+//!   three classes and the group of its kind (see "The similarity by place" in `README.md`).
+//! - `convert OLD_DIR NEW_DIR FILE OUT` prints the answer of the converter for each statement
+//!   with a hole over a change (see "The converter" in `README.md`), runs `refine` with OUT,
+//!   and prints the size of the file before and after.
+//! - `restate OLD_DIR NEW_DIR FILE OUT [KEYS]` prints one line for each pair of similar whole
+//!   things above the limit of each class and writes the trial file `OUT/K.intent` with the
+//!   restated form of pair K (see "The similarity by place" in `README.md`). With KEYS (a comma
+//!   list of pairs), it also writes `OUT/loop.intent` with the forms of those pairs together.
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
 //! - `set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]`
@@ -42,7 +54,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use semilla_transform::{Carrier, Files, Mapping, SetCompare, SetList, SetOptions, Split, Token, TokenFate, TokenOrigin, Verdict, ViewFold};
+use semilla_transform::{
+    Carrier, Files, Mapping, Restated, SetCompare, SetList, SetOptions, Split, Token, TokenFate, TokenOrigin, Verdict, ViewFold,
+};
 
 /// The command line.
 struct Command {
@@ -56,6 +70,8 @@ struct Command {
     out: Option<PathBuf>,
     /// The folds of the command `review`.
     fold: ViewFold,
+    /// The pairs of the loop file of the command `restate`.
+    keys: Option<String>,
 }
 
 /// The command `set`: the list, the options of the run, and the result file.
@@ -77,13 +93,25 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
                 if matches!(
                     name.as_str(),
-                    "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review" | "nodes" | "lines" | "origins" | "refine" | "notes"
+                    "check"
+                        | "check-all-files"
+                        | "inventory"
+                        | "result"
+                        | "pairs"
+                        | "review"
+                        | "nodes"
+                        | "lines"
+                        | "origins"
+                        | "refine"
+                        | "notes"
+                        | "holes"
+                        | "similar"
                 ) =>
             {
                 Ok(Command::new(name, (old, new), Some(intent)))
@@ -105,8 +133,13 @@ impl Command {
                 fold: if flag == "--full" { ViewFold::Carried } else { ViewFold::Large },
                 ..Command::new(name, (old, new), Some(intent))
             }),
-            [name, old, new, intent, out] if name == "refine" => Ok(Command {
+            [name, old, new, intent, out] if name == "refine" || name == "convert" || name == "restate" => Ok(Command {
                 out: Some(PathBuf::from(out)),
+                ..Command::new(name, (old, new), Some(intent))
+            }),
+            [name, old, new, intent, out, keys] if name == "restate" => Ok(Command {
+                out: Some(PathBuf::from(out)),
+                keys: Some(keys.clone()),
                 ..Command::new(name, (old, new), Some(intent))
             }),
             [name, old, new] if name == "inventory" => Ok(Command::new(name, (old, new), None)),
@@ -123,6 +156,7 @@ impl Command {
             place: None,
             out: None,
             fold: ViewFold::default(),
+            keys: None,
         }
     }
 
@@ -146,8 +180,12 @@ impl Command {
             "lines" => Ok(Command::lines(&mapping.check())),
             "origins" => Ok(Command::origins(&mapping.check())),
             "notes" => Ok(Command::notes(&mapping.check())),
+            "holes" => Ok(Command::holes(&mapping.check())),
+            "similar" => Ok(Command::similar(&mapping.check())),
+            "restate" => self.restate(&mapping.check(), &text),
             "origin" => Ok(self.origin(&mapping.check(), &Places { old: &old, new: &new })),
             "refine" => self.refine((&old, &new), text),
+            "convert" => self.convert((&old, &new), text),
             "result" => {
                 mapping.result().iter().for_each(|(path, text)| print!("=== {path}\n{text}\n"));
                 Ok(true)
@@ -172,7 +210,11 @@ impl Command {
         let mut rounds = 0;
         let mut before = None;
         loop {
-            let verdict = Mapping { old, new, text: &text }.check_forms();
+            let mapping = Mapping { old, new, text: &text };
+            let verdict = if rounds == 0 { mapping.check_forms() } else { mapping.check_rounds() };
+            if rounds == 0 && self.name == "convert" {
+                verdict.converted().iter().for_each(|converted| println!("{}", converted.line()));
+            }
             let faults = Command::faults(&verdict);
             let worse = before.is_some_and(|count| faults > count);
             if worse || (rounds == 0 && !verdict.equal() && verdict.refined().is_none()) {
@@ -198,6 +240,19 @@ impl Command {
             println!("{}", verdict.result_line());
             return Ok(verdict.accepted());
         }
+    }
+
+    /// `convert`: `refine` with OUT, with one line for each statement with a hole over a change
+    /// in its first round (the rounds of `refine` that its form needs, or why the tool has no
+    /// accepted form), then the size of the file before and after.
+    fn convert(&self, (old, new): (&Files, &Files), text: String) -> Result<bool, String> {
+        let before = Mapping { old, new, text: &text }.intent_size();
+        let accepted = self.refine((old, new), text)?;
+        let out = self.out.as_ref().ok_or("convert needs OUT")?;
+        let after = std::fs::read_to_string(out).unwrap_or_default();
+        let after = Mapping { old, new, text: &after }.intent_size();
+        println!("convert: size before {before}; after {after}");
+        Ok(accepted)
     }
 
     /// The count of the answers that are no coarse answer: the false statements, the errors of
@@ -228,6 +283,117 @@ impl Command {
         verdict.notes().iter().for_each(|note| println!("{note}"));
         println!("quality notes: {}", verdict.notes().len());
         true
+    }
+
+    /// `holes`: each hole over a change, then the count of the holes, of their statements, and
+    /// of their tokens, for a file whose result equals the new tree.
+    fn holes(verdict: &Verdict) -> bool {
+        if !verdict.equal() {
+            print!("{}", verdict.report());
+            return false;
+        }
+        let holes = verdict.holes_over_change();
+        for hole in &holes {
+            let text: String = hole.text.chars().take(160).collect();
+            println!(
+                "statement {} {}: {} hole over a change at \"{}\" line {}: {} tokens, {} changed: `{text}`",
+                hole.stmt,
+                hole.kind,
+                if hole.old { "old" } else { "new" },
+                hole.at.0,
+                hole.at.1,
+                hole.tokens,
+                hole.changed
+            );
+        }
+        let stmts: std::collections::BTreeSet<usize> = holes.iter().map(|hole| hole.stmt).collect();
+        println!(
+            "holes over a change: {} in {} statements, {} tokens",
+            holes.len(),
+            stmts.len(),
+            holes.iter().map(|hole| hole.tokens).sum::<usize>()
+        );
+        true
+    }
+
+    /// `similar`: one line for each whole thing with the share of its tokens in the best run of
+    /// each class (`-` for an empty class) and the best candidates, then the count of the
+    /// things.
+    fn similar(verdict: &Verdict) -> bool {
+        if !verdict.equal() {
+            print!("{}", verdict.report());
+            return false;
+        }
+        let all = verdict.similar();
+        for thing in &all {
+            let percent = |class: usize| thing.percent(class).map_or("-".to_string(), |percent| percent.to_string());
+            let best = |class: usize| {
+                thing.best[class].as_ref().map_or("-".to_string(), |best| {
+                    format!("{} ({} tokens) at \"{}\" line {}", best.label, best.tokens, best.at.0, best.at.1)
+                })
+            };
+            println!(
+                "similar: statement {} {} {} {} {} tokens: {} {} {} refused {} | {} at \"{}\" line {} | (i-same) {} | (i-other) {} | (ii) {}",
+                thing.stmt,
+                if thing.added { "added" } else { "removed" },
+                thing.kind,
+                thing.group,
+                thing.tokens,
+                percent(0),
+                percent(1),
+                percent(2),
+                thing.refused_by().map(|refused| if refused { "y" } else { "n" }).concat(),
+                thing.label,
+                thing.at.0,
+                thing.at.1,
+                best(0),
+                best(1),
+                best(2)
+            );
+        }
+        println!("similar: {} whole things", all.len());
+        true
+    }
+
+    /// `restate`: one line for each pair of similar whole things (`restate: K CLASS GROUP KIND
+    /// TOKENS P % | OLD | NEW | written` or `not written: WHY`), the trial file of each written
+    /// pair, and the loop file of KEYS.
+    fn restate(&self, verdict: &Verdict, text: &str) -> Result<bool, String> {
+        if !verdict.equal() {
+            print!("{}", verdict.report());
+            return Ok(false);
+        }
+        let out = self.out.clone().unwrap_or_default();
+        std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
+        let write = |name: String, text: &str| std::fs::write(out.join(&name), text).map_err(|error| format!("{name}: {error}"));
+        let all = verdict.restated();
+        all.iter().enumerate().try_for_each(|(key, pair)| {
+            let how = pair
+                .edits
+                .as_ref()
+                .map_or_else(|why| format!("not written: {why}"), |_| "written".to_string());
+            println!(
+                "restate: {key} {} {} {} {} tokens {} % | {} | {} | {how}",
+                semilla_transform::CLASSES[pair.class],
+                pair.group,
+                pair.kind,
+                pair.tokens,
+                pair.percent,
+                pair.labels.0,
+                pair.labels.1
+            );
+            pair.edits
+                .as_ref()
+                .map_or(Ok(()), |_| write(format!("{key}.intent"), &Restated::apply(text, &[pair]).0))
+        })?;
+        if let Some(keys) = &self.keys {
+            let chosen: Vec<&Restated> = keys.split(',').filter_map(|key| all.get(key.parse::<usize>().ok()?)).collect();
+            let (text, skipped) = Restated::apply(text, &chosen);
+            write("loop.intent".to_string(), &text)?;
+            println!("restate: loop of {} pairs, {skipped} left out (their edits overlap)", chosen.len());
+        }
+        println!("restate: {} pairs", all.len());
+        Ok(true)
     }
 
     /// `nodes`: the image map and its property, for a file whose result equals the new tree.

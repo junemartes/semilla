@@ -95,6 +95,48 @@ impl Source {
         (starts && ends).then(|| element.clone())
     }
 
+    /// The token ranges of the nodes before and after the run `lo..hi` among the child nodes
+    /// of its parent: the nearest one on each side.
+    pub(crate) fn sibling_nodes(&self, lo: usize, hi: usize) -> [Option<(usize, usize)>; 2] {
+        let run = self.run_parent(lo, hi).filter(|element| self.tok_range(element) != (lo, hi));
+        let parent = run.and_then(SyntaxElement::into_node).or_else(|| self.outer(lo, hi)?.parent());
+        let kids: Vec<(usize, usize)> = parent.map_or_else(Vec::new, |node| {
+            let ranges = node.children().map(|child| self.tok_range(&NodeOrToken::Node(child)));
+            ranges.filter(|(a, b)| b > a).collect()
+        });
+        [
+            kids.iter().rev().find(|(_, b)| *b <= lo).copied(),
+            kids.iter().find(|(a, _)| *a >= hi).copied(),
+        ]
+    }
+
+    /// The outermost node whose token range is `lo..hi`; `None` when the range is no node.
+    fn outer(&self, lo: usize, hi: usize) -> Option<SyntaxNode> {
+        let node = self.covering(lo, hi).into_node().filter(|_| self.is_one_node(lo, hi))?;
+        let same = |node: &SyntaxNode| self.tok_range(&NodeOrToken::Node(node.clone())) == (lo, hi);
+        std::iter::successors(Some(node), SyntaxNode::parent).take_while(same).last()
+    }
+
+    /// The kind of the parent of the outermost node whose token range is `lo..hi`.
+    fn slot(&self, lo: usize, hi: usize) -> Option<SyntaxKind> {
+        self.outer(lo, hi)?.parent().map(|parent| parent.kind())
+    }
+
+    /// True if `lo..hi` is one whole node or a run of whole child nodes of a list node: one or
+    /// more elements of a list.
+    pub(crate) fn list_run(&self, lo: usize, hi: usize) -> bool {
+        let run = self.run_parent(lo, hi).filter(|element| self.tok_range(element) != (lo, hi));
+        let kind = run.and_then(SyntaxElement::into_node).map(|node| node.kind());
+        kind.or_else(|| self.slot(lo, hi)).is_some_and(|kind| LISTS.contains(&kind))
+    }
+
+    /// True if the old node `lo..hi` of this source and the new node `x..y` of `other` are in
+    /// a slot of the same kind of parent that is no list: two different nodes in the same place.
+    pub(crate) fn same_slot(&self, (lo, hi): (usize, usize), other: &Source, (x, y): (usize, usize)) -> bool {
+        let slot = self.slot(lo, hi);
+        slot.is_some_and(|kind| !LISTS.contains(&kind)) && slot == other.slot(x, y)
+    }
+
     /// True if a token range is exactly one node or token.
     pub(crate) fn is_one_node(&self, lo: usize, hi: usize) -> bool {
         hi > lo && self.tok_range(&self.covering(lo, hi)) == (lo, hi)

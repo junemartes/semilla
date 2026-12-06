@@ -22,6 +22,11 @@
 //! - The CONTEXT of a site is the kept tokens of the local diff from its first position on and
 //!   back from its last position. A kept pair outside a hole between them is written again in
 //!   the MIDDLE.
+//! - A HOLE OVER A CHANGE of a statement with two sides (`replace`, `rewrite`, `wrap`, an
+//!   extract, `move { … } => { … } to let`) is a run of the tokens of one side under a hole that
+//!   holds a token that the local diff does not pair: code that goes or comes under the hole.
+//!   Each other hole is context: its code is equal on the two sides. A token that a different
+//!   statement makes or removes is a token of that statement, so the test is on the composition.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -65,6 +70,30 @@ pub(crate) struct Local {
     pub(crate) context: usize,
     /// The kept pairs in the middle, outside a hole.
     pub(crate) middle: usize,
+    /// The holes over a change of a statement with two sides.
+    pub(crate) over: Vec<HoleOverChange>,
+    /// The tokens of each site that the local diff does not pair: true for an old token.
+    pub(crate) changed: Vec<(bool, At)>,
+}
+
+/// A hole of one side of a site of a statement with two sides that holds code that goes or
+/// comes (see "A hole is context" in `README.md`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HoleOverChange {
+    /// The number of the statement.
+    pub stmt: usize,
+    /// The kind of the statement: `replace`, `rewrite`, `wrap`, `extract`, or `extract let`.
+    pub kind: String,
+    /// True for a hole of the old side.
+    pub old: bool,
+    /// The count of the tokens under the hole.
+    pub tokens: usize,
+    /// The count of the tokens under the hole that the local diff does not pair.
+    pub changed: usize,
+    /// The file and the line (from 1) of the first token under the hole.
+    pub at: (String, usize),
+    /// The texts of the tokens under the hole, joined by a space.
+    pub text: String,
 }
 
 /// The texts of the elements that a report names.
@@ -91,13 +120,13 @@ impl StmtTokens<'_> {
 
 impl Mixed {
     /// The statements with a mixed hole of a list of local diffs.
-    pub(crate) fn of(locals: Vec<Local>) -> Vec<Mixed> {
+    pub(crate) fn of(locals: &[Local]) -> Vec<Mixed> {
         locals
-            .into_iter()
+            .iter()
             .filter(|local| !local.mixed.is_empty())
             .map(|local| Mixed {
                 stmt: local.stmt,
-                holes: local.mixed,
+                holes: local.mixed.clone(),
             })
             .collect()
     }
@@ -107,6 +136,7 @@ impl StmtTokens<'_> {
     /// The local diffs of one statement; `many` is true for a statement with more than one edit.
     fn local(&self, stmt: &Stmt, (made, removed): (&[At], &[At]), many: bool) -> Local {
         let doc = matches!(stmt.op, Op::Doc(_) | Op::Text { .. } | Op::Comment { .. } | Op::MoveComment { .. });
+        let sided = stmt.op.two_sided();
         let mut local = Local {
             stmt: stmt.id,
             ..Local::default()
@@ -127,9 +157,39 @@ impl StmtTokens<'_> {
                 pairs: Vec::new(),
             };
             site.diff();
+            local.changed.extend(site.unpaired());
+            if let Some(kind) = sided {
+                // A later use of one named hole in NEW is a copy of the old code under that
+                // hole: the code stays, so the hole is context.
+                let repeats = site.new.iter().filter(|at| self.pairs.map.repeats.contains(*at)).cloned();
+                let named: BTreeSet<At> = self.named_new(stmt, &site.new).into_iter().chain(repeats).collect();
+                local.over.extend(site.over_holes((stmt.id, kind), &named));
+            }
             site.add_to(&mut local);
         }
         local
+    }
+
+    /// The made tokens of an extract outside its call sites (the new code between the images
+    /// of the old tokens next to an edit that removes old code): the new item or the new `let`
+    /// that the statement names; they are no hole of its text. Empty for each other statement.
+    fn named_new(&self, stmt: &Stmt, new: &[At]) -> BTreeSet<At> {
+        if !matches!(stmt.op, Op::Extract { .. } | Op::ExtractLet { .. }) {
+            return BTreeSet::new();
+        }
+        let map = &self.pairs.map;
+        let calls: Vec<(String, usize, usize)> = map
+            .edits
+            .iter()
+            .filter_map(|(file, edits)| Some((file, edits, map.old.get(file)?)))
+            .flat_map(|(file, edits, src)| {
+                let mine = edits.iter().filter(|edit| edit.2 == stmt.id && edit.0 < edit.1);
+                mine.map(|edit| src.tokens.range_of(edit.0, edit.1)).map(move |range| (file, range))
+            })
+            .filter_map(|(file, range)| self.new_bounds(file, range))
+            .collect();
+        let in_call = |(file, i): &At| calls.iter().any(|(to, a, b)| to == file && a <= i && i < b);
+        new.iter().filter(|at| !in_call(at)).cloned().collect()
     }
 
     /// The sites of a statement: the removed tokens of each edit and the made tokens between
@@ -176,7 +236,7 @@ impl StmtTokens<'_> {
 
     /// The new file and the token range between the images of the kept old tokens before and
     /// after an old token range.
-    fn new_bounds(&self, file: &str, (lo, hi): (usize, usize)) -> Option<(String, usize, usize)> {
+    pub(crate) fn new_bounds(&self, file: &str, (lo, hi): (usize, usize)) -> Option<(String, usize, usize)> {
         let images = &self.pairs.map.images.get(file)?.0;
         let before = images.get(..lo)?.iter().rev().find_map(Clone::clone);
         let after = images.get(hi..).and_then(|rest| rest.iter().find_map(Clone::clone));
@@ -185,6 +245,21 @@ impl StmtTokens<'_> {
             (Some((to, a)), _) => Some((to, a + 1, usize::MAX)),
             (None, Some((to, b))) => Some((to, 0, b)),
             (None, None) => None,
+        }
+    }
+}
+
+impl Op {
+    /// The kind of a statement with an old side and a new side that its text writes; `None`
+    /// for each other statement.
+    pub(crate) fn two_sided(&self) -> Option<&'static str> {
+        match self {
+            Op::Replace { .. } => Some("replace"),
+            Op::Rewrite { .. } => Some("rewrite"),
+            Op::Wrap { .. } => Some("wrap"),
+            Op::Extract { .. } => Some("extract"),
+            Op::ExtractLet { .. } => Some("extract let"),
+            _ => None,
         }
     }
 }
@@ -248,6 +323,16 @@ impl Site<'_, '_> {
         }
     }
 
+    /// The tokens of the two sides that the local diff does not pair: true for an old token.
+    fn unpaired(&self) -> Vec<(bool, At)> {
+        let (new, old): (BTreeSet<usize>, BTreeSet<usize>) = self.pairs.iter().copied().unzip();
+        let side = |is_old: bool, all: &[At], paired: &BTreeSet<usize>| -> Vec<(bool, At)> {
+            let lone = all.iter().enumerate().filter(|(k, _)| !paired.contains(k));
+            lone.map(|(_, at)| (is_old, at.clone())).collect()
+        };
+        [side(true, &self.old, &old), side(false, &self.new, &new)].concat()
+    }
+
     fn set(pair: &mut (usize, usize), old: bool, at: usize) {
         if old {
             pair.1 = at;
@@ -272,6 +357,50 @@ impl Site<'_, '_> {
         let comma = |i: usize| src.tokens.toks[i].text == ",";
         let node = |lo: usize, end: usize| lo < end && src.nodes_at(lo).iter().any(|(hi, _)| *hi == end);
         node(*first, last + 1) || (comma(last) && node(*first, last)) || (comma(*first) && node(first + 1, last + 1))
+    }
+
+    /// The holes over a change of the site: each run of the tokens of one side under a hole
+    /// that holds a token that the local diff does not pair.
+    /// The tokens of `named` are no hole over a change: the statement names the thing that
+    /// holds them, or they are a later use of a named hole.
+    fn over_holes(&self, stmt: (usize, &str), named: &BTreeSet<At>) -> Vec<HoleOverChange> {
+        [true, false].into_iter().flat_map(|old| self.over_side(stmt, old, named)).collect()
+    }
+
+    fn over_side(&self, (stmt, kind): (usize, &str), old: bool, named: &BTreeSet<At>) -> Vec<HoleOverChange> {
+        let (side, written) = if old {
+            (&self.old, &self.written.1)
+        } else {
+            (&self.new, &self.written.0)
+        };
+        let paired: BTreeSet<usize> = self.pairs.iter().map(|pair| if old { pair.1 } else { pair.0 }).collect();
+        let runs =
+            (0..side.len())
+                .filter(|k| !written[*k] && (old || !named.contains(&side[*k])))
+                .fold(Vec::new(), |mut runs: Vec<(usize, usize)>, k| {
+                    match runs.last_mut() {
+                        Some(run) if run.1 == k => run.1 = k + 1,
+                        _ => runs.push((k, k + 1)),
+                    }
+                    runs
+                });
+        let stmt_tokens = self.stmt_tokens;
+        runs.into_iter()
+            .map(|(lo, hi)| (lo, hi, (lo..hi).filter(|k| !paired.contains(k)).count()))
+            .filter(|(_, _, changed)| *changed > 0)
+            .map(|(lo, hi, changed)| {
+                let texts: Vec<&str> = side[lo..hi].iter().map(|at| stmt_tokens.text_of(old, at)).collect();
+                HoleOverChange {
+                    stmt,
+                    kind: kind.to_string(),
+                    old,
+                    tokens: hi - lo,
+                    changed,
+                    at: stmt_tokens.line_of(old, &side[lo]),
+                    text: texts.join(" "),
+                }
+            })
+            .collect()
     }
 
     /// Adds the counts and the mixed holes of the site to the statement.
@@ -447,7 +576,7 @@ impl Site<'_, '_> {
 }
 
 /// A list element of one side: its file and its index in the elements of the file.
-type Ref = (String, usize);
+pub(crate) type Ref = (String, usize);
 
 /// The elements that the rule of the mixed holes pairs at one site: true for the old side.
 #[derive(Default)]
@@ -461,7 +590,7 @@ struct Lists {
 
 impl StmtTokens<'_> {
     /// The list elements of a file of one side.
-    fn els(&self, old: bool, file: &str) -> Option<&Els> {
+    pub(crate) fn els(&self, old: bool, file: &str) -> Option<&Els> {
         if old {
             self.pairs.old_els.get(file)
         } else {
@@ -470,7 +599,7 @@ impl StmtTokens<'_> {
     }
 
     /// The elements of one side whose tokens are all in `toks`.
-    fn covered(&self, old: bool, toks: &[At]) -> BTreeSet<Ref> {
+    pub(crate) fn covered(&self, old: bool, toks: &[At]) -> BTreeSet<Ref> {
         let by_file = toks.iter().fold(BTreeMap::new(), |mut map: BTreeMap<&str, Vec<usize>>, (file, i)| {
             map.entry(file.as_str()).or_default().push(*i);
             map
@@ -492,7 +621,7 @@ impl StmtTokens<'_> {
     }
 
     /// The elements of a set whose parent element is not in the set.
-    fn top(&self, old: bool, set: &BTreeSet<Ref>) -> Vec<Ref> {
+    pub(crate) fn top(&self, old: bool, set: &BTreeSet<Ref>) -> Vec<Ref> {
         let parent = |(file, i): &Ref| self.els(old, file).and_then(|els| els.list[*i].parent).map(|p| (file.clone(), p));
         set.iter().filter(|el| parent(el).is_none_or(|p| !set.contains(&p))).cloned().collect()
     }

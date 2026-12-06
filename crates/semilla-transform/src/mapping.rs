@@ -71,9 +71,22 @@ impl<'a> Mapping<'a> {
     }
 
     /// The check of [`Mapping::check`] that also tries the exact form of each statement with a
-    /// mixed hole (see "The mixed holes" in `README.md`): `refine` writes the accepted forms.
+    /// mixed hole (see "The mixed holes" in `README.md`) and the converted form of each
+    /// statement with a hole over a change (see "The converter"): `refine` writes the accepted
+    /// forms.
     #[must_use]
     pub fn check_forms(&self) -> Verdict<'a> {
+        self.check_as(crate::coarse::Forms::Refine)
+    }
+
+    /// The check of [`Mapping::check_forms`] with no converted form: a later round of `refine`
+    /// runs so, because the first round converts each statement that it can convert.
+    #[must_use]
+    pub fn check_rounds(&self) -> Verdict<'a> {
+        self.check_as(crate::coarse::Forms::Rounds)
+    }
+
+    fn check_as(&self, forms: crate::coarse::Forms) -> Verdict<'a> {
         let (old, new) = Narrow {
             old: self.old,
             new: self.new,
@@ -85,7 +98,7 @@ impl<'a> Mapping<'a> {
             new: &new,
             text: self.text,
         }
-        .run_with(true);
+        .run_with(forms);
         Verdict {
             mapping: *self,
             checked,
@@ -226,6 +239,56 @@ impl Verdict<'_> {
         };
         let sides = stmt_tokens.sides();
         Some(sides.map_count(&stmt_tokens.locals(&sides)))
+    }
+
+    /// Each hole over a change of a statement with two sides, when the result equals the new
+    /// tree (see "A hole is context" in `README.md`): empty when each hole is context.
+    #[must_use]
+    pub fn holes_over_change(&self) -> Vec<crate::HoleOverChange> {
+        let Some(pairs) = self.checked.pairs.as_ref() else {
+            return Vec::new();
+        };
+        let stmt_tokens = crate::stmttokens::StmtTokens {
+            pairs,
+            trees: (self.mapping.old, self.mapping.new),
+            text: self.mapping.text,
+        };
+        let sides = stmt_tokens.sides();
+        stmt_tokens.locals(&sides).into_iter().flat_map(|local| local.over).collect()
+    }
+
+    /// The answer of the converter for each statement with a hole over a change (see "The
+    /// converter" in `README.md`); empty for a verdict of [`Mapping::check`].
+    #[must_use]
+    pub fn converted(&self) -> &[crate::Converted] {
+        &self.checked.converted
+    }
+
+    /// The similarity of each whole thing that a statement adds or removes with the code of
+    /// the other tree, when the result equals the new tree (see "The similarity of a whole
+    /// thing" in `README.md`).
+    #[must_use]
+    pub fn similar(&self) -> Vec<crate::Similar> {
+        self.stmt_tokens()
+            .map_or_else(Vec::new, |stmt_tokens| stmt_tokens.similar(&stmt_tokens.sides()))
+    }
+
+    /// The pairs of similar whole things above the limit of each class, with the edits of the
+    /// intent file that put the restated form of each pair in place of its statements (see
+    /// "The similarity by place" in `README.md`).
+    #[must_use]
+    pub fn restated(&self) -> Vec<crate::Restated> {
+        self.stmt_tokens()
+            .map_or_else(Vec::new, |stmt_tokens| stmt_tokens.restated(&stmt_tokens.similar(&stmt_tokens.sides())))
+    }
+
+    /// The statement tokens of the file, when the result equals the new tree.
+    fn stmt_tokens(&self) -> Option<crate::stmttokens::StmtTokens<'_>> {
+        Some(crate::stmttokens::StmtTokens {
+            pairs: self.checked.pairs.as_ref()?,
+            trees: (self.mapping.old, self.mapping.new),
+            text: self.mapping.text,
+        })
     }
 
     /// The measure of the mapping, when the result equals the new tree.

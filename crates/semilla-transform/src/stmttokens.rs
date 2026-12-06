@@ -8,7 +8,8 @@
 //!   when no hole holds it. Each other token is under a hole (`holes.rs`). The match of a
 //!   `replace` or a `rewrite` gives its holes (`SiteHoles`): the token ranges of the holes of
 //!   OLD at each site, and of the holes of a NEW that the check reads from the new tree; a later
-//!   use of one hole in NEW is under that hole (`Map::repeats`).
+//!   use of one hole in NEW is under that hole (`Map::repeats`). A `wrap`, an extract, and a
+//!   `move … to let` record the holes of their OLD; their NEW is written in full.
 //! - A statement of a different kind has no record of its holes: one longest common run of its
 //!   tokens and of the tokens of its text outside the holes (once for each site) gives the
 //!   tokens that it writes.

@@ -12,20 +12,15 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use crate::coarse::{Checked, Checker, Finer};
+use crate::coarse::{Checked, Checker, Finer, Forms};
+use crate::convert::{Converted, Form, Proof};
 use crate::intent::{Anchor, Entry, Op, Stmt};
-use crate::refine::Refine;
+use crate::pattern::Pattern;
 use crate::stmttokens::{At, StmtTokens};
 
 /// True when the check refuses a statement with a mixed hole; else the answer is a note and the
 /// verdict does not change.
 pub(crate) const REFUSE_MIXED: bool = true;
-
-/// The count of the rounds of `refine` in the trial of an exact form.
-const FORM_ROUNDS: usize = 8;
-
-/// An exact form at the byte range of its statement in the intent text.
-type Form = ((usize, usize), String);
 
 /// The answers of the rule of the mixed holes: the answer of each refused statement, the
 /// exact forms that the check accepts, and the count of the applies of their trials.
@@ -35,17 +30,25 @@ pub(crate) struct MixedAnswers {
     pub(crate) trials: usize,
     /// The counts of the full map.
     pub(crate) map: Option<crate::MapCount>,
+    /// The answer of the converter for each statement with a hole over a change, when the
+    /// check tries the forms.
+    pub(crate) converted: Vec<Converted>,
+    /// The `HOLE:` and `SIMILAR:` answers of the switches that are on, by statement.
+    pub(crate) refused: BTreeMap<usize, Vec<String>>,
 }
 
 impl Checker<'_> {
     /// The answers of the rule of the mixed holes for a file whose result equals the new tree.
     /// With `forms`, the check tries the exact form of each refused statement.
-    pub(crate) fn mixed_answers(&self, checked: &Checked, forms: bool) -> MixedAnswers {
+    pub(crate) fn mixed_answers(&self, checked: &Checked, wanted: Forms) -> MixedAnswers {
+        let forms = matches!(wanted, Forms::Refine | Forms::Rounds);
         let mut out = MixedAnswers {
             answers: BTreeMap::new(),
             forms: Vec::new(),
             trials: 0,
             map: None,
+            converted: Vec::new(),
+            refused: BTreeMap::new(),
         };
         let Some(pairs) = checked.pairs.as_ref() else {
             return out;
@@ -58,12 +61,20 @@ impl Checker<'_> {
         let sides = stmt_tokens.sides();
         let locals = stmt_tokens.locals(&sides);
         out.map = Some(sides.map_count(&locals));
-        let found = crate::holes::Mixed::of(locals);
-        if found.is_empty() {
-            return out;
-        }
         let mut all = Vec::new();
         Entry::stmts(&checked.entries, &mut all);
+        let trials = Cell::new(0);
+        let switches = wanted != Forms::Trial;
+        let (converted, answers) = if wanted == Forms::Refine || (switches && crate::convert::REFUSE_HOLE_OVER_CHANGE) {
+            self.convert(&stmt_tokens, (&locals, &all), &sides.made, &trials)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        if switches {
+            out.refused = stmt_tokens.refusals((&locals, &answers), &sides);
+        }
+        out.converted = answers;
+        let found = crate::holes::Mixed::of(&locals);
         let spans: BTreeMap<usize, (usize, usize)> = all.iter().map(|stmt| (stmt.id, stmt.span)).collect();
         let made = &sides.made;
         let none = Vec::new();
@@ -72,8 +83,14 @@ impl Checker<'_> {
             .filter(|stmt| forms && found.iter().any(|mixed| mixed.stmt == stmt.id))
             .filter_map(|stmt| Some((stmt.span, Checker::layout(&stmt_tokens.form(stmt, made.get(&stmt.id).unwrap_or(&none))?))))
             .collect();
-        let trials = Cell::new(0);
-        out.forms = self.accepted_forms(&written, &trials);
+        out.forms = self
+            .proved_forms((&written, &[]), &Proof::of(&locals, &all, self.text), &trials)
+            .0
+            .into_iter()
+            .map(|(form, _)| form)
+            .collect();
+        let taken: std::collections::BTreeSet<(usize, usize)> = out.forms.iter().map(|(span, _)| *span).collect();
+        out.forms.extend(converted.into_iter().filter(|(span, _)| !taken.contains(span)));
         for mixed in &found {
             let form = out.forms.iter().find(|(span, _)| Some(span) == spans.get(&mixed.stmt));
             let none = if forms {
@@ -94,43 +111,6 @@ impl Checker<'_> {
         }
         out.trials = trials.get();
         out
-    }
-
-    /// The forms of `forms` that the check accepts: the group when its file is accepted, else
-    /// the accepted forms of each half.
-    fn accepted_forms(&self, forms: &[Form], trials: &Cell<usize>) -> Vec<Form> {
-        if forms.is_empty() || self.accepts(forms, trials) {
-            return forms.to_vec();
-        }
-        let half = forms.len() / 2;
-        if half == 0 {
-            return Vec::new();
-        }
-        let (a, b) = forms.split_at(half);
-        [self.accepted_forms(a, trials), self.accepted_forms(b, trials)].concat()
-    }
-
-    /// True when the check accepts the file with each form in place of its statement, after the
-    /// rounds of `refine`.
-    fn accepts(&self, forms: &[Form], trials: &Cell<usize>) -> bool {
-        let mut text = Refine { text: self.text }.apply(forms);
-        for _ in 0..FORM_ROUNDS {
-            let checked = Checker {
-                old: self.old,
-                new: self.new,
-                text: &text,
-            }
-            .run_with(false);
-            trials.set(trials.get() + checked.applies);
-            if checked.accepted {
-                return true;
-            }
-            if checked.refined.is_empty() {
-                return false;
-            }
-            text = Refine { text: &text }.apply(&checked.refined);
-        }
-        false
     }
 
     /// A form with the lines of its code in the layout of `refine`: the first line as it is,
@@ -175,11 +155,11 @@ impl StmtTokens<'_> {
             [] => None,
             _ => return None,
         };
-        let old_text = old.and_then(|(file, lo, hi)| self.trees.0.text(file).map(|text| crate::pattern::Pattern::side_text(&text[lo..hi])));
-        let new_text = self.new_range(old, made);
+        let old_text = old.and_then(|(file, lo, hi)| self.trees.0.text(file).map(|text| Pattern::side_block(&text[lo..hi])));
+        let new_text = self.new_range(old, (stmt.id, made));
         match (&stmt.op, old_text, new_text) {
             (Op::Replace { .. } | Op::Rewrite { .. } | Op::ReplaceItem(_), Some(old), Some(new)) => {
-                Some(format!("replace {{ {old} }} => {{ {} }}", crate::pattern::Pattern::side_text(&new)))
+                Some(format!("replace {old} => {}", Pattern::side_block(&new)))
             }
             (Op::Add { at, .. }, _, Some(new)) => {
                 let anchor = match at {
@@ -187,18 +167,23 @@ impl StmtTokens<'_> {
                     Some(Anchor::Before(block)) => format!(" before {{ {} }}", block.text),
                     _ => String::new(),
                 };
-                Some(format!("add {{ {} }}{anchor}", crate::pattern::Pattern::side_text(&new)))
+                Some(format!("add {}{anchor}", Pattern::side_block(&new)))
             }
-            (Op::Remove { keep_comment, .. }, Some(old), _) => {
-                Some(format!("remove {{ {old} }}{}", if *keep_comment { " keep comment" } else { "" }))
-            }
+            (Op::Remove { keep_comment, .. }, Some(old), _) => Some(format!("remove {old}{}", if *keep_comment { " keep comment" } else { "" })),
             _ => None,
         }
     }
 
     /// The new text of a site: from the first to the last new token that the statement makes
-    /// or that an old token of its edit becomes, in one new file.
-    fn new_range(&self, old: Option<(&str, usize, usize)>, made: &[At]) -> Option<String> {
+    /// or that an old token of its edit becomes, in one new file, with each plain comment that
+    /// the statement makes between those tokens and their neighbors.
+    pub(crate) fn new_range(&self, old: Option<(&str, usize, usize)>, (stmt, made): (usize, &[At])) -> Option<String> {
+        let (file, start, end) = self.new_span(old, (stmt, made))?;
+        Some(self.source(false, &file)?.tokens.text[start..end].to_string())
+    }
+
+    /// The new file and the byte range of the text of [`StmtTokens::new_range`].
+    pub(crate) fn new_span(&self, old: Option<(&str, usize, usize)>, (stmt, made): (usize, &[At])) -> Option<(String, usize, usize)> {
         let map = &self.pairs.map;
         let images = old.into_iter().flat_map(|(file, lo, hi)| {
             let (src, images) = (map.old.get(file), map.images.get(file));
@@ -213,6 +198,29 @@ impl StmtTokens<'_> {
         let (lo, hi) = (all.iter().map(|(_, i)| *i).min()?, all.iter().map(|(_, i)| *i).max()?);
         let src = self.source(false, file)?;
         let (start, end) = src.tokens.bytes(lo, hi + 1);
-        Some(src.tokens.text[start..end].to_string())
+        let (start, end) = self
+            .made_comments(file, (lo, hi), stmt)
+            .fold((start, end), |(start, end), (a, b)| (start.min(a), end.max(b)));
+        Some((file.clone(), start, end))
+    }
+
+    /// The byte ranges of the plain comment units of a new file that statement `stmt` makes
+    /// in the gap before token `lo` or in the gap after token `hi`.
+    fn made_comments(&self, file: &str, (lo, hi): (usize, usize), stmt: usize) -> impl Iterator<Item = (usize, usize)> {
+        let src = self.source(false, file);
+        let toks = src.map_or(&[][..], |src| &src.tokens.toks[..]);
+        let units = src.map_or_else(Vec::new, |src| src.tokens.comment_units());
+        let provs = self.pairs.map.toks.get(file).map_or_else(Vec::new, |(_, units)| units.clone());
+        let gap = |a: Option<usize>, b: Option<usize>| {
+            let from = a.and_then(|a| toks.get(a)).map_or(0, |tok| tok.end);
+            let to = b.and_then(|b| toks.get(b)).map_or(usize::MAX, |tok| tok.start);
+            (from, to)
+        };
+        let gaps = [gap(lo.checked_sub(1), Some(lo)), gap(Some(hi), Some(hi + 1))];
+        let mine = move |k: &usize| matches!(provs.get(*k), Some(crate::trace::Prov::Made(id)) if *id == stmt);
+        (0..units.len())
+            .filter(mine)
+            .map(move |k| units[k])
+            .filter(move |(a, b)| gaps.iter().any(|(from, to)| from <= a && b <= to))
     }
 }
