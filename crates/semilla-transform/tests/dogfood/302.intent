@@ -22,7 +22,7 @@ step "The verdict computes its notes one time, and its report adds the count of 
         in fn report { replace { &self.checked.text } => { &self.noted().1 } }
         // one function finds the result line of a report; the result line reads the report with the count
         add fn last_result
-        in fn result_line { replace { self.checked.text.lines() … .unwrap_or_default() } => { Verdict::last_result(self.report()) } }
+        in fn result_line { replace { self.checked.text.lines().rfind(|line| line.starts_with("result: ")).unwrap_or_default() } => { Verdict::last_result(self.report()) } }
         // `notes` and `notes_text` give the notes and their block; `noted` computes the notes only for an accepted file and writes "; N quality notes" into the result line
         add { pub fn notes … fn noted }
     }

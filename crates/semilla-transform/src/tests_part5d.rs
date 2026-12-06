@@ -78,7 +78,7 @@ fn a_part_of_a_head_is_never_the_same_code_at_a_different_place() {
         new: "trait S {\n    fn size(&self, n: u8, m: u8);\n}\n\nfn other() {}\n",
         intent: "in trait S { remove fn level\nadd { fn size(&self, n: u8, m: u8); } after { fn level(&self, n: u8); } }",
     }
-    .equal();
+    .refused("SIMILAR: the added fn size");
 }
 
 const SPLIT_OLD: &str = "pub trait A {\n    fn f(&self, n: u8) -> u8;\n    fn g(&self, n: u8) -> u8;\n}\n\npub struct X;\n\nimpl A for X {\n    fn f(&self, n: u8) -> u8 {\n        n + 1\n    }\n\n    fn g(&self, n: u8) -> u8 {\n        n + 2\n    }\n}\n";

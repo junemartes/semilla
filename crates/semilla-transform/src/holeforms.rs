@@ -1,31 +1,18 @@
-//! The answers of the rule of the mixed holes in the check, and their exact forms (see "The
-//! mixed holes" in `README.md`).
-//!
-//! The exact form of a refused statement is the same command with the code of its one site
-//! written out on each side. The old side is the old text of the edit of the statement; the new
-//! side is the new text from its first to its last token that the statement makes or that an
-//! old token of the edit becomes. The check accepts it when the file with the form in place of
-//! the statement, after the rounds of `refine` (each kept part becomes a `$keep` hole), is
-//! accepted. A group of forms whose file the check accepts is accepted whole; else
-//! each half of the group is a group of its own, down to one form.
+//! The answers of the rule "a hole is context" in the check: the `HOLE:` and `SIMILAR:`
+//! answers, the converted forms, and the counts of the full map (see "A hole is context" in
+//! `README.md`).
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use crate::coarse::{Checked, Checker, Finer, Forms};
-use crate::convert::{Converted, Form, Proof};
-use crate::intent::{Anchor, Entry, Op, Stmt};
-use crate::pattern::Pattern;
+use crate::coarse::{Checked, Checker, Forms};
+use crate::convert::{Converted, Form};
+use crate::intent::Entry;
 use crate::stmttokens::{At, StmtTokens};
 
-/// True when the check refuses a statement with a mixed hole; else the answer is a note and the
-/// verdict does not change.
-pub(crate) const REFUSE_MIXED: bool = true;
-
-/// The answers of the rule of the mixed holes: the answer of each refused statement, the
-/// exact forms that the check accepts, and the count of the applies of their trials.
-pub(crate) struct MixedAnswers {
-    pub(crate) answers: BTreeMap<usize, String>,
+/// The answers of the rule "a hole is context": the converted forms, the count of the applies
+/// of their trials, and the refusals of the switches.
+pub(crate) struct HoleAnswers {
     pub(crate) forms: Vec<Form>,
     pub(crate) trials: usize,
     /// The counts of the full map.
@@ -35,20 +22,21 @@ pub(crate) struct MixedAnswers {
     pub(crate) converted: Vec<Converted>,
     /// The `HOLE:` and `SIMILAR:` answers of the switches that are on, by statement.
     pub(crate) refused: BTreeMap<usize, Vec<String>>,
+    /// The quality notes `similar:` of the switch `SIMILAR:`, by statement.
+    pub(crate) similar: BTreeMap<usize, Vec<String>>,
 }
 
 impl Checker<'_> {
-    /// The answers of the rule of the mixed holes for a file whose result equals the new tree.
-    /// With `forms`, the check tries the exact form of each refused statement.
-    pub(crate) fn mixed_answers(&self, checked: &Checked, wanted: Forms) -> MixedAnswers {
-        let forms = matches!(wanted, Forms::Refine | Forms::Rounds);
-        let mut out = MixedAnswers {
-            answers: BTreeMap::new(),
+    /// The answers of the rule "a hole is context" for a file whose result equals the new tree.
+    /// `refine` and a check with the switch `HOLE:` on run the converter.
+    pub(crate) fn hole_answers(&self, checked: &Checked, wanted: Forms) -> HoleAnswers {
+        let mut out = HoleAnswers {
             forms: Vec::new(),
             trials: 0,
             map: None,
             converted: Vec::new(),
             refused: BTreeMap::new(),
+            similar: BTreeMap::new(),
         };
         let Some(pairs) = checked.pairs.as_ref() else {
             return out;
@@ -70,45 +58,11 @@ impl Checker<'_> {
         } else {
             (Vec::new(), Vec::new())
         };
-        if switches {
-            out.refused = stmt_tokens.refusals((&locals, &answers), &sides);
-        }
+        // A trial of a form gets the `SIMILAR:` answers too: a form that removes and adds a
+        // similar thing in one place is no form of the rule.
+        (out.refused, out.similar) = stmt_tokens.refusals((&locals, &answers), &sides, switches);
         out.converted = answers;
-        let found = crate::holes::Mixed::of(&locals);
-        let spans: BTreeMap<usize, (usize, usize)> = all.iter().map(|stmt| (stmt.id, stmt.span)).collect();
-        let made = &sides.made;
-        let none = Vec::new();
-        let written: Vec<Form> = all
-            .iter()
-            .filter(|stmt| forms && found.iter().any(|mixed| mixed.stmt == stmt.id))
-            .filter_map(|stmt| Some((stmt.span, Checker::layout(&stmt_tokens.form(stmt, made.get(&stmt.id).unwrap_or(&none))?))))
-            .collect();
-        out.forms = self
-            .proved_forms((&written, &[]), &Proof::of(&locals, &all, self.text), &trials)
-            .0
-            .into_iter()
-            .map(|(form, _)| form)
-            .collect();
-        let taken: std::collections::BTreeSet<(usize, usize)> = out.forms.iter().map(|(span, _)| *span).collect();
-        out.forms.extend(converted.into_iter().filter(|(span, _)| !taken.contains(span)));
-        for mixed in &found {
-            let form = out.forms.iter().find(|(span, _)| Some(span) == spans.get(&mixed.stmt));
-            let none = if forms {
-                "\n      no exact form that the check accepts: write the change outside a hole (an inner statement for each change, or the new code written out)"
-            } else {
-                "\n      write the change outside a hole (an inner statement for each change, or the new code written out); `refine` tries the exact form"
-            };
-            let tail = form.map_or_else(
-                || none.to_string(),
-                |(_, form)| {
-                    format!(
-                        "\n      the exact form (the check accepts it in place of this statement; `refine` writes it, with a `$keep` hole for each part that stays):\n{}",
-                        Finer::indent(form)
-                    )
-                },
-            );
-            out.answers.insert(mixed.stmt, mixed.reason() + tail.trim_end());
-        }
+        out.forms = converted;
         out.trials = trials.get();
         out
     }
@@ -141,48 +95,10 @@ impl Checker<'_> {
 }
 
 impl StmtTokens<'_> {
-    /// The exact form of a statement, or `None` when the statement has inner statements, more
-    /// than one site or edit, or a form with no old pattern (a move, a `doc`, a name form).
-    pub(crate) fn form(&self, stmt: &Stmt, made: &[At]) -> Option<String> {
-        if !stmt.op.inner().is_empty() {
-            return None;
-        }
-        let edits: Vec<(&String, (usize, usize))> = (self.pairs.map.edits.iter())
-            .flat_map(|(file, edits)| edits.iter().filter(|edit| edit.2 == stmt.id).map(move |edit| (file, (edit.0, edit.1))))
-            .collect();
-        let old = match edits.as_slice() {
-            [(file, (lo, hi))] => Some((file.as_str(), *lo, *hi)),
-            [] => None,
-            _ => return None,
-        };
-        let old_text = old.and_then(|(file, lo, hi)| self.trees.0.text(file).map(|text| Pattern::side_block(&text[lo..hi])));
-        let new_text = self.new_range(old, (stmt.id, made));
-        match (&stmt.op, old_text, new_text) {
-            (Op::Replace { .. } | Op::Rewrite { .. } | Op::ReplaceItem(_), Some(old), Some(new)) => {
-                Some(format!("replace {old} => {}", Pattern::side_block(&new)))
-            }
-            (Op::Add { at, .. }, _, Some(new)) => {
-                let anchor = match at {
-                    Some(Anchor::After(block)) => format!(" after {{ {} }}", block.text),
-                    Some(Anchor::Before(block)) => format!(" before {{ {} }}", block.text),
-                    _ => String::new(),
-                };
-                Some(format!("add {}{anchor}", Pattern::side_block(&new)))
-            }
-            (Op::Remove { keep_comment, .. }, Some(old), _) => Some(format!("remove {old}{}", if *keep_comment { " keep comment" } else { "" })),
-            _ => None,
-        }
-    }
-
-    /// The new text of a site: from the first to the last new token that the statement makes
-    /// or that an old token of its edit becomes, in one new file, with each plain comment that
-    /// the statement makes between those tokens and their neighbors.
-    pub(crate) fn new_range(&self, old: Option<(&str, usize, usize)>, (stmt, made): (usize, &[At])) -> Option<String> {
-        let (file, start, end) = self.new_span(old, (stmt, made))?;
-        Some(self.source(false, &file)?.tokens.text[start..end].to_string())
-    }
-
-    /// The new file and the byte range of the text of [`StmtTokens::new_range`].
+    /// The new file and the byte range of the new text of a site: from the first to the last
+    /// new token that the statement makes or that an old token of its edit becomes, in one new
+    /// file, with each plain comment that the statement makes between those tokens and their
+    /// neighbors.
     pub(crate) fn new_span(&self, old: Option<(&str, usize, usize)>, (stmt, made): (usize, &[At])) -> Option<(String, usize, usize)> {
         let map = &self.pairs.map;
         let images = old.into_iter().flat_map(|(file, lo, hi)| {

@@ -46,38 +46,6 @@ fn a_wrap_has_no_hole_over_a_change() {
     assert!(holes.is_empty(), "{holes:?}");
 }
 
-/// The converter writes each change of a `replace` whose `…` holds a changed statement: the
-/// form is accepted, it has no hole over a change, and the statement that stays becomes a
-/// `$keep` hole in the rounds of `refine`.
-#[test]
-fn the_converter_writes_the_change_and_keeps_the_context_in_holes() {
-    let old = "fn f() {\n    if c {\n        a();\n        b(1);\n    }\n}\n";
-    let new = "fn f() {\n    if !c {\n        a();\n        b(2);\n    }\n}\n";
-    let (o, n) = trees(old, new);
-    let text = "replace { if c { … } } => { if !c { … } }\n";
-    let verdict = Mapping { old: &o, new: &n, text }.check_forms();
-    let converted = verdict.converted();
-    assert_eq!(converted.len(), 1, "{converted:?}");
-    assert_eq!((converted[0].rounds.is_some(), converted[0].why.as_str()), (true, ""), "{converted:?}");
-    assert!(converted[0].form.contains("b(1)") && converted[0].form.contains("b(2)"), "{converted:?}");
-    let refined = verdict.refined().expect("the converted form");
-    let next = Mapping {
-        old: &o,
-        new: &n,
-        text: &refined,
-    }
-    .check_forms();
-    let last = next.refined().unwrap_or(refined);
-    let done = Mapping {
-        old: &o,
-        new: &n,
-        text: &last,
-    }
-    .check();
-    assert!(done.accepted() && done.holes_over_change().is_empty(), "{last}\n{}", done.report());
-    assert!(last.contains("$keep") && !last.contains('…'), "{last}");
-}
-
 /// Two sites with the same old code and no new code get one `rewrite` of the written code: a
 /// written `remove` of each site fits two sites.
 #[test]
@@ -114,7 +82,7 @@ fn the_switch_of_the_holes_over_a_change() {
             !verdict.accepted() && report.contains("    HOLE: a hole of the statement holds code that changes"),
             "{report}"
         );
-        assert!(report.contains("result: HOLE:") && report.contains("let b = g(a, 2);"), "{report}");
+        assert!(report.contains("result: HOLE:") && report.contains("replace { 2 } => { 3 }"), "{report}");
     } else {
         assert!(verdict.accepted() && !report.contains("HOLE:"), "{report}");
     }

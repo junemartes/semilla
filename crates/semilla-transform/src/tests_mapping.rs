@@ -64,17 +64,6 @@ fn a_false_statement_and_a_file_that_differs_are_answers() {
 }
 
 #[test]
-fn a_coarse_statement_is_one_answer_with_its_lines() {
-    let trees = Trees::of(OLD, NEW);
-    let verdict = trees.mapping("replace fn price").check();
-    let answers = verdict.answers();
-    assert!(!verdict.accepted() && verdict.equal());
-    assert_eq!(answers.len(), 1, "{answers:?}");
-    assert!(answers[0].contains("\n    COARSE: it pairs"));
-    assert!(verdict.result_line().starts_with("result: COARSE"));
-}
-
-#[test]
 fn an_error_of_the_file_is_an_answer() {
     let trees = Trees::of(OLD, NEW);
     let verdict = trees.mapping("replace { let fee = 2; => { let fee = 3; }").check();

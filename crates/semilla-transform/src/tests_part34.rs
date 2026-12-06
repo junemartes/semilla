@@ -67,30 +67,6 @@ fn an_added_token_inside_an_element_of_a_macro_input_keeps_its_anchor() {
     Lib::of(old, new).equal(&step("    add { ! } before { lib.accepts(text) }\n"));
 }
 
-#[test]
-fn an_equal_parameter_of_a_different_closure_is_no_kept_element() {
-    let old = "fn t(new: &S) -> Option<I> {\n    let item = new.all().filter(|node| node.ok()).find_map(|node| I::of(node));\n    item\n}\n";
-    let new = "fn t(new: &S) -> Option<I> {\n    let item = new.nodes().iter().find_map(|node| I::of(node.clone()));\n    item\n}\n";
-    let text = step(
-        "    replace { new.all().filter(|node| node.ok()).find_map(|node| I::of(node)) } => { new.nodes().iter().find_map(|node| I::of(node.clone())) }\n",
-    );
-    let report = Lib::of(old, new).report(&text);
-    assert!(report.contains("(old column 61, new column 45)"), "{report}");
-    assert!(!report.contains("filter(|$keep1|"), "{report}");
-}
-
-#[test]
-fn an_equal_parameter_at_a_new_index_of_its_list_is_still_kept() {
-    let old = "fn u(a: u8) -> u8 {\n    let x = a + 1;\n    x\n}\nfn w() {\n    run(|a, b| a + b);\n}\n";
-    let new = "fn u(b: u16, a: u8) -> u16 {\n    let x = a + 1;\n    x.into()\n}\nfn w() {\n    run(|a, b| a * b);\n}\n";
-    let report = Lib::of(old, new).report(&step("    replace fn u\n    replace { |a, b| a + b } => { |a, b| a * b }\n"));
-    assert!(report.contains("keep: old line 1 = new line 1: `a: u8`"), "{report}");
-    assert!(
-        report.contains("replace { |$keep1, $keep2| a + b } => { |$keep1, $keep2| a * b }"),
-        "{report}"
-    );
-}
-
 /// The view lines of an accepted change of two trees, each a map of a path to a text.
 fn two_file_lines(old: &[(&str, &str)], new: &[(&str, &str)], text: &str) -> String {
     let files = |list: &[(&str, &str)]| Files::from_texts(list.iter().map(|(path, body)| ((*path).to_string(), (*body).to_string())).collect());
@@ -116,40 +92,6 @@ fn the_old_arms_of_a_moved_and_changed_match_print_one_time() {
     let text = text.replace("z.rs", "a.rs");
     let lines = two_file_lines(&[("a.rs", MATCH_OLD)], &[("a.rs", MATCH_NEW), ("b.rs", MATCH_IMPL)], &text);
     assert!(lines.contains("view lines: complete"), "{lines}");
-}
-
-#[test]
-fn a_false_statement_in_a_different_file_does_not_stop_the_forms_of_refine() {
-    let files = |a: &str, b: &str| {
-        Files::from_texts(BTreeMap::from([
-            ("src/lib.rs".to_string(), a.to_string()),
-            ("src/b.rs".to_string(), b.to_string()),
-        ]))
-    };
-    let old = files("pub fn f(v: Option<u8>) -> u8 {\n    v.map_or(0, |x| x + 1)\n}\n", "pub fn g() {}\n");
-    let new = files(
-        "pub fn f(v: Option<u8>) -> u8 {\n    v.map(|x| x + 1).unwrap_or(7)\n}\n",
-        "pub fn g() { h(); }\n",
-    );
-    let text = "step \"s\" {\n    file \"src/lib.rs\" {\n        replace { v.map_or(0, |x| x + 1) } => { v.map(|x| x + 1).unwrap_or(7) }\n    }\n    file \"src/b.rs\" {\n        add { k(); }\n    }\n}\n";
-    let verdict = Mapping { old: &old, new: &new, text }.check();
-    assert!(verdict.report().contains("add: FALSE"), "{}", verdict.report());
-    let refined = verdict.refined().unwrap_or_else(|| panic!("no refined text: {}", verdict.report()));
-    assert!(
-        refined.contains("v.map($keep1).unwrap_or(7)") && refined.contains("add { k(); }"),
-        "{refined}"
-    );
-    let again = Mapping {
-        old: &old,
-        new: &new,
-        text: &refined,
-    }
-    .check();
-    assert!(
-        !again.report().contains("COARSE: it") && again.report().contains("add: FALSE"),
-        "{}",
-        again.report()
-    );
 }
 
 #[test]

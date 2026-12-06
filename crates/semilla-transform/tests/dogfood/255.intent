@@ -43,7 +43,17 @@ step "The scopes of the target of a `copy` end as the scopes of a statement end.
     file "crates/semilla-transform/src/intent.rs" {
         in fn op in impl { Parser } {
             replace { let (to, mut next) = $e; } => { let (to, next) = $e; }
-            replace { let mut within = Vec::new(); while self.is(next, "in") { … } } => { let (target, next) = …; }
+            replace { let mut within = Vec::new();
+            while self.is(next, "in") {
+                let (outer, end) = self.outer(next + 1)?;
+                if self.is(end, "{") {
+                    break;
+                }
+                within.insert(0, outer);
+                next = end;
+            } } => { // The scopes of the target end as the scopes of a statement end: a chain on the
+            // line of the statement belongs to the target, and its block is the inner block.
+            let (target, next) = self.within(ScopeName::plain(&from.kind, &to), (i, next))?; }
             rewrite { Op::Copy { $..a, within, $..b } } => { Op::Copy { $..a, within: target.within, $..b } }
         }
     }

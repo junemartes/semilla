@@ -55,24 +55,28 @@ fn step(body: &str) -> String {
 }
 
 const OLD: &str = "fn f() {\n    let a = 1;\n    // A\n    // B\n    let target = x();\n    let b = 2;\n}\n";
-const NEW: &str = "fn f() {\n    let a = 1;\n    // A\n    // B\n    // C\n    let place = y();\n    let b = 2;\n}\n";
+const NEW: &str = "fn f() {\n    let a = 1;\n    // A\n    // B\n    // C\n    let place = other::make(1, 2, 3);\n    let b = 2;\n}\n";
 
 #[test]
 fn an_add_under_a_kept_comment_writes_only_the_new_comment_lines() {
     let lib = Lib::of(OLD, NEW);
-    lib.equal(&step("    remove { let target = x(); } keep comment\n    add { let place = y(); }\n"));
+    lib.equal(&step(
+        "    remove { let target = x(); } keep comment\n    add { let place = other::make(1, 2, 3); }\n",
+    ));
     // The order of the statements does not count.
-    lib.equal(&step("    add { let place = y(); }\n    remove { let target = x(); } keep comment\n"));
+    lib.equal(&step(
+        "    add { let place = other::make(1, 2, 3); }\n    remove { let target = x(); } keep comment\n",
+    ));
     // A `text` statement can say the new line in its place: the `add` then writes no comment.
     lib.equal(&step(
-        "    remove { let target = x(); } keep comment\n    add { let place = y(); }\n    text \"B\" => \"B\\n// C\"\n",
+        "    remove { let target = x(); } keep comment\n    add { let place = other::make(1, 2, 3); }\n    text \"B\" => \"B\\n// C\"\n",
     ));
 }
 
 #[test]
 fn the_kept_comment_lines_are_kept_and_the_new_line_is_in_their_unit() {
     let lib = Lib::of(OLD, NEW);
-    let text = step("    remove { let target = x(); } keep comment\n    add { let place = y(); }\n");
+    let text = step("    remove { let target = x(); } keep comment\n    add { let place = other::make(1, 2, 3); }\n");
     let verdict = lib.verdict(&text);
     let at = NEW.find("// A").expect("the comment is in the new text");
     let (_, origin) = verdict.token_origin("src/lib.rs", at).expect("an accepted file has origins");
@@ -87,7 +91,7 @@ fn a_comment_that_goes_with_its_node_is_written_by_the_add() {
     // Control: with no `keep comment`, the `remove` takes the comment, and the `add` writes
     // each of its comment lines.
     let lib = Lib::of(OLD, NEW);
-    let text = step("    remove { let target = x(); }\n    add { let place = y(); }\n");
+    let text = step("    remove { let target = x(); }\n    add { let place = other::make(1, 2, 3); }\n");
     lib.equal(&text);
     let verdict = lib.verdict(&text);
     let (_, origin) = verdict.token_origin("src/lib.rs", NEW.find("// A").unwrap_or(0)).expect("origins");

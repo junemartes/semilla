@@ -231,64 +231,27 @@ fn a_call_pattern_fits_no_function_head() {
     let (text, accepted) = Case {
         old,
         new: "fn run(a: u8, b: u8, c: u8) {}\n\nfn f() {\n    run(1, 2, 3);\n}\n",
-        intent: "rewrite { run($a, $b, $c, $d) } => { run($a, $b, $c) }",
+        intent: "rewrite { run($a, $b, $c, 4) } => { run($a, $b, $c) }",
     }
     .check();
     assert!(!accepted && text.contains("DIFFERS"), "{text}");
     Case {
         old,
         new: "fn run(a: u8, b: u8, c: u8, d: u8) {}\n\nfn f() {\n    run(1, 2, 3);\n}\n",
-        intent: "rewrite { run($a, $b, $c, $d) } => { run($a, $b, $c) }",
+        intent: "rewrite { run($a, $b, $c, 4) } => { run($a, $b, $c) }",
     }
     .equal();
     // Control: a pattern from the keyword fits the head; a name alone fits the name.
     Case {
         old,
         new: "fn run(a: u8, b: u8, c: u8) {}\n\nfn f() {\n    run(1, 2, 3, 4);\n}\n",
-        intent: "rewrite { fn run($a, $b, $c, $d) } => { fn run($a, $b, $c) }",
+        intent: "rewrite { fn run($a, $b, $c, d: u8) } => { fn run($a, $b, $c) }",
     }
     .equal();
     Case {
         old,
         new: "fn go(a: u8, b: u8, c: u8, d: u8) {}\n\nfn f() {\n    go(1, 2, 3, 4);\n}\n",
         intent: "rewrite { run } => { go }",
-    }
-    .equal();
-}
-
-/// A shorthand field of a struct expression and a field of a struct pattern are elements: a
-/// statement that pairs equal ones is coarse.
-#[test]
-fn shorthand_fields_and_pattern_fields_are_elements() {
-    let old = "fn f() -> S {\n    S { notes, templates, causes }\n}\n";
-    let new = "fn f() -> S {\n    S { notes, causes }\n}\n";
-    let (text, accepted) = Case {
-        old,
-        new,
-        intent: "in fn f { replace { notes, templates, causes } => { notes, causes } }",
-    }
-    .check();
-    assert!(!accepted && text.contains("COARSE: it pairs"), "{text}");
-    Case {
-        old,
-        new,
-        intent: "in fn f { remove { templates } }",
-    }
-    .equal();
-    let old = "fn f(v: V) {\n    let Virtuals { texts, names, parsed } = v;\n}\n";
-    let new = "fn f(v: V) {\n    let Virtuals { texts, names } = v;\n}\n";
-    let (text, accepted) = Case {
-        old,
-        new,
-        intent: "in fn f { replace { Virtuals { texts, names, parsed } } => { Virtuals { texts, names } } }",
-    }
-    .check();
-    assert!(!accepted && text.contains("COARSE: it pairs"), "{text}");
-    // Control: a field with a value is a part of its expression.
-    Case {
-        old: "fn f() -> S {\n    S { a: g(1), b: h(2) }\n}\n",
-        new: "fn f() -> S {\n    S { a: g(1), b: h(3) }\n}\n",
-        intent: "in fn f { replace { a: g(1), b: h(2) } => { a: g(1), b: h(3) } }",
     }
     .equal();
 }

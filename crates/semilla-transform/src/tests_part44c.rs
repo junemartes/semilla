@@ -2,15 +2,7 @@
 //! with its list element), the written tokens of a statement come from its match, and a form
 //! writes each `$` of the code so that the parser reads the code back.
 
-use crate::coarse::Checker;
-use crate::files::Files;
-use crate::pattern::Pattern;
-use crate::stmttokens::StmtTokens;
 use crate::tests_part43::Pair;
-
-/// The code of each token kind that can hold a `$`: a string literal, a char literal (a text
-/// like a lifetime), a macro input, and a doc comment.
-const DOLLARS: [&str; 4] = ["s(\"$x\");", "c('$');", "m!($x $$y $..z);", "/// $x\n    fn g() {}"];
 
 /// The map of an accepted file: the count of the tokens with no answer and the count of the
 /// removed tokens.
@@ -66,69 +58,24 @@ fn the_written_tokens_of_a_statement_come_from_its_match() {
     assert_eq!((map.kept, map.context, map.middle), (11, 2, 4));
 }
 
-/// The exact form (`holeforms.rs`) of the first statement of an accepted file.
-fn exact_form(old: &str, new: &str, text: &str) -> Option<String> {
-    let files = |text: &str| Files::from_texts([("src/lib.rs".to_string(), text.to_string())].into_iter().collect());
-    let (old, new) = (files(old), files(new));
-    let (checked, _) = Checker { old: &old, new: &new, text }.plain();
-    let pairs = checked.pairs.as_ref()?;
-    let stmt_tokens = StmtTokens {
-        pairs,
-        trees: (&old, &new),
-        text,
-    };
-    let sides = stmt_tokens.sides();
-    let mut stmts = Vec::new();
-    crate::intent::Entry::stmts(&checked.entries, &mut stmts);
-    stmt_tokens.form(stmts[0], sides.made.get(&stmts[0].id).map_or(&[][..], Vec::as_slice))
-}
+/// The code of each token kind that can hold a `$`: a string literal, a char literal (a text
+/// like a lifetime), a macro input, and a doc comment.
+const DOLLARS: [&str; 4] = ["s(\"$x\");", "c('$');", "m!($x $$y $..z);", "/// $x\n    fn g() {}"];
 
-/// For each token kind that can hold a `$`, each form that the tool shows is accepted by the
-/// check: the exact form of a `remove`, of a `replace` (its two sides), and of an `add`, and
-/// the finer form of a coarse statement.
+/// For each token kind that can hold a `$`, the converted form of a statement with a hole over
+/// a change writes each `$` of its two sides so that the check accepts it: the `HOLE:` answer
+/// shows the form.
 #[test]
-fn each_form_with_a_dollar_is_accepted() {
+fn each_converted_form_with_a_dollar_is_accepted() {
     let file = |body: &str| format!("fn f() {{\n    a();\n{body}}}\n");
-    let intent = |stmt: &str| format!("file \"src/lib.rs\" {{\n    {stmt}\n}}\n");
+    let intent = "file \"src/lib.rs\" {\n    replace { fn f() { … } } => { fn f() { … } }\n}\n";
     for (k, code) in DOLLARS.iter().enumerate() {
-        let (side, next) = (Pattern::side_text(code), DOLLARS[(k + 1) % DOLLARS.len()]);
-        let (bare, with) = (file(""), file(&format!("    {code}\n")));
-        let other = file(&format!("    {next}\n"));
-        let cases = [
-            (&with, &bare, format!("remove {{ {side} }}")),
-            (&bare, &with, format!("add {{ {side} }} after {{ a(); }}")),
-            (&with, &other, format!("replace {{ {side} }} => {{ {} }}", Pattern::side_text(next))),
-        ];
-        for (old, new, stmt) in cases {
-            let pair = Pair::of(old, new);
-            let (accepted, report) = pair.check(&intent(&stmt));
-            assert!(accepted, "{stmt}: {report}");
-            let Some(form) = exact_form(old, new, &intent(&stmt)) else {
-                panic!("no form: {stmt}");
-            };
-            let (accepted, report) = pair.check(&intent(&form));
-            assert!(accepted, "{code}: the form `{form}` is not accepted: {report}");
-        }
-        let coarse = intent(&format!("in fn f {{ replace {{ a(); }} => {{ a(); {side} }} }}"));
-        let (_, report) = Pair::of(&bare, &with).check(&coarse);
-        assert!(report.contains("a finer form (the check accepts it"), "{code}: {report}");
+        let next = DOLLARS[(k + 1) % DOLLARS.len()];
+        let pair = Pair::of(&file(&format!("    {code}\n")), &file(&format!("    {next}\n")));
+        let (accepted, report) = pair.check(intent);
+        assert!(
+            accepted != crate::tests::Case::switch("HOLE") && (accepted || report.contains("the form with the change written")),
+            "{code}: {report}"
+        );
     }
-}
-
-/// Each form writer writes a `$` of a literal as it is and a `$` token as `$$`: the old side
-/// and the new side of a `replace`, an `add`, and the finer form of a coarse statement.
-#[test]
-fn each_form_writer_escapes_by_token() {
-    let file = |body: &str| format!("fn f() {{\n    a();\n{body}}}\n");
-    let intent = |stmt: &str| format!("file \"src/lib.rs\" {{\n    {stmt}\n}}\n");
-    let (bare, lit, chr) = (file(""), file("    s(\"$x\");\n"), file("    c('$');\n"));
-    let replace = exact_form(&lit, &chr, &intent("replace { s(\"$x\"); } => { c('$'); }"));
-    assert_eq!(replace.as_deref(), Some("replace { s(\"$x\"); } => { c('$'); }"));
-    let add = exact_form(&bare, &lit, &intent("add { s(\"$x\"); } after { a(); }"));
-    assert!(add.as_deref().is_some_and(|add| add.starts_with("add { s(\"$x\"); } after")), "{add:?}");
-    let remove = exact_form(&lit, &bare, &intent("remove { s(\"$x\"); }"));
-    assert_eq!(remove.as_deref(), Some("remove { s(\"$x\"); }"));
-    let coarse = intent("in fn f { replace { a(); } => { a(); m!($$x $$$$y); } }");
-    let (_, report) = Pair::of(&bare, &file("    m!($x $$y);\n")).check(&coarse);
-    assert!(report.contains("add { m!($$x $$$$y); }"), "{report}");
 }

@@ -142,7 +142,7 @@ fn add_by_name_is_false_when_the_old_tree_has_the_item() {
         new,
         intent: "replace fn first",
     }
-    .not_equal("keep: old line 4 = new line 4: `#[inline]`");
+    .refused("SIMILAR: the added fn first");
     Case {
         old: ITEMS,
         new,
@@ -286,24 +286,6 @@ fn a_statement_pattern_fits_only_a_whole_statement() {
 }
 
 #[test]
-fn a_comment_at_the_edge_of_a_hole_stays_in_the_hole() {
-    let old = "fn f() {\n    loop {\n        g();\n\n        // keep me\n        h();\n    }\n}\n";
-    let new = "fn f() {\n    loop {\n        k();\n        g();\n\n        // keep me\n        h();\n    }\n}\n";
-    Case {
-        old,
-        new,
-        intent: "rewrite { loop { g(); $..b } } => { loop { k(); g(); $..b } }",
-    }
-    .not_equal("a finer form (the check accepts it in place of this statement):\n        in fn f {\n                add { k(); }");
-    Case {
-        old,
-        new,
-        intent: "rewrite { loop { $..b } } => { loop { k(); $..b } }",
-    }
-    .equal();
-}
-
-#[test]
 fn a_repeated_hole_binds_equal_text() {
     let old = "fn f() { g(a, b); g(c, c); }\n";
     let new = "fn f() { g(a, b); h(c); }\n";
@@ -413,7 +395,7 @@ fn a_rename_composes_with_a_rewrite_that_uses_the_new_name() {
 #[test]
 fn a_replace_reads_its_new_side_from_the_new_tree_at_a_run() {
     let old = "fn f(x: u8) -> u8 {\n    x + 1\n}\n";
-    let new = "fn f(x: u16) -> u16 {\n    let y = x * 2;\n    y + 1\n}\n";
+    let new = "fn f(x: u16) -> u16 {\n    x + 1\n}\n";
     Case {
         old,
         new,
@@ -425,7 +407,7 @@ fn a_replace_reads_its_new_side_from_the_new_tree_at_a_run() {
 #[test]
 fn the_order_of_the_statements_does_not_change_the_result() {
     let old = "fn f() { a(); b(); c(); }\nfn g() {}\n";
-    let new = "fn f() { a(); x(); c(); }\nfn h() {}\n";
+    let new = "fn f() { a(); x(); c(); }\nfn h(a: u8) -> u8 { a }\n";
     let parts = ["replace { b(); } => { x(); }", "remove fn g", "add fn h"];
     let orders = [[0, 1, 2], [2, 1, 0], [1, 2, 0]];
     let intents: Vec<String> = orders

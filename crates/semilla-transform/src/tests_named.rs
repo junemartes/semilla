@@ -102,8 +102,8 @@ fn a_site_in_an_equal_file_makes_that_file_differ() {
     tree("rewrite { g(1) } => { g(2) }").not_equal("file \"src/b.rs\" DIFFERS");
     tree("rewrite { g(1) } => { g(2) } except in fn b").equal();
     tree("file \"src/a.rs\" { rewrite { g(1) } => { g(2) } }").equal();
-    tree("in fn a { rewrite { g($x) } => { g(2) } }").equal();
-    tree("rewrite { g($x) } => { g(2) }").not_equal("file \"src/b.rs\" DIFFERS");
+    tree("in fn a { rewrite { $f(1) } => { $f(2) } }").equal();
+    tree("rewrite { $f(1) } => { $f(2) }").not_equal("file \"src/b.rs\" DIFFERS");
 }
 
 /// The two trees, the intent file, and the check, for the property of the review view.

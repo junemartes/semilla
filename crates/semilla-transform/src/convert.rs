@@ -21,17 +21,18 @@ use crate::refine::Refine;
 use crate::sitepairs::Piece;
 use crate::stmttokens::{At, StmtTokens};
 
-/// True when the check refuses a statement with a hole over a change; else the statement
-/// stays as it is and only `refine` and `convert` write its form.
+/// True when the check refuses a statement with a hole over a change (the answer `HOLE:`); else
+/// the statement stays as it is and only `refine` and `convert` write its form.
 pub(crate) const REFUSE_HOLE_OVER_CHANGE: bool = false;
 
-/// True when the check refuses a whole added or removed thing that is more than
-/// [`SIMILAR_PERCENT`] similar to a candidate (see "The similarity of a whole thing" in
-/// `README.md`); else the measure refuses nothing.
+/// True when the check refuses a whole removed thing and a whole added thing in the same place
+/// that are more than [`SIMILAR_PERCENT`] similar (the answer `SIMILAR:`, see "A hole is
+/// context" in `README.md`); else the measure refuses nothing.
 pub(crate) const REFUSE_SIMILAR_WHOLE: bool = false;
 
 /// The similarity in percent above which a whole added or removed thing is the same thing with
-/// edits.
+/// edits. The number is the choice of the user: "if they're more than 50% similar then there is
+/// something wrong".
 pub(crate) const SIMILAR_PERCENT: usize = 50;
 
 /// The count of the texts that a `HOLE:` answer shows.
@@ -39,6 +40,9 @@ const SHOWN: usize = 2;
 
 /// The count of the rounds of `refine` in the trial of a form.
 const FORM_ROUNDS: usize = 8;
+
+/// The answers of the check for each statement, by its number.
+pub(crate) type Answers = BTreeMap<usize, Vec<String>>;
 
 /// A new file and the first and the last line of a range of it.
 pub(crate) type Lines = (String, usize, usize);
@@ -85,14 +89,27 @@ impl Converted {
 }
 
 impl Converted {
-    /// The `HOLE:` answer of a statement: its holes over a change, then the converted form
-    /// that the check accepts, or why the converter has none.
+    /// The answers by statement, in the order of each statement.
+    fn by_stmt(all: impl Iterator<Item = (usize, String)>) -> Answers {
+        all.fold(BTreeMap::new(), |mut map: Answers, (stmt, line)| {
+            map.entry(stmt).or_default().push(line);
+            map
+        })
+    }
+
+    /// The `HOLE:` answer of a statement: its holes over a change with the lines of the code
+    /// under them, then the converted form that the check accepts, or what to write.
     fn hole_line(local: &Local, converted: &[Converted]) -> String {
         let shown: Vec<String> = (local.over.iter().take(SHOWN))
             .map(|hole| {
                 let text: String = hole.text.chars().take(80).collect();
                 let side = if hole.old { "old" } else { "new" };
-                format!("{side} \"{}\" line {}: `{text}`", hole.at.0, hole.at.1)
+                let lines = if hole.lines.0 == hole.lines.1 {
+                    format!("line {}", hole.lines.0)
+                } else {
+                    format!("lines {}-{}", hole.lines.0, hole.lines.1)
+                };
+                format!("{side} \"{}\" {lines}: `{text}`", hole.at.0)
             })
             .collect();
         let more = local.over.len().saturating_sub(SHOWN);
@@ -103,8 +120,11 @@ impl Converted {
                 "; the form with the change written and each hole over code that stays (the check accepts it; `refine` writes it, with a `$keep` hole for each part that stays):\n{}",
                 crate::coarse::Finer::indent(&converted.form)
             ),
-            Some(converted) => format!("; no form that the check accepts ({}): write the change outside a hole", converted.why),
-            None => "; write the change outside a hole".to_string(),
+            Some(converted) => format!(
+                "; no form that the check accepts ({}): write the change, and keep a named hole for the code that stays",
+                converted.why
+            ),
+            None => "; write the change, and keep a named hole for the code that stays".to_string(),
         };
         format!(
             "HOLE: a hole of the statement holds code that changes: {}{more}; a hole is context, the code under it stays{tail}",
@@ -174,7 +194,7 @@ struct Refusal {
 }
 
 /// The words of the answers of a report that refuse a statement or the file.
-const REFUSALS: [&str; 5] = ["ERROR", "DIFFERS", "FALSE", "COARSE", "MIXED"];
+const REFUSALS: [&str; 5] = ["ERROR", "DIFFERS", "FALSE", "COARSE", "SIMILAR"];
 
 impl Proof {
     /// The proof of the statements of a file: their changed tokens and the texts of the
@@ -525,17 +545,17 @@ impl Checker<'_> {
 }
 
 impl StmtTokens<'_> {
-    /// The `HOLE:` and `SIMILAR:` answers of the switches that are on, by statement.
-    pub(crate) fn refusals(&self, (locals, converted): (&[Local], &[Converted]), sides: &crate::mapcount::Sides) -> BTreeMap<usize, Vec<String>> {
+    /// The `HOLE:` and `SIMILAR:` answers of the switches that are on, by statement, and the
+    /// quality notes `similar:` of a whole item or file at a different place; with `holes`
+    /// false (a trial of a form), no `HOLE:` answer.
+    pub(crate) fn refusals(&self, (locals, converted): (&[Local], &[Converted]), sides: &crate::mapcount::Sides, holes: bool) -> (Answers, Answers) {
         let holes = (locals.iter())
-            .filter(|local| REFUSE_HOLE_OVER_CHANGE && !local.over.is_empty())
+            .filter(|local| holes && REFUSE_HOLE_OVER_CHANGE && !local.over.is_empty())
             .map(|local| (local.stmt, Converted::hole_line(local, converted)));
         let similar = if REFUSE_SIMILAR_WHOLE { self.similar(sides) } else { Vec::new() };
-        let similar = similar.iter().filter_map(|thing| Some((thing.stmt, self.similar_line(thing)?)));
-        holes.chain(similar).fold(BTreeMap::new(), |mut map, (stmt, line)| {
-            map.entry(stmt).or_insert_with(Vec::new).push(line);
-            map
-        })
+        let refused = similar.iter().filter_map(|thing| Some((thing.stmt, self.similar_line(thing)?)));
+        let notes = similar.iter().filter_map(|thing| Some((thing.stmt, thing.note()?)));
+        (Converted::by_stmt(holes.chain(refused)), Converted::by_stmt(notes))
     }
 
     /// The forms of the sites of a statement in the scopes of the items around each site, the

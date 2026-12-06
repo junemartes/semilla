@@ -79,7 +79,9 @@ pub const CLASSES: [&str; 3] = ["i-same", "i-other", "ii"];
 pub(crate) enum Rule {
     /// Each class above [`crate::convert::SIMILAR_PERCENT`].
     Each,
-    /// Only the class (i-same) above [`crate::convert::SIMILAR_PERCENT`].
+    /// Only the class (i-same) above [`crate::convert::SIMILAR_PERCENT`], for an added thing:
+    /// the measure is the same in the two directions, so a removed thing above the limit has an
+    /// added thing above it, and the pair gets one answer.
     SameGap,
     /// The class (i-same) above [`crate::convert::SIMILAR_PERCENT`]; the classes (i-other) and
     /// (ii) above it for a file or an item, and above [`ABOVE_KIND`] for each other kind.
@@ -87,7 +89,7 @@ pub(crate) enum Rule {
 }
 
 /// The rule of the `SIMILAR:` answer when the switch of the answer is on.
-pub(crate) const RULE: Rule = Rule::ByKind;
+pub(crate) const RULE: Rule = Rule::SameGap;
 
 /// The limit in percent of the classes (i-other) and (ii) for a thing that is no file and no
 /// item, in [`Rule::ByKind`].
@@ -130,6 +132,7 @@ impl Similar {
     pub(crate) fn refused(&self, rule: Rule) -> Option<usize> {
         let base = crate::convert::SIMILAR_PERCENT;
         let limit = |class: usize| match (rule, class) {
+            (Rule::SameGap, 0) if !self.added => None,
             (_, 0) | (Rule::Each, _) => Some(base),
             (Rule::SameGap, _) => None,
             (Rule::ByKind, _) if matches!(self.group, "file" | "item") => Some(base),
@@ -137,6 +140,39 @@ impl Similar {
         };
         let above = (0..CLASSES.len()).filter(|class| limit(*class).zip(self.percent(*class)).is_some_and(|(limit, percent)| percent > limit));
         above.rev().max_by_key(|class| self.percent(*class))
+    }
+
+    /// The quality note `similar:` of a whole item or file that [`RULE`] does not refuse and
+    /// whose best candidate at a different place or of the same name is above
+    /// [`crate::convert::SIMILAR_PERCENT`]; `None` for each other self.
+    pub(crate) fn note(&self) -> Option<String> {
+        let wide = matches!(self.group, "file" | "item") && self.refused(RULE).is_none();
+        let class = self.refused(Rule::Each).filter(|_| wide)?;
+        Some(format!("note: similar: {}: a move, a rename, or a copy states it", self.head(class)?))
+    }
+
+    /// The text of a thing and its best candidate of a class with the similarity.
+    fn head(&self, class: usize) -> Option<String> {
+        let best = self.best[class].as_ref()?;
+        let (word, other) = match (self.added, class) {
+            (true, 2) => ("added", "old"),
+            (false, 2) => ("removed", "new"),
+            (true, _) => ("added", "removed"),
+            (false, _) => ("removed", "added"),
+        };
+        let place = ["in the same place", "at a different place", "of the same name or place"][class];
+        Some(format!(
+            "the {word} {} (\"{}\" line {}, {} tokens) is {} % similar to the {other} {} (\"{}\" line {}, {} tokens, {place})",
+            self.label,
+            self.at.0,
+            self.at.1,
+            self.tokens,
+            self.percent(class)?,
+            best.label,
+            best.at.0,
+            best.at.1,
+            best.tokens,
+        ))
     }
 
     /// The similarity with the best candidate of a class, in percent: the common tokens divided
@@ -343,31 +379,19 @@ impl StmtTokens<'_> {
     pub(crate) fn similar_line(&self, thing: &Similar) -> Option<String> {
         let class = thing.refused(RULE)?;
         let best = thing.best[class].as_ref()?;
-        let (word, other) = match (thing.added, class) {
-            (true, 2) => ("added", "old"),
-            (false, 2) => ("removed", "new"),
-            (true, _) => ("added", "removed"),
-            (false, _) => ("removed", "added"),
-        };
-        let place = ["in the same place", "at a different place", "of the same name or place"][class];
-        let head = format!(
-            "SIMILAR: the {word} {} (\"{}\" line {}, {} tokens) is {} % similar to the {other} {} (\"{}\" line {}, {} tokens, {place}): state the change, the move, or the copy with its edits",
-            thing.label,
-            thing.at.0,
-            thing.at.1,
-            thing.tokens,
-            thing.percent(class)?,
-            best.label,
-            best.at.0,
-            best.at.1,
-            best.tokens,
-        );
+        let head = thing.head(class)?;
         let (old, new) = if thing.added { (&best.el, &thing.el) } else { (&thing.el, &best.el) };
         let form = self.restated_form(class, (old, new)).ok().map(|form| {
             let form = crate::coarse::Checker::layout(&form);
-            format!("; the restated form (not tried):\n{}", crate::coarse::Finer::indent(&form))
+            format!(
+                "; the restated form (not tried; `restate` writes it):\n{}",
+                crate::coarse::Finer::indent(&form)
+            )
         });
-        Some(head + &form.unwrap_or_default())
+        Some(format!(
+            "SIMILAR: {head}: state the change, the move, or the copy with its edits{}",
+            form.unwrap_or_default()
+        ))
     }
 
     /// The code of an element of one side, with `$$` for each `$` token; `None` for a file.

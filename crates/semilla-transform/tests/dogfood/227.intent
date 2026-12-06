@@ -27,20 +27,34 @@ step "New code of a run next to a hole ends at the image of the hole: marks arou
             add { let plain = …; } before { let (nsrc, found) = …; }
             replace { self.read_new(place, &Block { text: text(false), line: new.line }) } => { plain }
             comment "The text of a hole can change by an inner statement" => ""   // the new comment comes with the new `let plain`
-            replace { let (nsrc, found) = $r.or_else(…)?; } => {
-                let (marked, (nsrc, found)) = match $r {
-                    Ok(found) => (true, found),
-                    Err(error) if olds.is_empty() => return Err(error),
-                    Err(error) => (false, self.read_new(place, &block(Some(false))).map_err(|_| error)?),
-                };
-            }
+            replace { (nsrc, found) } => { (marked, (nsrc, found)) }
+            replace { $inner1
+                .or_else(|error| {
+                    if olds.is_empty() {
+                        Err(error)
+                    } else {
+                        self.read_new(place, &probe).map_err(|_| error)
+                    }
+                })? } => { match $inner1 {
+                Ok(found) => (true, found),
+                Err(error) if olds.is_empty() => return Err(error),
+                Err(error) => (false, self.read_new(place, &block(Some(false))).map_err(|_| error)?),
+            } }
             replace { self.kept_holes(place, &probe, $..a) } => { self.kept_holes(place, &block(Some(marked)), $..a) }
         }
         doc fn kept_holes
         in fn kept_holes {
             add { let bind = … let mark = crate::pattern::MARK; }
             replace { Vec<(usize, &crate::pattern::Bind)> } => { Vec<Bind> }
-            replace { again.binds.iter().find(|bind| bind.name == format!("{KEEP}{k}")).map(|bind| (k, bind)) } => { match … }
+            replace { again.binds.iter().find(|bind| bind.name == format!("{KEEP}{k}")).map(|bind| (k, bind)) } => { match (bind(format!("{KEEP}{k}")), bind(format!("{mark}{k}a")), bind(format!("{mark}{k}b"))) {
+                (Some(run), _, _) => Some(run.clone()),
+                (None, Some(a), Some(b)) => Some(Bind {
+                    name: a.name.clone(),
+                    lo: a.lo,
+                    hi: b.lo,
+                }),
+                _ => None,
+            } }
             replace { |(_, bind)| } => { |bind| }
         }
     }

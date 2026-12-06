@@ -163,37 +163,18 @@ fn two_fields_that_two_steps_add_at_one_gap_take_their_separators() {
 }
 
 #[test]
-fn equal_fields_of_a_struct_expression_are_parts_of_one_element() {
-    // The fields of a struct expression are parts of an expression, which is no list element:
-    // the unit of the rewrite is the statement, and it is not coarse.
-    let old = "pub fn a() {\n    let none = B { k: 1, places: Vec::new(), elements: None };\n    use_it(none);\n}\n";
-    let new = old.replace("places: Vec::new(), elements", "places: Vec::new(), names: Vec::new(), elements");
-    let intent = "rewrite { places: Vec::new(), elements: None } => { places: Vec::new(), names: Vec::new(), elements: None }";
-    tree(old, &new, intent).equal();
-    // Control: equal fields of a struct definition are equal elements of one unit.
-    let old = "pub struct B {\n    k: u8,\n    places: Vec<u8>,\n    elements: Option<u8>,\n}\n";
-    let new = old.replace("    elements", "    names: Vec<u8>,\n    elements");
-    let intent = "rewrite { places: Vec<u8>, elements: Option<u8> } => { places: Vec<u8>, names: Vec<u8>, elements: Option<u8> }";
-    tree(old, &new, intent).not_equal("COARSE: it pairs 2 old element(s)");
-    // Control: an equal statement in a new block is coarse.
-    let old = "pub fn f(v: &mut Vec<u8>, w: u8) {\n    v.push(1);\n}\n";
-    let new = "pub fn f(v: &mut Vec<u8>, w: u8) {\n    if w > 0 {\n        v.push(1);\n    }\n}\n";
-    tree(old, new, "replace { v.push(1); } => { if w > 0 { v.push(1); } }").not_equal("COARSE");
-}
-
-#[test]
 fn a_hole_of_a_new_text_with_a_run_takes_the_edit_of_an_inner_statement() {
-    let old = "pub fn f() -> u8 {\n    let a = g(1);\n    h(a)\n}\n";
+    let old = "pub fn f() -> u8 {\n    let a = g(1);\n    k();\n    h(a)\n}\n";
     let new = "pub fn f() -> u8 {\n    let b = g(2);\n    k();\n    h(b)\n}\n";
     tree(
         old,
         new,
-        "replace { let a = $e; h(a) } => { let b = $e; … h(b) } {\n    replace { 1 } => { 2 }\n}\n",
+        "replace { let a = $e; … h(a) } => { let b = $e; … h(b) } {\n    replace { 1 } => { 2 }\n}\n",
     )
     .equal();
     // Control: with no inner statement, the hole keeps its old code, and the file differs.
-    tree(old, new, "replace { let a = $e; h(a) } => { let b = $e; … h(b) }").not_equal("DIFFERS");
+    tree(old, new, "replace { let a = $e; … h(a) } => { let b = $e; … h(b) }").not_equal("DIFFERS");
     // Control: with an equal hole, the plain text fits as before.
     let new = new.replace("g(2)", "g(1)");
-    tree(old, &new, "replace { let a = $e; h(a) } => { let b = $e; … h(b) }").equal();
+    tree(old, &new, "replace { let a = $e; … h(a) } => { let b = $e; … h(b) }").equal();
 }

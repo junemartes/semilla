@@ -192,7 +192,29 @@ step "A hole in a NEW text with a run keeps its old code: the tool reads the new
         in fn new_parts in impl { Eval<'_> } {
             // A hole of the old side is a run `$..KEEPk` in the text of the probe.
             in let { text } {
-                replace { : String = parts .iter … () } => { = |keep: bool| -> String { parts .iter() .scan(0, |k, part| { Some(match part { Part::Text(text) => text.clone(), Part::Old(..) if keep => { *k += 1; format!(" $..{KEEP}{} ", *k - 1) } Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end) => src.tokens.text[*start..*end].to_string(), Part::Import(_) => String::new(), }) }) .collect() } }
+                replace { : String = parts
+                    .iter()
+                    .map(|part| match part {
+                        Part::Text(text) => text.clone(),
+                        Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end) => src.tokens.text[*start..*end].to_string(),
+                        Part::Import(_) => String::new(),
+                    })
+                    .collect() } => { = |keep: bool| -> String {
+                    parts
+                        .iter()
+                        .scan(0, |k, part| {
+                            Some(match part {
+                                Part::Text(text) => text.clone(),
+                                Part::Old(..) if keep => {
+                                    *k += 1;
+                                    format!(" $..{KEEP}{} ", *k - 1)
+                                }
+                                Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end) => src.tokens.text[*start..*end].to_string(),
+                                Part::Import(_) => String::new(),
+                            })
+                        })
+                        .collect()
+                } }
             }
             replace { self.read_new(place, &Block { text, line: new.line }).map(|text| (vec![Part::Text(text)], true)) } => { let (nsrc, found) = self.read_new(place, &Block { text: text(false), line: new.line, })?; }
         }
@@ -228,7 +250,15 @@ step "Each statement of the verdict gives its scopes and the statement that hold
             add { let mut inner = holder.clone(); } before { let (step, body) = match entry … }
             rewrite { let (step, body) = $e; } => { let body = $e; }
             rewrite { $p => (text.as_str(), body.as_slice()), } => { $p => { inner.step.clone_from(text); body.as_slice() } }
-            replace { Entry::Files { body, .. } | Entry::In { body, .. } => (step, body.as_slice()), } => { Entry::Files { paths, body, .. } => { … } Entry::In { scope, body, .. } => { … } }
+            replace { Entry::Files { body, .. } | Entry::In { body, .. } => (step, body.as_slice()), } => { Entry::Files { paths, body, .. } => {
+                let quoted: Vec<String> = paths.iter().map(|path| format!("{path:?}")).collect();
+                inner.scopes.push(format!("file {}", quoted.join(", ")));
+                body.as_slice()
+            }
+            Entry::In { scope, body, .. } => {
+                inner.scopes.push(Frame::scope_text(scope));
+                body.as_slice()
+            } }
             replace { step.to_string() } => { holder.step.clone() }
             add { scopes: holder.scopes.clone() }
             add { outer: holder.outer }
@@ -494,7 +524,29 @@ step "Inside a new or a removed node, a pair that moves and changes shows its ch
         }
         in fn kept_lines in impl { View<'_> } {
             replace { sign: char } => { (sign, file): (char, &str) }
-            rewrite { if $c { $a } else if $d { $e } else { $f } } => { if $c { return $a; } let doc = if $d { "doc " } else { "" }; let note = format!("… {} more {doc}{}", part.len(), View::lines_word(part.len())); let spots = part.iter().map(|(line, _, _)| { let spot = crate::viewlines::Spot { file: file.to_string(), line: *line, }; (sign, spot) }); vec![Line::Fold(note, spots.collect())] }
+            replace { if keep.contains(&part[0].0) {
+                part.iter().map(|(line, text, _)| $inner1).collect()
+            } else if part.iter().all(|(line, _, _)| docs.contains(line)) {
+                vec![Line::Note(format!("… {} more doc {}", part.len(), View::lines_word(part.len())))]
+            } else {
+                vec![Line::Note(format!("… {} more {}", part.len(), View::lines_word(part.len())))]
+            } } => { if keep.contains(&part[0].0) {
+                return part.iter().map(|(line, text, _)| $inner1).collect();
+            }
+            let doc = if part.iter().all(|(line, _, _)| docs.contains(line)) {
+                "doc "
+            } else {
+                ""
+            };
+            let note = format!("… {} more {doc}{}", part.len(), View::lines_word(part.len()));
+            let spots = part.iter().map(|(line, _, _)| {
+                let spot = crate::viewlines::Spot {
+                    file: file.to_string(),
+                    line: *line,
+                };
+                (sign, spot)
+            });
+            vec![Line::Fold(note, spots.collect())] }
             replace { Line::Code(sign, *line, text.clone()) } => { Line::code(sign, file, *line, text.clone()) }
         }
     }

@@ -91,20 +91,20 @@ impl Budget {
 /// hole is context".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Forms {
-    /// A trial of a form: no form, and no answer of the switches.
+    /// A trial of a form: no form, and the `SIMILAR:` answers only.
     Trial,
     /// The check: the answers of the switches that are on, with the converted forms.
     Check,
-    /// `refine`: the exact forms of the mixed holes and the converted forms.
+    /// `refine`: the converted forms.
     Refine,
-    /// A later round of `refine`: the exact forms of the mixed holes.
+    /// A later round of `refine`: no converted form.
     Rounds,
 }
 
 impl Checker<'_> {
-    /// The check with the granularity rule, the notes of the rule of the mixed holes, and the
-    /// finer forms of the coarse statements; the exact forms of the mixed holes are tried only by
-    /// [`Checker::run_with`] with [`Forms::Refine`] (the command `refine`).
+    /// The check with the granularity rule, the answers of the rule "a hole is context", and
+    /// the finer forms of the coarse statements; `refine` runs [`Checker::run_with`] with
+    /// [`Forms::Refine`].
     pub(crate) fn run(&self) -> Checked {
         self.run_with(Forms::Check)
     }
@@ -112,9 +112,9 @@ impl Checker<'_> {
     /// The check of [`Checker::run`] with the forms of `forms`.
     pub(crate) fn run_with(&self, forms: Forms) -> Checked {
         let (mut checked, outcome) = self.plain();
-        let mut mixed = self.mixed_answers(&checked, forms);
-        checked.map = mixed.map;
-        checked.converted = std::mem::take(&mut mixed.converted);
+        let mut holes = self.hole_answers(&checked, forms);
+        checked.map = holes.map;
+        checked.converted = std::mem::take(&mut holes.converted);
         let Some(pairs) = checked.pairs.as_ref().or(checked.part.as_ref()) else {
             return checked;
         };
@@ -129,9 +129,9 @@ impl Checker<'_> {
             .collect();
         let true_ids: BTreeSet<usize> = sites.keys().copied().collect();
         let coarse = pairs.coarse.iter().any(|coarse| true_ids.contains(&coarse.stmt));
-        if !coarse && mixed.answers.is_empty() && mixed.refused.is_empty() {
-            checked.applies += mixed.trials;
-            checked.refined = mixed.forms;
+        if !coarse && holes.refused.is_empty() && holes.similar.is_empty() {
+            checked.applies += holes.trials;
+            checked.refined = holes.forms;
             return checked;
         }
         // A file that is not equal gets no tries: no form can make it accepted.
@@ -154,15 +154,15 @@ impl Checker<'_> {
             new: self.new,
             coarse: &answers.coarse,
             notes: &answers.notes,
-            mixed: &mixed.answers,
-            refused: &mixed.refused,
+            refused: &holes.refused,
+            quality: &holes.similar,
         }
         .text();
         checked.text = text.block();
         checked.accepted = accepted;
-        checked.applies = budget.applies.get() + answers.trials + mixed.trials;
+        checked.applies = budget.applies.get() + answers.trials + holes.trials;
         let taken: BTreeSet<(usize, usize)> = answers.forms.iter().map(|(span, _)| *span).collect();
-        let more = mixed.forms.into_iter().filter(|(span, _)| !taken.contains(span));
+        let more = holes.forms.into_iter().filter(|(span, _)| !taken.contains(span));
         checked.refined = answers.forms.into_iter().chain(more).collect();
         checked
     }
@@ -183,8 +183,8 @@ impl Checker<'_> {
             new: self.new,
             coarse: &BTreeMap::new(),
             notes: &BTreeMap::new(),
-            mixed: &BTreeMap::new(),
             refused: &BTreeMap::new(),
+            quality: &BTreeMap::new(),
         }
         .text();
         let (old, new) = if equal {
@@ -291,19 +291,11 @@ impl Checker<'_> {
         Entry::stmts(entries, &mut all);
         let spans: BTreeMap<usize, (usize, usize)> = all.iter().map(|stmt| (stmt.id, stmt.span)).collect();
         let held = Entry::scope_texts(entries);
-        // A statement with a unit of equal elements is coarse whatever its other units are.
-        let strict: BTreeSet<usize> = pairs
-            .coarse
-            .iter()
-            .filter(|coarse| !coarse.equal.is_empty())
-            .map(|coarse| coarse.stmt)
-            .collect();
         // The units are in files whose result equals the new file, so the trials run also when
         // a different file differs.
         let tried = crate::slots::Tried {
             sites,
             site_files,
-            strict: &strict,
             held: &held,
             renames,
             again: outcome.again,
@@ -316,33 +308,10 @@ impl Checker<'_> {
             trials: found.trials,
         };
         for coarse in pairs.coarse.iter().filter(|coarse| sites.contains_key(&coarse.stmt)) {
-            let finer = Finer { pairs, coarse };
-            let reason = match &coarse.slot {
-                _ if !coarse.equal.is_empty() => {
-                    let first = answers.coarse.get(&coarse.stmt).is_none_or(Vec::is_empty);
-                    let form = found.forms.get(&coarse.stmt).map(|form| (form, first));
-                    let message = self.message(pairs, coarse, (&spans, budget), form);
-                    answers.coarse.entry(coarse.stmt).or_default().push(message);
-                    continue;
-                }
-                Some(slot) => Checker::slot_reason(&finer, slot),
-                None => finer.inside_reason(),
-            };
-            if let Some(form) = found.forms.get(&coarse.stmt) {
-                let list = answers.coarse.entry(coarse.stmt).or_default();
-                let shown = if list.is_empty() {
-                    format!(
-                        "{reason}\n      a finer form (the check accepts it in place of this statement):\n{}",
-                        Finer::indent(form)
-                    )
-                } else {
-                    format!("{reason}\n      the finer form above says this part too")
-                };
-                list.push(shown);
-            } else {
-                let note = format!("{reason}; no finer form that the check accepts");
-                answers.notes.entry(coarse.stmt).or_default().push(note);
-            }
+            let first = answers.coarse.get(&coarse.stmt).is_none_or(Vec::is_empty);
+            let form = found.forms.get(&coarse.stmt).map(|form| (form, first));
+            let message = self.message(pairs, coarse, (&spans, budget), form);
+            answers.coarse.entry(coarse.stmt).or_default().push(message);
         }
         answers.forms = found
             .forms

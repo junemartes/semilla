@@ -202,40 +202,4 @@ impl Els {
             .collect();
         chain.into_iter().rev().collect::<Vec<_>>().join(" > ")
     }
-
-    /// The place of an element under its parent element: for each node above the element up to
-    /// the node of the parent element, its kind and its index among the children of that kind
-    /// of its parent node (the index of the element in its own list does not count). Two elements of one unit are at the same place when the two places
-    /// are equal: the same list of the same owner (the parameters of the closure of the first
-    /// argument of the outer call, not of a different closure). A doc line has no node: its
-    /// place is empty. See `owner` for the owner of an element.
-    /// The node that owns the list of an element (a closure for its parameters), when it is
-    /// below the parent element: an owner that stays whole keeps its elements, also when it
-    /// moves to a different place.
-    pub(crate) fn owner(&self, at: usize) -> Option<SyntaxNode> {
-        let el = &self.list[at];
-        let owner = el.node.as_ref()?.parent()?.parent()?;
-        let stop = el.parent.and_then(|parent| self.list[parent].node.clone());
-        (stop.as_ref() != Some(&owner)).then_some(owner)
-    }
-
-    pub(crate) fn place(&self, at: usize) -> Vec<(SyntaxKind, usize)> {
-        let el = &self.list[at];
-        // The one leaf of a `use` tree with no braces is at the place of a leaf of the top group.
-        if el.kind == SyntaxKind::USE_TREE && el.node.is_none() {
-            return vec![(SyntaxKind::USE_TREE_LIST, 0), (SyntaxKind::USE_TREE, 0)];
-        }
-        let stop = el.parent.and_then(|parent| self.list[parent].node.clone());
-        std::iter::successors(el.node.as_ref().and_then(SyntaxNode::parent), SyntaxNode::parent)
-            .take_while(|node| stop.as_ref() != Some(node))
-            .filter_map(|node| {
-                let parent = node.parent()?;
-                let k = parent
-                    .children()
-                    .filter(|child| child.kind() == node.kind())
-                    .position(|child| child == node)?;
-                Some((node.kind(), k))
-            })
-            .collect()
-    }
 }

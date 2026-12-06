@@ -60,37 +60,6 @@ fn doc_is_false_with_no_doc_change_or_no_item_and_changes_no_code() {
 }
 
 #[test]
-fn a_coarse_doc_change_and_a_swap_show_a_finer_form_that_the_check_accepts() {
-    let (text, _) = Case {
-        old: "pub fn level(g: u8) -> u8 {\n    g\n}\n",
-        new: "/// The level.\npub fn level(g: u8) -> u8 {\n    g\n}\n",
-        intent: "replace { pub fn level … } => { /// The level.\npub fn level … }",
-    }
-    .check();
-    assert!(
-        text.contains("a finer form (the check accepts it in place of this statement):\n        doc fn level"),
-        "{text}"
-    );
-    let (text, _) = Case {
-        old: "pub struct Pair(pub u32, pub u16);\n",
-        new: "pub struct Pair(pub u16, pub u32);\n",
-        intent: "replace { pub struct Pair(pub u32, pub u16); } => { pub struct Pair(pub u16, pub u32); }",
-    }
-    .check();
-    assert!(text.contains("move { pub u32 } to after { pub u16 }"), "{text}");
-    let (text, _) = Case {
-        old: "pub fn level<T>(g: u8, _t: T) -> u8 {\n    g\n}\n",
-        new: "pub fn level(g: u8) -> u8 {\n    g\n}\n",
-        intent: "replace { pub fn level<T>(g: u8, _t: T) } => { pub fn level(g: u8) }",
-    }
-    .check();
-    assert!(
-        text.contains("replace { pub fn level<T>($keep1, _t: T) } => { pub fn level($keep1) }"),
-        "{text}"
-    );
-}
-
-#[test]
 fn a_site_of_an_add_inside_a_new_item_is_no_site() {
     Case {
         old: "use a::B;\n",

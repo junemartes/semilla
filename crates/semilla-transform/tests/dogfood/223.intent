@@ -13,11 +13,22 @@ step "Remove the replay and its plan: the command, the MCP tools, the session fi
         }
         in fn base_problem {
             remove { commit: Option<&str> }
-            rewrite { match commit { Some(commit) => $x, None if $c => $a, None => $b, } } => { if $c { $a } else { $b } }
+            replace { match commit {
+                Some(commit) => self.repo.commit_tree(&format!("{commit}^")).ok()?,
+                None if head == set.head_tree && !set.steps.is_empty() => self.repo.commit_tree("HEAD^").ok()?,
+                None => head,
+            } } => { if head == set.head_tree && !set.steps.is_empty() {
+                self.repo.commit_tree("HEAD^").ok()?
+            } else {
+                head
+            } }
         }
         in fn step_end_with {
             // The `if` that adds the line of the replay goes; the `let` of the text then has one use.
-            rewrite { let mut text = $e; if let Some(remaining) = self.replay_remaining(&session)? { $..b } Ok(text) } => { Ok($e) }
+            remove { let mut text = … Ok(text) }
+            add { Ok(format!("step {index} ended at tree {tree}; the background check runs (see `status`)")) } after { if queue {
+                self.queue_session(&session.changeset)?;
+            } }
         }
     }
     file "crates/semilla/src/app.rs", "crates/semilla/src/app_status.rs" {
@@ -100,7 +111,7 @@ step "Remove the old step protocol, the claims, the claim template gate, the pai
 }
 
 step "Remove the tag after the commit: `semilla tag` takes one commit and checks the change set of the session." {
-    file "crates/semilla/src/main.rs", "crates/semilla/src/mcp.rs" {
+    file "crates/semilla/src/mcp.rs" {
         text ", or a range `A..B`." => "."
     }
     file "crates/semilla/src/git.rs" {
@@ -187,7 +198,16 @@ step "Remove the typed statements: `fact`, `remaining`, `intent check`, `intent 
             rewrite { heads: Vec<$t> } => { heads: &[$t] }
             rewrite { &heads } => { heads }
             remove { let build = made.build; }
-            rewrite { Check { $c, heads, $f, cold: $x, build: $y, took: $z, second: $w, $a, } } => { Check { $c, $f, $a } }
+            replace { {
+                compiled,
+                heads,
+                findings,
+                cold: prepared.made,
+                build: if build.as_millis() > 50 { build } else { Duration::ZERO },
+                took: made.checking.elapsed(),
+                second: made.second,
+                alone,
+            } } => { { compiled, findings, alone } }
         }
         in fn pair {
             doc fn pair
@@ -227,13 +247,53 @@ step "Remove the commands of the removed parts from the command line, from the c
             doc field place
             remove { Show }
             doc variant Tag
-            rewrite { Tag { $a, $b, $c, $x $y $z again: bool } } => { Tag { $a, $b, $c } }
+            replace { /// After `git commit`: the final check with the result and the git note (default HEAD).
+            ///
+            /// A commit with no change set of the agent gets a tag after the commit (design 62): one step
+            /// from the tree of the first parent to the tree of the commit, with the facts of `semilla
+            /// step`. `A..B` tags each commit of the first-parent chain from A (not included) to B. The
+            /// command changes no file, not the index, not HEAD, and not the session: it writes only the
+            /// git note. An open item (a spotlight with no reason, a build that fails) does not stop the
+            /// tag; the exit code is then 1, and `semilla fact --commit` adds the reasons.
+            #[command(display_order = 3)]
+            Tag {
+                /// A commit (default HEAD), or a range `A..B`.
+                commit: Option<String>,
+                /// A removed option (design 83).
+                #[arg(long, hide = true)]
+                compiled: bool,
+                /// A removed option (design 83).
+                #[arg(long = "no-check", hide = true)]
+                no_check: bool,
+                /// A tag after the commit: make the note of a commit again. The facts, the tags, and the
+                /// reasons of the agent stay; the output names each one that does not hold.
+                #[arg(long)]
+                again: bool,
+            } } => { #[command(display_order = 3)]
+            Tag {
+                /// A commit (default HEAD).
+                commit: Option<String>,
+                /// A removed option (design 83).
+                #[arg(long, hide = true)]
+                compiled: bool,
+                /// A removed option (design 83).
+                #[arg(long = "no-check", hide = true)]
+                no_check: bool,
+            } }
             remove { Ops { name: Option<String> } }
         }
         in enum IntentAction {
             remove { Check { … } }
             doc variant Doc
-            replace { Doc { … } } => { Doc }
+            replace { /// The documentation of the method form of the intent file (design 105): the guide, the type
+            /// `Behavior`, and each method of `Step` with its meaning, its check, its output, and an
+            /// example. Plain text: no network and no browser.
+            Doc {
+                /// [R137-4] Print the guide of the tree intent file (`.semilla/intent/step.intent`, a
+                /// list of transformations of the old syntax tree, design 137).
+                #[arg(long)]
+                tree: bool,
+            } } => { Doc }
             remove { Explain { … } }
         }
         remove enum PairAction
@@ -298,13 +358,20 @@ step "Remove the commands of the removed parts from the command line, from the c
     file "crates/semilla/src/mcp.rs" {
         doc file "crates/semilla/src/mcp.rs"
         in fn tools {
-            rewrite { "description": $d:tt, "inputSchema": {"type": "object", "properties": {$..p, "group": {"type": "string"}, "claims": $..q}, "required": ["intent"]} } => { "description": "Check and store one step (design 137, 144). \"Before\" is the end of the last step (or HEAD for the first step); \"after\" is the working tree. The step reads the tree intent file `.semilla/intent/step.intent`: a list of transformations of the old syntax tree that maps each changed node (`semilla intent doc` prints its guide). The step is stored only when the check of the file gives `EQUAL` and the build check passes; a rejected step stores nothing, and the text gives the cause and the call to make again. A step with no tree intent file is rejected with the list of the changed nodes. The judgment of each statement by the compiled code is in the tool `results` with `verbose`.", "inputSchema": {"type": "object", "properties": {$..p, "group": {"type": "string"}}, "required": ["intent"]} }
+            replace { "description": "Check and store one step (design 24.3). \"Before\" is the end of the last step (or HEAD for the first step); \"after\" is the working tree. Semilla derives a fact for each change from the syntax tree, with one category. Each step builds the two trees and has their MIR: each fact gets one compare result of the compiled code (`code equal`, `code different`, `no compare`, `no code`). The build is also the build check: a step that does not build is rejected with the errors of the compiler. It gives no verdict for a change. A rejected step stores nothing; the text gives the cause and the call to make again. `same` and `change` are the facts of the agent (very simple, and optional): Semilla checks each fact against the edit, and a false fact rejects the step. A `rewrite` fact is a check of the form of the edit, not of the behavior. The result is one list of entries of the map of the diff (design 90), the real edits first and grouped by item: each entry has its kind (`same code`, `rename`, `move`, `extract`, `inline`, `reorder`, `replace`, `add`, `delete`, `type change`, `not mapped`; `syntax only` for a node with no MIR; `the order can matter` after the kind of a transformation whose parts depend on each other: a real edit, design 94; in a body with an other edit the check reads the region, and a call whose effect summary has no effect is no effect part, design 95), its source (Semilla, or the fact of the agent `aN`), its check, its category, and its compare result. Design 97: the real edits whose old and new MIR are equal after a rename of the locals are one entry `the same edit at N sites` (R97.7-1); such a group, a `not mapped` entry, and a tie of a statement get a line `template: `#[rewrite] fn NAME() { (|…| OLD, |…| NEW) }`` that passes `semilla intent check`, or `no template: CAUSE` (R97.8-1). The closure form of `#[rewrite]` in an intent file (`#[rewrite(SCOPE)] fn NAME() { (|c: &before::T| OLD, |c: &after::T| NEW) }`; the scope is optional) gives one entry with its sites; its fact line is `rewrite fn NAME in FILE`. Design 101: a closure can have branches (`match`, `if`), statements, and `let` lines, and a generic parameter of the function is a hole for a type; the fit reads the compiled code; the entry gives `the form of `fn NAME` holds at N site(s): …; K case(s): …` and one line `case N (KEY): LABEL (WHAT)` for each case (labels: `equal code`, `changed`, `undefined on the two sides`, `accepts more`, `accepts less`, `new`, `removed`); only `equal code` is a guarantee, and the table proves no behavior; a path names the item that rustc resolves (a re-export is one item), and the entry shows the types at each site. Design 103: the pair of types `#[relation] fn NAME<T>(old: OLD) -> after::NEW { after::NEW(old.0, old.1) }` (no path, one parameter) is a conversion: Semilla reads its field table (`maps`, `new`, `computed`, `dropped`) from the compiled code, and each element whose only change is the map follows the pair (one `type change` entry with `follows: …` and `equal code under the map: …`; a guarantee only when each line is `maps`, else a fact of the form); a use of a field that does not map keeps its own entry (`uses that do more`); its fact line is `relation fn NAME in FILE`; with no statement, Semilla derives a tuple that becomes a tuple struct, or gives a tie with a template for each candidate. The sections are `real edits`, `compiled code that changes with no edit` (an entry with no node and no changed line of its own: no real edit), `not mapped`, `transformations`, and `syntax only` (design 92). Each entry has a line below it with its state (design 106): `guaranteed by Semilla: …` (same code, a syntax-only edit with a compare), `proposed by Semilla, not confirmed by the agent: CAUSE; to confirm it: STATEMENT` (a guess of Semilla: copy the statement with a reason into the intent file to confirm it), `follows …`, `stated by aN: the form holds (…)`, `stated by aN, not checked (a sentence on a scope); …`, or `remaining: CAUSE` (only a tie and code that is not mapped); the step passes. A spotlight is a proposal: it never rejects a step. `s.reason_for(KEY, WHY)` or the reason `KEY=WHY` confirms a spotlight that is not on Rust code; on Rust code a reason is removed (R130-18: the step keeps no text), the form of the edit confirms the spotlight, and a spotlight with no changed line needs no answer. The output ends with the remaining diff (the changed lines that nothing explains, each hunk with its cause and a statement that explains it) and the line `remaining diff: H hunk(s), L of T changed line(s)`; the tool `remaining` gives it as JSON. The counts of the map follow the groups of the changed lines: `changed nodes: N in M entries, K real edits, J not mapped`; with the graph data it has the part `; control-flow changes: N in entries (I implicit), K in the section of R92.4-1` (design 98: each change of the control flow graph is in exactly one entry, the entry of the node that owns its MIR element; each entry of a body with graph data has the line `graph: …`; design 100: two equal calls in a new order are `moved` points (`graph: 2 moved calls, +3 arrows, −3 arrows`), a call that moves into a closure has the mark `moved in` (`+1 call moved in (`helper`)`), a drop of a value with drop glue is a `drop` point, and the step line of a body names the transformation entry that explains its changes (`explained by f1 (20 graph changes)`); for example `graph: +1 branch (`x > 0`), +1 bounds check (implicit), +2 arrows`, `graph: same graph (the edit keeps the control flow)`, or `graph: no change after the check: the check of the extract explains 12 graph change(s)`), then the request of each node that is not mapped. The coverage line starts with the groups of the changed lines (design 102): `changed lines: T; stated: S (form: F, sentence only: Q; N statements); for Semilla: R; guaranteed by Semilla: G (…); proposed by Semilla: P (K statements); no proposal: U (H hunks)`. A tie of two candidates of a rename or a move gives no pair (design 92). Each `same` and `change` text is a short form of an intent statement (`rename A B` is `#[rename(before::A, after::B)]`, `move A B` is `#[moved(…)]`, `rewrite FROM => TO` is `#[rewrite(\"FROM\", \"TO\")]`, `FILE=TEXT` is `#[change(FILE, reason = \"TEXT\")]` for a file that is not Rust code), and gives the same entries. `claims` are optional claims (`OP ANCHOR key=value …`); `reasons` maps an anchor to the reason for a fact in the spotlight that is not on Rust code (a reason on Rust code is removed, R130-18).", "inputSchema": {"type": "object", "properties": {"release": {"type": "boolean", "description": "Check the `release` profile (design 85). With no argument of the list, a step checks `dev` with the default features, or the list of the setting `configurations` of the manifest."}, "features": {"type": "array", "items": {"type": "string"}, "description": "Check these features, with the default features (as `--features`)."}, "all_features": {"type": "boolean"}, "no_default_features": {"type": "boolean"}, "configurations": {"type": "array", "items": {"type": "string"}, "description": "The printed names of the configurations to check (`dev`, `release, all features`), or `full` for the full list."}, "intent": {"type": "string"}, "group": {"type": "string"}, "claims": {"type": "array", "items": {"type": "string"}}, "same": {"type": "array", "items": {"type": "string"}, "description": "Each entry is an exact change that keeps the form: `rename OLD NEW`, `move FROM TO`, `rewrite FROM => TO` (a pattern of the syntax tree; `$name` is a variable for one expression), `extract BODY CALLEE` (a region of the old body `BODY` is the new callee `CALLEE`: the short form of `#[extract(before::BODY, into = after::CALLEE)]`), or `inline BODY CALLEE` (the new body `BODY` has the code of the old callee `CALLEE`: the short form of `#[inlined(after::BODY, from = before::CALLEE)]`). Design 104: each side of `extract` and `inline` can be a list with a comma and no space (`extract A B,C`: a split; `inline A B,C`: a merge; the map of code across functions: each member that only members call goes in at its calls, and each element that is equal on the two sides is moved code; each other element is a real edit inside the map). A pair of `move` can give a new name with the new place, and a new `cfg` gate is an entry inside the pair. Semilla checks the MIR of the callee put in at the call (design 94; design 95: also a generic callee with the arguments of the call, the impl method of a trait method call that rustc resolves, and a closure that the body defines and calls)."}, "change": {"type": "array", "items": {"type": "string"}, "description": "Each entry is `FILE=TEXT`: a file that is not Rust code, and one sentence. A text on Rust code is not a statement of the language (R130-1): it has the result `removed` and states no line; state each edit of Rust code with its form in an intent file (`intent_files`), or with `s.new_construct` when no form exists."}, "intent_files": {"type": "array", "items": {"type": "string"}, "description": "Each entry is the path of an intent file (design 67): a Rust file of statements outside the production code. A false statement rejects the step."}, "tags": {"type": "array", "items": {"type": "string"}, "description": "Each entry is `PLACE[,PLACE]=NAME`: a tag, a name for a part of the step. A place is `FILE:LINE` or `FILE:START-END` (lines of the new tree), `FILE:-START-END` (lines of the old tree, for a deleted text), or `FILE`. A tag has each fact whose edit is fully in its lines. A tag is not a fact: it changes no fact, no gap, and no result."}, "reasons": {"type": "object", "additionalProperties": {"type": "string"}}, "tree": {"type": "boolean"}, "fast": {"type": "boolean", "description": "Run phase 1 now and the compare of the compiled code (phase 2) in the background (for a large project)."}}, "required": ["intent"]} } => { "description": "Check and store one step (design 137, 144). \"Before\" is the end of the last step (or HEAD for the first step); \"after\" is the working tree. The step reads the tree intent file `.semilla/intent/step.intent`: a list of transformations of the old syntax tree that maps each changed node (`semilla intent doc` prints its guide). The step is stored only when the check of the file gives `EQUAL` and the build check passes; a rejected step stores nothing, and the text gives the cause and the call to make again. A step with no tree intent file is rejected with the list of the changed nodes. The judgment of each statement by the compiled code is in the tool `results` with `verbose`.", "inputSchema": {"type": "object", "properties": {"release": {"type": "boolean", "description": "Check the `release` profile (design 85). With no argument of the list, a step checks `dev` with the default features, or the list of the setting `configurations` of the manifest."}, "features": {"type": "array", "items": {"type": "string"}, "description": "Check these features, with the default features (as `--features`)."}, "all_features": {"type": "boolean"}, "no_default_features": {"type": "boolean"}, "configurations": {"type": "array", "items": {"type": "string"}, "description": "The printed names of the configurations to check (`dev`, `release, all features`), or `full` for the full list."}, "intent": {"type": "string"}, "group": {"type": "string"}}, "required": ["intent"]} }
             remove { {"name": "remaining", … } }
             remove { {"name": "fact", … } }
-            rewrite { "description": $d:tt, "inputSchema": {"type": "object", "properties": {$..p, "commit": $c:tt, "again": {"type": "boolean"}}} } => { "description": "After `git commit`: the final check of the change set of the session, the result, and the git note on the commit (default HEAD). It stores nothing when the final check rejects the change set. It changes no file and not the session; it writes only the git note.", "inputSchema": {"type": "object", "properties": {$..p, "commit": $c}} }
+            rewrite { "description": "After `git commit`: the final check, the result, and the git note on the commit (default HEAD). It stores nothing when the final check rejects the change set, and it gives each reason with its step. A commit with no change set of the agent gets a tag after the commit (design 62): one step from the first parent to the commit, with the facts of `step`; `commit` can be a range `A..B` (each commit of the first-parent chain). It changes no file and not the session; it writes only the git note. An open item (a spotlight with no reason, a build that fails) does not stop it: the tool `fact` with `commit` and `reasons` adds the reasons later. `again` makes the note of a tag after the commit again.", "inputSchema": {"type": "object", "properties": {$..p, "commit": $c:tt, "again": {"type": "boolean"}}} } => { "description": "After `git commit`: the final check of the change set of the session, the result, and the git note on the commit (default HEAD). It stores nothing when the final check rejects the change set. It changes no file and not the session; it writes only the git note.", "inputSchema": {"type": "object", "properties": {$..p, "commit": $c}} }
             remove { {"name": "ops", … } }
             // The tool `pair_refuse` and the six replay tools go; the `verify` entry keeps its `,`.
-            rewrite { {"name": "verify", $..v}, {"name": "pair_refuse", $..a}, {"name": "replay_begin", $..b}, {"name": "replay_status", $..c}, {"name": "replay_plan", $..d}, {"name": "replay_apply", $..e}, {"name": "replay_end", $..f}, {"name": "replay_abort", $..g} } => { {"name": "verify", $..v}, }
+            replace { {"name": "verify", "description": "Check the full change set (`final: true`: the final check of `tag`). It stores nothing.", "inputSchema": {"type": "object", "properties": {"release": {"type": "boolean", "description": "Check the `release` profile (design 85). With no argument of the list, a step checks `dev` with the default features, or the list of the setting `configurations` of the manifest."}, "features": {"type": "array", "items": {"type": "string"}, "description": "Check these features, with the default features (as `--features`)."}, "all_features": {"type": "boolean"}, "no_default_features": {"type": "boolean"}, "configurations": {"type": "array", "items": {"type": "string"}, "description": "The printed names of the configurations to check (`dev`, `release, all features`), or `full` for the full list."}, "final": {"type": "boolean"}}}},
+                {"name": "pair_refuse", "description": "Refuse a pair warning: say why a removed item and an added item are really two items. The reviewer sees the reason and can still accept the warning. Without `reason`, remove the refusal.", "inputSchema": {"type": "object", "properties": {"old": {"type": "string"}, "new": {"type": "string"}, "reason": {"type": "string"}}, "required": ["old", "new"]}},
+                {"name": "replay_begin", "description": "Start a replay: semilla saves your finished work (or `commit`) as the target and puts the base tree in the working tree.", "inputSchema": {"type": "object", "properties": {"commit": {"type": "string"}}}},
+                {"name": "replay_status", "description": "List the hunks that remain between the working tree and the replay target.", "inputSchema": {"type": "object", "properties": {}}},
+                {"name": "replay_plan", "description": "Return a draft plan (JSON) of all replay steps: the intents, the takes, and the optional claims of each step. Check and edit it, then send it with replay_apply.", "inputSchema": {"type": "object", "properties": {}}},
+                {"name": "replay_apply", "description": "Apply a whole replay plan: start again from the base, run each step, and check the change set. It reports all problems at once. `full: true` also runs phase 2 (the MIR checks).", "inputSchema": {"type": "object", "properties": {"release": {"type": "boolean", "description": "Check the `release` profile (design 85). With no argument of the list, a step checks `dev` with the default features, or the list of the setting `configurations` of the manifest."}, "features": {"type": "array", "items": {"type": "string"}, "description": "Check these features, with the default features (as `--features`)."}, "all_features": {"type": "boolean"}, "no_default_features": {"type": "boolean"}, "configurations": {"type": "array", "items": {"type": "string"}, "description": "The printed names of the configurations to check (`dev`, `release, all features`), or `full` for the full list."}, "plan": {"type": "object"}, "full": {"type": "boolean"}}, "required": ["plan"]}},
+                {"name": "replay_end", "description": "End the replay. The working tree must be the target.", "inputSchema": {"type": "object", "properties": {}}},
+                {"name": "replay_abort", "description": "Stop the replay, remove its steps, and restore the working tree.", "inputSchema": {"type": "object", "properties": {}}} } => { {"name": "verify", "description": "Check the full change set (`final: true`: the final check of `tag`). It stores nothing.", "inputSchema": {"type": "object", "properties": {"release": {"type": "boolean", "description": "Check the `release` profile (design 85). With no argument of the list, a step checks `dev` with the default features, or the list of the setting `configurations` of the manifest."}, "features": {"type": "array", "items": {"type": "string"}, "description": "Check these features, with the default features (as `--features`)."}, "all_features": {"type": "boolean"}, "no_default_features": {"type": "boolean"}, "configurations": {"type": "array", "items": {"type": "string"}, "description": "The printed names of the configurations to check (`dev`, `release, all features`), or `full` for the full list."}, "final": {"type": "boolean"}}}}, }
         }
         doc fn removed_argument
         remove fn strings
@@ -314,7 +381,11 @@ step "Remove the commands of the removed parts from the command line, from the c
             remove { "ops" => { … } }
             remove { "fact" … "remaining" }
             remove { "pair_refuse" … "replay_abort" }
-            replace { { let options = crate::aftertag::TagOptions { again: self.flag("again") }; … } } => { app.tag(self.text("commit").unwrap_or("HEAD")) }
+            replace { {
+                let options = crate::aftertag::TagOptions { again: self.flag("again") };
+                // An open item is not an error of the tool: the text names each one.
+                Ok(app.tag_command(self.text("commit"), &options)?.0)
+            } } => { app.tag(self.text("commit").unwrap_or("HEAD")), }
         }
         in fn step_tool {
             remove { let given = … ; }
@@ -336,7 +407,10 @@ step "Update the texts and the tests for the removed commands and options." {
         in fn all in impl { Run } {
             doc fn all
             remove { let early = … ; }
-            rewrite { match early { Some($p) => $a, None => $b, } } => { $b }
+            replace { match early {
+                Some((before, after)) => format!("{}{before}{after}", self.stdout),
+                None => format!("{}{}", self.stdout, self.stderr),
+            } } => { format!("{}{}", self.stdout, self.stderr) }
         }
         in fn semilla in impl { Work } { remove { "intent" } }
     }
@@ -349,7 +423,13 @@ step "Update the texts and the tests for the removed commands and options." {
             move { repo.write(".semilla/intent/step.intent", MAPPED); } to after { repo.write("src/lib.rs", NEW); }
             replace { 4 } => { 5 }
             add { &["--tree"] } after { &["--early-map"] }
-            replace { assert_eq!(error.trim_end(), …); } => { assert!(error.contains(&format!("unexpected argument '{}'", option[0])), "{error}"); }
+            replace { assert_eq!(
+                error.trim_end(),
+                format!(
+                    "error: `{}`: the option is removed; state each edit in the tree intent file `.semilla/intent/step.intent`",
+                    option[0]
+                ),
+            ) } => { assert!(error.contains(&format!("unexpected argument '{}'", option[0])), "{error}") }
             remove { let (_, error) = repo.run(&["step", "the change", "--tree"], 2); }
             remove { assert!(error.contains("`--tree`: the option is removed"), "{error}"); }
         }

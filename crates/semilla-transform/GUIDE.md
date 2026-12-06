@@ -10,27 +10,14 @@ spike-transform review    OLD_DIR NEW_DIR FILE     # each statement with its `//
 
 ## Write only what changes
 
-A statement must not pair an element that did not change. `check` says `COARSE` when the old and the new side of one statement have an element with
-equal tokens (a statement, a field, an arm, a parameter, an attribute), also inside a `replace fn x` or a `…` on the NEW side, and also when a
-file differs. It names the equal elements, and it shows a finer form only when its check accepts that form (`refine` writes it; a closure or a parameter that stays gets a hole `$keepN`); else it names the kind of statement to write:
-
-```
-    COARSE: it pairs 3 old element(s) (…) with 4 new element(s) (…), and 1 of them have equal tokens …:
-        keep: old line 14 = new line 14: `let b = a * 2;`
-      a finer form (the check accepts it in place of this statement):
-        in fn depot { replace { let a = g.level + 1; } => { let a = g.level + 7; } }
-```
-
-- A hole stands for code that stays, or for whole new or removed code; never for a list element that stays next to one that changes. The unit is the list element (a statement, an item, an arm, a field, a variant): a hole is MIXED when it holds an element that stays (equal tokens, in order) and an element that changes, goes, or comes, also inside a changed element (`replace { if c { … } } => { if d { … } }` over a block that keeps `a();` and changes `b(1);`). Write the change outside the hole: `in fn f { replace { b(1); } => { b(2); } }`, or an inner statement in a named hole. A changed statement is a whole: `replace { let b = …; } => { let b = …; }` over `g(a, 2)` and `g(a, 3)` is not mixed; nor are `remove { let x = …; }` and `add { let y = …; }`. One old and one new changed element of the same kind are a pair: the rule looks into them. A group of more changed elements (or of two kinds) is a whole: the rule does not look into it, as the `COARSE` rule does not. `refine` writes the exact form when the check accepts it. A named hole `$x` carries kept code. `check` prints the `map:` line of a file whose result equals the new tree (also a `COARSE` or a `MIXED` file); a file that differs gets no `map:` line.
-- Keep equal code with a hole, also at a new depth: `rewrite { { let g = $e; $..b } } => { let g = $e; $..b }`.
-  One statement that becomes two (`a()` to `a()?; b()`) is coarse too, also when a hole keeps `a()`: `wrap { a() } => { …?; }` and `add { b() } after { a() }`.
-  A statement that adds or removes a part of a node and writes an equal pattern, type, operand, or condition of it again is coarse: say only the part, in its scope (`in let known { remove { : T } }`, `add { : T }`, `in arm { None } { wrap … }`, `in let { (a, b) } { add { _ } after { b } }`), or keep the equal part with a hole.
-  These two rules make a statement coarse only when the check accepts a finer form that writes fewer old tokens again; else the answer is `note: possibly coarse: …` and the file can be `EQUAL`; `spike-transform refine OLD NEW FILE [OUT]` writes each accepted form in place of its statement (each other byte stays; also with false statements).
-- A swap, an item that leaves its file or goes into a new item, and an equal definition (an item
-  with a name, an impl, a `mod m { … }`) that one statement removes and a different one adds are a
-  `move`; a run that goes into a new block is a
-  `wrap` (also one statement: a `replace` that writes it again is coarse); the body of a removed fn at its call is an `inline`. An equal `///` line is layout.
-  Equal statements, `mod NAME;`, and macro calls under two statements are a note ("possibly moved"): say `move` where the code moved. A file that differs gets no coarse check; `pairs` and `review` show each other file.
+The statements state exactly the diff, and no code that did not change:
+- The written text that differs on the two sides is the change: `replace { g(1) } => { g(2) }`.
+- A hole (`…`, `$x`, `$..x`, `$keepN`) is code that stays: `replace { if c { $..b } } => { if !c { $..b } }`. A hole over code that goes or comes is refused with `HOLE:` and its converted form (`refine` writes it).
+- Written text that is equal on the two sides is explicit context, also between two changes: `replace { a(); b(1); c(); } => { a(); b(2); c(); }`.
+- A whole new or removed thing is named whole; a `…` in it abbreviates that thing: `add fn f`, `remove { let x = …; }`.
+- A thing that changes in place is a `replace` (or a `rename`), not a removal and an addition: a removed and an added thing in one place that are more than 50 % similar are refused with `SIMILAR:`.
+- An equal definition that one statement removes and a different one adds is a `move` (`COARSE` names it); a similar item at a different place gets the note `similar:`.
+- `check` prints the `map:` line of a file whose result equals the new tree; an accepted file has `0 holes over a change`.
 
 ## The statements
 

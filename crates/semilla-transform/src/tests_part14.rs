@@ -10,13 +10,14 @@ const MATCH_NEW: &str = "fn w(k: Option<u8>) -> u8 {\n    if k.is_none() {\n    
 
 #[test]
 fn a_named_hole_in_a_new_text_with_a_run_keeps_its_old_code() {
-    // The hole states kept code: it is never the equal element of a coarse answer.
+    // The hole states kept code: it is never the equal element of a coarse answer. The run of
+    // NEW with no run of OLD holds new code: a hole over a change.
     Case {
         old: MATCH_OLD,
         new: MATCH_NEW,
         intent: "in fn w {\n    replace { else { $w:expr } } => { else { match k { Some(0) => { … } _ => { $w } } } }\n}",
     }
-    .equal();
+    .refused("HOLE: a hole of the statement holds code that changes: new");
     // Control: the same statement with no run.
     Case {
         old: MATCH_OLD,
@@ -24,13 +25,13 @@ fn a_named_hole_in_a_new_text_with_a_run_keeps_its_old_code() {
         intent: "in fn w {\n    replace { else { $w:expr } } => { else { match k { Some(0) => { g(2, 1) } _ => { $w } } } }\n}",
     }
     .equal();
-    // Control: the statement writes the equal code again with no hole, so it is coarse.
+    // Control: the statement writes the equal code again: explicit context; the run of NEW holds new code.
     Case {
         old: MATCH_OLD,
         new: MATCH_NEW,
         intent: "in fn w {\n    replace { else { g(1, 2) } } => { else { match k { Some(0) => { … } _ => { g(1, 2) } } } }\n}",
     }
-    .not_equal("COARSE");
+    .refused("HOLE: a hole of the statement holds code that changes: new");
     // Negative: a hole whose code differs in the new tree does not fit.
     Case {
         old: MATCH_OLD,
