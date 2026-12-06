@@ -22,6 +22,8 @@ pub(crate) struct HoleAnswers {
     pub(crate) converted: Vec<Converted>,
     /// The `HOLE:` and `SIMILAR:` answers of the switches that are on, by statement.
     pub(crate) refused: BTreeMap<usize, Vec<String>>,
+    /// The count of the holes over a change of the statements with a `HOLE:` answer.
+    pub(crate) holes: usize,
     /// The quality notes `similar:` of the switch `SIMILAR:`, by statement.
     pub(crate) similar: BTreeMap<usize, Vec<String>>,
 }
@@ -37,6 +39,7 @@ impl Checker<'_> {
             map: None,
             converted: Vec::new(),
             refused: BTreeMap::new(),
+            holes: 0,
             similar: BTreeMap::new(),
         };
         let Some(pairs) = checked.pairs.as_ref() else {
@@ -70,6 +73,8 @@ impl Checker<'_> {
             let inside = |(lo, hi): &(usize, usize)| ranges.iter().any(|(a, b)| a <= lo && hi <= b);
             out.refused.retain(|stmt, _| spans.get(stmt).is_some_and(inside));
         }
+        let answered = |stmt: &usize| (out.refused.get(stmt).into_iter().flatten()).any(|line| line.starts_with("HOLE:"));
+        out.holes = (locals.iter().filter(|local| answered(&local.stmt))).map(|local| local.over.len()).sum();
         out.converted = answers;
         out.forms = converted;
         out.trials = trials.get();

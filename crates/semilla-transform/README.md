@@ -2773,10 +2773,14 @@ states.
 - `note: similar: …` for a whole item or file that is more than 50 % similar to a removed or
   added thing at a different place, or to the element with the same name: a quality note, no
   refusal (at a different place, most such pairs are code of the same idiom).
-- The result line gets `, N refused by the rule of the holes`; the verdict is `HOLE` or
+- The result line gets `, N holes over a change` (the count of the holes) and `, N similar
+  pairs at one place` (the count of the `SIMILAR:` answers); the verdict is `HOLE` or
   `SIMILAR` (the word of the first answer) when no statement is coarse. The `map:` line has `H
   holes over a change` in place of the count under a mixed hole; with the switch on, an
   accepted file has 0, and the map is full only with 0.
+- `Verdict::answers` gives each statement with a `HOLE:` or a `SIMILAR:` answer as one answer,
+  with the line of the statement and the text of the answer, as for a `COARSE` statement. The
+  product prints these answers in `semilla step` and `semilla expand`.
 - A trial of a form of the converter gets the `SIMILAR:` answers of its forms too, so the
   converter writes no removed and added similar pair in one place.
 - The check reads the similarity only where an answer can use it: the class (i-same) of each

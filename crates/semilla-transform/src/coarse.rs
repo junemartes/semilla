@@ -155,6 +155,7 @@ impl Checker<'_> {
             coarse: &answers.coarse,
             notes: &answers.notes,
             refused: &holes.refused,
+            holes: holes.holes,
             quality: &holes.similar,
         }
         .text();
@@ -184,6 +185,7 @@ impl Checker<'_> {
             coarse: &BTreeMap::new(),
             notes: &BTreeMap::new(),
             refused: &BTreeMap::new(),
+            holes: 0,
             quality: &BTreeMap::new(),
         }
         .text();

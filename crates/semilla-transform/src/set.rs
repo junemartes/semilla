@@ -111,8 +111,8 @@ struct Repository {
     git_dir: PathBuf,
 }
 
-/// The counts of the result line of the check: statements, false, coarse, refused by the rule
-/// of the holes.
+/// The counts of the result line of the check: statements, false, coarse, and the refusals of
+/// the rule of the holes (the holes over a change and the similar pairs at one place).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Counts {
     statements: usize,
@@ -433,8 +433,8 @@ impl RowCheck<'_> {
 }
 
 impl Counts {
-    /// The counts of the line `result: WORD: N statements, N false[, N coarse][, N refused by the rule of the
-    /// holes]…`.
+    /// The counts of the line `result: WORD: N statements, N false[, N coarse][, N holes over a
+    /// change][, N similar pairs at one place]…`.
     fn of(result: &str) -> Counts {
         let head = result.split(';').next().unwrap_or_default();
         let parts = head.rsplit(": ").next().unwrap_or_default().split(", ");
@@ -445,7 +445,7 @@ impl Counts {
                 "statements" => counts.statements = number,
                 "false" => counts.false_count = number,
                 "coarse" => counts.coarse = number,
-                "refused by the rule of the holes" => counts.refused = number,
+                "hole over a change" | "holes over a change" | "similar pair at one place" | "similar pairs at one place" => counts.refused += number,
                 _ => {}
             }
             counts

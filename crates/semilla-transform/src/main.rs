@@ -269,10 +269,11 @@ impl Command {
         Ok(accepted)
     }
 
-    /// The count of the answers that are no coarse answer: the false statements, the errors of
-    /// the intent file, and the files that differ.
+    /// The count of the answers that are not on a true statement: the false statements, the
+    /// errors of the intent file, and the files that differ.
     fn faults(verdict: &Verdict) -> usize {
-        verdict.answers().iter().filter(|answer| !answer.contains("COARSE: it")).count()
+        let head = |answer: &&String| answer.lines().next().unwrap_or_default().contains(": true at ");
+        verdict.answers().iter().filter(|answer| !head(answer)).count()
     }
 
     /// The check, and the measure of a file whose result equals the new tree.
