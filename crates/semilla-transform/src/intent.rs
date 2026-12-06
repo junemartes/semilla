@@ -436,13 +436,13 @@ pub(crate) const HOLE_KIND: &str = "$";
 pub(crate) const KINDS: &[&str] = &[
     "fn", "struct", "enum", "union", "trait", "mod", "const", "static", "type", "macro", "impl",
 ];
+/// The kinds of a member of an item: `remove`, `rename`, and `doc` name a variant or a field
+/// by its kind and name (`remove variant A`, `rename field f => g`, `doc field f`).
+pub(crate) const MEMBER_KINDS: &[&str] = &["variant", "field"];
 /// The kinds of a scope below an item, only after `in`: a `let` statement by its pattern
 /// (`let known`, `let { (a, b) }`), a statement by its first tokens (`stmt { self.check(…) }`),
 /// a match arm by its pattern (`arm { Carry::None }`), and a `use` item by the start of its
 /// tree (`use a`, `use { a::{B, C} }`).
-/// The kinds of a member of an item: `remove`, `rename`, and `doc` name a variant or a field
-/// by its kind and name (`remove variant A`, `rename field f => g`, `doc field f`).
-pub(crate) const MEMBER_KINDS: &[&str] = &["variant", "field"];
 pub(crate) const LOCAL_KINDS: &[&str] = &["let", "stmt", "arm", "use"];
 
 type Parsed<T> = Result<(T, usize), String>;
