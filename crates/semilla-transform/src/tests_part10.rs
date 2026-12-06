@@ -93,19 +93,3 @@ fn an_anchor_that_leaves_out_a_visibility_names_it() {
     case("add fn grow after { fn snap … }").not_equal("the node starts with `pub(crate)`");
     case("add fn grow after { pub(crate) fn snap … }").equal();
 }
-
-/// An equal element in code that an extract carries to a new item: the finer form is the
-/// statement with a hole for it, and the hint does not ask for an `add` of the new item.
-#[test]
-fn a_coarse_statement_in_an_extract_shows_a_hole_for_the_equal_element() {
-    let case = |intent| Case {
-        old: "fn a(v: &[u32]) -> u32 {\n    let k = 3;\n    v.iter().map(|pairs| pairs + k).sum()\n}\n",
-        new: "fn a(v: &[u32]) -> u32 {\n    let k = 3;\n    view(v, k)\n}\n\nfn view(v: &[u32], k: u32) -> u32 {\n    v.iter().map(|pairs| pairs * k).sum()\n}\n",
-        intent,
-    };
-    let (text, _) = case("move { v.iter().map(…).sum() } => { view(v, k) } to fn view after { fn a … } {\n    replace { |pairs| pairs + k } => { |pairs| pairs * k }\n}").check();
-    assert!(text.contains("replace { |$keep1| pairs + k } => { |$keep1| pairs * k }"), "{text}");
-    assert!(!text.contains("add fn view"), "{text}");
-    // Control: the form that the hint shows is accepted.
-    case("move { v.iter().map(…).sum() } => { view(v, k) } to fn view after { fn a … } {\n    replace { |$keep1| pairs + k } => { |$keep1| pairs * k }\n}").equal();
-}

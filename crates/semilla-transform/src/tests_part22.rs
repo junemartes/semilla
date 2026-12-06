@@ -16,7 +16,7 @@ fn new_code_before_a_hole_takes_the_new_code_up_to_the_image_of_the_hole() {
         new,
         intent: LOOP_INTENT,
     }
-    .equal();
+    .refused("HOLE: a hole of the statement holds code that changes");
     // Control: the new code before the hole is empty.
     let new = "fn f() {\n    let cases = [1, 2];\n    for x in cases {\n        g(x);\n        h(x);\n    }\n}\n";
     Case {
@@ -24,11 +24,11 @@ fn new_code_before_a_hole_takes_the_new_code_up_to_the_image_of_the_hole() {
         new,
         intent: LOOP_INTENT,
     }
-    .equal();
+    .refused("HOLE: a hole of the statement holds code that changes");
     // Control: new code after the hole.
     let new = "fn f() {\n    let cases = [1, 2];\n    for x in cases {\n        g(x);\n        h(x);\n        w(x);\n    }\n}\n";
     let intent = "in fn f { replace { let again = |x: u8| { $..undo }; … again(2); } => { let cases = …; for x in cases { $..undo … } } }";
-    Case { old: LOOP_OLD, new, intent }.equal();
+    Case { old: LOOP_OLD, new, intent }.refused("HOLE: a hole of the statement holds code that changes");
 }
 
 const FILES_OLD: &str = "pub struct Files;\n\npub fn run(n: u8) -> Vec<u8> {\n    let a = n + 1;\n    let v = { vec![a] };\n    v\n}\n";
@@ -113,11 +113,11 @@ fn an_added_node_under_the_end_comment_of_the_element_before_takes_no_copy_of_it
     }
     .equal();
     // Control: the element before goes away with its comment, so the added node takes its own.
-    let new = "fn f() {\n    // C\n    x();\n    b();\n}\n";
+    let new = "fn f() {\n    // C\n    wide_call(7, 8);\n    b();\n}\n";
     Case {
         old,
         new,
-        intent: "in fn f { remove { a(); } add { x(); } }",
+        intent: "in fn f { remove { a(); } add { wide_call(7, 8); } }",
     }
     .equal();
     // Control: the new tree has the comment two times.
@@ -142,11 +142,11 @@ const CHAIN_OLD: &str = "fn f(a: &str, b: bool) -> bool {\n    a.contains(\"x\")
 
 #[test]
 fn a_pattern_with_an_end_run_fits_the_whole_chain_of_its_operator() {
-    let new = "fn f(a: &str, b: bool) -> bool {\n    a.contains(\"y\")\n}\n";
+    let new = "fn f(a: &str, b: bool) -> bool {\n    (a.contains(\"y\") && b && a.len() > 2)\n}\n";
     Case {
         old: CHAIN_OLD,
         new,
-        intent: "replace { a.contains(\"x\") && … } => { a.contains(\"y\") }",
+        intent: "replace { a.contains(\"x\") && … } => { (a.contains(\"y\") && …) }",
     }
     .equal();
     // Control: a pattern with no run names the part of the chain.
@@ -159,11 +159,11 @@ fn a_pattern_with_an_end_run_fits_the_whole_chain_of_its_operator() {
     .equal();
     // Control: a chain of a different operator around it is no chain of `&&`.
     let old = "fn f(a: &str, b: bool) -> bool {\n    b || a.contains(\"x\") && b\n}\n";
-    let new = "fn f(a: &str, b: bool) -> bool {\n    b || a.is_empty()\n}\n";
+    let new = "fn f(a: &str, b: bool) -> bool {\n    b || (a.is_empty() && b)\n}\n";
     Case {
         old,
         new,
-        intent: "replace { a.contains(\"x\") && … } => { a.is_empty() }",
+        intent: "replace { a.contains(\"x\") && … } => { (a.is_empty() && …) }",
     }
     .equal();
 }

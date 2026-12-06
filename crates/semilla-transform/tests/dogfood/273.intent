@@ -20,8 +20,7 @@ step "The rename statement takes the kinds field, variant, and local, and each p
             add { NameUse::Field => kind == "field" }
             add { NameUse::Shorthand { local: false } => kind == "field" || NameUse::Plain.fits(kind, method) }
             in arm { NameUse::Import } { replace { true } => { !NameUse::BOUND.contains(&kind) } }
-            remove { NameUse::Local => false }
-            add { NameUse::Label => false } after { NameUse::Import => true }
+            replace { NameUse::Local } => { NameUse::Label }
             in arm { NameUse::Plain } { replace { kind != "mod" && kind != "macro" } => { !["mod", "macro", "field", "local"].contains(&kind) } }
         }
         in fn name_use {

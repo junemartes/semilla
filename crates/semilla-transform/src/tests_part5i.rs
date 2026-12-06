@@ -163,6 +163,6 @@ fn the_inner_statements_of_a_run_move_find_their_place() {
         intent,
     };
     case("move { pub struct A; … pub trait T { … } } to after { pub fn w() {} } { add fn n  replace { 1 } => { 2 } }").equal();
-    case("move { pub struct A; … pub trait T { … } } to after { pub fn w() {} } { add fn n  replace fn y }").not_equal("COARSE");
+    case("move { pub struct A; … pub trait T { … } } to after { pub fn w() {} } { add fn n  replace fn y }").refused("SIMILAR: the added fn y");
     case("move { pub struct A; … pub trait T { … } } to after { pub fn w() {} } { replace { 1 } => { 2 } }").not_equal("DIFFERS");
 }

@@ -1,0 +1,63 @@
+note: a hole of a statement with two sides holds code that changes: the step is rejected, and the answer names the statement, its intent line, and the changed lines under the hole
+must_match: statement 1 \(intent line 2\) replace: true at
+must_match: HOLE: a hole of the statement holds code that changes: old "src/lib.rs" line 6
+must_match: result: HOLE: 1 statements, 0 false, 2 holes over a change;
+exit: 1
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn g(a: u32, k: u32) -> u32 {
+    a + k
+}
+
+pub fn f(a: u32) -> u32 {
+    let b = g(a, 2);
+    b
+}
+=== new src/lib.rs
+pub fn g(a: u32, k: u32) -> u32 {
+    a + k
+}
+
+pub fn f(a: u32) -> u32 {
+    let b = g(a, 3);
+    b
+}
+=== new .semilla/intent/step.intent
+step "Raise the second argument of the call in f." {
+    replace { let b = …; } => { let b = …; }
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: HOLE: 1 statements, 0 false, 2 holes over a change; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  statement 1 (intent line 2) replace: true at "src/lib.rs" line 6
+      HOLE: a hole of the statement holds code that changes: old "src/lib.rs" line 6: `g ( a , 2 )`, new "src/lib.rs" line 6: `g ( a , 3 )`; a hole is context, the code under it stays; write the change, and keep a named hole for the code that stays (`refine` or `convert` writes the form when the tool has one)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Raise the second argument of the call in f."
+  [1] replace { let b = …; } => { let b = …; }  (changed -1 +1)
+
+step "Raise the second argument of the call in f."
+  [1] replace { let b = …; } => { let b = …; }
+      src/lib.rs:6 -> 6 fn f
+      -    6  let b = g(a, 2);
+      +    6  let b = g(a, 3);
+
+not stored: the check of the intent file does not give `EQUAL`; correct the intent file or the code, then run the same command again: semilla step "the change"

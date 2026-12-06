@@ -51,48 +51,6 @@ fn a_declaration_takes_the_body_of_an_impl_method() {
     .equal();
 }
 
-#[test]
-fn a_declaration_takes_a_body_only_from_a_move_and_only_in_a_trait() {
-    // Control: the remove alone leaves the declaration with no body.
-    decl(DECL_STAYS, "remove fn a in impl { S for u8 }").not_equal("DIFFERS");
-    // Control: a `replace` of the declaration writes the old statements again: coarse.
-    decl(DECL_STAYS, "replace fn a in trait S\nremove fn a in impl { S for u8 }").not_equal("COARSE");
-    // Control: a fn of an impl with the head of a trait declaration is no declaration.
-    let old = "pub trait T {\n    fn g(&self);\n}\n\npub struct K;\n\nfn f() {\n    a(1, 2, 3);\n}\n";
-    let new =
-        "pub trait T {\n    fn g(&self);\n}\n\npub struct K;\n\nfn f() {}\n\nimpl T for K {\n    fn g(&self) {\n        a(1, 2, 3);\n    }\n}\n";
-    Case {
-        old,
-        new,
-        intent: "add impl { T for K }\nmove { a(1, 2, 3); } to fn g in impl { T for K }",
-    }
-    .equal();
-}
-
-const COPY_OLD: &str = "pub struct K;\n\nimpl K {\n    /// Gets the level.\n    pub fn level<'a>(&self, x: &'a u8) -> u8 {\n        let y = g(x);\n        y + 1\n    }\n}\n";
-const COPY_NEW: &str = "pub struct K;\n\nimpl K {\n    /// Gets the level.\n    pub fn level<'a>(&self, x: &'a u8) -> u8 {\n        let y = g(x);\n        y + 1\n    }\n\n    /// Gets the raw level.\n    pub fn raw_level<'a, 'b>(&self, x: &'a u8, _z: &'b u8) -> u8 {\n        let y = h(x);\n        y + 1\n    }\n}\n";
-
-fn copy(intent: &'static str) -> Case {
-    Case {
-        old: COPY_OLD,
-        new: COPY_NEW,
-        intent,
-    }
-}
-
-#[test]
-fn the_inner_statements_of_a_copy_change_the_copy() {
-    copy("copy fn level to raw_level {\n    doc fn raw_level\n    add { 'b }\n    add { _z: &'b u8 }\n    rename g => h\n}").equal();
-    copy("copy fn level to raw_level {\n    doc fn level\n    add { 'b }\n    add { _z: &'b u8 }\n    rewrite { g(x) } => { h(x) }\n}").equal();
-    // A replace of the head writes the new name; it is coarse, as each replace with equal parts.
-    copy("copy fn level to raw_level {\n    doc fn raw_level\n    replace { pub fn level<'a>(&self, x: &'a u8) -> u8 } => { pub fn raw_level<'a, 'b>(&self, x: &'a u8, _z: &'b u8) -> u8 }\n    rename g => h\n}")
-        .not_equal("COARSE");
-    // Controls: a doc of a different item, and an edit that is missing.
-    copy("copy fn level to raw_level {\n    doc fn other\n    add { 'b }\n    add { _z: &'b u8 }\n    rename g => h\n}")
-        .not_equal("the old tree has no fn `other` in the scope");
-    copy("copy fn level to raw_level {\n    doc fn raw_level\n    add { 'b }\n    add { _z: &'b u8 }\n}").not_equal("DIFFERS");
-}
-
 const LET_OLD: &str = "#[test]\nfn t() {\n    let a = level(3, 4);\n    let b = other(5);\n    assert_eq!(a, 7);\n    assert!(b > 2);\n}\n";
 const LET_NEW: &str = "#[test]\nfn t() {\n    assert_eq!(level(3, 4), 7);\n    assert!(other(5) > 2);\n}\n";
 

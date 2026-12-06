@@ -87,30 +87,6 @@ fn a_moved_run_that_a_new_node_splits_names_the_split() {
 }
 
 #[test]
-fn two_nested_conditions_that_merge_are_one_replace_with_holes() {
-    let old = "fn f(joins: bool, e: Option<u8>) {\n    if joins {\n        if let Some(v) = e {\n            g(v);\n        }\n        return;\n    }\n    k();\n}\n";
-    let new = "fn f(joins: bool, e: Option<u8>) {\n    if let (true, Some(v)) = (joins, e) {\n        g(v);\n        return;\n    }\n    k();\n}\n";
-    let intent = "replace { if $j { if let $p = $e { $..b } $r } } => { if let (true, $p) = ($j, $e) { $..b $r } }";
-    Case { old, new, intent }.equal();
-    let trees = Trees::of(old, new);
-    let pairs = trees.mapping(intent).check().pairs().unwrap_or_default();
-    let kind = |label: &str| {
-        pairs
-            .iter()
-            .find(|pair| pair.new.first().is_some_and(|place| place.label == label))
-            .map(|pair| pair.kind)
-    };
-    // B goes one level up: moved by the statement of its hole; `return;` stays at its depth: kept.
-    assert_eq!(
-        (kind("stmt `g(v);`"), kind("stmt `return;`")),
-        (Some(PairKind::Moved), Some(PairKind::Kept))
-    );
-    // Negative: `return;` written on the two sides with no hole is coarse.
-    let written = "replace { if $j { if let $p = $e { $..b } return; } } => { if let (true, $p) = ($j, $e) { $..b return; } }";
-    Case { old, new, intent: written }.not_equal("COARSE");
-}
-
-#[test]
 fn an_expression_that_stays_inside_a_new_outer_expression_is_a_hole() {
     let old = "fn f(a: String, b: String, c: String) -> (String, String) {\n    let s = a + &b + &c;\n    s\n}\n";
     let new = "fn f(a: String, b: String, c: String) -> (String, String) {\n    let s = (a + &b, c);\n    s\n}\n";

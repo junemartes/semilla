@@ -54,15 +54,22 @@ fn long_fn(name: &str, count: usize) -> String {
     format!("fn {name}() {{\n{body}}}\n")
 }
 
+/// A function of `count` lines of calls: less than half of its tokens are in a function of
+/// [`long_fn`].
+fn long_calls(name: &str, count: usize) -> String {
+    let body = (0..count).fold(String::new(), |text, k| text + &format!("    w({k});\n"));
+    format!("fn {name}() {{\n{body}}}\n")
+}
+
 #[test]
 fn each_line_of_a_new_function_prints_and_a_removed_one_folds_above_the_limit() {
     let lib = Lib::of(
         &format!("fn a() {{}}\n{}", long_fn("gone", 50)),
-        &format!("fn a() {{}}\n{}", long_fn("made", 50)),
+        &format!("fn a() {{}}\n{}", long_calls("made", 50)),
     );
     let intent = "step \"s\" {\n    remove fn gone\n    add fn made\n}\n";
     let view = lib.view(intent, ViewFold::Removed);
-    assert!(view.contains("+   52      let v49 = 49;"), "{view}");
+    assert!(view.contains("+   52      w(49);"), "{view}");
     assert!(!view.contains("more lines\n"), "{view}");
     assert!(view.contains("more removed lines (`review --full` prints them)"), "{view}");
     let full = lib.view(intent, ViewFold::Carried);

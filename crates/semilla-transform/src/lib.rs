@@ -139,8 +139,6 @@ mod tests_part30;
 #[cfg(test)]
 mod tests_part31;
 #[cfg(test)]
-mod tests_part31b;
-#[cfg(test)]
 mod tests_part32;
 #[cfg(test)]
 mod tests_part33;
@@ -215,7 +213,7 @@ mod viewtext;
 mod viewunit;
 mod visowner;
 
-pub use convert::{Converted, IntentSize};
+pub use convert::{Converted, IntentSize, TRIAL_SECONDS};
 pub use files::Files;
 pub use holes::HoleOverChange;
 pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};
@@ -275,4 +273,10 @@ mod tests_part45c;
 mod tests_part45d;
 #[cfg(test)]
 mod tests_part45e;
+#[cfg(test)]
+mod tests_part46;
+#[cfg(test)]
+mod tests_part46b;
+#[cfg(test)]
+mod tests_part46c;
 pub use notes::{Note, NoteRule};

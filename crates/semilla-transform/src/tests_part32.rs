@@ -39,19 +39,6 @@ impl Lib {
         assert!(report.contains("result: EQUAL") && !report.contains("COARSE"), "{report}");
     }
 
-    /// The refined text of a coarse file; the check accepts it.
-    fn refined(&self, text: &str) -> String {
-        let verdict = Mapping {
-            old: &self.old,
-            new: &self.new,
-            text,
-        }
-        .check();
-        let refined = verdict.refined().unwrap_or_else(|| panic!("no refined text: {}", verdict.report()));
-        self.equal(&refined);
-        refined
-    }
-
     /// Asserts that the check does not accept `text`, and returns the report.
     fn differs(&self, text: &str) -> String {
         let report = self.report(text);
@@ -133,39 +120,6 @@ fn doc_in_a_move_skips_a_new_item_of_the_old_name() {
         "struct C;\nstruct F;\nimpl C {\n    /// x\n    fn m() {}\n}\nimpl F {\n    /// b\n    fn r() {}\n    fn s() {}\n}\n",
     );
     lib.equal("step \"s\" {\n    move { fn m … } to before { fn s … } {\n        rename fn m => r\n        doc fn m\n    }\n    add { /// x\n fn m() {} }\n}\n");
-}
-
-/// A hole that carries an old node to a place where it equals a different old element that
-/// the statement removes: the statement does not write the node again, so it is not coarse.
-#[test]
-fn a_hole_carries_a_node_equal_to_a_removed_one() {
-    let lib = Lib::of("fn f() {\n    s();\n    s();\n    t();\n}\n", "fn f() {\n    s();\n    t();\n}\n");
-    lib.equal("in fn f { replace { s(); $u:stmt } => { $u } }\n");
-    let report = lib.differs("in fn f { replace { s(); s(); } => { s(); } }\n");
-    assert!(report.contains("keep: old line 2 = new line 2: `s();`"), "{report}");
-}
-
-/// An equal element on a line that holds its text twice: the answer gives the two columns.
-#[test]
-fn a_keep_line_gives_columns_for_a_twice_text() {
-    let lib = Lib::of("fn f() { s(); t(); s(); }\n", "fn f() { s(); u(); s(); }\n");
-    let report = lib.differs("in fn f { replace { s(); t(); s(); } => { s(); u(); s(); } }\n");
-    assert!(
-        report.contains("keep: old line 1 = new line 1: `s();` (old column 10, new column 10)"),
-        "{report}"
-    );
-}
-
-/// `refine` writes the form that writes the fewest old tokens again: the `remove` of the type
-/// of a `let` whose value a different statement changes, not a `replace` of the whole `let`.
-#[test]
-fn refine_writes_the_smallest_form() {
-    let lib = Lib::of(
-        "fn f() -> u8 {\n    let k: u8 = a();\n    k\n}\n",
-        "fn f() -> u8 {\n    let k = b();\n    k\n}\n",
-    );
-    let refined = lib.refined("in fn f {\n    replace { k: u8 } => { k }\n    replace { a() } => { b() }\n}\n");
-    assert!(refined.contains("remove { : u8 }") && !refined.contains("$keep"), "{refined}");
 }
 
 /// The count of the old tokens that a statement writes again: holes and `…` do not count.

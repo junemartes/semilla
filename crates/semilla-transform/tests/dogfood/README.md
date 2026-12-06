@@ -111,7 +111,10 @@ The test runs `list.tsv` with the runner and prints the result line of each row,
 `view=off`. Each row
 must pass. A failure names the pull request and its reason: the result line of `check` and
 the first false or coarse answer, a pair with no statement, the origin property that fails,
-or the `map:` line of a map that is not full. The time limit of a row is 300 seconds.
+or the `map:` line of a map that is not full. The time limit of a row in the test is 900
+seconds: the CI runs the test in a debug build, about six times slower than a release build.
+The limit ends a hang and does not measure speed. The command `set` keeps its default limit
+of 300 seconds.
 
 - `SEMILLA_DOGFOOD_GIT_DIR`: the git folder. Else the `.git` folder of the workspace root.
 - `SEMILLA_DOGFOOD=required`: a missing commit (no git folder, or a commit that is not in it)

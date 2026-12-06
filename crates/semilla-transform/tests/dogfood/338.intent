@@ -1,0 +1,299 @@
+step "The check finds each hole over a change: a hole of a statement with two sides that holds code that goes or comes; the map line counts these holes." {
+    file "crates/semilla-transform/src/holes.rs" {
+        add { //! - A HOLE OVER A CHANGE of a statement with two sides (`replace`, `rewrite`, `wrap`, an
+            //!   extract, `move { … } => { … } to let`) is a run of the tokens of one side under a hole that
+            //!   holds a token that the local diff does not pair: code that goes or comes under the hole.
+            //!   Each other hole is context: its code is equal on the two sides. A token that a different
+            //!   statement makes or removes is a token of that statement, so the test is on the composition.
+        }
+        in struct Local {
+            add { pub(crate) over: Vec<HoleOverChange> }
+            add { pub(crate) changed: Vec<(bool, At)> }
+        }
+        // The public record of one hole over a change: its statement, side, size, and place.
+        add struct HoleOverChange
+        in fn of in impl { Mixed } {
+            replace { Vec<Local> } => { &[Local] }
+            replace { into_iter } => { iter }
+            rewrite { holes: $m } => { holes: $m.clone() }
+        }
+        in fn local {
+            add { let sided = stmt.op.two_sided(); }
+            add { local.changed.extend(site.unpaired()); }
+            // For a statement with two sides, each hole of a site that holds unpaired code is a hole over a change.
+            add { if let Some(kind) = sided { … } }
+        }
+        // The new tokens of an extract outside its call sites: the new item or `let` that it names is no hole.
+        add fn named_new
+        add { pub(crate) } before { fn new_bounds … }
+        // The kind of a statement with two sides, or `None`.
+        add impl { Op }
+        add fn unpaired
+        add fn over_holes
+        add fn over_side
+        add { pub(crate) } before { type Ref = (String, usize); }
+        add { pub(crate) } before { fn els … }
+        add { pub(crate) } before { fn covered … }
+        add { pub(crate) } before { fn top … }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        // Records the token ranges that the holes of OLD bind at one site of a statement that writes its NEW in full.
+        add fn record_holes
+    }
+    file "crates/semilla-transform/src/extract.rs" {
+        add { self.record_holes(id, &place.file, &found.site); }
+    }
+    file "crates/semilla-transform/src/letx.rs" {
+        add { for f in &found { self.record_holes(id, &place.file, &f.site); } }
+    }
+    file "crates/semilla-transform/src/stmttokens.rs" {
+        text "(`Map::repeats`)." => "(`Map::repeats`). A `wrap`, an extract, and a\n//!   `move … to let` record the holes of their OLD; their NEW is written in full."
+    }
+    file "crates/semilla-transform/src/mapcount.rs" {
+        add { pub over: usize }
+        in fn line {
+            text "in the middle{none}; the map is" => "in the middle{none}; {} holes over a change; the map is"
+            add { self.over } before { if self.full() { "full" } else { "not full" } }
+        }
+        add { over: self.over + other.over }
+        add { count.over += local.over.len(); }
+    }
+}
+
+step "The converter writes a proved form for each statement with a hole over a change; its proof replaces the old trial of the exact forms." {
+    doc file "crates/semilla-transform/src/convert.rs"
+    file "crates/semilla-transform/src/convert.rs" {
+        // The uses, the two switches `REFUSE_HOLE_OVER_CHANGE` and `REFUSE_SIMILAR_WHOLE` (both false), `SIMILAR_PERCENT` (50), and `SHOWN`.
+        add { use std::cell::Cell; … use crate::intent::{Entry, Op, Parser, Stmt}; }
+        add { use crate::sitepairs::Piece; … const SHOWN: usize = 2; }
+        add { pub(crate) type Lines = (String, usize, usize); }
+        add { pub(crate) struct SiteForm … pub(crate) struct SiteCode }
+    }
+    file "crates/semilla-transform/src/holeforms.rs" {
+        move { const FORM_ROUNDS: usize = 8; } to file "crates/semilla-transform/src/convert.rs" {
+            text "the trial of an exact form" => "the trial of a form"
+        }
+        move { type Form = ((usize, usize), String); } to file "crates/semilla-transform/src/convert.rs" {
+            add { pub(crate) } before { type Form }
+            text "An exact form" => "A form"
+        }
+        in use crate::coarse { add { Forms } after { Finer } }
+        add { use crate::convert::{Converted, Form, Proof}; }
+        // The import of `Refine` goes with the trial of the forms.
+        move { use crate::refine::Refine; } to file "crates/semilla-transform/src/convert.rs"
+        add { use crate::pattern::Pattern; }
+        in struct MixedAnswers {
+            add { pub(crate) converted: Vec<Converted> }
+        }
+        in fn mixed_answers {
+            replace { forms: bool } => { wanted: Forms }
+            add { let forms = matches!(wanted, Forms::Refine | Forms::Rounds); } before { let mut out = MixedAnswers { … }; }
+            add { converted: Vec::new() }
+            move { let found = crate::holes::Mixed::of(locals); } to before { let spans … } {
+                replace { locals } => { &locals }
+            }
+            remove { if found.is_empty() { return out; } }
+            move { let trials = Cell::new(0); } to after { Entry::stmts(&checked.entries, &mut all); }
+            add { let switches = wanted != Forms::Trial; }
+            // Only `refine`, or the check with the switch on, converts the statements.
+            add { let (converted, answers) = … ; }
+            add { out.converted = answers; }
+            replace { self.accepted_forms(&written, &trials) } => { self.proved_forms((&written, &[]), &Proof::of(&locals, &all, self.text), &trials).0.into_iter().map(|(form, _)| form).collect() }
+            // A converted form goes in only for a statement with no exact form of a mixed hole.
+            add { let taken: std::collections::BTreeSet<(usize, usize)> = … ; out.forms.extend(converted.into_iter().filter(|(span, _)| !taken.contains(span))); }
+        }
+        remove fn accepted_forms
+        remove fn accepts
+    }
+    file "crates/semilla-transform/src/coarse.rs" {
+        add { pub(crate) converted: Vec<crate::convert::Converted> }
+        // The forms that one run of the check tries: a trial, the check, `refine`, and a later round of `refine`.
+        add enum Forms
+        in fn run {
+            text "with `forms` (the command" => "with [`Forms::Refine`] (the command"
+            replace { false } => { Forms::Check }
+        }
+        in fn run_with {
+            doc fn run_with
+            replace { bool } => { Forms }
+            in let mixed { add { mut } before { mixed } }
+            add { checked.converted = std::mem::take(&mut mixed.converted); }
+        }
+        add { converted: Vec::new() }
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        in fn check_forms {
+            text "in `README.md`): `refine` writes the accepted forms." => "in `README.md`) and the converted form of each\n/// statement with a hole over a change (see \"The converter\"): `refine` writes the accepted\n/// forms."
+        }
+        in fn check_forms {
+            move { let (old, new) = Narrow … Verdict { … } } => { self.check_as(crate::coarse::Forms::Refine) } to fn check_as in impl { Mapping<'a> } {
+                replace { true } => { forms }
+            }
+        }
+        // The check of `refine` after its first round: no converted form.
+        add fn check_rounds
+        add fn converted
+    }
+}
+
+step "The text of a form uses `Pattern::side_block`, and the new text of a site holds the plain comments that the statement makes." {
+    file "crates/semilla-transform/src/pattern.rs" {
+        // The block `{ CODE }` of a statement side; a `//` comment at the end puts the close brace on the next line.
+        add fn side_block
+    }
+    file "crates/semilla-transform/src/holeforms.rs" {
+        in fn form {
+            rewrite { crate::pattern::Pattern::side_text } => { Pattern::side_block }
+            in let new_text { replace { made } => { (stmt.id, made) } }
+            text "replace {{ {old} }} => {{ {} }}" => "replace {old} => {}"
+            text "add {{ {} }}{anchor}" => "add {}{anchor}"
+            text "remove {{ {old} }}{}" => "remove {old}{}"
+            in arm { (Op::Remove { keep_comment, .. }, Some(old), _) } {
+                replace { { Some($e) } } => { Some($e) }
+            }
+        }
+        doc fn new_range
+        add { pub(crate) } before { fn new_range … }
+        in fn new_range {
+            replace { made: &[At] } => { (stmt, made): (usize, &[At]) }
+            replace { src.tokens.text } => { self.source(false, &file)?.tokens.text }
+        }
+        move { let map = &self.pairs.map; … let (start, end) = src.tokens.bytes(lo, hi + 1); } => { let (file, start, end) = self.new_span(old, (stmt, made))?; } to fn new_span in impl { StmtTokens<'_> } {
+            add { let (start, end) = self.made_comments(file, (lo, hi), stmt).fold((start, end), |(start, end), (a, b)| (start.min(a), end.max(b))); Some((file.clone(), start, end)) }
+        }
+        // The byte ranges of the plain comments that the statement makes next to the new range.
+        add fn made_comments
+    }
+}
+
+step "Two switches that are off can refuse a statement with a `HOLE:` or a `SIMILAR:` answer; no answer of the check changes." {
+    file "crates/semilla-transform/src/check.rs" {
+        add { pub(crate) refused: &'a std::collections::BTreeMap<usize, Vec<String>> }
+        in fn text in impl { Report<'_> } {
+            add { let other = self.refused.values().flatten().next().and_then(|line| line.split(':').next()); }
+            in let verdict {
+                add { other } after { refused }
+                in arm { (true, true, 0) } {
+                    replace { ($keep1, $keep2, $keep3) } => { ($keep1, $keep2, $keep3, None) }
+                }
+                add { (true, true, 0, Some(word)) => word } after { (true, true, 0) => "EQUAL" }
+                in arm { (true, true, _) } { add { _ } after { _ } }
+                in arm { (true, false, _) } { add { _ } after { _ } }
+            }
+            add { let mixed = match self.refused.len() … let refused = refused + self.refused.len(); }
+        }
+        in fn stmt_line {
+            add { self.refused.get(&stmt.id).into_iter().flatten().for_each(|line| { … }); }
+        }
+    }
+    file "crates/semilla-transform/src/holeforms.rs" {
+        in struct MixedAnswers {
+            add { pub(crate) refused: BTreeMap<usize, Vec<String>> }
+        }
+        in fn mixed_answers {
+            add { refused: BTreeMap::new() }
+            add { if switches { out.refused = stmt_tokens.refusals((&locals, &answers), &sides); } }
+        }
+    }
+    file "crates/semilla-transform/src/coarse.rs" {
+        in fn run_with {
+            wrap { !coarse && mixed.answers.is_empty() } => { … && mixed.refused.is_empty() }
+            in stmt { if !coarse … } {
+                add { checked.applies += mixed.trials; checked.refined = mixed.forms; } before { return checked; }
+            }
+            add { refused: &mixed.refused }
+        }
+        in fn plain_as {
+            add { refused: &BTreeMap::new() }
+        }
+    }
+}
+
+step "The similarity of a whole thing and the restated form of a similar pair are new measures." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        // `sibling_nodes`, `outer`, `slot`, `list_run`, `same_slot`: the neighbor nodes of a run, a list run, and two nodes in the same slot of a parent.
+        add { pub(crate) fn sibling_nodes … pub(crate) fn same_slot }
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        add fn similar
+        add fn restated
+        add fn stmt_tokens
+    }
+}
+
+step "The binary gets the commands `holes`, `similar`, `convert`, and `restate`, and `Verdict` gets the methods that they use." {
+    file "crates/semilla-transform/src/mapping.rs" {
+        add fn holes_over_change
+    }
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod convert; }
+        add { mod restate; }
+        add { mod similar; }
+        add { mod sitepairs; }
+        add { pub use convert::{Converted, IntentSize}; }
+        add { pub use holes::HoleOverChange; }
+        add { pub use restate::{Restated, TextEdit}; }
+        add { pub use similar::{CLASSES, Candidate, Similar}; }
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        add { //! - `holes OLD_DIR NEW_DIR FILE` prints each hole over a change of a file whose result equals
+            //!   the new tree (see "A hole is context" in `README.md`), then their count.
+            //! - `similar OLD_DIR NEW_DIR FILE` prints, for each whole thing that a statement of a file
+            //!   whose result equals the new tree adds or removes, its best candidate in the other tree in
+            //!   three classes and the group of its kind (see "The similarity by place" in `README.md`).
+            //! - `convert OLD_DIR NEW_DIR FILE OUT` prints the answer of the converter for each statement
+            //!   with a hole over a change (see "The converter" in `README.md`), runs `refine` with OUT,
+            //!   and prints the size of the file before and after.
+            //! - `restate OLD_DIR NEW_DIR FILE OUT [KEYS]` prints one line for each pair of similar whole
+            //!   things above the limit of each class and writes the trial file `OUT/K.intent` with the
+            //!   restated form of pair K (see "The similarity by place" in `README.md`). With KEYS (a comma
+            //!   list of pairs), it also writes `OUT/loop.intent` with the forms of those pairs together.
+        }
+        in use semilla_transform { add { Restated } after { Mapping } }
+        add { keys: Option<String> }
+        in fn parse {
+            text "origins|notes OLD_DIR" => "origins|notes|holes|similar OLD_DIR"
+            text "[OUT] | spike-transform origin" => "[OUT] | spike-transform convert OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin"
+            add { | "holes" | "similar" } after { "notes" }
+            wrap { name == "refine" } => { … || name == "convert" || name == "restate" }
+            add { [name, old, new, intent, out, keys] if name == "restate" => … }
+        }
+        in fn new in impl { Command } {
+            add { keys: None }
+        }
+        in fn run in impl { Command } {
+            add { "holes" => Ok(Command::holes(&mapping.check())), … "restate" => self.restate(&mapping.check(), &text), }
+            add { "convert" => self.convert((&old, &new), text), }
+        }
+        in fn refine {
+            move { Mapping { old, new, text: &text } } => { mapping } to let mapping
+            wrap { Mapping { old, new, text: &text }.check_forms() } => { if rounds == 0 { … } else { mapping.check_rounds() } }
+            // `convert` prints the answer of the converter for each statement in the first round.
+            add { if rounds == 0 && self.name == "convert" { … } }
+        }
+        add fn convert
+        add fn holes
+        add fn similar
+        add fn restate
+    }
+}
+
+step "New modules hold the converter, the pieces of a site, the similarity, and the restated forms." {
+    add file "crates/semilla-transform/src/sitepairs.rs"
+    add file "crates/semilla-transform/src/similar.rs"
+    add file "crates/semilla-transform/src/restate.rs"
+}
+
+step "New tests, Part 45 of the README, and two rows of the name lists document and test the change." {
+    add file "crates/semilla-transform/src/tests_part45.rs"
+    add file "crates/semilla-transform/src/tests_part45b.rs"
+    add file "crates/semilla-transform/src/tests_part45c.rs"
+    add file "crates/semilla-transform/src/tests_part45d.rs"
+    add file "crates/semilla-transform/src/tests_part45e.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        // The test modules `tests_part45`, `tests_part45b`, `tests_part45c`, `tests_part45d`, `tests_part45e`.
+        add { #[cfg(test)] mod tests_part45; … mod tests_part45e; }
+    }
+    file "crates/semilla-transform/README.md" changed
+    file "docs/name-lists.md" changed
+}

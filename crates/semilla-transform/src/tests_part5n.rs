@@ -40,7 +40,7 @@ fn a_pattern_token_fits_only_a_whole_token_of_the_tree() {
         new: JOIN_NEW,
         intent: "rewrite { $a:tt m.data } => { m }",
     }
-    .equal();
+    .refused("HOLE: a hole of the statement holds code that changes: old \"src/lib.rs\" line 7: `&`");
 }
 
 /// `>>` that ends two generic lists is two tokens of the tree, in code and in a macro input.

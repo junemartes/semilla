@@ -137,7 +137,7 @@ step "The braces of a `use` group follow the count of the leaves of the result a
             replace { other.text_range() } => { leaf.text_range() }
             // `outside` gives the parts of a byte range that no removed cut takes: `cuts` are those parts on the two sides of the leaf.
             add { let close = … let cuts = … ; } after { let range = other.text_range(); }
-            replace { plain.then_some(…) } => { Source::plain_leaf(leaf).then(|| cuts.collect()) }
+            replace { plain.then_some([(open.0, usize::from(range.start())), (usize::from(range.end()), close.1)]) } => { Source::plain_leaf(leaf).then(|| cuts.collect()) }
         }
 
     }

@@ -63,7 +63,11 @@ step "A new form `move { EXPR } => { USE } to let NAME` moves an expression into
         add { ExtractLet { … } }
         add { | Op::ExtractLet { inner, .. } } after { Op::Extract { inner, .. } }
         // The form `move { E } => { U } to let N` fits each of the four sites of `self.word(next, "to")?` in `fn move_op`, so this edit is a `replace`.
-        replace { let (item, next) = self.scoped(self.word(next, "to")?)?; } => { let to = self.word(next, "to")?; if self.is(to, "let") { … } let (item, next) = self.scoped(to)?; }
+        replace { let (item, next) = self.scoped(self.word(next, "to")?)?; } => { let to = self.word(next, "to")?;
+        if self.is(to, "let") {
+            return self.move_to_let(old, call, to + 1);
+        }
+        let (item, next) = self.scoped(to)?; }
         add fn move_to_let
     }
     file "crates/semilla-transform/src/ops.rs" {
@@ -81,7 +85,35 @@ step "An `add` whose sites are all inside an item that a different statement add
         add fn stated_by_parent
         move { let Some((new, scope)) = self.src(place, Side::New) else { return false }; … .any(|item| { … }) } => { self.new_item_of(place, found).is_some() } to fn new_item_of in impl { Eval<'_> } {
             replace { let Some((new, scope)) = self.src(place, Side::New) else { return false }; } => { let (new, scope) = self.src(place, Side::New)?; }
-            rewrite { $r.any($c) } => { $r.find($c).map(|item| match item.kind { … }) }
+            replace { ItemScope::all(new)
+            .into_iter()
+            .filter(|item| inside(&item.node) && scope.holds(item.range(new)))
+            .any(|item| {
+                let name = ScopeName {
+                    kind: item.kind.to_string(),
+                    name: item.name.clone(),
+                    within: Vec::new(),
+                    pick: crate::renames::Pick::Any,
+                };
+                let made = (name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name));
+                self.trees.made_items.contains(&made) && Eval::items(old, &place.old, &name).is_empty()
+            }) } => { ItemScope::all(new)
+            .into_iter()
+            .filter(|item| inside(&item.node) && scope.holds(item.range(new)))
+            .find(|item| {
+                let name = ScopeName {
+                    kind: item.kind.to_string(),
+                    name: item.name.clone(),
+                    within: Vec::new(),
+                    pick: crate::renames::Pick::Any,
+                };
+                let made = (name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name));
+                self.trees.made_items.contains(&made) && Eval::items(old, &place.old, &name).is_empty()
+            })
+            .map(|item| match item.kind {
+                "impl" => format!("impl {{ {} }}", item.name.trim()),
+                kind => format!("{kind} {}", item.name.trim()),
+            }) }
         }
     }
     file "crates/semilla-transform/src/place.rs" {
@@ -119,7 +151,9 @@ step "The tests follow the new rule, with a helper that prints the measure and a
     }
     file "crates/semilla-transform/src/tests_part5f.rs" {
         in fn a_call_that_takes_the_body_of_a_removed_function_is_coarse_with_an_inline {
-            replace { case($s).not_equal($m); } => { let (text, accepted) = case($s).measured(); }
+            replace { case("replace { shift(g); } => { g.level *= 3; g.level += 4; }\nremove fn shift").not_equal(
+                "a finer form (the check accepts it in place of this statement, and with no statement 2):\n        inline fn shift into { shift(g); }\n",
+            ); } => { let (text, accepted) = case("replace { shift(g); } => { g.level *= 3; g.level += 4; }\nremove fn shift").measured(); }
             add comment "// The statements of the body under two statements are a note; the inline says the move." before { case("replace { shift(g); } => { g.level *= 3; g.level += 4; }\nremove fn shift").not_equal(…); }
             add { assert!(accepted && text.contains("possibly moved"), "{text}"); }
         }

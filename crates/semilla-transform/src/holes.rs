@@ -1,5 +1,5 @@
-//! The local diff of each site of a statement and the rule of the mixed holes (see "The full
-//! map" and "The mixed holes" in `README.md`).
+//! The local diff of each site of a statement and the class of each hole (see "A hole is
+//! context" in `README.md`).
 //!
 //! - A SITE of a statement is one edit of it in the old tree, with the new code between the
 //!   images of the kept old tokens next to the edit. O is the list of the old tokens that the
@@ -8,62 +8,32 @@
 //! - The LOCAL DIFF of a site is one longest common run of the texts of O and N. A run of the
 //!   changed tokens of one side that can move between equal places takes the first place (the
 //!   place of the run, then one token back, one token on, two back, ...) where it is a whole
-//!   node of the tree, with or without a `,` at one end; with no such place, the run stays.
-//! - A HOLE is a run of the tokens of one side that the text of the statement does not write.
-//! - A list element (`elems.rs`) is UNDER THE HOLES of a site when each of its tokens is under a
-//!   hole. The TOP LISTS of a side are the lists of the elements under the holes whose parent
-//!   element is not under the holes; the top lists of the two sides pair by one longest common
-//!   run of the kinds of their list nodes.
-//! - In two paired lists, one longest common run of the texts of the elements gives the KEPT
-//!   elements. One old and one new element of the same kind between two kept neighbors (or at
-//!   one end) are a PAIR: their child lists pair as the top lists do.
-//! - A site is MIXED when a paired list holds a kept element and an element that is not kept,
-//!   or when a pair holds a kept element. A token never counts alone: an element is the unit.
+//!   node of the tree, with or without a `,` at one end; with no such place, the run stays. The
+//!   local diff gives the counts of the `map:` line and the changed tokens of the proof of a
+//!   form; it does not decide the class of a hole.
 //! - The CONTEXT of a site is the kept tokens of the local diff from its first position on and
 //!   back from its last position. A kept pair outside a hole between them is written again in
 //!   the MIDDLE.
-//! - A HOLE OVER A CHANGE of a statement with two sides (`replace`, `rewrite`, `wrap`, an
-//!   extract, `move { … } => { … } to let`) is a run of the tokens of one side under a hole that
-//!   holds a token that the local diff does not pair: code that goes or comes under the hole.
-//!   Each other hole is context: its code is equal on the two sides. A token that a different
-//!   statement makes or removes is a token of that statement, so the test is on the composition.
+//! - The CLASS of a hole of a statement with two sides (`replace`, `rewrite`, `wrap`, an
+//!   extract, `move { … } => { … } to let`) comes from the ranges of its match (`SiteHoles`):
+//!   the k-th run `…` of OLD and the k-th run `…` of NEW at a site are one hole. Its code is the
+//!   code in its range that the statement removes (OLD) or makes (NEW); a token that a different
+//!   statement changes is a token of that statement, so the test is on the composition. A hole
+//!   is context when its code is equal on the two sides, else it is a HOLE OVER A CHANGE. A run
+//!   with no partner, and a named hole of OLD that NEW does not use, hold code that changes. A
+//!   named hole that NEW uses carries its code: it is context.
 
 use std::collections::{BTreeMap, BTreeSet};
-
-use semilla_syntax::rs::SyntaxKind;
 
 use crate::elems::Els;
 use crate::intent::{Entry, Op, Parser, Stmt};
 use crate::mapcount::Sides;
 use crate::stmttokens::{Align, At, StmtTokens};
 
-/// The holes of one side of a site that hold a list element that stays and one that changes.
-#[derive(Clone, Debug)]
-pub(crate) struct MixedHole {
-    /// True for the holes of the old side.
-    pub(crate) old: bool,
-    /// The count of the list elements under the holes that change at the deepest paired level.
-    pub(crate) changed: usize,
-    /// The count of the tokens under the holes.
-    pub(crate) tokens: usize,
-    /// The file, the first line, and the last line (from 1) of each list element that stays.
-    pub(crate) kept: Vec<(String, usize, usize)>,
-    /// The kind and the line of each list element that changes.
-    pub(crate) elements: Vec<(String, usize)>,
-}
-
-/// A statement with a mixed hole.
-#[derive(Clone, Debug)]
-pub(crate) struct Mixed {
-    pub(crate) stmt: usize,
-    pub(crate) holes: Vec<MixedHole>,
-}
-
 /// The counts of the local diffs of one statement.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Local {
     pub(crate) stmt: usize,
-    pub(crate) mixed: Vec<MixedHole>,
     /// The kept pairs with both tokens under a hole.
     pub(crate) in_holes: usize,
     /// The kept pairs of the context.
@@ -92,12 +62,11 @@ pub struct HoleOverChange {
     pub changed: usize,
     /// The file and the line (from 1) of the first token under the hole.
     pub at: (String, usize),
+    /// The first and the last line (from 1) of the code under the hole.
+    pub lines: (usize, usize),
     /// The texts of the tokens under the hole, joined by a space.
     pub text: String,
 }
-
-/// The texts of the elements that a report names.
-const SHOWN: usize = 3;
 
 impl StmtTokens<'_> {
     /// The local diffs of each statement, in the order of the intent file.
@@ -113,20 +82,6 @@ impl StmtTokens<'_> {
             .map(|stmt| {
                 let many = counts.get(&stmt.id).is_some_and(|count| *count > 1);
                 self.local(stmt, (made.get(&stmt.id).unwrap_or(&none), removed.get(&stmt.id).unwrap_or(&none)), many)
-            })
-            .collect()
-    }
-}
-
-impl Mixed {
-    /// The statements with a mixed hole of a list of local diffs.
-    pub(crate) fn of(locals: &[Local]) -> Vec<Mixed> {
-        locals
-            .iter()
-            .filter(|local| !local.mixed.is_empty())
-            .map(|local| Mixed {
-                stmt: local.stmt,
-                holes: local.mixed.clone(),
             })
             .collect()
     }
@@ -158,57 +113,90 @@ impl StmtTokens<'_> {
             };
             site.diff();
             local.changed.extend(site.unpaired());
-            if let Some(kind) = sided {
-                // A later use of one named hole in NEW is a copy of the old code under that
-                // hole: the code stays, so the hole is context.
-                let repeats = site.new.iter().filter(|at| self.pairs.map.repeats.contains(*at)).cloned();
-                let named: BTreeSet<At> = self.named_new(stmt, &site.new).into_iter().chain(repeats).collect();
-                local.over.extend(site.over_holes((stmt.id, kind), &named));
-            }
             site.add_to(&mut local);
+        }
+        if let Some(kind) = sided {
+            local.over = self.over_holes((stmt.id, kind), (made, removed));
         }
         local
     }
 
-    /// The made tokens of an extract outside its call sites (the new code between the images
-    /// of the old tokens next to an edit that removes old code): the new item or the new `let`
-    /// that the statement names; they are no hole of its text. Empty for each other statement.
-    fn named_new(&self, stmt: &Stmt, new: &[At]) -> BTreeSet<At> {
-        if !matches!(stmt.op, Op::Extract { .. } | Op::ExtractLet { .. }) {
-            return BTreeSet::new();
-        }
-        let map = &self.pairs.map;
-        let calls: Vec<(String, usize, usize)> = map
-            .edits
-            .iter()
-            .filter_map(|(file, edits)| Some((file, edits, map.old.get(file)?)))
-            .flat_map(|(file, edits, src)| {
-                let mine = edits.iter().filter(|edit| edit.2 == stmt.id && edit.0 < edit.1);
-                mine.map(|edit| src.tokens.range_of(edit.0, edit.1)).map(move |range| (file, range))
-            })
-            .filter_map(|(file, range)| self.new_bounds(file, range))
+    /// The holes over a change of a statement with two sides, from the ranges of its match: at
+    /// each site, the k-th run `…` of OLD and the k-th run `…` of NEW are one hole. The code
+    /// under a hole is the code in its range that the statement removes (OLD) or makes (NEW): a
+    /// token that a different statement changes is a token of that statement. A hole is context
+    /// when its code is equal on the two sides. A run with no partner on the other side and a
+    /// named hole of OLD whose code goes (NEW does not use it) hold code that changes.
+    /// A site of the statement inside a different site of it (`rewrite { f($a) } => { g($a) }`
+    /// over `f(f(1))`) changes its own tokens: they are no code under a hole of the outer site.
+    fn over_holes(&self, (stmt, kind): (usize, &str), (made, removed): (&[At], &[At])) -> Vec<HoleOverChange> {
+        let edits = self.edit_ranges(stmt);
+        let nested = edits.iter().filter(|(file, lo, hi)| {
+            let outer = |(to, a, b): &&(&String, usize, usize)| to == file && a <= lo && hi <= b && (a, b) != (lo, hi);
+            edits.iter().any(|other| outer(&other))
+        });
+        let nested: Vec<Nested> = nested
+            .map(|(file, lo, hi)| ((*file).clone(), *lo, *hi, self.new_bounds(file, (*lo, *hi))))
             .collect();
-        let in_call = |(file, i): &At| calls.iter().any(|(to, a, b)| to == file && a <= i && i < b);
-        new.iter().filter(|at| !in_call(at)).cloned().collect()
+        // A later place of a name that occurs again in OLD is a test of equal code: the code
+        // there and each site in it are no code under a hole.
+        let records: Vec<&crate::trace::SiteHoles> = self.pairs.map.holes.iter().filter(|holes| holes.stmt == stmt).collect();
+        let again: Vec<(&String, usize, usize)> = (records.iter())
+            .flat_map(|holes| {
+                let first = |range: &&(usize, usize)| holes.old_runs.contains(range) || holes.old_named.contains(range);
+                holes
+                    .old
+                    .1
+                    .iter()
+                    .filter(move |range| !first(range))
+                    .map(|(lo, hi)| (&holes.old.0, *lo, *hi))
+            })
+            .collect();
+        let in_again = |(file, i): &&At| again.iter().any(|(to, lo, hi)| *to == file && lo <= i && i < hi);
+        let inner_old = |at: &&At| in_again(at) || nested.iter().any(|(to, lo, hi, _)| to == &at.0 && *lo <= at.1 && at.1 < *hi);
+        let inner_new = |(file, i): &&At| (nested.iter().filter_map(|(.., new)| new.as_ref())).any(|(to, lo, hi)| to == file && lo <= i && i < hi);
+        let mine: (BTreeSet<&At>, BTreeSet<&At>) = (
+            removed.iter().filter(|at| !inner_old(at)).collect(),
+            made.iter().filter(|at| !inner_new(at)).collect(),
+        );
+        let holes = records.iter().flat_map(|holes| holes.pairs(&mine));
+        holes.flat_map(|pair| self.hole_over_change((stmt, kind), &pair)).collect()
+    }
+
+    /// The sides of one hole that hold code that changes: none when the code under the hole is
+    /// equal on the two sides. The count `changed` of a side is its tokens with no partner in one
+    /// longest common run of the two sides.
+    fn hole_over_change(&self, (stmt, kind): (usize, &str), (old, new): &(Vec<At>, Vec<At>)) -> Vec<HoleOverChange> {
+        let texts = |is_old: bool, side: &[At]| -> Vec<&str> { side.iter().map(|at| self.text_of(is_old, at)).collect() };
+        let (old_texts, new_texts) = (texts(true, old), texts(false, new));
+        if old_texts == new_texts {
+            return Vec::new();
+        }
+        let pairs = Align::pairs(&new_texts, &old_texts);
+        let side = |is_old: bool, all: &[At], texts: &[&str]| {
+            let changed = all.len() - pairs.len();
+            (changed > 0).then(|| HoleOverChange {
+                stmt,
+                kind: kind.to_string(),
+                old: is_old,
+                tokens: all.len(),
+                changed,
+                at: self.line_of(is_old, &all[0]),
+                lines: (self.line_of(is_old, &all[0]).1, self.line_of(is_old, &all[all.len() - 1]).1),
+                text: texts.join(" "),
+            })
+        };
+        [side(true, old, &old_texts), side(false, new, &new_texts)]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     /// The sites of a statement: the removed tokens of each edit and the made tokens between
     /// the images of the kept tokens next to it. A statement with one edit or none has one
     /// site; the tokens of no edit form one more site.
     fn sites(&self, id: usize, (made, removed): (&[At], &[At])) -> Vec<(Vec<At>, Vec<At>)> {
-        let map = &self.pairs.map;
-        let edits: Vec<(&String, usize, usize)> = map
-            .edits
-            .iter()
-            .filter_map(|(file, edits)| Some((file, edits, map.old.get(file)?)))
-            .flat_map(|(file, edits, src)| {
-                let mine = edits.iter().filter(move |edit| edit.2 == id);
-                mine.map(move |edit| {
-                    let (lo, hi) = src.tokens.range_of(edit.0, edit.1);
-                    (file, lo, hi)
-                })
-            })
-            .collect();
+        let edits = self.edit_ranges(id);
         if edits.len() < 2 {
             return vec![(removed.to_vec(), made.to_vec())];
         }
@@ -234,6 +222,22 @@ impl StmtTokens<'_> {
         sites
     }
 
+    /// The old file and the token range of each edit of a statement.
+    fn edit_ranges(&self, id: usize) -> Vec<(&String, usize, usize)> {
+        let map = &self.pairs.map;
+        map.edits
+            .iter()
+            .filter_map(|(file, edits)| Some((file, edits, map.old.get(file)?)))
+            .flat_map(|(file, edits, src)| {
+                let mine = edits.iter().filter(move |edit| edit.2 == id);
+                mine.map(move |edit| {
+                    let (lo, hi) = src.tokens.range_of(edit.0, edit.1);
+                    (file, lo, hi)
+                })
+            })
+            .collect()
+    }
+
     /// The new file and the token range between the images of the kept old tokens before and
     /// after an old token range.
     pub(crate) fn new_bounds(&self, file: &str, (lo, hi): (usize, usize)) -> Option<(String, usize, usize)> {
@@ -246,6 +250,29 @@ impl StmtTokens<'_> {
             (None, Some((to, b))) => Some((to, 0, b)),
             (None, None) => None,
         }
+    }
+}
+
+impl crate::trace::SiteHoles {
+    /// The holes of the site as the tokens under them on the two sides: the k-th run `…` of
+    /// OLD with the k-th run `…` of NEW, each run with no partner, and the first binding of each
+    /// named hole of OLD.
+    /// A token is under a hole only when the statement removes it (OLD) or makes it (NEW): `mine`.
+    fn pairs(&self, (removed, made): &(BTreeSet<&At>, BTreeSet<&At>)) -> Vec<(Vec<At>, Vec<At>)> {
+        let under = |file: &str, set: &BTreeSet<&At>, range: Option<&(usize, usize)>| -> Vec<At> {
+            let tokens = range.map_or(0..0, |(lo, hi)| *lo..*hi).map(|i| (file.to_string(), i));
+            tokens.filter(|at| set.contains(at)).collect()
+        };
+        let (old_file, new_file) = (self.old.0.as_str(), self.new.as_ref().map_or("", |(file, _)| file.as_str()));
+        let count = self.old_runs.len().max(self.new_runs.len());
+        let runs = (0..count).map(|k| {
+            (
+                under(old_file, removed, self.old_runs.get(k)),
+                under(new_file, made, self.new_runs.get(k)),
+            )
+        });
+        let named = self.old_named.iter().map(|range| (under(old_file, removed, Some(range)), Vec::new()));
+        runs.chain(named).collect()
     }
 }
 
@@ -359,51 +386,7 @@ impl Site<'_, '_> {
         node(*first, last + 1) || (comma(last) && node(*first, last)) || (comma(*first) && node(first + 1, last + 1))
     }
 
-    /// The holes over a change of the site: each run of the tokens of one side under a hole
-    /// that holds a token that the local diff does not pair.
-    /// The tokens of `named` are no hole over a change: the statement names the thing that
-    /// holds them, or they are a later use of a named hole.
-    fn over_holes(&self, stmt: (usize, &str), named: &BTreeSet<At>) -> Vec<HoleOverChange> {
-        [true, false].into_iter().flat_map(|old| self.over_side(stmt, old, named)).collect()
-    }
-
-    fn over_side(&self, (stmt, kind): (usize, &str), old: bool, named: &BTreeSet<At>) -> Vec<HoleOverChange> {
-        let (side, written) = if old {
-            (&self.old, &self.written.1)
-        } else {
-            (&self.new, &self.written.0)
-        };
-        let paired: BTreeSet<usize> = self.pairs.iter().map(|pair| if old { pair.1 } else { pair.0 }).collect();
-        let runs =
-            (0..side.len())
-                .filter(|k| !written[*k] && (old || !named.contains(&side[*k])))
-                .fold(Vec::new(), |mut runs: Vec<(usize, usize)>, k| {
-                    match runs.last_mut() {
-                        Some(run) if run.1 == k => run.1 = k + 1,
-                        _ => runs.push((k, k + 1)),
-                    }
-                    runs
-                });
-        let stmt_tokens = self.stmt_tokens;
-        runs.into_iter()
-            .map(|(lo, hi)| (lo, hi, (lo..hi).filter(|k| !paired.contains(k)).count()))
-            .filter(|(_, _, changed)| *changed > 0)
-            .map(|(lo, hi, changed)| {
-                let texts: Vec<&str> = side[lo..hi].iter().map(|at| stmt_tokens.text_of(old, at)).collect();
-                HoleOverChange {
-                    stmt,
-                    kind: kind.to_string(),
-                    old,
-                    tokens: hi - lo,
-                    changed,
-                    at: stmt_tokens.line_of(old, &side[lo]),
-                    text: texts.join(" "),
-                }
-            })
-            .collect()
-    }
-
-    /// Adds the counts and the mixed holes of the site to the statement.
+    /// Adds the counts of the site to the statement.
     fn add_to(&self, local: &mut Local) {
         let prefix = self.pairs.iter().enumerate().take_while(|(k, pair)| **pair == (*k, *k)).count();
         let (n, o) = (self.new.len(), self.old.len());
@@ -424,169 +407,15 @@ impl Site<'_, '_> {
                 local.middle += 1;
             }
         });
-        let stmt_tokens = self.stmt_tokens;
-        let under = |old: bool| stmt_tokens.lists(old, &stmt_tokens.covered(old, &self.hole_tokens(old)));
-        let mut lists = Lists::default();
-        self.pair_lists((under(true), under(false)), &mut lists);
-        if lists.mixed {
-            local
-                .mixed
-                .extend([true, false].into_iter().filter_map(|old| self.mixed_hole(old, &lists)));
-        }
-    }
-
-    /// The tokens of one side under a hole: the tokens that the text of the statement does not
-    /// write.
-    fn under(&self, old: bool) -> Vec<At> {
-        let (side, written) = if old {
-            (&self.old, &self.written.1)
-        } else {
-            (&self.new, &self.written.0)
-        };
-        side.iter()
-            .zip(written)
-            .filter(|(_, written)| !**written)
-            .map(|(at, _)| at.clone())
-            .collect()
-    }
-
-    /// The tokens of one side under a hole, with each `,` between them or right after the last
-    /// one that is no token of the site (a trailing `,` that does not count): a `,` follows its
-    /// list element.
-    fn hole_tokens(&self, old: bool) -> Vec<At> {
-        let under = self.under(old);
-        let side: BTreeSet<&At> = if old { self.old.iter().collect() } else { self.new.iter().collect() };
-        let spans = under.iter().fold(BTreeMap::new(), |mut map: BTreeMap<&str, (usize, usize)>, (file, i)| {
-            let span = map.entry(file.as_str()).or_insert((*i, *i));
-            *span = (span.0.min(*i), span.1.max(*i));
-            map
-        });
-        let stmt_tokens = self.stmt_tokens;
-        let comma = |(file, i): &At| {
-            stmt_tokens
-                .source(old, file)
-                .and_then(|src| src.tokens.toks.get(*i))
-                .is_some_and(|tok| tok.text == ",")
-        };
-        let commas = spans
-            .into_iter()
-            .flat_map(|(file, (lo, hi))| (lo..=hi + 1).map(move |i| (file.to_string(), i)));
-        let free: Vec<At> = commas.filter(|at| !side.contains(at) && comma(at)).collect();
-        [under, free].concat()
-    }
-
-    /// Pairs the lists of the two sides by one longest common run of the kinds of their list
-    /// nodes; a list with no partner holds elements that change. True when a paired list holds
-    /// a kept element at a depth.
-    fn pair_lists(&self, (old, new): (Vec<Vec<Ref>>, Vec<Vec<Ref>>), lists: &mut Lists) -> bool {
-        let stmt_tokens = self.stmt_tokens;
-        let kinds = |side: bool, all: &[Vec<Ref>]| -> Vec<String> { all.iter().map(|list| stmt_tokens.list_kind(side, &list[0])).collect() };
-        let (old_kinds, new_kinds) = (kinds(true, &old), kinds(false, &new));
-        let pairs = Align::pairs(&StmtTokens::strs(&new_kinds), &StmtTokens::strs(&old_kinds));
-        let (paired_new, paired_old): (BTreeSet<usize>, BTreeSet<usize>) = pairs.iter().copied().unzip();
-        let alone = |side: bool, all: &[Vec<Ref>], paired: &BTreeSet<usize>| -> Vec<(bool, Ref)> {
-            let lone = all.iter().enumerate().filter(|(k, _)| !paired.contains(k));
-            lone.flat_map(|(_, list)| list.iter().map(move |el| (side, el.clone()))).collect()
-        };
-        lists.changed.extend(alone(true, &old, &paired_old));
-        lists.changed.extend(alone(false, &new, &paired_new));
-        pairs
-            .iter()
-            .map(|(a, b)| self.pair_elements((&old[*b], &new[*a]), lists))
-            .fold(false, |any, kept| any | kept)
-    }
-
-    /// Pairs the elements of two lists: one longest common run of their texts gives the kept
-    /// elements; one old and one new element of the same kind between two kept neighbors (or
-    /// at one end) are a pair, and their child lists pair in turn. The list is mixed when it
-    /// holds a kept element and an element that is not kept, or when a pair holds a kept
-    /// element. True when the list holds a kept element at a depth.
-    fn pair_elements(&self, (old, new): (&[Ref], &[Ref]), lists: &mut Lists) -> bool {
-        let stmt_tokens = self.stmt_tokens;
-        let texts = |side: bool, all: &[Ref]| -> Vec<String> { all.iter().map(|el| stmt_tokens.el_text(side, el)).collect() };
-        let (old_texts, new_texts) = (texts(true, old), texts(false, new));
-        let kept = Align::pairs(&StmtTokens::strs(&new_texts), &StmtTokens::strs(&old_texts));
-        lists
-            .kept
-            .extend(kept.iter().flat_map(|(a, b)| [(true, old[*b].clone()), (false, new[*a].clone())]));
-        let starts = std::iter::once((0, 0)).chain(kept.iter().map(|(a, b)| (a + 1, b + 1)));
-        let ends = kept.iter().copied().chain(std::iter::once((new.len(), old.len())));
-        let inner = starts
-            .zip(ends)
-            .map(|((a0, b0), (a1, b1))| self.gap((&old[b0..b1], &new[a0..a1]), lists))
-            .fold(false, |any, kept| any | kept);
-        let changed = old.len() + new.len() > 2 * kept.len();
-        lists.mixed |= inner || (!kept.is_empty() && changed);
-        inner || !kept.is_empty()
-    }
-
-    /// The elements between two kept neighbors: each one changes; one old and one new element
-    /// of the same kind are a pair. A pair changes as a whole only when no element of its child
-    /// lists changes (then its own tokens change). True when the pair holds a kept element.
-    fn gap(&self, (old, new): (&[Ref], &[Ref]), lists: &mut Lists) -> bool {
-        let stmt_tokens = self.stmt_tokens;
-        let before = lists.changed.len();
-        let kept = match (old, new) {
-            ([a], [b]) if stmt_tokens.el_kind(true, a) == stmt_tokens.el_kind(false, b) => {
-                self.pair_lists((stmt_tokens.child_lists(true, a), stmt_tokens.child_lists(false, b)), lists)
-            }
-            _ => false,
-        };
-        if lists.changed.len() == before {
-            lists.changed.extend(old.iter().map(|el| (true, el.clone())));
-            lists.changed.extend(new.iter().map(|el| (false, el.clone())));
-        }
-        kept
-    }
-
-    /// The mixed hole of one side of a mixed site: its tokens under a hole, the elements that
-    /// stay, and the elements that change.
-    fn mixed_hole(&self, old: bool, lists: &Lists) -> Option<MixedHole> {
-        let under = self.under(old);
-        under.first()?;
-        let stmt_tokens = self.stmt_tokens;
-        let el = |(file, i): &Ref| stmt_tokens.els(old, file).map(|els| &els.list[*i]);
-        let side = |all: &[(bool, Ref)]| -> Vec<Ref> { all.iter().filter(|(side, _)| *side == old).map(|(_, el)| el.clone()).collect() };
-        let changed = side(&lists.changed);
-        let elements = changed
-            .iter()
-            .filter_map(|at| {
-                Some((
-                    StmtTokens::kind_word(el(at)?.kind),
-                    stmt_tokens.line_of(old, &(at.0.clone(), el(at)?.lo)).1,
-                ))
-            })
-            .collect();
-        let kept = side(&lists.kept)
-            .iter()
-            .filter_map(|at| {
-                let (lo, hi) = (el(at)?.lo, el(at)?.hi);
-                let (file, first) = stmt_tokens.line_of(old, &(at.0.clone(), lo));
-                Some((file, first, stmt_tokens.line_of(old, &(at.0.clone(), hi - 1)).1))
-            })
-            .collect();
-        Some(MixedHole {
-            old,
-            changed: changed.len(),
-            tokens: under.len(),
-            kept,
-            elements,
-        })
     }
 }
+
+/// A site of a statement inside a different site of it: its old file and token range, and the
+/// new file and token range of its new code.
+type Nested = (String, usize, usize, Option<(String, usize, usize)>);
 
 /// A list element of one side: its file and its index in the elements of the file.
 pub(crate) type Ref = (String, usize);
-
-/// The elements that the rule of the mixed holes pairs at one site: true for the old side.
-#[derive(Default)]
-struct Lists {
-    changed: Vec<(bool, Ref)>,
-    kept: Vec<(bool, Ref)>,
-    /// True when a list holds a kept element and an element that is not kept, or a pair holds a
-    /// kept element.
-    mixed: bool,
-}
 
 impl StmtTokens<'_> {
     /// The list elements of a file of one side.
@@ -624,124 +453,5 @@ impl StmtTokens<'_> {
     pub(crate) fn top(&self, old: bool, set: &BTreeSet<Ref>) -> Vec<Ref> {
         let parent = |(file, i): &Ref| self.els(old, file).and_then(|els| els.list[*i].parent).map(|p| (file.clone(), p));
         set.iter().filter(|el| parent(el).is_none_or(|p| !set.contains(&p))).cloned().collect()
-    }
-
-    /// The top elements of a set, by list, in the order of the start of the list.
-    fn lists(&self, old: bool, set: &BTreeSet<Ref>) -> Vec<Vec<Ref>> {
-        let top = self.top(old, set);
-        let lists = top.into_iter().fold(BTreeMap::new(), |mut map: BTreeMap<(String, usize), Vec<Ref>>, el| {
-            let list = self.els(old, &el.0).map_or(0, |els| els.list[el.1].list);
-            map.entry((el.0.clone(), list)).or_default().push(el);
-            map
-        });
-        lists.into_values().collect()
-    }
-
-    /// The child lists of an element, in the order of the start of the list.
-    fn child_lists(&self, old: bool, (file, at): &Ref) -> Vec<Vec<Ref>> {
-        let Some(els) = self.els(old, file) else {
-            return Vec::new();
-        };
-        let hi = els.list[*at].hi;
-        let below = els.list.iter().enumerate().skip(at + 1).take_while(|(_, el)| el.lo < hi);
-        let children = below.filter(|(_, el)| el.parent == Some(*at));
-        let lists = children.fold(BTreeMap::new(), |mut map: BTreeMap<usize, Vec<Ref>>, (i, el)| {
-            map.entry(el.list).or_default().push((file.clone(), i));
-            map
-        });
-        lists.into_values().collect()
-    }
-
-    /// The text of an element: its tokens.
-    fn el_text(&self, old: bool, (file, at): &Ref) -> String {
-        let (Some(els), Some(src)) = (self.els(old, file), self.source(old, file)) else {
-            return String::new();
-        };
-        let el = &els.list[*at];
-        let texts: Vec<&str> = src.tokens.toks[el.lo..el.hi].iter().map(|tok| tok.text.as_str()).collect();
-        texts.join(" ")
-    }
-
-    fn el_kind(&self, old: bool, (file, at): &Ref) -> Option<SyntaxKind> {
-        self.els(old, file).map(|els| els.list[*at].kind)
-    }
-
-    /// The kind of the list node of an element (the kind of the element for a doc line).
-    fn list_kind(&self, old: bool, (file, at): &Ref) -> String {
-        let el = self.els(old, file).map(|els| &els.list[*at]);
-        let kind = el.map(|el| {
-            el.node
-                .as_ref()
-                .and_then(semilla_syntax::rs::SyntaxNode::parent)
-                .map_or(el.kind, |list| list.kind())
-        });
-        format!("{kind:?}")
-    }
-
-    fn kind_word(kind: SyntaxKind) -> String {
-        format!("{kind:?}").to_lowercase()
-    }
-
-    fn strs(all: &[String]) -> Vec<&str> {
-        all.iter().map(String::as_str).collect()
-    }
-}
-
-impl Mixed {
-    /// The count of the elements that change under the mixed holes.
-    #[must_use]
-    pub(crate) fn changed(&self) -> usize {
-        self.holes.iter().map(|hole| hole.changed).sum()
-    }
-
-    /// The answer of the check: the elements that stay under the holes, the count of the
-    /// elements that change, and the elements that change under them.
-    #[must_use]
-    pub(crate) fn reason(&self) -> String {
-        let side = |old: bool| {
-            let kept: Vec<&(String, usize, usize)> = self.holes.iter().filter(|hole| hole.old == old).flat_map(|hole| &hole.kept).collect();
-            let word = if old { "old" } else { "new" };
-            let (file, first, last) = kept.first()?;
-            let one_file = kept.iter().all(|(other, _, _)| other == file);
-            let range = |(first, last): (&usize, &usize)| if first == last { first.to_string() } else { format!("{first}-{last}") };
-            let ranges: Vec<String> = kept.iter().take(SHOWN).map(|(_, first, last)| range((first, last))).collect();
-            let more = kept.len().saturating_sub(SHOWN);
-            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-            Some(if one_file && kept.len() == 1 && first == last {
-                format!("{word} \"{file}\" line {first}")
-            } else if one_file {
-                format!("{word} \"{file}\" lines {}{more}", ranges.join(", "))
-            } else {
-                let at: Vec<String> = kept
-                    .iter()
-                    .take(SHOWN)
-                    .map(|(file, first, last)| format!("\"{file}\" {}", range((first, last))))
-                    .collect();
-                format!("{word} {}{more}", at.join(", "))
-            })
-        };
-        let at: Vec<String> = [side(true), side(false)].into_iter().flatten().collect();
-        let mut elements: Vec<String> = self
-            .holes
-            .iter()
-            .flat_map(|hole| {
-                let word = if hole.old { "old" } else { "new" };
-                hole.elements.iter().map(move |(kind, line)| format!("{kind} ({word} line {line})"))
-            })
-            .collect();
-        let more = elements.len().saturating_sub(SHOWN);
-        elements.truncate(SHOWN);
-        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-        format!(
-            "the hole {} holds list elements that stay ({}) and {} list element(s) that change with no statement; it changes: {}{more}",
-            if self.holes.len() > 1 {
-                "of each of its sides"
-            } else {
-                "of the statement"
-            },
-            at.join(", "),
-            self.changed(),
-            elements.join(", ")
-        )
     }
 }

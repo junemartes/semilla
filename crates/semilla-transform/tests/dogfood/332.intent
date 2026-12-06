@@ -34,7 +34,22 @@ step "The MIXED answer names the lines of each list element that stays, not the 
             remove { let first = …; let last = …; }
             // `one_file`: all kept elements are in one file; `range` and `ranges`: "L" or "L-M" for each kept element, at most SHOWN, then "and N more".
             add { let (file, first, last) = kept.first()?; … let more = if more > 0 { … } else { … }; } after { let word = if old { "old" } else { "new" }; }
-            replace { Some(if first.0 == last.0 && first.1 == last.2 { … } else { … }) } => { Some(…) }
+            replace { if first.0 == last.0 && first.1 == last.2 {
+                format!("{word} \"{}\" line {}", first.0, first.1)
+            } else {
+                format!("{word} \"{}\" lines {}-{}", first.0, first.1, last.2.max(first.2))
+            } } => { if one_file && kept.len() == 1 && first == last {
+                format!("{word} \"{file}\" line {first}")
+            } else if one_file {
+                format!("{word} \"{file}\" lines {}{more}", ranges.join(", "))
+            } else {
+                let at: Vec<String> = kept
+                    .iter()
+                    .take(SHOWN)
+                    .map(|(file, first, last)| format!("\"{file}\" {}", range((first, last))))
+                    .collect();
+                format!("{word} {}{more}", at.join(", "))
+            } }
         }
     }
     file "crates/semilla-transform/src/tests_part44.rs" {

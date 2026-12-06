@@ -9,7 +9,8 @@ file: steps with one sentence each, and in each step the statements that change 
 into the new tree. The file maps each changed element of the old tree to its element of the
 new tree. The tool `{BIN}` checks the file. It accepts the file (the last line starts with
 `result: EQUAL`, the exit code is 0) only when each statement is true, the file explains each
-changed file, and no statement is coarse (it pairs more code than what changes).
+changed file, and the file states exactly the diff: no hole over a change, no similar thing
+removed and added in one place, no equal definition removed and added.
 
 ## The inputs
 
@@ -36,18 +37,24 @@ changed file, and no statement is coarse (it pairs more code than what changes).
 2. Write `{W}/v1.intent` by hand: one `step "sentence" { … }` for each idea.
    - Say what really happened: use `move`, `rename`, `inline`, or `copy` for code that moved,
      got a new name, or was copied. Do not write "removed here, added there".
-   - State only the elements that change. Use one `rewrite` with holes for one edit at many
-     sites. A hole or `…` is only for code that stays the same.
-   - Name a node that is new or removed as a whole. Do not paste it.
+   - The written text that differs on the two sides is the change. A hole (`…`, `$x`, `$..x`)
+     is code that stays. Written text that is equal on the two sides is context: allowed.
+     Use one `rewrite` with holes for one edit at many sites.
+   - Name a node that is new or removed as a whole. Do not paste it. A thing that changes in
+     place is a `replace` (or a `rename`), not a `remove` and an `add`.
    - For a new public item, new logic that is the point of the change, or `unsafe` code, say
      in the sentence of the step (or in a `//` comment at the statement) what it does.
    - Each sentence must be true for exactly the statements in its step.
 3. Run `{BIN} check {OLD} {NEW} {W}/vN.intent` with `timeout 300`. Save the output as
-   `{W}/vN.check.txt`. Read each `FALSE` and each `COARSE` answer.
+   `{W}/vN.check.txt`. Read each `FALSE`, `HOLE`, `SIMILAR`, and `COARSE` answer. You need
+   not clear the quality notes (`note:`). For the converted forms of the `HOLE` answers, run
+   `{BIN} convert --seconds 300 {OLD} {NEW} {W}/vN.intent {W}/vN+1.intent`, and read the line
+   of each statement.
 4. Write the next version `vN+1.intent` and run the check again. Keep each version and each
    check output. Stop when the tool accepts the file, or after 20 runs.
 5. When the tool accepts the file, save the output of `pairs` as `pairs.txt`, the output of
-   `lines` as `lines.txt`, and the last 3 lines of `check` as `measure.txt`. Read 20 pairs at
+   `lines` as `lines.txt`, and the result line, the `map:` line, and the measure line of `check`
+   as `measure.txt`. Read 20 pairs at
    random places next to the diff. Write each pair that is wrong or weak in `notes.md`.
 
 ## The rules
@@ -55,13 +62,12 @@ changed file, and no statement is coarse (it pairs more code than what changes).
 - You write each statement yourself. No script generates statements from the diff.
 - Do not read the source of the tool. The guide is all the documentation.
 - Correct or remove a false statement. Never keep a false statement.
-- Make a coarse statement granular by what really happened, not by a smaller `replace` that
-  only passes the rule. Never replace a whole file or a whole large item to pass. If you see
+- Fix a `HOLE`, `SIMILAR`, or `COARSE` answer by what really happened, not by a smaller
+  `replace` that only passes the rule. Never replace a whole file or a whole large item to pass. If you see
   no other way for a part, say so in `notes.md` with the cause.
 - Run only the tool and plain shell tools. No build. No git command that changes something.
-  No network. No subagent. Never `pkill` or `killall`.
-- Run each command in the foreground. Never write a loop that waits.
-- Read long outputs in parts (`tail`, `grep -n -A8 -E 'FALSE|COARSE'`).
+  No network. No subagent. Never `pkill` or `killall`. Never write a loop that waits.
+- Read long outputs in parts (`tail`, `grep -n -A8 -E 'FALSE|HOLE|SIMILAR|COARSE'`).
 - When your context gets short, stop at a saved version and report what is not done. Do not
   rush a file.
 - Use Simplified Technical English.
@@ -83,9 +89,9 @@ read, and each defect of the code of the change that you see as a reviewer.
 
 Give these fields, 45 lines or less:
 
-- diff: the count of the changed lines of the diff;
+- diff: the count of the changed lines of the diff (its `+` and `-` lines, no file headers);
 - runs: the count of runs to an accepted file, or "not accepted" with the exact cause;
-- first run: the count of false, coarse, and mixed answers;
+- first run: the count of false, hole, similar, and coarse answers;
 - last version: the count of steps, of statements, and of lines;
 - map: the `map:` line of the accepted file;
 - measure: the measure line, and the last line of `lines`;

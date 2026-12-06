@@ -350,11 +350,11 @@ mod tests {
         (
             "src/inner.rs",
             r#"pub fn hidden(a: u32) -> u32 {
-    a.checked_sub(1).expect("hidden")
+    a.checked_sub(1).expect("checked")
 }
 
 pub fn low(a: u32) -> u32 {
-    a.checked_div(2).expect("low")
+    a.checked_div(2).expect("checked")
 }
 
 pub fn hidden_two(a: u32) -> u32 {
@@ -367,16 +367,16 @@ pub fn hidden_two(a: u32) -> u32 {
             r#"mod inner;
 
 pub fn area(w: u32, h: u32) -> u32 {
-    w.checked_mul(h).expect("area")
+    w.checked_mul(h).expect("checked")
 }
 
 #[cfg(any(feature = "std", test))]
 pub fn side(a: u32) -> u32 {
-    a.checked_add(1).expect("side")
+    a.checked_add(1).expect("checked")
 }
 
 pub(crate) fn twice(a: u32) -> u32 {
-    a.checked_mul(2).expect("twice")
+    a.checked_mul(2).expect("checked")
 }
 
 #[cfg(test)]
@@ -394,7 +394,7 @@ mod tests {
         ),
     ],
     intent: r#"step "Each `unwrap` gets a message with the name of its function." {
-    rewrite { $a.unwrap() } => { $a.expect(…) }
+    rewrite { $a.unwrap() } => { $a.expect("checked") }
 }
 
 step "side is also built for the tests; two crate-private helpers are new; a test goes away." {
@@ -419,7 +419,7 @@ flags:
 
 contents:
 step "Each `unwrap` gets a message with the name of its function."
-  [1] rewrite { $a.unwrap() } => { $a.expect(…) }  (changed -4 +4)
+  [1] rewrite { $a.unwrap() } => { $a.expect("checked") }  (changed -4 +4)
 step "side is also built for the tests; two crate-private helpers are new; a test goes away."
   [2] rewrite { #[cfg(feature = "std")] } => { #[cfg(any(feature = "std", test))] }  (changed -1 +1)
   [3] add fn twice  (new 3)
@@ -428,19 +428,19 @@ step "side is also built for the tests; two crate-private helpers are new; a tes
   [6] add fn hidden_two  (new 3)
 
 step "Each `unwrap` gets a message with the name of its function."
-  [1] rewrite { $a.unwrap() } => { $a.expect(…) }
+  [1] rewrite { $a.unwrap() } => { $a.expect("checked") }
       src/inner.rs:2 -> 2 fn hidden
       -    2  a.checked_sub(1).unwrap()
-      +    2  a.checked_sub(1).expect("hidden")
+      +    2  a.checked_sub(1).expect("checked")
       src/inner.rs:6 -> 6 fn low
       -    6  a.checked_div(2).unwrap()
-      +    6  a.checked_div(2).expect("low")
+      +    6  a.checked_div(2).expect("checked")
       src/lib.rs:4 -> 4 fn area
       -    4  w.checked_mul(h).unwrap()
-      +    4  w.checked_mul(h).expect("area")
+      +    4  w.checked_mul(h).expect("checked")
       src/lib.rs:9 -> 9 fn side
       -    9  a.checked_add(1).unwrap()
-      +    9  a.checked_add(1).expect("side")
+      +    9  a.checked_add(1).expect("checked")
 
 step "side is also built for the tests; two crate-private helpers are new; a test goes away."
   file "src/lib.rs"
@@ -452,7 +452,7 @@ step "side is also built for the tests; two crate-private helpers are new; a tes
     [3] add fn twice
         + src/lib.rs:12-14 fn twice
         +   12  pub(crate) fn twice(a: u32) -> u32 {
-        +   13      a.checked_mul(2).expect("twice")
+        +   13      a.checked_mul(2).expect("checked")
         +   14  }
     in mod tests
       [4] remove fn side_one

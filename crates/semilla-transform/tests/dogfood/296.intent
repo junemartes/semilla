@@ -229,7 +229,13 @@ step "Each place of a statement prints its changed lines; a place whose changed 
         in fn written in impl { Review<'_> } { in let { mut view } { add { sites: BTreeMap::new() } } }
         in fn stmt in impl { View<'_> } {
             remove { let many = … ; }
-            rewrite { if many { … } else { $e } } => { $e }
+            replace { if many {
+                self.unit(fresh[0], stmt.id, indent);
+                self.sites(&fresh[1..], stmt.id, indent);
+                true
+            } else {
+                fresh.iter().filter(|i| self.unit(**i, stmt.id, indent)).count() > 0
+            } } => { fresh.iter().filter(|i| self.unit(**i, stmt.id, indent)).count() > 0 }
         }
     }
     file "crates/semilla-transform/src/viewlines.rs" {
@@ -271,8 +277,12 @@ step "The property of the view lines gets two parts: no new line folds, and each
         in fn written in impl { Review<'_> } { in let { mut view } { add { folded: Vec::new() } after { signed: Vec::new() } } }
         // The cover reads the whole view, not only its signed lines.
         in impl { Review<'_> } {
-            remove fn signed
-            add fn view
+            text "Each line that the view prints or counts with a `-` or a `+`, with its sign." => "The view with the default folds, as it is written."
+            in fn signed {
+                rename signed => view
+                replace { Vec<(char, Spot)> } => { View<'_> }
+                replace { self.written().signed } => { self.written(ViewFold::default()) }
+            }
         }
     }
     file "crates/semilla-transform/src/viewcover.rs" {

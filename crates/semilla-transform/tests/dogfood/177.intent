@@ -79,7 +79,8 @@ step "The transform library gives the pairs of an accepted file as data, and the
             replace { "  ".repeat(depth) } => { "  ".repeat(pair.depth) }
             replace { if small } => { if pair.small }
             replace { record.stmts.iter().map(usize::to_string) } => { pair.statements.iter().map(|statement| statement.number.to_string()) }
-            rewrite { self.side(&record.$s, $b) } => { PairText::side(&pair.$s) }
+            replace { self.side(&record.old, true) } => { PairText::side(&pair.old) }
+            replace { self.side(&record.new, false) } => { PairText::side(&pair.new) }
         }
         doc fn side in impl { Pairs }
         move { if run.is_empty() … parts.join("; ") } => { PairText::side(&run.iter().map(|at| self.place(at, old)).collect::<Vec<_>>()) } to fn side in impl { PairText } {
@@ -90,7 +91,10 @@ step "The transform library gives the pairs of an accepted file as data, and the
             replace { &self, run: &[At], old: bool } => { run: &[Place] }
             replace { let (Some((file, first)), Some((_, last))) } => { let (Some(first), Some(last)) }
             remove { let (a, b) = …; }
-            replace { let (lo, hi) = …; } => { let (lo, hi) = (first.lines.0, last.lines.1); }
+            replace { (
+                src.tokens.line(src.tokens.toks[a.lo].start),
+                src.tokens.line(src.tokens.toks[b.hi - 1].start),
+            ) } => { (first.lines.0, last.lines.1) }
             replace { els.path(*first) } => { first.path.clone() }
             rewrite { els.list[*$x].label } => { $x.label }
             replace { format!("{file}:{lines} {path}") } => { format!("{}:{lines} {path}", first.file) }

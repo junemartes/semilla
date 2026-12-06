@@ -76,6 +76,14 @@ pub(crate) struct SiteHoles {
     pub(crate) stmt: usize,
     pub(crate) old: (String, Vec<(usize, usize)>),
     pub(crate) new: Option<(String, Vec<(usize, usize)>)>,
+    /// The token ranges of the runs `…` of OLD, in their order.
+    pub(crate) old_runs: Vec<(usize, usize)>,
+    /// The token ranges of the first binding of each named hole of OLD (a later place of a
+    /// name that occurs again is a test of equal code, no hole of its own).
+    pub(crate) old_named: Vec<(usize, usize)>,
+    /// The token ranges of the runs `…` of a NEW that the check reads from the new tree, in
+    /// their order.
+    pub(crate) new_runs: Vec<(usize, usize)>,
 }
 
 /// The trace of the result of one old file.

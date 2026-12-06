@@ -35,7 +35,7 @@ fn an_added_node_with_its_own_comment_leaves_the_old_comment() {
     let new = "mod inner {\n    use std::fmt;\n    // The names.\n    pub fn f() {}\n}\n";
     tree(NAMES, new, "add { use std::fmt; }").equal();
     // Control: a removed owner takes its comment, and the added node has its own.
-    let new = "mod inner {\n    // The names.\n    pub fn g() {}\n}\n";
+    let new = "mod inner {\n    // The names.\n    pub fn g(a: u8) -> u8 {\n        a\n    }\n}\n";
     tree(NAMES, new, "remove fn f\nadd fn g").equal();
 }
 
@@ -165,29 +165,6 @@ fn a_second_equal_statement_can_be_added_alone() {
     .not_equal("FALSE");
 }
 
-#[test]
-fn the_elements_of_a_tuple_and_the_arguments_of_a_call_are_parts_of_an_expression() {
-    // An expression is no list element: the unit is the statement, and it is not coarse.
-    let old = "pub fn f(a: std::ops::Range<usize>, j: u8) -> Option<(usize, u8, u8)> {\n    return Some((a.end - a.start, 1, g(j)));\n}\n";
-    let new = old.replace(", 1, g", ", 0, g");
-    tree(
-        old,
-        &new,
-        "replace { return Some((a.end - a.start, 1, g(j))); } => { return Some((a.end - a.start, 0, g(j))); }",
-    )
-    .equal();
-    // Control: the arguments of a call.
-    let old = "pub fn f(x: u8, y: u8) -> u8 {\n    h(x, 1, y)\n}\n";
-    tree(old, &old.replace("x, 1, y", "x, 0, y"), "replace { h(x, 1, y) } => { h(x, 0, y) }").equal();
-    // Control: the equal parameters of a function are equal list elements.
-    tree(
-        old,
-        &old.replace("y: u8)", "y: u16)"),
-        "replace { fn f(x: u8, y: u8) } => { fn f(x: u8, y: u16) }",
-    )
-    .not_equal("COARSE");
-}
-
 const IMPORTS: &str = "use std::collections::{BTreeMap, BTreeSet};\n\npub fn f() -> usize {\n    BTreeMap::<u8, u8>::new().len() + BTreeSet::<u8>::new().len()\n}\n\npub fn g() -> u8 {\n    1\n}\n";
 
 /// The old file `src/a.rs`, and a new `src/a.rs` with a new file `src/b.rs`.
@@ -233,20 +210,6 @@ fn the_rest_of_a_struct_expression_takes_no_separator_after_it() {
     let old = "pub struct P {\n    pub a: u8,\n    pub b: u8,\n}\n\npub fn g(p: P) -> u8 {\n    let P { a, b: _ } = p;\n    a\n}\n";
     let new = old.replace("let P { a, b: _ }", "let P { a, .. }");
     tree(old, &new, "remove { b: _ }\nadd { .. }").equal();
-}
-
-const CLOSURE: &str = "pub fn g(x: u8) -> u8 {\n    x\n}\n\npub fn f() -> u8 {\n    let c = |a: u8, b: u8| a + b;\n    c(1, 2) + g(1)\n}\n";
-
-#[test]
-fn a_file_that_differs_says_that_its_coarse_check_did_not_run() {
-    let new = CLOSURE.replace("a + b", "a * b").replace("g(1)", "g(3)");
-    let coarse = "replace { |a: u8, b: u8| a + b } => { |a: u8, b: u8| a * b }\nreplace { g(1) } => { g(3) }";
-    tree(CLOSURE, &new, coarse).not_equal("COARSE: it pairs 2 old element(s)");
-    let false_one = "replace { |a: u8, b: u8| a + b } => { |a: u8, b: u8| a * b }\nreplace { g(2) } => { g(3) }";
-    tree(CLOSURE, &new, false_one).not_equal("file \"src/lib.rs\": the coarse check of this file did not run");
-    // Control: a false statement in a file that is still equal keeps the coarse check.
-    let other = "replace { |a: u8, b: u8| a + b } => { |a: u8, b: u8| a * b }\nreplace { g(1) } => { g(3) }\nrename zz => yy";
-    tree(CLOSURE, &new, other).not_equal("COARSE: it pairs 2 old element(s)");
 }
 
 const WRAPPED: &str =

@@ -5,8 +5,8 @@
 //! each site (`holes.rs`) pairs a removed token and a made token that are equal at their place:
 //! a pair under a hole on the two sides is code that stays under the hole (kept); a pair that
 //! the text writes is code written again (context at the start or the end of the site, else in
-//! the middle). A token with none of these answers has no answer. The rule of the mixed holes
-//! (`holes.rs`) works on list elements, not on these pairs.
+//! the middle). A token with none of these answers has no answer. The class of a hole
+//! (`holes.rs`) comes from the ranges of the match, not from these pairs.
 
 use std::collections::BTreeMap;
 
@@ -25,8 +25,6 @@ pub struct MapCount {
     pub added: usize,
     /// The new tokens that a move or a copy carries.
     pub moved: usize,
-    /// The tokens of the two sides under a mixed hole.
-    pub under: usize,
     /// The pairs of the local diffs at the start or at the end of a site.
     pub context: usize,
     /// The pairs of the local diffs in the middle of a site, outside a hole.
@@ -34,17 +32,16 @@ pub struct MapCount {
     /// The tokens with no answer: a new token of no statement, an old token with no image and
     /// no statement.
     pub none: usize,
-    /// The statements with a mixed hole.
-    pub mixed: usize,
     /// The holes over a change of the statements with two sides.
     pub over: usize,
 }
 
 impl MapCount {
-    /// True when each token has exactly one answer and no statement has a mixed hole.
+    /// True when each token has exactly one answer and, with the switch of the answer `HOLE:`
+    /// on, no statement has a hole over a change.
     #[must_use]
     pub fn full(&self) -> bool {
-        self.none == 0 && self.mixed == 0
+        self.none == 0 && (self.over == 0 || !crate::convert::REFUSE_HOLE_OVER_CHANGE)
     }
 
     /// The `map:` line of the check.
@@ -56,16 +53,15 @@ impl MapCount {
             format!("; {} with no answer", self.none)
         };
         format!(
-            "map: {} kept, {} removed, {} added, {} moved; {} under a mixed hole; {} written again by a statement and equal at its place: {} at the start or the end of the statement (context), {} in the middle{none}; {} holes over a change; the map is {}",
+            "map: {} kept, {} removed, {} added, {} moved; {} holes over a change; {} written again by a statement and equal at its place: {} at the start or the end of the statement (context), {} in the middle{none}; the map is {}",
             self.kept,
             self.removed,
             self.added,
             self.moved,
-            self.under,
+            self.over,
             self.context + self.middle,
             self.context,
             self.middle,
-            self.over,
             if self.full() { "full" } else { "not full" }
         )
     }
@@ -78,11 +74,9 @@ impl MapCount {
             removed: self.removed + other.removed,
             added: self.added + other.added,
             moved: self.moved + other.moved,
-            under: self.under + other.under,
             context: self.context + other.context,
             middle: self.middle + other.middle,
             none: self.none + other.none,
-            mixed: self.mixed + other.mixed,
             over: self.over + other.over,
         }
     }
@@ -139,8 +133,6 @@ impl Sides {
             count.removed -= paired;
             count.context += local.context;
             count.middle += local.middle;
-            count.under += local.mixed.iter().map(|hole| hole.tokens).sum::<usize>();
-            count.mixed += usize::from(!local.mixed.is_empty());
             count.over += local.over.len();
         }
         count

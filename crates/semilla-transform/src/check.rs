@@ -225,12 +225,14 @@ pub(crate) struct Report<'a> {
     /// The notes of each statement that is possibly coarse: a unit of a rule that needs a
     /// finer form, with no finer form that the check accepts.
     pub(crate) notes: &'a std::collections::BTreeMap<usize, Vec<String>>,
-    /// The answer of each statement with a mixed hole: a refusal when
-    /// [`crate::holeforms::REFUSE_MIXED`] holds, else a note.
-    pub(crate) mixed: &'a std::collections::BTreeMap<usize, String>,
     /// The answers of the switches of the rule "a hole is context" that are on: each line starts
     /// with `HOLE:` or `SIMILAR:` and refuses its statement.
     pub(crate) refused: &'a std::collections::BTreeMap<usize, Vec<String>>,
+    /// The count of the holes over a change of the statements with a `HOLE:` answer.
+    pub(crate) holes: usize,
+    /// The quality notes of the rule "a hole is context": each line starts with `note:` and
+    /// refuses nothing.
+    pub(crate) quality: &'a std::collections::BTreeMap<usize, Vec<String>>,
 }
 
 impl Report<'_> {
@@ -255,21 +257,16 @@ impl Report<'_> {
             );
         }
         let equal = false_count == 0 && differ == 0 && self.outcome.errors.is_empty();
-        let refused = if crate::holeforms::REFUSE_MIXED { self.mixed.len() } else { 0 };
         let other = self.refused.values().flatten().next().and_then(|line| line.split(':').next());
-        let verdict = match (equal, self.coarse.is_empty(), refused, other) {
+        let verdict = match (equal, self.coarse.is_empty(), other) {
             (false, ..) => "NOT EQUAL",
-            (true, true, 0, None) => "EQUAL",
-            (true, true, 0, Some(word)) => word,
-            (true, true, _, _) => "MIXED",
-            (true, false, _, _) => "COARSE",
+            (true, true, None) => "EQUAL",
+            (true, true, Some(word)) => word,
+            (true, false, _) => "COARSE",
         };
-        let mixed = if refused == 0 { String::new() } else { format!(", {refused} mixed") };
-        let mixed = match self.refused.len() {
-            0 => mixed,
-            count => format!("{mixed}, {count} refused by the rule of the holes"),
-        };
-        let refused = refused + self.refused.len();
+        let pairs = self.refused.values().flatten().filter(|line| line.starts_with("SIMILAR:")).count();
+        let refused = Report::counted(self.holes, "hole over a change", "holes over a change")
+            + &Report::counted(pairs, "similar pair at one place", "similar pairs at one place");
         let units: usize = self.coarse.values().map(Vec::len).sum();
         let coarse = if units == 0 { String::new() } else { format!(", {units} coarse") };
         let notes: usize = self.notes.values().map(Vec::len).sum();
@@ -280,12 +277,21 @@ impl Report<'_> {
         };
         let _ = writeln!(
             out,
-            "result: {verdict}: {} statements, {false_count} false{coarse}{mixed}{notes}; {} errors of the intent file; {differ} files differ",
+            "result: {verdict}: {} statements, {false_count} false{coarse}{refused}{notes}; {} errors of the intent file; {differ} files differ",
             self.outcome.stmts.len(),
             self.outcome.errors.len()
         );
-        let equal = equal && self.coarse.is_empty() && refused == 0;
+        let equal = equal && self.coarse.is_empty() && self.refused.is_empty();
         (out, equal)
+    }
+
+    /// The part `, N WORDS` of the result line, with the singular word for one; empty for 0.
+    fn counted(count: usize, one: &str, many: &str) -> String {
+        match count {
+            0 => String::new(),
+            1 => format!(", 1 {one}"),
+            count => format!(", {count} {many}"),
+        }
     }
 
     fn paths(&self) -> BTreeSet<&String> {
@@ -311,11 +317,8 @@ impl Report<'_> {
         self.notes.get(&stmt.id).into_iter().flatten().for_each(|message| {
             let _ = writeln!(out, "    note: possibly coarse: {message}");
         });
-        if let Some(message) = self.mixed.get(&stmt.id) {
-            let head = if crate::holeforms::REFUSE_MIXED { "MIXED:" } else { "note: mixed hole:" };
-            let _ = writeln!(out, "    {head} {message}");
-        }
-        self.refused.get(&stmt.id).into_iter().flatten().for_each(|line| {
+        let lines = self.refused.get(&stmt.id).into_iter().chain(self.quality.get(&stmt.id));
+        lines.flatten().for_each(|line| {
             let _ = writeln!(out, "    {line}");
         });
         ok

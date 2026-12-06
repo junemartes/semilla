@@ -41,44 +41,6 @@ fn an_equal_function_in_a_new_file_is_the_same_item_at_a_new_place() {
     targets(&old, &new, intent).equal();
 }
 
-const STMT: &str = "let n = text.lines().count() + 1;";
-
-/// A removed file and an added file that hold the statement `STMT`, with a third file.
-fn three(third: (&str, &str), intent: &'static str) -> Tree {
-    let a = format!("pub fn a(text: &str) -> usize {{\n    {STMT}\n    n * 2\n}}\n");
-    let b = format!("pub fn b(text: &str) -> usize {{\n    {STMT}\n    n * 3\n}}\n");
-    let (old_c, new_c) = (third.0.to_string(), third.1.to_string());
-    Tree {
-        old: Box::leak(vec![("src/a.rs", &*Box::leak(a.into())), ("src/c.rs", &*Box::leak(old_c.into()))].into_boxed_slice()),
-        new: Box::leak(vec![("src/b.rs", &*Box::leak(b.into())), ("src/c.rs", &*Box::leak(new_c.into()))].into_boxed_slice()),
-        intent,
-    }
-}
-
-#[test]
-fn an_equal_statement_under_two_statements_is_a_note_in_each_change() {
-    let c = "pub fn c(text: &str) -> usize {\n    text.len()\n}\n";
-    let with: &'static str = Box::leak(format!("pub fn c(text: &str) -> usize {{\n    {STMT}\n    n\n}}\n").into_boxed_str());
-    let files = "remove file \"src/a.rs\"\nadd file \"src/b.rs\"\n";
-    let note = "possibly moved: old src/a.rs:2 = new src/b.rs:2: `let n = text.lines";
-    for (third, intent) in [
-        ((c, c), files),
-        (
-            (c, with),
-            "remove file \"src/a.rs\"\nadd file \"src/b.rs\"\nfile \"src/c.rs\" { replace { { text.len() } } => { { let n = text.lines().count() + 1; n } } }\n",
-        ),
-        ((with, with), files),
-    ] {
-        let (text, accepted) = three(third, intent).measured();
-        assert!(accepted && text.contains(note), "{text}");
-    }
-    // Control: one statement that removes and writes the statement again is coarse.
-    let old = format!("pub fn a(text: &str) -> usize {{\n    {STMT}\n    n * 2\n}}\n");
-    let new = format!("pub fn a(text: &str) -> usize {{\n    if text.is_empty() {{\n        {STMT}\n        return n;\n    }}\n    2\n}}\n");
-    let intent = "replace { let n = text.lines().count() + 1; n * 2 } => { if text.is_empty() { let n = text.lines().count() + 1; return n; } 2 }";
-    tree(&old, &new, intent).not_equal("COARSE");
-}
-
 /// One file in each tree, with an intent file.
 fn tree(old: &str, new: &str, intent: &'static str) -> Tree {
     Tree {

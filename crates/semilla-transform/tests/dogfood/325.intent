@@ -36,7 +36,33 @@ step "A new module gives each graph change of a body to the statements that chan
         add { pub left: Vec<String> }   // the lines that no printed statement shows
         remove { let coded: … ; }
         add { let shown: … let mut rows = Rows { coded: $c, … }; } before { let statements = self.statements … ; } { move { self.pairs.iter().flat_map(|pair| pair.statements.iter().copied()).collect() } to $c }   // `shown`: the printed statements; `places`: the lines of each body; `shares`: the lines of each body, given out one time
-        in let statements { replace { StatementJudgment { … } } => { rows.statement(number) } }
+        in let statements { replace { StatementJudgment {
+    number,
+    code: coded.contains(&number),
+    equal: equal
+        .iter()
+        .filter(|(statements, _)| statements.contains(&number))
+        .map(|(_, line)| line.clone())
+        .collect(),
+    bodies: differences
+        .iter()
+        .filter(|difference| difference.class == CauseClass::Direct && difference.statements.contains(&number))
+        .map(|difference| {
+            let details = flow.get(difference.body.as_str()).map_or(&[][..], |body| body.details.as_slice());
+            // The first detail line repeats the head of the graph line.
+            let more = details.iter().filter(|detail| !difference.line.starts_with(detail.as_str()));
+            std::iter::once(format!("`{}` ({}): {}", difference.shown(), difference.place, difference.line))
+                .chain(more.map(|detail| format!("    {detail}")))
+                .collect::<Vec<String>>()
+                .join("\n")
+        })
+        .collect(),
+    notes: notes
+        .iter()
+        .filter(|(statements, _)| statements.contains(&number))
+        .map(|(_, note)| note.clone())
+        .collect(),
+} } => { rows.statement(number) } }
         add { let left = … ; } after { let statements = self.statements … ; }
         add { left } after { notes: notes.iter().filter(|(statements, _)| statements.is_empty()) … }
         add { out.extend(self.left …); }

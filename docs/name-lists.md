@@ -104,6 +104,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/lex.rs` | `const OPS` | language | the operators of Rust with more than one character (the Rust reference) |
 | `crates/semilla-transform/src/lex.rs` | `fn is_close ")"` | language | the close delimiters of Rust |
 | `crates/semilla-transform/src/main.rs` | `fn parse "check"` | tool | the commands of the binary `spike-transform` (its own options) |
+| `crates/semilla-transform/src/mapping.rs` | `const REFUSALS` | tool | the words of the answers of the own check that refuse a true statement (`COARSE`, `HOLE`, `SIMILAR`) |
 | `crates/semilla-transform/src/pattern.rs` | `fn depth "("` | language | the open delimiters of Rust, for the count of open groups |
 | `crates/semilla-transform/src/pattern.rs` | `fn depth ")"` | language | the close delimiters of Rust, for the count of open groups |
 | `crates/semilla-transform/src/pattern.rs` | `fn input_run "("` | language | the open delimiters and the separators `,` and `|` of Rust, after which an element of a macro input starts |

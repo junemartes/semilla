@@ -74,76 +74,11 @@ fn a_move_out_of_a_replaced_item_with_a_copy_of_that_item_puts_the_node_at_the_t
     case("in fn a { replace { x(); } => { q(); } }\ncopy fn a to b { remove { y(); } }\nmove { y(); } to after { w(); }").equal();
 }
 
-const DOCS_OLD: &str = "/// A.\n/// B.\n/// C.\nfn a() {}\n";
-const DOCS_NEW: &str = "/// A.\n/// B.\n/// C.\nfn a() {}\n\n/// A.\n/// B.\n/// D.\nfn b() {}\n";
-
-#[test]
-fn an_inner_replace_of_the_doc_of_a_copy_with_equal_lines_is_coarse() {
-    let case = |intent| Case {
-        old: DOCS_OLD,
-        new: DOCS_NEW,
-        intent,
-    };
-    case("copy fn a to b {\n    replace { /// A.\n    /// B.\n    /// C.\n    } => { /// A.\n    /// B.\n    /// D.\n    }\n}")
-        .not_equal("COARSE: it pairs 3 old element(s)");
-    case("copy fn a to b {\n    replace { /// C.\n    } => { /// D.\n    }\n}").equal();
-    case("copy fn a to b { text \"C.\" => \"D.\" }").equal();
-    let text = pairs(DOCS_OLD, DOCS_NEW, "copy fn a to b { text \"C.\" => \"D.\" }");
-    assert!(
-        text.contains("copied src/lib.rs:1 fn a > doc `/// A.` -> src/lib.rs:6 fn b > doc `/// A.` by 1"),
-        "{text}"
-    );
-    assert!(
-        text.contains("changed src/lib.rs:3 fn a > doc `/// C.` -> src/lib.rs:8 fn b > doc `/// D.` by 2"),
-        "{text}"
-    );
-}
-
-#[test]
-fn a_text_edit_that_writes_an_equal_line_again_is_coarse_and_adds_no_empty_line() {
-    let case = |intent| Case {
-        old: "/// A.\nfn a() {}\n",
-        new: "/// A.\n///\n/// B.\nfn a() {}\n",
-        intent,
-    };
-    let (text, equal) = case("text \"A.\" => \"A.\\n\\nB.\"").check();
-    assert!(!equal, "{text}");
-    assert!(
-        text.contains("COARSE") && text.contains("keep: old line 1 = new line 1: `/// A.`") && text.contains("doc fn a"),
-        "{text}"
-    );
-    assert!(!text.contains("DIFFERS"), "{text}");
-    case("doc fn a").equal();
-    case("add { ///\n/// B.\n} after { /// A.\n}").equal();
-    Case {
-        old: "/// A.\nfn a() {}\n",
-        new: "/// C.\nfn a() {}\n",
-        intent: "text \"A.\" => \"C.\"",
-    }
-    .equal();
-}
-
-const RUNS_OLD: &str = "/// A.\n///\n/// B.\n/// C.\n/// D.\nfn f() {}\n";
-const RUNS_NEW: &str = "/// A.\n/// B.\n/// C.\n///\n/// E.\nfn f() {}\n";
-
-#[test]
-fn a_unit_of_one_statement_never_crosses_a_kept_element() {
-    let case = |intent| Case {
-        old: RUNS_OLD,
-        new: RUNS_NEW,
-        intent,
-    };
-    case("doc fn f").equal();
-    case("in fn f {\n    remove { ///\n    }\n    replace { /// D.\n    } => { ///\n    /// E.\n    }\n}").equal();
-    case("replace { /// C.\n/// D.\n} => { /// C.\n///\n/// E.\n}\nreplace { /// A.\n///\n} => { /// A.\n}")
-        .not_equal("keep: old line 4 = new line 3: `/// C.`");
-}
-
 #[test]
 fn a_site_that_a_different_statement_replaces_is_no_site_of_a_rewrite() {
     let case = |intent| Case {
         old: "fn a() {\n    g(1);\n}\n\nfn b() {\n    g(1);\n}\n\nfn c() {\n    g(1);\n}\n",
-        new: "fn a() {\n    g(2);\n}\n\nfn b() {\n    h();\n}\n\nfn c() {\n    g(2);\n}\n",
+        new: "fn a() {\n    g(2);\n}\n\nfn b() -> Vec<u8> {\n    vec![4, 5, 6]\n}\n\nfn c() {\n    g(2);\n}\n",
         intent,
     };
     let (text, equal) = case("rewrite { g(1) } => { g(2) }\nreplace fn b").check();
@@ -185,18 +120,6 @@ fn an_added_attribute_of_an_item_with_no_attribute_goes_above_the_item_head() {
 }
 
 #[test]
-fn an_inner_rewrite_of_a_move_that_writes_the_old_element_again_is_coarse() {
-    let case = |intent| Case {
-        old: "fn a() {\n    x();\n    y();\n}\n",
-        new: "fn a() {\n    y();\n    w();\n    v();\n    x();\n}\n",
-        intent,
-    };
-    case("move { x(); } to after { y(); } { rewrite { x(); } => { w(); v(); x(); } }").not_equal("keep: old line 2 = new line 5: `x();`");
-    case("move { x(); } to after { y(); } { replace { x(); } => { w(); v(); x(); } }").not_equal("keep: old line 2 = new line 5: `x();`");
-    case("move { x(); } to after { y(); }\nadd { w(); v(); }").equal();
-}
-
-#[test]
 fn an_inner_add_of_a_move_finds_its_place_in_the_new_node_of_the_move() {
     Case {
         old: "fn a() {\n    x();\n}\n\nfn z() {}\n",
@@ -224,52 +147,4 @@ fn an_inner_add_of_a_move_finds_its_place_in_the_new_node_of_the_move() {
     assert!(equal, "{text}");
     let (text, equal) = tree("move { impl B … } to file \"src/b.rs\" at end { add fn k }").check();
     assert!(!equal && text.contains("add: FALSE"), "{text}");
-}
-
-#[test]
-fn a_removed_and_an_added_item_with_equal_tokens_are_a_move_only_where_a_form_says_it() {
-    let case = |intent| Case {
-        old: "trait A {\n    fn f();\n    fn g(&self, x: u8) -> u8;\n}\n",
-        new: "trait A {\n    fn f();\n}\n\ntrait B {\n    fn g(&self, x: u8) -> u8;\n}\n",
-        intent,
-    };
-    case("add trait B\nin trait A { remove fn g }")
-        .not_equal("a finer form (the check accepts it in place of statement 2):\n        move fn g to trait B");
-    case("add trait B\nin trait A { move fn g to trait B }").equal();
-    // A definition has an identity at each size: a small one under two statements moved.
-    let small = |intent| Case {
-        old: "trait A {\n    fn f();\n    fn g();\n}\n",
-        new: "trait A {\n    fn f();\n}\n\ntrait B {\n    fn g();\n}\n",
-        intent,
-    };
-    small("add trait B\nin trait A { remove fn g }").not_equal("move fn g to trait B");
-    small("add trait B\nin trait A { move fn g to trait B }").equal();
-    Case {
-        old: "trait A {\n    fn f();\n    fn g();\n}\n",
-        new: "trait A {\n    fn f();\n}\n\ntrait B {\n    fn h();\n}\n",
-        intent: "add trait B\nin trait A { remove fn g }",
-    }
-    .equal();
-    // One statement that removes and writes an item again is coarse.
-    let tree = |intent| Tree {
-        old: &[("src/lib.rs", "type Pair = (u8, u16, u32);\n\nfn a() {}\n\nstruct Gauge;\n")],
-        new: &[
-            ("src/lib.rs", "mod depot;\n\nstruct Gauge;\n"),
-            ("src/depot.rs", "use crate::Gauge;\ntype Pair = (u8, u16, u32);\n\nfn a() {}\n"),
-        ],
-        intent,
-    };
-    let (text, equal) = tree(
-        "file \"src/lib.rs\" { add { mod depot; } move { type Pair = (u8, u16, u32); fn a() {} } to file \"src/depot.rs\" at end { rewrite { type Pair = (u8, u16, u32); } => { use crate::Gauge; type Pair = (u8, u16, u32); } } }",
-    )
-    .check();
-    assert!(
-        !equal && text.contains("keep: old line 1 = new line 2: `type Pair = (u8, u16, u32) …`"),
-        "{text}"
-    );
-    let (text, equal) = tree(
-        "file \"src/lib.rs\" { add { mod depot; } move { type Pair = (u8, u16, u32); fn a() {} } to file \"src/depot.rs\" at end }\nfile \"src/depot.rs\" { add { use crate::Gauge; } }",
-    )
-    .check();
-    assert!(equal, "{text}");
 }

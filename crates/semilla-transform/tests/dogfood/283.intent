@@ -43,7 +43,17 @@ step "A moved and changed pair in the review view drops only the lines that the 
         in fn inner_pair {
             replace { let shared = pairs.records.iter().enumerate().any(|(k, each)| { $r:stmt k != r && $..t }); } => { let sharing: Vec<usize> = (0..pairs.records.len()).filter(|k| { let each = &pairs.records[*k]; $r *k != r && $..t }).collect(); }
             add { let held = self.held_lines((&sharing, r), !old); }
-            replace { let dropped = if shared { … } else { 0 }; } => { let drop = |line: &Line| match line { Line::Code(s, spot, _) => { *s == sign && (held.contains(&(spot.file.clone(), spot.line)) || self.covered.contains(&(!old, spot.file.clone(), spot.line))) } _ => false, }; let dropped = lines.iter().filter(|line| drop(line)).count(); }
+            replace { let dropped = if shared {
+                lines.iter().filter(|line| line.is_change(sign)).count()
+            } else {
+                0
+            }; } => { let drop = |line: &Line| match line {
+                Line::Code(s, spot, _) => {
+                    *s == sign && (held.contains(&(spot.file.clone(), spot.line)) || self.covered.contains(&(!old, spot.file.clone(), spot.line)))
+                }
+                _ => false,
+            };
+            let dropped = lines.iter().filter(|line| drop(line)).count(); }
             in let kept {
                 add { : Vec<Line> } after { kept }
                 replace { (shared && line.is_change(sign)) } => { drop(line) }

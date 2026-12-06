@@ -1,0 +1,207 @@
+step "The new module `set` holds one list format and one runner for a set of real pull requests; the structs and the git code of the dogfood test move into it with new names." {
+    file "crates/semilla-transform/src/set.rs" {
+        doc file "crates/semilla-transform/src/set.rs"
+        add { use std::collections::BTreeMap; … use std::path::{Path, PathBuf}; }
+        add { use std::sync::atomic::{AtomicUsize, Ordering}; … use crate::viewfold::ViewFold; }
+        add { pub enum Split … pub(crate) struct RowCheck … }
+        add { struct Counts … pub(crate) struct Fnv1a(u64); }
+        // The list reads its rows (`read`, `header`), a row is `selected` by the options, and `DEFAULT_TIMEOUT` is 300 s.
+        add { impl SetOptions … impl SetRow … }
+        // `of` reads the counts of a result line.
+        add { impl Counts … }
+        // `failure`, `fields`, `from_holds`, and `view_digest` give the properties of a result line.
+        add { impl Properties … }
+        // `texts` and `value` give the FNV-1a digest.
+        add { impl Fnv1a … }
+        add impl { TreeCache }
+        add impl { Drop for TreeCache }
+    }
+    file "crates/semilla-transform/tests/dogfood.rs" {
+        remove { struct Row … }
+        remove impl { Row }
+        remove { struct Check<'a> … }
+        move { struct Scratch … } to file "crates/semilla-transform/src/set.rs" {
+            rename Scratch => TreeCache
+            doc struct Scratch
+            add { pub(crate) } before { struct Scratch }
+            add { temporary: bool } after { root: PathBuf }
+        }
+        move { struct History … } to after { struct Scratch … } {
+            rename History => Repository
+            text "The git folder that holds the history of `main`, and the rule for a missing history." => "A git repository, by its git folder. A command on it writes no lock file."
+            remove { required: bool }
+        }
+        move { impl Check<'_> … } to file "crates/semilla-transform/src/set.rs" {
+            rename Check => RowCheck
+            // The run of a row gives a result line; a missing commit is a word of the line.
+            doc fn run
+            in fn run {
+                replace { fn run($keep1) -> Outcome } => { pub(crate) fn run($keep1) -> RowResult }
+                replace { let number = &self.row.number;
+                let Some(reason) = self.history.missing(&self.row.commit) else {
+                    return self
+                        .compare()
+                        .map_or_else(|error| Outcome::Failed(format!("pull request {number}: {error}")), |()| Outcome::Passed);
+                };
+                if self.history.required {
+                    return Outcome::Failed(format!("pull request {number}: the dogfood set needs the history of `main`: {reason}"));
+                }
+                Check::say(&format!("pull request {number}: skipped: {reason}"));
+                Outcome::Skipped } => { let start = Instant::now();
+                let outcome = self.trees().and_then(|(old, new)| self.check((&old, &new), Instant::now()));
+                outcome.unwrap_or_else(|(word, reason)| {
+                    self.result(
+                        &format!("{word} seconds={:.2}", start.elapsed().as_secs_f64()),
+                        word != "SKIPPED",
+                        &reason,
+                    )
+                }) }
+            }
+            remove fn compare
+            remove fn places
+            remove fn say
+            add { fn checked … pub(crate) fn finish … }
+            add { fn trees … fn result … }
+        }
+        move fn unnamed in impl { Check<'_> } to impl { Properties } in file "crates/semilla-transform/src/set.rs" {
+            rewrite { PairKind::Kept } => { Kind::Kept }
+        }
+        remove impl { Scratch }
+        // The extract of a tree from the git history becomes the cache of a tree.
+        move fn extract in impl { History } to impl { TreeCache } in file "crates/semilla-transform/src/set.rs" {
+            replace { fn extract($keep1, revision: &str, into: &Path) -> Result<(), String> } => { fn tree($keep1, repository: &Repository, hash: &str) -> Result<PathBuf, String> }
+            doc fn tree
+            replace { let archive = into.with_extension("tar"); } => { let tree = self.root.join(hash); if tree.exists() { return Ok(tree); } let part = self.root.join(format!("{hash}.part-{}", std::process::id())); let archive = self.root.join(format!("{hash}.part-{}.tar", std::process::id())); }
+            rewrite { into } => { &part }
+            rewrite { into.display() } => { part.display() }
+            rewrite { self.git() } => { repository.git() }
+            rewrite { revision } => { hash }
+            rewrite { Outcome::program } => { TreeCache::program }
+            wrap { Outcome::program("tar", output) } => { …?; }
+            add { std::fs::remove_file(&archive) … Ok(tree) } after { Outcome::program("tar", output) }
+        }
+        move fn program in impl { Outcome } to impl { TreeCache } in file "crates/semilla-transform/src/set.rs"
+        move { impl Drop for Scratch … } to file "crates/semilla-transform/src/tests_set.rs" {
+            rename Scratch => Fixture
+        }
+        move { impl History … } to file "crates/semilla-transform/src/set.rs" {
+            rename History => Repository
+            remove fn from_env
+            doc fn git
+            doc fn missing
+            replace { commit: &str } => { hashes: &[&str] }
+            replace { let found = self
+                .git()
+                .args(["cat-file", "-e", &format!("{commit}^1^{{commit}}")])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            (!found).then(|| format!("the commit {commit} or its first parent is not in `{}`", self.git_dir.display())) } => { let absent = hashes.iter().find(|hash| {
+                let status = self
+                    .git()
+                    .args(["cat-file", "-e", &format!("{hash}^{{commit}}")])
+                    .stderr(std::process::Stdio::null())
+                    .status();
+                !status.is_ok_and(|status| status.success())
+            })?;
+            Some(format!("the commit {absent} is not in `{}`", self.git_dir.display())) }
+        }
+        move { use std::process::Command; } to file "crates/semilla-transform/src/set.rs"
+    }
+}
+
+step "The new module `setcompare` compares two result files of the runner: each row that loses its accept, each property that gets worse, and each slower row." {
+    add file "crates/semilla-transform/src/setcompare.rs"
+}
+
+step "The library declares the two modules and the test module, and exports their public types." {
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod set; mod setcompare; }
+        add { #[cfg(test)] mod tests_set; }
+        add { pub use set::{RowResult, SetList, SetOptions, SetRow, Split}; pub use setcompare::{Compared, SetCompare}; }
+    }
+}
+
+step "The binary gets the command `set`, which runs a list, and the command `compare`, which compares two result files." {
+    file "crates/semilla-transform/src/main.rs" {
+        doc file "crates/semilla-transform/src/main.rs"
+        in use semilla_transform { add { SetCompare, SetList, SetOptions, Split } after { Mapping } }
+        add struct SetCommand
+        in fn parse in impl { Command } {
+            text "inventory OLD_DIR NEW_DIR [FILE]" => "inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
+        }
+        add impl { SetCommand }
+        in fn main {
+            move { Command::parse(&args).and_then(|command| command.run()) } => { outcome } to let outcome {
+                wrap { Command::parse(&args).and_then(|command| command.run()) } => { match args.split_first() { Some((name, rest)) if name == "set" => SetCommand::parse(rest).and_then(|command| command.run()), Some((name, rest)) if name == "compare" => SetCommand::compare(rest), _ => …, } }
+            }
+        }
+    }
+}
+
+step "The dogfood test runs its list with the runner of the library and removes the rest of its own code." {
+    file "crates/semilla-transform/tests/dogfood.rs" {
+        doc file "crates/semilla-transform/tests/dogfood.rs"
+        remove { use std::time::Instant; }
+        replace { use semilla_transform::{Files, Mapping, Pair, PairKind, Place}; } => { use semilla_transform::{SetList, SetOptions}; }
+        remove { const SET: &str = …; }
+        remove { enum Outcome … }
+        remove impl { Outcome }
+        in fn each_pull_request_of_the_set_is_accepted_on_its_two_trees {
+            replace { let history = History::from_env(); } => { let list = SetList::read(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/dogfood/list.tsv"))).unwrap_or_else(|error| panic!("{error}")); }
+            replace { let rows = Row::list(); } => { let options = SetOptions {
+                git_dir: std::env::var_os("SEMILLA_DOGFOOD_GIT_DIR").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.git"), PathBuf::from),
+                required: std::env::var("SEMILLA_DOGFOOD").is_ok_and(|value| value == "required"),
+                cache: None,
+                only: std::env::var("SEMILLA_DOGFOOD_ONLY").ok(),
+                split: None,
+                view: false,
+                timeout: SetOptions::DEFAULT_TIMEOUT,
+            }; }
+            rewrite { rows } => { results }
+            move { assert!(!rows.is_empty(), "the list has no row to check"); } to after { let outcomes: Vec<Outcome> = …; }
+            replace { let outcomes: Vec<Outcome> = rows.iter().map(|row| Check { row, history: &history }.run()).collect(); } => { // The lines go to the standard error stream, also when the test passes: the test harness
+            // captures only the print macros. The reason of a skipped row follows its line. A panic of a
+            // row prints no panic message during the run: the row gets the word `PANIC` and a reason.
+            let hook = std::panic::take_hook();
+            std::panic::set_hook(Box::new(|_| {}));
+            let results = list.run(&options, |result| {
+                let _ = writeln!(std::io::stderr(), "{}", result.line);
+                if result.passed && !result.reason.is_empty() {
+                    let _ = writeln!(std::io::stderr(), "{}", result.reason);
+                }
+            });
+            std::panic::set_hook(hook); }
+            replace { outcomes.iter().filter_map(Outcome::failure).collect() } => { results
+                .iter()
+                .filter(|result| !result.passed)
+                .map(|result| result.reason.as_str())
+                .collect() }
+        }
+    }
+}
+
+step "The new module `tests_set` tests the runner and the compare; its fixture drops its folder as the old scratch folder of the dogfood test did." {
+    file "crates/semilla-transform/src/tests_set.rs" {
+        doc file "crates/semilla-transform/src/tests_set.rs"
+        add { use std::num::NonZeroU64; … use crate::setcompare::SetCompare; }
+        // The fixture can `write` a file of its folder.
+        add { struct Fixture … impl Fixture … }
+        // The tests `the_runner_gives_one_line_for_each_row_and_masks_the_validation_row`, `the_reason_of_a_failure_prints_only_for_an_open_row`, `the_split_option_selects_its_rows`, `a_row_with_a_wrong_field_is_an_error_of_the_list`, `a_row_with_no_commits_is_skipped_or_fails_when_they_are_required`, `a_cache_folder_keeps_each_tree_and_a_later_run_uses_it`, `the_compare_names_each_change_that_is_worse`, `the_list_format_refuses_a_bad_id_a_second_id_and_a_carriage_return`, `a_required_property_that_is_not_yes_fails_the_row`, `the_digest_of_the_review_has_a_fixed_value`, `a_panic_or_a_late_answer_fails_only_its_row`, `the_compare_counts_a_lost_row_and_a_missing_property_as_worse`, `the_compare_refuses_two_ids_and_lists_of_other_sizes`.
+        add { #[test] fn the_runner_gives_one_line_for_each_row_and_masks_the_validation_row … fn the_compare_refuses_two_ids_and_lists_of_other_sizes … }
+    }
+}
+
+step "The documents and the script `dogfood-add.sh` describe the new list format, and the new file `WRITER.md` is the brief of a writer." {
+    file "crates/semilla-transform/tests/dogfood/README.md" changed
+    add file "crates/semilla-transform/tests/dogfood/WRITER.md"
+    file "docs/name-lists.md" changed
+    file "scripts/dogfood-add.sh" changed
+}
+
+step "The rows 331, 332, and 334 join the dogfood set, and the list gets the new format." {
+    add file "crates/semilla-transform/tests/dogfood/331.intent"
+    add file "crates/semilla-transform/tests/dogfood/332.intent"
+    add file "crates/semilla-transform/tests/dogfood/334.intent"
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed
+}

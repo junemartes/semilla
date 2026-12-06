@@ -71,12 +71,6 @@ pub(crate) struct Coarse {
     /// True when the equal elements give one alignment only: each has one equal partner,
     /// and the pairs keep the order. The tool could then derive the finer pairs itself.
     pub(crate) unique: bool,
-    /// With no equal elements: the old elements and new elements that are one element, one
-    /// inside the other, in a unit whose sides have unequal counts (`inside.rs`).
-    pub(crate) inside: Vec<crate::inside::Inside>,
-    /// An equal child in a slot that the statement writes again in a node whose shape it
-    /// changes (`slots.rs`).
-    pub(crate) slot: Option<crate::slots::Slot>,
 }
 
 /// The pairs of an accepted intent file.
@@ -142,8 +136,6 @@ impl Pairs {
         pairs.moved_docs();
         pairs.name_statements();
         pairs.stated();
-        pairs.slots();
-        pairs.held_insides();
         let mut records = std::mem::take(&mut pairs.records);
         records.sort_by_cached_key(|record| pairs.order(record));
         pairs.records = records;
@@ -570,27 +562,6 @@ impl Pairs {
             Some(first) if stmt == 0 => self.enclosing_stmt(first),
             _ => BTreeSet::from([stmt]),
         };
-        // A unit with no known statement has no message, so it is never coarse.
-        if stmt != 0 && !old.is_empty() && !new.is_empty() {
-            let equal = self.align(&old, &new);
-            let inside = if equal.is_empty() { self.insides(&old, &new) } else { Vec::new() };
-            if !equal.is_empty() || !inside.is_empty() {
-                let all = old
-                    .iter()
-                    .flat_map(|o| new.iter().map(move |n| (o, n)))
-                    .filter(|(o, n)| self.kept_alike(o, n))
-                    .count();
-                self.coarse.push(Coarse {
-                    stmt,
-                    old: old.clone(),
-                    new: new.clone(),
-                    unique: !equal.is_empty() && all == equal.len(),
-                    equal,
-                    inside,
-                    slot: None,
-                });
-            }
-        }
         let one = old.len() == 1 && new.len() == 1;
         let same_kind = one && self.old_els[ofile].list[os[0]].kind == self.new_els[nfile].list[ns[0]].kind;
         match (old.len(), new.len()) {
@@ -619,53 +590,6 @@ impl Pairs {
     pub(crate) fn holds_old(&self, (file, n): &At) -> bool {
         let el = &self.new_els[file].list[*n];
         self.map.toks[file].0[el.lo..el.hi].iter().any(|prov| matches!(prov, Prov::Old { .. }))
-    }
-
-    /// The pairs of equal elements of two runs, longest common run by equal tokens, with no
-    /// pair of blank doc lines.
-    pub(crate) fn align(&self, old: &[At], new: &[At]) -> Vec<(At, At)> {
-        Lcs { k: old.len(), m: new.len() }
-            .run(|i, j| self.kept_alike(&old[i], &new[j]))
-            .into_iter()
-            .map(|(i, j)| (old[i].clone(), new[j].clone()))
-            .collect()
-    }
-
-    /// True if two elements of one unit are code that did not change: equal counted tokens,
-    /// and not a doc line or a comment line with no text, which is like layout. The statement
-    /// must write the new element again: a new element whose tokens a hole or a move carries
-    /// (from any old place) is not written again. The two elements are at the same place under
-    /// their parents (`Els::place`), or their owners have equal tokens (`Els::owner`: a closure
-    /// that stays whole and moves to a different call): two parameters of two different
-    /// closures are no pair.
-    fn kept_alike(&self, o: &At, n: &At) -> bool {
-        let (ofile, i) = o;
-        let el = &self.old_els[ofile].list[*i];
-        let text = &self.map.old[ofile].tokens.toks[el.lo].text;
-        let blank = el.hi - el.lo == 1 && text.trim_start_matches(['/', '!']).trim().is_empty() && text.starts_with("//");
-        !blank && self.equal(o, n) && !self.carries(o, n) && self.written(n) && self.same_place(o, n)
-    }
-
-    /// True if two elements are at the same place under their parents, or their owners have
-    /// equal tokens.
-    fn same_place(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
-        let (olds, news) = (&self.old_els[ofile], &self.new_els[nfile]);
-        let texts = |node: &semilla_syntax::rs::SyntaxNode| {
-            node.descendants_with_tokens()
-                .filter_map(semilla_syntax::rs::NodeOrToken::into_token)
-                .filter(|tok| !tok.kind().is_trivia())
-                .map(|tok| tok.text().to_string())
-                .collect::<Vec<_>>()
-        };
-        let owners = olds.owner(*o).zip(news.owner(*n));
-        olds.place(*o) == news.place(*n) || owners.is_some_and(|(a, b)| texts(&a) == texts(&b))
-    }
-
-    /// True if a statement writes a token of new element `n`: a token that no hole and no move
-    /// carries from the old tree.
-    fn written(&self, (nfile, n): &At) -> bool {
-        let el = &self.new_els[nfile].list[*n];
-        self.map.toks[nfile].0[el.lo..el.hi].iter().any(|prov| !matches!(prov, Prov::Old { .. }))
     }
 
     /// True if two elements have equal tokens.

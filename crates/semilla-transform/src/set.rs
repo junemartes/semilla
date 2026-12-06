@@ -111,13 +111,14 @@ struct Repository {
     git_dir: PathBuf,
 }
 
-/// The counts of the result line of the check: statements, false, coarse, mixed.
+/// The counts of the result line of the check: statements, false, coarse, and the refusals of
+/// the rule of the holes (the holes over a change and the similar pairs at one place).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Counts {
     statements: usize,
     false_count: usize,
     coarse: usize,
-    mixed: usize,
+    refused: usize,
 }
 
 /// The properties of an accepted file by name, each one true when it holds, in the order of
@@ -359,17 +360,17 @@ impl RowCheck<'_> {
         let properties = Properties::of(verdict);
         let map = verdict.map_count().unwrap_or_default();
         let line = format!(
-            "{word} statements={} false={} coarse={} mixed={} {} map=kept:{},removed:{},added:{},moved:{},under:{},context:{},middle:{},none:{} view={} seconds={:.2}",
+            "{word} statements={} false={} coarse={} refused={} {} map=kept:{},removed:{},added:{},moved:{},over:{},context:{},middle:{},none:{} view={} seconds={:.2}",
             counts.statements,
             counts.false_count,
             counts.coarse,
-            counts.mixed,
+            counts.refused,
             properties.fields(),
             map.kept,
             map.removed,
             map.added,
             map.moved,
-            map.under,
+            map.over,
             map.context,
             map.middle,
             map.none,
@@ -432,7 +433,8 @@ impl RowCheck<'_> {
 }
 
 impl Counts {
-    /// The counts of the line `result: WORD: N statements, N false[, N coarse][, N mixed]…`.
+    /// The counts of the line `result: WORD: N statements, N false[, N coarse][, N holes over a
+    /// change][, N similar pairs at one place]…`.
     fn of(result: &str) -> Counts {
         let head = result.split(';').next().unwrap_or_default();
         let parts = head.rsplit(": ").next().unwrap_or_default().split(", ");
@@ -443,7 +445,7 @@ impl Counts {
                 "statements" => counts.statements = number,
                 "false" => counts.false_count = number,
                 "coarse" => counts.coarse = number,
-                "mixed" => counts.mixed = number,
+                "hole over a change" | "holes over a change" | "similar pair at one place" | "similar pairs at one place" => counts.refused += number,
                 _ => {}
             }
             counts

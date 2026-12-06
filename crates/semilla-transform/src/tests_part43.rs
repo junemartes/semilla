@@ -41,16 +41,16 @@ impl Pair {
         (verdict.accepted(), verdict.report().to_string())
     }
 
-    /// The text that `refine` writes in one round, when a statement has a form (also an exact
-    /// form of a mixed hole).
-    pub(crate) fn refined(&self, text: &str) -> Option<String> {
-        Mapping {
+    /// True when the file is accepted, and the report of the check with the converted forms of
+    /// `refine`.
+    pub(crate) fn check_forms(&self, text: &str) -> (bool, String) {
+        let verdict = Mapping {
             old: &self.old,
             new: &self.new,
             text,
         }
-        .check_forms()
-        .refined()
+        .check_forms();
+        (verdict.accepted(), verdict.report().to_string())
     }
 
     /// The result text of `src/lib.rs`, or the old text when the result does not change it.
