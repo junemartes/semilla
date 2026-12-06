@@ -2938,3 +2938,69 @@ In the order of value:
 3. A named hole that NEW uses twice as context (a copy of code that stays).
 4. A trial of the restated form of a `SIMILAR:` answer (a `move`, a `rename`, or a `replace`
    with its change written), and a limit that depends on the size of the thing.
+
+## Part 45c
+
+### The converter is complete
+
+- **The proof of the forms of one file** (`Checker::proved_forms`): the trial text has a marker
+  comment before and after each form of the group (`/* form K */`, `/* form K end */`). When the
+  check refuses the trial, each answer that names a statement or an intent line inside the
+  markers of a form names that form. These forms go out of the group, and the rest is tried
+  again. A form whose written site fits more than one site goes back in with its next wider
+  form. Only when no answer names a form (a file that differs) is the group cut in halves.
+  There is no limit of the trials: each form is tried. This is sound: each accepted group is
+  accepted by one trial of the whole group on top of the forms accepted before it, so the
+  accepted forms hold together. The names only choose which forms go out.
+- **A plain comment at the start or the end of a new site:** the new code of a site includes each
+  plain comment unit that the statement makes in the gap before its first new token or after its
+  last new token (`StmtTokens::new_span`).
+- **A `//` comment at the end of a written side:** `Pattern::side_block` writes each side of a
+  form as a block that the parser reads back: the `$` escape of `Pattern::side_text`, and the
+  close brace on the next line when the code ends with a `//` comment.
+- **A named hole that NEW uses two times** is context: the later use is a copy of the old code
+  under the hole (`Map::repeats`), so its tokens are no hole over a change. A general `rewrite`
+  with such a hole stays one statement.
+
+### The converter is small
+
+- **The smallest pair** (`StmtTokens::site_sides`): for each site, the tokens of the two sides
+  that are equal at the start and at the end are cut off. The pairs of an old node and a new
+  node of the same kind that hold the rest, with equal tokens outside them, are the candidate
+  forms, the smallest first. A pair whose old tokens are in the old file more than one time is
+  left out. The whole site is the last candidate. A new site that starts or ends with a plain
+  comment gives only the pairs that start or end with it.
+- **Wider forms:** the forms of a statement are the candidates in turn (each site with its
+  candidate `n`), then the whole sites in the scopes of the items around each site
+  (`in fn f { … }`, the innermost item first). A form that fits more than one site gets the next
+  one.
+
+### On real files
+
+- **The closed files** (accepted with no more round of `refine` / after more rounds / no form):
+  81 / 8 / 31 of 120 (part 45b: 70 / 9 / 43). No form: 12 a file that differs (a smaller pair
+  whose result is not the new tree; the refusal names no form, so the halves run), 8 a statement
+  that has no effect because the form writes code that a different statement changes, 4 COARSE,
+  3 a form that states changed tokens as kept, 4 other. No ERROR of a `//` comment and no `not
+  tried`. The written files grow from 68,812 to 110,925 tokens (part 45b: 109,821).
+- **The 7 open files:** 3 / 0 / 0, as in part 45b.
+- **The dogfood rows** (88 rows that end; the two largest rows do not end, see the cost):
+  75 / 63 / 19 of 157 (part 45b on all rows: 71 / 38 / 185, of them 165 `not tried`). No form:
+  11 a statement that has no effect because the form writes code that a different statement
+  changes, 4 COARSE, 1 a plain comment, 1 an intent parse error, 2 other. The written files grow
+  from 126,387 to 141,530 tokens.
+- **The cost:** without a limit of the trials, the two largest rows (one with 123 statements with
+  a hole over a change, one with 17) do not end in 280 to 900 s: each trial is a full check of a
+  large file, and a group needs several trials.
+
+### Not built in this part
+
+In the order of value:
+
+1. A pair for each difference of a site: today the pair holds all differences of the site, so a
+   site with two separate changes gets its whole site or a large node.
+2. A whole old thing and a whole new thing with no pair as a `remove` and an `add`.
+3. The composition: the code that a different statement changes inside a site as a named hole of
+   the form (the forms that make a different statement have no effect).
+4. A cheaper trial for the largest rows (a trial on the files of the group only).
+5. The similarity by place and the dry run with the switches on.

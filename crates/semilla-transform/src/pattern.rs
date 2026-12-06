@@ -126,6 +126,23 @@ impl Pattern {
         text
     }
 
+    /// The block `{ CODE }` of a statement side that the parser reads back as `code` (see
+    /// [`Pattern::side_text`]). A `//` comment at the end of the code takes the rest of its line,
+    /// so the close brace then goes on the next line.
+    pub(crate) fn side_block(code: &str) -> String {
+        let text = Pattern::side_text(code.trim());
+        if text.is_empty() {
+            return "{ }".to_string();
+        }
+        let src = Source::parse(&text);
+        let docs = (src.tokens.toks.iter())
+            .filter(|tok| tok.class == Class::Doc)
+            .map(|tok| (tok.text.as_str(), tok.end));
+        let plain = src.tokens.comments.iter().map(|comment| (comment.text.as_str(), comment.end));
+        let open = docs.chain(plain).any(|(comment, end)| comment.starts_with("//") && end == text.len());
+        if open { format!("{{ {text}\n}}") } else { format!("{{ {text} }}") }
+    }
+
     /// The count of open groups at token `at`.
     fn depth(src: &Source, at: usize) -> usize {
         let toks = &src.tokens.toks[..at];

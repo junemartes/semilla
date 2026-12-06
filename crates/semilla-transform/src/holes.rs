@@ -159,7 +159,10 @@ impl StmtTokens<'_> {
             site.diff();
             local.changed.extend(site.unpaired());
             if let Some(kind) = sided {
-                let named = self.named_new(stmt, &site.new);
+                // A later use of one named hole in NEW is a copy of the old code under that
+                // hole: the code stays, so the hole is context.
+                let repeats = site.new.iter().filter(|at| self.pairs.map.repeats.contains(*at)).cloned();
+                let named: BTreeSet<At> = self.named_new(stmt, &site.new).into_iter().chain(repeats).collect();
                 local.over.extend(site.over_holes((stmt.id, kind), &named));
             }
             site.add_to(&mut local);
@@ -358,7 +361,8 @@ impl Site<'_, '_> {
 
     /// The holes over a change of the site: each run of the tokens of one side under a hole
     /// that holds a token that the local diff does not pair.
-    /// The tokens of `named` are no hole: the statement names the thing that holds them.
+    /// The tokens of `named` are no hole over a change: the statement names the thing that
+    /// holds them, or they are a later use of a named hole.
     fn over_holes(&self, stmt: (usize, &str), named: &BTreeSet<At>) -> Vec<HoleOverChange> {
         [true, false].into_iter().flat_map(|old| self.over_side(stmt, old, named)).collect()
     }

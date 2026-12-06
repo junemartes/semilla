@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use crate::coarse::{Checked, Checker, Finer, Forms};
 use crate::convert::{Converted, Form, Proof};
 use crate::intent::{Anchor, Entry, Op, Stmt};
+use crate::pattern::Pattern;
 use crate::stmttokens::{At, StmtTokens};
 
 /// True when the check refuses a statement with a mixed hole; else the answer is a note and the
@@ -154,11 +155,11 @@ impl StmtTokens<'_> {
             [] => None,
             _ => return None,
         };
-        let old_text = old.and_then(|(file, lo, hi)| self.trees.0.text(file).map(|text| crate::pattern::Pattern::side_text(&text[lo..hi])));
-        let new_text = self.new_range(old, made);
+        let old_text = old.and_then(|(file, lo, hi)| self.trees.0.text(file).map(|text| Pattern::side_block(&text[lo..hi])));
+        let new_text = self.new_range(old, (stmt.id, made));
         match (&stmt.op, old_text, new_text) {
             (Op::Replace { .. } | Op::Rewrite { .. } | Op::ReplaceItem(_), Some(old), Some(new)) => {
-                Some(format!("replace {{ {old} }} => {{ {} }}", crate::pattern::Pattern::side_text(&new)))
+                Some(format!("replace {old} => {}", Pattern::side_block(&new)))
             }
             (Op::Add { at, .. }, _, Some(new)) => {
                 let anchor = match at {
@@ -166,18 +167,23 @@ impl StmtTokens<'_> {
                     Some(Anchor::Before(block)) => format!(" before {{ {} }}", block.text),
                     _ => String::new(),
                 };
-                Some(format!("add {{ {} }}{anchor}", crate::pattern::Pattern::side_text(&new)))
+                Some(format!("add {}{anchor}", Pattern::side_block(&new)))
             }
-            (Op::Remove { keep_comment, .. }, Some(old), _) => {
-                Some(format!("remove {{ {old} }}{}", if *keep_comment { " keep comment" } else { "" }))
-            }
+            (Op::Remove { keep_comment, .. }, Some(old), _) => Some(format!("remove {old}{}", if *keep_comment { " keep comment" } else { "" })),
             _ => None,
         }
     }
 
     /// The new text of a site: from the first to the last new token that the statement makes
-    /// or that an old token of its edit becomes, in one new file.
-    pub(crate) fn new_range(&self, old: Option<(&str, usize, usize)>, made: &[At]) -> Option<String> {
+    /// or that an old token of its edit becomes, in one new file, with each plain comment that
+    /// the statement makes between those tokens and their neighbors.
+    pub(crate) fn new_range(&self, old: Option<(&str, usize, usize)>, (stmt, made): (usize, &[At])) -> Option<String> {
+        let (file, start, end) = self.new_span(old, (stmt, made))?;
+        Some(self.source(false, &file)?.tokens.text[start..end].to_string())
+    }
+
+    /// The new file and the byte range of the text of [`StmtTokens::new_range`].
+    pub(crate) fn new_span(&self, old: Option<(&str, usize, usize)>, (stmt, made): (usize, &[At])) -> Option<(String, usize, usize)> {
         let map = &self.pairs.map;
         let images = old.into_iter().flat_map(|(file, lo, hi)| {
             let (src, images) = (map.old.get(file), map.images.get(file));
@@ -192,6 +198,29 @@ impl StmtTokens<'_> {
         let (lo, hi) = (all.iter().map(|(_, i)| *i).min()?, all.iter().map(|(_, i)| *i).max()?);
         let src = self.source(false, file)?;
         let (start, end) = src.tokens.bytes(lo, hi + 1);
-        Some(src.tokens.text[start..end].to_string())
+        let (start, end) = self
+            .made_comments(file, (lo, hi), stmt)
+            .fold((start, end), |(start, end), (a, b)| (start.min(a), end.max(b)));
+        Some((file.clone(), start, end))
+    }
+
+    /// The byte ranges of the plain comment units of a new file that statement `stmt` makes
+    /// in the gap before token `lo` or in the gap after token `hi`.
+    fn made_comments(&self, file: &str, (lo, hi): (usize, usize), stmt: usize) -> impl Iterator<Item = (usize, usize)> {
+        let src = self.source(false, file);
+        let toks = src.map_or(&[][..], |src| &src.tokens.toks[..]);
+        let units = src.map_or_else(Vec::new, |src| src.tokens.comment_units());
+        let provs = self.pairs.map.toks.get(file).map_or_else(Vec::new, |(_, units)| units.clone());
+        let gap = |a: Option<usize>, b: Option<usize>| {
+            let from = a.and_then(|a| toks.get(a)).map_or(0, |tok| tok.end);
+            let to = b.and_then(|b| toks.get(b)).map_or(usize::MAX, |tok| tok.start);
+            (from, to)
+        };
+        let gaps = [gap(lo.checked_sub(1), Some(lo)), gap(Some(hi), Some(hi + 1))];
+        let mine = move |k: &usize| matches!(provs.get(*k), Some(crate::trace::Prov::Made(id)) if *id == stmt);
+        (0..units.len())
+            .filter(mine)
+            .map(move |k| units[k])
+            .filter(move |(a, b)| gaps.iter().any(|(from, to)| from <= a && b <= to))
     }
 }
