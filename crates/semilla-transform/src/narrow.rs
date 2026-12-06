@@ -26,7 +26,9 @@ const NAME_WORDS: [&str; 6] = ["static", "macro", "variant", "field", "let", "re
 
 /// The words before a pattern on the tree: a site, an anchor, or an impl header. A NEW side
 /// after `=>` and a list of inner statements are no key: an inner statement has its own.
-const PATTERN_WORDS: [&str; 10] = ["add", "remove", "replace", "rewrite", "move", "wrap", "into", "after", "before", "impl"];
+const PATTERN_WORDS: [&str; 11] = [
+    "add", "remove", "replace", "rewrite", "move", "copy", "wrap", "into", "after", "before", "impl",
+];
 
 /// One key: the names and the literal texts that a file must hold.
 #[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord)]

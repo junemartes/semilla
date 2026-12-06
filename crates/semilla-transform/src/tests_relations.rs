@@ -35,21 +35,19 @@ fn add_file_with_a_body_holds_the_adds_among_the_moves() {
     assert!(accepted, "{text}");
 }
 
+/// `add file "P"` adds the parts of P that the moves do not put there.
 #[test]
-fn add_file_whole_and_a_move_into_it_are_a_conflict() {
-    let (text, accepted) = Tree {
+fn add_file_whole_adds_the_rest_of_a_file_that_moves_fill() {
+    let tree = Tree {
         old: OLD_A,
         new: NEW_AB,
         intent: "add file \"src/b.rs\"\nmove { fn h() {} } to file \"src/b.rs\" at end\nmove { fn f() {} } to file \"src/b.rs\" at end",
-    }
-    .check();
-    assert!(!accepted);
-    assert!(
-        text.contains("statement 1 (intent line 1) add: FALSE: conflict: `add file \"src/b.rs\"` takes the whole file"),
-        "{text}"
-    );
-    assert!(text.contains("statement 2 (intent line 2) move: FALSE: conflict"), "{text}");
-    assert!(text.contains("statement 3 (intent line 3) move: FALSE: conflict"), "{text}");
+    };
+    let (text, accepted) = tree.check();
+    assert!(accepted, "{text}");
+    let pairs = tree.pairs();
+    assert!(pairs.contains("moved src/a.rs:1 fn f -> src/b.rs:2 fn f by 3"), "{pairs}");
+    assert!(pairs.contains("added - -> src/b.rs:3 const C by 1"), "{pairs}");
 }
 
 #[test]

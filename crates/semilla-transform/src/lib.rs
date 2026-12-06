@@ -2,6 +2,7 @@
 //! tree. The check applies the file to the old tree and compares the result with the new tree.
 //! See `README.md` for the grammar and the rules, and `GUIDE.md` for the writer.
 
+mod addfile;
 mod addsite;
 mod carried;
 mod chain;
@@ -289,4 +290,6 @@ mod tests_part47b;
 mod tests_part47c;
 #[cfg(test)]
 mod tests_part48a;
+#[cfg(test)]
+mod tests_part48b;
 pub use notes::{Note, NoteRule};

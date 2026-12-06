@@ -244,7 +244,7 @@ The relations between two places:
 
 - A new file that moves fill: the file has an empty old text; an `add` there takes its place
   from the new tree among the moved nodes, and the place check runs after the texts of the
-  moves settle. `add file "P"` with no body and a `move` into P are a conflict.
+  moves settle. `add file "P"` with no body adds the rest of P (see "The parts of a new file").
 - A place that a statement makes: a `move` to a different file makes its node in the new
   file. A `file` entry that names only new files runs after each other entry; its places are
   the moved nodes (the old range of each node and its new range), then the whole new files.
@@ -757,8 +757,8 @@ Worse, or lost:
 - **A new file that a statement names starts empty:** a `file "P"` entry, `in file "P"` after a
   target (`move … to fn p in file "P"`, an extract, a copy), and `doc file "P"` give a new Rust file
   P of the new tree an empty old text, as `move … to file "P"` does. The statements fill it, and an
-  `add` there takes its place from the new tree. `add file "P"` with no body still takes the whole
-  file and conflicts with a move into P.
+  `add` there takes its place from the new tree. `add file "P"` with no body adds the rest of the
+  file (see "The parts of a new file").
 - **An `in` entry takes the chain of a target:** `in fn f in impl { T } { … }` (also `in file
   "P"`); the scopes narrow from the outermost.
 - **The files that a check reads, with stronger keys:** a key of a pattern also holds its runs: the
@@ -2972,3 +2972,60 @@ file.
 
 `check --deny-warnings` and `set … --deny-warnings` (`Mapping::check_denying`): each open
 warning is an error, and the verdict is `WARNING`. The dogfood test does not use it.
+
+## The parts of a new file
+
+The decision of the user: fix the gaps where a writer cannot state a change, so that the rule
+(the written text is the change; a hole is code that stays) or a warning leaves the writer with
+a removal and an addition where the code moved, was copied, or was split.
+
+- `add file "P"` with no body, when other statements also put code into P (a `move … to file
+  "P"` with its inner edits, a `file "P" { … }` entry, a target `… in file "P"`): the other
+  statements run first; then `add file` adds each top-level element of the new file that no
+  other statement puts there (`addfile.rs`), as an `add` of that element with no anchor would.
+  An element is taken when it holds the new place of a moved node, the node of an `add` or a
+  `copy`, or the order of an insertion. A moved item with a missing or false inner edit makes
+  the file differ: `add file` never writes over it. With no other statement in P, `add file`
+  takes the whole file, as before. A part that has no place makes the `add file` false.
+- `remove file "P"` with moves out of P: the moves name their code in `file "P" { move … }`
+  (the top scope has no file that the new tree does not have), and `remove file` removes the
+  rest. This works with no new code; a test holds it.
+- Limit: an element is a top-level element of P. A move into an item of P that `add file`
+  writes (a `mod tests { … }`) is not built: write the item with `add` and the move with `to
+  fn …`.
+- `copy { OLD } { inner }` and `copy { OLD } to after { ANCHOR } { inner }` (also `to before`):
+  a copy of old code with no name (a match arm, a field with its attributes, an argument, a run
+  of statements). OLD fits one site of whole list elements; the old code stays; the copy goes
+  after OLD, or to the anchor, in the same file; only the inner statements change it (as in
+  `copy fn`). Its new node is the run of new elements next to the new twin of the anchor, with
+  as many elements as OLD: the inner statements read it as their new side, and its place orders
+  it among the other insertions. A copy into a comma list writes the `,` of the list. Limits:
+  no copy to a different file; a copy with no edits of an element whose new twin is not one
+  (the original and the copy are equal) has no new node, so an inner statement that reads the
+  new side fails; the warning of the similarity does not suggest the form yet (`warnings.rs` is
+  outside this part).
+- A function that is split in two, and a helper that goes into new code (`tests_part48b.rs`):
+  - `compare` becomes `check` and `verdict`: `rename fn compare => check` and `in fn compare {
+    move { REST } => { self.verdict(a) } to fn verdict in impl { C } { inner } }`. The new
+    function goes next to the renamed function: a neighbor of an added node now takes as its
+    old partner the one old item that a `rename` with a kind gives its name
+    (`Eval::renamed_partner`); before, the place was not found.
+  - `run` becomes `run` and `trees`: `replace` of the first statement, and an extract of the
+    rest whose call is the new code: `move { let Some(r) = … 0 } => { self.trees().map_or(…) }
+    to fn trees in impl { C } { inner }`. This works with the forms of before.
+  - `places` goes into a match arm (or a closure) of a new function: `remove fn places` and
+    `add { fn reason(…) … $body … } { move { { BODY } } to $body { inner } }`: the body block
+    moves into the hole of the new code. This works with the forms of before.
+  - An expression that goes into a new closure and leaves a call: `add { let holds = …
+    .any($m) … } { move { |part| … } to $m }`, as before.
+  - Not built: an `inline fn f into $hole` (the body statements of f, not its block, into a
+    hole of an `add`); a move of the body block says it when the new code has the block.
+- Small gaps of the forms:
+  - `remove variant A` and `remove field f` (with scopes): `remove`, `rename`, and `doc` take the
+    kinds of one list for a member of an item (`MEMBER_KINDS`). The one old member goes with its
+    docs, attributes, and `,`; a new scope that still has the member makes it false.
+  - `add fn c in impl { B }` (also as the last statement of a block): `add KIND NAME` takes scopes
+    after its name, as `remove` does; the scope names the old code, as an `in` entry does.
+  - Not built in this part: a choice of one of two `impl B` for `move fn f … to impl { B }`, and
+    `after { … }` for a move into an item; `move { E } => { a } to $a`; a `rename fn` in a
+    `file` entry that reaches a call in a different file.

@@ -83,6 +83,11 @@ impl Reversed {
                 within,
                 inner: self.list(&inner),
             },
+            Op::CopyRun { old, at, inner } => Op::CopyRun {
+                old,
+                at,
+                inner: self.list(&inner),
+            },
             Op::Extract { old, call, item, at, inner } => Op::Extract {
                 old,
                 call,

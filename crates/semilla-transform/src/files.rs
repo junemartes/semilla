@@ -154,6 +154,7 @@ impl Outcome {
         let top = eval.top();
         eval.entries(entries, &top);
         eval.run_deferred();
+        eval.fill_files();
         eval.report_errors(entries);
         eval.use_braces();
         eval.fill_slots();
@@ -451,7 +452,6 @@ impl Trees {
             renames: BTreeMap::new(),
             added: BTreeSet::new(),
             move_targets: BTreeSet::new(),
-            whole_adds: BTreeSet::new(),
             made_items: BTreeSet::new(),
             moved_items: BTreeSet::new(),
             item_renames: Vec::new(),
@@ -530,9 +530,6 @@ impl Trees {
                 self.empty_old(path);
                 self.scan(body);
             }
-            Op::AddFile { path, body: None } => {
-                self.whole_adds.insert(path.clone());
-            }
             Op::Move {
                 inner,
                 file: Some(path),
@@ -583,6 +580,7 @@ impl Trees {
                 self.scan(inner);
             }
             Op::Replace { inner, .. }
+            | Op::CopyRun { inner, .. }
             | Op::Rewrite { inner, .. }
             | Op::Wrap { inner, .. }
             | Op::Inline { inner, .. }
