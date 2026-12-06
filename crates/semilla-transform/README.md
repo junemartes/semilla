@@ -3004,3 +3004,75 @@ In the order of value:
    the form (the forms that make a different statement have no effect).
 4. A cheaper trial for the largest rows (a trial on the files of the group only).
 5. The similarity by place and the dry run with the switches on.
+
+## Part 45d
+
+### One pair for each difference
+
+The form of a site states each difference at the smallest pair that holds it (`sitepairs.rs`).
+
+- **The units:** the two sides of a site are lists of units: a token, or a BLOCK. A block is the
+  code that a different statement changes inside the site: the old range of its edit, and the
+  new code from the first to the last token that it makes there or that an old token of its
+  edit becomes.
+- **The differences:** one longest common run of the units pairs the equal units. A difference
+  is a gap between two paired units that holds a unit with no partner.
+- **The pair of a difference:** the smallest pair of an old node and a new node of the same
+  kind that holds the difference and no other difference, whose old code is in the old file one
+  time, and whose code outside the difference is paired. Two whole nodes of different kinds in a
+  slot of the same kind of parent that is no list (`c` and `!c` in `if c`) are a pair too. A
+  difference with no pair joins the next difference: one pair then holds the two.
+- **A whole old thing and a whole new thing with no pair:** when the two sides of a difference
+  are empty or runs of whole list elements (statements, items, arms, fields, arguments), the form
+  is `remove { OLD }` and `add { NEW } before { NEXT }` (or `after { PREV }`), with the old code
+  of the nearer new neighbor (the shorter text of the two) that is paired and that is in the old
+  file one time. The old run of the `remove` and the anchor are written short when they have more
+  than 8 tokens: at most 4 tokens of the start and of the end, each with balanced brackets, and
+  `…` between them (the `…` abbreviates the one thing; it is no context).
+- **The composition:** a block inside a written side is the named hole `$innerK` on the two
+  sides. The different statement applies in the hole, so the written old code fits, and the
+  code under the hole is context: it is equal on the two sides apart from what the different
+  statement states. A block with no old token or no new token is no hole.
+- **The rule of the size:** the forms of a site are the pairs of each difference (one statement
+  for each), and each pair that holds all differences. The form with fewer characters that are
+  no white space goes first; the whole site is the last form. Separate statements do not write
+  the code between the differences, so they are smaller unless their pairs are larger nodes.
+
+### The cost of the proof
+
+- A refused trial that names no form by a statement or an intent line names a form by the place
+  of the difference: a file that differs at a line of the new code of a form, or by a plain
+  comment that the text of the form holds. Only a refusal that names no form cuts the group in
+  halves.
+- A refused form comes back as its next form (a larger pair, the whole site, the whole site in
+  a wider scope) for each reason of the refusal, not only for a site that fits more than one
+  site.
+
+### On real files
+
+- **The dogfood rows** (accepted with no more round of `refine` / after more rounds / no form;
+  a limit of 300 s for each row): 95 / 48 / 14 of 157 (part 45c: 75 / 63 / 19). No form: 7 a
+  statement with no effect (a block with no new token), 4 COARSE, 1 plain comment, 1 new code
+  in two files, 1 intent parse error. The written files grow from 126,387 to 142,277 tokens
+  (part 45c: 141,530): more statements have a form now, and a `remove` and an `add` write more
+  text than one `replace` when the anchor is long.
+- **The 7 open files:** 3 / 0 / 0, as before.
+- **The closed files:** 82 / 12 / 26 of 120 (part 45c: 81 / 8 / 31); 68,812 to 111,454 tokens
+  (part 45c: 110,925). No form: 12 a wider scope that the check does not find (the last of
+  the next forms of a form that a file that differs refuses), 4 COARSE, 4 FALSE, 2 plain
+  comments, 4 other. The retry of each refused form with its next form costs time: the slowest
+  closed file takes 185 s (part 45c: 11 s).
+- **The cost:** the row with 29 statements with a hole over a change takes 130 s (299 s
+  before; its check takes 6 s). The two largest rows still take more than 300 s (their checks
+  take 13 s): a trial is still a full check of the file, two checks for each trial.
+
+### Not built in this part
+
+In the order of value:
+
+1. A trial that checks only the files of the forms of a group; the target of 10 times the check
+   is met on no large row.
+2. A block with no old token or no new token (a statement that only removes code, or a `text`
+   statement) as a hole: such a site still has no form.
+3. The intent parse error of one dogfood form, and the forms that state changed tokens as kept.
+4. A shorter anchor for an `add` when both neighbors are long.

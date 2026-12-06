@@ -59,6 +59,7 @@ mod set;
 mod setcompare;
 mod shown;
 mod similar;
+mod sitepairs;
 mod slots;
 mod source;
 mod splitrun;
@@ -268,4 +269,6 @@ mod tests_part45;
 mod tests_part45b;
 #[cfg(test)]
 mod tests_part45c;
+#[cfg(test)]
+mod tests_part45d;
 pub use notes::{Note, NoteRule};

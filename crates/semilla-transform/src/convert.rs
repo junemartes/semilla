@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::coarse::{Checked, Checker};
 use crate::holes::Local;
 use crate::intent::{Entry, Op, Parser, Stmt};
-use crate::pattern::Pattern;
 use crate::refine::Refine;
+use crate::sitepairs::Piece;
 use crate::stmttokens::{At, StmtTokens};
 
 /// True when the check refuses a statement with a hole over a change; else the statement
@@ -40,15 +40,20 @@ const SHOWN: usize = 2;
 /// The count of the rounds of `refine` in the trial of a form.
 const FORM_ROUNDS: usize = 8;
 
+/// A new file and the first and the last line of a range of it.
+pub(crate) type Lines = (String, usize, usize);
+
 /// A form at the byte range of its statement in the intent text.
 pub(crate) type Form = ((usize, usize), String);
 
 /// The forms of one site of a statement, the smallest first (the last one writes the whole
-/// site), or the one form of the sites with the same old code and the same new code; and the old
-/// file and byte range of the site when the form has one site.
+/// site), or the one form of the sites with the same old code and the same new code; the old
+/// file and byte range of the site when the form has one site; and the new lines of its sites.
 pub(crate) struct SiteForm {
     pub(crate) texts: Vec<String>,
     pub(crate) site: Option<(String, usize, usize)>,
+    /// The new file and the first and the last line of the new code of each site of the form.
+    pub(crate) lines: Vec<Lines>,
 }
 
 /// The answer of the converter for one statement with a hole over a change.
@@ -145,8 +150,11 @@ pub(crate) struct Proof {
     /// The text of each statement with a hole over a change.
     pub(crate) over: BTreeMap<(usize, usize), String>,
     /// For each form: the same form in the scopes of the items around its site, the narrowest
-    /// first. A form whose written site fits more than one site gets the next of them.
+    /// first. A form that a refusal names gets the next of them.
     pub(crate) wider: BTreeMap<(usize, usize), Vec<String>>,
+    /// For each form: the new file and the first and the last line of the new code of each of
+    /// its sites.
+    pub(crate) lines: BTreeMap<(usize, usize), Vec<Lines>>,
 }
 
 /// The forms that a trial accepts with their rounds, and the reason for each form that it does
@@ -158,6 +166,11 @@ pub(crate) type Trials = (Vec<(Form, usize)>, Vec<((usize, usize), String)>);
 struct Refusal {
     why: String,
     named: BTreeMap<usize, String>,
+    /// The file and the new line of the first answer `DIFFERS` that names a line.
+    differs: Option<(String, usize)>,
+    /// The text of the plain comment of the result of the first answer that a plain comment
+    /// differs.
+    comment: Option<String>,
 }
 
 /// The words of the answers of a report that refuse a statement or the file.
@@ -177,7 +190,21 @@ impl Proof {
                 .filter_map(|local| span(local).map(|(lo, hi)| ((lo, hi), text[lo..hi].to_string())))
                 .collect(),
             wider: BTreeMap::new(),
+            lines: BTreeMap::new(),
         }
+    }
+
+    /// The forms of `forms` (by index) that have a site whose new code holds line `line` of the
+    /// new file `file`, or the line before or after it.
+    fn at_line(&self, forms: &[Form], (file, line): (&str, usize)) -> BTreeMap<usize, String> {
+        let holds = |(path, lo, hi): &(String, usize, usize)| path == file && lo.saturating_sub(1) <= line && line <= hi + 1;
+        let named = forms
+            .iter()
+            .enumerate()
+            .filter(|(_, (span, _))| self.lines.get(span).is_some_and(|all| all.iter().any(holds)));
+        named
+            .map(|(k, _)| (k, format!("file \"{file}\" DIFFERS at line {line} in the new code of the form")))
+            .collect()
     }
 
     /// The form in the next wider scope than `form`, if there is one.
@@ -229,7 +256,27 @@ impl Refusal {
         Refusal {
             why: Checker::why(report),
             named,
+            differs: report.lines().find_map(Refusal::differs),
+            comment: report.lines().find_map(Refusal::comment),
         }
+    }
+
+    /// The comment text of an answer `a plain comment differs: … the result has `TEXT` (result
+    /// line N)`, with no `…` at its end.
+    fn comment(line: &str) -> Option<String> {
+        let rest = line.split_once("a plain comment differs")?.1;
+        let rest = rest.split_once("the result has `")?.1;
+        let text = rest.split_once("` (result line")?.0.trim_end_matches('…').trim();
+        (!text.is_empty()).then(|| text.to_string())
+    }
+
+    /// The file and the new line of an answer `file "F" DIFFERS: first token that differs: the
+    /// new tree has `X` (line N)`.
+    fn differs(line: &str) -> Option<(String, usize)> {
+        let rest = line.split("file \"").nth(1)?;
+        let (file, rest) = rest.split_once("\" DIFFERS: first token that differs: the new tree has ")?;
+        let line = Refusal::numbers(rest, "(line ").next()?;
+        Some((file.to_string(), line))
     }
 
     /// The numbers right after each `word` of a line.
@@ -278,8 +325,12 @@ impl Checker<'_> {
             .iter()
             .filter_map(|(stmt, form)| form.as_ref().ok().map(|form| (stmt.span, form.clone())))
             .collect();
+        let lines = (sites.iter())
+            .filter_map(|(stmt, forms)| Some((stmt.span, forms.as_ref().ok()?.iter().flat_map(|form| form.lines.clone()).collect())))
+            .collect();
         let proof = Proof {
             wider,
+            lines,
             ..Proof::of(locals, all, self.text)
         };
         let (accepted, refused) = self.proved_forms((&forms, &[]), &proof, trials);
@@ -311,16 +362,28 @@ impl Checker<'_> {
     /// The forms of `forms` that the check accepts with their proof, on top of the accepted
     /// forms `base`, and the reason for each form that it does not accept. A group whose file
     /// the check accepts is accepted whole. Else each form that an answer of the refusal names
-    /// goes out of the group (a form whose written site fits more than one site goes back in a
-    /// wider scope), and the rest is tried again. When no answer names a form of the group, the
+    /// goes out of the group and comes back as its next form (a larger pair, the whole site, or
+    /// the whole site in a wider scope) when it has one, and the rest is tried again. When no answer names a form of the group, the
     /// accepted forms of the first half are found, then those of the second half on top of
-    /// them. So the accepted forms are accepted together, and each form is tried.
+    /// them. A file that differs at a line in the new code of a form, or by a plain comment that
+    /// the text of a form holds, names that form. So the
+    /// accepted forms are accepted together, and each form is tried.
     pub(crate) fn proved_forms(&self, (forms, base): (&[Form], &[Form]), proof: &Proof, trials: &Cell<usize>) -> Trials {
         if forms.is_empty() {
             return (Vec::new(), Vec::new());
         }
         let refusal = match self.proof_trial((forms, base), proof, trials) {
             Ok(rounds) => return (forms.iter().map(|form| (form.clone(), rounds)).collect(), Vec::new()),
+            Err(refusal) if refusal.named.is_empty() => {
+                let at_line = (refusal.differs.as_ref()).map_or_else(BTreeMap::new, |(file, line)| proof.at_line(forms, (file, *line)));
+                let with_comment = (refusal.comment.as_ref().into_iter())
+                    .flat_map(|text| forms.iter().enumerate().filter(move |(_, (_, form))| form.contains(text.as_str())))
+                    .map(|(k, _)| (k, "a plain comment of the form differs".to_string()));
+                Refusal {
+                    named: at_line.into_iter().chain(with_comment).collect(),
+                    ..refusal
+                }
+            }
             Err(refusal) => refusal,
         };
         let half = forms.len() / 2;
@@ -335,10 +398,7 @@ impl Checker<'_> {
             return ([a.0, b.0].concat(), [a.1, b.1].concat());
         }
         let named = |k: &usize| refusal.named.get(k);
-        let wider = |(k, form): (usize, &Form)| {
-            let fits = named(&k).is_some_and(|why| why.contains(" fits "));
-            fits.then(|| proof.wider_of(form)).flatten()
-        };
+        let wider = |(k, form): (usize, &Form)| named(&k).and_then(|_| proof.wider_of(form));
         let widened: Vec<Form> = forms.iter().enumerate().filter_map(wider).collect();
         let kept = (forms.iter().enumerate())
             .filter(|(k, _)| named(k).is_none())
@@ -383,6 +443,8 @@ impl Checker<'_> {
                 Err(Refusal {
                     why: format!("not accepted after {FORM_ROUNDS} rounds of `refine`"),
                     named: BTreeMap::new(),
+                    differs: None,
+                    comment: None,
                 })
             })
     }
@@ -410,6 +472,8 @@ impl Checker<'_> {
         let pairs = checked.pairs.as_ref().ok_or_else(|| Refusal {
             why: "the result is not the new tree".to_string(),
             named: BTreeMap::new(),
+            differs: None,
+            comment: None,
         })?;
         let stmt_tokens = StmtTokens {
             pairs,
@@ -543,29 +607,26 @@ impl StmtTokens<'_> {
         let one = edits.len() == 1;
         let codes = edits.iter().map(|(file, range)| self.site_code((file, *range), (stmt.id, made), one));
         let codes = codes.collect::<Result<Vec<SiteCode>, String>>()?;
-        let sides: Vec<Vec<(String, String)>> = codes.iter().map(|code| self.site_sides(code)).collect();
-        let whole = |sides: &Vec<(String, String)>| sides.last().cloned().unwrap_or_default();
+        let sides: Vec<Vec<Vec<Piece>>> = codes.iter().map(|code| self.site_sides(code)).collect();
+        let whole = |sides: &Vec<Vec<Piece>>| sides.last().cloned().unwrap_or_default();
         let mut seen = BTreeSet::new();
         let unique = sides.iter().zip(&codes).filter(|(sides, _)| seen.insert(whole(sides)));
         let lines = unique.map(|(own, code)| {
             let count = sides.iter().filter(|other| whole(other) == whole(own)).count();
-            let form = |(old, new): &(String, String)| {
-                let (old_block, new_block) = (Pattern::side_block(old), Pattern::side_block(new));
-                let form = match (count, new.is_empty()) {
-                    (1, true) => format!("remove {old_block}"),
-                    (1, false) => format!("replace {old_block} => {new_block}"),
-                    _ => format!("rewrite {old_block} => {new_block}"),
-                };
-                Checker::layout(&form)
+            let form = |pieces: &Vec<Piece>| {
+                let statements = pieces.iter().map(|piece| Checker::layout(&piece.statement(count > 1)));
+                statements.collect::<Vec<String>>().join("\n")
             };
             let texts = if count == 1 {
                 own.iter().map(form).collect()
             } else {
                 vec![form(&whole(own))]
             };
+            let same = codes.iter().zip(&sides).filter(|(_, other)| whole(other) == whole(own));
             SiteForm {
                 texts,
                 site: (count == 1).then(|| (code.file.clone(), code.old.0, code.old.1)),
+                lines: same.filter_map(|(code, _)| self.new_lines(code)).collect(),
             }
         });
         Ok(lines.collect())
@@ -592,70 +653,11 @@ impl StmtTokens<'_> {
             return Err("the new code of a site is in more than one file".to_string());
         }
         Ok(SiteCode {
+            stmt,
             file: file.to_string(),
             old: (lo, hi),
             new,
         })
-    }
-
-    /// The two sides of the forms of a site, the smallest first: each pair of an old node and a
-    /// new node of the same kind that holds each difference of the two sides (the code outside
-    /// the pair is equal token for token on the two sides), then the whole site. A pair whose
-    /// old tokens are in the old file more than one time is left out: its written site fits
-    /// more than one site. A new site that starts or ends with a plain comment gives only the
-    /// pairs that start or end with it.
-    fn site_sides(&self, site: &SiteCode) -> Vec<(String, String)> {
-        let old_src = self.source(true, &site.file);
-        let new_src = site.new.as_ref().and_then(|(file, _, _)| self.source(false, file));
-        let text =
-            |src: Option<&crate::source::Source>, (lo, hi): (usize, usize)| src.map_or_else(String::new, |src| src.tokens.text[lo..hi].to_string());
-        let whole_new = site.new.as_ref().map_or((0, 0), |(_, lo, hi)| (*lo, *hi));
-        let whole = (text(old_src, site.old), text(new_src, whole_new));
-        let (Some(old_src), Some(new_src)) = (old_src, new_src) else {
-            return vec![whole];
-        };
-        let (oa, ob) = old_src.tokens.range_of(site.old.0, site.old.1);
-        let (na, nb) = new_src.tokens.range_of(whole_new.0, whole_new.1);
-        let texts = SiteCode::texts;
-        let (old, new) = (texts(old_src, (oa, ob)), texts(new_src, (na, nb)));
-        let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-        let suffix = (old.iter().rev().zip(new.iter().rev()))
-            .take_while(|(a, b)| a == b)
-            .count()
-            .min(old.len().min(new.len()) - prefix);
-        let lead = new_src.tokens.toks.get(na).is_some_and(|tok| whole_new.0 < tok.start);
-        let tail = nb
-            .checked_sub(1)
-            .and_then(|last| new_src.tokens.toks.get(last))
-            .is_some_and(|tok| tok.end < whole_new.1);
-        let all_old = texts(old_src, (0, old_src.tokens.toks.len()));
-        let once = |(a, b): (usize, usize)| all_old.windows(b - a).filter(|window| *window == &all_old[a..b]).count() == 1;
-        let starts = (oa..=oa + prefix).flat_map(|a| old_src.nodes_at(a).iter().map(move |(b, kind)| (a, *b, *kind)));
-        let mut pairs: Vec<((usize, usize), (usize, usize))> = starts
-            .filter(|(a, b, _)| a < b && *b <= ob && *b + suffix >= ob && (!lead || *a == oa) && (!tail || *b == ob))
-            .filter_map(|(a, b, kind)| {
-                let (x, y) = (na + (a - oa), nb - (ob - b));
-                let node = x < y && new_src.nodes_at(x).iter().any(|(end, other)| *end == y && *other == kind);
-                (node && (a, b) != (oa, ob) && once((a, b))).then_some(((a, b), (x, y)))
-            })
-            .collect();
-        pairs.sort_by_key(|((a, b), _)| b - a);
-        let bytes = |src: &crate::source::Source, (lo, hi): (usize, usize), (start, end): (usize, usize)| {
-            let (from, to) = src.tokens.bytes(lo, hi);
-            src.tokens.text[if lo == start { whole_new.0.min(from) } else { from }..if hi == end { whole_new.1.max(to) } else { to }].to_string()
-        };
-        let small = pairs.into_iter().map(|((a, b), (x, y))| {
-            let (from, to) = old_src.tokens.bytes(a, b);
-            (old_src.tokens.text[from..to].to_string(), bytes(new_src, (x, y), (na, nb)))
-        });
-        small.chain(std::iter::once(whole)).collect()
-    }
-}
-
-impl SiteCode {
-    /// The texts of the tokens `lo..hi` of a source.
-    fn texts(src: &crate::source::Source, (lo, hi): (usize, usize)) -> Vec<&str> {
-        src.tokens.toks[lo..hi].iter().map(|tok| tok.text.as_str()).collect()
     }
 }
 
@@ -666,10 +668,11 @@ impl SiteForm {
     }
 }
 
-/// The code of one site of a form: the old file and its byte range, and the new file and its
-/// byte range (none for a site with no new code).
+/// The code of one site of a form: its statement, the old file and its byte range, and the new
+/// file and its byte range (none for a site with no new code).
 pub(crate) struct SiteCode {
-    file: String,
-    old: (usize, usize),
-    new: Option<(String, usize, usize)>,
+    pub(crate) stmt: usize,
+    pub(crate) file: String,
+    pub(crate) old: (usize, usize),
+    pub(crate) new: Option<(String, usize, usize)>,
 }
