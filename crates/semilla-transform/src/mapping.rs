@@ -71,9 +71,22 @@ impl<'a> Mapping<'a> {
     }
 
     /// The check of [`Mapping::check`] that also tries the exact form of each statement with a
-    /// mixed hole (see "The mixed holes" in `README.md`): `refine` writes the accepted forms.
+    /// mixed hole (see "The mixed holes" in `README.md`) and the converted form of each
+    /// statement with a hole over a change (see "The converter"): `refine` writes the accepted
+    /// forms.
     #[must_use]
     pub fn check_forms(&self) -> Verdict<'a> {
+        self.check_as(crate::coarse::Forms::Refine)
+    }
+
+    /// The check of [`Mapping::check_forms`] with no converted form: a later round of `refine`
+    /// runs so, because the first round converts each statement that it can convert.
+    #[must_use]
+    pub fn check_rounds(&self) -> Verdict<'a> {
+        self.check_as(crate::coarse::Forms::Rounds)
+    }
+
+    fn check_as(&self, forms: crate::coarse::Forms) -> Verdict<'a> {
         let (old, new) = Narrow {
             old: self.old,
             new: self.new,
@@ -85,7 +98,7 @@ impl<'a> Mapping<'a> {
             new: &new,
             text: self.text,
         }
-        .run_with(true);
+        .run_with(forms);
         Verdict {
             mapping: *self,
             checked,
@@ -242,6 +255,13 @@ impl Verdict<'_> {
         };
         let sides = stmt_tokens.sides();
         stmt_tokens.locals(&sides).into_iter().flat_map(|local| local.over).collect()
+    }
+
+    /// The answer of the converter for each statement with a hole over a change (see "The
+    /// converter" in `README.md`); empty for a verdict of [`Mapping::check`].
+    #[must_use]
+    pub fn converted(&self) -> &[crate::Converted] {
+        &self.checked.converted
     }
 
     /// The similarity of each whole thing that a statement adds or removes with the code of

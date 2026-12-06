@@ -12,20 +12,14 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use crate::coarse::{Checked, Checker, Finer};
+use crate::coarse::{Checked, Checker, Finer, Forms};
+use crate::convert::{Converted, Form, Proof};
 use crate::intent::{Anchor, Entry, Op, Stmt};
-use crate::refine::Refine;
 use crate::stmttokens::{At, StmtTokens};
 
 /// True when the check refuses a statement with a mixed hole; else the answer is a note and the
 /// verdict does not change.
 pub(crate) const REFUSE_MIXED: bool = true;
-
-/// The count of the rounds of `refine` in the trial of an exact form.
-const FORM_ROUNDS: usize = 8;
-
-/// An exact form at the byte range of its statement in the intent text.
-type Form = ((usize, usize), String);
 
 /// The answers of the rule of the mixed holes: the answer of each refused statement, the
 /// exact forms that the check accepts, and the count of the applies of their trials.
@@ -35,17 +29,25 @@ pub(crate) struct MixedAnswers {
     pub(crate) trials: usize,
     /// The counts of the full map.
     pub(crate) map: Option<crate::MapCount>,
+    /// The answer of the converter for each statement with a hole over a change, when the
+    /// check tries the forms.
+    pub(crate) converted: Vec<Converted>,
+    /// The `HOLE:` and `SIMILAR:` answers of the switches that are on, by statement.
+    pub(crate) refused: BTreeMap<usize, Vec<String>>,
 }
 
 impl Checker<'_> {
     /// The answers of the rule of the mixed holes for a file whose result equals the new tree.
     /// With `forms`, the check tries the exact form of each refused statement.
-    pub(crate) fn mixed_answers(&self, checked: &Checked, forms: bool) -> MixedAnswers {
+    pub(crate) fn mixed_answers(&self, checked: &Checked, wanted: Forms) -> MixedAnswers {
+        let forms = matches!(wanted, Forms::Refine | Forms::Rounds);
         let mut out = MixedAnswers {
             answers: BTreeMap::new(),
             forms: Vec::new(),
             trials: 0,
             map: None,
+            converted: Vec::new(),
+            refused: BTreeMap::new(),
         };
         let Some(pairs) = checked.pairs.as_ref() else {
             return out;
@@ -58,12 +60,20 @@ impl Checker<'_> {
         let sides = stmt_tokens.sides();
         let locals = stmt_tokens.locals(&sides);
         out.map = Some(sides.map_count(&locals));
-        let found = crate::holes::Mixed::of(locals);
-        if found.is_empty() {
-            return out;
-        }
         let mut all = Vec::new();
         Entry::stmts(&checked.entries, &mut all);
+        let trials = Cell::new(0);
+        let switches = wanted != Forms::Trial;
+        let (converted, answers) = if wanted == Forms::Refine || (switches && crate::convert::REFUSE_HOLE_OVER_CHANGE) {
+            self.convert(&stmt_tokens, (&locals, &all), &sides.made, &trials)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        if switches {
+            out.refused = stmt_tokens.refusals((&locals, &answers), &sides);
+        }
+        out.converted = answers;
+        let found = crate::holes::Mixed::of(&locals);
         let spans: BTreeMap<usize, (usize, usize)> = all.iter().map(|stmt| (stmt.id, stmt.span)).collect();
         let made = &sides.made;
         let none = Vec::new();
@@ -72,8 +82,14 @@ impl Checker<'_> {
             .filter(|stmt| forms && found.iter().any(|mixed| mixed.stmt == stmt.id))
             .filter_map(|stmt| Some((stmt.span, Checker::layout(&stmt_tokens.form(stmt, made.get(&stmt.id).unwrap_or(&none))?))))
             .collect();
-        let trials = Cell::new(0);
-        out.forms = self.accepted_forms(&written, &trials);
+        out.forms = self
+            .proved_forms((&written, &[]), &Proof::of(&locals, &all, self.text), &trials)
+            .0
+            .into_iter()
+            .map(|(form, _)| form)
+            .collect();
+        let taken: std::collections::BTreeSet<(usize, usize)> = out.forms.iter().map(|(span, _)| *span).collect();
+        out.forms.extend(converted.into_iter().filter(|(span, _)| !taken.contains(span)));
         for mixed in &found {
             let form = out.forms.iter().find(|(span, _)| Some(span) == spans.get(&mixed.stmt));
             let none = if forms {
@@ -94,43 +110,6 @@ impl Checker<'_> {
         }
         out.trials = trials.get();
         out
-    }
-
-    /// The forms of `forms` that the check accepts: the group when its file is accepted, else
-    /// the accepted forms of each half.
-    fn accepted_forms(&self, forms: &[Form], trials: &Cell<usize>) -> Vec<Form> {
-        if forms.is_empty() || self.accepts(forms, trials) {
-            return forms.to_vec();
-        }
-        let half = forms.len() / 2;
-        if half == 0 {
-            return Vec::new();
-        }
-        let (a, b) = forms.split_at(half);
-        [self.accepted_forms(a, trials), self.accepted_forms(b, trials)].concat()
-    }
-
-    /// True when the check accepts the file with each form in place of its statement, after the
-    /// rounds of `refine`.
-    fn accepts(&self, forms: &[Form], trials: &Cell<usize>) -> bool {
-        let mut text = Refine { text: self.text }.apply(forms);
-        for _ in 0..FORM_ROUNDS {
-            let checked = Checker {
-                old: self.old,
-                new: self.new,
-                text: &text,
-            }
-            .run_with(false);
-            trials.set(trials.get() + checked.applies);
-            if checked.accepted {
-                return true;
-            }
-            if checked.refined.is_empty() {
-                return false;
-            }
-            text = Refine { text: &text }.apply(&checked.refined);
-        }
-        false
     }
 
     /// A form with the lines of its code in the layout of `refine`: the first line as it is,
@@ -198,7 +177,7 @@ impl StmtTokens<'_> {
 
     /// The new text of a site: from the first to the last new token that the statement makes
     /// or that an old token of its edit becomes, in one new file.
-    fn new_range(&self, old: Option<(&str, usize, usize)>, made: &[At]) -> Option<String> {
+    pub(crate) fn new_range(&self, old: Option<(&str, usize, usize)>, made: &[At]) -> Option<String> {
         let map = &self.pairs.map;
         let images = old.into_iter().flat_map(|(file, lo, hi)| {
             let (src, images) = (map.old.get(file), map.images.get(file));

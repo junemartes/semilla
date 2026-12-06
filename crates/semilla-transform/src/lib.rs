@@ -7,6 +7,7 @@ mod carried;
 mod chain;
 mod check;
 mod coarse;
+mod convert;
 mod depth;
 mod docs;
 mod edits;
@@ -212,6 +213,7 @@ mod viewtext;
 mod viewunit;
 mod visowner;
 
+pub use convert::{Converted, IntentSize};
 pub use files::Files;
 pub use holes::HoleOverChange;
 pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};
@@ -262,4 +264,6 @@ mod tests_part44d;
 mod tests_part44e;
 #[cfg(test)]
 mod tests_part45;
+#[cfg(test)]
+mod tests_part45b;
 pub use notes::{Note, NoteRule};

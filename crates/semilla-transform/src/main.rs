@@ -34,6 +34,9 @@
 //! - `similar OLD_DIR NEW_DIR FILE` prints, for each whole thing that a statement of a file
 //!   whose result equals the new tree adds or removes, its best candidate in the other tree in
 //!   three classes (see "The similarity of a whole thing" in `README.md`).
+//! - `convert OLD_DIR NEW_DIR FILE OUT` prints the answer of the converter for each statement
+//!   with a hole over a change (see "The converter" in `README.md`), runs `refine` with OUT,
+//!   and prints the size of the file before and after.
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
 //! - `set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]`
@@ -82,7 +85,7 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert OLD_DIR NEW_DIR FILE OUT | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
@@ -122,7 +125,7 @@ impl Command {
                 fold: if flag == "--full" { ViewFold::Carried } else { ViewFold::Large },
                 ..Command::new(name, (old, new), Some(intent))
             }),
-            [name, old, new, intent, out] if name == "refine" => Ok(Command {
+            [name, old, new, intent, out] if name == "refine" || name == "convert" => Ok(Command {
                 out: Some(PathBuf::from(out)),
                 ..Command::new(name, (old, new), Some(intent))
             }),
@@ -167,6 +170,7 @@ impl Command {
             "similar" => Ok(Command::similar(&mapping.check())),
             "origin" => Ok(self.origin(&mapping.check(), &Places { old: &old, new: &new })),
             "refine" => self.refine((&old, &new), text),
+            "convert" => self.convert((&old, &new), text),
             "result" => {
                 mapping.result().iter().for_each(|(path, text)| print!("=== {path}\n{text}\n"));
                 Ok(true)
@@ -191,7 +195,11 @@ impl Command {
         let mut rounds = 0;
         let mut before = None;
         loop {
-            let verdict = Mapping { old, new, text: &text }.check_forms();
+            let mapping = Mapping { old, new, text: &text };
+            let verdict = if rounds == 0 { mapping.check_forms() } else { mapping.check_rounds() };
+            if rounds == 0 && self.name == "convert" {
+                verdict.converted().iter().for_each(|converted| println!("{}", converted.line()));
+            }
             let faults = Command::faults(&verdict);
             let worse = before.is_some_and(|count| faults > count);
             if worse || (rounds == 0 && !verdict.equal() && verdict.refined().is_none()) {
@@ -217,6 +225,19 @@ impl Command {
             println!("{}", verdict.result_line());
             return Ok(verdict.accepted());
         }
+    }
+
+    /// `convert`: `refine` with OUT, with one line for each statement with a hole over a change
+    /// in its first round (the rounds of `refine` that its form needs, or why the tool has no
+    /// accepted form), then the size of the file before and after.
+    fn convert(&self, (old, new): (&Files, &Files), text: String) -> Result<bool, String> {
+        let before = Mapping { old, new, text: &text }.intent_size();
+        let accepted = self.refine((old, new), text)?;
+        let out = self.out.as_ref().ok_or("convert needs OUT")?;
+        let after = std::fs::read_to_string(out).unwrap_or_default();
+        let after = Mapping { old, new, text: &after }.intent_size();
+        println!("convert: size before {before}; after {after}");
+        Ok(accepted)
     }
 
     /// The count of the answers that are no coarse answer: the false statements, the errors of
@@ -292,25 +313,23 @@ impl Command {
         for thing in &all {
             let percent = |class: usize| thing.percent(class).map_or("-".to_string(), |percent| percent.to_string());
             let best = |class: usize| {
-                thing.best[class]
-                    .as_ref()
-                    .map_or("-".to_string(), |best| format!("{} at \"{}\" line {}", best.label, best.at.0, best.at.1))
+                thing.best[class].as_ref().map_or("-".to_string(), |best| {
+                    format!("{} ({} tokens) at \"{}\" line {}", best.label, best.tokens, best.at.0, best.at.1)
+                })
             };
             println!(
-                "similar: statement {} {} {} {} tokens: {} {} {} | {} at \"{}\" line {} | (i) {} | (ii) {} | (iii) {}",
+                "similar: statement {} {} {} {} tokens: {} {} | {} at \"{}\" line {} | (i) {} | (ii) {}",
                 thing.stmt,
                 if thing.added { "added" } else { "removed" },
                 thing.kind,
                 thing.tokens,
                 percent(0),
                 percent(1),
-                percent(2),
                 thing.label,
                 thing.at.0,
                 thing.at.1,
                 best(0),
-                best(1),
-                best(2)
+                best(1)
             );
         }
         println!("similar: {} whole things", all.len());

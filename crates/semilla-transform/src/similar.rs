@@ -7,14 +7,15 @@
 //!   removes, or the file of `add file` and `remove file`.
 //! - The SIMILARITY of a thing X with a candidate Y is the count of the tokens of one longest
 //!   common run of the token texts of X and Y (in order; no layout, no plain comment), divided
-//!   by the count of the tokens of X.
+//!   by the count of the tokens of the larger of the two. So a high similarity needs a large
+//!   common part of EACH of them: a small thing in a large candidate is not similar.
 //! - The candidates of a thing are elements of the same kind (files for a file) of the other
-//!   side, in three classes: (i) the whole things of the other side of the same intent file;
+//!   side, in two classes: (i) the whole things of the other side of the same intent file;
 //!   (ii) the elements with the same kind and name, and for an element with no name, the
-//!   elements of its kind in the twin of its parent; (iii) each element of the kind.
+//!   elements of its kind in the twin of its parent.
 //! - The best candidate of a class is exact: the candidates go in the order of a bound (the
-//!   count of the tokens of X that Y also holds, by text), and a candidate whose bound is not
-//!   more than the best run found so far is not compared.
+//!   count of the tokens of X that Y also holds, by text, divided by the larger count), and a
+//!   candidate whose bound is not more than the best similarity found so far is not compared.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,10 +32,14 @@ use crate::trace::Prov;
 pub struct Candidate {
     /// The count of the tokens of the thing in one longest common run with the candidate.
     pub common: usize,
+    /// The count of the tokens of the candidate.
+    pub tokens: usize,
     /// The file and the first line (from 1) of the candidate.
     pub at: (String, usize),
     /// The kind and name of the candidate, or its kind and first tokens.
     pub label: String,
+    /// The element of the candidate, or its file with `usize::MAX`.
+    pub(crate) el: Ref,
 }
 
 /// A whole thing that a statement adds or removes, and its best candidate in each class.
@@ -50,16 +55,18 @@ pub struct Similar {
     pub at: (String, usize),
     /// The count of the tokens of the thing.
     pub tokens: usize,
-    /// The best candidate of the classes (i), (ii), and (iii); `None` when a class is empty.
-    pub best: [Option<Candidate>; 3],
+    /// The best candidate of the classes (i) and (ii); `None` when a class is empty.
+    pub best: [Option<Candidate>; 2],
+    /// The element of the thing, or its file with `usize::MAX`.
+    pub(crate) el: Ref,
 }
 
 impl Similar {
-    /// The share of the tokens of the thing in the best run of a class, in percent. A thing has
-    /// one token or more.
+    /// The similarity with the best candidate of a class, in percent: the common tokens divided
+    /// by the tokens of the larger of the two. A thing has one token or more.
     #[must_use]
     pub fn percent(&self, class: usize) -> Option<usize> {
-        self.best[class].as_ref().map(|best| best.common * 100 / self.tokens)
+        self.best[class].as_ref().map(|best| best.common * 100 / self.tokens.max(best.tokens))
     }
 }
 
@@ -162,7 +169,7 @@ impl StmtTokens<'_> {
             .filter(|that| that.old == other && that.kind == thing.kind)
             .map(|that| that.at.clone())
             .collect();
-        let classes = [same_file, self.named_or_placed(thing), self.of_kind(other, &thing.kind)];
+        let classes = [same_file, self.named_or_placed(thing)];
         let best = classes.map(|class| self.best(&x, other, &class));
         let (at, label) = self.place_of(thing.old, &thing.at);
         Similar {
@@ -173,42 +180,100 @@ impl StmtTokens<'_> {
             at,
             tokens: x.len(),
             best,
+            el: thing.at.clone(),
         }
     }
 
     /// The best candidate of a class: the candidates in the order of their bound, and a
-    /// candidate whose bound is not more than the best run so far is not compared.
+    /// candidate whose bound is not more than the best similarity so far is not compared. A
+    /// share is the pair (common tokens, larger count); two shares compare by cross products.
     fn best(&self, x: &[&str], old: bool, class: &[Ref]) -> Option<Candidate> {
         let counts = x.iter().fold(BTreeMap::new(), |mut map: BTreeMap<&str, usize>, text| {
             *map.entry(*text).or_insert(0) += 1;
             map
         });
-        let mut bounded: Vec<(usize, &Ref, Vec<&str>)> = class
+        let share = |common: usize, y: &[&str]| (common, x.len().max(y.len()));
+        let above = |(a, b): (usize, usize), (c, d): (usize, usize)| a * d > c * b;
+        let mut bounded: Vec<((usize, usize), &Ref, Vec<&str>)> = class
             .iter()
             .map(|at| {
                 let y = self.texts_of(old, at);
-                (Thing::bound(&counts, &y), at, y)
+                (share(Thing::bound(&counts, &y), &y), at, y)
             })
             .collect();
-        bounded.sort_by_key(|(bound, _, _)| std::cmp::Reverse(*bound));
+        bounded.sort_by(|(a, _, _), (b, _, _)| (b.0 * a.1).cmp(&(a.0 * b.1)));
         let found = bounded
             .iter()
-            .try_fold(None, |best: Option<(usize, &Ref)>, (bound, at, y)| {
-                if best.is_some_and(|(common, _)| common >= *bound) {
+            .try_fold(None, |best: Option<((usize, usize), &Ref, usize)>, (bound, at, y)| {
+                if best.is_some_and(|(top, _, _)| !above(*bound, top)) {
                     return Err(best);
                 }
-                let common = Align::pairs(x, y).len();
-                Ok(if best.is_some_and(|(top, _)| top >= common) {
+                let now = share(Align::pairs(x, y).len(), y);
+                Ok(if best.is_some_and(|(top, _, _)| !above(now, top)) {
                     best
                 } else {
-                    Some((common, *at))
+                    Some((now, *at, y.len()))
                 })
             })
             .unwrap_or_else(|best| best);
-        found.map(|(common, at)| {
-            let (at, label) = self.place_of(old, at);
-            Candidate { common, at, label }
+        found.map(|((common, _), at, tokens)| {
+            let (place, label) = self.place_of(old, at);
+            Candidate {
+                common,
+                tokens,
+                at: place,
+                label,
+                el: at.clone(),
+            }
         })
+    }
+
+    /// The `SIMILAR:` answer of a whole thing whose best candidate is more than
+    /// [`crate::convert::SIMILAR_PERCENT`] similar, with the restated form: a `replace` of the
+    /// old one of the two by the new one, written out (`refine` puts a `$keep` hole for each
+    /// part that stays). `None` for a thing with no such candidate.
+    pub(crate) fn similar_line(&self, thing: &Similar) -> Option<String> {
+        let class = (0..2)
+            .filter(|class| thing.percent(*class).is_some_and(|percent| percent > crate::convert::SIMILAR_PERCENT))
+            .max_by_key(|class| thing.percent(*class))?;
+        let best = thing.best[class].as_ref()?;
+        let (word, other) = match (thing.added, class) {
+            (true, 0) => ("added", "removed"),
+            (false, 0) => ("removed", "added"),
+            (true, _) => ("added", "old"),
+            (false, _) => ("removed", "new"),
+        };
+        let head = format!(
+            "SIMILAR: the {word} {} (\"{}\" line {}, {} tokens) is {} % similar to the {other} {} (\"{}\" line {}, {} tokens{}): state the change, the move, or the copy with its edits",
+            thing.label,
+            thing.at.0,
+            thing.at.1,
+            thing.tokens,
+            thing.percent(class)?,
+            best.label,
+            best.at.0,
+            best.at.1,
+            best.tokens,
+            if class == 0 {
+                ", of this intent file"
+            } else {
+                ", of the same name or place"
+            },
+        );
+        let (old, new) = if thing.added { (&best.el, &thing.el) } else { (&thing.el, &best.el) };
+        let form = self.code_of(true, old).zip(self.code_of(false, new)).map(|(old, new)| {
+            let form = crate::coarse::Checker::layout(&format!("replace {{ {old} }} => {{ {new} }}"));
+            format!("; the restated form (not tried):\n{}", crate::coarse::Finer::indent(&form))
+        });
+        Some(head + &form.unwrap_or_default())
+    }
+
+    /// The code of an element of one side, with `$$` for each `$` token; `None` for a file.
+    fn code_of(&self, old: bool, (file, i): &Ref) -> Option<String> {
+        let el = self.el_of(old, &(file.clone(), *i))?;
+        let src = self.source(old, file)?;
+        let (start, end) = src.tokens.bytes(el.lo, el.hi);
+        Some(crate::pattern::Pattern::side_text(&src.tokens.text[start..end]))
     }
 
     /// Class (ii): the elements of the other side with the same kind and name; for an element
@@ -274,18 +339,6 @@ impl StmtTokens<'_> {
         let els = self.els(!old, &partner.0)?;
         let at = std::iter::successors(els.at_tok(partner.1), |i| els.list[*i].parent).find(|i| els.list[*i].kind == el.kind)?;
         Some((partner.0, at))
-    }
-
-    /// Class (iii): each element of a kind of one side, or each file.
-    fn of_kind(&self, old: bool, kind: &str) -> Vec<Ref> {
-        if kind == "file" {
-            let files = if old { &self.pairs.map.old } else { &self.pairs.map.new };
-            return files.keys().map(|path| (path.clone(), usize::MAX)).collect();
-        }
-        self.all_els(old)
-            .filter(|(_, that)| format!("{that:?}") == kind)
-            .map(|(at, _)| at)
-            .collect()
     }
 
     /// Each element of one side with its kind.

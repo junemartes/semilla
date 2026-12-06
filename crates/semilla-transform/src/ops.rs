@@ -375,6 +375,17 @@ impl Eval<'_> {
         Ok((edits, sites))
     }
 
+    /// Records the holes of one old site of a statement whose NEW the statement writes in full
+    /// (a `wrap`, an extract, `move { … } => { … } to let`): the token ranges that the holes of
+    /// OLD bind. A new token of the statement is under no hole.
+    pub(crate) fn record_holes(&mut self, id: usize, file: &str, site: &Site) {
+        self.holes.push(SiteHoles {
+            stmt: id,
+            old: (file.to_string(), site.binds.iter().map(|bind| (bind.lo, bind.hi)).collect()),
+            new: None,
+        });
+    }
+
     /// The place of one site of the old tree, for inner statements.
     pub(crate) fn site_place(&self, place: &Place, site: &Site) -> Place {
         // A site that starts after the docs and the attributes of its item holds them: an inner

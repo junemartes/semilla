@@ -136,25 +136,27 @@ fn a_whole_thing_has_no_hole_over_a_change() {
     assert!(holes.is_empty(), "{holes:?}");
 }
 
-/// An added function that copies an old function with a new name is similar to it: class (iii)
-/// finds the old function; class (ii) finds none (no old function has the name); class (i)
-/// finds the removed function of the same file.
+/// An added function that copies a removed function with a new name is similar to it: class
+/// (i) finds the removed function of the same file; class (ii) finds none (no old function has
+/// the name). A small removed function in the same file is not similar: the share counts the
+/// tokens of the larger of the two.
 #[test]
-fn an_added_copy_is_similar_to_the_old_function() {
+fn an_added_copy_is_similar_to_the_removed_function() {
     let old = "fn f(a: u8) -> u8 {\n    let b = a + 1;\n    b * 2\n}\nfn gone() {}\n";
-    let new = "fn f(a: u8) -> u8 {\n    let b = a + 1;\n    b * 2\n}\nfn g(a: u8) -> u8 {\n    let b = a + 1;\n    b * 3\n}\n";
+    let new = "fn g(a: u8) -> u8 {\n    let b = a + 1;\n    b * 3\n}\n";
     let files = |text: &str| Files::from_texts([("src/lib.rs".to_string(), text.to_string())].into_iter().collect());
     let (old, new) = (files(old), files(new));
     let verdict = Mapping {
         old: &old,
         new: &new,
-        text: "add fn g\nremove fn gone\n",
+        text: "add fn g\nremove fn f\nremove fn gone\n",
     }
     .check();
-    assert!(verdict.accepted(), "{}", verdict.report());
+    assert!(verdict.equal(), "{}", verdict.report());
     let all = verdict.similar();
     let added = all.iter().find(|thing| thing.added).expect("the added function");
-    assert_eq!((added.tokens, added.percent(1), added.percent(2)), (22, None, Some(90)), "{all:?}");
-    assert_eq!(added.best[2].as_ref().map(|best| best.label.as_str()), Some("fn f"), "{all:?}");
-    assert!(added.percent(0).is_some_and(|percent| percent < 50), "{all:?}");
+    assert_eq!((added.tokens, added.percent(0), added.percent(1)), (22, Some(90), None), "{all:?}");
+    assert_eq!(added.best[0].as_ref().map(|best| best.label.as_str()), Some("fn f"), "{all:?}");
+    let gone = all.iter().find(|thing| thing.label == "fn gone").expect("the removed function");
+    assert!(gone.percent(0).is_some_and(|percent| percent < 30), "{all:?}");
 }

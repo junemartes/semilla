@@ -48,6 +48,9 @@ pub(crate) struct Checked {
     pub(crate) refined: Vec<((usize, usize), String)>,
     /// The counts of the full map, when the result equals the new tree.
     pub(crate) map: Option<crate::MapCount>,
+    /// The answer of the converter for each statement with a hole over a change (only when the
+    /// check tries the forms).
+    pub(crate) converted: Vec<crate::convert::Converted>,
 }
 
 /// The answers of the granularity rule: the coarse messages and the notes by statement, the
@@ -84,20 +87,34 @@ impl Budget {
     }
 }
 
+/// The forms that one run of the check tries, and the answers of the switches of the rule "a
+/// hole is context".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Forms {
+    /// A trial of a form: no form, and no answer of the switches.
+    Trial,
+    /// The check: the answers of the switches that are on, with the converted forms.
+    Check,
+    /// `refine`: the exact forms of the mixed holes and the converted forms.
+    Refine,
+    /// A later round of `refine`: the exact forms of the mixed holes.
+    Rounds,
+}
+
 impl Checker<'_> {
     /// The check with the granularity rule, the notes of the rule of the mixed holes, and the
     /// finer forms of the coarse statements; the exact forms of the mixed holes are tried only by
-    /// [`Checker::run_with`] with `forms` (the command `refine`).
+    /// [`Checker::run_with`] with [`Forms::Refine`] (the command `refine`).
     pub(crate) fn run(&self) -> Checked {
-        self.run_with(false)
+        self.run_with(Forms::Check)
     }
 
-    /// The check of [`Checker::run`]; with `forms` false, the rule of the mixed holes tries no
-    /// exact form (a trial of a form runs so).
-    pub(crate) fn run_with(&self, forms: bool) -> Checked {
+    /// The check of [`Checker::run`] with the forms of `forms`.
+    pub(crate) fn run_with(&self, forms: Forms) -> Checked {
         let (mut checked, outcome) = self.plain();
-        let mixed = self.mixed_answers(&checked, forms);
+        let mut mixed = self.mixed_answers(&checked, forms);
         checked.map = mixed.map;
+        checked.converted = std::mem::take(&mut mixed.converted);
         let Some(pairs) = checked.pairs.as_ref().or(checked.part.as_ref()) else {
             return checked;
         };
@@ -112,7 +129,9 @@ impl Checker<'_> {
             .collect();
         let true_ids: BTreeSet<usize> = sites.keys().copied().collect();
         let coarse = pairs.coarse.iter().any(|coarse| true_ids.contains(&coarse.stmt));
-        if !coarse && mixed.answers.is_empty() {
+        if !coarse && mixed.answers.is_empty() && mixed.refused.is_empty() {
+            checked.applies += mixed.trials;
+            checked.refined = mixed.forms;
             return checked;
         }
         // A file that is not equal gets no tries: no form can make it accepted.
@@ -136,6 +155,7 @@ impl Checker<'_> {
             coarse: &answers.coarse,
             notes: &answers.notes,
             mixed: &mixed.answers,
+            refused: &mixed.refused,
         }
         .text();
         checked.text = text.block();
@@ -164,6 +184,7 @@ impl Checker<'_> {
             coarse: &BTreeMap::new(),
             notes: &BTreeMap::new(),
             mixed: &BTreeMap::new(),
+            refused: &BTreeMap::new(),
         }
         .text();
         let (old, new) = if equal {
@@ -192,6 +213,7 @@ impl Checker<'_> {
             applies: 1,
             refined: Vec::new(),
             map: None,
+            converted: Vec::new(),
         };
         (checked, outcome)
     }

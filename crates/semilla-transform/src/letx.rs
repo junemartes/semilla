@@ -48,6 +48,9 @@ impl Eval<'_> {
                 mv.old.line
             ));
         }
+        for f in &found {
+            self.record_holes(id, &place.file, &f.site);
+        }
         if !mv.inner.is_empty() {
             let site_place = self.site_place(&place, &first.site);
             self.entries(mv.inner, &[site_place]);

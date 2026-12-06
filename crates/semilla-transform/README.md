@@ -2831,13 +2831,110 @@ prints it. It refuses nothing.
   (tokens in order, with gaps). A small thing in a large candidate (a file in a long file) gets
   a high share by chance: the share of a whole file is no proof of a copy.
 
+### The similarity on a sound measure
+
+The share of the tokens of X (the measure above) gives a high share to a small thing in a large
+candidate. The measure is now: the common tokens of X and Y in one longest common run (in order,
+no layout, no comment), divided by the tokens of the LARGER of the two. A high similarity so
+needs a large common part of each of them. The bound of the exact search is the tokens of X that
+Y also holds, divided by the larger count.
+
+- **Class (iii) is removed** (each element of the kind in the other tree): it cannot separate
+  cases (almost each thing of 5 tokens or more has a candidate above 50 % in it: code of the
+  same idiom), and it made `similar` cost four times the check.
+- **The classes:** (i) a whole thing of the same kind that the same intent file removes (for an
+  added thing) or adds (for a removed thing); (ii) the element with the same kind and name in
+  the other tree, or of its kind in the twin of its parent.
+
+## Part 45b
+
+### The converter
+
+A statement with a hole over a change gets its FORM (`convert.rs`): the rule "a hole is
+context" written out.
+
+- **The form:** for each site of the statement, `replace { OLD } => { NEW }` with the old code of
+  the edit and the new code from the first to the last new token that the statement makes there
+  or that an old token of the edit becomes. A site with no new token is `remove { OLD }`. Sites
+  with the same old code and the same new code are one `rewrite { OLD } => { NEW }`: one written
+  pattern names each of them (a written `remove` of each fits more than one site).
+- **The alignment:** the rounds of `refine` on the form align the two sides top down by the
+  coarse rule: an element that is equal on the two sides becomes a `$keep` hole (a named hole,
+  so the form composes with other statements); one old and one new element of the same kind
+  between equal neighbors are a pair whose children align in turn; a changed element with no
+  equal child stays written (a changed statement is a whole). When the two sides share no
+  element, the form stays a `replace` with its two sides written: it states one pair.
+- **The proof** (`Checker::proved_forms`): the check accepts the file with the forms after the
+  rounds of `refine`; no statement of the forms has a hole over a change; each token that the
+  statement changed (a token of its local diff with no partner) is made or removed by a
+  statement of the new file. A group of forms is tried whole, else its first half, then its
+  second half on top of the accepted forms of the first half: the accepted forms hold together.
+  The forms of the mixed holes go through the same proof. The trials of the converted forms of
+  one file run at most 24 applies of the intent file; a form after that gets the answer `not
+  tried`.
+- **The commands:** `refine` writes the converted forms in its first round (a later round tries
+  the exact forms of the mixed holes and the finer forms only); `convert OLD NEW FILE OUT` runs
+  `refine` with OUT and prints one line for each statement with a hole over a change (`accepted
+  after R rounds` or `no form: WHY`) and the size of the file before and after. `check` tries no
+  converted form while the switch is off.
+- **Not built:** a form for a statement with inner statements, for a `wrap` and an extract (no
+  form of these kinds has a hole over a change on the real files after the hole records below),
+  and a wider pattern (an anchor) for a written site whose old code fits more than one site.
+
+### The hole records of each statement kind with two sides
+
+A `wrap`, an extract, and `move { … } => { … } to let` record the holes of their OLD at each site
+(`Eval::record_holes`), as `replace` and `rewrite` do. Their NEW is written in full. So the
+written tokens come from the match, and the single tokens that the longest common run of the text
+gave (the `;` of a new `let`, a name that is also in a moved expression) are no hole.
+
+### The switches
+
+Two constants are off: `REFUSE_HOLE_OVER_CHANGE` and `REFUSE_SIMILAR_WHOLE` (`convert.rs`). Off,
+no answer of the check changes. On:
+
+- `HOLE: a hole of the statement holds code that changes: SIDE "FILE" line L: `TEXT`, …; a hole is
+  context, the code under it stays; the form with the change written …` and the converted form,
+  or `no form that the check accepts (WHY)`. The check then runs the converter.
+- `SIMILAR: the added KIND NAME ("FILE" line L, N tokens) is P % similar to the removed …: state
+  the change, the move, or the copy with its edits; the restated form (not tried):` and a
+  `replace` of the old thing by the new thing. The limit is 50 % (`SIMILAR_PERCENT`).
+- The result line gets `, N refused by the rule of the holes`, and the verdict is `HOLE` or
+  `SIMILAR` (the word of the first answer) when no statement is coarse or mixed.
+- A trial of a form (`Forms::Trial`) gives no answer of the switches.
+
+### On real files
+
+- **The hole records:** the 12 `move … to let` statements of the dogfood rows have no hole over a
+  change now: 294 statements of the 87 rows (242 `replace`, 52 `rewrite`), 3 of the 7 open files,
+  122 of the 59 equal closed files (90 `replace`, 32 `rewrite`).
+- **The converter** (accepted with no more round of `refine` / after more rounds / no form):
+  - the 87 dogfood rows: 71 / 38 / 185; of the 185, 165 are `not tried` (the budget, in rows
+    with more than 100 statements), 9 FALSE, 6 a file that differs by a plain comment, 3 COARSE,
+    1 ERROR, 1 new code in two files; the files grow from 162,565 to 172,885 tokens;
+  - the 7 open files: 3 / 0 / 0; 9,655 to 10,301 tokens;
+  - the closed files: 70 / 9 / 43; 68,812 to 109,821 tokens.
+- **Defects of the converter:** the new range leaves out a plain comment at the start of the new
+  site; a `//` comment in a written form can end the block for the intent parser; a written site
+  can fit more than one site (no anchor is added). A named hole that NEW uses twice is a copy,
+  so its second use counts as a hole over a change; the converter then writes one `replace` for
+  each site of a `rewrite`, which states less in general terms.
+- **The similarity** (things with a candidate above 50 % in (i) / (ii)): the 87 dogfood rows:
+  2,475 of 6,953 / 992 of 2,311 (18,601 things); the 7 open files: 26 of 75 / 119 of 150. The
+  copies and moves (a test file that is split into new files, a closure that moves into a new
+  function) are above 90 %; between 50 and 90 % are also many things of the same idiom (an
+  import, a match arm, a field with its doc and attribute), mostly of fewer than 20 tokens. The
+  time of `similar` on the dogfood rows is 131 s against 126 s for the check.
+- **The switches on** (a local build): 92 of the 603 unit tests fail (they use a `…` over a
+  change, or an add and a remove of similar things); the tests of this part pass on and off.
+
 ### Not built in this part
 
 In the order of value:
 
-1. The converter: for a statement with a hole over a change, the form with the change written
-   and each hole over code that stays, from a top-down alignment of the two trees; `refine`
-   writes it; the proof of a form (accepted, the same result, no hole over a change, at least
-   what the statement stated); its counts and the sizes of the files before and after.
-2. The switch: a hole over a change and a whole thing above 50 % similarity are counted, not
-   refused.
+1. The switch: a hole over a change and a whole thing above 50 % are counted, not refused.
+2. The defects of the converter above, and a larger budget of trials (or a trial for each
+   form whose group fails on its own statement).
+3. A named hole that NEW uses twice as context (a copy of code that stays).
+4. A trial of the restated form of a `SIMILAR:` answer (a `move`, a `rename`, or a `replace`
+   with its change written), and a limit that depends on the size of the thing.

@@ -72,6 +72,8 @@ pub(crate) struct Local {
     pub(crate) middle: usize,
     /// The holes over a change of a statement with two sides.
     pub(crate) over: Vec<HoleOverChange>,
+    /// The tokens of each site that the local diff does not pair: true for an old token.
+    pub(crate) changed: Vec<(bool, At)>,
 }
 
 /// A hole of one side of a site of a statement with two sides that holds code that goes or
@@ -118,13 +120,13 @@ impl StmtTokens<'_> {
 
 impl Mixed {
     /// The statements with a mixed hole of a list of local diffs.
-    pub(crate) fn of(locals: Vec<Local>) -> Vec<Mixed> {
+    pub(crate) fn of(locals: &[Local]) -> Vec<Mixed> {
         locals
-            .into_iter()
+            .iter()
             .filter(|local| !local.mixed.is_empty())
             .map(|local| Mixed {
                 stmt: local.stmt,
-                holes: local.mixed,
+                holes: local.mixed.clone(),
             })
             .collect()
     }
@@ -155,6 +157,7 @@ impl StmtTokens<'_> {
                 pairs: Vec::new(),
             };
             site.diff();
+            local.changed.extend(site.unpaired());
             if let Some(kind) = sided {
                 let named = self.named_new(stmt, &site.new);
                 local.over.extend(site.over_holes((stmt.id, kind), &named));
@@ -230,7 +233,7 @@ impl StmtTokens<'_> {
 
     /// The new file and the token range between the images of the kept old tokens before and
     /// after an old token range.
-    fn new_bounds(&self, file: &str, (lo, hi): (usize, usize)) -> Option<(String, usize, usize)> {
+    pub(crate) fn new_bounds(&self, file: &str, (lo, hi): (usize, usize)) -> Option<(String, usize, usize)> {
         let images = &self.pairs.map.images.get(file)?.0;
         let before = images.get(..lo)?.iter().rev().find_map(Clone::clone);
         let after = images.get(hi..).and_then(|rest| rest.iter().find_map(Clone::clone));
@@ -315,6 +318,16 @@ impl Site<'_, '_> {
             Some((false, s)) => (0..s).for_each(|j| Site::set(&mut self.pairs[k + j], old, a + j)),
             None => {}
         }
+    }
+
+    /// The tokens of the two sides that the local diff does not pair: true for an old token.
+    fn unpaired(&self) -> Vec<(bool, At)> {
+        let (new, old): (BTreeSet<usize>, BTreeSet<usize>) = self.pairs.iter().copied().unzip();
+        let side = |is_old: bool, all: &[At], paired: &BTreeSet<usize>| -> Vec<(bool, At)> {
+            let lone = all.iter().enumerate().filter(|(k, _)| !paired.contains(k));
+            lone.map(|(_, at)| (is_old, at.clone())).collect()
+        };
+        [side(true, &self.old, &old), side(false, &self.new, &new)].concat()
     }
 
     fn set(pair: &mut (usize, usize), old: bool, at: usize) {

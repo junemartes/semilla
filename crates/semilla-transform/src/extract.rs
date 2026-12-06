@@ -42,6 +42,7 @@ impl Eval<'_> {
     pub(crate) fn extract(&mut self, id: usize, ex: &Extract, ctx: &[Place]) -> Result<Done, String> {
         let (_, found) = self.one_first(ex.old, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])?;
         let place = ctx[found.place].clone();
+        self.record_holes(id, &place.file, &found.site);
         // `in file "P"` after the name puts the new item into P: the run goes there as a move
         // to a different file.
         let path = ex
@@ -231,6 +232,7 @@ impl Eval<'_> {
             .ok_or_else(|| format!("the NEW of line {} needs one `…` for the place of the old code", new.line))?;
         let (pattern, found) = self.one_first(old, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])?;
         let place = ctx[found.place].clone();
+        self.record_holes(id, &place.file, &found.site);
         if !inner.is_empty() {
             let site_place = self.site_place(&place, &found.site);
             self.entries(inner, &[site_place]);
