@@ -1,0 +1,312 @@
+//! The better form of a statement that writes code that stays (see "The better forms of the
+//! notes" in `README.md`).
+//!
+//! - The local diff of a site pairs the old and the new tokens that are equal. A kept pair in
+//!   the middle of the site, outside a hole, is code that the statement writes again on its two
+//!   sides.
+//! - Each run of kept pairs whose old tokens follow each other holds whole nodes of the old
+//!   tree. A whole node of at least [`KEPT_NODE`] tokens whose new tokens are a whole node too
+//!   is code that stays: the form keeps it with the named hole `$keepN` on the two sides.
+//! - The hole goes at the place of the code in the text of the statement: the tokens of the
+//!   node occur exactly one time in OLD and one time in NEW. Else the node gets no hole.
+//! - The check PROVES each form with a trial (see [`Checker::proved_forms`]): the file with the
+//!   form is accepted, and the form states each token that the statement changes.
+
+use std::cell::Cell;
+use std::collections::BTreeSet;
+
+use crate::coarse::Checker;
+use crate::convert::{Form, Proof};
+use crate::holes::Local;
+use crate::intent::{Entry, Op, Stmt};
+use crate::notes::{Note, NoteRule, Notes};
+use crate::refine::Refine;
+use crate::source::Source;
+use crate::stmttokens::{At, StmtTokens};
+
+/// The least count of tokens of a whole node of kept code that gets a named hole.
+const KEPT_NODE: usize = 5;
+
+/// The bound in seconds of the trials of the better forms of one check.
+const NOTE_SECONDS: u64 = 20;
+
+/// The better form of a statement that writes code that stays.
+#[derive(Clone, Debug)]
+pub(crate) struct Kept {
+    pub(crate) stmt: usize,
+    /// The count of the kept tokens that the form puts in holes.
+    pub(crate) tokens: usize,
+    /// The first node that the form keeps in a hole, as a short text.
+    pub(crate) shown: String,
+    /// The form at the byte range of its statement.
+    pub(crate) form: Form,
+}
+
+/// A whole node of kept code: its token texts and a short text of it.
+struct Node {
+    texts: Vec<String>,
+    shown: String,
+}
+
+/// One side of the text of a statement: its tokens in the order of the text.
+struct Written<'s> {
+    src: &'s Source,
+    range: (usize, usize),
+}
+
+impl Written<'_> {
+    /// The token index of the one place of `texts` in the side, when it occurs exactly one
+    /// time there.
+    fn once(&self, texts: &[String]) -> Option<usize> {
+        let (lo, hi) = self.range;
+        let toks = &self.src.tokens.toks;
+        let mut found = (lo..hi.saturating_sub(texts.len() - 1)).filter(|at| (0..texts.len()).all(|k| toks[at + k].text == texts[k]));
+        let first = found.next()?;
+        found.next().is_none().then_some(first)
+    }
+}
+
+impl StmtTokens<'_> {
+    /// The runs of tokens of one side of a statement that follow each other in one file.
+    fn runs(all: &[At]) -> Vec<Vec<&At>> {
+        all.iter().fold(Vec::new(), |mut runs: Vec<Vec<&At>>, at| {
+            match runs.last_mut() {
+                Some(run) if run.last().is_some_and(|last| last.0 == at.0 && last.1 + 1 == at.1) => run.push(at),
+                _ => runs.push(vec![at]),
+            }
+            runs
+        })
+    }
+
+    /// The whole nodes of code that stays: in each run of old tokens that the statement
+    /// removes, from its start, the largest whole node of at least [`KEPT_NODE`] tokens that is
+    /// no whole run, whose texts occur in a run of the new tokens that it makes as one whole
+    /// node.
+    fn kept_nodes(&self, (removed, made): (&[At], &[At])) -> Vec<Node> {
+        let made = StmtTokens::runs(made);
+        StmtTokens::runs(removed).iter().flat_map(|run| self.run_nodes(run, &made)).collect()
+    }
+
+    fn run_nodes(&self, run: &[&At], made: &[Vec<&At>]) -> Vec<Node> {
+        let (file, lo) = run[0].clone();
+        let hi = lo + run.len();
+        let Some(old) = self.source(true, &file) else {
+            return Vec::new();
+        };
+        let texts = |at: usize, end: usize| -> Vec<String> { (at..end).map(|i| old.tokens.toks[i].text.clone()).collect() };
+        let largest = |at: usize| {
+            let ends = old.nodes_at(at).iter().map(|(end, _)| *end);
+            let fits = |end: &usize| *end <= hi && end - at >= KEPT_NODE && end - at < run.len() && self.made_node(made, &texts(at, *end));
+            ends.filter(fits).max()
+        };
+        let starts = std::iter::successors(Some(lo), |at| Some(largest(*at).unwrap_or(at + 1)));
+        let found = starts.take_while(|at| *at < hi).filter_map(|at| Some((at, largest(at)?)));
+        found
+            .map(|(at, end)| Node {
+                texts: texts(at, end),
+                shown: old.tokens.short(at, end, 12),
+            })
+            .collect()
+    }
+
+    /// True when the texts occur one time in the made runs, as one whole node of the new tree.
+    fn made_node(&self, made: &[Vec<&At>], texts: &[String]) -> bool {
+        let places = made.iter().flat_map(|run| {
+            let src = self.source(false, &run[0].0);
+            let first = run[0].1;
+            (first..(first + run.len() + 1).saturating_sub(texts.len())).filter_map(move |at| {
+                let src = src?;
+                let equal = (0..texts.len()).all(|k| src.tokens.toks[at + k].text == texts[k]);
+                equal.then(|| src.nodes_at(at).iter().any(|(end, _)| *end == at + texts.len()))
+            })
+        });
+        let places: Vec<bool> = places.collect();
+        places == [true]
+    }
+
+    /// The form of a `replace` or a `rewrite` with the named hole `$keepN` for each whole node
+    /// of its kept code that occurs one time in OLD and one time in NEW, and the count of its
+    /// kept tokens; `None` when no node gets a hole.
+    fn kept_form(&self, stmt: &Stmt, sides: (&[At], &[At])) -> Option<(Form, usize, String)> {
+        if !matches!(stmt.op, Op::Replace { .. } | Op::Rewrite { .. }) {
+            return None;
+        }
+        let text = self.text.get(stmt.span.0..stmt.span.1)?;
+        let src = Source::parse(text);
+        let toks = &src.tokens.toks;
+        let open = toks.iter().position(|tok| tok.text == "{")?;
+        let arrow = src.tokens.tree_end[open];
+        // The lexer of a text with no tree around it gives `=>` as `=` and `>`.
+        let brace = match (toks.get(arrow)?.text.as_str(), toks.get(arrow + 1)?.text.as_str()) {
+            ("=>", _) => arrow + 1,
+            ("=", ">") => arrow + 2,
+            _ => return None,
+        };
+        let close = (toks.get(brace)?.text == "{").then(|| src.tokens.tree_end[brace])?;
+        let written = (
+            Written {
+                src: &src,
+                range: (open + 1, arrow - 1),
+            },
+            Written {
+                src: &src,
+                range: (brace + 1, close - 1),
+            },
+        );
+        let mut used: BTreeSet<usize> = BTreeSet::new();
+        let places: Vec<(usize, usize, Node)> = self
+            .kept_nodes(sides)
+            .into_iter()
+            .filter_map(|node| Some((written.0.once(&node.texts)?, written.1.once(&node.texts)?, node)))
+            .filter(|(a, b, node)| {
+                let len = node.texts.len();
+                let free = (*a..a + len).chain(*b..b + len).all(|i| !used.contains(&i));
+                if free {
+                    used.extend((*a..a + len).chain(*b..b + len));
+                }
+                free
+            })
+            .collect();
+        let shown = places.first()?.2.shown.clone();
+        let names = (1..).map(|k| format!("$keep{k}")).filter(|name| !text.contains(name.as_str()));
+        let mut cuts: Vec<(usize, usize, String)> = places
+            .iter()
+            .zip(names)
+            .flat_map(|((a, b, node), name)| {
+                let len = node.texts.len();
+                [
+                    (toks[*a].start, toks[a + len - 1].end, name.clone()),
+                    (toks[*b].start, toks[b + len - 1].end, name),
+                ]
+            })
+            .collect();
+        cuts.sort_by_key(|(lo, _, _)| std::cmp::Reverse(*lo));
+        let form = cuts
+            .iter()
+            .fold(text.to_string(), |form, (lo, hi, name)| format!("{}{name}{}", &form[..*lo], &form[*hi..]));
+        let tokens = places.iter().map(|(_, _, node)| node.texts.len()).sum();
+        Some(((stmt.span, self.refine_layout(stmt.span.0, &form)), tokens, shown))
+    }
+
+    /// The text of a statement at byte `at` of the intent file in the layout that
+    /// [`Refine::apply`] reads: on each line after the first, the indent of the statement goes,
+    /// and each step of the indent of the file becomes 8 spaces. So `refine` writes the lines
+    /// at their place in the file. The step of the file is never empty.
+    fn refine_layout(&self, at: usize, form: &str) -> String {
+        let refine = Refine { text: self.text };
+        let (indent, step) = (refine.indent(at), refine.step().len());
+        let line = |line: &str| {
+            let rest = line.strip_prefix(indent).unwrap_or(line);
+            let body = rest.trim_start_matches(' ');
+            format!("{}{body}", " ".repeat(8 * ((rest.len() - body.len()) / step)))
+        };
+        let mut lines = form.lines();
+        let first = lines.next().unwrap_or_default().to_string();
+        std::iter::once(first).chain(lines.map(line)).collect::<Vec<String>>().join("\n")
+    }
+}
+
+impl Checker<'_> {
+    /// The notes of an accepted file with their better forms: the form of each statement that
+    /// writes code that stays (see the module doc), and the trial forms of each note, when the
+    /// check accepts them.
+    pub(crate) fn better_notes(&self, notes: &Notes, (stmt_tokens, entries): (&StmtTokens, &[Entry])) -> Vec<Note> {
+        let sides = stmt_tokens.sides();
+        let locals: Vec<Local> = stmt_tokens.locals(&sides);
+        let mut all = Vec::new();
+        Entry::stmts(entries, &mut all);
+        let proof = Proof {
+            until: Some(std::time::Instant::now() + std::time::Duration::from_secs(NOTE_SECONDS)),
+            ..Proof::of(&locals, &all, self.text)
+        };
+        let found: Vec<(usize, (Form, usize, String))> = (locals.iter())
+            .filter(|local| local.over.is_empty() && local.kept.len() >= KEPT_NODE)
+            .filter_map(|local| {
+                // A statement with a confirmation `unlike` keeps its text: the form can take away
+                // the warning that the confirmation names.
+                let stmt = all.iter().find(|stmt| stmt.id == local.stmt && stmt.unlike.is_empty())?;
+                let removed = sides.removed.get(&local.stmt).map_or(&[][..], Vec::as_slice);
+                let made = sides.made.get(&local.stmt).map_or(&[][..], Vec::as_slice);
+                Some((local.stmt, stmt_tokens.kept_form(stmt, (removed, made))?))
+            })
+            .collect();
+        let forms: Vec<Form> = found.iter().map(|(_, (form, _, _))| form.clone()).collect();
+        let (accepted, _) = self.proved_forms((&forms, &[]), &proof, &Cell::new(0));
+        let kept: Vec<Kept> = found
+            .into_iter()
+            .filter_map(|(stmt, (form, tokens, shown))| {
+                accepted
+                    .iter()
+                    .any(|(proved, _)| proved.0 == form.0)
+                    .then_some(Kept { stmt, tokens, shown, form })
+            })
+            .collect();
+        let with_kept = notes.with_kept(notes.all(), &kept);
+        with_kept.into_iter().map(|note| self.tried(note, &proof)).collect()
+    }
+
+    /// The note with its trial forms as its forms when the check accepts them all, and the
+    /// text that says so.
+    fn tried(&self, note: Note, proof: &Proof) -> Note {
+        if note.trial.is_empty() {
+            return note;
+        }
+        let (accepted, _) = self.proved_forms((&note.trial, &[]), proof, &Cell::new(0));
+        if accepted.len() < note.trial.len() {
+            return note;
+        }
+        let shown = note
+            .trial
+            .iter()
+            .map(|(_, form)| form.as_str())
+            .find(|form| !form.is_empty())
+            .unwrap_or_default();
+        Note {
+            text: format!(
+                "{}; the form (the check accepts it; `refine` writes it, and removes the other statements of the group):\n{}",
+                note.text,
+                crate::coarse::Finer::indent(shown)
+            ),
+            forms: note.trial.clone(),
+            ..note
+        }
+    }
+}
+
+impl Notes<'_> {
+    /// The notes `all` with the better form of each statement of `kept`: a note "pasted code"
+    /// of the statement gets the form; a statement with no such note gets one.
+    pub(crate) fn with_kept(&self, all: Vec<Note>, kept: &[Kept]) -> Vec<Note> {
+        let mut all = all;
+        for found in kept {
+            let line = Kept::text(found);
+            let pasted = all
+                .iter_mut()
+                .find(|note| note.rule == NoteRule::Pasted && note.statement == Some(found.stmt));
+            if let Some(note) = pasted {
+                note.text = format!("{}; {line}", note.text);
+                note.forms = vec![found.form.clone()];
+            } else {
+                let text = format!(
+                    "the statement writes {} tokens of code that stays on its two sides (`{}`); {line}",
+                    found.tokens, found.shown
+                );
+                let mut note = self.note(NoteRule::Pasted, found.stmt, text);
+                note.forms = vec![found.form.clone()];
+                all.push(note);
+            }
+        }
+        all.sort_by_key(|note| (note.line, note.rule, note.statement));
+        all
+    }
+}
+
+impl Kept {
+    /// The part of a note that gives the form.
+    fn text(&self) -> String {
+        format!(
+            "the form with a named hole for the code that stays (the check accepts it; `refine` writes it):\n{}",
+            crate::coarse::Finer::indent(&self.form.1)
+        )
+    }
+}

@@ -3029,3 +3029,42 @@ a removal and an addition where the code moved, was copied, or was split.
   - Not built in this part: a choice of one of two `impl B` for `move fn f … to impl { B }`, and
     `after { … }` for a move into an item; `move { E } => { a } to $a`; a `rename fn` in a
     `file` entry that reaches a call in a different file.
+
+## The better forms of the notes
+
+The decision of the user: each note of a weaker form prints the better form, proved by the
+check, and `refine` applies it.
+
+- **Code that stays, written again** (`keptforms.rs`): the local diff of a site of a `replace`
+  or a `rewrite` pairs the equal old and new tokens. A statement with at least 5 kept pairs in
+  the middle (outside a hole) gets a trial form: in each run of old tokens that it removes, the
+  largest whole node of at least 5 tokens that is no whole run and whose tokens occur one time
+  in its made tokens as a whole new node becomes the named hole `$keepN` on the two sides. The
+  hole goes at the one place of the tokens of the node in OLD and in NEW of the text of the
+  statement; a node with no such place gets no hole. The check proves the forms of the file
+  together (`Checker::proved_forms`; no trial starts after 20 s): the file with the form is accepted, and the
+  form states each token that the statement changes. A proved form is a part of the note
+  `pasted code` (a statement with no such note gets one): `replace { let parts = $keep1; } =>
+  { … None => ($keep1, None), … }` for a `replace` that wrote `Eval::join(…)` on its two sides.
+- A statement with a confirmation `unlike` gets no form: the form can take away the warning
+  that the confirmation names, and the check then refuses the file (`UNLIKE:`).
+- The trials take time when the notes are read (`check`, `notes`, the set, the product): the
+  closed files take 291 s in place of 146 s (the sum of the rows).
+- `refine` writes the proved form of each note when the check has no other form (a converted
+  form of a `HOLE:` answer goes first). The lines of the form keep the layout of the statement.
+- **Hidden name:** a name counts as named when the code of the file writes it, a comment or a
+  step text has it in backticks, or the `//` lines directly above the statement have it, as
+  the note says ("name them in the statement or in a comment above it").
+- **No rename** (rule 8): `rename a => b` that writes no name of a definition (a `NAME` node),
+  where the old tree has an item `b` (of the kind of the statement) and the new tree still has
+  an item `a`, gets the note `no rename`: a use of `a`
+  becomes a use of a different item; the note gives `replace { a } => { b }`.
+- **One shape:** the `rewrite` of the note `one shape` of a group of `replace` and `rewrite`
+  statements is a trial: the `rewrite` at the place of the first statement, and the other
+  statements of the group removed. Two holes with the same text in each statement of the group
+  get one name (`rewrite { $h1.get(0) } => { $h1.first() }`). When the check accepts the trial,
+  the note prints the `rewrite`, and `refine` writes it. A group in different scopes (`in fn a`,
+  `in fn b`) gets no proved form: the `rewrite` stays in the scope of the first statement.
+- Not built: the form of a smaller pair of nodes for kept code; the note `one shape` as a
+  warning with a confirmation, and a group of two statements; the proved `move` of a `warning:
+  similar:`; the `text` form of a whole comment or string written again.

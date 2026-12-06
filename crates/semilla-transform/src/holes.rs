@@ -47,6 +47,9 @@ pub(crate) struct Local {
     pub(crate) context: usize,
     /// The kept pairs in the middle, outside a hole.
     pub(crate) middle: usize,
+    /// The old and the new token of each kept pair in the middle, outside a hole: code that
+    /// the statement writes again on its two sides.
+    pub(crate) kept: Vec<(At, At)>,
     /// The holes over a change of a statement with two sides.
     pub(crate) over: Vec<HoleOverChange>,
     /// The tokens of each site that the local diff does not pair: true for an old token.
@@ -532,6 +535,7 @@ impl Site<'_, '_> {
                 local.context += 1;
             } else {
                 local.middle += 1;
+                local.kept.push((self.old[*b].clone(), self.new[*a].clone()));
             }
         });
     }

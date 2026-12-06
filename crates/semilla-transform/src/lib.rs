@@ -31,6 +31,7 @@ mod into;
 mod inventory;
 mod keptcomment;
 mod keptdocs;
+mod keptforms;
 mod letx;
 mod lex;
 mod macrosites;
@@ -292,4 +293,6 @@ mod tests_part47c;
 mod tests_part48a;
 #[cfg(test)]
 mod tests_part48b;
+#[cfg(test)]
+mod tests_part49a;
 pub use notes::{Note, NoteRule};

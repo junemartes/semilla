@@ -102,15 +102,16 @@ impl Notes<'_> {
 
     fn shape_note(&self, group: &[(usize, Shape)]) -> Note {
         let (first, shape) = &group[0];
-        let mut names = 0;
+        // Two holes with the same text in each statement of the group get one name.
+        let mut names: BTreeMap<Vec<Option<&String>>, String> = BTreeMap::new();
         let text = shape.tokens.iter().enumerate().fold((String::new(), 0), |(mut out, hole), (at, tok)| {
             let shown = if tok == HOLE {
-                let same = group.iter().all(|(_, other)| other.holes.get(hole) == shape.holes.get(hole));
-                if same {
+                let values: Vec<Option<&String>> = group.iter().map(|(_, other)| other.holes.get(hole)).collect();
+                if values.iter().all(|value| *value == shape.holes.get(hole)) {
                     shape.holes.get(hole).cloned().unwrap_or_default()
                 } else {
-                    names += 1;
-                    format!("$h{names}")
+                    let count = names.len();
+                    names.entry(values).or_insert_with(|| format!("$h{}", count + 1)).clone()
                 }
             } else {
                 tok.clone()
@@ -132,14 +133,31 @@ impl Notes<'_> {
         } else {
             String::new()
         };
+        let shown = text.0.trim_end().to_string();
         let text = format!(
-            "{} statements of this step (intent lines {}) have one shape: one `rewrite` with holes can say them: `{}`; the sites{many}: {}",
+            "{} statements of this step (intent lines {}) have one shape: one `rewrite` with holes can say them: `{shown}`; the sites{many}: {}",
             group.len(),
             lines.join(", "),
-            text.0.trim_end(),
             sites.join(", ")
         );
-        self.note(NoteRule::OneShape, *first, text)
+        let mut note = self.note(NoteRule::OneShape, *first, text);
+        note.trial = self.shape_trial(group, &shown);
+        note
+    }
+
+    /// The forms that say a group of `replace` or `rewrite` statements of one shape as one
+    /// `rewrite`: the `rewrite` with the shape at the place of the first statement, and no
+    /// text at the place of each other one. Empty for a group of other statements, and for a
+    /// group with a confirmation `unlike`.
+    fn shape_trial(&self, group: &[(usize, Shape)], shown: &str) -> Vec<crate::convert::Form> {
+        let stmt = |id: &usize| self.stmts[id].stmt;
+        let two_sided = |id: &usize| matches!(stmt(id).op, Op::Replace { .. } | Op::Rewrite { .. }) && stmt(id).unlike.is_empty();
+        let Some((_, rest)) = shown.split_once(' ').filter(|_| group.iter().all(|(id, _)| two_sided(id))) else {
+            return Vec::new();
+        };
+        let span = |id: &usize| self.stmts[id].stmt.span;
+        let others = group[1..].iter().map(|(id, _)| (span(id), String::new()));
+        std::iter::once((span(&group[0].0), format!("rewrite {rest}"))).chain(others).collect()
     }
 
     /// The new place of the first token that a statement writes, else the old place of the

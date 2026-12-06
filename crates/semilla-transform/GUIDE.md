@@ -18,7 +18,7 @@ The statements state exactly the diff, and no code that did not change:
 - A `…` of NEW is read from the new tree, with the docs and comments above the site, and takes no inner edit; a named run does: `replace { if c { $..b } } => { if !c { $..b } } add { z(); } after { a(); }`.
 - Comment lines and doc lines under a hole follow the same rule: `replace { x(); … g(1); } => { x(); … g(2); }` is a `HOLE:` when a comment between them changes; write it with its code: `replace { // One.⏎ g(1); } => { // Two.⏎ g(2); }` (⏎ is a line break).
 - An empty side names a whole thing, as `remove` does: `rewrite { g(…); } => { }` removes each site whole.
-- Written text that is equal on the two sides is explicit context, also between two changes: `replace { a(); b(1); c(); } => { a(); b(2); c(); }`.
+- Written text that is equal on the two sides is explicit context, also between two changes: `replace { a(); b(1); c(); } => { a(); b(2); c(); }`. Code that stays but goes to a new place inside the change is a named hole: `replace { let p = $j; } => { let p = match g { … None => ($j, None) }; }`; the note `pasted code` prints that form when the check accepts it, and `refine` writes it.
 - A whole new or removed thing is named whole; a `…` in it abbreviates that thing: `add fn f`, `remove { let x = …; }`.
 - A thing that changes in place is a `replace` (or a `rename`), not a removal and an addition: a removed and an added thing in one place that are more than 50 % similar are refused with `SIMILAR:`.
 - An equal definition that one statement removes and a different one adds is a `move` (`COARSE` names it).
@@ -45,7 +45,7 @@ step "Why the change is made." {                 // a step holds statements for 
     replace fn parse                             // the item is new code: read it in the new tree
     replace { OLD } => { NEW }                   // OLD fits exactly one site
     rewrite { $a.unwrap() } => { $a? }           // each site where OLD fits
-    rewrite { g(1) } => { g(2) } except in fn c, in let t  // each site, but not in these scopes (an item or a local scope)
+    rewrite { g(1) } => { g(2) } except in fn c, in let t  // each site, but not in these scopes; one edit at many sites is one `rewrite` (the note `one shape` prints it)
     rewrite { h(); } => { }                      // an empty NEW removes each site (an element with its `,`)
     rewrite { fn $f:ident($..p) } => { fn ${f}_impl($..p) }   // a new name made from a hole
     move { OLD } to after { ANCHOR } { inner statements }

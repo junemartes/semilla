@@ -239,8 +239,13 @@ impl Verdict<'_> {
     /// statement has such a form.
     #[must_use]
     pub fn refined(&self) -> Option<String> {
-        let edits = &self.checked.refined;
-        (!edits.is_empty()).then(|| crate::refine::Refine { text: self.mapping.text }.apply(edits))
+        let notes = self.notes().iter().flat_map(|note| note.forms.iter().cloned());
+        let edits: Vec<crate::convert::Form> = if self.checked.refined.is_empty() {
+            notes.collect()
+        } else {
+            self.checked.refined.clone()
+        };
+        (!edits.is_empty()).then(|| crate::refine::Refine { text: self.mapping.text }.apply(&edits))
     }
 
     /// The counts of the full map, when the result equals the new tree (see "The full map" in
@@ -553,7 +558,20 @@ impl Verdict<'_> {
     fn noted(&self) -> &(Vec<Note>, String) {
         self.notes.get_or_init(|| {
             let notes = match &self.checked.pairs {
-                Some(pairs) if self.checked.accepted => Notes::of(pairs, (&self.checked.entries, self.mapping.text)).all(),
+                Some(pairs) if self.checked.accepted => {
+                    let notes = Notes::of(pairs, (&self.checked.entries, self.mapping.text));
+                    let checker = Checker {
+                        old: self.mapping.old,
+                        new: self.mapping.new,
+                        text: self.mapping.text,
+                    };
+                    let stmt_tokens = crate::stmttokens::StmtTokens {
+                        pairs,
+                        trees: (self.mapping.old, self.mapping.new),
+                        text: self.mapping.text,
+                    };
+                    checker.better_notes(&notes, (&stmt_tokens, &self.checked.entries))
+                }
                 _ => Vec::new(),
             };
             let text = &self.checked.text;
