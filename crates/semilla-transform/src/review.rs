@@ -132,9 +132,10 @@ impl Counts {
         }
     }
 
-    /// The counts that are not zero, else the statements that show its units, else "no own
-    /// lines".
-    fn text(&self, sees: Option<&BTreeSet<usize>>) -> String {
+    /// The counts that are not zero, else the statements that show its units, else the count
+    /// of the lines with a sign that the statement shows and a different statement counts
+    /// (`shows -1 +1`), else "no own lines".
+    fn text(&self, sees: Option<&BTreeSet<usize>>, (old, new): (usize, usize)) -> String {
         let parts = [
             (self.new > 0).then(|| format!("new {}", self.new)),
             (self.removed > 0).then(|| format!("removed {}", self.removed)),
@@ -147,6 +148,7 @@ impl Counts {
         match see {
             _ if !parts.is_empty() => parts.join(", "),
             Some(owners) => format!("see {owners}"),
+            None if old + new > 0 => format!("shows -{old} +{new}"),
             None => "no own lines".to_string(),
         }
     }
@@ -240,7 +242,7 @@ impl Review<'_> {
             stmt.counts = view
                 .per
                 .get(&stmt.number)
-                .map_or_else(String::new, |counts| counts.text(view.sees.get(&stmt.number)));
+                .map_or_else(String::new, |counts| counts.text(view.sees.get(&stmt.number), stmt.signed()));
         });
         data
     }
@@ -375,7 +377,7 @@ impl View<'_> {
                 let counts = self
                     .per
                     .get(&stmt.id)
-                    .map_or_else(String::new, |counts| counts.text(self.sees.get(&stmt.id)));
+                    .map_or_else(String::new, |counts| counts.text(self.sees.get(&stmt.id), self.signed_of(stmt.id)));
                 let head = self.heads.get(&stmt.id).map_or("", String::as_str);
                 let _ = writeln!(out, "{pad}[{}] {head}  ({counts})", stmt.id);
                 (stmt.op.inner(), depth + 1)
@@ -431,7 +433,7 @@ impl View<'_> {
                         "{}[{first}] … [{last}] {} data files changed{folder}  ({})",
                         "  ".repeat(depth),
                         data.len(),
-                        sum.text(None)
+                        sum.text(None, (0, 0))
                     );
                 }
                 Entry::Stmt(stmt) if data.contains(&stmt.id) => {}

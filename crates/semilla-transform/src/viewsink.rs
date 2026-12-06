@@ -131,6 +131,7 @@ impl Line {
                 line: spot.line,
                 text: text.clone(),
                 marks,
+                changed: Vec::new(),
             },
             Line::Note(note) if note == "…" => ReviewLine::Gap,
             Line::Note(note) => ReviewLine::Note(note.clone()),

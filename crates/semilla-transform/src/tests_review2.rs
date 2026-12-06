@@ -127,8 +127,8 @@ step "first gives `None` for an empty store, and a new method sums the items."
           +   27  }
       [2] replace { -> u32 } => { -> Option<u32> }
           src/lib.rs:10-12 -> 10-13 impl Store > fn first
-          -   10  pub fn first(&self) -> u32 {
-          +   10  pub fn first(&self) -> Option<u32> {
+          -   10  pub fn first(&self) [--> u32-] {
+          +   10  pub fn first(&self) {+-> Option<u32>+} {
               11      let first = self.items.first()?;
               12      Some(*first)
       [3] replace { self.items[0] }

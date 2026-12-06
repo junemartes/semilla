@@ -78,7 +78,7 @@ ID WORD statements=N false=N coarse=N mixed=N warnings=open:N,confirmed:N,runs:N
   `named` (each pair that is not kept names a statement), `origins` (the three origin
   properties), `nodes` (the image map is one to one), `lines` (the view prints each changed
   line exactly one time), `view-statements` (each statement that changes a line prints a line
-  or a `see` line), `view-places` (the three properties of the places of the view lines: see
+  or a `see` line), `view-places` (the four properties of the places of the view lines: see
   "The places of the view lines" in the README of the crate), `map-full` (the full map has no token with no answer and no mixed hole).
 - `map=`: the totals of the `map:` line of `check`.
 - `view=`: a digest of the review texts of the three folds (`review`, `review --full`,
@@ -90,9 +90,9 @@ ID WORD statements=N false=N coarse=N mixed=N warnings=open:N,confirmed:N,runs:N
 - `seconds=`: the time of the row, from the load of the trees to the last property. The time
   to make a tree in the cache does not count.
 
-A row passes only when the check accepts the file, and `named`, `origins`, and `map-full` are
-`yes`. Each of the three is required. The other properties (`nodes`, `lines`,
-`view-statements`, `view-places`) are a measure. Each required property that is not `yes` gives a reason.
+A row passes only when the check accepts the file, and `named`, `origins`, `view-places`, and
+`map-full` are `yes`. Each of the four is required. The other properties (`nodes`, `lines`,
+`view-statements`) are a measure. Each required property that is not `yes` gives a reason.
 
 The line of a `validation` row is masked: the id is `row-N` (N is the row number), and the
 line has no code, text, name, or file name. The reason of a failure prints only for an `open`

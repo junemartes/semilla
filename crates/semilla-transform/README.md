@@ -3064,14 +3064,46 @@ that removes each old token and comment unit, and the statement that makes each 
   line where it starts with a sign.
 - **P3** (`twice`): under one statement, no line of a side prints two times as code.
 
-The command `lines` prints `view places: complete` or the count of each kind and the first one.
-The `set` runner and the dogfood test give the field `view-places=yes|no`, a measure.
+The command `lines` prints `view places: complete` or the count of each kind and the first one
+(with P4 below).
+The `set` runner and the dogfood test give the field `view-places=yes|no`. A row passes only when
+it is `yes` (a required property, as `named`, `origins`, and `map-full`).
+
+### The marks, the parts of a token, and no repeated code
+
+- **The parts of a token** (`tokparts.rs`): a `text`, `comment`, or `doc` statement can change a
+  part of a string literal or of a comment, and more than one statement can change parts of one
+  such token. A layer next to the origins names the statement of each changed part: on the old
+  side, each edit that holds a part of a token and not all of it (when the smallest edit that
+  holds the token does not hold all of it); on the new side, each part of the result that a
+  statement writes inside a token that also holds old text. The view and the properties read
+  the parts in place of the origin of the whole token, so each such statement shows the line of
+  its own part, and only that line of a token over many lines.
+- **The marks of the changed tokens** (`viewalso.rs`): a line with a sign under statement S holds
+  the byte ranges of the tokens and parts that S removes (an old line) or makes (a new line)
+  (`ReviewLine::Code::changed`). The text form marks them as a word diff: `[-…-]` on an old line,
+  `{+…+}` on a new line. A line that S removes or makes as a whole (each byte that is not white
+  space is in a range of S or in a token that does not count in the compare, a trailing `,`) has
+  no marks. A line that two statements change shows under each with the marks of that statement.
+- **The count of a line** (`viewalso.rs`): a line that the view counts under a statement that
+  does not change it counts under the first statement, in the order of the file, that shows it
+  with a sign and writes it.
+- **No `see` line for a statement with lines**: a statement that shows a line with a sign has no
+  `see` line; its count in the contents is `shows -A +B` when a different statement counts its
+  lines. A `see` line stays for a statement with no line of its own (a `move` with no edit, a
+  `rename` of a file).
+- **The fold of a head** (`viewhead.rs`): when more than 2 lines of the head of a statement (each
+  of 12 characters or more, not a comment) are in a line of code below it, the head is the
+  statement on one line (its kind and its first words) after its comments, and one line `… N more
+  lines of the statement, as the code below shows`. The data counts the lines that the fold
+  leaves out (`ReviewStatement::head_folded`).
+- **A text statement in a long doc, comment, or string** (`viewhead.rs`): a `text`, `comment`, or
+  `doc` statement shows the lines that it changes and at most 2 kept lines before and after them;
+  a run of other kept lines is one `…`.
+- **P4** (`heads`, `ViewPlaces`): the head of a statement does not print again below it: at most 2
+  lines of the head are in a line of code below it.
 
 ### Not built
 
-- The marks of the changed tokens inside a line (`[-…-]`, `{+…+}`).
-- The fold of the head of a statement when the lines below show the same code, and a `text` or
-  `doc` statement in a long doc that shows only its lines.
 - A comment that becomes the doc of an extracted function still shows as removed and added: its
   text changes, so a statement writes it.
-

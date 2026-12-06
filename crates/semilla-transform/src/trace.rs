@@ -132,6 +132,9 @@ pub(crate) struct Map {
     pub(crate) edits: BTreeMap<String, Vec<Range>>,
     /// The holes of each site of a `replace` or a `rewrite`, from its match.
     pub(crate) holes: Vec<SiteHoles>,
+    /// For each side (true for old) and Rust file: the parts of the tokens and comment units
+    /// that statements change only in part (see `tokparts.rs`).
+    pub(crate) parts: BTreeMap<(bool, String), Vec<crate::tokparts::Part>>,
     /// The new tokens that a statement writes as a later use of one hole (see
     /// `repeats_are_made`): they are under a hole of its NEW.
     pub(crate) repeats: std::collections::BTreeSet<At>,
@@ -190,11 +193,13 @@ impl Build<'_> {
                 .collect(),
             free: BTreeMap::new(),
             holes: self.outcome.holes.clone(),
+            parts: BTreeMap::new(),
             repeats: std::collections::BTreeSet::new(),
         };
         let paths: Vec<String> = map.new.keys().cloned().collect();
         for path in paths {
-            let (provs, free) = self.provs(&map, &path);
+            let (provs, free, parts) = self.provs(&map, &path);
+            map.parts.insert((false, path.clone()), parts);
             map.toks.insert(path.clone(), provs);
             map.free.insert(path, free);
         }
@@ -203,6 +208,7 @@ impl Build<'_> {
         let olds: Vec<String> = map.old.keys().cloned().collect();
         for path in olds {
             let deleters = self.deleters(&map, &path);
+            map.parts.insert((true, path.clone()), map.old_parts(&path));
             map.deleters.insert(path, deleters);
         }
         map
@@ -229,7 +235,7 @@ impl Build<'_> {
 
     /// The source of each token and comment unit of a new file, and the source of each
     /// trailing `,` that the result also has.
-    fn provs(&self, map: &Map, path: &str) -> (Sides<Prov>, Free) {
+    fn provs(&self, map: &Map, path: &str) -> (Sides<Prov>, Free, Vec<crate::tokparts::Part>) {
         let new = &map.new[path];
         let made = map.file_stmts.get(path).copied().unwrap_or(0);
         let all_made = || {
@@ -237,7 +243,7 @@ impl Build<'_> {
                 vec![Prov::Made(made); new.tokens.toks.len()],
                 vec![Prov::Made(made); new.tokens.comment_units().len()],
             );
-            (sides, Free::default())
+            (sides, Free::default(), Vec::new())
         };
         let (Some(text), Some(old)) = (self.outcome.files.texts.get(path), self.old_path(path)) else {
             return all_made();
@@ -277,7 +283,16 @@ impl Build<'_> {
             joined,
             kept: kept.into_iter().map(|(r, n)| (n, resolve_tok(r))).collect(),
         };
-        ((toks, units), free)
+        let range = |tok: &crate::lex::Tok| (tok.start, tok.end);
+        let pairs = kr
+            .iter()
+            .zip(&kn)
+            .map(|(r, n)| (range(&result.tokens.toks[*r]), range(&new.tokens.toks[*n])));
+        let parts = Build::new_parts(
+            &trace.segs,
+            pairs.chain(result.tokens.comment_units().into_iter().zip(new.tokens.comment_units())),
+        );
+        ((toks, units), free, parts)
     }
 
     /// The old byte ranges inside a byte range of a result that spans parts of its trace with

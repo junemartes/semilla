@@ -43,8 +43,12 @@ pub struct ReviewStatement {
     /// The header lines of the `file` and `in` scopes that the view prints before the
     /// statement, each with its indent.
     pub scopes: Vec<String>,
-    /// The text of the statement as the file has it, line by line, with its comments.
+    /// The text of the statement as the file has it, line by line, with its comments; a folded
+    /// head has the statement on one line (see [`ReviewStatement::head_folded`]).
     pub head: Vec<String>,
+    /// The count of the lines of the text of the statement that the head leaves out because
+    /// the code below it prints them: 0 for a head in full.
+    pub head_folded: usize,
     /// The text of the statement on one line, as the contents print it.
     pub summary: String,
     /// The counts of the own lines of the statement (`new 3, changed -1 +2`), or the
@@ -141,6 +145,11 @@ pub enum ReviewLine {
         /// The statements that change the line, in the order of the file. The view prints
         /// them only when the block has more than one statement.
         marks: Vec<usize>,
+        /// The byte ranges of `text` that the statement of the block removes (an old line) or
+        /// makes (a new line), when the line also holds a token that the statement does not
+        /// change. Empty for a line that the statement removes or makes as a whole, and for a
+        /// kept line. The text form marks them as a word diff: `[-…-]` and `{+…+}`.
+        changed: Vec<(usize, usize)>,
     },
     /// `…`: kept lines that the view leaves out.
     Gap,
@@ -239,6 +248,19 @@ impl ReviewStatement {
         self.blocks.iter().flat_map(|block| &block.lines).any(shown)
     }
 
+    /// The count of the old and of the new lines of code with a sign under the statement.
+    pub(crate) fn signed(&self) -> (usize, usize) {
+        let sides = self.blocks.iter().flat_map(|block| &block.lines).filter_map(|line| match line {
+            ReviewLine::Code { side, .. } => Some(*side),
+            _ => None,
+        });
+        sides.fold((0, 0), |(old, new), side| match side {
+            LineSide::Old => (old + 1, new),
+            LineSide::New => (old, new + 1),
+            LineSide::Both => (old, new),
+        })
+    }
+
     /// The count of spaces before the second line of the head of the statement: the indent of
     /// its depth and the width of its label `[N] `.
     #[must_use]
@@ -255,6 +277,7 @@ impl ReviewStatement {
             format!("{pad}{mark}{line}\n")
         });
         let indent = " ".repeat(pad.len() + label.len());
+        let folded = (self.head_folded > 0).then(|| format!("{indent}… {} more lines of the statement, as the code below shows\n", self.head_folded));
         let warnings = self.warnings.iter().map(|warning| format!("{indent}! {}\n", warning.view_line()));
         let outline = self.outline.iter().map(|item| {
             let doc = item.doc.as_ref().map_or_else(String::new, |doc| format!("  {doc}"));
@@ -263,6 +286,7 @@ impl ReviewStatement {
         let title = (!self.outline.is_empty()).then(|| format!("{indent}outline:\n"));
         scopes
             .chain(head)
+            .chain(folded)
             .chain(warnings)
             .chain(title)
             .chain(outline)
@@ -311,9 +335,11 @@ impl ReviewBlock {
                     line,
                     text,
                     marks: list,
+                    changed,
                     ..
                 } => {
-                    let code = text.get(margin..).unwrap_or(text.trim_start()).trim_end();
+                    let marked = side.marked(text, changed);
+                    let code = marked.get(margin..).unwrap_or(marked.trim_start()).trim_end();
                     let mark = if all.len() < 2 {
                         String::new()
                     } else {
@@ -382,6 +408,19 @@ impl LineSide {
             LineSide::New => '+',
             LineSide::Both => ' ',
         }
+    }
+
+    /// The text of a line with each changed range in the marks of the side: `[-…-]` for an
+    /// old line and `{+…+}` for a new line.
+    #[must_use]
+    pub fn marked(self, text: &str, changed: &[(usize, usize)]) -> String {
+        let (open, close) = if self == LineSide::Old { ("[-", "-]") } else { ("{+", "+}") };
+        let (mut out, end) = changed.iter().fold((String::new(), 0), |(mut out, at), (lo, hi)| {
+            let _ = write!(out, "{}{open}{}{close}", &text[at..*lo], &text[*lo..*hi]);
+            (out, *hi)
+        });
+        out.push_str(&text[end..]);
+        out
     }
 
     /// The side of a sign.

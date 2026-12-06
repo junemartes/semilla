@@ -266,7 +266,11 @@ fn a_required_property_that_is_not_yes_fails_the_row() {
         Properties::from_holds([true, true, true, true, true, true, false]).failure(),
         Some("map-full")
     );
-    assert_eq!(Properties::from_holds([true, true, false, false, false, false, true]).failure(), None);
+    assert_eq!(
+        Properties::from_holds([true, true, true, true, true, false, true]).failure(),
+        Some("view-places")
+    );
+    assert_eq!(Properties::from_holds([true, true, false, false, false, true, true]).failure(), None);
 }
 
 /// The digest of the review is FNV-1a with 64 bits: its value is fixed for a fixed input.

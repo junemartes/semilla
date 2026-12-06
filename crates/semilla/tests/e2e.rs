@@ -1659,7 +1659,7 @@ fn a_clean_filter_gives_the_same_tree_to_step_and_to_tag() {
     constants_and_generic_parameters_follow_the_names_intent(repo, "replace { cart.total(10) } => { cart.total(30) }");
     let step = run(repo, &["step", "raise the max"], 0);
     assert!(
-        step.contains("result: EQUAL") && step.contains("+    3  println!(\"{}\", cart.total(30));"),
+        step.contains("result: EQUAL") && step.contains("+    3  println!(\"{}\", {+cart.total(30)+});"),
         "the step reads the tree: {step}"
     );
     git(

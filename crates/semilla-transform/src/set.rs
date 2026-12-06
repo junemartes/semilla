@@ -148,7 +148,7 @@ const PROPERTIES: [(&str, bool); 7] = [
     ("nodes", false),
     ("lines", false),
     ("view-statements", false),
-    ("view-places", false),
+    ("view-places", true),
     ("map-full", true),
 ];
 

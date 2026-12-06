@@ -6,7 +6,7 @@ use crate::viewfold::ViewFold;
 
 /// A run of statements that moves out of a function into a new function, with an edit on the
 /// way, and a parameter `remove` in the old function.
-const OLD_EXTRACT: &str = "struct Checker;
+pub(crate) const OLD_EXTRACT: &str = "struct Checker;
 
 impl Checker {
     fn not_run(text: String, kept: &Files, outcome: &Outcome) -> String {
@@ -24,7 +24,7 @@ impl Checker {
 }
 ";
 
-const NEW_EXTRACT: &str = "struct Checker;
+pub(crate) const NEW_EXTRACT: &str = "struct Checker;
 
 impl Checker {
     fn not_run(text: String, left: &[String]) -> String {
@@ -46,7 +46,7 @@ impl Checker {
 }
 ";
 
-const INTENT_EXTRACT: &str = "in fn not_run {
+pub(crate) const INTENT_EXTRACT: &str = "in fn not_run {
     remove { kept: &Files }
     remove { outcome: &Outcome }
     add { left: &[String] }
@@ -58,7 +58,7 @@ move { let left: Vec<&String> = … ; } => { } to fn left_out in impl { Checker 
 
 /// The lines of the view under statement `stmt`: from its head in the body (its last head) to
 /// the next head.
-fn under(view: &str, stmt: usize) -> String {
+pub(crate) fn under(view: &str, stmt: usize) -> String {
     let head = format!("[{stmt}] ");
     let lines: Vec<&str> = view.lines().collect();
     let start = (0..lines.len())

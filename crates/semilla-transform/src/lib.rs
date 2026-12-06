@@ -197,6 +197,7 @@ mod tests_set;
 mod tests_view37;
 mod textdiff;
 mod texts;
+mod tokparts;
 mod trace;
 mod usegroup;
 mod viewacross;
@@ -206,6 +207,7 @@ mod viewcover;
 mod viewdata;
 mod viewflags;
 mod viewfold;
+mod viewhead;
 mod viewlines;
 mod viewmove;
 mod viewplan;
@@ -298,4 +300,6 @@ mod tests_part48a;
 mod tests_part48b;
 #[cfg(test)]
 mod tests_part49b;
+#[cfg(test)]
+mod tests_part49c;
 pub use notes::{Note, NoteRule};
