@@ -2767,8 +2767,15 @@ states.
   `remove { … }` of whole elements, `replace fn f` and `replace item`): the statement names one
   whole new or removed thing; a `…` in it abbreviates the thing. Its guard is the similarity: a
   removed and an added whole thing in the same gap of one list that are more than 50 % similar
-  (`similar.rs`: the common tokens of one longest common run, in order, divided by the tokens of
-  the larger of the two) are one change in place.
+  (`similar.rs`: by the measure M3 of "The warnings of the similarity", the counted tokens of one
+  longest common run, in order, divided by the counted tokens of the larger of the two) are one
+  change in place.
+- **A statement inside a `copy` or a `move`:** an inner statement with two sides changes the
+  copied or moved code, and the rule of the holes holds for it as for each other statement. The
+  old side of a hole of a statement inside a `copy` is the old code in its range that the copy
+  does not carry (the old item stays, so no old token goes): `copy fn f to g { replace { a(…);
+  b(1); } => { a(…); b(2); } }` over `a(1)` to `a(2)` in the copy is `HOLE:`, and over `a(1)` in
+  the two items it is context. A code token, a doc line, and a comment line count the same.
 
 ### The answers
 
@@ -2787,9 +2794,10 @@ states.
   the same place): state the change, the move, or the copy with its edits` and the restated
   form (`restate` writes and tries it; the check does not try it). Only the added thing of a
   pair gets the answer (the measure is the same in the two directions). The limit is the
-  constant `SIMILAR_PERCENT` (50, the choice of the user).
+  constant `SIMILAR_PERCENT` (50, the choice of the user). N is the count of the tokens that
+  the measure M3 counts.
 - `warning: similar: …` for a whole item or file at a different place (see "The warnings of
-  the similarity"); `note: similar: …` only for a near copy (above 90 %) of a small item of a
+  the similarity"); `note: similar: …` only for a near copy (above 90 % by M3) of a small item of a
   kind that gets no warning.
 - An inner statement in code that a run `…` of NEW reads from the new tree has no effect: its
   answer names the outer statement that reads its NEW from the new tree and gives the form with
@@ -2883,7 +2891,11 @@ refuses each open warning, as `-D warnings` of the Rust compiler.
 ### The measures
 
 `similar.rs` has three measures of the similarity (`Measure`): the common tokens of one longest
-common run, in order, divided by the tokens of the larger of the two things.
+common run, in order, divided by the tokens of the larger of the two things. Each decision (the
+`SIMILAR:` answer in the same place, the warnings at a different place, and the note `similar:`)
+uses one measure, M3 (`similar::MEASURE`): a keyword, a bracket, or a separator that two things
+have in common does not make them similar. M1 and M2 are only printed for a reader (`similar`,
+`set --measure yes`).
 
 - M1 (`All`): each token (no layout, no plain comment), as before.
 - M2 (`Content`): only the leaves with content, by the kind of the syntax token: a name
@@ -2893,15 +2905,24 @@ common run, in order, divided by the tokens of the larger of the two things.
 - M3 (`Unnamed`): M2 without the token of the name of the item itself (its `NAME` node). A
   thing with no counted token has no candidate.
 
-`similar` prints the three measures of each thing; `set --measure yes` writes them in the
-field `measure=` (kind names and numbers only).
+`similar` prints the three measures of each thing (at a different place and in the same place);
+`set --measure yes` writes them in the field `measure=` (kind names and numbers only), and the
+field `same=GROUP.TOKENS.M1.M3`: each added whole thing with a candidate in the same place, by
+M1 and by M3 (`x`: no candidate).
+
+A whole thing has only tokens that its statement removes or makes: an element is a whole thing
+only when each of its tokens is such a token (`covered`), and a file of `add file` or `remove
+file` is made or removed whole (a `move` into an added file conflicts with it; a removed file
+is no site of a different statement). So a `remove fn f` whose body parts a `move` carries is
+no whole thing: its parts that the `remove` takes away are the whole things, and the moved
+tokens count for no thing.
 
 ### The scope
 
 A whole item of the kinds `fn`, `struct`, `enum`, `trait`, `impl`, `union`, or a whole file,
 that a statement adds or removes and whose best candidate at a different place (a thing that
 the file removes or adds, or the node with the same name) is more than 50 % similar by M3,
-gets a warning (`warnings.rs`: `SCOPE_MEASURE`, `SCOPE_KINDS`). The top items of an added or a
+gets a warning (`warnings.rs`: `SCOPE_KINDS`). The top items of an added or a
 removed file are whole things too, as the items of a file that stays; an item of a file with a
 warning gets no second warning. A removed thing whose best candidate is an added thing with a
 warning for this pair gets no second warning. A run of old code that one statement removes and

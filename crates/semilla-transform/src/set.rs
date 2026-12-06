@@ -400,7 +400,7 @@ impl RowCheck<'_> {
             Properties::view_digest(verdict, self.options.view),
             start.elapsed().as_secs_f64()
         ) + &if self.options.measure {
-            format!(" measure={}", verdict.measure_words())
+            format!(" measure={} same={}", verdict.measure_words(), verdict.same_words())
         } else {
             String::new()
         };

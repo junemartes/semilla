@@ -153,7 +153,7 @@ fn an_added_copy_is_similar_to_the_removed_function() {
     }
     .check();
     assert!(verdict.equal(), "{}", verdict.report());
-    let all = verdict.similar();
+    let all = verdict.similar_by(crate::Measure::All);
     let added = all.iter().find(|thing| thing.added).expect("the added function");
     assert_eq!((added.tokens, added.percent(0), added.percent(1)), (22, Some(90), None), "{all:?}");
     assert_eq!(added.best[0].as_ref().map(|best| best.label.as_str()), Some("fn f"), "{all:?}");
