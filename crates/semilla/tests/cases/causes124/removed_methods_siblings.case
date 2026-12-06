@@ -103,12 +103,13 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 6 statements, 0 false, 3 warnings open, 0 confirmed; 0 errors of the intent file; 0 files differ
   measure: changed one to one 2 (own tokens 1); groups 0; added 1; removed 3; moved 9; copied 0
   changed lines by unit: added 2, moved 6, removed 9; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+warnings of the similarity: 3 open, 0 confirmed
 review: 1 files; 6 statements (add 1, move 1, remove 3, rewrite 1); lines: new 2, removed 9, changed -3 +3, moved 6, copied 0
 flags: none
 
@@ -127,16 +128,19 @@ step "Remove the default methods of Shape, and make the methods of Sq inherent a
       -    3  fn area(&self) -> u32 {
       -    4      self.side() * self.side()
       -    5  }
+      statement 1 (intent line 2): warning: similar: the removed fn area ("src/lib.rs" line 3, 8 tokens) is 75 % similar to the new fn area ("src/lib.rs" line 14, 8 tokens, of the same name or place): state the move, the copy with its edits, or the rename; or confirm at the statement that it is really removed: `unlike fn area: "reason"`
   [2] remove { fn round(&self) -> u32 { self.side() * 4 } }
       - src/lib.rs:6-8 trait Shape > fn round
       -    6  fn round(&self) -> u32 {
       -    7      self.side() * 4
       -    8  }
+      statement 2 (intent line 3): warning: similar: the removed fn round ("src/lib.rs" line 6, 7 tokens) is 85 % similar to the new fn round ("src/lib.rs" line 17, 7 tokens, of the same name or place): state the move, the copy with its edits, or the rename; or confirm at the statement that it is really removed: `unlike fn round: "reason"`
   [3] remove { fn half(&self) -> u32 { self.side() / 2 } }
       - src/lib.rs:9-11 trait Shape > fn half
       -    9  fn half(&self) -> u32 {
       -   10      self.side() / 2
       -   11  }
+      statement 3 (intent line 4): warning: similar: the removed fn half ("src/lib.rs" line 9, 7 tokens) is 85 % similar to the new fn half ("src/lib.rs" line 20, 7 tokens, of the same name or place): state the move, the copy with its edits, or the rename; or confirm at the statement that it is really removed: `unlike fn half: "reason"`
   [4] add impl { Sq }
       + src/lib.rs:13-23 impl Sq
       +   13  impl Sq {
@@ -167,7 +171,7 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 6 statements, 0 false, 3 warnings open, 0 confirmed; 0 errors of the intent file; 0 files differ
   review: 1 files; 6 statements (add 1, move 1, remove 3, rewrite 1); lines: new 2, removed 9, changed -3 +3, moved 6, copied 0
   flags: none
   contents:

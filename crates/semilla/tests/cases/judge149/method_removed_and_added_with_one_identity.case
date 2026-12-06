@@ -62,12 +62,13 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 2 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ
   measure: changed one to one 2 (own tokens 0); groups 0; added 1; removed 1; moved 0; copied 0
   changed lines by unit: added 3, removed 7; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
+warnings of the similarity: 1 open, 0 confirmed
 review: 1 files; 2 statements (add 1, remove 1); lines: new 3, removed 7, changed -0 +0, moved 0, copied 0
 flags: none
 
@@ -94,6 +95,7 @@ step "The scale of Gauge multiplies by 3."
             +    9  pub fn scale(&self) -> u32 {
             +   10      self.0 * 3
             +   11  }
+            statement 2 (intent line 6): warning: similar: the added fn scale ("src/lib.rs" line 9, 7 tokens) is 85 % similar to the old fn scale ("src/lib.rs" line 5, 7 tokens, of the same name or place): state the move, the copy with its edits, or the rename; or confirm at the statement that it is new: `unlike fn scale: "reason"`
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -101,7 +103,7 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 2 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ
   review: 1 files; 2 statements (add 1, remove 1); lines: new 3, removed 7, changed -0 +0, moved 0, copied 0
   flags: none
   contents:
