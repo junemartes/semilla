@@ -1,11 +1,15 @@
-//! The tests of part 44: a hole of a statement does not hide a change (the rule of the mixed
-//! holes, by the local diff of each site), with its minimal pairs and its controls.
+//! The tests of the rule of the mixed holes: a hole of a statement does not hold a list element
+//! that stays together with a list element that changes, with the minimal pairs and the controls.
 
 use crate::tests_part43::Pair;
 
 /// A function whose `let b` changes its value, between two calls.
 const OLD: &str = "fn f(a: u8) -> u8 {\n    a1();\n    let b = g(a, 2);\n    z();\n    b\n}\n";
 const NEW: &str = "fn f(a: u8) -> u8 {\n    a2();\n    let b = g(a, 3);\n    z();\n    b\n}\n";
+
+/// A body of three statements between two calls: the middle one changes.
+const RUN_OLD: &str = "fn f() {\n    a1();\n    b();\n    c(1);\n    d();\n    z();\n}\n";
+const RUN_NEW: &str = "fn f() {\n    a2();\n    b();\n    c(2);\n    d();\n    z();\n}\n";
 
 /// The head of the answer of a mixed hole: a refusal, or a note when the switch of the rule is
 /// off.
@@ -23,120 +27,129 @@ fn check(pair: &Pair, body: &str) -> (bool, String) {
     pair.check(&format!("file \"src/lib.rs\" {{\n    {body}\n}}\n"))
 }
 
-/// A `let` that stays and changes its value, under two holes, is mixed and refused: the kept run `g(a,`
-/// has two words, and the change is in no statement. The lone `)` is removed and added. The
-/// answer names the lines and the element that changes.
+/// The check of a body that must be mixed: refused with the switch on (the coarse rule can
+/// refuse it too), else a note.
+fn assert_mixed(pair: &Pair, body: &str) -> String {
+    let (accepted, report) = check(pair, body);
+    assert!((MIXED_ACCEPTED || !accepted) && report.contains(HEAD), "{body}\n{report}");
+    report
+}
+
+/// The check of a body that must be accepted with no mixed hole.
+fn assert_not_mixed(pair: &Pair, body: &str) {
+    let (accepted, report) = check(pair, body);
+    assert!(accepted && !report.contains(HEAD), "{body}\n{report}");
+}
+
+/// A run `…` over three statements of which one changes keeps the two other statements:
+/// mixed. The answer names the two sides and the changed statements.
 #[test]
-fn a_hole_that_holds_a_changed_let_is_mixed() {
-    let pair = Pair::of(OLD, NEW);
-    let (accepted, report) = check(&pair, "replace { a1 } => { a2 }\n    replace { let b = …; } => { let b = …; }");
-    let verdict = MIXED_ACCEPTED || report.contains("result: MIXED: 2 statements, 0 false, 1 mixed");
-    assert!(accepted == MIXED_ACCEPTED && verdict, "{report}");
+fn a_run_over_statements_that_keeps_two_and_changes_one_is_mixed() {
+    let pair = Pair::of(RUN_OLD, RUN_NEW);
+    let body = "replace { a1(); … z(); } => { a2(); … z(); }";
+    let (accepted, report) = check(&pair, body);
+    assert!(!accepted && report.contains(HEAD), "{report}");
     assert!(
-        report.contains(&(HEAD.to_string() + " of each of its sides holds code that stays (old \"src/lib.rs\" line 3, new \"src/lib.rs\" line 3) with 4 changed token(s) that no statement states; it changes: call_expr (old line 3), call_expr (new line 3)")),
+        report.contains("of each of its sides holds list elements that stay (old \"src/lib.rs\" lines 3-5, new \"src/lib.rs\" lines 3-5) and 2 list element(s) that change with no statement; it changes: expr_stmt (old line 4), expr_stmt (new line 4)"),
         "{report}"
     );
 }
 
-/// The exact forms of the same change are accepted: the two values written out, and an inner
-/// scope that states the change. An old value under a hole keeps `g` and `a` that the new side
-/// writes again: mixed.
+/// The same body with an inner statement that states each change: not mixed.
 #[test]
-fn the_exact_forms_of_a_changed_let_are_accepted() {
-    let pair = Pair::of(OLD, NEW);
-    let (accepted, report) = check(&pair, "replace { a1 } => { a2 }\n    replace { let b = …; } => { let b = g(a, 3); }");
-    assert!(
-        accepted == MIXED_ACCEPTED && report.contains(&(HEAD.to_string() + " of the statement holds code that stays (old")),
-        "{report}"
+fn a_body_whose_changes_inner_statements_state_is_not_mixed() {
+    let pair = Pair::of(RUN_OLD, RUN_NEW);
+    assert_not_mixed(
+        &pair,
+        "replace { fn f() { $..b } } => { fn f() { $..b } } {\n        replace { a1 } => { a2 }\n        replace { 1 } => { 2 }\n    }",
     );
-    for form in [
-        "replace { let b = g(a, 2); } => { let b = g(a, 3); }",
-        "in let b { replace { 2 } => { 3 } }",
-    ] {
-        let (accepted, report) = check(&pair, &format!("replace {{ a1 }} => {{ a2 }}\n    {form}"));
-        assert!(accepted && !report.contains(HEAD), "{form}\n{report}");
-    }
 }
 
-/// A run `…` between two written statements holds the changed `let`: mixed (the written `z();`
-/// makes the statement coarse too).
+/// A function whose body keeps two statements and changes one, under a hole: mixed; the
+/// written head does not change it.
 #[test]
-fn a_run_that_holds_a_changed_let_is_mixed() {
-    let pair = Pair::of(OLD, NEW);
-    let (accepted, report) = check(&pair, "replace { a1(); … z(); } => { a2(); … z(); }");
-    assert!(!accepted && report.contains("COARSE: it"), "{report}");
-    assert!(report.contains(HEAD) && report.contains("it changes: call_expr"), "{report}");
-}
-
-/// A whole old value and a whole new value that keep only marks (`(`, `)`) are not mixed; nor
-/// are a whole new and a whole removed statement.
-#[test]
-fn whole_code_under_a_hole_is_not_mixed() {
-    let replaced = Pair::of("fn f() {\n    let b = g(1);\n}\n", "fn f() {\n    let c = k(3);\n}\n");
-    let (accepted, report) = check(&replaced, "replace { let b = …; } => { let c = …; }");
-    assert!(accepted && !report.contains(HEAD), "{report}");
-    let added = Pair::of("fn f() {\n    let x = g(1);\n}\n", "fn f() {\n    let frame = k(3);\n}\n");
-    let (accepted, report) = check(&added, "remove { let x = …; }\n    add { let frame = …; }");
-    assert!(accepted && !report.contains(HEAD), "{report}");
-}
-
-/// A run `…` whose code is equal on the two sides holds no change: not mixed.
-#[test]
-fn a_run_with_equal_code_is_not_mixed() {
-    let pair = Pair::of("fn f(a: u8) {\n    g(a.min(4));\n}\n", "fn f(a: u8) {\n    h(a.min(4));\n}\n");
-    let (accepted, report) = check(&pair, "replace { g(…) } => { h(…) }");
-    assert!(accepted && !report.contains(HEAD), "{report}");
-}
-
-/// A kept node (a call with its arguments) under a run, with a change next to it: mixed,
-/// and the answer prints the exact form that the check accepts; `refine` writes it.
-#[test]
-fn a_kept_node_under_a_run_is_mixed_with_its_exact_form() {
-    let pair = Pair::of("fn f(a: u8) {\n    g(a.min(4) + 2);\n}\n", "fn f(a: u8) {\n    h(a.min(4) + 3);\n}\n");
-    let text = "file \"src/lib.rs\" {\n    replace { g(…) } => { h(…) }\n}\n";
-    let (accepted, report) = pair.check(text);
-    assert!(accepted == MIXED_ACCEPTED && report.contains(HEAD), "{report}");
-    assert!(
-        report.contains("(old \"src/lib.rs\" line 2, new \"src/lib.rs\" line 2) with 2 changed token(s)"),
-        "{report}"
+fn a_body_that_keeps_two_statements_and_changes_one_is_mixed() {
+    let pair = Pair::of(
+        "fn f() {\n    a();\n    b(1);\n    c();\n}\n",
+        "fn f() {\n    a();\n    b(2);\n    c();\n}\n",
     );
-    let refined = pair.refined(text).unwrap_or_default();
-    assert!(refined.contains("replace { g(a.min(4) + 2) } => { h(a.min(4) + 3) }"), "{refined}");
+    assert_mixed(&pair, "replace { fn f() { … } } => { fn f() { … } }");
+}
+
+/// A block of an `if` that keeps a statement and changes one: mixed. When each statement of
+/// the block changes, the hole holds a whole changed run: not mixed.
+#[test]
+fn a_block_that_keeps_a_statement_and_changes_one_is_mixed() {
+    let mixed = Pair::of(
+        "fn f(c: bool, d: bool) {\n    if c {\n        a();\n        b(1);\n    }\n}\n",
+        "fn f(c: bool, d: bool) {\n    if d {\n        a();\n        b(2);\n    }\n}\n",
+    );
+    assert_mixed(&mixed, "replace { if c { … } } => { if d { … } }");
+    let whole = Pair::of(
+        "fn f(c: bool, d: bool) {\n    if c {\n        a(1);\n        b(1);\n    }\n}\n",
+        "fn f(c: bool, d: bool) {\n    if d {\n        a(2);\n        b(2);\n    }\n}\n",
+    );
+    assert_not_mixed(&whole, "replace { if c { … } } => { if d { … } }");
+}
+
+/// A `match` under a hole with a kept arm and a changed arm: mixed. Its exact form, with the
+/// changed arm written out, is accepted, and `refine` writes it in two rounds.
+#[test]
+fn a_match_with_a_kept_arm_and_a_changed_arm_is_mixed() {
+    let pair = Pair::of(
+        "fn f(x: u8) -> u8 {\n    let y = match x {\n        1 => a(),\n        _ => b(1),\n    };\n    y\n}\n",
+        "fn f(x: u8) -> u8 {\n    let y = match x {\n        1 => a(),\n        _ => b(2),\n    };\n    y\n}\n",
+    );
+    let report = assert_mixed(&pair, "replace { let y = …; } => { let y = …; }");
+    assert!(report.contains("it changes: match_arm (old line 4), match_arm (new line 4)"), "{report}");
+    assert_not_mixed(&pair, "in fn f { replace { _ => b(1), } => { _ => b(2), } }");
+    let first = pair
+        .refined("file \"src/lib.rs\" {\n    replace { let y = …; } => { let y = …; }\n}\n")
+        .unwrap_or_default();
+    let refined = pair.refined(&first).unwrap_or_default();
+    assert!(refined.contains("replace { _ => b(1), } => { _ => b(2), }"), "{refined}");
     let (accepted, report) = pair.check(&refined);
     assert!(accepted && !report.contains(HEAD), "{refined}\n{report}");
 }
 
-/// A named hole carries the kept node from the old side to the new side: not mixed.
+/// A changed statement is a whole: one `let` whose value changes, under a hole on one side or
+/// on the two sides, is not mixed; nor is a value with a kept node next to a change.
 #[test]
-fn a_named_hole_that_carries_kept_code_is_not_mixed() {
-    let pair = Pair::of("fn f(a: u8) {\n    g(a.min(4) + 2);\n}\n", "fn f(a: u8) {\n    h(a.min(4) + 3);\n}\n");
-    let (accepted, report) = check(&pair, "replace { g($x + 2) } => { h($x + 3) }");
-    assert!(accepted && !report.contains(HEAD), "{report}");
+fn a_changed_statement_under_a_hole_is_a_whole() {
+    let pair = Pair::of(OLD, NEW);
+    for form in [
+        "replace { let b = …; } => { let b = …; }",
+        "replace { let b = …; } => { let b = g(a, 3); }",
+        "replace { let b = g(a, 2); } => { let b = g(a, 3); }",
+    ] {
+        assert_not_mixed(&pair, &format!("replace {{ a1 }} => {{ a2 }}\n    {form}"));
+    }
+    let value = Pair::of("fn f(a: u8) {\n    g(a.min(4) + 2);\n}\n", "fn f(a: u8) {\n    h(a.min(4) + 3);\n}\n");
+    assert_not_mixed(&value, "replace { g(…) } => { h(…) }");
 }
 
-/// A call that keeps two arguments and a `let` that keeps its callee with an argument under a
-/// hole: mixed. With one kept argument or a lone callee, the kept run has one word: not mixed.
+/// A whole new and a whole removed statement are not mixed; a run `…` over equal statements is
+/// not mixed (the coarse rule refuses it: it pairs equal elements); a named hole is not mixed.
 #[test]
-fn kept_arguments_and_a_kept_callee_under_a_hole_are_mixed() {
-    let call = |old: &str, new: &str| {
-        let pair = Pair::of(&format!("fn f() {{\n    {old}\n}}\n"), &format!("fn f() {{\n    {new}\n}}\n"));
-        check(&pair, "replace { log(…); } => { log(…); }")
-    };
-    let binding = |old: &str, new: &str| {
-        let pair = Pair::of(
-            &format!("fn f() {{\n    let x = {old};\n}}\n"),
-            &format!("fn f() {{\n    let mut x = {new};\n}}\n"),
-        );
-        check(&pair, "replace { let x = …; } => { let mut x = …; }")
-    };
-    for (mixed, (accepted, report)) in [
-        (true, call("log(1, 4, 2);", "log(1, 4, 3);")),
-        (false, call("log(1, 2);", "log(1, 3);")),
-        (true, binding("g(a, 1)", "g(a, 2)")),
-        (false, binding("g(1)", "g(2)")),
-    ] {
-        assert!(accepted == (MIXED_ACCEPTED || !mixed) && report.contains(HEAD) == mixed, "{report}");
-    }
+fn whole_code_and_equal_code_under_a_hole_are_not_mixed() {
+    let added = Pair::of("fn f() {\n    let x = g(1);\n}\n", "fn f() {\n    let frame = k(3);\n}\n");
+    assert_not_mixed(&added, "remove { let x = …; }\n    add { let frame = …; }");
+    let renamed = Pair::of("fn f() {\n    a();\n    b(1);\n}\n", "fn g() {\n    a();\n    b(1);\n}\n");
+    let (accepted, report) = check(&renamed, "replace { fn f() { … } } => { fn g() { … } }");
+    assert!(!accepted && report.contains("COARSE: it pairs") && !report.contains(HEAD), "{report}");
+    let value = Pair::of("fn f(a: u8) {\n    g(a.min(4) + 2);\n}\n", "fn f(a: u8) {\n    h(a.min(4) + 3);\n}\n");
+    assert_not_mixed(&value, "replace { g($x + 2) } => { h($x + 3) }");
+}
+
+/// A changed element that holds a kept list is mixed: the head of a function changes under the
+/// hole and its body stays.
+#[test]
+fn a_changed_element_that_keeps_its_body_under_a_hole_is_mixed() {
+    let pair = Pair::of(
+        "mod m {\n    fn f() {\n        a();\n        b(1);\n    }\n}\n",
+        "mod m {\n    fn g() {\n        a();\n        b(1);\n    }\n}\n",
+    );
+    assert_mixed(&pair, "replace { mod m { … } } => { mod m { … } }");
 }
 
 /// Carried code that changes with no inner statement gives a result that differs: a `wrap`,
@@ -155,8 +168,9 @@ fn carried_code_with_a_change_needs_an_inner_statement() {
     }
 }
 
-/// The `map:` line: each token has one answer. A `replace` that writes `let b = g(a,` again has
-/// it as context; the changed `2` and `3` and the lone `);` are removed and added tokens.
+/// The `map:` line: each token has one answer. A `replace` that writes `let b = g(a,` and `);`
+/// again has them as context; the changed `2` and `3` are removed and added tokens. The tokens
+/// of the two sides under a mixed hole are U.
 #[test]
 fn the_map_line_counts_each_token_once() {
     let pair = Pair::of(OLD, NEW);
@@ -164,18 +178,20 @@ fn the_map_line_counts_each_token_once() {
     let map = pair.map(text).unwrap_or_default();
     assert_eq!(
         (map.removed, map.added, map.context, map.middle, map.under),
-        (4, 4, 7, 0, 0),
+        (2, 2, 9, 0, 0),
         "{}",
         map.line()
     );
     assert!(map.full() && map.line().ends_with("; the map is full"), "{}", map.line());
-    let mixed = pair.map(&text.replace("let b = g(a, 2);", "let b = …;")).unwrap_or_default();
-    assert!(!mixed.full() && mixed.under == 6, "{}", mixed.line());
+    let run = Pair::of(RUN_OLD, RUN_NEW);
+    let mixed = run
+        .map("file \"src/lib.rs\" {\n    replace { a1(); … z(); } => { a2(); … z(); }\n}\n")
+        .unwrap_or_default();
+    assert!(!mixed.full() && mixed.under == 26 && mixed.mixed == 1, "{}", mixed.line());
 }
 
 /// Kept code between two changes of one statement is in the middle: `) ; x(1); b (` stays
-/// between the changed first and last tokens; the one kept element is `x(1);`. The runs `a (`
-/// and `) ;` hold fewer than two words: they are no context, but removed and added.
+/// between the changed first and last tokens; the one kept list element is `x(1);`.
 #[test]
 fn kept_code_between_two_changes_is_in_the_middle() {
     let pair = Pair::of(
@@ -184,7 +200,7 @@ fn kept_code_between_two_changes_is_in_the_middle() {
     );
     let text = "file \"src/lib.rs\" {\n    replace { a(1); x(1); b(1); } => { a(2); x(1); b(2); }\n}\n";
     let map = pair.map(text).unwrap_or_default();
-    assert_eq!((map.middle, map.elements, map.context), (9, 1, 0), "{}", map.line());
+    assert_eq!((map.middle, map.elements, map.context), (9, 1, 4), "{}", map.line());
 }
 
 /// A changed run with two equal places takes the place where it is a whole element: the
@@ -195,28 +211,4 @@ fn a_changed_run_takes_the_place_of_a_whole_element() {
     let text = "file \"src/lib.rs\" {\n    replace { a(); b(1); } => { a(); b(1); b(1); }\n}\n";
     let map = pair.map(text).unwrap_or_default();
     assert_eq!((map.added, map.middle, map.context), (5, 0, 9), "{}", map.line());
-}
-
-/// A lone equal word is not kept code: `self .` before a changed method, `Ok (` before a
-/// changed value, and two equal names far from each other under a hole are not mixed.
-#[test]
-fn a_lone_kept_word_is_not_mixed() {
-    let cases = [
-        (
-            "struct S;\nimpl S {\n    fn f(&self) -> u8 {\n        let b = self.a();\n        b\n    }\n}\n",
-            "struct S;\nimpl S {\n    fn f(&self) -> u8 {\n        let b = self.c();\n        b\n    }\n}\n",
-        ),
-        (
-            "fn f(x: u8, y: u8) -> Result<u8, ()> {\n    let b = Ok(x);\n    b\n}\n",
-            "fn f(x: u8, y: u8) -> Result<u8, ()> {\n    let b = Ok(y + 1);\n    b\n}\n",
-        ),
-        (
-            "fn f(a: u8, c: u8) {\n    let b = g(a, 1 + 2, c);\n}\n",
-            "fn f(a: u8, c: u8) {\n    let b = h(a, 3 * 4, c);\n}\n",
-        ),
-    ];
-    for (old, new) in cases {
-        let (accepted, report) = check(&Pair::of(old, new), "replace { let b = …; } => { let b = …; }");
-        assert!(accepted && !report.contains(HEAD), "{new}\n{report}");
-    }
 }

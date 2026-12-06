@@ -110,13 +110,13 @@ impl Exact {
     }
 
     /// The text of the rule of the mixed holes on the line of a statement: the count of its
-    /// mixed holes, of their changed tokens, and the words that they keep; and the kept
+    /// mixed holes, of their changed elements, and the elements that they keep; and the kept
     /// elements in the middle of its sites.
     fn hole_text(&self, id: usize) -> String {
         let mixed = self.holes.iter().find(|mixed| mixed.stmt == id).map_or_else(String::new, |mixed| {
             let words: Vec<String> = mixed.holes.iter().map(|hole| hole.kept.join(" ")).collect();
             format!(
-                "; hole rule: refused; mixed holes {}; changed {}; kept words {}: {}",
+                "; hole rule: refused; mixed holes {}; changed {}; kept elements {}: {}",
                 mixed.holes.len(),
                 mixed.changed(),
                 mixed.kept_words(),
@@ -135,7 +135,7 @@ impl Exact {
     }
 
     /// The summary lines of the rule of the mixed holes: the refused statements, their holes,
-    /// the holes that keep at most 3 words, the whole parts, the commands; the compare with the
+    /// the holes that keep at most 3 elements, the whole parts, the commands; the compare with the
     /// class `mixed` of the measure; and the `map:` line.
     fn holes_text(&self) -> String {
         let refused: BTreeMap<usize, &crate::holes::Mixed> = self.holes.iter().map(|mixed| (mixed.stmt, mixed)).collect();
@@ -155,7 +155,7 @@ impl Exact {
         let both = self.stmts.iter().filter(mixed).filter(|stmt| refused.contains_key(&stmt.id)).count();
         let class = self.stmts.iter().filter(mixed).count();
         format!(
-            "exact holes: refused {}; mixed holes {}; holes with at most 3 kept words {small} (statements {small_stmts}); whole parts {}; kept elements in the middle {} (statements {}); by command {}; class mixed {class}; mixed and refused {both}; mixed not refused {}; refused not mixed {}\nexact {}\n",
+            "exact holes: refused {}; mixed holes {}; holes with at most 3 kept elements {small} (statements {small_stmts}); whole parts {}; kept elements in the middle {} (statements {}); by command {}; class mixed {class}; mixed and refused {both}; mixed not refused {}; refused not mixed {}\nexact {}\n",
             refused.len(),
             holes.len(),
             self.map.whole_parts,

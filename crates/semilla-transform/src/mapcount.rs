@@ -5,7 +5,8 @@
 //! each site (`holes.rs`) pairs a removed token and a made token that are equal at their place:
 //! a pair under a hole on the two sides is code that stays under the hole (kept); a pair that
 //! the text writes is code written again (context at the start or the end of the site, else in
-//! the middle). A token with none of these answers has no answer.
+//! the middle). A token with none of these answers has no answer. The rule of the mixed holes
+//! (`holes.rs`) works on list elements, not on these pairs.
 
 use std::collections::BTreeMap;
 
@@ -30,9 +31,10 @@ pub struct MapCount {
     pub context: usize,
     /// The pairs of the local diffs in the middle of a site, outside a hole.
     pub middle: usize,
-    /// The largest elements in the middle of a site whose tokens are all kept pairs.
+    /// The largest list elements in the middle of a site whose tokens are all kept pairs.
     pub elements: usize,
-    /// The holes with a change and no kept code that hold a lone equal token.
+    /// The sites that are not mixed and whose holes hold a change: whole changed code under a
+    /// hole.
     pub whole_parts: usize,
     /// The tokens with no answer: a new token of no statement, an old token with no image and
     /// no statement.

@@ -17,7 +17,7 @@ use crate::refine::Refine;
 
 /// True when the check refuses a statement with a mixed hole; else the answer is a note and the
 /// verdict does not change.
-pub(crate) const REFUSE_MIXED: bool = false;
+pub(crate) const REFUSE_MIXED: bool = true;
 
 /// The count of the rounds of `refine` in the trial of an exact form.
 const FORM_ROUNDS: usize = 8;
