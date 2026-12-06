@@ -31,18 +31,6 @@ impl Lib {
         self.verdict(text, fold).1
     }
 
-    /// True when the file is accepted, and the exact measure of a file whose result equals the
-    /// new tree (also when the rule of the mixed holes refuses a statement).
-    pub(crate) fn measured(&self, text: &str) -> (bool, Option<crate::Exact>) {
-        let verdict = Mapping {
-            old: &self.old,
-            new: &self.new,
-            text,
-        }
-        .check();
-        (verdict.accepted(), verdict.exact())
-    }
-
     /// The verdict of an accepted file and its view with the folds of `fold`; the property
     /// of the view lines holds.
     pub(crate) fn verdict<'a>(&'a self, text: &'a str, fold: ViewFold) -> (crate::Verdict<'a>, String) {

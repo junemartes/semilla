@@ -13,11 +13,6 @@ mod edits;
 mod elems;
 mod equalforms;
 mod eval;
-mod exact;
-mod exactclass;
-mod exactform;
-mod exactsites;
-mod exacttext;
 mod extract;
 mod filemoves;
 mod files;
@@ -62,6 +57,7 @@ mod shown;
 mod slots;
 mod source;
 mod splitrun;
+mod stmttokens;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -70,8 +66,6 @@ mod tests_attr;
 mod tests_cover;
 #[cfg(test)]
 mod tests_docs;
-#[cfg(test)]
-mod tests_exact;
 #[cfg(test)]
 mod tests_forms;
 #[cfg(test)]
@@ -211,10 +205,7 @@ mod viewtext;
 mod viewunit;
 mod visowner;
 
-pub use exact::{Exact, ExactStmt, HiddenKind};
-pub use exactclass::ExactClass;
 pub use files::Files;
-pub use holes::{Mixed, MixedHole};
 pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};
 pub use mapcount::MapCount;
 pub use mapping::{Inventoried, Mapping, Verdict};

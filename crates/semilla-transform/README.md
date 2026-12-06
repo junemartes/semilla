@@ -2666,8 +2666,7 @@ from the token origins and from the local diff of each site of each statement.
   claim nothing (S of the `map:` line).
 - **Written text in the middle:** a pair of the local diff outside a hole between the first and
   the last changed position is code that the statement writes again (D of the `map:` line).
-  `exact` counts the largest list elements whose new tokens are all such pairs: `kept elements
-  in the middle`. Their exact form has a `$keep` hole there. They are counted, not refused.
+  Their exact form has a `$keep` hole there. They are counted, not refused.
 - **Carried code:** a `move`, an extract, a `wrap`, or a `rename` carries old code; a change of
   that code with no inner statement gives a result that differs, so the check asks for an inner
   statement for it.
@@ -2683,117 +2682,30 @@ from the token origins and from the local diff of each site of each statement.
   line L), …` (at most 3 elements), then the exact form when the check accepts one, else what
   the writer must write.
 - **The exact form:** the same command with the code of its one site written out
-  (`exactform.rs`). `refine` (`Mapping::check_forms`) tries it: the file with the form in place
+  (`holeforms.rs`). `refine` (`Mapping::check_forms`) tries it: the file with the form in place
   of the statement, after the rounds of `refine` (each equal element becomes a `$keep` hole),
   must be accepted with no mixed hole; a group of forms is tried whole, then by halves. `refine`
   writes the accepted forms. `check` tries no form.
-- **The measure:** `exact` prints `hole rule: refused; mixed holes N; changed N; kept elements
-  N: LABELS` and `kept elements in the middle: KIND line L, …` on the line of a statement, the line
-  `exact holes:` with the counts of the file, and the line `exact map: …`.
 - **A fix:** a NEW text with a run `…` and named holes whose kept ranges do not follow each
   other in the new range takes the whole new text (before, the check stopped with a panic).
 - **On real files:** the rule refuses no statement of the 85 dogfood rows, none of the 7
   files of the open set, and 2 statements (2 files, `replace { … }`) of 60 real closed files;
-  `refine` writes an exact form of each one that the check accepts. The three earlier
-  definitions refused 83 to 128 statements of the dogfood rows. An accepted file has no coarse
-  statement, and the coarse rule refuses a statement that pairs equal elements: the rule of the
-  mixed holes finds the same equal elements where a hole hides them from the statement text.
-
-### Not built in this part
-
-- Three earlier definitions of kept code under a hole are not built (each one needed special
-  rules or made the check slow):
-  - a kept word: an equal name, keyword, or literal of the minimal token diff;
-  - a kept run of two words of the minimal token diff;
-  - a token kept in its context (its kind and its ancestor elements).
-- Written text (a list element that a statement writes on its two sides with equal tokens,
-  between its first and its last changed element) is counted, not refused.
-- A comment unit is not in the local diff and not in the counts of the `map:` line.
-- Two holes with no written token between them are one run.
-
-## The exact rule (a measure)
-
-The exact rule asks whether the text of each statement states the change exactly. The check
-does not use it: the command `exact` only reports it. The check of a file, its answers, and
-each other command do not change.
-
-```
-spike-transform exact OLD_DIR NEW_DIR FILE              # each statement, then the summary
-spike-transform exact --form OLD_DIR NEW_DIR FILE OUT   # the exact forms; OUT: the file with each accepted form
-```
-
-### The definitions
-
-- E1, a hole stands for code that stays. The token origins give, for each statement, the
-  tokens of the new tree that it makes and the tokens of the old tree that it removes. A
-  made token is WRITTEN when one longest common run of the made tokens and of the tokens of
-  the new side outside the holes (once for each site) pairs it. A removed token is written
-  when one longest common run with the tokens of the old side outside the holes pairs it.
-  One longest common run of the made tokens and of the removed tokens of the statement pairs
-  the tokens that STAY. A made token that is not written and does not stay is a HIDDEN new
-  token: the check fills it from the new tree (`…`, `replace fn`, `doc`, the head of an
-  extract). A removed token that is not written and does not stay is a hidden removed token.
-  A `,` is never hidden: the `,` after a list element follows the element.
-  A token that a different (inner) statement makes or removes is a token of that statement.
-- E2, the text of a command is the change. A pair of the run of the tokens that stay with a
-  written side is a PASTED token: the statement writes code that stays. A locator (a scope,
-  an anchor, a pattern token that stays) removes no token, so it is never pasted.
-- E3, code outside the diff. A fit of the old pattern of a statement (with its holes, as a
-  node or as a list element, in each Rust file of the old tree, with no scope) is outside the
-  diff when each of its tokens stays at its place and no edit holds a token of it. The count
-  has two parts: in a file that the statement changes, and in a different file.
-- Variant N: a statement that names a whole new or removed item or file (`add fn f`,
-  `add impl { T }`, `add file "P"`, `remove fn f`, `remove file "P"`) has no hidden token.
-  Variant L: its tokens count as hidden tokens.
-- A statement is EXACT (by a variant) when it has no hidden token, no pasted token, and no fit
-  outside the diff in a file that it changes.
-
-A minimal pair (`let b = g(a, 2);` becomes `let b = g(a, 3);`):
-`replace { let b = g(a, 2); } => { let b = …; }` hides `3` and pastes `let b =`;
-`replace { 2 } => { 3 }` is exact when no other `2` of its files stays.
-
-### The classes
-
-The command `exact` splits the hidden tokens (variant N) of each statement by class.
-
-- A word STAYS UNDER A HOLE in two cases. (1) An old token of an edit of the statement keeps
-  an image, and one longest common run of the new tokens of the site (the made tokens and
-  these images) and of the new side outside its holes does not pair the image. The smallest
-  edit that holds an old token owns it: an inner statement owns its own tokens. (2) The run
-  of the tokens that stay pairs a made token, and the new side does not write it. A mark
-  (`(`, `;`, `,`) does not count, because two different nodes share marks.
-- `mixed`: a word that stays under a hole, and a hidden token between the first and the last
-  token that stays at one site (one edit of the statement, in one file, on its side). The
-  template covers kept code with a change inside, and no text states the change. The hidden
-  tokens outside that span (the head of an extract, the new code around a `wrap`) count as
-  whole.
-- `whole-new`, `whole-removed`, `whole-replaced`: hidden new tokens, hidden removed tokens,
-  or both, and no word that stays under a hole.
-- `doc`: the hidden tokens of a `doc` or of a text from the new tree.
-- `exact`: no hidden token. A statement that names a whole item or file is `exact`.
-
-Each statement line ends with its class, the hidden tokens by class, and the words and marks
-that stay under its holes. The lines `exact classes`, `exact mixed kinds`, and
-`exact mixed statements (hidden, kept, inner)` give the counts of the file.
-
-### The output
-
-- One line for each statement: its kind, its sites, the hidden new and removed tokens with
-  their lines, the pasted tokens, the fits outside the diff, `exact N` and `exact L`, and the
-  kind of what is hidden: `a-edit-new-side` (the new side of a `replace` or a `rewrite`, a
-  `replace fn`), `b-add-run` (an `add { … }`), `c-carried` (a move, an extract, a `wrap`, a
-  `rename`), `doc` (a `doc` or a text from the new tree), `whole-item` (variant L only).
-- The summary lines start with `exact`: the counts of the statements, of the tokens, of the
-  changed lines of the Rust files (a line diff of each file), and of the changed lines that
-  hold a hidden token (variant N and variant L).
-
-### The exact form
-
-`exact --form` writes, for each statement with a hidden token (variant N) with no inner
-statement and one site, the same command with the code of its site written out: a `replace`
-(also for a `rewrite` and a `replace fn`) of the old text of its edit with the new text from
-its first to its last made token or image, an `add` of the new text with its anchor, or a
-`remove` of the old text. `refine` then gives each coarse statement its finer form. A group
-of forms whose file the check accepts is accepted; else each half is tried, down to one form.
-A statement with inner statements, two sites, or no old pattern (`doc`, a move) gets no form:
-the output names it as a proposal to state the hidden code with inner statements.
+  `refine` writes an exact form of each one that the check accepts. An accepted file has no
+  coarse statement, and the coarse rule refuses a statement that pairs equal elements: the rule
+  of the mixed holes finds the same equal elements where a hole hides them from the statement
+  text. `check` prints the `MIXED:` answer and the `map:` line; `refine` writes the exact form.
+  No other command prints the holes.
+- **Measured and not built:** four other definitions of kept code under a hole were measured
+  and are not built. Each count is the count of the statements that the definition refuses on
+  the 85 dogfood rows / the 7 open files / the 60 closed files:
+  - hidden tokens by a match of token texts (with a variant where new code is written in full,
+    and a count of the pattern fits outside the diff): 64 / 0 / 26;
+  - a kept word (an equal name, keyword, or literal of the minimal token diff): 128 / 1 / 64;
+  - a kept run of two words of the minimal token diff: 83 / 0 / 28;
+  - a token kept in its context (its kind and its ancestor elements): 96 / 1 / 29, and a `check`
+    that is 1.7 times slower.
+- **Limits:**
+  - Written text (a list element that a statement writes on its two sides with equal tokens,
+    between its first and its last changed element) is counted, not refused.
+  - A comment unit is not in the local diff and not in the counts of the `map:` line.
+  - Two holes with no written token between them are one run.

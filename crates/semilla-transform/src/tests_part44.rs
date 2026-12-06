@@ -191,7 +191,7 @@ fn the_map_line_counts_each_token_once() {
 }
 
 /// Kept code between two changes of one statement is in the middle: `) ; x(1); b (` stays
-/// between the changed first and last tokens; the one kept list element is `x(1);`.
+/// between the changed first and last tokens.
 #[test]
 fn kept_code_between_two_changes_is_in_the_middle() {
     let pair = Pair::of(
@@ -200,7 +200,7 @@ fn kept_code_between_two_changes_is_in_the_middle() {
     );
     let text = "file \"src/lib.rs\" {\n    replace { a(1); x(1); b(1); } => { a(2); x(1); b(2); }\n}\n";
     let map = pair.map(text).unwrap_or_default();
-    assert_eq!((map.middle, map.elements, map.context), (9, 1, 4), "{}", map.line());
+    assert_eq!((map.middle, map.context), (9, 4), "{}", map.line());
 }
 
 /// A changed run with two equal places takes the place where it is a whole element: the

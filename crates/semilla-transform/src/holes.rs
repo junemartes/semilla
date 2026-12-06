@@ -28,32 +28,30 @@ use std::collections::{BTreeMap, BTreeSet};
 use semilla_syntax::rs::SyntaxKind;
 
 use crate::elems::Els;
-use crate::exact::{Align, At, Census};
 use crate::intent::{Entry, Op, Parser, Stmt};
 use crate::mapcount::Sides;
+use crate::stmttokens::{Align, At, StmtTokens};
 
 /// The holes of one side of a site that hold a list element that stays and one that changes.
 #[derive(Clone, Debug)]
-pub struct MixedHole {
+pub(crate) struct MixedHole {
     /// True for the holes of the old side.
-    pub old: bool,
-    /// The labels of the kept list elements under the holes.
-    pub kept: Vec<String>,
+    pub(crate) old: bool,
     /// The count of the list elements under the holes that are not kept.
-    pub changed: usize,
+    pub(crate) changed: usize,
     /// The count of the tokens under the holes.
-    pub tokens: usize,
+    pub(crate) tokens: usize,
     /// The file, the first line, and the last line (from 1) of the holes.
-    pub lines: (String, usize, usize),
+    pub(crate) lines: (String, usize, usize),
     /// The kind and the line of each list element that is not kept.
-    pub elements: Vec<(String, usize)>,
+    pub(crate) elements: Vec<(String, usize)>,
 }
 
 /// A statement with a mixed hole.
 #[derive(Clone, Debug)]
-pub struct Mixed {
-    pub stmt: usize,
-    pub holes: Vec<MixedHole>,
+pub(crate) struct Mixed {
+    pub(crate) stmt: usize,
+    pub(crate) holes: Vec<MixedHole>,
 }
 
 /// The counts of the local diffs of one statement.
@@ -67,17 +65,12 @@ pub(crate) struct Local {
     pub(crate) context: usize,
     /// The kept pairs in the middle, outside a hole.
     pub(crate) middle: usize,
-    /// The largest list elements in the middle whose tokens are all kept pairs.
-    pub(crate) elements: Vec<(String, usize)>,
-    /// The count of the sites that are not mixed and whose holes hold a change: whole changed
-    /// code under a hole.
-    pub(crate) whole_parts: usize,
 }
 
 /// The texts of the elements that a report names.
 const SHOWN: usize = 3;
 
-impl Census<'_> {
+impl StmtTokens<'_> {
     /// The local diffs of each statement, in the order of the intent file.
     pub(crate) fn locals(&self, sides: &Sides) -> Vec<Local> {
         let entries = Parser::parse(self.text);
@@ -110,7 +103,7 @@ impl Mixed {
     }
 }
 
-impl Census<'_> {
+impl StmtTokens<'_> {
     /// The local diffs of one statement; `many` is true for a statement with more than one edit.
     fn local(&self, stmt: &Stmt, (made, removed): (&[At], &[At]), many: bool) -> Local {
         let doc = matches!(stmt.op, Op::Doc(_) | Op::Text { .. } | Op::Comment { .. } | Op::MoveComment { .. });
@@ -127,7 +120,7 @@ impl Census<'_> {
             let written = (!doc).then(|| self.writes(&stmt.op, (&new, &old), 1)).flatten();
             let written = written.unwrap_or_else(|| (vec![true; new.len()], vec![true; old.len()]));
             let mut site = Site {
-                census: self,
+                stmt_tokens: self,
                 new,
                 old,
                 written,
@@ -198,7 +191,7 @@ impl Census<'_> {
 
 /// One site of a statement and its local diff.
 struct Site<'c, 'a> {
-    census: &'c Census<'a>,
+    stmt_tokens: &'c StmtTokens<'a>,
     new: Vec<At>,
     old: Vec<At>,
     /// For each token of N and of O: true when the text of the statement writes it.
@@ -210,7 +203,7 @@ struct Site<'c, 'a> {
 impl Site<'_, '_> {
     fn texts(&self, old: bool) -> Vec<&str> {
         let side = if old { &self.old } else { &self.new };
-        side.iter().map(|at| self.census.text_of(old, at)).collect()
+        side.iter().map(|at| self.stmt_tokens.text_of(old, at)).collect()
     }
 
     /// The local diff: one longest common run, with each one-side run at its place.
@@ -272,7 +265,7 @@ impl Site<'_, '_> {
         };
         let (file, first) = &run[0];
         let joined = run.iter().enumerate().all(|(j, at)| &at.0 == file && at.1 == first + j);
-        let Some(src) = self.census.source(old, file).filter(|_| joined) else {
+        let Some(src) = self.stmt_tokens.source(old, file).filter(|_| joined) else {
             return false;
         };
         let last = first + run.len() - 1;
@@ -293,7 +286,6 @@ impl Site<'_, '_> {
             .take_while(|(k, pair)| *k < n.min(o) && **pair == (n - 1 - k, o - 1 - k))
             .count()
             .min(self.pairs.len() - prefix);
-        let mut middle = Vec::new();
         self.pairs.iter().enumerate().for_each(|(k, (a, b))| {
             if !self.written.0[*a] && !self.written.1[*b] {
                 local.in_holes += 1;
@@ -301,29 +293,16 @@ impl Site<'_, '_> {
                 local.context += 1;
             } else {
                 local.middle += 1;
-                middle.push(self.new[*a].clone());
             }
         });
-        let census = self.census;
-        let largest = census.top(false, &census.covered(false, &middle));
-        let label = |(file, i): &Ref| {
-            census.els(false, file).map(|els| {
-                (
-                    Census::kind_word(els.list[*i].kind),
-                    census.line_of(false, &(file.clone(), els.list[*i].lo)).1,
-                )
-            })
-        };
-        local.elements.extend(largest.iter().filter_map(label));
-        let under = |old: bool| census.lists(old, &census.covered(old, &self.hole_tokens(old)));
+        let stmt_tokens = self.stmt_tokens;
+        let under = |old: bool| stmt_tokens.lists(old, &stmt_tokens.covered(old, &self.hole_tokens(old)));
         let mut lists = Lists::default();
         self.pair_lists((under(true), under(false)), &mut lists);
         if lists.mixed {
             local
                 .mixed
                 .extend([true, false].into_iter().filter_map(|old| self.mixed_hole(old, &lists)));
-        } else if self.under_text(true) != self.under_text(false) {
-            local.whole_parts += 1;
         }
     }
 
@@ -353,9 +332,9 @@ impl Site<'_, '_> {
             *span = (span.0.min(*i), span.1.max(*i));
             map
         });
-        let census = self.census;
+        let stmt_tokens = self.stmt_tokens;
         let comma = |(file, i): &At| {
-            census
+            stmt_tokens
                 .source(old, file)
                 .and_then(|src| src.tokens.toks.get(*i))
                 .is_some_and(|tok| tok.text == ",")
@@ -367,19 +346,14 @@ impl Site<'_, '_> {
         [under, free].concat()
     }
 
-    /// The text of the tokens of one side under a hole.
-    fn under_text(&self, old: bool) -> Vec<&str> {
-        self.under(old).iter().map(|at| self.census.text_of(old, at)).collect()
-    }
-
     /// Pairs the lists of the two sides by one longest common run of the kinds of their list
     /// nodes; a list with no partner holds elements that change. True when a paired list holds
     /// a kept element at a depth.
     fn pair_lists(&self, (old, new): (Vec<Vec<Ref>>, Vec<Vec<Ref>>), lists: &mut Lists) -> bool {
-        let census = self.census;
-        let kinds = |side: bool, all: &[Vec<Ref>]| -> Vec<String> { all.iter().map(|list| census.list_kind(side, &list[0])).collect() };
+        let stmt_tokens = self.stmt_tokens;
+        let kinds = |side: bool, all: &[Vec<Ref>]| -> Vec<String> { all.iter().map(|list| stmt_tokens.list_kind(side, &list[0])).collect() };
         let (old_kinds, new_kinds) = (kinds(true, &old), kinds(false, &new));
-        let pairs = Align::pairs(&Census::strs(&new_kinds), &Census::strs(&old_kinds));
+        let pairs = Align::pairs(&StmtTokens::strs(&new_kinds), &StmtTokens::strs(&old_kinds));
         let (paired_new, paired_old): (BTreeSet<usize>, BTreeSet<usize>) = pairs.iter().copied().unzip();
         let alone = |side: bool, all: &[Vec<Ref>], paired: &BTreeSet<usize>| -> Vec<(bool, Ref)> {
             let lone = all.iter().enumerate().filter(|(k, _)| !paired.contains(k));
@@ -399,13 +373,10 @@ impl Site<'_, '_> {
     /// holds a kept element and an element that is not kept, or when a pair holds a kept
     /// element. True when the list holds a kept element at a depth.
     fn pair_elements(&self, (old, new): (&[Ref], &[Ref]), lists: &mut Lists) -> bool {
-        let census = self.census;
-        let texts = |side: bool, all: &[Ref]| -> Vec<String> { all.iter().map(|el| census.el_text(side, el)).collect() };
+        let stmt_tokens = self.stmt_tokens;
+        let texts = |side: bool, all: &[Ref]| -> Vec<String> { all.iter().map(|el| stmt_tokens.el_text(side, el)).collect() };
         let (old_texts, new_texts) = (texts(true, old), texts(false, new));
-        let kept = Align::pairs(&Census::strs(&new_texts), &Census::strs(&old_texts));
-        lists
-            .kept
-            .extend(kept.iter().flat_map(|(a, b)| [(true, old[*b].clone()), (false, new[*a].clone())]));
+        let kept = Align::pairs(&StmtTokens::strs(&new_texts), &StmtTokens::strs(&old_texts));
         let starts = std::iter::once((0, 0)).chain(kept.iter().map(|(a, b)| (a + 1, b + 1)));
         let ends = kept.iter().copied().chain(std::iter::once((new.len(), old.len())));
         let inner = starts
@@ -422,36 +393,38 @@ impl Site<'_, '_> {
     fn gap(&self, (old, new): (&[Ref], &[Ref]), lists: &mut Lists) -> bool {
         lists.changed.extend(old.iter().map(|el| (true, el.clone())));
         lists.changed.extend(new.iter().map(|el| (false, el.clone())));
-        let census = self.census;
+        let stmt_tokens = self.stmt_tokens;
         match (old, new) {
-            ([a], [b]) if census.el_kind(true, a) == census.el_kind(false, b) => {
-                self.pair_lists((census.child_lists(true, a), census.child_lists(false, b)), lists)
+            ([a], [b]) if stmt_tokens.el_kind(true, a) == stmt_tokens.el_kind(false, b) => {
+                self.pair_lists((stmt_tokens.child_lists(true, a), stmt_tokens.child_lists(false, b)), lists)
             }
             _ => false,
         }
     }
 
-    /// The mixed hole of one side of a mixed site: its tokens under a hole, the labels of its
-    /// kept elements, and the elements that change.
+    /// The mixed hole of one side of a mixed site: its tokens under a hole and the elements that
+    /// change.
     fn mixed_hole(&self, old: bool, lists: &Lists) -> Option<MixedHole> {
         let under = self.under(old);
         let (first, last) = (under.first()?, under.last()?);
-        let census = self.census;
-        let el = |(file, i): &Ref| census.els(old, file).map(|els| &els.list[*i]);
-        let mine = |all: &[(bool, Ref)]| -> Vec<Ref> { all.iter().filter(|(side, _)| *side == old).map(|(_, el)| el.clone()).collect() };
-        let kept: Vec<String> = mine(&lists.kept).iter().filter_map(el).map(|el| el.label.clone()).collect();
-        let changed = mine(&lists.changed);
+        let stmt_tokens = self.stmt_tokens;
+        let el = |(file, i): &Ref| stmt_tokens.els(old, file).map(|els| &els.list[*i]);
+        let changed: Vec<Ref> = lists.changed.iter().filter(|(side, _)| *side == old).map(|(_, el)| el.clone()).collect();
         let elements = changed
             .iter()
-            .filter_map(|at| Some((Census::kind_word(el(at)?.kind), census.line_of(old, &(at.0.clone(), el(at)?.lo)).1)))
+            .filter_map(|at| {
+                Some((
+                    StmtTokens::kind_word(el(at)?.kind),
+                    stmt_tokens.line_of(old, &(at.0.clone(), el(at)?.lo)).1,
+                ))
+            })
             .collect();
-        let (file, line) = census.line_of(old, first);
+        let (file, line) = stmt_tokens.line_of(old, first);
         Some(MixedHole {
             old,
-            kept,
             changed: changed.len(),
             tokens: under.len(),
-            lines: (file, line, census.line_of(old, last).1),
+            lines: (file, line, stmt_tokens.line_of(old, last).1),
             elements,
         })
     }
@@ -463,14 +436,13 @@ type Ref = (String, usize);
 /// The elements that the rule of the mixed holes pairs at one site: true for the old side.
 #[derive(Default)]
 struct Lists {
-    kept: Vec<(bool, Ref)>,
     changed: Vec<(bool, Ref)>,
     /// True when a list holds a kept element and an element that is not kept, or a pair holds a
     /// kept element.
     mixed: bool,
 }
 
-impl Census<'_> {
+impl StmtTokens<'_> {
     /// The list elements of a file of one side.
     fn els(&self, old: bool, file: &str) -> Option<&Els> {
         if old {
@@ -572,20 +544,14 @@ impl Census<'_> {
 impl Mixed {
     /// The count of the elements that change under the mixed holes.
     #[must_use]
-    pub fn changed(&self) -> usize {
+    pub(crate) fn changed(&self) -> usize {
         self.holes.iter().map(|hole| hole.changed).sum()
-    }
-
-    /// The least count of the kept elements of a mixed hole of the statement.
-    #[must_use]
-    pub fn kept_words(&self) -> usize {
-        self.holes.iter().map(|hole| hole.kept.len()).min().unwrap_or_default()
     }
 
     /// The answer of the check: where the holes are, the count of the elements that change,
     /// and the elements that change under them.
     #[must_use]
-    pub fn reason(&self) -> String {
+    pub(crate) fn reason(&self) -> String {
         let side = |old: bool| {
             let mut lines = self.holes.iter().filter(|hole| hole.old == old).map(|hole| &hole.lines);
             let first = lines.next()?;

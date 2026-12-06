@@ -2,18 +2,20 @@
 //! mixed holes" in `README.md`).
 //!
 //! The exact form of a refused statement is the same command with the code of its one site
-//! written out on each side (`exactform.rs`). The check accepts it when the file with the form
-//! in place of the statement, after the rounds of `refine` (each kept part becomes a `$keep`
-//! hole), is accepted. A group of forms whose file the check accepts is accepted whole; else
+//! written out on each side. The old side is the old text of the edit of the statement; the new
+//! side is the new text from its first to its last token that the statement makes or that an
+//! old token of the edit becomes. The check accepts it when the file with the form in place of
+//! the statement, after the rounds of `refine` (each kept part becomes a `$keep` hole), is
+//! accepted. A group of forms whose file the check accepts is accepted whole; else
 //! each half of the group is a group of its own, down to one form.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use crate::coarse::{Checked, Checker, Finer};
-use crate::exact::Census;
-use crate::intent::Entry;
+use crate::intent::{Anchor, Entry, Op, Stmt};
 use crate::refine::Refine;
+use crate::stmttokens::{At, StmtTokens};
 
 /// True when the check refuses a statement with a mixed hole; else the answer is a note and the
 /// verdict does not change.
@@ -48,13 +50,13 @@ impl Checker<'_> {
         let Some(pairs) = checked.pairs.as_ref() else {
             return out;
         };
-        let census = Census {
+        let stmt_tokens = StmtTokens {
             pairs,
             trees: (self.old, self.new),
             text: self.text,
         };
-        let sides = census.sides();
-        let locals = census.locals(&sides);
+        let sides = stmt_tokens.sides();
+        let locals = stmt_tokens.locals(&sides);
         out.map = Some(sides.map_count(&locals));
         let found = crate::holes::Mixed::of(locals);
         if found.is_empty() {
@@ -68,7 +70,7 @@ impl Checker<'_> {
         let written: Vec<Form> = all
             .iter()
             .filter(|stmt| forms && found.iter().any(|mixed| mixed.stmt == stmt.id))
-            .filter_map(|stmt| Some((stmt.span, Checker::layout(&census.form(stmt, made.get(&stmt.id).unwrap_or(&none))?))))
+            .filter_map(|stmt| Some((stmt.span, Checker::layout(&stmt_tokens.form(stmt, made.get(&stmt.id).unwrap_or(&none))?))))
             .collect();
         let trials = Cell::new(0);
         out.forms = self.accepted_forms(&written, &trials);
@@ -150,5 +152,62 @@ impl Checker<'_> {
             format!("{}{}", " ".repeat(8 * depth), line.trim_start_matches(' '))
         });
         std::iter::once(first).chain(shaped).collect::<Vec<String>>().join("\n")
+    }
+}
+
+impl StmtTokens<'_> {
+    /// The exact form of a statement, or `None` when the statement has inner statements, more
+    /// than one site or edit, or a form with no old pattern (a move, a `doc`, a name form).
+    pub(crate) fn form(&self, stmt: &Stmt, made: &[At]) -> Option<String> {
+        if !stmt.op.inner().is_empty() {
+            return None;
+        }
+        let edits: Vec<(&String, (usize, usize))> = (self.pairs.map.edits.iter())
+            .flat_map(|(file, edits)| edits.iter().filter(|edit| edit.2 == stmt.id).map(move |edit| (file, (edit.0, edit.1))))
+            .collect();
+        let old = match edits.as_slice() {
+            [(file, (lo, hi))] => Some((file.as_str(), *lo, *hi)),
+            [] => None,
+            _ => return None,
+        };
+        let old_text = old.and_then(|(file, lo, hi)| self.trees.0.text(file).map(|text| text[lo..hi].replace('$', "$$")));
+        let new_text = self.new_range(old, made);
+        match (&stmt.op, old_text, new_text) {
+            (Op::Replace { .. } | Op::Rewrite { .. } | Op::ReplaceItem(_), Some(old), Some(new)) => {
+                Some(format!("replace {{ {old} }} => {{ {} }}", new.replace('$', "$$")))
+            }
+            (Op::Add { at, .. }, _, Some(new)) => {
+                let anchor = match at {
+                    Some(Anchor::After(block)) => format!(" after {{ {} }}", block.text),
+                    Some(Anchor::Before(block)) => format!(" before {{ {} }}", block.text),
+                    _ => String::new(),
+                };
+                Some(format!("add {{ {new} }}{anchor}"))
+            }
+            (Op::Remove { keep_comment, .. }, Some(old), _) => {
+                Some(format!("remove {{ {old} }}{}", if *keep_comment { " keep comment" } else { "" }))
+            }
+            _ => None,
+        }
+    }
+
+    /// The new text of a site: from the first to the last new token that the statement makes
+    /// or that an old token of its edit becomes, in one new file.
+    fn new_range(&self, old: Option<(&str, usize, usize)>, made: &[At]) -> Option<String> {
+        let map = &self.pairs.map;
+        let images = old.into_iter().flat_map(|(file, lo, hi)| {
+            let (src, images) = (map.old.get(file), map.images.get(file));
+            let (a, b) = src.map_or((0, 0), |src| src.tokens.range_of(lo, hi));
+            (a..b).filter_map(move |i| images.and_then(|images| images.0[i].clone()))
+        });
+        let all: Vec<At> = made.iter().cloned().chain(images).collect();
+        let file = &all.first()?.0;
+        if all.iter().any(|(other, _)| other != file) {
+            return None;
+        }
+        let (lo, hi) = (all.iter().map(|(_, i)| *i).min()?, all.iter().map(|(_, i)| *i).max()?);
+        let src = self.source(false, file)?;
+        let (start, end) = src.tokens.bytes(lo, hi + 1);
+        Some(src.tokens.text[start..end].to_string())
     }
 }

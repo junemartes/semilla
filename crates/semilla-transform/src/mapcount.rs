@@ -10,9 +10,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::exact::{At, Census};
 use crate::holes::Local;
 use crate::source::Source;
+use crate::stmttokens::{At, StmtTokens};
 use crate::trace::{Carry, Prov};
 
 /// The counts of the full map of a file, in tokens.
@@ -31,11 +31,6 @@ pub struct MapCount {
     pub context: usize,
     /// The pairs of the local diffs in the middle of a site, outside a hole.
     pub middle: usize,
-    /// The largest list elements in the middle of a site whose tokens are all kept pairs.
-    pub elements: usize,
-    /// The sites that are not mixed and whose holes hold a change: whole changed code under a
-    /// hole.
-    pub whole_parts: usize,
     /// The tokens with no answer: a new token of no statement, an old token with no image and
     /// no statement.
     pub none: usize,
@@ -83,8 +78,6 @@ impl MapCount {
             under: self.under + other.under,
             context: self.context + other.context,
             middle: self.middle + other.middle,
-            elements: self.elements + other.elements,
-            whole_parts: self.whole_parts + other.whole_parts,
             none: self.none + other.none,
             mixed: self.mixed + other.mixed,
         }
@@ -99,7 +92,7 @@ pub(crate) struct Sides {
     count: MapCount,
 }
 
-impl Census<'_> {
+impl StmtTokens<'_> {
     /// The made and the removed tokens of each statement and the counts of the token origins.
     pub(crate) fn sides(&self) -> Sides {
         let map = &self.pairs.map;
@@ -142,8 +135,6 @@ impl Sides {
             count.removed -= paired;
             count.context += local.context;
             count.middle += local.middle;
-            count.elements += local.elements.len();
-            count.whole_parts += local.whole_parts;
             count.under += local.mixed.iter().map(|hole| hole.tokens).sum::<usize>();
             count.mixed += usize::from(!local.mixed.is_empty());
         }
