@@ -54,7 +54,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   measure: changed one to one 5 (own tokens 2); groups 1 (4 to 4); added 0; removed 0; moved 0; copied 0
   changed lines by unit: group 8, one to one 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   statement 2 (intent line 3) replace: true at "src/lib.rs" line 5
-      SIMILAR: the added fn price ("src/lib.rs" line 5, 30 tokens) is 96 % similar to the removed fn price ("src/lib.rs" line 5, 30 tokens, in the same place): state the change, the move, or the copy with its edits; the restated form (not tried; `restate` writes it):
+      SIMILAR: the added fn price ("src/lib.rs" line 5, 16 tokens) is 93 % similar to the removed fn price ("src/lib.rs" line 5, 16 tokens, in the same place): state the change, the move, or the copy with its edits; the restated form (not tried; `restate` writes it):
           replace { pub fn price(base: u32) -> u32 {
                   let tax = base / 10;
                   let fee = 2;
