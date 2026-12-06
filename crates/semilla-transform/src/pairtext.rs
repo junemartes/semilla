@@ -14,8 +14,9 @@ use crate::trace::Prov;
 /// The counts of the mapping.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Measure {
-    /// Changed pairs of one element with one element, and of these the pairs whose own
-    /// tokens change.
+    /// Changed pairs of one element with one element, and of these the pairs that their
+    /// statements change (`Record::stated`: own tokens, or a list of a shape that gets or
+    /// loses an element).
     pub(crate) pairs: (usize, usize),
     /// The sizes `(k, m)` of each group.
     pub(crate) groups: Vec<(usize, usize)>,
@@ -70,7 +71,7 @@ impl Pairs {
         self.records.iter().for_each(|record| match record.kind {
             Kind::Changed => {
                 measure.pairs.0 += 1;
-                measure.pairs.1 += usize::from(record.own);
+                measure.pairs.1 += usize::from(record.stated);
             }
             Kind::Group => measure.groups.push((record.old.len(), record.new.len())),
             Kind::Added => measure.added += 1,
@@ -161,7 +162,7 @@ impl Pairs {
     /// The kind of the innermost unit that holds a token.
     fn unit_kind(&self, units: &BTreeMap<(bool, String, usize), Kind>, (old, file, tok): (bool, &String, usize)) -> Option<Kind> {
         let els = if old { &self.old_els[file] } else { &self.new_els[file] };
-        std::iter::successors(els.at_tok(tok), |i| els.list[*i].parent).find_map(|i| units.get(&(old, file.clone(), i)).copied())
+        std::iter::successors(self.holder(old, file, tok), |i| els.list[*i].parent).find_map(|i| units.get(&(old, file.clone(), i)).copied())
     }
 }
 

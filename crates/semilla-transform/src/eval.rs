@@ -128,6 +128,8 @@ pub(crate) struct Eval<'a> {
     /// The holes of the NEW of the `add` whose inner statements run now: the name, the new
     /// file, and the token range in the new tree.
     pub(crate) add_holes: Vec<(String, String, usize, usize)>,
+    /// The holes of each site of a `replace` or a `rewrite`, from its match.
+    pub(crate) holes: Vec<crate::trace::SiteHoles>,
     /// The leaves that a `remove` takes from, or an `add` writes into, an old `use` group
     /// with braces (see `usegroup`).
     pub(crate) use_leaves: Vec<crate::usegroup::UseLeaf>,
@@ -169,6 +171,7 @@ impl<'a> Eval<'a> {
             carriers: BTreeSet::new(),
             heads: Vec::new(),
             add_holes: Vec::new(),
+            holes: Vec::new(),
             use_leaves: Vec::new(),
         }
     }

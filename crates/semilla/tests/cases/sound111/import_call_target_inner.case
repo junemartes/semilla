@@ -58,7 +58,7 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 6 (own tokens 1); groups 1 (1 to 1); added 2; removed 1; moved 2; copied 0
+  measure: changed one to one 6 (own tokens 2); groups 1 (1 to 1); added 2; removed 1; moved 2; copied 0
   changed lines by unit: added 3, group 2, one to one 2, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
@@ -121,6 +121,7 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
         public API: `depot::seq::Slice::pick` changes, and a different crate can use it (old src/lib.rs:3)
+        public API: `depot::seq::Slice` changes, and a different crate can use it (src/lib.rs:2)
     [2] no body: no pair of the statement is in a body or holds one
         public API: `depot::seq::Pick` changes, and a different crate can use it (in `depot::seq::Pick::pick`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference

@@ -521,8 +521,8 @@ impl Finer<'_> {
     fn holes(&self, text: &str) -> Option<String> {
         let texts = self.coarse.equal.iter().filter_map(|(o, n)| {
             let (eo, en) = (&self.pairs.old_els[&o.0].list[o.1], &self.pairs.new_els[&n.0].list[n.1]);
-            let a = Finer::show(&self.pairs.map.old[&o.0].tokens, (eo.lo, eo.hi), true);
-            let b = Finer::show(&self.pairs.map.new[&n.0].tokens, (en.lo, en.hi), false);
+            let a = Finer::show(&self.pairs.map.old[&o.0].tokens, (eo.lo, eo.hi));
+            let b = Finer::show(&self.pairs.map.new[&n.0].tokens, (en.lo, en.hi));
             (a == b && !a.is_empty()).then_some(a)
         });
         Finer::holes_of(text, texts)
@@ -611,7 +611,7 @@ impl Finer<'_> {
             }
         };
         let el = &old_els.list[o.1];
-        let first = crate::lex::Tokens::cut(&Finer::show(&self.pairs.map.old[&o.0].tokens, (el.lo, el.hi), true));
+        let first = crate::lex::Tokens::cut(&Finer::show(&self.pairs.map.old[&o.0].tokens, (el.lo, el.hi)));
         format!("{head} {kind}{scope}; the first equal element is `{first}`")
     }
 
@@ -755,7 +755,7 @@ impl Finer<'_> {
             .pairs
             .records
             .iter()
-            .filter(|r| r.stmts.contains(&self.coarse.stmt) && (r.kind != crate::pairs::Kind::Changed || r.own))
+            .filter(|r| r.stmts.contains(&self.coarse.stmt) && (r.kind != crate::pairs::Kind::Changed || r.stated))
             .collect();
         matches!(mine.as_slice(), [one] if one.new == self.coarse.new && one.old.is_empty())
     }
@@ -849,8 +849,8 @@ impl Finer<'_> {
         Some(format!(
             "wrap {{ {} }} => {{ {} … {} }}\n",
             self.pattern(&olds, true),
-            Finer::show(tokens, (el.lo, lo), false),
-            Finer::show(tokens, (hi, el.hi), false)
+            Finer::show(tokens, (el.lo, lo)),
+            Finer::show(tokens, (hi, el.hi))
         ))
     }
 
@@ -945,12 +945,12 @@ impl Finer<'_> {
     fn full(&self, run: &[At]) -> String {
         let (file, first, last) = Finer::ends(run);
         let els = &self.pairs.new_els[file];
-        Finer::show(&self.pairs.map.new[file].tokens, (els.list[*first].lo, els.list[*last].hi), false)
+        Finer::show(&self.pairs.map.new[file].tokens, (els.list[*first].lo, els.list[*last].hi))
     }
 
-    /// The tokens `lo..hi` with a space where the source has one, a line break after a doc
-    /// comment, and `$$` for each `$` of an old text.
-    pub(crate) fn show(tokens: &crate::lex::Tokens, (lo, hi): (usize, usize), old: bool) -> String {
+    /// The tokens `lo..hi` with a space where the source has one and a line break after a doc
+    /// comment, as the text of a statement side (`Pattern::side_text`).
+    pub(crate) fn show(tokens: &crate::lex::Tokens, (lo, hi): (usize, usize)) -> String {
         let text = (lo..hi).fold(String::new(), |mut text, i| {
             let tok = &tokens.toks[i];
             let gap = if i > lo && tokens.toks[i - 1].end < tok.start { " " } else { "" };
@@ -958,7 +958,7 @@ impl Finer<'_> {
             let _ = write!(text, "{gap}{}{end}", tok.text);
             text
         });
-        if old { text.replace('$', "$$") } else { text }
+        crate::pattern::Pattern::side_text(&text)
     }
 
     /// One statement for a run of old elements and a run of new elements.
@@ -997,7 +997,7 @@ impl Finer<'_> {
         let trees: Vec<(usize, usize)> = std::iter::successors(Some(lo), |at| Some(tokens.tree_end[*at].max(at + 1)).filter(|next| *next < hi))
             .map(|at| (at, tokens.tree_end[at].max(at + 1).min(hi)))
             .collect();
-        let show = |a: usize, b: usize| Finer::show(tokens, (a, b), old);
+        let show = |a: usize, b: usize| Finer::show(tokens, (a, b));
         if hi - lo <= 14 || trees.len() < 3 {
             return if hi - lo <= 14 {
                 show(lo, hi)
@@ -1024,7 +1024,7 @@ impl Finer<'_> {
         }
         let keep = |(file, i): &At| {
             let el = &self.pairs.old_els[file].list[*i];
-            Finer::show(&self.pairs.map.old[file].tokens, (el.lo, el.hi), true)
+            Finer::show(&self.pairs.map.old[file].tokens, (el.lo, el.hi))
         };
         let (side, anchor) = left.map(|at| ("after", at)).or(right.map(|at| ("before", at)))?;
         Some(format!("add {{ {} }} {side} {{ {} }}\n", self.full(ns), keep(anchor)))
@@ -1043,7 +1043,7 @@ impl Finer<'_> {
             let src = &self.pairs.map.old[file];
             let range = semilla_syntax::rs::AstNode::syntax(&tree).text_range();
             let (lo, hi) = src.tokens.range_of(range.start().into(), range.end().into());
-            return Some(format!("in use {{ {} }}", Finer::show(&src.tokens, (lo, hi), true)));
+            return Some(format!("in use {{ {} }}", Finer::show(&src.tokens, (lo, hi))));
         }
         let named = std::iter::successors(els.list[*first].parent, |i| els.list[*i].parent).find_map(|i| {
             let (kind, name) = els.list[i].label.split_once(' ')?;

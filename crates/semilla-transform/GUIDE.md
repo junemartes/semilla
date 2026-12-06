@@ -117,7 +117,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
   that occurs two times binds equal text: `g($x, $x)` fits `g(c, c)`, not `g(a, b)`.
 - A call `run($a)` fits no head `fn run(a: A)`. A pattern that ends with `;` fits only whole statements or items. An end `…` is not empty; an end
   `$..x` takes up to a list element end. A token fits a whole token only (not the `&` of `&&`); a path, a whole path only (`F::g` fits no `m::F::g`: the answer names such sites; write `$p::g`). `a && …` fits the whole `&&` chain.
-- In a macro input, a hole `$x` binds a node of the parse of its element (`$d` fits `&e()`); the runs between `,` are the elements (`vec![S { a: 1, b: 2 }]`: the fields); the alternatives of `A | B` are elements with `|`. Semilla reads a macro input as Rust code: the answer names the sites there apart; leave one out with `except in let x`. An end `,` of a list never counts, except in a macro input and in a tuple of one element. In OLD, write `$$` for a `$` of a macro. In `add`, each `$` is text except `$..`.
+- In a macro input, a hole `$x` binds a node of the parse of its element (`$d` fits `&e()`); the runs between `,` are the elements (`vec![S { a: 1, b: 2 }]`: the fields); the alternatives of `A | B` are elements with `|`. Semilla reads a macro input as Rust code: the answer names the sites there apart; leave one out with `except in let x`. An end `,` of a list never counts, except in a macro input and in a tuple of one element. `$$` is one `$` token of the code (`m!($$x)`); a `$` inside a literal or a comment is text as it is (`s("$x")`, not `$$`). In `add`, `$name` is also text, but `$..` is a run; the forms of the tool write each `$` token as `$$`.
 
 ## Comments, docs, and attributes
 

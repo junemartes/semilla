@@ -114,6 +114,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/renames.rs` | `const VALUES` | language | the kinds of a Rust value (`fn`, method, `const`, `static`, `let`) |
 | `crates/semilla-transform/src/source.rs` | `fn end_commas ")"` | language | the close delimiters of Rust, before which a `,` ends a list |
 | `crates/semilla-transform/src/tests_review2.rs` | `const NAMES` | tool | test data: the text of a Rust file in a test of the review view, not a list of the code |
+| `crates/semilla-transform/src/tests_part44c.rs` | `const DOLLARS` | tool | test data: Rust code with a `$` in each token kind that can hold one (a literal, a macro input, a doc comment), not a list of the code |
 | `crates/semilla-transform/src/viewfold.rs` | `const MARKS` | tool | the tokens that the review view of the tree form shows in a folded node (its own data: a reviewer must not miss them) |
 | `crates/semilla-transform/src/viewmove.rs` | `const CONTROL` | language | the Rust tokens whose meaning depends on the loop, closure, or function around them |
 | `crates/semilla-transform/src/viewmove.rs` | `const HEADS` | language | the first tokens of the head of a Rust function, loop, or closure |

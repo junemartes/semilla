@@ -1412,7 +1412,7 @@ The definitions, by case:
 - **A trailing `,`** (an end `,` of a list, which the compare does not count): when the result
   has a trailing `,` before the same counted token, it has the origin of that `,`; else it is
   `Free`. An old `,` that becomes a trailing `,` of the result that the new tree does not have
-  is `Free` too.
+  is removed by the statement that changes a list element next to it (see "The full map").
 - **A file that the check does not read** (its two texts are equal): each unit is `Old` and
   `Kept` at the same bytes.
 
@@ -2605,7 +2605,14 @@ from the token origins and from the local diff of each site of each statement.
 
 - **The full map** (`mapcount.rs`): each token of the new tree is KEPT from an old token, MOVED
   (carried by a move or a copy), or made by a statement; each old token with no image is removed
-  by a statement. A trailing `,` that does not count is kept. A file has a FULL map when each
+  by a statement. A trailing `,` that does not count is kept. A SEPARATOR goes and comes with
+  its list element: an old `,` that the new tree keeps as a trailing `,` is kept (its image is
+  that `,`); an old `,` with no image and no edit of its own is removed by the statement that
+  removes the token before it, else the token after it, else by the smallest edit that holds
+  the token before it, else the token after it (`g(a, b)` to `g(a)` with `remove { b }`: the
+  `remove`; `0 => a,` to `0 => { a; }` with a `wrap`: the `wrap`). The token origins
+  (`Build::deleters`, `Map::fill_images`) hold this answer, so `origins`, `lines`, `pairs`,
+  the review, and the map agree. A file has a FULL map when each
   token has exactly one of these answers and no statement has a mixed hole. `check` prints one
   line for a file whose result equals the new tree (also a `COARSE` or a `MIXED` file; a file
   that differs gets no line, because its map is not the map of the new tree): `map: N kept, R removed, A added, M moved; U under a mixed hole; C
@@ -2613,6 +2620,40 @@ from the token origins and from the local diff of each site of each statement.
   statement (context), D in the middle`, then `; the map is full` or `; the map is not full`
   (with `; X with no answer` when a token has no answer). The counts are tokens: a comment unit
   is not in them.
+- **The kind of a change** (`holders.rs`): a `,` that goes (no image, or an image that a move
+  carries) or comes (made, carried by a move or a copy, or a trailing `,` that the result does
+  not have) is a part of the list element next to it that also goes or comes and whose lines
+  hold no token of a different element (the element before it, else the element after it).
+  Each reader that decides the kind of a change asks this one rule (`Pairs::holder`): the own
+  change of a pair in the view (a unit of the review shows or hides it), the statements of a
+  unit of the review, the lines that a unit holds whole (`lines`), and the unit of a changed
+  line in the measure. So `struct P { x: u8, y: u8, }` to `struct P { x: u8, }` with
+  `remove { y: u8 }` shows a removed block of the line `y: u8,`, and the review shows no
+  changed block of `P`; the same for a field that a
+  statement adds or a move carries on lines of its own. On a line with code that stays
+  (`fn f(a: u8, b: u8)`), the `,` stays a token of the list and the line is a changed line.
+- **The pairs that a statement changes** (`stated.rs`): a second answer, for the judgment (the
+  `own` field of the pairs export), the check answers (`coarse.rs`, `slots.rs`), the `pairs`
+  text (`changed` or `changed (in parts)`), and the count `own tokens` of the measure line. A
+  changed pair is changed by its statements when its own tokens change, or when a list of a
+  shape that it holds gets or loses an element: the two lists have different counts, or an
+  element of one list has no partner in the other list. The rule reads the pairs of the
+  elements, never a separator. The lists of a shape are the fields, the variants, the items of
+  a trait, the parameters, the generic parameters, the leaves of a `use` group, and the fields
+  of a struct pattern or literal. The lists of code (the items of a file or a module, the
+  statements of a block, the arms of a match) are not in it. The items of an impl and of an
+  extern block are not in it: the impl and the block have no name of their own, each item is a
+  definition with its own pair, and the judgment reads a changed holder as a change of each
+  definition in it. So with `add { pub y: i32 }`, `struct P` is `changed` by the statement,
+  and the review shows the new block of the field. A trait that gets an item is `changed`.
+- **The written tokens** (`stmttokens.rs`): a token of a site is under a hole when a hole of
+  the statement holds it. The match of a `replace` or a `rewrite` records the token ranges of
+  the holes of OLD at each site, and of the holes of a NEW that the check reads from the new
+  tree (`SiteHoles`); a later use of one hole in NEW is under that hole (`Map::repeats`). Each
+  other token of the site is written.
+- **The text of a statement side** (`Pattern::side_text`): each form that the tool writes
+  (`holeforms.rs`, the finer forms of `coarse.rs`, `refine`) writes the code with `$$` for each
+  `$` token. A `$` inside a literal or a comment is no token: it stays, as the parser reads it.
 - **The site of a statement** (`holes.rs`): one edit of the statement in the old tree, with the
   new code between the images of the kept old tokens before and after the edit. A statement
   with one edit or none (an `add`) has one site; made or removed tokens of no edit form one more
@@ -2717,8 +2758,8 @@ from the token origins and from the local diff of each site of each statement.
     between its first and its last changed element) is counted, not refused.
   - A comment unit is not in the local diff and not in the counts of the `map:` line.
   - Two holes with no written token between them are one run.
-  - The written tokens of a statement come from one longest common run of the token texts, not
-    from the match of the pattern: a token under a hole with the text of a written token can
-    count as written. `replace { a1(); … (1); } => { a2(); … (2); }` over `a1(); b(); c(1);` can
-    take the `(` of `b()` on one side and the `(` of `c(1)` on the other: the `map:` line then
-    has one pair more in the middle and one less under the holes.
+  - The written tokens of a `replace` and of a `rewrite` come from the match (see "The written
+    tokens" above). A statement of a different kind has no record of its holes: one longest
+    common run of its tokens and of the token texts of its text outside the holes gives its
+    written tokens, and a token under a hole with the text of a written token can count as
+    written.

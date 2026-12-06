@@ -17,6 +17,7 @@ mod extract;
 mod filemoves;
 mod files;
 mod held;
+mod holders;
 mod holeforms;
 mod holes;
 mod imagefate;
@@ -57,6 +58,7 @@ mod shown;
 mod slots;
 mod source;
 mod splitrun;
+mod stated;
 mod stmttokens;
 #[cfg(test)]
 mod tests;
@@ -243,4 +245,10 @@ mod tests_part43b;
 mod tests_part44;
 #[cfg(test)]
 mod tests_part44b;
+#[cfg(test)]
+mod tests_part44c;
+#[cfg(test)]
+mod tests_part44d;
+#[cfg(test)]
+mod tests_part44e;
 pub use notes::{Note, NoteRule};

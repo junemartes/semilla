@@ -39,26 +39,22 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
   measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 1; moved 0; copied 0
-  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  changed lines by unit: one to one 1, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (remove 2); lines: new 0, removed 0, changed -2 +1, moved 0, copied 0
+review: 1 files; 2 statements (remove 2); lines: new 0, removed 1, changed -1 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "The visitor loses its text."
-  [1] remove { pub expecting: &'static str }  (changed -1 +0)
+  [1] remove { pub expecting: &'static str }  (removed 1)
   [2] remove { expecting: "a text" }  (changed -1 +1)
 
 step "The visitor loses its text."
   [1] remove { pub expecting: &'static str }
-      src/lib.rs:1-5 -> 1-4 struct Visitor
-           1  #[derive(Clone, Debug)]
-           2  pub struct Visitor {
-      -    3      pub expecting: &'static str,
-           3      pub count: u32,
-           4  }
+      - src/lib.rs:3 struct Visitor
+      -    3  pub expecting: &'static str,
   [2] remove { expecting: "a text" }
       src/lib.rs:8 -> 7 fn make
       -    8  Visitor { expecting: "a text", count }
@@ -71,11 +67,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (remove 2); lines: new 0, removed 0, changed -2 +1, moved 0, copied 0
+  review: 1 files; 2 statements (remove 2); lines: new 0, removed 1, changed -1 +1, moved 0, copied 0
   flags: none
   contents:
   step "The visitor loses its text."
-    [1] remove { pub expecting: &'static str }  (changed -1 +0)
+    [1] remove { pub expecting: &'static str }  (removed 1)
     [2] remove { expecting: "a text" }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

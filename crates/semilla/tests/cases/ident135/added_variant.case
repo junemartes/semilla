@@ -50,21 +50,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (add 2); lines: new 1, removed 0, changed -0 +1, moved 0, copied 0
+review: 1 files; 2 statements (add 2); lines: new 2, removed 0, changed -0 +0, moved 0, copied 0
 flags: none
 
 contents:
 step "Add a turbo mode with the speed four."
-  [1] add { Turbo }  (changed -0 +1)
+  [1] add { Turbo }  (new 1)
   [2] add { Mode::Turbo => 4 }  (new 1)
 
 step "Add a turbo mode with the speed four."
   [1] add { Turbo }
-      src/lib.rs:1-4 -> 1-5 enum Mode
-           2      Slow,
-           3      Fast,
-      +    4      Turbo,
-           5  }
+      + src/lib.rs:4 enum Mode
+      +    4  Turbo,
   [2] add { Mode::Turbo => 4 }
       + src/lib.rs:11 fn speed
       +   11  Mode::Turbo => 4,
@@ -76,11 +73,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (add 2); lines: new 1, removed 0, changed -0 +1, moved 0, copied 0
+  review: 1 files; 2 statements (add 2); lines: new 2, removed 0, changed -0 +0, moved 0, copied 0
   flags: none
   contents:
   step "Add a turbo mode with the speed four."
-    [1] add { Turbo }  (changed -0 +1)
+    [1] add { Turbo }  (new 1)
     [2] add { Mode::Turbo => 4 }  (new 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

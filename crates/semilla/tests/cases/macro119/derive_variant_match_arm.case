@@ -48,21 +48,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (add 2); lines: new 1, removed 0, changed -0 +1, moved 0, copied 0
+review: 1 files; 2 statements (add 2); lines: new 2, removed 0, changed -0 +0, moved 0, copied 0
 flags: none
 
 contents:
 step "A shape can be a line, and a line has the size 1."
-  [1] add { Line }  (changed -0 +1)
+  [1] add { Line }  (new 1)
   [2] add { Shape::Line => 1 }  (new 1)
 
 step "A shape can be a line, and a line has the size 1."
   [1] add { Line }
-      src/lib.rs:1-4 -> 1-5 enum Shape
-           2  pub enum Shape {
-           3      Dot,
-      +    4      Line,
-           5  }
+      + src/lib.rs:4 enum Shape
+      +    4  Line,
   [2] add { Shape::Line => 1 }
       + src/lib.rs:10 fn size
       +   10  Shape::Line => 1,
@@ -74,11 +71,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (add 2); lines: new 1, removed 0, changed -0 +1, moved 0, copied 0
+  review: 1 files; 2 statements (add 2); lines: new 2, removed 0, changed -0 +0, moved 0, copied 0
   flags: none
   contents:
   step "A shape can be a line, and a line has the size 1."
-    [1] add { Line }  (changed -0 +1)
+    [1] add { Line }  (new 1)
     [2] add { Shape::Line => 1 }  (new 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

@@ -68,7 +68,7 @@ impl Pairs {
         let changed: Vec<(At, At)> = self
             .records
             .iter()
-            .filter(|r| r.kind == crate::pairs::Kind::Changed && r.own && r.old.len() == 1 && r.new.len() == 1)
+            .filter(|r| r.kind == crate::pairs::Kind::Changed && r.stated && r.old.len() == 1 && r.new.len() == 1)
             .map(|r| (r.old[0].clone(), r.new[0].clone()))
             .collect();
         let found: Vec<crate::pairs::Coarse> = changed
@@ -694,7 +694,7 @@ impl Finer<'_> {
             Some(
                 slot.kept
                     .iter()
-                    .map(|(old, _)| Finer::show(&pairs.map.old[file].tokens, *old, true))
+                    .map(|(old, _)| Finer::show(&pairs.map.old[file].tokens, *old))
                     .collect::<Vec<String>>(),
             )
         });
@@ -807,8 +807,8 @@ impl Finer<'_> {
             let last = images[ahi - 1].as_ref()?.1 + 1;
             return Some(Finer::wrap_text(
                 &Finer::cut(ta, (alo, ahi), true, None),
-                &Finer::show(tb, (blo, first), false),
-                &Finer::show(tb, (last, bhi), false),
+                &Finer::show(tb, (blo, first)),
+                &Finer::show(tb, (last, bhi)),
             ));
         }
         // The tokens that are equal at the two ends of the gap stay.
@@ -836,7 +836,7 @@ impl Finer<'_> {
         }
         let ((alo, ahi), (blo, bhi)) = (a, b);
         let old = Finer::cut(ta, (alo, ahi), true, None);
-        let new = Finer::show(tb, (blo, bhi), false);
+        let new = Finer::show(tb, (blo, bhi));
         let anchor = |range: (usize, usize)| Finer::cut(ta, range, true, None);
         Some(match (ahi > alo, bhi > blo) {
             (true, false) => format!("remove {{ {old} }}\n"),
@@ -874,9 +874,9 @@ impl Finer<'_> {
         let equal_at = |at: usize| (0..size).all(|k| ta.toks[alo + k].text == tb.toks[at + k].text);
         let old = Finer::cut(ta, (alo, ahi), true, None);
         if equal_at(blo) {
-            return Some(Finer::wrap_text(&old, "", &Finer::show(tb, (blo + size, bhi), false)));
+            return Some(Finer::wrap_text(&old, "", &Finer::show(tb, (blo + size, bhi))));
         }
-        equal_at(bhi - size).then(|| Finer::wrap_text(&old, &Finer::show(tb, (blo, bhi - size), false), ""))
+        equal_at(bhi - size).then(|| Finer::wrap_text(&old, &Finer::show(tb, (blo, bhi - size)), ""))
     }
 
     /// A `replace` of the node of the walk with a hole for each equal child that the
@@ -893,21 +893,21 @@ impl Finer<'_> {
         let mut kept = slot.kept.clone();
         kept.sort_unstable();
         // A space goes next to a hole where the text has one.
-        let side = |tokens: &crate::lex::Tokens, (lo, hi): (usize, usize), holes: Vec<(usize, usize)>, old: bool| {
+        let side = |tokens: &crate::lex::Tokens, (lo, hi): (usize, usize), holes: Vec<(usize, usize)>| {
             let space = |a: usize, b: usize| if tokens.toks[a].end < tokens.toks[b].start { " " } else { "" };
             let (mut out, mut at) = (String::new(), lo);
             holes.iter().enumerate().for_each(|(k, (klo, khi))| {
                 let before = if *klo > at { space(klo - 1, *klo) } else { "" };
                 let after = if *khi < hi { space(khi - 1, *khi) } else { "" };
-                let _ = write!(out, "{}{before}$keep{}{after}", Finer::show(tokens, (at, *klo), old), k + 1);
+                let _ = write!(out, "{}{before}$keep{}{after}", Finer::show(tokens, (at, *klo)), k + 1);
                 at = *khi;
             });
-            out + &Finer::show(tokens, (at, hi), old)
+            out + &Finer::show(tokens, (at, hi))
         };
         Some(format!(
             "replace {{ {} }} => {{ {} }}\n",
-            side(ta, (alo, ahi), kept.iter().map(|(a, _)| *a).collect(), true),
-            side(tb, (blo, bhi), kept.iter().map(|(_, b)| *b).collect(), false)
+            side(ta, (alo, ahi), kept.iter().map(|(a, _)| *a).collect()),
+            side(tb, (blo, bhi), kept.iter().map(|(_, b)| *b).collect())
         ))
     }
 
@@ -938,10 +938,10 @@ impl Finer<'_> {
         let el = &els.list[local];
         let node = el.node.as_ref()?;
         if let Some(pat) = ast::LetStmt::cast(node.clone()).and_then(|stmt| stmt.pat()) {
-            return Some(format!("in let {{ {} }}", Finer::show(tokens, range(pat.syntax()), true)));
+            return Some(format!("in let {{ {} }}", Finer::show(tokens, range(pat.syntax()))));
         }
         if let Some(pat) = ast::MatchArm::cast(node.clone()).and_then(|arm| arm.pat()) {
-            return Some(format!("in arm {{ {} }}", Finer::show(tokens, range(pat.syntax()), true)));
+            return Some(format!("in arm {{ {} }}", Finer::show(tokens, range(pat.syntax()))));
         }
         // The head is whole token trees, at least 4 tokens when the statement has them.
         let head = std::iter::successors(Some(el.lo), |at| {
@@ -950,6 +950,6 @@ impl Finer<'_> {
         .last()
         .map_or(el.hi, |at| tokens.tree_end[at].max(at + 1).min(el.hi));
         let more = if head < el.hi { " …" } else { "" };
-        Some(format!("in stmt {{ {}{more} }}", Finer::show(tokens, (el.lo, head), true)))
+        Some(format!("in stmt {{ {}{more} }}", Finer::show(tokens, (el.lo, head))))
     }
 }

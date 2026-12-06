@@ -117,7 +117,7 @@ impl StmtTokens<'_> {
             vec![(removed.to_vec(), made.to_vec())]
         };
         for (old, new) in sites {
-            let written = (!doc).then(|| self.writes(&stmt.op, (&new, &old), 1)).flatten();
+            let written = (!doc).then(|| self.writes((stmt.id, &stmt.op), (&new, &old), 1)).flatten();
             let written = written.unwrap_or_else(|| (vec![true; new.len()], vec![true; old.len()]));
             let mut site = Site {
                 stmt_tokens: self,

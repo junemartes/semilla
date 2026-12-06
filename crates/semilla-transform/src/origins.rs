@@ -62,8 +62,8 @@ pub enum TokenFate {
     },
     /// The statement that removes the token, by its number.
     Removed(usize),
-    /// A `,` that becomes a trailing `,` of the result, or a trailing `,` that the result keeps,
-    /// when the new tree does not have it: the compare does not count it.
+    /// A trailing `,` of the old tree with no image and no statement: the compare does not
+    /// count it.
     Free,
 }
 
@@ -101,10 +101,6 @@ type UnitRanges = BTreeMap<String, Vec<(usize, usize)>>;
 pub(crate) struct OriginIndex {
     /// The comment units of each file of the two sides.
     units: (UnitRanges, UnitRanges),
-    /// The new trailing `,` of each old `,` that the result keeps as a trailing `,`.
-    free_back: BTreeMap<(String, usize), (String, usize)>,
-    /// Each old `,` that is a trailing `,` of a result that the new tree does not have.
-    dropped: BTreeSet<(String, usize)>,
     /// The statement of each old token that no statement carries, in an element whose pair is
     /// "moved" (see `held_tokens`).
     pub(crate) held: BTreeMap<(String, usize), usize>,
@@ -113,26 +109,8 @@ pub(crate) struct OriginIndex {
 impl OriginIndex {
     pub(crate) fn of(pairs: &Pairs) -> OriginIndex {
         let units = |sources: &BTreeMap<String, Source>| sources.iter().map(|(path, src)| (path.clone(), src.tokens.comment_units())).collect();
-        let free_back = pairs
-            .map
-            .free
-            .iter()
-            .flat_map(|(path, free)| free.kept.iter().map(move |(n, prov)| (path, n, prov)))
-            .filter_map(|(path, n, prov)| match prov {
-                Prov::Old { file, index, carry } if !matches!(carry, Carry::Copy(_)) => Some(((file.clone(), *index), (path.clone(), *n))),
-                _ => None,
-            })
-            .collect();
-        let dropped = (pairs.map.free.values().flat_map(|free| &free.dropped))
-            .filter_map(|prov| match prov {
-                Prov::Old { file, index, .. } => Some((file.clone(), *index)),
-                Prov::Made(_) | Prov::Free => None,
-            })
-            .collect();
         OriginIndex {
             units: (units(&pairs.map.old), units(&pairs.map.new)),
-            free_back,
-            dropped,
             held: OriginIndex::held_tokens(pairs),
         }
     }
@@ -233,13 +211,10 @@ impl<'a> Origins<'a> {
         held.map_or(Carrier::of(carry), |stmt| Carrier::Moved(*stmt))
     }
 
-    /// The new file and unit of an old unit, with the image of a trailing `,` that the result keeps.
+    /// The new file and unit of an old unit.
     pub(crate) fn image(&self, file: &str, (comment, i): Unit) -> Option<(String, usize)> {
         let (toks, units) = &self.map().images[file];
-        let image = if comment { &units[i] } else { &toks[i] };
-        image
-            .clone()
-            .or_else(|| self.index.free_back.get(&(file.to_string(), i)).filter(|_| !comment).cloned())
+        if comment { &units[i] } else { &toks[i] }.clone()
     }
 
     /// The statement that moves an old file to a new path, when the new path is `new`.
@@ -276,8 +251,7 @@ impl<'a> Origins<'a> {
         }
         let (toks, units) = &self.map().deleters[file];
         let deleter = if unit.0 { units[unit.1] } else { toks[unit.1] };
-        let dropped = !unit.0 && self.index.dropped.contains(&(file.to_string(), unit.1));
-        match deleter.filter(|_| !dropped) {
+        match deleter {
             Some(0) => TokenFate::Removed(self.joined(file, unit)),
             deleter => deleter.map_or(TokenFate::Free, TokenFate::Removed),
         }

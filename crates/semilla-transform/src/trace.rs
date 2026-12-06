@@ -62,8 +62,21 @@ pub(crate) type Range = (usize, usize, usize, Vec<(usize, usize)>);
 /// A value for each token and for each comment unit of a file.
 pub(crate) type Sides<T> = (Vec<T>, Vec<T>);
 
+/// A token of one side: its file and its token index.
+pub(crate) type At = (String, usize);
+
 /// The new file and token (or comment unit) of an old one.
 pub(crate) type Image = Option<(String, usize)>;
+
+/// The holes of one site of a statement, from its match: the old file and the token ranges
+/// of the holes of OLD there; with a NEW that the check reads from the new tree, the new file
+/// and the token ranges of the holes of NEW there.
+#[derive(Clone, Debug)]
+pub(crate) struct SiteHoles {
+    pub(crate) stmt: usize,
+    pub(crate) old: (String, Vec<(usize, usize)>),
+    pub(crate) new: Option<(String, Vec<(usize, usize)>)>,
+}
 
 /// The trace of the result of one old file.
 #[derive(Clone, Debug, Default)]
@@ -100,6 +113,11 @@ pub(crate) struct Map {
     pub(crate) file_stmts: BTreeMap<String, usize>,
     /// For each old Rust file: the old range, the statement, and the holes of each edit.
     pub(crate) edits: BTreeMap<String, Vec<Range>>,
+    /// The holes of each site of a `replace` or a `rewrite`, from its match.
+    pub(crate) holes: Vec<SiteHoles>,
+    /// The new tokens that a statement writes as a later use of one hole (see
+    /// `repeats_are_made`): they are under a hole of its NEW.
+    pub(crate) repeats: std::collections::BTreeSet<At>,
     /// For each new Rust file: the trailing commas of its result and the old text that a
     /// written unit takes (see [`Free`]).
     pub(crate) free: BTreeMap<String, Free>,
@@ -116,8 +134,6 @@ pub(crate) struct Free {
     /// The source of each trailing `,` of the new file that the result also has before the
     /// same counted token, by the index of the new token.
     pub(crate) kept: BTreeMap<usize, Prov>,
-    /// The source of each trailing `,` of the result that the new file does not have.
-    pub(crate) dropped: Vec<Prov>,
 }
 
 /// The inputs of the map.
@@ -156,6 +172,8 @@ impl Build<'_> {
                 .map(|(path, trace)| (path.clone(), trace.edits.clone()))
                 .collect(),
             free: BTreeMap::new(),
+            holes: self.outcome.holes.clone(),
+            repeats: std::collections::BTreeSet::new(),
         };
         let paths: Vec<String> = map.new.keys().cloned().collect();
         for path in paths {
@@ -233,12 +251,6 @@ impl Build<'_> {
             .filter_map(|(r, n)| Some((r.checked_sub(1)?, n.checked_sub(1)?)))
             .filter(|(r, n)| FileDiff::trailing_comma(&result, *r) && FileDiff::trailing_comma(new, *n))
             .collect();
-        let dropped = result
-            .end_commas
-            .iter()
-            .filter(|r| !kept.contains_key(r))
-            .map(|r| resolve_tok(*r))
-            .collect();
         let ranges = result.tokens.toks.iter().map(|tok| (tok.start, tok.end));
         let joined = ranges
             .chain(result.tokens.comment_units())
@@ -247,7 +259,6 @@ impl Build<'_> {
         let free = Free {
             joined,
             kept: kept.into_iter().map(|(r, n)| (n, resolve_tok(r))).collect(),
-            dropped,
         };
         ((toks, units), free)
     }
@@ -335,6 +346,11 @@ impl Build<'_> {
     /// The statement that removes each old token and comment unit with no image: the
     /// smallest edit that overlaps it outside its holes (a text edit inside a doc comment
     /// removes that doc comment).
+    ///
+    /// A SEPARATOR goes and comes with its list element. An old `,` with no image and no edit of
+    /// its own belongs to the statement that changes a list element next to it: the statement
+    /// that removes the token before it, else the token after it; else the smallest edit that
+    /// holds the token before it, else the token after it (`0 => a,` to `0 => { a; }`).
     fn deleters(&self, map: &Map, path: &str) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
         let src = &map.old[path];
         let (toks, units) = &map.images[path];
@@ -345,12 +361,31 @@ impl Build<'_> {
             let holds = |edit: &&Range| edit.0 < end && start < edit.1 && !edit.3.iter().any(|(lo, hi)| *lo <= start && end <= *hi);
             edits.iter().filter(holds).min_by_key(|edit| edit.1 - edit.0).map(|edit| edit.2).or(whole)
         };
-        let tok_owner = toks
+        let own: Vec<Option<usize>> = toks
             .iter()
             .enumerate()
             .map(|(i, image)| {
                 let tok = &src.tokens.toks[i];
                 (image.is_none() && counted.contains(&i)).then(|| owner((tok.start, tok.end)).unwrap_or(0))
+            })
+            .collect();
+        let held = |k: usize| {
+            let tok = src.tokens.toks.get(k)?;
+            let holds = |edit: &&Range| edit.0 < tok.end && tok.start < edit.1;
+            edits.iter().filter(holds).min_by_key(|edit| edit.1 - edit.0).map(|edit| edit.2)
+        };
+        let removed = |k: usize| own.get(k).copied().flatten().filter(|stmt| *stmt != 0);
+        let separator = |i: usize| {
+            let before = i.checked_sub(1);
+            (before.and_then(removed).or_else(|| removed(i + 1)))
+                .or_else(|| before.and_then(held))
+                .or_else(|| held(i + 1))
+                .unwrap_or(0)
+        };
+        let tok_owner = (own.iter().enumerate())
+            .map(|(i, own)| match own {
+                Some(0) if src.tokens.toks[i].text == "," => Some(separator(i)),
+                own => *own,
             })
             .collect();
         let unit_owner = src
@@ -404,6 +439,8 @@ impl Map {
                 _ => None,
             })
             .collect();
+        let tokens = repeats.iter().filter(|(_, comment, ..)| !comment);
+        self.repeats = tokens.map(|(path, _, i, _)| (path.clone(), *i)).collect();
         for repeat in repeats {
             self.set_made(repeat);
         }
@@ -451,7 +488,11 @@ impl Map {
             .toks
             .iter()
             .flat_map(|(path, (_, units))| units.iter().enumerate().map(move |(i, prov)| (path, i, prov, false)));
-        let links: Vec<(String, usize, String, usize, bool)> = toks
+        // A trailing `,` of the new tree that the result keeps from an old `,` is the image of
+        // that old `,`: the separator stays with its list element.
+        let free = (self.free.iter()).flat_map(|(path, free)| free.kept.iter().map(move |(n, prov)| (path, *n, prov, true)));
+        let links: Vec<(String, usize, String, usize, bool)> = free
+            .chain(toks)
             .chain(units)
             .filter_map(|(path, i, prov, tok)| match prov {
                 Prov::Old { carry: Carry::Copy(_), .. } => None,

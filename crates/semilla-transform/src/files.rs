@@ -95,6 +95,8 @@ pub(crate) struct Outcome {
     /// True when the apply ran the second evaluation, which leaves out the sites in removed
     /// code (see [`crate::eval::Gone`]).
     pub(crate) again: bool,
+    /// The holes of each site of a `replace` or a `rewrite`, from its match.
+    pub(crate) holes: Vec<crate::trace::SiteHoles>,
 }
 
 impl Outcome {
@@ -128,6 +130,7 @@ impl Outcome {
             parents: eval.parents.clone(),
             sources: (BTreeMap::new(), BTreeMap::new()),
             again,
+            holes: eval.holes,
         };
         let by_file: BTreeMap<&String, Vec<Edit>> = eval.edits.iter().fold(BTreeMap::new(), |mut map, edit| {
             map.entry(&edit.file).or_default().push(edit.clone());

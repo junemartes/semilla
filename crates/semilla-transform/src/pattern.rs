@@ -112,6 +112,20 @@ impl Pattern {
         Ok(Pattern { elems, comments, stmt })
     }
 
+    /// The text of a statement side that the parser reads back as `code`: `$$` for each `$`
+    /// token. A `$` inside a literal or a comment is no token: it stays as it is.
+    pub(crate) fn side_text(code: &str) -> String {
+        let src = Source::parse(code);
+        let dollars = src.tokens.toks.iter().filter(|tok| tok.text == "$" && tok.class == Class::Punct);
+        let (mut text, at) = dollars.fold((String::new(), 0), |(mut text, at), tok| {
+            text.push_str(&code[at..tok.start]);
+            text.push('$');
+            (text, tok.start)
+        });
+        text.push_str(&code[at..]);
+        text
+    }
+
     /// The count of open groups at token `at`.
     fn depth(src: &Source, at: usize) -> usize {
         let toks = &src.tokens.toks[..at];

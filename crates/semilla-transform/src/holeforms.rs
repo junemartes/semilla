@@ -175,11 +175,11 @@ impl StmtTokens<'_> {
             [] => None,
             _ => return None,
         };
-        let old_text = old.and_then(|(file, lo, hi)| self.trees.0.text(file).map(|text| text[lo..hi].replace('$', "$$")));
+        let old_text = old.and_then(|(file, lo, hi)| self.trees.0.text(file).map(|text| crate::pattern::Pattern::side_text(&text[lo..hi])));
         let new_text = self.new_range(old, made);
         match (&stmt.op, old_text, new_text) {
             (Op::Replace { .. } | Op::Rewrite { .. } | Op::ReplaceItem(_), Some(old), Some(new)) => {
-                Some(format!("replace {{ {old} }} => {{ {} }}", new.replace('$', "$$")))
+                Some(format!("replace {{ {old} }} => {{ {} }}", crate::pattern::Pattern::side_text(&new)))
             }
             (Op::Add { at, .. }, _, Some(new)) => {
                 let anchor = match at {
@@ -187,7 +187,7 @@ impl StmtTokens<'_> {
                     Some(Anchor::Before(block)) => format!(" before {{ {} }}", block.text),
                     _ => String::new(),
                 };
-                Some(format!("add {{ {} }}{anchor}", new.replace('$', "$$")))
+                Some(format!("add {{ {} }}{anchor}", crate::pattern::Pattern::side_text(&new)))
             }
             (Op::Remove { keep_comment, .. }, Some(old), _) => {
                 Some(format!("remove {{ {old} }}{}", if *keep_comment { " keep comment" } else { "" }))

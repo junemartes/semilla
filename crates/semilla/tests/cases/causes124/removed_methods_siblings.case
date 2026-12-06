@@ -104,7 +104,7 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 2 (own tokens 0); groups 0; added 1; removed 3; moved 9; copied 0
+  measure: changed one to one 2 (own tokens 1); groups 0; added 1; removed 3; moved 9; copied 0
   changed lines by unit: added 2, moved 6, removed 9; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
@@ -191,10 +191,10 @@ step 0  "the change"
               − check `overflow: self.side() * self.side()` (src/lib.rs:-4)
               − arrow check `overflow: self.side() * self.side()` (src/lib.rs:-4) → return (src/lib.rs:-5) (ok)
               − arrow check `overflow: self.side() * self.side()` (src/lib.rs:-4) → panic `overflow` (src/lib.rs:-4) (fail)
-              − panic `overflow` (src/lib.rs:-4)
-            1 outside the changed lines:
               − return (src/lib.rs:-5)
+              − panic `overflow` (src/lib.rs:-4)
         public API: `k::Shape::area` changes, and a different crate can use it (in `k::Shape::area`)
+        public API: `k::Shape` changes, and a different crate can use it (src/lib.rs:1)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::Shape::round` (src/lib.rs:6): graph removed: 5 points, 4 arrows
               − entry (src/lib.rs:-6)
@@ -204,9 +204,9 @@ step 0  "the change"
               − check `overflow: self.side() * 4` (src/lib.rs:-7)
               − arrow check `overflow: self.side() * 4` (src/lib.rs:-7) → return (src/lib.rs:-8) (ok)
               − arrow check `overflow: self.side() * 4` (src/lib.rs:-7) → panic `overflow` (src/lib.rs:-7) (fail)
-              − panic `overflow` (src/lib.rs:-7)
-            1 outside the changed lines:
               − return (src/lib.rs:-8)
+              − panic `overflow` (src/lib.rs:-7)
+        public API: `k::Shape` changes, and a different crate can use it (src/lib.rs:1)
         public API: `k::Shape::round` changes, and a different crate can use it (in `k::Shape::round`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::Shape::half` (src/lib.rs:9): graph removed: 3 points, 2 arrows
@@ -214,8 +214,8 @@ step 0  "the change"
               − arrow entry (src/lib.rs:-9) → call `<Self as k::Shape>::side` (src/lib.rs:-10)
               − call `<Self as k::Shape>::side` (src/lib.rs:-10)
               − arrow call `<Self as k::Shape>::side` (src/lib.rs:-10) → return (src/lib.rs:-11) (return)
-            1 outside the changed lines:
               − return (src/lib.rs:-11)
+        public API: `k::Shape` changes, and a different crate can use it (src/lib.rs:1)
         public API: `k::Shape::half` changes, and a different crate can use it (in `k::Shape::half`)
     [4] no body: no pair of the statement is in a body or holds one
         public API: `k::Sq` changes, and a different crate can use it (in `k::Sq::area`, `k::Sq::half`, `k::Sq::round`)

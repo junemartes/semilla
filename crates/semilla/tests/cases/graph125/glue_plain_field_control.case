@@ -51,21 +51,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
+review: 1 files; 2 statements (add 2); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "Add a size to Request."
-  [1] add { pub size: u64 }  (changed -0 +1)
+  [1] add { pub size: u64 }  (new 1)
   [2] add { size: 0 }  (changed -1 +1)
 
 step "Add a size to Request."
   [1] add { pub size: u64 }
-      src/lib.rs:1-4 -> 1-5 struct Request
-           2      pub id: u32,
-           3      pub name: String,
-      +    4      pub size: u64,
-           5  }
+      + src/lib.rs:4 struct Request
+      +    4  pub size: u64,
   in fn make
     [2] add { size: 0 }
         src/lib.rs:7 -> 8 fn make
@@ -79,11 +76,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
+  review: 1 files; 2 statements (add 2); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
   flags: none
   contents:
   step "Add a size to Request."
-    [1] add { pub size: u64 }  (changed -0 +1)
+    [1] add { pub size: u64 }  (new 1)
     [2] add { size: 0 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

@@ -7,7 +7,8 @@
 //!   own: the move shows it.
 //! - The statements of a unit: for a changed pair, the statements that make or remove its own
 //!   tokens (the tokens outside its child elements); for a moved or a copied node, also the
-//!   statement that carries it; else the statements of the record.
+//!   statement that carries it; else the statements of the record. A separator that goes or
+//!   comes with a child element is a token of that child (see `holders.rs`).
 //! - A unit lies inside a different unit when an element of the other unit is an ancestor of
 //!   its first element on the same side (the new side when it has one). A pair that moves out
 //!   of removed code (an unwrap) lies inside the removed code by its old side.
@@ -123,10 +124,10 @@ impl<'a> Plan<'a> {
         let ((ofile, o), (nfile, n)) = (&record.old[0], &record.new[0]);
         let (oe, ne) = (&pairs.old_els[ofile], &pairs.new_els[nfile]);
         let removed = (oe.list[*o].lo..oe.list[*o].hi)
-            .filter(|k| oe.at_tok(*k) == Some(*o))
+            .filter(|k| pairs.holder(true, ofile, *k) == Some(*o))
             .filter_map(|k| pairs.map.deleters[ofile].0[k]);
         let made = (ne.list[*n].lo..ne.list[*n].hi)
-            .filter(|k| ne.at_tok(*k) == Some(*n))
+            .filter(|k| pairs.holder(false, nfile, *k) == Some(*n))
             .filter_map(|k| match pairs.map.toks[nfile].0[k] {
                 Prov::Made(stmt) if stmt != 0 => Some(stmt),
                 _ => None,
