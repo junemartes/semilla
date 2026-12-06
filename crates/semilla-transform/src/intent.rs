@@ -231,6 +231,22 @@ pub(crate) struct Stmt {
     pub(crate) op: Op,
     /// The byte range of the statement in the intent file.
     pub(crate) span: (usize, usize),
+    /// The confirmations `unlike THING: "reason"` at the end of the statement.
+    pub(crate) unlike: Vec<Unlike>,
+}
+
+/// The count of the first tokens of a run that the name of the run for a confirmation has.
+pub(crate) const RUN_NAME_TOKENS: usize = 6;
+
+/// A confirmation of a writer: the thing that the statement adds or removes is new (or really
+/// removed), not a move or a copy of the compared thing, for the reason given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Unlike {
+    /// The compared thing: `KIND NAME` (`fn h`), `file "PATH"`, or `{ CODE }` with the first
+    /// tokens of its code.
+    pub(crate) thing: String,
+    pub(crate) reason: String,
+    pub(crate) line: usize,
 }
 
 /// One entry of an intent file.
@@ -258,6 +274,64 @@ pub(crate) enum Entry {
         line: usize,
         message: String,
     },
+}
+
+impl Unlike {
+    /// The words of a text joined by one space.
+    pub(crate) fn flat(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<&str>>().join(" ")
+    }
+
+    /// True when the confirmation names a compared thing: the name that the warning prints
+    /// (see [`Unlike::run_name`], [`Unlike::item_name`], and [`Unlike::file_name`]) or the
+    /// label of the thing, or for `{ CODE }` the start of its code up to the first `…` (the
+    /// spaces do not count).
+    pub(crate) fn names(&self, label: &str, code: &str) -> bool {
+        let bare = |text: &str| text.split_whitespace().collect::<String>();
+        let start = self.thing.strip_prefix("{ ").and_then(|thing| thing.strip_suffix(" }"));
+        let start = start.map(|start| start.split('…').next().unwrap_or_default());
+        bare(&self.thing) == bare(label) || start.is_some_and(|start| !start.trim().is_empty() && bare(code).starts_with(&bare(start)))
+    }
+
+    /// The name of a run of code for a confirmation: `{ FIRST TOKENS }` with its first
+    /// [`RUN_NAME_TOKENS`] tokens. When they cut a bracket, a `…` and the close of each open
+    /// bracket follow them, so the parser reads the name back.
+    pub(crate) fn run_name(code: &str) -> String {
+        let src = Source::parse(code);
+        let first: Vec<&str> = src.tokens.toks.iter().take(RUN_NAME_TOKENS).map(|tok| tok.text.as_str()).collect();
+        let open = first.iter().fold(Vec::new(), |mut open: Vec<&str>, text| {
+            match *text {
+                "(" => open.push(")"),
+                "[" => open.push("]"),
+                "{" => open.push("}"),
+                ")" | "]" | "}" => {
+                    open.pop();
+                }
+                _ => {}
+            }
+            open
+        });
+        let cut = if open.is_empty() {
+            String::new()
+        } else {
+            format!(" … {}", open.iter().rev().copied().collect::<Vec<&str>>().join(" "))
+        };
+        format!("{{ {}{cut} }}", first.join(" "))
+    }
+
+    /// The name of a whole item for a confirmation from its label (`fn h`): an `impl` writes
+    /// its header in a block (`impl { Display for Gauge }`), as a statement names it.
+    pub(crate) fn item_name(label: &str) -> String {
+        match label.strip_prefix("impl ") {
+            Some(header) if !header.trim_start().starts_with('{') => format!("impl {{ {} }}", Unlike::flat(header)),
+            _ => Unlike::flat(label),
+        }
+    }
+
+    /// The name of a whole file for a confirmation: `file "PATH"`.
+    pub(crate) fn file_name(path: &str) -> String {
+        format!("file {path:?}")
+    }
 }
 
 impl Entry {
@@ -365,13 +439,21 @@ type Parsed<T> = Result<(T, usize), String>;
 pub(crate) struct Parser {
     src: Source,
     next_id: usize,
+    /// The errors of the confirmations of the statement that the parser reads: they come
+    /// after the statement in its list.
+    pending: Vec<Entry>,
 }
 
 impl Parser {
     pub(crate) fn parse(text: &str) -> Vec<Entry> {
-        let src = Source::parse(text);
+        let mut src = Source::parse(text);
+        src.tokens.seal("unlike");
         let len = src.tokens.toks.len();
-        let mut parser = Parser { src, next_id: 1 };
+        let mut parser = Parser {
+            src,
+            next_id: 1,
+            pending: Vec::new(),
+        };
         parser.list(0, len)
     }
 
@@ -391,6 +473,7 @@ impl Parser {
         match self.entry(i) {
             Ok((entry, next)) => {
                 entries.push(entry);
+                entries.append(&mut self.pending);
                 next
             }
             Err(message) => {
@@ -585,7 +668,17 @@ impl Parser {
                 (Op::ModeFile(path.clone()), "file mode".to_string())
             };
             let span = self.span(i, next + 1);
-            return Ok((Entry::Stmt(Stmt { id, line, word, op, span }), next + 1));
+            return Ok((
+                Entry::Stmt(Stmt {
+                    id,
+                    line,
+                    word,
+                    op,
+                    span,
+                    unlike: Vec::new(),
+                }),
+                next + 1,
+            ));
         }
         if let Ok(after) = self.arrow(next) {
             let [from] = paths.as_slice() else {
@@ -624,7 +717,17 @@ impl Parser {
         let op = Op::MoveFile { from, to, changed, inner };
         let span = self.span(i.saturating_sub(1), end);
         let word = "file move".to_string();
-        Ok((Entry::Stmt(Stmt { id, line, word, op, span }), end))
+        Ok((
+            Entry::Stmt(Stmt {
+                id,
+                line,
+                word,
+                op,
+                span,
+                unlike: Vec::new(),
+            }),
+            end,
+        ))
     }
 
     /// `mod NAME => file "P" { inner }`.
@@ -650,7 +753,17 @@ impl Parser {
         let line = self.line(i);
         let span = self.span(i.saturating_sub(1), end);
         let word = "module file".to_string();
-        Ok((Entry::Stmt(Stmt { id, line, word, op, span }), end))
+        Ok((
+            Entry::Stmt(Stmt {
+                id,
+                line,
+                word,
+                op,
+                span,
+                unlike: Vec::new(),
+            }),
+            end,
+        ))
     }
 
     /// One or more paths: `"a.rs", "b.rs"`.
@@ -810,8 +923,76 @@ impl Parser {
             self.next_id = id;
         }
         let (op, end) = parsed?;
+        let (unlike, end) = self.unlikes(end).unwrap_or_else(|message| {
+            let line = self.line(end);
+            let message = format!("{message}; the statement is checked with no confirmation");
+            self.pending.push(Entry::Error { line, message });
+            (Vec::new(), self.clause_end(end))
+        });
         let span = self.span(i, end);
-        Ok((Entry::Stmt(Stmt { id, line, word, op, span }), end))
+        Ok((
+            Entry::Stmt(Stmt {
+                id,
+                line,
+                word,
+                op,
+                span,
+                unlike,
+            }),
+            end,
+        ))
+    }
+
+    /// The confirmations `unlike THING: "reason"` from token `i` on: `THING` is `KIND NAME`,
+    /// `file "PATH"`, or `{ CODE }`; the reason is a string that is not empty.
+    fn unlikes(&self, i: usize) -> Parsed<Vec<Unlike>> {
+        if !self.is(i, "unlike") {
+            return Ok((Vec::new(), i));
+        }
+        let (thing, next) = match self.src.tokens.toks.get(i + 1).map(|tok| tok.text.as_str()) {
+            Some("file") => self.path(i + 2).map(|(path, next)| (Unlike::file_name(&path), next))?,
+            Some("{") => self.code(i + 1).map(|(code, next)| (format!("{{ {} }}", Unlike::flat(&code)), next))?,
+            _ => self
+                .target(i + 1)
+                .map(|(name, next)| (Unlike::item_name(&format!("{} {}", name.kind, Unlike::flat(&name.name))), next))?,
+        };
+        let (reason, next) = self.string(self.word(next, ":")?)?;
+        if reason.trim().is_empty() {
+            return Err("the reason of an `unlike` confirmation is empty: say why the thing is new and not a move or a copy".to_string());
+        }
+        let unlike = Unlike {
+            thing,
+            reason,
+            line: self.line(i),
+        };
+        let (mut rest, end) = self.unlikes(next)?;
+        rest.insert(0, unlike);
+        Ok((rest, end))
+    }
+
+    /// The code of the block `{ CODE }` of a confirmation at token `i`, as the intent file
+    /// writes it: a `…` stays a `…`. An error when its brackets do not pair.
+    fn code(&self, i: usize) -> Parsed<String> {
+        let (_, end) = self.block(i)?;
+        let tokens = &self.src.tokens;
+        if !crate::lex::Tokens::balanced(&tokens.toks[i + 1..end - 1]) {
+            return Err(
+                "the brackets of the code of a confirmation `unlike { … }` do not pair: write the name of the run as the warning prints it"
+                    .to_string(),
+            );
+        }
+        Ok((tokens.text[tokens.toks[i].end..tokens.toks[end - 1].start].to_string(), end))
+    }
+
+    /// The token after the confirmations of a statement that do not parse, from the `unlike`
+    /// at token `i`: the place where the parse of the list of the statement goes on (see
+    /// [`Parser::recover`]), and at the latest the `}` that closes that list.
+    fn clause_end(&self, i: usize) -> usize {
+        let tokens = &self.src.tokens;
+        let next = |at: &usize| Some(tokens.tree_end.get(*at).map_or(at + 1, |end| (*end).max(at + 1)));
+        let close = std::iter::successors(Some(i), next).find(|at| *at >= tokens.toks.len() || tokens.is_close(*at));
+        let hi = close.unwrap_or(tokens.toks.len());
+        self.recover(i, hi)
     }
 
     /// The byte range of the tokens `lo..hi`.

@@ -57,7 +57,7 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 6 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ
   measure: changed one to one 6 (own tokens 2); groups 1 (1 to 1); added 2; removed 1; moved 2; copied 0
   changed lines by unit: added 3, group 2, one to one 2, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
@@ -65,6 +65,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 review view:
 review: 1 files; 6 statements (add 2, move 1, remove 1, replace 2); lines: new 3, removed 1, changed -2 +2, moved 1, copied 0
 flags: none
+warnings: 1 open, 0 confirmed
 
 contents:
 step "Move pick to a new trait Pick as a default method that gives 7; the caller imports Pick."
@@ -78,6 +79,7 @@ step "Move pick to a new trait Pick as a default method that gives 7; the caller
 step "Move pick to a new trait Pick as a default method that gives 7; the caller imports Pick."
   in mod seq
     [1] remove { fn pick(&self) -> u32; }
+        ! warning (open): the removed fn pick is 75 % similar to the added fn pick at new src/lib.rs:5
         - src/lib.rs:3 mod seq > trait Slice > fn pick
         -    3  fn pick(&self) -> u32;
     [2] add trait Pick
@@ -106,9 +108,10 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 6 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ
   review: 1 files; 6 statements (add 2, move 1, remove 1, replace 2); lines: new 3, removed 1, changed -2 +2, moved 1, copied 0
   flags: none
+  warnings: 1 open, 0 confirmed
   contents:
   step "Move pick to a new trait Pick as a default method that gives 7; the caller imports Pick."
     [1] remove { fn pick(&self) -> u32; }  (removed 1)

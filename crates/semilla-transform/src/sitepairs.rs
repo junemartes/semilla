@@ -72,10 +72,17 @@ struct Units<'s> {
 
 impl Side<'_> {
     /// The units of the side: a key and a token range for each token and each block.
+    /// The key of a token holds the plain comments in the gap before it, so a comment that
+    /// changes is a difference.
     fn units(&self, blocks: &[(usize, usize)]) -> Vec<(String, usize, usize)> {
-        let unit = |i: usize| match blocks.iter().position(|(a, _)| *a == i) {
-            Some(k) => (format!("\u{0}{k}"), i, blocks[k].1),
-            None => (self.src.tokens.toks[i].text.clone(), i, i + 1),
+        let token = |i: usize| {
+            let comments = self.comments_before(i).map(|comment| Pattern::normal(&comment.text));
+            let key = comments.chain(std::iter::once(self.src.tokens.toks[i].text.clone()));
+            (key.collect::<Vec<String>>().join("\u{2}"), i, i + 1)
+        };
+        let unit = |i: usize| {
+            let block = blocks.iter().position(|(a, _)| *a == i);
+            block.map_or_else(|| token(i), |k| (format!("\u{0}{k}"), i, blocks[k].1))
         };
         let first = (self.range.0 < self.range.1).then(|| unit(self.range.0));
         std::iter::successors(first, |(_, _, end)| (*end < self.range.1).then(|| unit(*end))).collect()
@@ -108,8 +115,10 @@ impl Side<'_> {
 
     /// The text of the tokens `lo..hi` with each block in it as a marker; a range at an end of
     /// the side takes the bytes of the side up to that end.
+    /// A range takes the plain comments in the gap before its first token.
     fn text(&self, (lo, hi): (usize, usize), blocks: &[(usize, usize)]) -> String {
         let (from, to) = self.src.tokens.bytes(lo, hi);
+        let from = self.comments_before(lo).next().map_or(from, |comment| comment.start);
         let from = if lo == self.range.0 { self.bytes.0.min(from) } else { from };
         let to = if hi == self.range.1 { self.bytes.1.max(to) } else { to };
         let inside = blocks.iter().enumerate().filter(|(_, (a, b))| lo <= *a && *b <= hi);
@@ -123,6 +132,16 @@ impl Side<'_> {
         });
         out.push_str(&self.src.tokens.text[at..to]);
         out
+    }
+}
+
+impl Side<'_> {
+    /// The plain comments of the side in the gap before token `i`.
+    fn comments_before(&self, i: usize) -> impl Iterator<Item = &crate::lex::Comment> {
+        let toks = &self.src.tokens.toks;
+        let from = if i > self.range.0 { toks[i - 1].end } else { self.bytes.0 };
+        let to = toks.get(i).map_or(from, |tok| tok.start);
+        (self.src.tokens.comments.iter()).filter(move |comment| from <= comment.start && comment.end <= to)
     }
 }
 
@@ -175,11 +194,23 @@ impl Units<'_> {
                 let same = self.new.src.nodes_at(start).iter().any(|(at, other)| *at == end && *other == kind);
                 let slot = same || self.old.src.same_slot((a, b), self.new.src, (start, end));
                 let node = from.1 <= start && start < end && end <= new_end && slot;
-                (node && self.once((a, b))).then_some(((a, b), (start, end)))
+                (node && self.once((a, b)) && self.holds_lead((a, b), start)).then_some(((a, b), (start, end)))
             })
             .collect();
         found.sort_by_key(|((a, b), _)| b - a);
         found
+    }
+
+    /// True when a pair that starts at old token `a` and new token `start` can write the plain
+    /// comments before them: they are equal, or the old node is a list element (its comments
+    /// above it are a part of it, so the statement replaces them).
+    fn holds_lead(&self, (a, b): Span, start: usize) -> bool {
+        let lead = |side: &Side, at: usize| {
+            side.comments_before(at)
+                .map(|comment| Pattern::normal(&comment.text))
+                .collect::<Vec<String>>()
+        };
+        lead(&self.old, a) == lead(&self.new, start) || self.old.src.list_of(a, b).is_some()
     }
 
     /// The `remove` and the `add` of the differences `i..=j` when each side is empty or a run

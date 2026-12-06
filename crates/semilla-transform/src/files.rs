@@ -197,10 +197,22 @@ impl Outcome {
             .map(|(stmt, (lost, _))| {
                 let outer: BTreeSet<usize> = lost.iter().map(|(outer, _)| *outer).collect();
                 let names: Vec<String> = outer.iter().map(|id| format!("statement {id}")).collect();
+                let read: Vec<String> = (outer.iter())
+                    .filter(|id| self.holes.iter().any(|holes| holes.stmt == **id && holes.lead_new.is_some()))
+                    .map(|id| format!("statement {id}"))
+                    .collect();
+                let why = if read.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "; {} reads its NEW from the new tree (a run `…` of NEW), and code read from the new tree takes no inner edit: write a named run on the two sides in place of the `…` (`replace {{ if c {{ $..b }} }} => {{ if !c {{ $..b }} }}`), and the inner statement changes the code under it",
+                        read.join(", ")
+                    )
+                };
                 (
                     *stmt,
                     format!(
-                        "no site has an effect: each site lies in code that {} removes or replaces",
+                        "no site has an effect: each site lies in code that {} removes or replaces{why}",
                         names.join(", ")
                     ),
                 )

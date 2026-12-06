@@ -54,7 +54,7 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 3 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ
   measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 1; moved 0; copied 0
   changed lines by unit: added 1, removed 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   4 units move only with their file
@@ -63,6 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 review view:
 review: 2 files; 3 statements (add 1, file move 1, remove 1); lines: new 1, removed 2, changed -0 +0, moved 0, copied 0
 flags: none
+warnings: 1 open, 0 confirmed
 
 contents:
 step "Move the list module to `list/mod.rs`, remove `first`, and add `last`."
@@ -77,6 +78,7 @@ step "Move the list module to `list/mod.rs`, remove `first`, and add `last`."
         -    7  /// The first element.
         -    8  pub fn first(v: &[u32]) -> u32 { v[0] }
     [3] add fn last
+        ! warning (open): the added fn last is 55 % similar to the removed fn first at old src/list.rs:7
         + src/list/mod.rs:13 fn last
         +   13  pub fn last(v: &[u32]) -> u32 { v[v.len() - 1] }
 === command semilla verify
@@ -86,9 +88,10 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 3 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ
   review: 2 files; 3 statements (add 1, file move 1, remove 1); lines: new 1, removed 2, changed -0 +0, moved 0, copied 0
   flags: none
+  warnings: 1 open, 0 confirmed
   contents:
   step "Move the list module to `list/mod.rs`, remove `first`, and add `last`."
     [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)

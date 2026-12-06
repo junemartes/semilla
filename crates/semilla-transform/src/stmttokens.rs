@@ -132,9 +132,13 @@ impl SiteHoles {
     /// with a NEW that the check reads from the new tree, its file, the ranges of its holes, and
     /// the ranges of its runs `…`.
     pub(crate) fn of(stmt: usize, file: &str, site: &crate::pattern::Site, new: Option<NewSide>) -> SiteHoles {
-        let (new, new_runs) = new.map_or((None, Vec::new()), |(file, ranges, runs)| (Some((file, ranges)), runs));
+        let lead_new = new.as_ref().map(|side| (side.start, side.site));
+        let (new, new_runs) = new.map_or((None, Vec::new()), |side| (Some((side.file, side.ranges)), side.runs));
         SiteHoles {
             stmt,
+            site: (site.lo, site.hi),
+            lead: None,
+            lead_new,
             old: (file.to_string(), site.binds.iter().map(|bind| (bind.lo, bind.hi)).collect()),
             new,
             old_runs: SiteHoles::runs(site),
@@ -163,8 +167,19 @@ impl SiteHoles {
     }
 }
 
-/// The new file of a site, the token ranges of the holes of its NEW, and of its runs `…`.
-pub(crate) type NewSide = (String, Vec<(usize, usize)>, Vec<(usize, usize)>);
+/// The new side of a site whose NEW the check reads from the new tree.
+pub(crate) struct NewSide {
+    pub(crate) file: String,
+    /// The token ranges of the holes of NEW.
+    pub(crate) ranges: Vec<(usize, usize)>,
+    /// The token ranges of the runs `…` of NEW, in their order.
+    pub(crate) runs: Vec<(usize, usize)>,
+    /// The token range of the new site.
+    pub(crate) site: (usize, usize),
+    /// The first byte of the new code: the docs, the attributes, and the comments above the
+    /// new site are a part of it.
+    pub(crate) start: usize,
+}
 
 /// The longest common run of two lists of token texts.
 pub(crate) struct Align;

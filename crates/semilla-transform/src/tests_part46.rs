@@ -88,9 +88,9 @@ fn a_similar_removed_and_added_thing_in_one_place_is_refused() {
     .equal();
 }
 
-/// A similar function at a different place gets a quality note: the check accepts the file.
+/// A similar function at a different place gets a warning: the check accepts the file.
 #[test]
-fn a_similar_item_at_a_different_place_is_a_note() {
+fn a_similar_item_at_a_different_place_is_a_warning() {
     let old = "fn a() {}\n\nfn g(x: u8) -> u8 {\n    x + 1\n}\n\nfn z() {}\n";
     let new = "fn a() {}\n\nfn z() {}\n\nfn h(x: u8) -> u8 {\n    x + 2\n}\n";
     let (text, accepted) = crate::tests::Case {
@@ -100,7 +100,7 @@ fn a_similar_item_at_a_different_place_is_a_note() {
     }
     .check();
     assert!(
-        accepted && text.contains("note: similar: the added fn h") == crate::tests::Case::switch("SIMILAR"),
+        accepted && text.contains("warning: similar: the added fn h") == crate::tests::Case::switch("SIMILAR"),
         "{text}"
     );
 }

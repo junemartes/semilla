@@ -42,6 +42,8 @@ pub(crate) struct Review<'a> {
     pub(crate) text: &'a str,
     pub(crate) old: &'a Files,
     pub(crate) new: &'a Files,
+    /// The warnings of the similarity of the file.
+    pub(crate) warnings: &'a [crate::Warning],
 }
 
 /// The counts of lines of the head.
@@ -221,6 +223,11 @@ impl Review<'_> {
         let view = self.written(fold);
         let mut data = view.out.data.clone();
         data.head = view.head().lines().map(str::to_string).collect();
+        data.warnings = self.warnings.to_vec();
+        if !self.warnings.is_empty() {
+            let open = self.warnings.iter().filter(|warning| warning.open()).count();
+            data.head.push(format!("warnings: {open} open, {} confirmed", self.warnings.len() - open));
+        }
         self.entries.iter().zip(&view.step_of).for_each(|(entry, step)| {
             let mut contents = String::new();
             view.contents(entry, 1, &mut contents);
@@ -228,6 +235,7 @@ impl Review<'_> {
         });
         data.steps.iter_mut().flat_map(|step| &mut step.statements).for_each(|stmt| {
             stmt.summary = view.heads.get(&stmt.number).cloned().unwrap_or_default();
+            stmt.warnings = self.warnings.iter().filter(|warning| warning.stmt == stmt.number).cloned().collect();
             stmt.counts = view
                 .per
                 .get(&stmt.number)

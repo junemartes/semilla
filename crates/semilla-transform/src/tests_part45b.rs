@@ -46,10 +46,10 @@ fn a_wrap_has_no_hole_over_a_change() {
     assert!(holes.is_empty(), "{holes:?}");
 }
 
-/// Two sites with the same old code and no new code get one `rewrite` of the written code: a
-/// written `remove` of each site fits two sites.
+/// Two sites with the same old code and no new code: a `rewrite` with an empty NEW names each
+/// removed field whole, so its named hole is no hole over a change and needs no form.
 #[test]
-fn equal_sites_get_one_rewrite_of_the_written_code() {
+fn equal_sites_with_an_empty_new_side_need_no_form() {
     let old = "struct A {\n    x: u8,\n    e: &'static str,\n}\nstruct B {\n    y: u8,\n    e: &'static str,\n}\n";
     let new = "struct A {\n    x: u8,\n}\nstruct B {\n    y: u8,\n}\n";
     let (o, n) = trees(old, new);
@@ -59,10 +59,8 @@ fn equal_sites_get_one_rewrite_of_the_written_code() {
         text: "rewrite { e: $t, } => { }\n",
     }
     .check_forms();
-    let converted = verdict.converted();
-    assert_eq!(converted.len(), 1, "{converted:?}");
-    assert!(converted[0].rounds.is_some(), "{converted:?}");
-    assert_eq!(converted[0].form, "rewrite { e: &'static str, } => { }", "{converted:?}");
+    assert!(verdict.converted().is_empty(), "{:?}", verdict.converted());
+    assert!(verdict.holes_over_change().is_empty() && verdict.equal(), "{}", verdict.report());
 }
 
 /// The switch of the holes over a change: on, the check refuses the statement with a `HOLE:`

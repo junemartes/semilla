@@ -44,7 +44,7 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 2 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ
   measure: changed one to one 3 (own tokens 1); groups 0; added 1; removed 1; moved 0; copied 0
   changed lines by unit: added 1, one to one 3, removed 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
@@ -52,6 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 review view:
 review: 1 files; 2 statements (add 1, remove 1); lines: new 0, removed 3, changed -1 +3, moved 0, copied 0
 flags: none
+warnings: 1 open, 0 confirmed
 
 contents:
 step "Give the name of the trait a default body and use it for the dog."
@@ -67,6 +68,7 @@ step "Give the name of the trait a default body and use it for the dog."
         +    3      3
         +    4  }
   [2] remove fn name in impl { Speak for Dog }
+      ! warning (open): the removed fn name is 75 % similar to the added fn name at new src/lib.rs:2
       - src/lib.rs:8-10 impl Speak for Dog > fn name
       -    8  fn name(&self) -> u32 {
       -    9      2
@@ -78,9 +80,10 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 2 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ
   review: 1 files; 2 statements (add 1, remove 1); lines: new 0, removed 3, changed -1 +3, moved 0, copied 0
   flags: none
+  warnings: 1 open, 0 confirmed
   contents:
   step "Give the name of the trait a default body and use it for the dog."
     [1] add { { 3 } }  (changed -1 +3)

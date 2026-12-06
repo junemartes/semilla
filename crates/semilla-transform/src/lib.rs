@@ -212,6 +212,7 @@ mod viewtable;
 mod viewtext;
 mod viewunit;
 mod visowner;
+mod warnings;
 
 pub use convert::{Converted, IntentSize, TRIAL_SECONDS};
 pub use files::Files;
@@ -225,12 +226,13 @@ pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
 pub use restate::{Restated, TextEdit};
-pub use set::{RowResult, SetList, SetOptions, SetRow, Split};
+pub use set::{RowResult, SetList, SetOptions, SetRow, Split, Warnings};
 pub use setcompare::{Compared, SetCompare};
-pub use similar::{CLASSES, Candidate, Similar};
+pub use similar::{CLASSES, Candidate, Measure, Similar};
 pub use viewcover::{SideLine, ViewLines};
 pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, view_escape};
 pub use viewfold::ViewFold;
+pub use warnings::{Warning, WarningState};
 
 /// The guide for a writer of an intent file in the tree form.
 pub const GUIDE: &str = include_str!("../GUIDE.md");
@@ -279,4 +281,10 @@ mod tests_part46;
 mod tests_part46b;
 #[cfg(test)]
 mod tests_part46c;
+#[cfg(test)]
+mod tests_part47a;
+#[cfg(test)]
+mod tests_part47b;
+#[cfg(test)]
+mod tests_part47c;
 pub use notes::{Note, NoteRule};

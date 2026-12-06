@@ -51,6 +51,8 @@ pub(crate) struct Checked {
     /// The answer of the converter for each statement with a hole over a change (only when the
     /// check tries the forms).
     pub(crate) converted: Vec<crate::convert::Converted>,
+    /// The warnings of the similarity, when the result equals the new tree.
+    pub(crate) warnings: Vec<crate::Warning>,
 }
 
 /// The answers of the granularity rule: the coarse messages and the notes by statement, the
@@ -95,6 +97,9 @@ pub(crate) enum Forms {
     Trial,
     /// The check: the answers of the switches that are on, with the converted forms.
     Check,
+    /// The check of [`Forms::Check`] where each open warning refuses the file (as `-D
+    /// warnings` of the Rust compiler).
+    Deny,
     /// `refine`: the converted forms, with the trials of the converter until the time.
     Refine(std::time::Instant),
     /// A later round of `refine`: no converted form.
@@ -115,6 +120,9 @@ impl Checker<'_> {
         let mut holes = self.hole_answers(&checked, forms);
         checked.map = holes.map;
         checked.converted = std::mem::take(&mut holes.converted);
+        let warned = self.warned(&checked, forms);
+        holes.refused.extend(warned.wrong);
+        checked.warnings = warned.warnings;
         let Some(pairs) = checked.pairs.as_ref().or(checked.part.as_ref()) else {
             return checked;
         };
@@ -129,7 +137,7 @@ impl Checker<'_> {
             .collect();
         let true_ids: BTreeSet<usize> = sites.keys().copied().collect();
         let coarse = pairs.coarse.iter().any(|coarse| true_ids.contains(&coarse.stmt));
-        if !coarse && holes.refused.is_empty() && holes.similar.is_empty() {
+        if !coarse && holes.refused.is_empty() && holes.similar.is_empty() && checked.warnings.is_empty() {
             checked.applies += holes.trials;
             checked.refined = holes.forms;
             return checked;
@@ -157,6 +165,7 @@ impl Checker<'_> {
             refused: &holes.refused,
             holes: holes.holes,
             quality: &holes.similar,
+            warnings: (&checked.warnings, forms == Forms::Deny),
         }
         .text();
         checked.text = text.block();
@@ -166,6 +175,20 @@ impl Checker<'_> {
         let more = holes.forms.into_iter().filter(|(span, _)| !taken.contains(span));
         checked.refined = answers.forms.into_iter().chain(more).collect();
         checked
+    }
+
+    /// The warnings of the similarity of a file whose result equals the new tree; none for a
+    /// trial of a form.
+    fn warned(&self, checked: &Checked, forms: Forms) -> crate::warnings::Warned {
+        let Some(pairs) = checked.pairs.as_ref().filter(|_| forms != Forms::Trial) else {
+            return crate::warnings::Warned::default();
+        };
+        let stmt_tokens = crate::stmttokens::StmtTokens {
+            pairs,
+            trees: (self.old, self.new),
+            text: self.text,
+        };
+        stmt_tokens.warned(&stmt_tokens.sides())
     }
 
     /// The check with no granularity rule, the pairs when the result equals the new tree, and
@@ -187,6 +210,7 @@ impl Checker<'_> {
             refused: &BTreeMap::new(),
             holes: 0,
             quality: &BTreeMap::new(),
+            warnings: (&[], false),
         }
         .text();
         let (old, new) = if equal {
@@ -216,6 +240,7 @@ impl Checker<'_> {
             refined: Vec::new(),
             map: None,
             converted: Vec::new(),
+            warnings: Vec::new(),
         };
         (checked, outcome)
     }

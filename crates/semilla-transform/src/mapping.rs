@@ -22,7 +22,7 @@ use crate::shown::Shown as _;
 use crate::viewcover::ViewLines;
 
 /// The words of the answers that refuse a true statement.
-const REFUSALS: [&str; 3] = ["COARSE", "HOLE", "SIMILAR"];
+const REFUSALS: [&str; 4] = ["COARSE", "HOLE", "SIMILAR", "UNLIKE"];
 
 /// The old tree, the new tree, and the text of an intent file.
 #[derive(Clone, Copy)]
@@ -71,6 +71,13 @@ impl<'a> Mapping<'a> {
             origin_index: OnceCell::new(),
             notes: OnceCell::new(),
         }
+    }
+
+    /// The check of [`Mapping::check`] where each open warning of the similarity is an error
+    /// (`check --deny-warnings`, as `-D warnings` of the Rust compiler).
+    #[must_use]
+    pub fn check_denying(&self) -> Verdict<'a> {
+        self.check_as(crate::coarse::Forms::Deny)
     }
 
     /// The check of [`Mapping::check`] that also tries the exact form of each statement with a
@@ -285,6 +292,43 @@ impl Verdict<'_> {
             .map_or_else(Vec::new, |stmt_tokens| stmt_tokens.similar(&stmt_tokens.sides()))
     }
 
+    /// The similarity of each whole thing by one measure, in the order of [`Verdict::similar`].
+    #[must_use]
+    pub fn similar_by(&self, measure: crate::Measure) -> Vec<crate::Similar> {
+        self.stmt_tokens()
+            .map_or_else(Vec::new, |stmt_tokens| stmt_tokens.similar_by(&stmt_tokens.sides(), measure))
+    }
+
+    /// The similarity of each whole item and file at a different place by the three measures,
+    /// as one word for each thing with only names of kinds and numbers (a masked row can show
+    /// it): `SIDE.KIND.TOKENS.M1.M2.M3`, with `a` or `r` for an added or a removed thing, the
+    /// tokens of M1, and the share in percent of the best candidate of each measure (`x`: no
+    /// candidate), the words joined by `,` (`none`: no such thing).
+    #[must_use]
+    pub fn measure_words(&self) -> String {
+        let by = crate::Measure::ALL.map(|measure| self.similar_by(measure));
+        let words: Vec<String> = (by[0].iter().enumerate())
+            .filter(|(_, thing)| matches!(thing.group, "file" | "item"))
+            .map(|(k, thing)| {
+                let share = |all: &[crate::Similar]| {
+                    all.get(k)
+                        .and_then(crate::Similar::apart)
+                        .map_or_else(|| "x".to_string(), |(_, percent, _)| percent.to_string())
+                };
+                let side = if thing.added { "a" } else { "r" };
+                format!(
+                    "{side}.{}.{}.{}.{}.{}",
+                    thing.kind.to_lowercase(),
+                    thing.tokens,
+                    share(&by[0]),
+                    share(&by[1]),
+                    share(&by[2])
+                )
+            })
+            .collect();
+        if words.is_empty() { "none".to_string() } else { words.join(",") }
+    }
+
     /// The pairs of similar whole things above the limit of each class, with the edits of the
     /// intent file that put the restated form of each pair in place of its statements (see
     /// "The similarity by place" in `README.md`).
@@ -306,7 +350,7 @@ impl Verdict<'_> {
     /// The measure of the mapping, when the result equals the new tree.
     #[must_use]
     pub fn measure(&self) -> Option<String> {
-        self.checked.pairs.as_ref().map(|pairs| pairs.measure().text().block())
+        (self.checked.pairs.as_ref()).map(|pairs| pairs.measure_without(&self.checked.warnings).text().block())
     }
 
     /// The pairs of the list elements of the two trees, when the result equals the new tree:
@@ -370,6 +414,13 @@ impl Verdict<'_> {
     #[must_use]
     pub fn review_data(&self, fold: crate::ViewFold) -> Option<crate::ReviewData> {
         self.view().map(|review| review.data(fold))
+    }
+
+    /// The warnings of the similarity, open or confirmed, when the result equals the new tree
+    /// (see "The warnings of the similarity" in `README.md`).
+    #[must_use]
+    pub fn warnings(&self) -> &[crate::Warning] {
+        &self.checked.warnings
     }
 
     /// The property of the review view, when the result equals the new tree: the view prints
@@ -520,6 +571,7 @@ impl Verdict<'_> {
             text: self.mapping.text,
             old: self.mapping.old,
             new: self.mapping.new,
+            warnings: &self.checked.warnings,
         }
     }
 

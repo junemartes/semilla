@@ -14,8 +14,10 @@ use crate::trace::SiteHoles;
 /// Token ranges of one file.
 type TokenRanges = Vec<(usize, usize)>;
 
-/// The token ranges of each hole of a NEW in the new tree, and of its runs `…` in their order.
-type NewHoles = (TokenRanges, TokenRanges);
+/// The token ranges of each hole of a NEW in the new tree, of its runs `…` in their order, and
+/// of the site that it fits there; the first byte of its new code (with the docs, the
+/// attributes, and the comments above the site).
+type NewHoles = (TokenRanges, TokenRanges, (usize, usize), usize);
 
 /// The name of a run that stands for a hole of the old side in a probe of the new tree.
 const KEEP: &str = "semilla_keep";
@@ -431,12 +433,17 @@ impl Eval<'_> {
             ((start, src.tokens.toks[site.hi - 1].end), None)
         };
         let parts = keep.into_iter().chain(new_parts).chain(comma).collect();
-        let holes = SiteHoles::of(
-            id,
-            &place.file,
+        let new_side = new_holes.map(|(ranges, runs, site, start)| crate::stmttokens::NewSide {
+            file: place.new_file.clone(),
+            ranges,
+            runs,
             site,
-            new_holes.map(|(ranges, runs)| (place.new_file.clone(), ranges, runs)),
-        );
+            start,
+        });
+        let mut holes = SiteHoles::of(id, &place.file, site, new_side);
+        // A NEW from the new tree takes the code above the new site in place of the code above
+        // the old site: that code is under a hole.
+        holes.lead = from_new.then_some((start, cut));
         let edit = Edit {
             file: place.file.clone(),
             start,
@@ -550,7 +557,11 @@ impl Eval<'_> {
         let kept = self.kept_holes(place, &block(Some(marked)), (&found, olds.len())).unwrap_or_default();
         let runs = found.binds.iter().map(|bind| (bind.lo, bind.hi));
         let holes = runs.chain(kept.iter().map(|(lo, hi)| nsrc.tokens.range_of(*lo, *hi))).collect();
-        Ok((Eval::with_holes((nsrc, start, end), &olds, &kept), Some((holes, SiteHoles::runs(&found)))))
+        let site = (found.lo, found.hi);
+        Ok((
+            Eval::with_holes((nsrc, start, end), &olds, &kept),
+            Some((holes, SiteHoles::runs(&found), site, start)),
+        ))
     }
 
     /// The text of a NEW text with a run `…`, from the new tree, as parts: the text of each hole

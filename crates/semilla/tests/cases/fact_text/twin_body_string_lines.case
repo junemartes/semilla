@@ -46,7 +46,7 @@ build check: passes (<TIME>)
   ! build check: not built: the check did not build the changed code under `#[cfg(not(unix))]` at src/lib.rs:10 (changed lines: src/lib.rs:11, src/lib.rs:12): the target of the check (`x86_64-unknown-linux-gnu`) makes the condition false
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 2 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ
   measure: changed one to one 2 (own tokens 0); groups 0; added 2; removed 0; moved 0; copied 0
   changed lines by unit: added 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
@@ -55,6 +55,7 @@ review view:
 review: 1 files; 2 statements (add 2); lines: new 9, removed 0, changed -0 +0, moved 0, copied 0
 flags:
   [1] a `cfg` condition is added: #[cfg(unix)] on src/lib.rs impl Slab > fn name
+warnings: 1 open, 0 confirmed
 
 contents:
 step "The name has a second definition for a target that is not unix."
@@ -67,6 +68,7 @@ step "The name has a second definition for a target that is not unix."
       +    4  #[cfg(unix)]
       ! a `cfg` condition is added: #[cfg(unix)] on src/lib.rs impl Slab > fn name
   [2] add { #[cfg(not(unix))] pub fn name … } after { pub fn name … }
+      ! warning (open): the added fn name is 62 % similar to the removed fn name at old src/lib.rs:4
       + src/lib.rs:9-16 impl Slab > fn name
       +    9      /// The name.
       +   10      #[cfg(not(unix))]
@@ -84,10 +86,11 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 2 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ
   review: 1 files; 2 statements (add 2); lines: new 9, removed 0, changed -0 +0, moved 0, copied 0
   flags:
     [1] a `cfg` condition is added: #[cfg(unix)] on src/lib.rs impl Slab > fn name
+  warnings: 1 open, 0 confirmed
   contents:
   step "The name has a second definition for a target that is not unix."
     [1] add { #[cfg(unix)] }  (new 1)

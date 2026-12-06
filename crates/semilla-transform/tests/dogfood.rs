@@ -34,6 +34,8 @@ fn each_pull_request_of_the_set_is_accepted_on_its_two_trees() {
         split: None,
         view: false,
         timeout: LIMIT,
+        warnings: semilla_transform::Warnings::Allow,
+        measure: false,
     };
     // The lines go to the standard error stream, also when the test passes: the test harness
     // captures only the print macros. The reason of a skipped row follows its line. A panic of a

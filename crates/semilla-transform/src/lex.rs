@@ -93,6 +93,54 @@ impl Tokens {
         }
     }
 
+    /// Makes each clause `WORD { … }: "…"` one token tree: the `{` after `word` pairs with the
+    /// first `}` that a `:` and a string follow, and a delimiter between them pairs with no
+    /// token outside the clause. So a clause whose brackets do not pair leaves the trees of the
+    /// rest of the text as they are.
+    pub(crate) fn seal(&mut self, word: &str) {
+        let toks = &self.toks;
+        let punct = |at: usize, text: &str| toks.get(at).is_some_and(|tok| tok.class == Class::Punct && tok.text == text);
+        let string = |at: usize| toks.get(at).is_some_and(|tok| semilla_syntax::rs::string_value(&tok.text).is_some());
+        let closes: Vec<usize> = (0..toks.len())
+            .filter(|at| punct(*at, "}") && punct(at + 1, ":") && string(at + 2))
+            .collect();
+        let clauses: Vec<(usize, usize)> = (1..toks.len())
+            .filter(|at| toks[at - 1].text == word && punct(*at, "{"))
+            .filter_map(|open| Some((open, *closes.get(closes.partition_point(|close| *close <= open))?)))
+            .collect();
+        let inside: std::collections::BTreeSet<usize> = clauses.iter().flat_map(|(open, close)| open + 1..*close).collect();
+        // The trees of the tokens outside each clause, with the clause tokens left out; a token
+        // inside a clause is a tree of one token.
+        let index: Vec<usize> = (0..toks.len()).filter(|at| !inside.contains(at)).collect();
+        let outside: Vec<Tok> = index.iter().map(|at| toks[*at].clone()).collect();
+        let mut ends: Vec<usize> = (1..=toks.len()).collect();
+        Tokens::tree_ends(&outside).into_iter().enumerate().for_each(|(k, end)| {
+            ends[index[k]] = if end == k { index[k] } else { index[end - 1] + 1 };
+        });
+        self.tree_end = ends;
+    }
+
+    /// True when each bracket of a run of tokens pairs with a bracket of its kind in the run.
+    pub(crate) fn balanced(toks: &[Tok]) -> bool {
+        let pair = |close: &str| match close {
+            ")" => "(",
+            "]" => "[",
+            _ => "{",
+        };
+        let open = toks
+            .iter()
+            .filter(|tok| tok.class == Class::Punct)
+            .try_fold(Vec::new(), |mut open: Vec<&str>, tok| {
+                match tok.text.as_str() {
+                    text @ ("(" | "[" | "{") => open.push(text),
+                    text @ (")" | "]" | "}") => (open.pop() == Some(pair(text))).then_some(())?,
+                    _ => {}
+                }
+                Some(open)
+            });
+        open.is_some_and(|open| open.is_empty())
+    }
+
     /// The byte range of each comment unit: a plain comment, or a run of `//` comments on
     /// lines that follow each other, each on its own line.
     pub(crate) fn comment_units(&self) -> Vec<(usize, usize)> {

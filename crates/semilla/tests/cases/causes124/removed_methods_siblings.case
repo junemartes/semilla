@@ -103,7 +103,7 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 6 statements, 0 false, 3 warnings open, 0 confirmed; 0 errors of the intent file; 0 files differ
   measure: changed one to one 2 (own tokens 1); groups 0; added 1; removed 3; moved 9; copied 0
   changed lines by unit: added 2, moved 6, removed 9; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
@@ -111,6 +111,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 review view:
 review: 1 files; 6 statements (add 1, move 1, remove 3, rewrite 1); lines: new 2, removed 9, changed -3 +3, moved 6, copied 0
 flags: none
+warnings: 3 open, 0 confirmed
 
 contents:
 step "Remove the default methods of Shape, and make the methods of Sq inherent and public."
@@ -123,16 +124,19 @@ step "Remove the default methods of Shape, and make the methods of Sq inherent a
 
 step "Remove the default methods of Shape, and make the methods of Sq inherent and public."
   [1] remove { fn area(&self) -> u32 { self.side() * self.side() } }
+      ! warning (open): the removed fn area is 75 % similar to the added fn area at new src/lib.rs:14
       - src/lib.rs:3-5 trait Shape > fn area
       -    3  fn area(&self) -> u32 {
       -    4      self.side() * self.side()
       -    5  }
   [2] remove { fn round(&self) -> u32 { self.side() * 4 } }
+      ! warning (open): the removed fn round is 85 % similar to the added fn round at new src/lib.rs:17
       - src/lib.rs:6-8 trait Shape > fn round
       -    6  fn round(&self) -> u32 {
       -    7      self.side() * 4
       -    8  }
   [3] remove { fn half(&self) -> u32 { self.side() / 2 } }
+      ! warning (open): the removed fn half is 85 % similar to the added fn half at new src/lib.rs:20
       - src/lib.rs:9-11 trait Shape > fn half
       -    9  fn half(&self) -> u32 {
       -   10      self.side() / 2
@@ -167,9 +171,10 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
+  result: EQUAL: 6 statements, 0 false, 3 warnings open, 0 confirmed; 0 errors of the intent file; 0 files differ
   review: 1 files; 6 statements (add 1, move 1, remove 3, rewrite 1); lines: new 2, removed 9, changed -3 +3, moved 6, copied 0
   flags: none
+  warnings: 3 open, 0 confirmed
   contents:
   step "Remove the default methods of Shape, and make the methods of Sq inherent and public."
     [1] remove { fn area(&self) -> u32 { self.side() * self.side() } }  (removed 3)

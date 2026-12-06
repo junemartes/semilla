@@ -30,9 +30,87 @@ use semilla_syntax::rs::SyntaxKind;
 
 use crate::holes::Ref;
 use crate::intent::{Entry, Op, Parser};
+use crate::lex::Class;
 use crate::mapcount::Sides;
+use crate::source::Source;
 use crate::stmttokens::{Align, At, StmtTokens};
 use crate::trace::Prov;
+
+/// The tokens that a measure of the similarity counts (see "The measures of the similarity" in
+/// `README.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Measure {
+    /// M1: each token (no layout, no plain comment).
+    All,
+    /// M2: only the leaves with content: the names, the literals, and the operators. A
+    /// keyword, a bracket, a separator, and a doc comment do not count.
+    Content,
+    /// M3: the tokens of [`Measure::Content`] with no name of the item itself.
+    Unnamed,
+}
+
+impl Measure {
+    /// The three measures in the order M1, M2, M3.
+    pub const ALL: [Measure; 3] = [Measure::All, Measure::Content, Measure::Unnamed];
+
+    /// True when token `i` of a source is a leaf with content, by the kind of its syntax token:
+    /// a name (`IDENT`, a lifetime, `self`, `Self`), a literal (also `true` and `false`), or an
+    /// operator: a punctuation that is no bracket (`(`, `[`, `{`, and `<` or `>` outside a
+    /// binary expression) and no separator (`,`, `;`, `:`, `::`, `.`, `=>`, `->`, `#`).
+    fn content(src: &Source, i: usize) -> bool {
+        use SyntaxKind as K;
+        let tok = &src.tokens.toks[i];
+        let at = semilla_syntax::rs::TextSize::new(Source::size(tok.start));
+        let Some(token) = src.root.token_at_offset(at).right_biased().filter(|_| tok.class != Class::Doc) else {
+            return false;
+        };
+        let parent = token.parent().map(|node| node.kind());
+        match token.kind() {
+            K::IDENT
+            | K::LIFETIME_IDENT
+            | K::SELF_KW
+            | K::SELF_TYPE_KW
+            | K::INT_NUMBER
+            | K::FLOAT_NUMBER
+            | K::STRING
+            | K::BYTE_STRING
+            | K::C_STRING
+            | K::CHAR
+            | K::BYTE
+            | K::TRUE_KW
+            | K::FALSE_KW => true,
+            K::L_ANGLE | K::R_ANGLE => parent == Some(K::BIN_EXPR),
+            K::L_PAREN
+            | K::R_PAREN
+            | K::L_BRACK
+            | K::R_BRACK
+            | K::L_CURLY
+            | K::R_CURLY
+            | K::COMMA
+            | K::SEMICOLON
+            | K::COLON
+            | K::COLON2
+            | K::DOT
+            | K::FAT_ARROW
+            | K::THIN_ARROW
+            | K::POUND => false,
+            kind => kind.is_punct(),
+        }
+    }
+
+    /// The token of the name of an element itself: the first name in its token range whose
+    /// `NAME` node is a child of a node of the kind of the element. `None` for an element with
+    /// no name (an `impl`).
+    fn own_name(src: &Source, (lo, hi): (usize, usize), kind: SyntaxKind) -> Option<usize> {
+        (lo..hi).find(|k| {
+            let at = semilla_syntax::rs::TextSize::new(Source::size(src.tokens.toks[*k].start));
+            let name = src.root.token_at_offset(at).right_biased().and_then(|token| token.parent());
+            name.filter(|name| name.kind() == SyntaxKind::NAME)
+                .and_then(|name| name.parent())
+                .is_some_and(|item| item.kind() == kind)
+        })
+    }
+}
 
 /// The best candidate of one class for a whole thing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,6 +170,9 @@ pub(crate) enum Rule {
 /// The rule of the `SIMILAR:` answer when the switch of the answer is on.
 pub(crate) const RULE: Rule = Rule::SameGap;
 
+/// The limit in percent of the note `similar:` of a whole item whose kind gets no warning.
+pub(crate) const NOTE_PERCENT: usize = 90;
+
 /// The limit in percent of the classes (i-other) and (ii) for a thing that is no file and no
 /// item, in [`Rule::ByKind`].
 pub(crate) const ABOVE_KIND: usize = 90;
@@ -143,17 +224,23 @@ impl Similar {
         above.rev().max_by_key(|class| self.percent(*class))
     }
 
-    /// The quality note `similar:` of a whole item or file that [`RULE`] does not refuse and
-    /// whose best candidate at a different place or of the same name is above
-    /// [`crate::convert::SIMILAR_PERCENT`]; `None` for each other self.
+    /// The quality note `similar:` of a whole item whose kind gets no warning (see
+    /// [`crate::warnings`]), that [`RULE`] does not refuse, and whose best candidate at a
+    /// different place or of the same name is above [`NOTE_PERCENT`] by all tokens: a near copy
+    /// of a small item; `None` for each other self.
     pub(crate) fn note(&self) -> Option<String> {
-        let wide = matches!(self.group, "file" | "item") && self.refused(RULE).is_none();
-        let class = self.refused(Rule::Each).filter(|_| wide)?;
+        let wide = self.group == "item" && !self.warned_kind() && self.refused(RULE).is_none();
+        let class = self.apart().filter(|(_, percent, _)| wide && *percent > NOTE_PERCENT)?.0;
         Some(format!("note: similar: {}: a move, a rename, or a copy states it", self.head(class)?))
     }
 
+    /// True for a whole file and for a whole item of a kind of [`crate::warnings::SCOPE_KINDS`].
+    pub(crate) fn warned_kind(&self) -> bool {
+        self.group == "file" || crate::warnings::SCOPE_KINDS.iter().any(|kind| format!("{kind:?}") == self.kind)
+    }
+
     /// The text of a thing and its best candidate of a class with the similarity.
-    fn head(&self, class: usize) -> Option<String> {
+    pub(crate) fn head(&self, class: usize) -> Option<String> {
         let best = self.best[class].as_ref()?;
         let (word, other) = match (self.added, class) {
             (true, 2) => ("added", "old"),
@@ -174,6 +261,16 @@ impl Similar {
             best.at.1,
             best.tokens,
         ))
+    }
+
+    /// The best candidate at a different place or of the same name (the classes (i-other) and
+    /// (ii)) with its class and its similarity in percent; the first class on a tie.
+    #[must_use]
+    pub fn apart(&self) -> Option<(usize, usize, &Candidate)> {
+        let classes = [1, 2]
+            .into_iter()
+            .filter_map(|class| Some((class, self.percent(class)?, self.best[class].as_ref()?)));
+        classes.rev().max_by_key(|(_, percent, _)| *percent)
     }
 
     /// The similarity with the best candidate of a class, in percent: the common tokens divided
@@ -207,19 +304,33 @@ struct Thing {
 impl StmtTokens<'_> {
     /// The similarity of each whole thing of an accepted file, in the order of the statements.
     pub(crate) fn similar(&self, sides: &Sides) -> Vec<Similar> {
-        self.similar_with(sides, true)
+        self.similar_with(sides, (true, false), Measure::All)
+    }
+
+    /// The similarity by one measure of each whole thing that the warnings read: the classes
+    /// (i-other) and (ii) of a whole item or file above [`crate::convert::SIMILAR_PERCENT`].
+    /// The top items of an added or a removed file are whole things too.
+    pub(crate) fn similar_warned(&self, sides: &Sides, measure: Measure) -> Vec<Similar> {
+        self.similar_with(sides, (false, true), measure)
+    }
+
+    /// The similarity of each whole thing of an accepted file by one measure, in the order of
+    /// the statements.
+    pub(crate) fn similar_by(&self, sides: &Sides, measure: Measure) -> Vec<Similar> {
+        self.similar_with(sides, (true, false), measure)
     }
 
     /// The similarity of each whole thing that the answers of the check read: the class
     /// (i-same) of each thing, and the classes (i-other) and (ii) of a whole item or file only
     /// (the note `similar:`); the other classes are empty.
     pub(crate) fn similar_answers(&self, sides: &Sides) -> Vec<Similar> {
-        self.similar_with(sides, false)
+        self.similar_with(sides, (false, false), Measure::All)
     }
 
     /// The similarity of each whole thing; with `full` false, only the classes that the answers
-    /// of the check read.
-    fn similar_with(&self, sides: &Sides, full: bool) -> Vec<Similar> {
+    /// of the check read. With `items` true, the top items of an added or a removed file are
+    /// whole things too, as the items of a file that stays.
+    fn similar_with(&self, sides: &Sides, (full, items): (bool, bool), measure: Measure) -> Vec<Similar> {
         let entries = Parser::parse(self.text);
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
@@ -231,23 +342,37 @@ impl StmtTokens<'_> {
                 let new_toks = if adds { sides.made.get(&stmt.id).unwrap_or(&none) } else { &none };
                 let old_toks = if removes { sides.removed.get(&stmt.id).unwrap_or(&none) } else { &none };
                 let file = matches!(stmt.op, Op::AddFile { .. } | Op::RemoveFile(_));
+                let items = file && items;
                 [
                     self.things(stmt.id, (false, new_toks), file),
                     self.things(stmt.id, (true, old_toks), file),
+                    if items {
+                        self.things(stmt.id, (false, new_toks), false)
+                    } else {
+                        Vec::new()
+                    },
+                    if items {
+                        self.things(stmt.id, (true, old_toks), false)
+                    } else {
+                        Vec::new()
+                    },
                 ]
                 .concat()
             })
             .collect();
         let counted: Counts = things
             .iter()
-            .map(|thing| ((thing.old, thing.at.clone()), self.counted(thing.old, &thing.at)))
+            .map(|thing| ((thing.old, thing.at.clone()), self.counted(thing.old, &thing.at, measure)))
             .collect();
-        things.iter().map(|thing| self.similar_of(thing, (&things, &counted), full)).collect()
+        things
+            .iter()
+            .map(|thing| self.similar_of(thing, (&things, &counted), (full, measure)))
+            .collect()
     }
 
     /// The token texts of a thing or of a candidate of one side, with the count of each text.
-    fn counted(&self, old: bool, at: &Ref) -> Counted<'_> {
-        let texts = self.texts_of(old, at);
+    fn counted(&self, old: bool, at: &Ref, measure: Measure) -> Counted<'_> {
+        let texts = self.texts_of(old, at, measure);
         let counts = texts.iter().fold(BTreeMap::new(), |mut map: BTreeMap<&str, usize>, text| {
             *map.entry(*text).or_insert(0) += 1;
             map
@@ -288,8 +413,8 @@ impl StmtTokens<'_> {
         self.els(old, file).and_then(|els| els.list.get(*i))
     }
 
-    /// The token texts of a thing or of a candidate of one side.
-    fn texts_of(&self, old: bool, (file, i): &Ref) -> Vec<&str> {
+    /// The token texts of a thing or of a candidate of one side that a measure counts.
+    fn texts_of(&self, old: bool, (file, i): &Ref, measure: Measure) -> Vec<&str> {
         let Some(src) = self.source(old, file) else {
             return Vec::new();
         };
@@ -298,7 +423,16 @@ impl StmtTokens<'_> {
         } else {
             self.el_of(old, &(file.clone(), *i)).map_or((0, 0), |el| (el.lo, el.hi))
         };
-        src.tokens.toks[lo..hi].iter().map(|tok| tok.text.as_str()).collect()
+        let own = (*i != usize::MAX && measure == Measure::Unnamed)
+            .then(|| {
+                self.el_of(old, &(file.clone(), *i))
+                    .and_then(|el| Measure::own_name(src, (el.lo, el.hi), el.kind))
+            })
+            .flatten();
+        (lo..hi)
+            .filter(|k| measure == Measure::All || (Some(*k) != own && Measure::content(src, *k)))
+            .map(|k| src.tokens.toks[k].text.as_str())
+            .collect()
     }
 
     /// The first line and the label of a thing or of a candidate of one side.
@@ -313,7 +447,7 @@ impl StmtTokens<'_> {
 
     /// The similarity of one thing with the best candidate of each class; with `full` false,
     /// the classes (i-other) and (ii) of a thing that is no item and no file are empty.
-    fn similar_of(&self, thing: &Thing, (all, counted): (&[Thing], &Counts), full: bool) -> Similar {
+    fn similar_of(&self, thing: &Thing, (all, counted): (&[Thing], &Counts), (full, measure): (bool, Measure)) -> Similar {
         let x = &counted[&(thing.old, thing.at.clone())];
         let other = !thing.old;
         let gap = |that: &Thing| {
@@ -335,7 +469,13 @@ impl StmtTokens<'_> {
         // The answers of the check read a class only above the limit: a candidate whose bound
         // is below the limit cannot be the best candidate of such a class.
         let floor = if full { 0 } else { crate::convert::SIMILAR_PERCENT };
-        let best = classes.map(|class| self.best(x, (other, counted), (&class, floor)));
+        // A thing with no token that the measure counts (`mod a;` with no name) has no
+        // candidate.
+        let best = classes.map(|class| {
+            (!x.texts.is_empty())
+                .then(|| self.best(x, (other, counted), (&class, floor, measure)))
+                .flatten()
+        });
         let (at, label) = self.place_of(thing.old, &thing.at);
         Similar {
             stmt: thing.stmt,
@@ -378,7 +518,7 @@ impl StmtTokens<'_> {
     /// candidate whose bound is not more than the best similarity so far is not compared. A
     /// candidate whose bound is below `floor` percent is not compared. A
     /// share is the pair (common tokens, larger count); two shares compare by cross products.
-    fn best(&self, x: &Counted, (old, counted): (bool, &Counts), (class, floor): (&[Ref], usize)) -> Option<Candidate> {
+    fn best(&self, x: &Counted, (old, counted): (bool, &Counts), (class, floor, measure): (&[Ref], usize, Measure)) -> Option<Candidate> {
         let share = |common: usize, y: &[&str]| (common, x.texts.len().max(y.len()));
         let above = |(a, b): (usize, usize), (c, d): (usize, usize)| a * d > c * b;
         let mut bounded: Vec<((usize, usize), &Ref, Cow<Counted>)> = class
@@ -386,7 +526,7 @@ impl StmtTokens<'_> {
             .map(|at| {
                 let y = counted
                     .get(&(old, at.clone()))
-                    .map_or_else(|| Cow::Owned(self.counted(old, at)), Cow::Borrowed);
+                    .map_or_else(|| Cow::Owned(self.counted(old, at, measure)), Cow::Borrowed);
                 (share(Thing::bound(&x.counts, &y.counts), &y.texts), at, y)
             })
             .filter(|((common, larger), _, _)| common * 100 >= floor * larger)

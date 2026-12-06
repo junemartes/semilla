@@ -62,7 +62,7 @@ one result line in one fixed format. The command `set` writes a header line befo
 `# list rows=N`, with N the count of the rows of the list (also with `--only` or `--split`).
 
 ```
-ID WORD statements=N false=N coarse=N mixed=N named=Y origins=Y nodes=Y lines=Y view-statements=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,under:N,context:N,middle:N,none:N view=HEX seconds=S
+ID WORD statements=N false=N coarse=N mixed=N warnings=open:N,confirmed:N,runs:N named=Y origins=Y nodes=Y lines=Y view-statements=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,under:N,context:N,middle:N,none:N view=HEX seconds=S
 ```
 
 - `WORD`: `EQUAL`, `COARSE`, `MIXED`, or `NOT-EQUAL` (the word of the result line of
@@ -72,6 +72,8 @@ ID WORD statements=N false=N coarse=N mixed=N named=Y origins=Y nodes=Y lines=Y 
   is not required. A line with
   `PANIC`, `TIMEOUT`, `ERROR`, or `SKIPPED` has only the time after the word.
 - `statements`, `false`, `coarse`, `mixed`: the counts of the result line of `check`.
+- `warnings=`: the open and the confirmed warnings of the similarity of `check`, and the open
+  warnings of a run of code that one statement removes and a different one writes again.
 - Each property is `yes` or `no`, and `no` when the check does not accept the file:
   `named` (each pair that is not kept names a statement), `origins` (the three origin
   properties), `nodes` (the image map is one to one), `lines` (the view prints each changed
@@ -125,8 +127,12 @@ of 300 seconds.
 ## The command `set`
 
 ```
-spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]
+spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] [--measure yes] [--deny-warnings]
 ```
+
+`--deny-warnings` makes each open warning of a row an error (the word `WARNING`). `--measure yes`
+adds the field `measure=` with the similarity of each whole item and file by the three measures
+(only kind names and numbers, so a masked row can show it).
 
 The command runs the rows of LIST with the same runner, prints the header line and each
 result line, and writes the lines to FILE with `--out`. `--timeout` is the time limit of a row
