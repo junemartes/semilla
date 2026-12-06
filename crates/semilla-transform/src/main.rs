@@ -29,6 +29,11 @@
 //! - `notes OLD_DIR NEW_DIR FILE` prints the quality notes of an accepted file: what a reviewer
 //!   of the file does not see (see "Part 39" in `README.md`). `check` prints them after the
 //!   measure, with their count at the end of the result line.
+//! - `holes OLD_DIR NEW_DIR FILE` prints each hole over a change of a file whose result equals
+//!   the new tree (see "A hole is context" in `README.md`), then their count.
+//! - `similar OLD_DIR NEW_DIR FILE` prints, for each whole thing that a statement of a file
+//!   whose result equals the new tree adds or removes, its best candidate in the other tree in
+//!   three classes (see "The similarity of a whole thing" in `README.md`).
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
 //! - `set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]`
@@ -77,13 +82,25 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
                 if matches!(
                     name.as_str(),
-                    "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review" | "nodes" | "lines" | "origins" | "refine" | "notes"
+                    "check"
+                        | "check-all-files"
+                        | "inventory"
+                        | "result"
+                        | "pairs"
+                        | "review"
+                        | "nodes"
+                        | "lines"
+                        | "origins"
+                        | "refine"
+                        | "notes"
+                        | "holes"
+                        | "similar"
                 ) =>
             {
                 Ok(Command::new(name, (old, new), Some(intent)))
@@ -146,6 +163,8 @@ impl Command {
             "lines" => Ok(Command::lines(&mapping.check())),
             "origins" => Ok(Command::origins(&mapping.check())),
             "notes" => Ok(Command::notes(&mapping.check())),
+            "holes" => Ok(Command::holes(&mapping.check())),
+            "similar" => Ok(Command::similar(&mapping.check())),
             "origin" => Ok(self.origin(&mapping.check(), &Places { old: &old, new: &new })),
             "refine" => self.refine((&old, &new), text),
             "result" => {
@@ -227,6 +246,74 @@ impl Command {
         }
         verdict.notes().iter().for_each(|note| println!("{note}"));
         println!("quality notes: {}", verdict.notes().len());
+        true
+    }
+
+    /// `holes`: each hole over a change, then the count of the holes, of their statements, and
+    /// of their tokens, for a file whose result equals the new tree.
+    fn holes(verdict: &Verdict) -> bool {
+        if !verdict.equal() {
+            print!("{}", verdict.report());
+            return false;
+        }
+        let holes = verdict.holes_over_change();
+        for hole in &holes {
+            let text: String = hole.text.chars().take(160).collect();
+            println!(
+                "statement {} {}: {} hole over a change at \"{}\" line {}: {} tokens, {} changed: `{text}`",
+                hole.stmt,
+                hole.kind,
+                if hole.old { "old" } else { "new" },
+                hole.at.0,
+                hole.at.1,
+                hole.tokens,
+                hole.changed
+            );
+        }
+        let stmts: std::collections::BTreeSet<usize> = holes.iter().map(|hole| hole.stmt).collect();
+        println!(
+            "holes over a change: {} in {} statements, {} tokens",
+            holes.len(),
+            stmts.len(),
+            holes.iter().map(|hole| hole.tokens).sum::<usize>()
+        );
+        true
+    }
+
+    /// `similar`: one line for each whole thing with the share of its tokens in the best run of
+    /// each class (`-` for an empty class) and the best candidates, then the count of the
+    /// things.
+    fn similar(verdict: &Verdict) -> bool {
+        if !verdict.equal() {
+            print!("{}", verdict.report());
+            return false;
+        }
+        let all = verdict.similar();
+        for thing in &all {
+            let percent = |class: usize| thing.percent(class).map_or("-".to_string(), |percent| percent.to_string());
+            let best = |class: usize| {
+                thing.best[class]
+                    .as_ref()
+                    .map_or("-".to_string(), |best| format!("{} at \"{}\" line {}", best.label, best.at.0, best.at.1))
+            };
+            println!(
+                "similar: statement {} {} {} {} tokens: {} {} {} | {} at \"{}\" line {} | (i) {} | (ii) {} | (iii) {}",
+                thing.stmt,
+                if thing.added { "added" } else { "removed" },
+                thing.kind,
+                thing.tokens,
+                percent(0),
+                percent(1),
+                percent(2),
+                thing.label,
+                thing.at.0,
+                thing.at.1,
+                best(0),
+                best(1),
+                best(2)
+            );
+        }
+        println!("similar: {} whole things", all.len());
         true
     }
 

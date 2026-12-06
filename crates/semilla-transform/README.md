@@ -2763,3 +2763,81 @@ from the token origins and from the local diff of each site of each statement.
     common run of its tokens and of the token texts of its text outside the holes gives its
     written tokens, and a token under a hole with the text of a written token can count as
     written.
+
+## Part 45
+
+### A hole is context
+
+A statement with two sides (`replace`, `rewrite`, `wrap`, an extract, `move { … } => { … } to
+let`) writes the change; a hole of any kind (`…`, `$x`, `$..x`, `$keepN`) is context: the code
+under it is equal on the two sides. This part measures the rule. It refuses no statement and
+changes no answer of the check.
+
+- **The test** (`holes.rs`, `HoleOverChange`): at each site of the statement, a HOLE is a run of
+  the tokens of O (or of N) that the text of the statement does not write (see "The written
+  tokens" in Part 44). A hole is OVER A CHANGE when it holds a token that the local diff of the
+  site does not pair: old code that goes, or new code that comes, under the hole. Each other
+  hole is context. Written text that is equal on the two sides is explicit context: it is no
+  hole. The rule of the mixed holes stays as it is; this test does not replace it.
+- **Named holes:** the code that a named hole carries is kept by the map and is in neither O nor
+  N, so a named hole is context. A named hole that only one side uses holds code that goes.
+- **An extract:** the new item or the new `let` that it names is no hole of its text: the test
+  reads only the new code at its call sites.
+- **The composition:** the edits of the statements use old ranges, and an edit inside a hole of
+  a different statement applies in that hole (an inner statement, or a statement at the top
+  level). A token that a different statement makes or removes is a token of that statement, so
+  the test is on the composition: `replace { if c { $..b } } => { if !c { $..b } }` with
+  `replace { b(1) } => { b(2) }` has no hole over a change, although the code under `$..b`
+  differs. A `…` of NEW is read from the new tree: a second statement under it has no effect
+  and is false, so a `…` over a change cannot be composed with a statement that states the
+  change.
+- **The output:** `Verdict::holes_over_change`, the command `holes`, and the count
+  `H holes over a change` of the `map:` line.
+- **On real files** (statements with a hole over a change / holes / tokens under them; files
+  with none):
+  - the 87 dogfood rows: 306 / 544 / 18,303 (`replace` 242 / 376 / 16,446, `rewrite`
+    52 / 156 / 1,845, `move … to let` 12 / 12 / 12); 49 files with none;
+  - the 7 open files: 3 / 7 / 631; 5 files with none;
+  - the 60 closed files (59 equal): 133 / 307 / 41,535 (`replace` 90, `rewrite` 32, an
+    extract 11); 27 files with none.
+- **Limits:** a statement with no record of its holes (an extract, `move … to let`, `wrap`)
+  gets its written tokens from one longest common run of its text and its tokens: a single
+  token there can count as a hole. Two holes with no written token between them are one hole.
+
+### The similarity of a whole thing
+
+`similar.rs` measures each whole thing that a statement adds or removes (a top list element of
+the tokens of `add fn f`, `remove fn f`, `replace fn f`, `add { … }`, `remove { … }`, or the file
+of `add file` and `remove file`). The similarity of a thing X with a candidate Y is the count of
+the tokens of one longest common run of the token texts of X and Y, divided by the count of the
+tokens of X. The best candidate of each class: (i) a whole thing of the same kind on the other
+side of the same intent file; (ii) the element with the same kind and name in the other tree (for
+an element with no name, the elements of its kind in the twin of its parent; for a file, the
+files with the same file name); (iii) each element of the same kind in the other tree. The search
+is exact: the candidates go in the order of a bound (the tokens of X that Y also holds), and a
+candidate whose bound is not more than the best run is not compared. The command `similar`
+prints it. It refuses nothing.
+- **On real files** (whole things; above 50 % in class (i) / (ii) / (iii)):
+  - the 87 dogfood rows: 18,601 things (4,419 added, 14,182 removed): 3,265 / 1,464 / 15,963;
+  - the 7 open files: 383 things: 34 / 131 / 263;
+  - the 59 equal closed files: 2,994 things: 286 / 269 / 2,251.
+  Class (iii) finds a candidate above 50 % for almost each thing of 5 tokens or more (13,426
+  of 13,704 dogfood things): code of the same idiom. Classes (i) and (ii) find the copies, the
+  moves, and the renames that a file writes as a remove and an add. A thing with fewer than 5
+  tokens is measured as each other thing and counted by size: it is above 50 % in (iii) for
+  2,537 of 4,893 dogfood things. The time of `similar` on the dogfood rows is 531 s against
+  126 s for the check (one row: 197 s for 1,864 things).
+- **A run in order, not a contiguous run:** the longest common run is the run of the local diff
+  (tokens in order, with gaps). A small thing in a large candidate (a file in a long file) gets
+  a high share by chance: the share of a whole file is no proof of a copy.
+
+### Not built in this part
+
+In the order of value:
+
+1. The converter: for a statement with a hole over a change, the form with the change written
+   and each hole over code that stays, from a top-down alignment of the two trees; `refine`
+   writes it; the proof of a form (accepted, the same result, no hole over a change, at least
+   what the statement stated); its counts and the sizes of the files before and after.
+2. The switch: a hole over a change and a whole thing above 50 % similarity are counted, not
+   refused.

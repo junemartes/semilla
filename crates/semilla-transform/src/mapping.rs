@@ -228,6 +228,38 @@ impl Verdict<'_> {
         Some(sides.map_count(&stmt_tokens.locals(&sides)))
     }
 
+    /// Each hole over a change of a statement with two sides, when the result equals the new
+    /// tree (see "A hole is context" in `README.md`): empty when each hole is context.
+    #[must_use]
+    pub fn holes_over_change(&self) -> Vec<crate::HoleOverChange> {
+        let Some(pairs) = self.checked.pairs.as_ref() else {
+            return Vec::new();
+        };
+        let stmt_tokens = crate::stmttokens::StmtTokens {
+            pairs,
+            trees: (self.mapping.old, self.mapping.new),
+            text: self.mapping.text,
+        };
+        let sides = stmt_tokens.sides();
+        stmt_tokens.locals(&sides).into_iter().flat_map(|local| local.over).collect()
+    }
+
+    /// The similarity of each whole thing that a statement adds or removes with the code of
+    /// the other tree, when the result equals the new tree (see "The similarity of a whole
+    /// thing" in `README.md`).
+    #[must_use]
+    pub fn similar(&self) -> Vec<crate::Similar> {
+        let Some(pairs) = self.checked.pairs.as_ref() else {
+            return Vec::new();
+        };
+        let stmt_tokens = crate::stmttokens::StmtTokens {
+            pairs,
+            trees: (self.mapping.old, self.mapping.new),
+            text: self.mapping.text,
+        };
+        stmt_tokens.similar(&stmt_tokens.sides())
+    }
+
     /// The measure of the mapping, when the result equals the new tree.
     #[must_use]
     pub fn measure(&self) -> Option<String> {

@@ -57,6 +57,7 @@ mod scope;
 mod set;
 mod setcompare;
 mod shown;
+mod similar;
 mod slots;
 mod source;
 mod splitrun;
@@ -212,6 +213,7 @@ mod viewunit;
 mod visowner;
 
 pub use files::Files;
+pub use holes::HoleOverChange;
 pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};
 pub use mapcount::MapCount;
 pub use mapping::{Inventoried, Mapping, Verdict};
@@ -222,6 +224,7 @@ pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
 pub use set::{RowResult, SetList, SetOptions, SetRow, Split};
 pub use setcompare::{Compared, SetCompare};
+pub use similar::{Candidate, Similar};
 pub use viewcover::{SideLine, ViewLines};
 pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, view_escape};
 pub use viewfold::ViewFold;
@@ -257,4 +260,6 @@ mod tests_part44c;
 mod tests_part44d;
 #[cfg(test)]
 mod tests_part44e;
+#[cfg(test)]
+mod tests_part45;
 pub use notes::{Note, NoteRule};
