@@ -1,13 +1,6 @@
-//! One old element that becomes two or more new elements, or the reverse.
-//!
-//! The rule: in a unit of one statement whose two sides have unequal counts of elements, an
-//! old element and a new element are one element when the tokens of one of them are a whole
-//! syntax node inside the other, both are in lists of one kind, and the statement writes those
-//! new tokens again. The other elements of the larger side are new code (or removed code):
-//! each has its own statement, so the unit is coarse when the check accepts that finer form in
-//! place of the statement, else it is a note.
-
-use std::fmt::Write as _;
+//! One old element and one new element where one holds the other whole: the finer form of a
+//! coarse unit writes such a pair as a `wrap` (or a `replace` with a hole), not as a removed
+//! and an added element.
 
 use crate::coarse::Finer;
 use crate::pairs::{At, Pairs};
@@ -85,110 +78,7 @@ impl Pairs {
     }
 }
 
-impl Pairs {
-    /// The rule for a part that stays in a hole: a changed pair of one element with one
-    /// element, with the elements that its statement S writes or removes next to it in the
-    /// same list, is a unit of S. When one old element and one new element of that unit are
-    /// one element (one is a whole node inside the other; a hole of S can keep that node), the
-    /// unit is coarse, as a unit of one statement is (`insides`): `rewrite { $x.normalized() }
-    /// => { $x.data.sort(); $x }` keeps `v` of `v.normalized()` and writes a new statement.
-    pub(crate) fn held_insides(&mut self) {
-        let changed: Vec<(At, At, std::collections::BTreeSet<usize>)> = self
-            .records
-            .iter()
-            .filter(|r| r.kind == crate::pairs::Kind::Changed && r.old.len() == 1 && r.new.len() == 1)
-            .map(|r| (r.old[0].clone(), r.new[0].clone(), r.stmts.clone()))
-            .collect();
-        let found: Vec<crate::pairs::Coarse> = changed
-            .into_iter()
-            .filter_map(|(o, n, stmts)| {
-                let sibling = |(file, i): &At, at: &At, old: bool| {
-                    let els = if old { &self.old_els[file] } else { &self.new_els[file] };
-                    *file == at.0 && i != &at.1 && {
-                        let (el, other) = (&els.list[*i], &els.list[at.1]);
-                        el.parent == other.parent && el.list == other.list
-                    }
-                };
-                let of = |kind: crate::pairs::Kind, old: bool| -> Vec<(usize, At)> {
-                    self.records
-                        .iter()
-                        .filter(|r| r.kind == kind)
-                        .flat_map(|r| {
-                            let side = if old { &r.old } else { &r.new };
-                            r.stmts
-                                .iter()
-                                .filter(|s| stmts.contains(s))
-                                .flat_map(move |s| side.iter().map(move |at| (*s, at.clone())))
-                        })
-                        .filter(|(_, at)| sibling(at, if old { &o } else { &n }, old))
-                        .collect()
-                };
-                let (added, removed) = (of(crate::pairs::Kind::Added, false), of(crate::pairs::Kind::Removed, true));
-                let stmt = added.first().or(removed.first())?.0;
-                let mut new: Vec<At> = added
-                    .iter()
-                    .filter(|(s, _)| *s == stmt)
-                    .map(|(_, at)| at.clone())
-                    .chain([n.clone()])
-                    .collect();
-                let mut old: Vec<At> = removed
-                    .iter()
-                    .filter(|(s, _)| *s == stmt)
-                    .map(|(_, at)| at.clone())
-                    .chain([o.clone()])
-                    .collect();
-                new.sort_by_key(|at| at.1);
-                old.sort_by_key(|at| at.1);
-                let inside = self.insides_of((&old, &new), true);
-                (!inside.is_empty()).then(|| crate::pairs::Coarse {
-                    stmt,
-                    old,
-                    new,
-                    equal: Vec::new(),
-                    unique: false,
-                    inside,
-                    slot: None,
-                })
-            })
-            .collect();
-        self.coarse.extend(found);
-    }
-}
-
 impl Finer<'_> {
-    /// The old line, the new line, and the tokens of the two elements of one pair.
-    fn one(&self, inside: &Inside) -> String {
-        let ((ofile, o), (nfile, n)) = (&inside.old, &inside.new);
-        let (a, b) = (&self.pairs.old_els[ofile].list[*o], &self.pairs.new_els[nfile].list[*n]);
-        let (ta, tb) = (&self.pairs.map.old[ofile].tokens, &self.pairs.map.new[nfile].tokens);
-        let line = |tokens: &crate::lex::Tokens, lo: usize| tokens.line(tokens.toks[lo].start);
-        let (old, new) = (format!("`{}`", ta.short(a.lo, a.hi, 10)), format!("`{}`", tb.short(b.lo, b.hi, 10)));
-        let (inner, outer) = if inside.wraps { ("old", "new") } else { ("new", "old") };
-        format!(
-            "old line {} {old} and new line {} {new}: the {inner} element is a node of the {outer} element",
-            line(ta, a.lo),
-            line(tb, b.lo)
-        )
-    }
-
-    /// The reason of a unit whose old element and new element are one element, one inside
-    /// the other: the two sides and each such pair.
-    pub(crate) fn inside_reason(&self) -> String {
-        let (pairs, coarse) = (self.pairs, self.coarse);
-        let mut text = format!(
-            "it pairs {} old element(s) ({}) with {} new element(s) ({}), and {} of them are one element on the two sides, one inside the other:",
-            coarse.old.len(),
-            pairs.side(&coarse.old, true),
-            coarse.new.len(),
-            pairs.side(&coarse.new, false),
-            coarse.inside.len()
-        );
-        coarse.inside.iter().for_each(|inside| {
-            let _ = write!(text, "\n        one element: {}", self.one(inside));
-        });
-        text
-    }
-
     /// The statements of a run of old elements and a run of new elements with the pairs `ins`:
     /// a `wrap` (or a `replace`) for each pair, an `add` for each other new element with the
     /// old element of the nearest pair as its anchor, a `remove` for each other old element.

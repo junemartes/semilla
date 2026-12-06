@@ -44,7 +44,26 @@ step "ItemScope::all returns the items table of the source, so each caller itera
 }
 
 step "Each search of the whole tree for the node of a token range reads the table of the source." {
-    rewrite { $s.root.descendants().find(|$n| $n.kind() == $k && $s.tok_range(&$p($n.clone())) == $r) } => { $s.node_of($r, $k) }
+    replace { new
+        .root
+        .descendants()
+        .find(|node| node.kind() == SyntaxKind::BLOCK_EXPR && new.tok_range(&NodeOrToken::Node(node.clone())) == (added.lo, added.hi)) } => { new.node_of((added.lo, added.hi), SyntaxKind::BLOCK_EXPR) }
+    replace { old
+        .root
+        .descendants()
+        .find(|n| n.kind() == list.kind() && old.tok_range(&NodeOrToken::Node(n.clone())) == (pa, pb)) } => { old.node_of((pa, pb), list.kind()) }
+    replace { old
+        .root
+        .descendants()
+        .find(|n| n.kind() == parent.kind() && old.tok_range(&NodeOrToken::Node(n.clone())) == (pa, pb)) } => { old.node_of((pa, pb), parent.kind()) }
+    replace { from
+        .root
+        .descendants()
+        .find(|n| n.kind() == kind && from.tok_range(&NodeOrToken::Node(n.clone())) == (a, b)) } => { from.node_of((a, b), kind) }
+    replace { src
+        .root
+        .descendants()
+        .find(|node| node.kind() == kind && src.tok_range(&semilla_syntax::rs::NodeOrToken::Node(node.clone())) == (lo, hi)) } => { src.node_of((lo, hi), kind) }
     file "crates/semilla-transform/src/place.rs" {
         in fn not_named_in_old {
             replace { new.root.descendants().filter(|node| new.tok_range(&NodeOrToken::Node(node.clone())) == (lo, hi)) } => { new.nodes_of((lo, hi)).iter() }

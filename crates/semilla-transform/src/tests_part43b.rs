@@ -25,12 +25,16 @@ fn a_hole_that_new_uses_two_times_gets_the_changed_text_in_each_use() {
 
 /// The control: when NEW drops a hole that holds a site, the code of that site is not in the
 /// result, so its edit has no place; the result is the edit of the outer site, and a note
-/// names the inner site.
+/// names the inner site. The hole `$b` that NEW drops holds code that goes: a hole over a
+/// change.
 #[test]
 fn a_site_in_a_hole_that_new_drops_has_a_note() {
     let pair = Pair::of(&Pair::body("f(1, f(2, 3))"), &Pair::body("1"));
     let (accepted, report) = pair.check("rewrite { f($a, $b) } => { $a }\n");
-    assert!(accepted, "{report}");
+    assert!(
+        accepted != crate::tests::Case::switch("HOLE") && (accepted || report.contains("HOLE: a hole of the statement holds code that changes: old")),
+        "{report}"
+    );
     assert!(
         report.contains("a site at \"src/lib.rs\" line 2 lies in a part of an outer site of this statement that its NEW text does not take"),
         "{report}"

@@ -82,6 +82,26 @@ impl Case {
         assert!(equal, "{text}");
     }
 
+    /// The answer `wanted` of a switch of the rule "a hole is context" (`HOLE:` or `SIMILAR:`):
+    /// the check refuses the file with it when the switch is on, and accepts the file when it
+    /// is off.
+    pub(crate) fn refused(&self, wanted: &str) {
+        if Case::switch(wanted) {
+            self.not_equal(wanted);
+        } else {
+            self.equal();
+        }
+    }
+
+    /// True when the switch of the answer `wanted` (`SIMILAR:`, else `HOLE:`) is on.
+    pub(crate) fn switch(wanted: &str) -> bool {
+        if wanted.starts_with("SIMILAR") {
+            crate::convert::REFUSE_SIMILAR_WHOLE
+        } else {
+            crate::convert::REFUSE_HOLE_OVER_CHANGE
+        }
+    }
+
     pub(crate) fn not_equal(&self, wanted: &str) {
         let (text, equal) = self.check();
         assert!(!equal, "{text}");

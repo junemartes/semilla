@@ -46,29 +46,3 @@ fn a_stmt_scope_names_a_statement_by_its_first_tokens() {
     case("step \"s\" { in stmt { v.extend(…) } { replace { 1 } => { 2 } } }\n").equal();
     case("step \"s\" { in stmt { v } { replace { 1 } => { 2 } } }\n").not_equal("2 sites");
 }
-
-/// A tail call whose receiver stays: the call goes, and a new statement comes before it.
-const NORMALIZED: &str = "pub struct V {\n    pub data: Vec<u8>,\n}\nimpl V {\n    fn normalized(self) -> V {\n        self\n    }\n}\npub fn f(v: V) -> V {\n    v.normalized()\n}\n";
-const SORTED: &str = "pub struct V {\n    pub data: Vec<u8>,\n}\nimpl V {\n    fn normalized(self) -> V {\n        self\n    }\n}\npub fn f(mut v: V) -> V {\n    v.data.sort();\n    v\n}\n";
-
-#[test]
-fn the_finer_form_of_a_node_that_leaves_its_element_keeps_the_node_with_a_hole() {
-    let case = |intent| Case {
-        old: NORMALIZED,
-        new: SORTED,
-        intent,
-    };
-    let literal = "replace { v: V } => { mut v: V }\nreplace { v.normalized() } => { v.data.sort(); v }\n";
-    case(literal).not_equal("replace { $e.normalized() } => { $e }");
-    let finer = "replace { v: V } => { mut v: V }\nin fn f {\n    add { v.data.sort(); } before { v.normalized() }\n    rewrite { $e.normalized() } => { $e }\n}\n";
-    case(finer).equal();
-    // Control: the old element keeps the old text before the hole.
-    let call = "pub fn g(v: Option<u8>) -> u8 {\n    let w = v;\n    w.unwrap_or(0)\n}\n";
-    let split = "pub fn g(v: Option<u8>) -> u8 {\n    let w = v;\n    let _ = w.is_some();\n    w.unwrap_or(0)\n}\n";
-    Case {
-        old: call,
-        new: split,
-        intent: "add { let _ = w.is_some(); }\n",
-    }
-    .equal();
-}

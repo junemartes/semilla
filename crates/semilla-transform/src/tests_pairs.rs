@@ -90,37 +90,6 @@ fn pairs_name_each_element_down_to_the_statement() {
 }
 
 #[test]
-fn a_replace_of_a_run_with_an_equal_statement_is_coarse_and_shows_an_accepted_finer_form() {
-    let checked = Pair {
-        old: OLD,
-        new: NEW,
-        intent: "replace { let a = g + 1; let b = a * 2; b } => { let a = g + 7; let b = a * 2; let c = b; c }",
-    }
-    .run();
-    assert!(!checked.accepted, "{}", checked.text);
-    let text = checked.text;
-    assert!(text.contains("keep: old line 5 = new line 5: `let b = a * 2;`"), "{text}");
-    assert!(text.contains("a finer form (the check accepts it in place of this statement)"), "{text}");
-    assert!(text.contains("result: COARSE: 1 statements, 0 false, 1 coarse"), "{text}");
-}
-
-#[test]
-fn a_replaced_item_with_an_equal_statement_is_coarse() {
-    let checked = Pair {
-        old: OLD,
-        new: NEW,
-        intent: "replace fn depot",
-    }
-    .run();
-    assert!(checked.text.contains("keep: old line 3 = new line 3: `g: u32`"), "{}", checked.text);
-    assert!(
-        checked.text.contains("keep: old line 5 = new line 5: `let b = a * 2;`"),
-        "{}",
-        checked.text
-    );
-}
-
-#[test]
 fn a_pair_of_one_with_one_and_a_group_with_no_equal_element_are_not_coarse() {
     let new = &[(
         "src/lib.rs",
@@ -134,32 +103,6 @@ fn a_pair_of_one_with_one_and_a_group_with_no_equal_element_are_not_coarse() {
     .pairs();
     assert!(accepted, "{text}");
     assert!(text.contains("group 3 to 2"), "{text}");
-}
-
-#[test]
-fn a_swap_written_as_a_replace_is_coarse_and_a_move_is_not() {
-    let new = &[(
-        "src/lib.rs",
-        "pub struct Pair(pub u16, pub u32);\n\npub fn depot(g: u32) -> u32 {\n    let a = g + 1;\n    let b = a * 2;\n    b\n}\n",
-    )];
-    let swap = Pair {
-        old: OLD,
-        new,
-        intent: "replace { pub u32, pub u16 } => { pub u16, pub u32 }",
-    }
-    .run();
-    assert!(!swap.accepted && swap.text.contains("COARSE"), "{}", swap.text);
-    let (text, _, accepted) = Pair {
-        old: OLD,
-        new,
-        intent: "move { pub u16 } to before { pub u32 }",
-    }
-    .pairs();
-    assert!(accepted, "{text}");
-    assert!(
-        text.contains("moved src/lib.rs:1 struct Pair > field `pub u16` -> src/lib.rs:1 struct Pair > field `pub u16`"),
-        "{text}"
-    );
 }
 
 #[test]

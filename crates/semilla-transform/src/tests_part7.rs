@@ -126,30 +126,6 @@ fn a_scope_names_a_renamed_item_by_its_old_name() {
         .not_equal("`doc new fn new` names the item that a statement adds");
 }
 
-/// `doc fn x` and `doc const X` on items that a `rename` renames take the docs of the new
-/// names, and the COARSE hint shows this form.
-#[test]
-fn a_doc_of_a_renamed_item_takes_the_docs_of_its_new_name() {
-    let case = |intent| Case {
-        old: "/// A.\nfn x() {}\n\n/// C.\nconst X: u8 = 1;\n\nfn g() {\n    x();\n}\n",
-        new: "/// B.\nfn y() {}\n\n/// D.\nconst Y: u8 = 1;\n\nfn g() {\n    y();\n}\n",
-        intent,
-    };
-    case("rename fn x => y\nrename const X => Y\ndoc fn x\ndoc const X").equal();
-    // Control: with no `doc const X`, the docs of the const differ.
-    case("rename fn x => y\nrename const X => Y\ndoc fn x").not_equal("DIFFERS");
-    let coarse = Case {
-        old: "/// A.\n/// Same.\nfn x() {}\n\nfn g() {\n    x();\n}\n",
-        new: "/// B.\n/// Same.\nfn y() {}\n\nfn g() {\n    y();\n}\n",
-        intent: "rename fn x => y\nreplace { /// A.\n/// Same.\n} => { /// B.\n/// Same.\n}",
-    };
-    let (text, _) = coarse.check();
-    assert!(
-        text.contains("a finer form (the check accepts it in place of this statement):\n        doc fn x\n"),
-        "{text}"
-    );
-}
-
 /// Inside a move with a rename, an inner `doc`, `text`, and scope find the moved item by
 /// its old name and by its new name.
 #[test]

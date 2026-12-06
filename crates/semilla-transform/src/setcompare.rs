@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 const PROPERTIES: [&str; 6] = ["named", "origins", "nodes", "lines", "view-statements", "map-full"];
 
 /// The counts of the answers of a result line.
-const ANSWERS: [&str; 4] = ["statements", "false", "coarse", "mixed"];
+const ANSWERS: [&str; 4] = ["statements", "false", "coarse", "refused"];
 
 /// A row is slower when its new time is more than this factor times its base time ...
 const SLOWER_FACTOR: f64 = 2.0;

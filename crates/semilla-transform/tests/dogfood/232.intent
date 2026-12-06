@@ -61,7 +61,17 @@ step "Remove the tag after the commit (design 62): its data in the change set, t
         in fn load in impl { App } { remove { for line in after_commit_lines(&set) { … } } }
         in fn add_notices in impl { App } { remove { report.notices.extend(after_commit_lines(set)); } }
         in fn short_text {
-            replace { if step.after_commit { … } else { $..b } } => { $..b }
+            replace { if step.after_commit {
+                put_line(
+                &mut text,
+                &format!(
+                "  ! {} has a spotlight, {}: {}",
+                fact.id,
+                semilla_core::report::OPEN_SPOTLIGHT,
+                fact.description
+                ),
+                );
+            } else { $..b } } => { $..b }
             comment "Design 62: in a tag after the commit, the spotlight is an open item." => ""
         }
         text "state, mode, and state \"after the commit\" reads" => "state and mode reads"
@@ -208,8 +218,21 @@ step "Remove the full text of one fact (`semilla expand fN`): each command line 
         remove fn full_text_command
         remove { assert_eq!(full_text_command("f3", 2), "semilla expand f3 --step 2"); }
     }
-    rewrite { full_text_command($id, $s) } => { step_text_command($s) }
-    rewrite { semilla_core::budget::full_text_command($id, $s) } => { semilla_core::budget::step_text_command($s) }
+    in fn body_text {
+        replace { full_text_command(&fact.id, step) } => { step_text_command(step) }
+    }
+    in fn new {
+        replace { full_text_command(&fact.id, shared.index) } => { step_text_command(shared.index) }
+    }
+    in fn merge {
+        replace { full_text_command(&fact.id, step.step) } => { step_text_command(step.step) }
+    }
+    rewrite { full_text_command(shown[*index].ids[0], step.step) } => { step_text_command(step.step) }
+    in fn blocks {
+        replace { full_text_command(id, step.step) } => { step_text_command(step.step) }
+    }
+    replace { semilla_core::budget::full_text_command(&fact.id, view.step) } => { semilla_core::budget::step_text_command(view.step) }
+    rewrite { semilla_core::budget::full_text_command(&fact.id, step) } => { semilla_core::budget::step_text_command(step) }
     file "crates/semilla-verify/src/views.rs" {
         replace { pub use semilla_core::budget::full_text_command; } => { pub use semilla_core::budget::step_text_command; }
         remove fn fact_full_text
@@ -225,7 +248,7 @@ step "Remove the full text of one fact (`semilla expand fN`): each command line 
         text "(`semilla expand fN`) keeps" => "(`semilla expand --step S`) keeps"
         in fn blocks {
             rewrite { |$l: String, id: &str| $b } => { |$l: String| $b }
-            rewrite { fit($a, $b) } => { fit($a) }
+            replace { (format!("      places: {}", line.places.join(", ")), line.ids[0]) } => { (format!("      places: {}", line.places.join(", "))) }
         }
     }
     file "crates/semilla-verify/src/tests.rs", "crates/semilla-verify/src/tests71.rs" {
@@ -258,7 +281,21 @@ step "Remove the full text of one fact (`semilla expand fN`): each command line 
         in impl { App } { doc fn expand_step }
         in fn expand_step in impl { App } {
             remove { id: Option<&str> }
-            replace { if let Some(id) = id { … } else { $..b } } => { $..b }
+            replace { if let Some(id) = id {
+                let ids: Vec<&str> = report.facts.iter().map(|fact| fact.id.as_str()).collect();
+                text.push_str(
+                    &semilla_verify::views::fact_full_text(&report, id)
+                        .with_context(|| format!("step {} has no fact {id}; its facts: {}", report.step, ids.join(", ")))?,
+                );
+            } else {
+                for line in &lines {
+                    put_line(&mut text, line);
+                }
+                text.push_str(&semilla_verify::views::step_full_text(&report));
+            } } => { for line in &lines {
+                put_line(&mut text, line);
+            }
+            text.push_str(&semilla_verify::views::step_full_text(&report)); }
         }
     }
 }

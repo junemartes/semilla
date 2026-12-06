@@ -44,13 +44,13 @@ pub fn keep(v: u32) -> u32 {
 }
 
 pub fn run(x: u32) -> u32 {
-    second_function(x);
+    let _unused: u32 = second_function(x);
     keep(x)
 }
 === new .semilla/intent/step.intent
 step "Run calls the second function." {
     remove { one(x); }
-    add { second_function(x); } before { keep(x) }
+    add { let _unused: u32 = second_function(x); } before { keep(x) }
 }
 === expected
 exit: 0
@@ -70,15 +70,15 @@ flags: none
 contents:
 step "Run calls the second function."
   [1] remove { one(x); }  (removed 1)
-  [2] add { second_function(x); } before { keep(x) }  (new 1)
+  [2] add { let _unused: u32 = second_function(x); } before { keep(x) }  (new 1)
 
 step "Run calls the second function."
   [1] remove { one(x); }
       - src/lib.rs:14 fn run
       -   14  one(x);
-  [2] add { second_function(x); } before { keep(x) }
+  [2] add { let _unused: u32 = second_function(x); } before { keep(x) }
       + src/lib.rs:14 fn run
-      +   14  second_function(x);
+      +   14  let _unused: u32 = second_function(x);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -92,7 +92,7 @@ step 0  "the change"
   contents:
   step "Run calls the second function."
     [1] remove { one(x); }  (removed 1)
-    [2] add { second_function(x); } before { keep(x) }  (new 1)
+    [2] add { let _unused: u32 = second_function(x); } before { keep(x) }  (new 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
@@ -118,7 +118,7 @@ result: accepted · 1 step · 2 statements
    ├─ ~ [1] remove { one(x); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:13-16 fn run -> src/lib.rs:13-16 fn run
    │  └─ − removed src/lib.rs:14-14 stmt `one(x);`
-   └─ ~ [2] add { second_function(x); } before { keep(x) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   └─ ~ [2] add { let _unused: u32 = second_function(x); } before { keep(x) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:13-16 fn run -> src/lib.rs:13-16 fn run
-      └─ + added src/lib.rs:14-14 stmt `second_function(x);`
+      └─ + added src/lib.rs:14-14 stmt `let _unused: u32 = second_function …`
 

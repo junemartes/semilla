@@ -1,5 +1,6 @@
-note: a statement that pairs elements with equal tokens is coarse: `replace fn price` where one line changes rejects the step, with the finer form
-must_match: COARSE: it pairs
+note: `replace fn price` where one line changes removes and adds a similar whole function at one place: the step is rejected, and the answer names the statement and gives the restated form
+must_match: statement 2 \(intent line 3\) replace: true at
+must_match: SIMILAR: the added fn price
 exit: 1
 known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
 === both Cargo.toml
@@ -49,18 +50,20 @@ rejected: step 0 "the change" is not stored
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: COARSE: 3 statements, 0 false, 1 coarse, 1 mixed; 0 errors of the intent file; 0 files differ
+  result: SIMILAR: 3 statements, 0 false, 1 similar pair at one place; 0 errors of the intent file; 0 files differ
   measure: changed one to one 5 (own tokens 2); groups 1 (4 to 4); added 0; removed 0; moved 0; copied 0
-  changed lines by unit: group 8, one to one 6; tokens outside a unit that is not kept: 0; coarse units 1 (unique alignment 1)
+  changed lines by unit: group 8, one to one 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   statement 2 (intent line 3) replace: true at "src/lib.rs" line 5
-      COARSE: it pairs 4 old element(s) (src/lib.rs:5-8 param `base: u32` … expr `base + tax + fee`) with 4 new element(s) (src/lib.rs:5-8 param `base: u32` … expr `base + tax + fee`), and 3 of them have equal tokens on the two sides:
-          keep: old line 5 = new line 5: `base: u32`
-          keep: old line 6 = new line 6: `let tax = base / 10;`
-          keep: old line 8 = new line 8: `base + tax + fee`
-        a finer form (the check accepts it in place of this statement):
-          in fn price {
-                  replace { let fee = 2; } => { let fee = 3; }
-          }
+      SIMILAR: the added fn price ("src/lib.rs" line 5, 30 tokens) is 96 % similar to the removed fn price ("src/lib.rs" line 5, 30 tokens, in the same place): state the change, the move, or the copy with its edits; the restated form (not tried; `restate` writes it):
+          replace { pub fn price(base: u32) -> u32 {
+                  let tax = base / 10;
+                  let fee = 2;
+                  base + tax + fee
+          } } => { pub fn price(base: u32) -> u32 {
+                  let tax = base / 10;
+                  let fee = 3;
+                  base + tax + fee
+          } }
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:

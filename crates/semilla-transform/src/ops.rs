@@ -14,6 +14,9 @@ use crate::trace::SiteHoles;
 /// Token ranges of one file.
 type TokenRanges = Vec<(usize, usize)>;
 
+/// The token ranges of each hole of a NEW in the new tree, and of its runs `…` in their order.
+type NewHoles = (TokenRanges, TokenRanges);
+
 /// The name of a run that stands for a hole of the old side in a probe of the new tree.
 const KEEP: &str = "semilla_keep";
 
@@ -379,11 +382,7 @@ impl Eval<'_> {
     /// (a `wrap`, an extract, `move { … } => { … } to let`): the token ranges that the holes of
     /// OLD bind. A new token of the statement is under no hole.
     pub(crate) fn record_holes(&mut self, id: usize, file: &str, site: &Site) {
-        self.holes.push(SiteHoles {
-            stmt: id,
-            old: (file.to_string(), site.binds.iter().map(|bind| (bind.lo, bind.hi)).collect()),
-            new: None,
-        });
+        self.holes.push(SiteHoles::of(id, file, site, None));
     }
 
     /// The place of one site of the old tree, for inner statements.
@@ -432,11 +431,12 @@ impl Eval<'_> {
             ((start, src.tokens.toks[site.hi - 1].end), None)
         };
         let parts = keep.into_iter().chain(new_parts).chain(comma).collect();
-        let holes = SiteHoles {
-            stmt: id,
-            old: (place.file.clone(), site.binds.iter().map(|bind| (bind.lo, bind.hi)).collect()),
-            new: new_holes.map(|ranges| (place.new_file.clone(), ranges)),
-        };
+        let holes = SiteHoles::of(
+            id,
+            &place.file,
+            site,
+            new_holes.map(|(ranges, runs)| (place.new_file.clone(), ranges, runs)),
+        );
         let edit = Edit {
             file: place.file.clone(),
             start,
@@ -484,7 +484,9 @@ impl Eval<'_> {
     /// The parts of a NEW text: its holes are the old text of their binding. A NEW text with a
     /// run `…` is read from the new tree, with the comments above it (then the token ranges of
     /// its holes in the new tree).
-    fn new_parts(&self, place: &Place, site: &Site, new: &Block) -> Result<(Vec<Part>, Option<TokenRanges>), String> {
+    /// With a run `…` in NEW, the token ranges of each hole of NEW in the new tree and of its
+    /// runs `…` in their order.
+    fn new_parts(&self, place: &Place, site: &Site, new: &Block) -> Result<(Vec<Part>, Option<NewHoles>), String> {
         let spans = Pattern::spans(&new.text).map_err(|error| format!("the new text of line {}: {error}", new.line))?;
         let src = self.old_src(place);
         let bound = |name: &str| site.binds.iter().find(|bind| bind.name == name && !name.starts_with(".."));
@@ -548,7 +550,7 @@ impl Eval<'_> {
         let kept = self.kept_holes(place, &block(Some(marked)), (&found, olds.len())).unwrap_or_default();
         let runs = found.binds.iter().map(|bind| (bind.lo, bind.hi));
         let holes = runs.chain(kept.iter().map(|(lo, hi)| nsrc.tokens.range_of(*lo, *hi))).collect();
-        Ok((Eval::with_holes((nsrc, start, end), &olds, &kept), Some(holes)))
+        Ok((Eval::with_holes((nsrc, start, end), &olds, &kept), Some((holes, SiteHoles::runs(&found)))))
     }
 
     /// The text of a NEW text with a run `…`, from the new tree, as parts: the text of each hole

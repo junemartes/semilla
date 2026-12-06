@@ -29,7 +29,11 @@ step "A separator goes with its list element in the token origins: an old `,` wi
         }
         doc fn image
         in fn image {
-            replace { let image = $c; image.clone().or_else(…) } => { $c.clone() }
+            remove { let image = if comment { &units[i] } else { &toks[i] };
+                image
+                    .clone()
+                    .or_else(|| self.index.free_back.get(&(file.to_string(), i)).filter(|_| !comment).cloned()) }
+            add { if comment { &units[i] } else { &toks[i] }.clone() } after { let … [file]; }
         }
         in fn fate {
             remove { let dropped = …; }
@@ -121,7 +125,35 @@ step "One method `Pattern::side_text` writes a code text as a statement side: `$
         // New: the text of a statement side that the parser reads back as the code.
         add fn side_text
     }
-    rewrite { Finer::show($t, $r, $o) } => { Finer::show($t, $r) }
+    replace { (&self.pairs.map.old[&o.0].tokens, (eo.lo, eo.hi), true) } => { (&self.pairs.map.old[&o.0].tokens, (eo.lo, eo.hi)) }
+    replace { (&self.pairs.map.new[&n.0].tokens, (en.lo, en.hi), false) } => { (&self.pairs.map.new[&n.0].tokens, (en.lo, en.hi)) }
+    replace { (&self.pairs.map.old[&o.0].tokens, (el.lo, el.hi), true) } => { (&self.pairs.map.old[&o.0].tokens, (el.lo, el.hi)) }
+    replace { (tokens, (el.lo, lo), false) } => { (tokens, (el.lo, lo)) }
+    replace { (tokens, (hi, el.hi), false) } => { (tokens, (hi, el.hi)) }
+    replace { (&self.pairs.map.new[file].tokens, (els.list[*first].lo, els.list[*last].hi), false) } => { (&self.pairs.map.new[file].tokens, (els.list[*first].lo, els.list[*last].hi)) }
+    replace { (tokens, (a, b), old) } => { (tokens, (a, b)) }
+    replace { (&self.pairs.map.old[file].tokens, (el.lo, el.hi), true) } => { (&self.pairs.map.old[file].tokens, (el.lo, el.hi)) }
+    replace { (&src.tokens, (lo, hi), true) } => { (&src.tokens, (lo, hi)) }
+    replace { (&old_src.tokens, (eo.lo, eo.hi), true) } => { (&old_src.tokens, (eo.lo, eo.hi)) }
+    replace { (&new_src.tokens, (en.lo, en.hi), false) } => { (&new_src.tokens, (en.lo, en.hi)) }
+    replace { (&src.tokens, (*k, k + len), old) } => { (&src.tokens, (*k, k + len)) }
+    replace { (&old.tokens, x, true) } => { (&old.tokens, x) }
+    replace { (&new.tokens, y, false) } => { (&new.tokens, y) }
+    replace { (&old.tokens, top.0, true) } => { (&old.tokens, top.0) }
+    replace { (tokens, (el.lo, inside.range.0), true) } => { (tokens, (el.lo, inside.range.0)) }
+    replace { (tokens, (inside.range.1, el.hi), true) } => { (tokens, (inside.range.1, el.hi)) }
+    replace { (tokens, (el.lo, inside.range.0), false) } => { (tokens, (el.lo, inside.range.0)) }
+    replace { (tokens, (inside.range.1, el.hi), false) } => { (tokens, (inside.range.1, el.hi)) }
+    replace { (&pairs.map.old[file].tokens, *old, true) } => { (&pairs.map.old[file].tokens, *old) }
+    replace { (tb, (blo, first), false) } => { (tb, (blo, first)) }
+    replace { (tb, (last, bhi), false) } => { (tb, (last, bhi)) }
+    replace { (tb, (blo, bhi), false) } => { (tb, (blo, bhi)) }
+    replace { (tb, (blo + size, bhi), false) } => { (tb, (blo + size, bhi)) }
+    replace { (tb, (blo, bhi - size), false) } => { (tb, (blo, bhi - size)) }
+    replace { (tokens, (at, *klo), old) } => { (tokens, (at, *klo)) }
+    replace { (tokens, (at, hi), old) } => { (tokens, (at, hi)) }
+    rewrite { Finer::show(tokens, range(pat.syntax()), true) } => { Finer::show(tokens, range(pat.syntax())) }
+    replace { (tokens, (el.lo, head), true) } => { (tokens, (el.lo, head)) }
     file "crates/semilla-transform/src/coarse.rs" {
         doc fn show
         in fn show {
@@ -131,12 +163,14 @@ step "One method `Pattern::side_text` writes a code text as a statement side: `$
     }
     file "crates/semilla-transform/src/equalforms.rs" {
         in let place { remove { old: bool } }
-        rewrite { place($a, $b, $c, $d) } => { place($a, $b, $c) }
+        replace { (old_src, (old_lo, old_hi), eo.0, true) } => { (old_src, (old_lo, old_hi), eo.0) }
+        replace { (new_src, (new_lo, new_hi), en.0, false) } => { (new_src, (new_lo, new_hi), en.0) }
     }
     file "crates/semilla-transform/src/slots.rs" {
         in fn node_hole {
             in let side { remove { old: bool } }
-            rewrite { side($a, $b, $c, $d) } => { side($a, $b, $c) }
+            replace { (ta, (alo, ahi), kept.iter().map(|(a, _)| *a).collect(), true) } => { (ta, (alo, ahi), kept.iter().map(|(a, _)| *a).collect()) }
+            replace { (tb, (blo, bhi), kept.iter().map(|(_, b)| *b).collect(), false) } => { (tb, (blo, bhi), kept.iter().map(|(_, b)| *b).collect()) }
         }
     }
     file "crates/semilla-transform/src/holeforms.rs" {

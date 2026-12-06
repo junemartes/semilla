@@ -1,7 +1,6 @@
 //! The tests of the regressions and limits that the real files found: the sites of an `add`
 //! in a renamed item, the cost of the search for finer forms, and the order of statements.
 
-use crate::coarse::Checker;
 use crate::tests::Case;
 
 #[test]
@@ -22,47 +21,6 @@ fn an_add_applies_inside_an_item_that_a_replace_renames() {
         intent: "replace { fn one } => { fn two }\nadd { b(); }",
     }
     .equal();
-}
-
-/// A pair of `count` functions, each changed by a coarse `replace fn`, and its intent file.
-struct Coarse {
-    count: usize,
-}
-
-impl Coarse {
-    fn texts(&self) -> (String, String, String) {
-        let body = |k: usize, last: &str| format!("    let a = 1;\n    let b = 2;\n    let c = {last};\n    a + b + c + {k}\n");
-        let old = (0..self.count).map(|k| format!("fn f{k}(x: u8) -> u8 {{\n{}}}\n\n", body(k, "3")));
-        let new = (0..self.count).map(|k| format!("fn f{k}<T>(x: u8, y: T) -> u8 {{\n{}}}\n\n", body(k, "4")));
-        let intent = (0..self.count).map(|k| format!("replace fn f{k}\n"));
-        (old.collect(), new.collect(), intent.collect())
-    }
-
-    fn applies(&self) -> (usize, String) {
-        let (old, new, intent) = self.texts();
-        let files = |text: &str| {
-            let mut files = crate::files::Files::default();
-            files.texts.insert("src/lib.rs".to_string(), text.to_string());
-            files
-        };
-        let checked = Checker {
-            old: &files(&old),
-            new: &files(&new),
-            text: &intent,
-        }
-        .run();
-        (checked.applies, checked.text)
-    }
-}
-
-#[test]
-fn the_count_of_applies_of_a_check_does_not_grow_with_the_coarse_statements() {
-    let (few, _) = Coarse { count: 2 }.applies();
-    let (many, text) = Coarse { count: 12 }.applies();
-    assert!(text.contains("no finer form that the check accepts"), "{text}");
-    // The trials of the forms of each statement: their count is bounded by the count of the
-    // forms, so it grows at most linearly with the coarse statements.
-    assert!(many <= 8 * 12 && few <= 8 * 2, "applies: {few} for 2 coarse statements, {many} for 12");
 }
 
 #[test]

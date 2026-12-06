@@ -21,6 +21,9 @@ use crate::review::Review;
 use crate::shown::Shown as _;
 use crate::viewcover::ViewLines;
 
+/// The words of the answers that refuse a true statement.
+const REFUSALS: [&str; 3] = ["COARSE", "HOLE", "SIMILAR"];
+
 /// The old tree, the new tree, and the text of an intent file.
 #[derive(Clone, Copy)]
 pub struct Mapping<'a> {
@@ -76,7 +79,15 @@ impl<'a> Mapping<'a> {
     /// forms.
     #[must_use]
     pub fn check_forms(&self) -> Verdict<'a> {
-        self.check_as(crate::coarse::Forms::Refine)
+        self.check_forms_within(crate::convert::TRIAL_SECONDS)
+    }
+
+    /// The check of [`Mapping::check_forms`] whose converter tries forms for at most `seconds`
+    /// seconds: at the bound, each form that is not proved gets the answer "not tried".
+    #[must_use]
+    pub fn check_forms_within(&self, seconds: u64) -> Verdict<'a> {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+        self.check_as(crate::coarse::Forms::Refine(until))
     }
 
     /// The check of [`Mapping::check_forms`] with no converted form: a later round of `refine`
@@ -190,9 +201,9 @@ impl Verdict<'_> {
         report.lines().rfind(|line| line.starts_with("result: ")).unwrap_or_default()
     }
 
-    /// Each answer that makes the file not accepted, in full: a false statement or a
-    /// coarse statement with its indented lines, an error of the intent file, and a file
-    /// that differs.
+    /// Each answer that makes the file not accepted, in full: a false statement, a coarse
+    /// statement, or a statement with a `HOLE:` or a `SIMILAR:` answer, with its indented
+    /// lines; an error of the intent file; and a file that differs.
     #[must_use]
     pub fn answers(&self) -> Vec<String> {
         let blocks = self.checked.text.lines().fold(Vec::new(), |mut blocks: Vec<String>, line| {
@@ -212,7 +223,8 @@ impl Verdict<'_> {
         let head = block.lines().next().unwrap_or_default();
         head.starts_with("ERROR ")
             || (head.starts_with("file ") && head.contains(" DIFFERS: "))
-            || (head.starts_with("statement ") && (head.contains(": FALSE: ") || block.contains("\n    COARSE: ")))
+            || (head.starts_with("statement ")
+                && (head.contains(": FALSE: ") || REFUSALS.iter().any(|word| block.contains(&format!("\n    {word}: ")))))
     }
 
     /// The intent text with each coarse statement that has a finer form that the check

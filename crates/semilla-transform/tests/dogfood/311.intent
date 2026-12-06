@@ -71,7 +71,12 @@ step "The readers of the renames of words, of fields, and of sites go: the remov
         remove { renamed: None }
         remove fn rename_entry
         doc fn plain
-        rewrite { match &result.renamed { Some(entry) => { $..x } None => $b, } } => { $b; }
+        replace { match &result.renamed {
+            Some(entry) => {
+                let _ = write!(line, "; the only edit of the body is a renamed path of {entry} (R124-9)");
+            }
+            None => line.push_str("; no edit in the body"),
+        } } => { line.push_str("; no edit in the body"); }
     }
 }
 
@@ -92,8 +97,45 @@ step "The oracle, the store, and the driver keep no list of the expanded items a
             remove { public: false, owner: String::new() }
             replace { Some((crate::pretty::ty(&value.self_ty).unwrap_or_else(|cause| crate::pretty::not_known(&cause)), &value.items,)) } => { Some(&value.items) }
             replace { Some((value.ident.to_string(), &value.items)) } => { Some(&value.items) }
-            replace { if let Some((owner, list)) = assoc { … } } => { let made = …; out.extend(…); }
-            replace { if let Some((name, inner)) = inner { … } } => { if let ItemKind::Mod(_, _, ModKind::Loaded(inner, ..)) = &item.kind { … } }
+            remove { if let Some((owner, list)) = assoc {
+                for inner in list.iter().filter(|inner| inner.span.from_expansion()) {
+                    let Some((file, line, col)) = place(tcx, inner.span) else { continue };
+                    let text = crate::pretty::assoc_item(inner).unwrap_or_else(|cause| crate::pretty::not_known(&cause));
+                    out.push((
+                        def_id(inner.id),
+                        MadeItem {
+                            file,
+                            line,
+                            col,
+                            expanded: true,
+                            module: module.to_string(),
+                            text,
+                            test: false,
+                            public: false,
+                            owner: owner.clone(),
+                        },
+                    ));
+                }
+            } }
+            add { let made = assoc.into_iter().flatten().filter(|inner| inner.span.from_expansion());
+            out.extend(made.filter_map(|inner| {
+                let (file, line, col) = place(tcx, inner.span)?;
+                Some((
+                    def_id(inner.id),
+                    MadeItem {
+                        file,
+                        line,
+                        col,
+                        test: false,
+                    },
+                ))
+            })); } after { let assoc = match … ; }
+            replace { if let Some((name, inner)) = inner {
+                let path = if module.is_empty() { name } else { format!("{module}::{name}") };
+                walk(tcx, def_id, inner, &path, out);
+            } } => { if let ItemKind::Mod(_, _, ModKind::Loaded(inner, ..)) = &item.kind {
+                walk(tcx, def_id, inner, out);
+            } }
         }
         remove fn finish
     }
@@ -164,7 +206,12 @@ step "A fact has no symbol links (`through`), because only the edit list made th
     file "crates/semilla-verify/src/tests120.rs" {
         doc fn entry
         in fn entry { remove { through: &[&str] } remove { through: through.iter() … .collect() } }
-        rewrite { entry($a:tt $..b, &[$..c]) } => { entry($a $..b) }
+        replace { ("f1", Compare::CodeDifferent, &["depot::Tool::a"]) } => { ("f1", Compare::CodeDifferent) }
+        rewrite { entry("f2", Compare::CodeDifferent, &[]) } => { entry("f2", Compare::CodeDifferent) }
+        replace { ("f3", Compare::CodeDifferent, &[]) } => { ("f3", Compare::CodeDifferent) }
+        replace { ("f4", Compare::NoCode, &[]) } => { ("f4", Compare::NoCode) }
+        replace { ("f1", Compare::CodeEqual, &[]) } => { ("f1", Compare::CodeEqual) }
+        replace { ("f3", Compare::NoCode, &[]) } => { ("f3", Compare::NoCode) }
         in fn an_indirect_difference_names_the_entries_of_the_items_that_it_uses_and_never_an_entry_with_no_code {
             add { changed: vec![changed(Some("depot::Tool::a"), Some("depot::Tool::a"))] … uses: [["depot::Tool::a".to_string()].into(), ["depot::Tool::a".to_string()].into()] } after { facts: … }
             add { check.changed.clear(); } after { check.facts.remove(0); }
@@ -260,7 +307,15 @@ step "The flow report has no `equivalence:` lines, so the rules that read them (
             comment "[R123-8] A `use` line that gives the same names" => "// The step has no compare of the body that holds a node (no `equivalence:` line). So a\n// `use` line that gives the same names (R123-8) and a node that owns no MIR element have\n// no note."
             in stmt { if fact.check.starts_with(imports::SAME_NAMES) } {
                 wrap { fact.check.starts_with(imports::SAME_NAMES) } => { … || fact.check.contains(OWN_CODE_WORDS) }
-                replace { return line.map(|line| { … }); } => { return None; }
+                replace { return line.map(|line| {
+                    (
+                        Compare::NoCode,
+                        format!(
+                            "no code: the line gives the same names in the two versions, so the compare of `{item}` ({line}) has another cause ({})",
+                            imports::RULE_IMPORT_NAMES
+                        ),
+                    )
+                }) } => { return None }
             }
             remove { if fact.check.contains(OWN_CODE_WORDS) { … } … if let Some(line) = line.filter(|line| !pair && changes(line)) { … } }
         }
@@ -356,7 +411,10 @@ step "The new map `PairMap` holds the places of the pairs of the tree intent fil
 step "The graph compare and the reasons of a point pair use `PairMap`, also for a step with no pair." {
     file "crates/semilla-verify/src/flow/graphs.rs" {
         in struct BodyPass { rewrite { crate::mirmap::MirMap<$l> } => { crate::mirmap::PairMap<$l> } }
-        in let map { replace { match &outcome.report.tree_pairs { … } } => { crate::mirmap::PairMap::of_pairs(before, after, outcome.report.tree_pairs.as_ref().map_or(&[], |pairs| &pairs[..])) } }
+        in let map { replace { match &outcome.report.tree_pairs {
+    Some(pairs) => crate::mirmap::MirMap::of_pairs(before, after, pairs),
+    None => crate::mirmap::MirMap::new(before, after),
+} } => { crate::mirmap::PairMap::of_pairs(before, after, outcome.report.tree_pairs.as_ref().map_or(&[], |pairs| &pairs[..])) } }
         remove { let tree = outcome.report.tree_pairs.is_some(); }
         remove { if tree }
     }

@@ -91,7 +91,28 @@ step "Read the mode of each file, carry it in the result tree, and state a chang
         move { { Files::from_texts(…) } } => { files.kept(read) } to fn kept in impl { Files } in file "crates/semilla-transform/src/modes.rs" {
             replace { files.texts } => { self.texts }
             replace { read(path) } => { keep(path) }
-            replace { { $e } } => { let mut files = $e; files.modes = …; files }   // the kept files take their modes too
+            replace { {
+                Files::from_texts(
+                    $inner1
+                        .iter()
+                        .filter(|(path, _)| $inner2)
+                        .map(|(p, t)| (p.clone(), t.clone()))
+                        .collect(),
+                )
+            } } => { let mut files = Files::from_texts(
+                $inner1
+                    .iter()
+                    .filter(|(path, _)| $inner2)
+                    .map(|(p, t)| (p.clone(), t.clone()))
+                    .collect(),
+            );
+            files.modes = self
+                .modes
+                .iter()
+                .filter(|(path, _)| keep(path))
+                .map(|(p, m)| (p.clone(), m.clone()))
+                .collect();
+            files }   // the kept files take their modes too
         }
     }
     file "crates/semilla-transform/src/viewunit.rs" {
@@ -132,7 +153,10 @@ step "Give the scope of an inner statement the plain comments above its site, an
         in fn site_place {
             comment "finds them." => "// A site that starts after the docs of its item holds them: an inner `doc` or `text`\n// finds them. The plain comments directly above the site belong to its node, so an\n// inner `comment` finds them too."
             add { let scope = Scope::of_range(src, src.docs_above(site.lo), site.hi); }
-            replace { old: $e } => { old: Scope { outer: (src.lead(site.lo).min(scope.outer.0), scope.outer.1), ..scope } }
+            replace { Scope::of_range(src, src.docs_above(site.lo), site.hi) } => { Scope {
+                outer: (src.lead(site.lo).min(scope.outer.0), scope.outer.1),
+                ..scope
+            } }
         }
     }
     file "crates/semilla-transform/src/carried.rs" {

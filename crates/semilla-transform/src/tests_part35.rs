@@ -80,29 +80,8 @@ fn a_removed_leaf_of_a_group_of_two_takes_the_braces_away() {
 }
 
 #[test]
-fn a_replace_that_writes_a_kept_leaf_again_is_coarse_with_the_form_of_the_leaf() {
-    let report = Lib::of(ONE, TWO).report(&step("    replace { use a::B; } => { use a::{B, C}; }\n"));
-    assert!(report.contains("result: COARSE"), "{report}");
-    assert!(report.contains("in use { a::B } {"), "{report}");
-    assert!(report.contains("add { C } after { B }"), "{report}");
-    let report = Lib::of(TWO, ONE).report(&step("    replace { use a::{B, C}; } => { use a::B; }\n"));
-    assert!(report.contains("remove { C }"), "{report}");
-}
-
-#[test]
 fn a_leaf_with_a_rename_is_one_element_and_an_anchor() {
     let old = "use a::B as X;\n\nfn f() {}\n";
     let new = "use a::{B as X, C};\n\nfn f() {}\n";
     Lib::of(old, new).equal(&step("    add { C } after { B as X }\n"));
-}
-
-#[test]
-fn a_new_path_of_a_leaf_is_a_change_of_the_item_and_a_kept_leaf() {
-    // Control: the leaf keeps its tokens and its place, and the path before it changes.
-    let old = "use a::B;\n\nfn f() {}\n";
-    let new = "use z::B;\n\nfn f() {}\n";
-    let lib = Lib::of(old, new);
-    let report = lib.report(&step("    replace { use a::B; } => { use z::B; }\n"));
-    assert!(report.contains("result: COARSE"), "{report}");
-    lib.equal(&step("    replace { use a::$k; } => { use z::$k; }\n"));
 }

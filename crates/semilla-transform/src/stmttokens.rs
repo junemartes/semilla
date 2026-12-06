@@ -128,12 +128,43 @@ impl StmtTokens<'_> {
 }
 
 impl SiteHoles {
+    /// The holes of one site of a statement: the ranges of the holes of OLD at the site, and
+    /// with a NEW that the check reads from the new tree, its file, the ranges of its holes, and
+    /// the ranges of its runs `…`.
+    pub(crate) fn of(stmt: usize, file: &str, site: &crate::pattern::Site, new: Option<NewSide>) -> SiteHoles {
+        let (new, new_runs) = new.map_or((None, Vec::new()), |(file, ranges, runs)| (Some((file, ranges)), runs));
+        SiteHoles {
+            stmt,
+            old: (file.to_string(), site.binds.iter().map(|bind| (bind.lo, bind.hi)).collect()),
+            new,
+            old_runs: SiteHoles::runs(site),
+            old_named: (site.binds.iter())
+                .filter(|bind| !bind.name.starts_with("..") && !bind.again)
+                .map(|bind| (bind.lo, bind.hi))
+                .collect(),
+            new_runs,
+        }
+    }
+
+    /// The token ranges of the runs `…` of a site, in their order.
+    pub(crate) fn runs(site: &crate::pattern::Site) -> Vec<(usize, usize)> {
+        let mut runs: Vec<(usize, usize)> = (site.binds.iter())
+            .filter(|bind| bind.name.starts_with("..") && !bind.again)
+            .map(|bind| (bind.lo, bind.hi))
+            .collect();
+        runs.sort_unstable();
+        runs
+    }
+
     /// True when a hole of the site holds a token of one side.
     fn holds(&self, old: bool, (file, i): &At) -> bool {
         let side = if old { Some(&self.old) } else { self.new.as_ref() };
         side.is_some_and(|(path, ranges)| path == file && ranges.iter().any(|(lo, hi)| lo <= i && i < hi))
     }
 }
+
+/// The new file of a site, the token ranges of the holes of its NEW, and of its runs `…`.
+pub(crate) type NewSide = (String, Vec<(usize, usize)>, Vec<(usize, usize)>);
 
 /// The longest common run of two lists of token texts.
 pub(crate) struct Align;

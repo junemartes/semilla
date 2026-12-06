@@ -278,9 +278,8 @@ impl Pairs {
     /// parameter, a generic, an attribute, a `use` leaf) and an expression inside a statement
     /// never are. The one definition for each kind of statement (an item statement, a file
     /// statement, a group):
-    /// - one statement removes and writes the run, and the run occurs once in what that
-    ///   statement removes and once in what it writes: COARSE at each size (the statement
-    ///   pairs more code than what changes);
+    /// - one statement removes and writes the run: context (written text that is equal on the
+    ///   two sides, or code under a hole whose class `holes.rs` decides), no answer;
     /// - two statements remove and write it, and each element of the run is a definition (see
     ///   [`defines`]): COARSE, the item moved;
     /// - else (a statement, a declaration such as `mod NAME;`, under two statements): a note.
@@ -315,8 +314,6 @@ impl Pairs {
                     new: equal.iter().map(|(_, n)| n.clone()).collect(),
                     equal,
                     unique: false,
-                    inside: Vec::new(),
-                    slot: None,
                 }
             })
             .collect();
@@ -370,13 +367,6 @@ impl Pairs {
             return hits;
         };
         let old_fits = |o: &At, n: &At| self.stands(o, true) == Some(class) && self.gone(o) && self.equal(o, n) && !self.carries(o, n);
-        let new_fits = |o: &At, n: &At| self.stands(n, false) == Some(class) && !self.holds_old(n) && self.equal(o, n);
-        // Code of one statement occurs once in what the statement removes and writes.
-        let own_once = |(o, n): &(At, At)| {
-            let mine = |side: &std::collections::BTreeMap<At, usize>, at: &At| side.get(at) == Some(&stmt);
-            olds.keys().filter(|other| mine(olds, other) && old_fits(other, n)).take(2).count() == 1
-                && news.keys().filter(|other| mine(news, other) && new_fits(o, other)).take(2).count() == 1
-        };
         let candidates = olds.keys().filter(|o| old_fits(o, n));
         let runs = candidates.map(|o| {
             let step = |pair: &(At, At)| {
@@ -390,11 +380,9 @@ impl Pairs {
         let best = runs.max_by_key(|run| (run.len(), self.near(&run[0].0, n, stmt))).unwrap_or_default();
         let own = !best.is_empty() && best.iter().all(|(o, _)| olds.get(o) == Some(&stmt));
         let defined = |((file, o), _): &(At, At)| self.old_els[file].list[*o].node.as_ref().is_some_and(defines);
-        if own {
-            if best.iter().all(own_once) {
-                hits.extend(best.into_iter().map(|pair| (stmt, pair)));
-            }
-        } else {
+        // Code that one statement removes and writes again is context: written text, or code
+        // under a hole whose class `holes.rs` decides.
+        if !own {
             hits.extend(best.into_iter().map(|pair| (if defined(&pair) { stmt } else { NOTE }, pair)));
         }
         hits

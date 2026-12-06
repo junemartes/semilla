@@ -13,13 +13,22 @@ struct Sites {
 
 impl Sites {
     fn hold(&self) {
-        let (text, accepted) = Case {
+        self.hold_as(true);
+    }
+
+    /// The sites hold; with `accepted` false, the check refuses the statement because a run `…`
+    /// of OLD holds code that goes (a hole over a change).
+    fn hold_as(&self, accepted: bool) {
+        let (text, got) = Case {
             old: self.old,
             new: self.new,
             intent: self.intent,
         }
         .check();
-        assert!(accepted, "{text}");
+        assert!(
+            got == (accepted || !Case::switch("HOLE")) && (got || text.contains("HOLE: a hole of the statement holds code that changes: old")),
+            "{text}"
+        );
         let missing: Vec<&&str> = self.wanted.iter().filter(|line| !text.contains(**line)).collect();
         assert!(missing.is_empty(), "{missing:?} not in:\n{text}");
     }
@@ -57,14 +66,14 @@ fn a_run_goes_from_inside_the_first_statement_of_a_block_to_its_end() {
         intent: "rewrite { { let c = … } } => { 0 }",
         wanted: &["rewrite: true at \"src/lib.rs\" lines 2, 14\n"],
     }
-    .hold();
+    .hold_as(false);
     Sites {
         old: BLOCKS_OLD,
         new: BLOCKS_OLD_Y,
         intent: "replace { { let d = … } } => { { let d = 2; d * 2 } }",
         wanted: &["replace: true at \"src/lib.rs\" line 10\n"],
     }
-    .hold();
+    .hold_as(false);
 }
 
 const BLOCKS_OLD_Y: &str = "fn a() -> u8 {\n    let x = {\n        let c = 1;\n        c + 1\n    };\n    x\n}\n\nfn b() -> u8 {\n    let y = { let d = 2; d * 2 };\n    let z = {\n        let c = 2;\n        c + y\n    };\n    z\n}\n";
@@ -77,7 +86,7 @@ fn a_run_goes_from_the_end_of_one_statement_to_a_later_statement() {
         intent: "in fn f { replace { let a = x.as_ref(); … let b = … } => { let b = x.unwrap_or(1); } }",
         wanted: &["replace: true at \"src/lib.rs\" line 2\n"],
     }
-    .hold();
+    .hold_as(false);
 }
 
 #[test]
@@ -106,7 +115,7 @@ fn a_pattern_with_two_runs_in_one_block_fits_the_whole_block() {
         intent: "replace { { let a = …; … c } } => { { 3 } }",
         wanted: &["replace: true at \"src/lib.rs\" line 1\n"],
     }
-    .hold();
+    .hold_as(false);
 }
 
 const BOUNDS_OLD: &str = "fn a<T>(t: T) -> u8\nwhere\n    T: Copy,\n{\n    0\n}\n\nfn b<T>(t: T) -> u8\nwhere\n    T: Default,\n{\n    1\n}\n\nfn c<T, U>(t: T, u: U) -> u8\nwhere\n    U: Default,\n    T: Copy,\n{\n    2\n}\n\nfn d<T>(t: T) -> u8\nwhere\n    T: Copy,\n{\n    3\n}\n";
@@ -135,31 +144,6 @@ fn a_fit_inside_one_hole_of_a_larger_fit_is_a_site_too() {
     .hold();
 }
 
-const DOC_REPLACE: &str = "in fn a {\nreplace {\n/// A one.\n…\n/// A three.\n} => {\n/// C one.\n/// C two.\n///\n/// C three.\n}\n}";
-
-#[test]
-fn an_equal_doc_line_with_no_text_never_makes_a_unit_coarse() {
-    Sites {
-        old: "/// A one.\n/// A two.\n///\n/// A three.\nfn a() {}\n",
-        new: "/// C one.\n/// C two.\n///\n/// C three.\nfn a() {}\n",
-        intent: DOC_REPLACE,
-        wanted: &["replace: true at \"src/lib.rs\" line 1\nresult: EQUAL"],
-    }
-    .hold();
-    // Control: an equal doc line with text stays a reason.
-    Case {
-        old: "/// A one.\n/// A two.\n/// Same.\n/// A three.\nfn a() {}\n",
-        new: "/// C one.\n/// C two.\n/// Same.\n/// C three.\nfn a() {}\n",
-        intent: leak(DOC_REPLACE.replace("///\n", "/// Same.\n")),
-    }
-    .not_equal("keep: old line 3 = new line 3: `/// Same.`");
-}
-
-/// A text that lives as long as the test, for a `Case`.
-fn leak(text: String) -> &'static str {
-    Box::leak(text.into_boxed_str())
-}
-
 const SPLIT_OLD: &str = "/// A.\npub trait A {\n    fn f(&self) -> u8;\n    /// G.\n    fn g(&self) -> u8;\n    fn h(&self) -> u8;\n}\n";
 const SPLIT_NEW: &str =
     "/// A.\npub trait A {\n    fn f(&self) -> u8;\n}\n\n/// B.\npub trait B {\n    /// G.\n    fn g(&self) -> u8;\n    fn h(&self) -> u8;\n}\n";
@@ -178,25 +162,6 @@ fn the_finer_form_of_items_that_go_to_a_new_parent_is_a_move_for_each() {
     case("in trait A { remove { /// G.\n fn g(&self) -> u8; fn h(&self) -> u8; } }\nadd trait B")
         .not_equal("a finer form (the check accepts it in place of statement 1):\n        move fn g to trait B\n        move fn h to trait B\n");
     case("in trait A { move fn g to trait B move fn h to trait B }\nadd trait B").equal();
-}
-
-#[test]
-fn a_run_of_statements_that_goes_into_a_new_block_is_coarse_with_a_wrap() {
-    let case = |intent| Case {
-        old: "fn f(c: bool, v: &mut Vec<u8>) {\n    let n = v.len();\n    v.push(1);\n    v.push(2);\n    v.sort();\n    g(n);\n}\n",
-        new: "fn f(c: bool, v: &mut Vec<u8>) {\n    let n = v.len();\n    if c {\n        v.push(1);\n        v.push(2);\n        v.sort();\n    }\n    g(n);\n}\n",
-        intent,
-    };
-    case("in fn f { replace { v.push(1); v.push(2); v.sort(); } => { if c { v.push(1); v.push(2); v.sort(); } } }")
-        .not_equal("a finer form (the check accepts it in place of this statement):\n        wrap { v.push(1) … v.sort(); } => { if c { … } }\n");
-    case("in fn f { wrap { v.push(1); v.push(2); v.sort(); } => { if c { … } } }").equal();
-    // A statement of fewer than 10 tokens that the same statement writes again is coarse too.
-    Case {
-        old: "fn f(c: bool, v: &mut Vec<u8>) {\n    v.sort();\n}\n",
-        new: "fn f(c: bool, v: &mut Vec<u8>) {\n    if c {\n        v.sort();\n    }\n}\n",
-        intent: "in fn f { replace { v.sort(); } => { if c { v.sort(); } } }",
-    }
-    .not_equal("wrap { v.sort(); } => { if c { … } }");
 }
 
 #[test]

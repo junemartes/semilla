@@ -91,7 +91,29 @@ step "A macro call pairs with its old call by the origins of its tokens: the key
         doc fn pair_calls
             in fn pair_calls {
                 // Each placed new call with its partner, each old call that no new call takes, then the calls with no place.
-                replace { let mut groups … collect() } => { let placed = … .collect() }
+                replace { let mut groups: BTreeMap<Key, [Vec<usize>; 2]> = BTreeMap::new();
+                sides.iter().enumerate().for_each(|(side, found)| {
+                    found
+                        .calls
+                        .iter()
+                        .enumerate()
+                        .for_each(|(index, call)| groups.entry(found.key(call, side, self)).or_default()[side].push(index));
+                });
+                groups.into_values().flat_map(|group| self.pair_group(sides, group)).collect() } => { let placed = |side: usize| -> Vec<usize> {
+                    (0..sides[side].calls.len())
+                        .filter(|index| sides[side].calls[*index].place.is_some())
+                        .collect()
+                };
+                let [old, new] = [placed(0), placed(1)];
+                let partners: Vec<(usize, Option<usize>)> = new.iter().map(|index| (*index, self.partner(sides, *index))).collect();
+                let taken: std::collections::BTreeSet<usize> = partners.iter().filter_map(|(_, partner)| *partner).collect();
+                let placeless = Self::placeless(sides);
+                partners
+                    .into_iter()
+                    .map(|(index, partner)| [partner, Some(index)])
+                    .chain(old.into_iter().filter(|index| !taken.contains(index)).map(|index| [Some(index), None]))
+                    .chain(placeless)
+                    .collect() }
             }
         // The one old call that holds each old token of a new call, in the order of the old file.
         add fn partner
@@ -118,7 +140,30 @@ step "The changed source ranges of the compare are the places of the pairs of th
         doc fn new in impl { Changed }
         in fn new in impl { Changed } {
             replace { edits: &[Edit] } => { pairs: &[PairPlaces] }
-            replace { let ranges = [0, 1].map(…); } => { let mut ranges: [Ranges; 2] = Default::default(); pairs.iter() … ; }
+            replace { let ranges = [0, 1].map(|side| {
+                let mut out: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
+                edits
+                    .iter()
+                    .filter(|edit| edit.view != semilla_core::View::File)
+                    .filter_map(|edit| super::ranges::Part { trees, edit, side }.ranges())
+                    .for_each(|(file, ranges)| out.entry(file).or_default().extend(ranges));
+                out
+            }); } => { let mut ranges: [Ranges; 2] = Default::default();
+            pairs
+                .iter()
+                .filter(|pair| pair.code)
+                .flat_map(|pair| {
+                    pair.places
+                        .iter()
+                        .zip(&pair.bytes)
+                        .map(move |(place, bytes)| (place, bytes, &pair.statements))
+                })
+                .for_each(|(place, bytes, statements)| {
+                    ranges[usize::from(!place.old)]
+                        .entry(place.file.clone())
+                        .or_default()
+                        .push((*bytes, statements.clone()));
+                }); }
         }
         doc fn overlaps
         in fn overlaps {

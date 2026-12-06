@@ -12,9 +12,16 @@
 //! - `SEMILLA_DOGFOOD_ONLY=ID`: the test checks only the row with that id.
 
 use std::io::Write;
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use semilla_transform::{SetList, SetOptions};
+
+/// The time limit of a row in seconds. The CI runs this test in a debug build, about six times
+/// slower than a release build: the slowest row takes about 52 s in a release build and about
+/// 320 s in a debug build. The limit ends a hang and does not measure speed, so it gives that
+/// row nearly three times its debug time.
+const LIMIT: NonZeroU64 = NonZeroU64::new(900).expect("900 is not zero");
 
 #[test]
 fn each_pull_request_of_the_set_is_accepted_on_its_two_trees() {
@@ -26,7 +33,7 @@ fn each_pull_request_of_the_set_is_accepted_on_its_two_trees() {
         only: std::env::var("SEMILLA_DOGFOOD_ONLY").ok(),
         split: None,
         view: false,
-        timeout: SetOptions::DEFAULT_TIMEOUT,
+        timeout: LIMIT,
     };
     // The lines go to the standard error stream, also when the test passes: the test harness
     // captures only the print macros. The reason of a skipped row follows its line. A panic of a

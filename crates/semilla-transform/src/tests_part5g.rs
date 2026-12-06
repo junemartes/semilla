@@ -4,38 +4,6 @@
 use crate::tests::Case;
 use crate::tests_map::Tree;
 
-/// A coarse unit whose equal elements lie in two files: the new block of `fn f` holds a run
-/// that `fn f` kept and a run that `fn g` of a different file removed. Part 5f panicked in
-/// the text of the old side (an index of the second file in the list of the first file).
-#[test]
-fn a_coarse_unit_over_two_files_names_each_file() {
-    let (text, accepted) = Tree {
-        old: &[
-            ("src/a.rs", "fn f(c: bool) {\n    {\n        let p = compute(1, 2, 3);\n    }\n}\n"),
-            (
-                "src/b.rs",
-                "fn a1() {}\nfn a2() {}\nfn a3() {}\nfn a4() {}\nfn a5() {}\nfn a6() {}\nfn g() {\n    let q = other(4, 5, 6);\n    let r = 1;\n}\n",
-            ),
-        ],
-        new: &[
-            (
-                "src/a.rs",
-                "fn f(c: bool) {\n    if c {\n        let p = compute(1, 2, 3);\n    }\n    if c {\n        let q = other(4, 5, 6);\n    }\n}\n",
-            ),
-            (
-                "src/b.rs",
-                "fn a1() {}\nfn a2() {}\nfn a3() {}\nfn a4() {}\nfn a5() {}\nfn a6() {}\nfn g() {\n    let r = 1;\n}\n",
-            ),
-        ],
-        intent: "in fn f { replace { { let p = compute(1, 2, 3); } } => { if c { let p = compute(1, 2, 3); } if c { let q = other(4, 5, 6); } } }\nin fn g { remove { let q = other(4, 5, 6); } }\n",
-    }
-    .measured();
-    assert!(!accepted, "{text}");
-    // The run of `fn g` is under two statements: a note with its two places.
-    assert!(text.contains("src/a.rs:3 fn f > expr"), "{text}");
-    assert!(text.contains("possibly moved: old src/b.rs:8 = new src/a.rs:6"), "{text}");
-}
-
 const T1_OLD: &str = "trait T {\n    fn a();\n    fn b();\n}\n\nimpl T for S {\n    fn a() {}\n    fn b() {}\n}\n";
 
 /// T1: methods go into an existing trait as default bodies. Part 5f put `b` before `a`: the

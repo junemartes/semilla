@@ -93,7 +93,7 @@ fn the_runner_gives_one_line_for_each_row_and_masks_the_validation_row() {
     let lines: Vec<&str> = results.iter().map(|result| result.line.as_str()).collect();
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(
-        lines[0].starts_with("secret-name EQUAL statements=1 false=0 coarse=0 mixed=0 named=yes origins=yes"),
+        lines[0].starts_with("secret-name EQUAL statements=1 false=0 coarse=0 refused=0 named=yes origins=yes"),
         "{lines:?}"
     );
     assert!(lines[1].starts_with("row-2 EQUAL statements=1 "), "{lines:?}");
@@ -195,8 +195,8 @@ fn a_cache_folder_keeps_each_tree_and_a_later_run_uses_it() {
 /// The compare names a row that loses its accept, a property that gets worse, and a slower row.
 #[test]
 fn the_compare_names_each_change_that_is_worse() {
-    let base = "# list rows=2\nrow-1 EQUAL statements=2 false=0 coarse=0 mixed=0 named=yes nodes=yes view=a seconds=1.00\nrow-2 EQUAL statements=1 false=0 coarse=0 mixed=0 named=yes nodes=yes view=b seconds=1.00\n";
-    let new = "# list rows=2\nrow-1 NOT-EQUAL statements=2 false=1 coarse=0 mixed=0 named=no nodes=no view=- seconds=1.00\nrow-2 EQUAL statements=1 false=0 coarse=0 mixed=0 named=yes nodes=no view=b seconds=4.00\n";
+    let base = "# list rows=2\nrow-1 EQUAL statements=2 false=0 coarse=0 refused=0 named=yes nodes=yes view=a seconds=1.00\nrow-2 EQUAL statements=1 false=0 coarse=0 refused=0 named=yes nodes=yes view=b seconds=1.00\n";
+    let new = "# list rows=2\nrow-1 NOT-EQUAL statements=2 false=1 coarse=0 refused=0 named=no nodes=no view=- seconds=1.00\nrow-2 EQUAL statements=1 false=0 coarse=0 refused=0 named=yes nodes=no view=b seconds=4.00\n";
     let compared = SetCompare::new(base, new).compare().unwrap_or_else(|error| panic!("{error}"));
     assert!(!compared.same_or_better);
     let text = &compared.text;

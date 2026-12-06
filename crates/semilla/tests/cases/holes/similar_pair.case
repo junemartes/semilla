@@ -1,0 +1,70 @@
+note: a removed constant and an added constant at one place that are more than 50 % similar: the step is rejected, and the answer names the statement of the added constant and the restated form
+must_match: statement 2 \(intent line 3\) add: true at
+must_match: SIMILAR: the added const MAX
+must_match: result: SIMILAR: 2 statements, 0 false, 1 similar pair at one place;
+exit: 1
+known_failure: stored_path: a rejected tree step whose build passes stores the build pass, so the same step again prints "build check: passes (a stored result of this tree)" in place of the time
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn f() -> u32 {
+    1
+}
+
+pub const LIMIT: u32 = 10;
+
+pub fn g() -> u32 {
+    2
+}
+=== new src/lib.rs
+pub fn f() -> u32 {
+    1
+}
+
+pub const MAX: u32 = 20;
+
+pub fn g() -> u32 {
+    2
+}
+=== new .semilla/intent/step.intent
+step "Replace the limit by a higher maximum." {
+    remove const LIMIT
+    add const MAX
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: SIMILAR: 2 statements, 0 false, 1 similar pair at one place; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 1; moved 0; copied 0
+  changed lines by unit: added 1, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  statement 2 (intent line 3) add: true at "src/lib.rs" line 5
+      SIMILAR: the added const MAX ("src/lib.rs" line 5, 8 tokens) is 75 % similar to the removed const LIMIT ("src/lib.rs" line 5, 8 tokens, in the same place): state the change, the move, or the copy with its edits; the restated form (not tried; `restate` writes it):
+          replace { pub const LIMIT: u32 = 10; } => { pub const MAX: u32 = 20; }
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 1, remove 1); lines: new 1, removed 1, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Replace the limit by a higher maximum."
+  [1] remove const LIMIT  (removed 1)
+  [2] add const MAX  (new 1)
+
+step "Replace the limit by a higher maximum."
+  [1] remove const LIMIT
+      - src/lib.rs:5 const LIMIT
+      -    5  pub const LIMIT: u32 = 10;
+  [2] add const MAX
+      + src/lib.rs:5 const MAX
+      +    5  pub const MAX: u32 = 20;
+
+not stored: the check of the intent file does not give `EQUAL`; correct the intent file or the code, then run the same command again: semilla step "the change"

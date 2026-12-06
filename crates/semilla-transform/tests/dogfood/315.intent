@@ -27,7 +27,9 @@ step "The stored form of a step holds the review data of the library for each fo
                 move { let pad = …; let judgment = …; block.before.iter().chain(&block.lines).cloned().chain(judgment) } => { statement.print.iter().cloned().chain(self.after_lines(statement)) } to fn after_lines in impl { crate::treeform::TreeForm } in file "crates/semilla-core/src/treereview.rs" {
                     replace { block.indent() } => { statement.indent }
                     replace { block.number } => { statement.number }
-                    replace { block.before.iter().chain(&block.lines).cloned().chain(judgment) } => { let notes = …; judgment.into_iter().chain(notes).collect() }
+                    remove { block.before. … chain(judgment) }
+                    add { let notes = self.notes_of(Some(statement.number)).map(|note| format!("{pad}{note}"));
+                        judgment.into_iter().chain(notes).collect() } after { let judgment = self … ; }
                 }
                 replace { |block| { $..e } } => { |statement| $..e }
                 // A step with no stored review has its message in place of the statements.
@@ -37,11 +39,96 @@ step "The stored form of a step holds the review data of the library for each fo
         doc fn review_lines in impl { TreeForm }
         in mod tests {
             replace { $t { $..a view: Vec::new(), } } => { $t { $..a ..TreeForm::default() } }
-            replace { const VIEW: &str = …; } => { fn statement … }
+            remove { /// A view of the library with two steps, a scope, and a statement on two lines.
+                const VIEW: … str = "review: 1 files; 3 statements\nflags: none\n\ncontents:\nstep \"One.\"\n  [1] rewrite { 2 } => { 3 }  (changed -1 +1)\nstep \"Two.\"\n  [2] replace { a } => {\n  [3] add fn b  (new 1)\n\nstep \"One.\"\n  [1] rewrite { 2 } => { 3 }\n      src/lib.rs:2 -> 2 fn a\n      -    2  x(2)\n      +    2  x(3)\n\nstep \"Two.\"\n  file \"src/lib.rs\"\n    [2] replace { a } => {\n            b\n        }\n        src/lib.rs:4 -> 4 fn c\n        -    4  a\n        +    4  b\n    [3] add fn b\n        + src/lib.rs:6 fn b\n        +    6  fn b() {}\n"; }
+            add { /// A stored statement with its print and one line of code.
+            fn statement(number: usize, step: Option<&str>, print: &[&str]) -> crate::treereview::StatementReview {
+                crate::treereview::StatementReview {
+                    number,
+                    step: step.map(str::to_string),
+                    indent: 6,
+                    print: print.iter().map(|line| (*line).to_string()).collect(),
+                    ..Default::default()
+                }
+            } } after { #[test]
+            fn the_form_has_the_result_line_the_frame_and_no_proposal() {
+                let form = TreeForm {
+                    path: ".semilla/intent/step.intent".into(),
+                    result: "result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ".into(),
+                    frame: "review: 1 files; 1 statements (rewrite 1)\n\ncontents:\nstep \"Raise.\"\n  [1] rewrite { 2 } => { 3 }  (changed -1 +1)\n".into(),
+                    changed_lines: 2,
+                    judgment: None,
+                    statements: vec![1],
+                    items: vec![TreeStatement {
+                        number: 1,
+                        step: "Raise.".into(),
+                        text: "rewrite { 2 } => { 3 }".into(),
+                        pairs: vec![TreePairLine {
+                            kind: "changed".into(),
+                            old: vec!["src/lib.rs:2-2 fn a".into()],
+                            new: vec!["src/lib.rs:2-2 fn a".into()],
+                        }],
+                    }],
+                    view: Vec::new(),
+                };
+                // [R142-4] The change tree is the tree of the file: the step, the statement, the pair.
+                let tree = FormTree { forms: vec![(0, &form)] }.tree().render();
+                assert!(tree.contains("~ step 0 \"Raise.\""), "{tree}");
+                assert!(tree.contains("~ [1] rewrite { 2 } => { 3 }"), "{tree}");
+                assert!(tree.contains("~ changed src/lib.rs:2-2 fn a -> src/lib.rs:2-2 fn a"), "{tree}");
+                let lines = form.lines();
+                assert_eq!(lines[1], form.result);
+                assert!(lines.iter().any(|line| line == "  [1] rewrite { 2 } => { 3 }  (changed -1 +1)"));
+                assert!(
+                    lines
+                        .iter()
+                        .any(|line| line.starts_with("remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement"))
+                );
+                assert_eq!(lines.last().map(String::as_str), Some(NOT_CONNECTED));
+                // Negative: the form has no typed statement and no proposal.
+                assert!(!lines.iter().any(|line| line.contains("`s.") || line.contains("proposed by Semilla")));
+            } }
             rename fn the_view_is_cut_at_each_statement_and_keeps_each_line => the_review_puts_the_judgment_and_the_notes_under_the_print_of_each_statement
             in fn the_view_is_cut_at_each_statement_and_keeps_each_line {
-                replace { let frame = …; … assert_eq!(blocks[2].under(), …); } => { use crate::treereview::{FoldReview, Folds, Review, ReviewNote}; let removed = FoldReview { … }; }
-                replace { frame: frame.to_string(), view: blocks } => { frame: …, review: …, notes: …, notes_line: … }
+                replace { let frame = &VIEW[..=VIEW.find("\n\nstep \"One.\"\n  [1] rewrite { 2 } => { 3 }\n      src").unwrap_or(0)];
+                let blocks = ViewBlock::cut(VIEW, frame);
+                assert_eq!(blocks.iter().map(|block| block.number).collect::<Vec<_>>(), vec![1, 2, 3]);
+                // Each line of the view after the frame is in one block, in its order.
+                let joined: Vec<&str> = blocks
+                    .iter()
+                    .flat_map(|block| block.before.iter().chain(&block.lines))
+                    .map(String::as_str)
+                    .collect();
+                assert_eq!(joined, VIEW.lines().skip(frame.lines().count()).collect::<Vec<_>>());
+                assert_eq!(blocks[1].before, vec!["", "step \"Two.\"", "  file \"src/lib.rs\""]);
+                assert_eq!((blocks[1].indent(), blocks[1].head()), (8, "replace { a } => {"));
+                assert_eq!(blocks[1].under()[..3], ["    b".to_string(), "}".into(), "src/lib.rs:4 -> 4 fn c".into()]);
+                assert_eq!(blocks[2].under(), vec!["+ src/lib.rs:6 fn b", "+    6  fn b() {}"]); } => { use crate::treereview::{FoldReview, Folds, Review, ReviewNote};
+                let removed = FoldReview {
+                    statements: vec![
+                        statement(
+                            1,
+                            Some("One."),
+                            &["", "step \"One.\"", "  [1] rewrite { 2 } => { 3 }", "      +    2  x(3)"],
+                        ),
+                        statement(2, None, &["  [2] add fn b", "      +    6  fn b() {}"]),
+                    ],
+                    ..FoldReview::default()
+                }; }
+                replace { frame: frame.to_string(),
+                view: blocks } => { frame: "review: 1 files; 2 statements\n\ncontents:\nstep \"One.\"\n".into(),
+                review: Review::Folds(Box::new(Folds { removed, ..Folds::default() })),
+                notes: vec![
+                    ReviewNote {
+                        statement: Some(2),
+                        text: "note: hidden name: statement 2 (intent line 4): b".into(),
+                    },
+                    ReviewNote {
+                        statement: None,
+                        text: "note: step text: step at intent line 1: short".into(),
+                    },
+                ],
+                notes_line: "quality notes: 2 (a note does not change the result)".into() }
                 add { assert_eq!(lines[..3], …); } after { let at = …; }
                 replace { assert_eq!(lines.first().map(String::as_str), Some("review: 1 files; 3 statements")); } => { assert!(at("      +    6  fn b() {}") < at("      note: hidden name: statement 2 (intent line 4): b"), "{lines:#?}"); }
                 comment "// The review: each statement with its lines, then its judgment, then the map check." => ""
@@ -76,7 +163,11 @@ step "The semilla binary fills the stored review from the review data of the lib
         // The numbers of the statements come from the review data, not from the frame text.
         move fn numbers in impl { TreeStep<'_> } to impl { StoredReview<'_, '_> } in file "crates/semilla/src/app_treereview.rs" {
             replace { fn numbers(frame: &str) } => { pub(crate) fn numbers(&self) }
-            replace { let numbers: std::collections::BTreeSet<usize> = frame.lines().filter_map(…).collect(); } => { let data = …; let numbers: std::collections::BTreeSet<usize> = …; }
+            replace { let numbers: std::collections::BTreeSet<usize> = frame
+                    .lines()
+                    .filter_map(|line| line.trim_start().strip_prefix('[')?.split_once("] ")?.0.parse().ok())
+                    .collect(); } => { let data = self.verdict.review_data(ViewFold::default()).unwrap_or_default();
+                let numbers: std::collections::BTreeSet<usize> = data.steps.iter().flat_map(|step| &step.statements).map(|stmt| stmt.number).collect(); }
             doc fn numbers
         }
     }
@@ -118,8 +209,11 @@ step "The UI data reads each field of a line from the stored data of the library
         replace { use semilla_core::treejudge::StatementJudgment; } => { use semilla_core::treereview::{OutlineItem, ReviewNote, ReviewRow, StatementReview}; }
         in struct StatementView {
             // The sentence of the step and the scopes come from the data, not from the lines before the statement.
-            remove { pub before: Vec<String> }
-            add { pub step_text: … pub new_file: bool }
+            replace { /// The lines of the view before the statement: the sentence of a step, a scope.
+                pub before: Vec<String> } => { /// The `file` and `in` scopes of the statement.
+                pub scopes: Vec<String> }
+            add { pub step_text: … } before { pub before: Vec<String> }
+            add { pub outline: … pub new_file: bool } after { pub before: Vec<String> }
             replace { Vec<ViewLine> } => { Vec<ReviewRow> }
         }
         remove struct ViewLine
@@ -141,7 +235,14 @@ step "The UI data reads each field of a line from the stored data of the library
             remove { let lines = …; }
             replace { block.number } => { statement.number }
             replace { block.head() } => { statement.title() }
-            replace { before: …, lines } => { step_text: statement.step.clone(), scopes: statement.scopes.clone(), outline: statement.outline.clone(), new_file: statement.new_file(), lines: statement.lines.clone() }
+            remove { before: block
+                    . … (),
+                lines }
+            add { step_text: statement.step.clone(),
+                scopes: statement.scopes.clone(),
+                outline: statement.outline.clone(),
+                new_file: statement.new_file(),
+                lines: statement.lines.clone() } after { head: block. … .to_string() }
             rewrite { StatementJudgment::$m } => { semilla_core::treejudge::StatementJudgment::$m }
         }
     }
@@ -180,19 +281,42 @@ step "The Markdown and the HTML report print the review of each statement from t
             replace { "### Step {}: {}\n", self.step.step, md(&semilla_core::text::quoted(&self.step.intent)) } => { "### {}\n", md(&self.title()) }
             remove { let head: Vec<&str> = …; }
             replace { head.join("\n").trim_end() } => { &self.head().join("\n") }
-            replace { self.form.frame.lines() … .for_each(|line| self.contents_line(out, line)); } => { out.push_str(&self.contents().iter().map(Contents::markdown).collect::<String>()); }
-            replace { for block in &self.form.view { … } } => { self.form.statements_view().iter().for_each(|statement| self.statement(out, statement)); }
+            replace { self.form
+                .frame
+                .lines()
+                .skip_while(|line| *line != "contents:")
+                .skip(1)
+                .for_each(|line| self.contents_line(out, line)) } => { out.push_str(&self.contents().iter().map(Contents::markdown).collect::<String>()) }
+            replace { for block in &self.form.view {
+                self.statement(out, block, self.form.judgment_of(block.number));
+            } } => { self.form.statements_view().iter().for_each(|statement| self.statement(out, statement)); }
             inline let tail
         }
         remove fn contents_line
         doc fn statement in impl { MdReview<'_> }
         in fn statement {
-            replace { block: &ViewBlock, judgment … > } => { statement: &StatementReview }
+            replace { block: &ViewBlock, judgment: Option<&semilla_core::treejudge::StatementJudgment> } => { statement: &StatementReview }
             replace { block.before.iter().map(|line| line.trim()).filter(|line| !line.is_empty()) } => { statement.before_lines().iter() }
             rewrite { block.number } => { statement.number }
             replace { block.head() } => { statement.title() }
             add { if statement.head.len() > 1 { … } if statement.new_file() { … } } after { let _ = writeln!(out, "#### {}\n", …); }
-            replace { let under = block.under(); if !under.is_empty() { … } } => { let lines: Vec<&str> = …; if !lines.is_empty() { … } }
+            replace { let under = block.under(); } => { let lines: Vec<&str> = statement.lines.iter().map(|row| row.print.as_str()).collect(); }
+            replace { under.is_empty() } => { lines.is_empty() }
+            replace { {
+                out.push_str(&fence("diff", &under.join("\n"), ""));
+                out.push('\n');
+            } } => { {
+                let diff = fence("diff", &lines.join("\n"), "");
+                let _ = if statement.new_file() {
+                    writeln!(
+                        out,
+                        "<details>\n<summary>{} lines of the new file</summary>\n\n{diff}\n</details>\n",
+                        lines.len()
+                    )
+                } else {
+                    writeln!(out, "{diff}")
+                };
+            } }
             replace { if let Some(judgment) = judgment } => { if let Some(judgment) = self.form.judgment_of(statement.number) }
             add { self.form.notes_of(Some(statement.number)).for_each(|note| { … }); out.push('\n'); } after { if let Some(judgment) = judgment { … } }
         }
@@ -214,7 +338,7 @@ step "`semilla review --md` and `--html` print only the summary lines and the pa
         in fn result_command in impl { App } { add { print } }
         in let { ReviewOptions { … } } in fn review_command in impl { App } { add { print } after { full } }
         // The fold option puts the stored fold first: no second check runs.
-        replace { if fold != semilla_transform::ViewFold::default() { … } } => { data.report.steps.iter_mut().filter_map(|step| step.tree.as_mut()).for_each(|form| form.show_fold(fold)); }
+        replace { if fold != semilla_transform::ViewFold::default() { self.put_tree_views(&set, &mut data.report, fold)?; } } => { data.report.steps.iter_mut().filter_map(|step| step.tree.as_mut()).for_each(|form| form.show_fold(fold)); }
         wrap { print!("{}", semilla_core::treeform::StepsReview { steps: &data.report.steps }.text()); } => { if print || !files { … } }
         comment "// [R152-3] The review of each statement with the folds of the command, then its terminal" => "// [R152-3] The stored review of each statement with the folds of the command."
         // The test for a file option is now one local, `files`, before the print of the review.
@@ -234,7 +358,21 @@ step "The tests build the stored review data in place of a view text, and check 
         in fn data {
             remove { let frame = …; }
             move { TreeForm { … } } => { form() } to fn form before { fn data … } {
-                replace { frame: frame.to_string(), view: ViewBlock::cut(VIEW, frame) } => { frame: …, review: …, notes: …, notes_line: … }
+                replace { frame: frame.to_string(),
+                view: ViewBlock::cut(VIEW, frame) } => { frame: "review: 1 files; 2 statements\n\ncontents:\n".into(),
+                review: Review::Folds(Box::new(Folds {
+                    removed: FoldReview {
+                        head: vec!["review: 1 files; 2 statements".into()],
+                        statements: vec![first, second],
+                        ..FoldReview::default()
+                    },
+                    ..Folds::default()
+                })),
+                notes: vec![ReviewNote {
+                    statement: Some(2),
+                    text: "note: hidden name: statement 2 (intent line 3): f".into(),
+                }],
+                notes_line: "quality notes: 1 (a note does not change the result)".into() }
                 add { let place = …; let first = …; let second = …; } before { TreeForm { frame: frame.to_string(), … } }
             }
             inline let form
@@ -268,7 +406,23 @@ step "The tests build the stored review data in place of a view text, and check 
             rename local md => html
             rewrite { semilla_ui::export::render_markdown($d, false) } => { semilla_ui::export::render_html($d) }
             replace { md.find("## Review by statement").expect("the review part") } => { html.find("<h2 id=\"statements\">Review by statement</h2>").expect("the review part") }
-            replace { "- [`[1] rename fetch => load`](#step-1-statement-1) (changed -1 +1)", … "map check: 0 compiled difference(s)" } => { "<li>step &quot;Use load.&quot;</li>\n<li><a href=\"#step-1-statement-1\"><code>[1] rename fetch =&gt; load</code></a> (changed -1 +1)</li>", … "<li>note: hidden name: statement 2 (intent line 3): f</li>" }
+            replace {
+                "- [`[1] rename fetch => load`](#step-1-statement-1) (changed -1 +1)",
+                "<a id=\"step-1-statement-2\"></a>\n\n#### `[2] rewrite { $a.unwrap() } => { $a.expect(\"e\") }`",
+                "```diff\nsrc/lib.rs:3 -> src/util.rs:4 fn twice\n-    3  fetch(a).unwrap()\n+    4 [1][2]  load(a).expect(\"e\")\n```",
+                "Judgment: 1 body: 1 with equal compiled code, 0 with a compiled difference",
+                "```text\nequal: `shop::twice` (src/util.rs:3): equivalent (proved by equal MIR)\n```",
+                "map check: 0 compiled difference(s)"
+            } => {
+                "<li>step &quot;Use load.&quot;</li>\n<li><a href=\"#step-1-statement-1\"><code>[1] rename fetch =&gt; load</code></a> (changed -1 +1)</li>",
+                "<h4 id=\"step-1-statement-1\"><code>[1] rename fetch =&gt; load</code></h4>",
+                "<span class=\"del\">-    3  fetch(a).unwrap()\n</span>",
+                "<span class=\"add\">+    4 [1][2]  load(a).expect(&quot;e&quot;)\n</span>",
+                "<p>Judgment: 1 body: 1 with equal compiled code, 0 with a compiled difference</p>",
+                "<li>fn f (lines 1-1)</li>",
+                "<details><summary class=\"muted\">2 lines</summary>",
+                "<li>note: hidden name: statement 2 (intent line 3): f</li>"
+            }
             add { assert!(html.contains("<a href=\"#statements\">Review by statement</a>"), "{html}"); } before { assert!(md.find("## Review by statement") < md.find("## Groups"), "{md}"); }
             comment "// The review of the statements comes before the groups." => ""
             replace { md.find("## Review by statement") < md.find("## Groups"), "{md}" } => { html.find("Review by statement</h2>") < html.find("id=\"groups\""), "{html}" }
@@ -376,7 +530,13 @@ step "Corrections from the review: the stored review holds each fold in a named 
     }
     file "crates/semilla/tests/e2e.rs" {
         in fn agent_flow_review {
-            replace { assert!(review.contains("wrote"), "{review}"); } => { assert!(review.lines().any(…), "{review}"); … assert!(printed.contains("contents:") && printed.contains("[1] rename s => sum"), "{printed}"); }
+            replace { assert!(review.contains("wrote"), "{review}"); } => { // [R152-9] With a file, the terminal has only the summary lines and the path of the file.
+                assert!(review.lines().any(|line| line == format!("wrote {}", report_file.display())), "{review}");
+                assert!(review.lines().last().is_some_and(|line| line.starts_with("result: ")), "{review}");
+                assert!(!review.contains("contents:") && !review.contains("[1] rename s => sum"), "{review}");
+                // `--print` also prints the review of each statement.
+                let printed = run(repo, &["review", "HEAD", "--md", report_file.to_str().unwrap(), "--print"], 0);
+                assert!(printed.contains("contents:") && printed.contains("[1] rename s => sum"), "{printed}"); }
         }
     }
 }
