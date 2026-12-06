@@ -1,8 +1,10 @@
 //! The tests of the runner of a set and of the compare of two result files.
 
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use crate::set::{SetList, SetOptions, Split};
+use crate::set::{Fnv1a, Properties, RowCheck, SetList, SetOptions, Split};
 use crate::setcompare::SetCompare;
 
 /// A list in a temporary folder: one `open` row and one `validation` row on the same two trees.
@@ -41,6 +43,7 @@ impl Fixture {
             only: None,
             split,
             view: true,
+            timeout: NonZeroU64::MIN,
         }
     }
 }
@@ -109,7 +112,7 @@ fn a_row_with_a_wrong_field_is_an_error_of_the_list() {
     let path = fixture.root.join("list.tsv");
     std::fs::write(&path, "one\tfolder x\tone.intent\topen\n").unwrap_or_else(|error| panic!("{error}"));
     let error = SetList::read(&path).err().unwrap_or_default();
-    assert!(error.contains("row 1: the source is `history COMMIT` or `trees DIR`"), "{error}");
+    assert!(error.contains("line 1: the source is `history COMMIT` or `trees DIR`"), "{error}");
     std::fs::write(&path, "one\ttrees x\tone.intent\n").unwrap_or_else(|error| panic!("{error}"));
     assert!(SetList::read(&path).is_err());
     assert!(SetList::read(Path::new("/no/list.tsv")).is_err());
@@ -118,9 +121,9 @@ fn a_row_with_a_wrong_field_is_an_error_of_the_list() {
 /// The compare names a row that loses its accept, a property that gets worse, and a slower row.
 #[test]
 fn the_compare_names_each_change_that_is_worse() {
-    let base = "row-1 EQUAL statements=2 false=0 coarse=0 mixed=0 named=yes nodes=yes view=a seconds=1.00\nrow-2 EQUAL statements=1 false=0 coarse=0 mixed=0 named=yes nodes=yes view=b seconds=1.00\n";
-    let new = "row-1 NOT-EQUAL statements=2 false=1 coarse=0 mixed=0 named=no nodes=no view=- seconds=1.00\nrow-2 EQUAL statements=1 false=0 coarse=0 mixed=0 named=yes nodes=no view=b seconds=4.00\n";
-    let compared = SetCompare { base, new }.compare();
+    let base = "# list rows=2\nrow-1 EQUAL statements=2 false=0 coarse=0 mixed=0 named=yes nodes=yes view=a seconds=1.00\nrow-2 EQUAL statements=1 false=0 coarse=0 mixed=0 named=yes nodes=yes view=b seconds=1.00\n";
+    let new = "# list rows=2\nrow-1 NOT-EQUAL statements=2 false=1 coarse=0 mixed=0 named=no nodes=no view=- seconds=1.00\nrow-2 EQUAL statements=1 false=0 coarse=0 mixed=0 named=yes nodes=no view=b seconds=4.00\n";
+    let compared = SetCompare::new(base, new).compare().unwrap_or_else(|error| panic!("{error}"));
     assert!(!compared.same_or_better);
     let text = &compared.text;
     assert!(
@@ -130,11 +133,143 @@ fn the_compare_names_each_change_that_is_worse() {
     assert!(text.contains("row-2: worse: nodes yes -> no"), "{text}");
     assert!(text.contains("row-2: slower: 1.0 s -> 4.0 s"), "{text}");
     assert!(
-        text.contains("rows 2; accepted by the base and not by the new binary: 1; the reverse: 0; rows with a worse property: 2;"),
+        text.contains("rows 2; only in the base file: 0; only in the new file: 0; accepted by the base and not by the new binary: 1; the reverse: 0; rows with a worse property: 2;"),
         "{text}"
     );
-    assert!(SetCompare { base, new: base }.compare().same_or_better);
+    assert!(SetCompare::new(base, base).compare().is_ok_and(|compared| compared.same_or_better));
     let off = base.replace("view=a", "view=off");
-    let compared = SetCompare { base, new: &off }.compare();
+    let compared = SetCompare::new(base, &off).compare().unwrap_or_else(|error| panic!("{error}"));
     assert!(compared.text.contains("rows with another review text: 0;"), "{}", compared.text);
+}
+
+/// Each error of the list format names the line of the file, and the comment lines count.
+#[test]
+fn the_list_format_refuses_a_bad_id_a_second_id_and_a_carriage_return() {
+    let fixture = Fixture::new("format");
+    let path = fixture.root.join("list.tsv");
+    let errors = [
+        (
+            "# c\n\nbad/id\ttrees x\tone.intent\topen\n",
+            "line 3: the id is one word of the characters A-Z a-z 0-9 . _ -",
+        ),
+        ("\ttrees x\tone.intent\topen\n", "line 1: the id is one word"),
+        (
+            "# c\none\ttrees x\tone.intent\topen\n# c\none\ttrees y\tone.intent\topen\n",
+            "line 4: the id is also on line 2",
+        ),
+        ("# c\r\none\ttrees x\tone.intent\topen\n", "line 1: the line ends with a carriage return"),
+        ("# c\n# d\none\tfolder x\tone.intent\topen\n", "line 3: the source is"),
+    ];
+    let wrong: Vec<String> = errors
+        .iter()
+        .filter_map(|(text, expected)| {
+            std::fs::write(&path, text).unwrap_or_else(|error| panic!("{error}"));
+            let error = SetList::read(&path).err().unwrap_or_default();
+            (!error.contains(expected)).then(|| format!("{text:?}: {error}"))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+    std::fs::write(&path, "# c\nA-z.0_9\ttrees x\tone.intent\topen\n").unwrap_or_else(|error| panic!("{error}"));
+    let list = SetList::read(&path).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!((list.rows[0].number, list.rows[0].line), (1, 2));
+    assert_eq!(list.header(), "# list rows=1");
+}
+
+/// A row passes only when the check accepts the file and `named`, `origins`, and `map-full` are
+/// `yes`. The other properties are a measure.
+#[test]
+fn a_required_property_that_is_not_yes_fails_the_row() {
+    assert_eq!(Properties::from_holds([true; 6]).failure(), None);
+    assert_eq!(Properties::from_holds([true, false, true, true, true, true]).failure(), Some("origins"));
+    assert_eq!(Properties::from_holds([false, true, true, true, true, true]).failure(), Some("named"));
+    assert_eq!(Properties::from_holds([true, true, true, true, true, false]).failure(), Some("map-full"));
+    assert_eq!(Properties::from_holds([true, true, false, false, false, true]).failure(), None);
+}
+
+/// The digest of the review is FNV-1a with 64 bits: its value is fixed for a fixed input.
+#[test]
+fn the_digest_of_the_review_has_a_fixed_value() {
+    assert_eq!(Fnv1a::start().add(b"").value(), 0xcbf2_9ce4_8422_2325);
+    assert_eq!(Fnv1a::start().add(b"a").value(), 0xaf63_dc4c_8601_ec8c);
+    assert_eq!(Fnv1a::start().add(b"foobar").value(), 0x8594_4171_f739_67e8);
+    let texts = ["old".to_string(), "new".to_string(), "view".to_string()];
+    assert_eq!(Fnv1a::texts(&texts), "36ac8000ca4bb97e");
+}
+
+/// A panic of a row gives the word `PANIC`; the message goes only into the reason of an `open`
+/// row. A row over the time limit gets the word `TIMEOUT`, also when its answer comes late.
+#[test]
+fn a_panic_or_a_late_answer_fails_only_its_row() {
+    let fixture = Fixture::new("panic");
+    let list = SetList::read(&fixture.root.join("list.tsv")).unwrap_or_else(|error| panic!("{error}"));
+    let options = Fixture::options(None);
+    let start = std::time::Instant::now();
+    let checks: Vec<RowCheck> = list
+        .rows
+        .iter()
+        .map(|row| RowCheck {
+            row,
+            list: &list,
+            options: &options,
+        })
+        .collect();
+    let panicked = |check: &RowCheck| check.finish(Err(Box::new("the text of the change")), start);
+    let open = panicked(&checks[0]);
+    assert!(!open.passed && open.line.starts_with("secret-name PANIC seconds="), "{open:?}");
+    assert_eq!(open.reason, "secret-name: the row panics: the text of the change");
+    let masked = panicked(&checks[1]);
+    assert!(!masked.passed && masked.line.starts_with("row-2 PANIC seconds="), "{masked:?}");
+    assert!(masked.reason.is_empty() && !masked.line.contains("text"), "{masked:?}");
+    let late = start.checked_sub(Duration::from_secs(2)).unwrap_or(start);
+    let answer = checks[0].finish(Ok(checks[0].run()), late);
+    assert!(!answer.passed && answer.line.starts_with("secret-name TIMEOUT seconds=2."), "{answer:?}");
+    assert!(answer.reason.contains("the limit is 1 s"), "{answer:?}");
+    let ok = checks[0].finish(Ok(checks[0].run()), std::time::Instant::now());
+    assert!(ok.passed, "{ok:?}");
+}
+
+/// The compare counts a lost row and a missing property as worse, and lists a new row.
+#[test]
+fn the_compare_counts_a_lost_row_and_a_missing_property_as_worse() {
+    let base = "# list rows=3\nrow-1 EQUAL named=yes origins=yes seconds=1\nrow-2 EQUAL named=yes seconds=1\n";
+    let lost = "# list rows=3\nrow-1 EQUAL named=yes origins=yes seconds=1\nrow-3 EQUAL named=yes seconds=1\n";
+    let compared = SetCompare::new(base, lost).compare().unwrap_or_else(|error| panic!("{error}"));
+    assert!(!compared.same_or_better, "{}", compared.text);
+    assert!(compared.text.contains("row-2: only in the base file"), "{}", compared.text);
+    assert!(compared.text.contains("row-3: only in the new file"), "{}", compared.text);
+    assert!(
+        compared.text.contains("only in the base file: 1; only in the new file: 1"),
+        "{}",
+        compared.text
+    );
+    let missing = "# list rows=3\nrow-1 EQUAL named=yes seconds=1\nrow-2 EQUAL named=yes seconds=1\n";
+    let compared = SetCompare::new(base, missing).compare().unwrap_or_else(|error| panic!("{error}"));
+    assert!(
+        !compared.same_or_better && compared.text.contains("row-1: worse: origins yes -> -"),
+        "{}",
+        compared.text
+    );
+}
+
+/// The compare refuses a file with a row two times, a file with no header, and two lists with
+/// other row counts, unless the option says that the list changed.
+#[test]
+fn the_compare_refuses_two_ids_and_lists_of_other_sizes() {
+    let base = "# list rows=2\nrow-1 EQUAL seconds=1\n";
+    let twice = "# list rows=2\nrow-1 EQUAL seconds=1\nrow-1 EQUAL seconds=1\n";
+    let error = SetCompare::new(base, twice).compare().err().unwrap_or_default();
+    assert!(error.contains("the new file has the row `row-1` two times"), "{error}");
+    let error = SetCompare::new("row-1 EQUAL seconds=1\n", base).compare().err().unwrap_or_default();
+    assert!(error.contains("the base file has no line `# list rows=N`"), "{error}");
+    let other = "# list rows=3\nrow-1 EQUAL seconds=1\n";
+    let error = SetCompare::new(base, other).compare().err().unwrap_or_default();
+    assert!(
+        error.contains("the list of the base file has 2 rows, the list of the new file has 3"),
+        "{error}"
+    );
+    let changed = SetCompare {
+        list_changed: true,
+        ..SetCompare::new(base, other)
+    };
+    assert!(changed.compare().is_ok_and(|compared| compared.same_or_better));
 }

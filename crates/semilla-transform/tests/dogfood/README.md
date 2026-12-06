@@ -12,13 +12,17 @@ separates:
 
 | Field    | Value |
 |----------|-------|
-| `id`     | The name of the row: a word with no space and no tab. |
+| `id`     | The name of the row: one word of the characters `A-Z a-z 0-9 . _ -`, not empty. Each id of a list is unique. |
 | `source` | `history COMMIT`: the new tree is that commit of the git history, and the old tree is its first parent. `trees DIR`: a folder with `old/` and `new/`, relative to the folder of the list. |
 | `intent` | The accepted intent file, relative to the folder of the list. |
 | `split`  | `open`: the writer of a file can read its check output. `validation`: a row that measures the check; its output is masked. |
 
-The row number is the place of the row in the list, from 1, with no count of the comment
-lines.
+The row number is the place of the row in the list file as written, from 1. The comment lines
+and the empty lines do not count. The key `row-N` of a masked row has this number, so the key
+of a row changes when a row is added before it (see the compare).
+
+An error of the list names the line of the file, from 1, and each line counts (the comment
+lines too). A line that ends with a carriage return is an error: a list has only LF line ends.
 
 This folder holds the list of this repository:
 
@@ -35,16 +39,18 @@ list and its files stay outside the repository.
 ## The runner
 
 One function of the library runs a list: `SetList::run`. Each row gets the same checks, and
-one result line in one fixed format:
+one result line in one fixed format. The command `set` writes a header line before the rows:
+`# list rows=N`, with N the count of the rows of the list (also with `--only` or `--split`).
 
 ```
 ID WORD statements=N false=N coarse=N mixed=N named=Y origins=Y nodes=Y lines=Y view-statements=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,under:N,context:N,middle:N,none:N view=HEX seconds=S
 ```
 
 - `WORD`: `EQUAL`, `COARSE`, `MIXED`, or `NOT-EQUAL` (the word of the result line of
-  `check`); `PANIC` when the check panics; `ERROR` when the row cannot be read (no tree, no
-  intent file, no commit in a required history); `SKIPPED` for a missing history that is not
-  required. A line with `PANIC`, `ERROR`, or `SKIPPED` has only the time after the word.
+  `check`); `PANIC` when a part of the row panics; `TIMEOUT` when the row takes more time than
+  the limit; `ERROR` when the row cannot be read (no tree, no intent file, no commit in a
+  required history); `SKIPPED` for a missing history that is not required. A line with
+  `PANIC`, `TIMEOUT`, `ERROR`, or `SKIPPED` has only the time after the word.
 - `statements`, `false`, `coarse`, `mixed`: the counts of the result line of `check`.
 - Each property is `yes` or `no`, and `no` when the check does not accept the file:
   `named` (each pair that is not kept names a statement), `origins` (the three origin
@@ -53,18 +59,27 @@ ID WORD statements=N false=N coarse=N mixed=N named=Y origins=Y nodes=Y lines=Y 
   or a `see` line), `map-full` (the full map has no token with no answer and no mixed hole).
 - `map=`: the totals of the `map:` line of `check`.
 - `view=`: a digest of the review texts of the three folds (`review`, `review --full`,
-  `review --folded`): two binaries with the same digest print the same review. `-` when the
+  `review --folded`): two binaries with the same digest print the same review. The digest is
+  FNV-1a with 64 bits over the bytes of each text, with the byte 0xFF after each text. Its
+  definition is fixed, so it stays the same across Rust releases and machines. `-` when the
   result is not the new tree. `off` when the run asks for no digest: on a large row the three
   texts cost about as much as the check.
 - `seconds=`: the time of the row, from the load of the trees to the last property. The time
   to unpack a tree from the history does not count.
 
-A row passes when the check accepts the file, `named` is `yes`, and `origins` is `yes`. The
-other properties are a measure.
+A row passes only when the check accepts the file, and `named`, `origins`, and `map-full` are
+`yes`. Each of the three is required. The other properties (`nodes`, `lines`,
+`view-statements`) are a measure. Each required property that is not `yes` gives a reason.
 
 The line of a `validation` row is masked: the id is `row-N` (N is the row number), and the
 line has no code, text, name, or file name. The reason of a failure prints only for an `open`
 row.
+
+A panic of a row does not stop the run, and the command and the test print no panic message:
+the row gets the word `PANIC` and fails. The reason of an `open` row has the message of the
+panic. A row over the time limit gets the word `TIMEOUT` and fails. The work of a row has no
+point where it can stop, and a thread cannot be stopped from outside. So the runner waits for
+the late answer, gives the row the word `TIMEOUT`, and then starts the next row.
 
 ## The test
 
@@ -75,7 +90,8 @@ cargo test -p semilla-transform --test dogfood
 The test runs `list.tsv` with the runner and prints the result line of each row, with
 `view=off`. Each row
 must pass. A failure names the pull request and its reason: the result line of `check` and
-the first false or coarse answer, a pair with no statement, or the origin property that fails.
+the first false or coarse answer, a pair with no statement, the origin property that fails,
+or the `map:` line of a map that is not full. The time limit of a row is 300 seconds.
 
 - `SEMILLA_DOGFOOD_GIT_DIR`: the git folder. Else the `.git` folder of the workspace root.
 - `SEMILLA_DOGFOOD=required`: a missing history (no git folder, or a commit that is not in it)
@@ -86,11 +102,12 @@ the first false or coarse answer, a pair with no statement, or the origin proper
 ## The command `set`
 
 ```
-spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--out FILE]
+spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]
 ```
 
-The command runs the rows of LIST with the same runner, prints each result line, and writes
-the lines to FILE with `--out`. The reason of a failure of an `open` row goes to the standard
+The command runs the rows of LIST with the same runner, prints the header line and each
+result line, and writes the lines to FILE with `--out`. `--timeout` is the time limit of a row
+(default 300 seconds, not 0). The reason of a failure of an `open` row goes to the standard
 error. The exit code is 0 only when each row passes. A missing history is always a failure.
 The git folder is `--git-dir`, else `SEMILLA_DOGFOOD_GIT_DIR`, else `.git`. `--view no` writes
 `view=off` in place of the digest of the review texts.
@@ -98,7 +115,7 @@ The git folder is `--git-dir`, else `SEMILLA_DOGFOOD_GIT_DIR`, else `.git`. `--v
 ## The compare
 
 ```
-spike-transform compare BASE NEW
+spike-transform compare BASE NEW [--list-changed]
 ```
 
 The command compares two result files of `set`, for example of the binary of `main` and of
@@ -108,10 +125,16 @@ a new binary. It prints one line for each change of a row, and a summary line:
 - each property that changes from `yes` to `no`;
 - each change of the word or of the counts of the answers;
 - each change of the digest of the review text (not when one side is `off`);
-- each row that is slower: more than two times the base time and more than 3 seconds.
+- each row that is slower: more than two times the base time and more than 3 seconds;
+- each row that is only in the base file (a lost row, or a run that did not end), and each
+  row that is only in the new file.
 
-The exit code is 0 only when no row loses its accept and no property gets worse. The lines
-of a masked row stay masked.
+A property is worse when the base has `yes` and the new file has `no` or no field (`-`). The
+exit code is 0 only when no row loses its accept, no row is only in the base file, and no
+property gets worse. A file with a row two times, or with no header line, is an error. Two
+files whose header lines give other row counts are an error, because a key `row-N` can then
+name another row: `--list-changed` compares them all the same. The lines of a masked row stay
+masked.
 
 ## The writer
 

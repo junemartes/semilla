@@ -31,12 +31,13 @@
 //!   measure, with their count at the end of the result line.
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
-//! - `set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--out FILE]` runs each
-//!   row of a list of real pull requests and prints one result line for each row (see
-//!   `tests/dogfood/README.md`). The exit code is 0 only when each row passes. A row of the
-//!   history needs the git folder: `--git-dir`, else `SEMILLA_DOGFOOD_GIT_DIR`, else `.git`.
-//! - `compare BASE NEW` compares two result files of `set`. The exit code is 0 only when no row
-//!   loses its accept and no property gets worse.
+//! - `set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]`
+//!   runs each row of a list of real pull requests and prints a header line and one result line
+//!   for each row (see `tests/dogfood/README.md`). The exit code is 0 only when each row passes.
+//!   A row of the history needs the git folder: `--git-dir`, else `SEMILLA_DOGFOOD_GIT_DIR`, else
+//!   `.git`.
+//! - `compare BASE NEW [--list-changed]` compares two result files of `set`. The exit code is 0
+//!   only when no row loses its accept, no row is lost, and no property gets worse.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -76,7 +77,7 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--out FILE] | spike-transform compare BASE NEW"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
@@ -328,7 +329,8 @@ impl Command {
 
 impl SetCommand {
     fn parse(args: &[String]) -> Result<SetCommand, String> {
-        let usage = "usage: spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--out FILE]";
+        let usage =
+            "usage: spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]";
         let [list, flags @ ..] = args else {
             return Err(usage.to_string());
         };
@@ -341,6 +343,7 @@ impl SetCommand {
                 only: None,
                 split: None,
                 view: true,
+                timeout: SetOptions::DEFAULT_TIMEOUT,
             },
             out: None,
         };
@@ -362,18 +365,21 @@ impl SetCommand {
             ("--git-dir", dir) => command.options.git_dir = PathBuf::from(dir),
             ("--view", "yes") => command.options.view = true,
             ("--view", "no") => command.options.view = false,
+            ("--timeout", seconds) => command.options.timeout = seconds.parse().ok()?,
             ("--out", file) => command.out = Some(PathBuf::from(file)),
             _ => return None,
         }
         Some(command)
     }
 
-    /// Runs the rows. Each result line goes to the standard output (and to the result file);
-    /// the reason of a failure of an `open` row goes to the standard error. A panic of the check
-    /// prints nothing: its row gets the word `PANIC`.
+    /// Runs the rows. The header line and each result line go to the standard output (and to
+    /// the result file); the reason of a failure of an `open` row goes to the standard error. A
+    /// panic of a row prints no panic message: its row gets the word `PANIC`.
     fn run(&self) -> Result<bool, String> {
         let list = SetList::read(&self.list)?;
         std::panic::set_hook(Box::new(|_| {}));
+        let header = list.header();
+        println!("{header}");
         let results = list.run(&self.options, |result| {
             println!("{}", result.line);
             if !result.reason.is_empty() {
@@ -381,23 +387,27 @@ impl SetCommand {
             }
         });
         if let Some(out) = &self.out {
-            let text: String = results.iter().flat_map(|result| [result.line.as_str(), "\n"]).collect();
+            let lines = std::iter::once(header.as_str()).chain(results.iter().map(|result| result.line.as_str()));
+            let text: String = lines.flat_map(|line| [line, "\n"]).collect();
             std::fs::write(out, text).map_err(|error| format!("{}: {error}", out.display()))?;
         }
         Ok(results.iter().all(|result| result.passed))
     }
 
-    /// `compare BASE NEW`: the report of the two result files.
+    /// `compare BASE NEW [--list-changed]`: the report of the two result files.
     fn compare(args: &[String]) -> Result<bool, String> {
-        let [base, new] = args else {
-            return Err("usage: spike-transform compare BASE NEW".to_string());
+        let (base, new, list_changed) = match args {
+            [base, new] => (base, new, false),
+            [base, new, flag] if flag == "--list-changed" => (base, new, true),
+            _ => return Err("usage: spike-transform compare BASE NEW [--list-changed]".to_string()),
         };
         let read = |path: &String| std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"));
         let compared = SetCompare {
             base: &read(base)?,
             new: &read(new)?,
+            list_changed,
         }
-        .compare();
+        .compare()?;
         print!("{}", compared.text);
         Ok(compared.same_or_better)
     }

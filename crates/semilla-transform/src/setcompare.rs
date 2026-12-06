@@ -1,6 +1,7 @@
 //! The compare of two result files of a set (see `tests/dogfood/README.md`): the rows that the
 //! base accepts and the new binary does not, the reverse, each property that gets worse, each
-//! change of the answers, each change of the review text, and each row that is slower.
+//! change of the answers, each change of the review text, and each row that is slower. A row
+//! that is only in the base file is worse.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -22,9 +23,13 @@ const SLOWER_SECONDS: f64 = 3.0;
 pub struct SetCompare<'a> {
     pub base: &'a str,
     pub new: &'a str,
+    /// True: the two files can come from lists with other row counts. The key `row-N` of a
+    /// masked row can then name another row in each file.
+    pub list_changed: bool,
 }
 
-/// The report of a compare, and true when no row loses its accept and no property gets worse.
+/// The report of a compare, and true when no row loses its accept, no row is lost, and no
+/// property gets worse.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Compared {
     pub text: String,
@@ -55,23 +60,48 @@ struct Totals {
     answers: usize,
     view: usize,
     slower: usize,
+    only_base: usize,
+    only_new: usize,
     base_seconds: f64,
     new_seconds: f64,
 }
 
-impl SetCompare<'_> {
-    /// The report: one line for each change of a row, then the summary line.
+impl<'a> SetCompare<'a> {
+    /// The compare of two result files of the same list.
     #[must_use]
-    pub fn compare(&self) -> Compared {
-        let base = Line::all(self.base);
-        let new = Line::all(self.new);
+    pub fn new(base: &'a str, new: &'a str) -> SetCompare<'a> {
+        SetCompare {
+            base,
+            new,
+            list_changed: false,
+        }
+    }
+
+    /// The report: one line for each change of a row, then the summary line.
+    ///
+    /// # Errors
+    ///
+    /// A file with no header line, a file with a row two times, or two files whose lists have
+    /// other row counts when `list_changed` is false.
+    pub fn compare(&self) -> Result<Compared, String> {
+        let counts = (Line::list_rows(self.base, "base")?, Line::list_rows(self.new, "new")?);
+        if counts.0 != counts.1 && !self.list_changed {
+            return Err(format!(
+                "the list of the base file has {} rows, the list of the new file has {}: a key `row-N` can name another row; give `--list-changed` to compare the files all the same",
+                counts.0, counts.1
+            ));
+        }
+        let base = Line::all(self.base, "base")?;
+        let new = Line::all(self.new, "new")?;
         let mut text = String::new();
         let mut totals = Totals::default();
         base.keys().filter(|name| !new.contains_key(*name)).for_each(|name| {
             let _ = writeln!(text, "{name}: only in the base file");
+            totals.only_base += 1;
         });
         new.keys().filter(|name| !base.contains_key(*name)).for_each(|name| {
             let _ = writeln!(text, "{name}: only in the new file");
+            totals.only_new += 1;
         });
         let pairs = base.iter().filter_map(|(name, line)| {
             new.get(name).map(|other| RowPair {
@@ -83,8 +113,10 @@ impl SetCompare<'_> {
         pairs.for_each(|pair| pair.write(&mut text, &mut totals));
         let _ = writeln!(
             text,
-            "rows {}; accepted by the base and not by the new binary: {}; the reverse: {}; rows with a worse property: {}; rows with other answers: {}; rows with another review text: {}; slower: {}; total time {:.0} s -> {:.0} s",
+            "rows {}; only in the base file: {}; only in the new file: {}; accepted by the base and not by the new binary: {}; the reverse: {}; rows with a worse property: {}; rows with other answers: {}; rows with another review text: {}; slower: {}; total time {:.0} s -> {:.0} s",
             totals.rows,
+            totals.only_base,
+            totals.only_new,
             totals.worse,
             totals.better,
             totals.properties,
@@ -94,17 +126,31 @@ impl SetCompare<'_> {
             totals.base_seconds,
             totals.new_seconds
         );
-        Compared {
+        Ok(Compared {
             text,
-            same_or_better: totals.worse == 0 && totals.properties == 0,
-        }
+            same_or_better: totals.worse == 0 && totals.properties == 0 && totals.only_base == 0,
+        })
     }
 }
 
 impl Line {
-    /// The lines of a result file by the name of the row.
-    fn all(text: &str) -> BTreeMap<String, Line> {
-        text.lines().filter(|line| !line.trim().is_empty()).map(Line::parse).collect()
+    /// The lines of a result file by the name of the row. A line that starts with `#` is no row.
+    fn all(text: &str, side: &str) -> Result<BTreeMap<String, Line>, String> {
+        let lines = text.lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#'));
+        lines.map(Line::parse).try_fold(BTreeMap::new(), |mut all, (name, line)| {
+            if all.insert(name.clone(), line).is_some() {
+                return Err(format!("the {side} file has the row `{name}` two times"));
+            }
+            Ok(all)
+        })
+    }
+
+    /// The count of the rows of the list of a result file, from its header line.
+    fn list_rows(text: &str, side: &str) -> Result<usize, String> {
+        text.lines()
+            .find_map(|line| line.strip_prefix("# list rows="))
+            .and_then(|count| count.parse().ok())
+            .ok_or_else(|| format!("the {side} file has no line `# list rows=N`"))
     }
 
     fn parse(text: &str) -> (String, Line) {
@@ -150,8 +196,8 @@ impl RowPair<'_> {
         }
         let worse: Vec<String> = PROPERTIES
             .iter()
-            .filter(|key| base.field(key) == "yes" && new.field(key) == "no")
-            .map(|key| format!("{key} yes -> no"))
+            .filter(|key| base.field(key) == "yes" && new.field(key) != "yes")
+            .map(|key| format!("{key} yes -> {}", new.field(key)))
             .collect();
         if !worse.is_empty() {
             let _ = writeln!(text, "{name}: worse: {}", worse.join(", "));

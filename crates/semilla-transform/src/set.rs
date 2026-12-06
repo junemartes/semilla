@@ -5,11 +5,12 @@
 //! checks and writes one result line for each row. The line of a `validation` row is masked:
 //! it has the row number in place of the id, and only words, numbers, and `yes` or `no`.
 
-use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::files::Files;
 use crate::mapping::{Mapping, Verdict};
@@ -37,8 +38,11 @@ pub enum Source {
 /// One row of a list: one pull request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetRow {
-    /// The number of the row in the list, from 1, with no count of the comment lines.
+    /// The number of the row in the list, from 1, with no count of the comment lines and the
+    /// empty lines. The key `row-N` of a masked row has this number.
     pub number: usize,
+    /// The line of the row in the list file, from 1, with each line counted.
+    pub line: usize,
     pub id: String,
     pub source: Source,
     /// The accepted intent file, relative to the folder of the list.
@@ -67,6 +71,8 @@ pub struct SetOptions {
     /// True: the result line has the digest of the review texts (`view=HEX`). Else it has
     /// `view=off`: the three review texts of a large row cost about as much as the check.
     pub view: bool,
+    /// The time limit of a row in seconds. A row over the limit gets the word `TIMEOUT`.
+    pub timeout: NonZeroU64,
 }
 
 /// The result of one row: its result line, true when the row passes, and for a row that fails
@@ -79,10 +85,10 @@ pub struct RowResult {
 }
 
 /// The checks of one row on its two trees.
-struct RowCheck<'a> {
-    row: &'a SetRow,
-    list: &'a SetList,
-    options: &'a SetOptions,
+pub(crate) struct RowCheck<'a> {
+    pub(crate) row: &'a SetRow,
+    pub(crate) list: &'a SetList,
+    pub(crate) options: &'a SetOptions,
 }
 
 /// A temporary folder that holds the two trees of a `history` row. The folder goes away with
@@ -102,24 +108,70 @@ struct Counts {
 
 /// The properties of an accepted file by name, each one true when it holds, in the order of
 /// the result line.
-struct Properties([(&'static str, bool); 6]);
+pub(crate) struct Properties([(&'static str, bool); 6]);
+
+/// The names of the properties in the order of the result line, each one with true when a row
+/// passes only if it holds.
+const PROPERTIES: [(&str, bool); 6] = [
+    ("named", true),
+    ("origins", true),
+    ("nodes", false),
+    ("lines", false),
+    ("view-statements", false),
+    ("map-full", true),
+];
+
+/// The hash FNV-1a with 64 bits. Its definition is fixed, so a digest stays the same across
+/// Rust releases and machines.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fnv1a(u64);
+
+impl SetOptions {
+    /// The default time limit of a row: 300 seconds, the limit of a check in the loop of a
+    /// writer.
+    pub const DEFAULT_TIMEOUT: NonZeroU64 = NonZeroU64::new(300).expect("300 is not zero");
+}
 
 impl SetList {
     /// Reads a list. A line that starts with `#` and an empty line are no row.
     ///
     /// # Errors
     ///
-    /// A list that cannot be read, or a row that has not the four fields.
+    /// A list that cannot be read, a line that ends with a carriage return, a row that has not
+    /// the four fields or has a bad id, or a second row with the same id. The error names the
+    /// line of the file.
     pub fn read(path: &Path) -> Result<SetList, String> {
         let text = std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let lines = text.lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#'));
-        let rows = lines
-            .enumerate()
-            .map(|(index, line)| SetRow::parse(index + 1, line))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let rows = SetList::rows(&text).map_err(|error| format!("{}: {error}", path.display()))?;
         let dir = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
         Ok(SetList { dir, rows })
+    }
+
+    /// The rows of the text of a list.
+    fn rows(text: &str) -> Result<Vec<SetRow>, String> {
+        let lines = || text.split('\n').enumerate().map(|(index, line)| (index + 1, line));
+        if let Some((line, _)) = lines().find(|(_, line)| line.ends_with('\r')) {
+            return Err(format!("line {line}: the line ends with a carriage return; a list has only LF line ends"));
+        }
+        let rows = lines()
+            .filter(|(_, line)| !line.trim().is_empty() && !line.starts_with('#'))
+            .enumerate()
+            .map(|(index, (line, text))| SetRow::parse((index + 1, line), text))
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.iter()
+            .try_fold(BTreeMap::new(), |mut seen, row| match seen.insert(row.id.as_str(), row.line) {
+                Some(first) => Err(format!("line {}: the id is also on line {first}; each id is unique", row.line)),
+                None => Ok(seen),
+            })?;
+        Ok(rows)
+    }
+
+    /// The header line of a result file: the count of the rows of the list. The key `row-N` of
+    /// a masked row is its place in the list, so two result files compare only with the same
+    /// count.
+    #[must_use]
+    pub fn header(&self) -> String {
+        format!("# list rows={}", self.rows.len())
     }
 
     /// Runs each row that the options select, in the order of the list, and gives each result
@@ -128,7 +180,7 @@ impl SetList {
         let selected = self.rows.iter().filter(|row| row.selected(options));
         selected
             .map(|row| {
-                let result = RowCheck { row, list: self, options }.run();
+                let result = RowCheck { row, list: self, options }.checked();
                 each(&result);
                 result
             })
@@ -137,25 +189,29 @@ impl SetList {
 }
 
 impl SetRow {
-    fn parse(number: usize, line: &str) -> Result<SetRow, String> {
-        let fields: Vec<&str> = line.split('\t').collect();
+    /// The row of a line of the list: its row number, its line, and its text.
+    fn parse((number, line): (usize, usize), text: &str) -> Result<SetRow, String> {
+        let fields: Vec<&str> = text.split('\t').collect();
         let [id, source, intent, split] = fields[..] else {
-            return Err(format!(
-                "row {number}: a row has 4 fields that a tab separates: id, source, intent, split"
-            ));
+            return Err(format!("line {line}: a row has 4 fields that a tab separates: id, source, intent, split"));
         };
+        let word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
+        if id.is_empty() || !id.chars().all(word) {
+            return Err(format!("line {line}: the id is one word of the characters A-Z a-z 0-9 . _ -"));
+        }
         let source = match source.split_once(' ') {
             Some(("history", commit)) => Source::History(commit.to_string()),
             Some(("trees", dir)) => Source::Trees(dir.to_string()),
-            _ => return Err(format!("row {number}: the source is `history COMMIT` or `trees DIR`")),
+            _ => return Err(format!("line {line}: the source is `history COMMIT` or `trees DIR`")),
         };
         let split = match split {
             "open" => Split::Open,
             "validation" => Split::Validation,
-            _ => return Err(format!("row {number}: the split is `open` or `validation`")),
+            _ => return Err(format!("line {line}: the split is `open` or `validation`")),
         };
         Ok(SetRow {
             number,
+            line,
             id: id.to_string(),
             source,
             intent: intent.to_string(),
@@ -177,7 +233,43 @@ impl SetRow {
 }
 
 impl RowCheck<'_> {
-    fn run(&self) -> RowResult {
+    /// The result of the row. A panic of any part of the row is caught here.
+    fn checked(&self) -> RowResult {
+        let start = Instant::now();
+        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| self.run()));
+        self.finish(outcome, start)
+    }
+
+    /// The result of the row from the outcome of its run that starts at `start`. A panic gives
+    /// the word `PANIC`; only the reason of an `open` row has the message of the panic. A row
+    /// over the time limit gets the word `TIMEOUT` when its answer comes. The work of a row has
+    /// no point where it can stop, and a thread cannot be stopped from outside, so the runner
+    /// waits for the late answer and does not start a second row next to it.
+    pub(crate) fn finish(&self, outcome: std::thread::Result<RowResult>, start: Instant) -> RowResult {
+        let elapsed = start.elapsed();
+        let seconds = elapsed.as_secs_f64();
+        let limit = self.options.timeout.get();
+        let late = elapsed > Duration::from_secs(limit);
+        match outcome {
+            Ok(_) if late => self.result(
+                &format!("TIMEOUT seconds={seconds:.2}"),
+                true,
+                &format!("the row takes {seconds:.0} s; the limit is {limit} s"),
+            ),
+            Ok(result) => result,
+            Err(payload) => {
+                let message = payload
+                    .downcast_ref::<&str>()
+                    .map(ToString::to_string)
+                    .or_else(|| payload.downcast_ref::<String>().cloned())
+                    .unwrap_or_default();
+                self.result(&format!("PANIC seconds={seconds:.2}"), true, &format!("the row panics: {message}"))
+            }
+        }
+    }
+
+    /// The result of the row, or of the error that stops it.
+    pub(crate) fn run(&self) -> RowResult {
         let start = Instant::now();
         let outcome = match &self.row.source {
             Source::Trees(dir) => {
@@ -241,32 +333,22 @@ impl RowCheck<'_> {
         Scratch::program("tar", output)
     }
 
-    /// The checks of the row on its two trees. A panic of the check is the word `PANIC`.
+    /// The checks of the row on its two trees.
     fn check(&self, (old_dir, new_dir): (&Path, &Path), start: Instant) -> Result<RowResult, (&'static str, String)> {
         let load = |dir: &Path| Files::load(dir).map_err(|error| ("ERROR", format!("{}: {error}", dir.display())));
         let (old, new) = (load(old_dir)?, load(new_dir)?);
         let path = self.list.dir.join(&self.row.intent);
         let text = std::fs::read_to_string(&path).map_err(|error| ("ERROR", format!("{}: {error}", path.display())))?;
-        let checked = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            let mapping = Mapping {
-                old: &old,
-                new: &new,
-                text: &text,
-            };
-            self.verdict(&mapping.check(), start)
-        }));
-        checked.map_err(|payload| {
-            let text = payload
-                .downcast_ref::<&str>()
-                .map(ToString::to_string)
-                .or_else(|| payload.downcast_ref::<String>().cloned())
-                .unwrap_or_default();
-            ("PANIC", format!("the check panics: {text}"))
-        })
+        let mapping = Mapping {
+            old: &old,
+            new: &new,
+            text: &text,
+        };
+        Ok(self.verdict(&mapping.check(), start))
     }
 
     /// The result line of a verdict, and the reason when the row fails: the check does not
-    /// accept the file, a pair that is not kept names no statement, or an origin property fails.
+    /// accept the file, or a property that a pass needs is not `yes`.
     fn verdict(&self, verdict: &Verdict, start: Instant) -> RowResult {
         let result = verdict.result_line();
         let word = match result.split(": ").nth(1) {
@@ -295,30 +377,44 @@ impl RowCheck<'_> {
             Properties::view_digest(verdict, self.options.view),
             start.elapsed().as_secs_f64()
         );
-        let reason = if !verdict.accepted() {
-            let first = verdict.answers().into_iter().next().unwrap_or_default();
-            format!("the check does not accept `{}`:\n{result}\n{first}", self.row.intent)
-        } else if !properties.holds("named") {
-            let pairs = verdict.pairs().unwrap_or_default();
-            pairs.iter().find(|pair| Properties::unnamed(pair)).map_or_else(String::new, |pair| {
-                let place = |side: &str, place: &Place| format!("{side} {}:{} {}", place.file, place.lines.0, place.path);
-                let places: Vec<String> = pair
-                    .old
-                    .first()
-                    .map(|at| place("old", at))
-                    .into_iter()
-                    .chain(pair.new.first().map(|at| place("new", at)))
-                    .collect();
-                format!("a {:?} pair names no statement: {}", pair.kind, places.join("; "))
-            })
-        } else if !properties.holds("origins") {
-            verdict
-                .origin_properties()
-                .map_or_else(String::new, |origins| format!("an origin property fails: {}", origins.line()))
+        let reason = if verdict.accepted() {
+            properties.failure().map(|name| RowCheck::property_reason(name, verdict))
         } else {
-            String::new()
+            let first = verdict.answers().into_iter().next().unwrap_or_default();
+            Some(format!("the check does not accept `{}`:\n{result}\n{first}", self.row.intent))
         };
-        self.result(&line, !reason.is_empty(), &reason)
+        self.result(&line, reason.is_some(), &reason.unwrap_or_default())
+    }
+
+    /// The reason why the property `name` of an accepted file is not `yes`.
+    fn property_reason(name: &str, verdict: &Verdict) -> String {
+        match name {
+            "named" => {
+                let pairs = verdict.pairs().unwrap_or_default();
+                pairs.iter().find(|pair| Properties::unnamed(pair)).map_or_else(
+                    || "the check gives no list of pairs".to_string(),
+                    |pair| {
+                        let place = |side: &str, place: &Place| format!("{side} {}:{} {}", place.file, place.lines.0, place.path);
+                        let places: Vec<String> = pair
+                            .old
+                            .first()
+                            .map(|at| place("old", at))
+                            .into_iter()
+                            .chain(pair.new.first().map(|at| place("new", at)))
+                            .collect();
+                        format!("a {:?} pair names no statement: {}", pair.kind, places.join("; "))
+                    },
+                )
+            }
+            "origins" => verdict.origin_properties().map_or_else(
+                || "the check gives no origin properties: the file has no node map".to_string(),
+                |origins| format!("an origin property fails: {}", origins.line()),
+            ),
+            _ => verdict.map_count().map_or_else(
+                || "the check gives no full map".to_string(),
+                |map| format!("the full map is not full: {}", map.line()),
+            ),
+        }
     }
 
     /// The result of the row: its line with the name of the row, and the reason (of a failure
@@ -360,30 +456,37 @@ impl Properties {
     /// The properties of a verdict. Each one is false when the check does not accept the file.
     fn of(verdict: &Verdict) -> Properties {
         let accepted = verdict.accepted();
-        let pairs = verdict.pairs().unwrap_or_default();
-        let named = !pairs.iter().any(Properties::unnamed);
+        let named = verdict.pairs().is_some_and(|pairs| !pairs.iter().any(Properties::unnamed));
         let origins = verdict
             .origin_properties()
             .is_some_and(|origins| origins.one_answer.is_ok() && origins.two_ways.is_ok() && origins.node_images.is_ok());
         let nodes = verdict.node_map().is_some_and(|map| map.one_to_one().is_ok());
         let view = verdict.view_lines().filter(|_| accepted);
-        Properties([
-            ("named", accepted && named),
-            ("origins", accepted && origins),
-            ("nodes", accepted && nodes),
-            ("lines", view.as_ref().is_some_and(crate::ViewLines::complete)),
-            ("view-statements", view.as_ref().is_some_and(crate::ViewLines::statements_complete)),
-            ("map-full", accepted && verdict.map_count().is_some_and(|map| map.full())),
+        Properties::from_holds([
+            accepted && named,
+            accepted && origins,
+            accepted && nodes,
+            view.as_ref().is_some_and(crate::ViewLines::complete),
+            view.as_ref().is_some_and(crate::ViewLines::statements_complete),
+            accepted && verdict.map_count().is_some_and(|map| map.full()),
         ])
+    }
+
+    /// The properties with these values, in the order of the result line.
+    pub(crate) fn from_holds(holds: [bool; 6]) -> Properties {
+        let mut values = holds.into_iter();
+        Properties(PROPERTIES.map(|(name, _)| (name, values.next().unwrap_or_default())))
+    }
+
+    /// The first property that a pass needs and that does not hold.
+    pub(crate) fn failure(&self) -> Option<&'static str> {
+        let mut needed = PROPERTIES.iter().zip(&self.0);
+        needed.find(|((_, needs), (_, holds))| *needs && !holds).map(|(_, (name, _))| *name)
     }
 
     /// True for a pair that is not kept and that no statement writes, removes, or carries.
     fn unnamed(pair: &Pair) -> bool {
         pair.kind != Kind::Kept && pair.statements.iter().all(|statement| statement.number == 0)
-    }
-
-    fn holds(&self, name: &str) -> bool {
-        self.0.iter().any(|(property, holds)| *property == name && *holds)
     }
 
     /// The fields `NAME=yes` or `NAME=no` of the result line.
@@ -401,14 +504,36 @@ impl Properties {
         }
         let folds = [ViewFold::Removed, ViewFold::Carried, ViewFold::Large];
         let texts: Option<Vec<String>> = folds.into_iter().map(|fold| verdict.review_with(fold)).collect();
-        texts.map_or_else(
-            || "-".to_string(),
-            |texts| {
-                let mut hasher = DefaultHasher::new();
-                texts.hash(&mut hasher);
-                format!("{:016x}", hasher.finish())
-            },
+        texts.map_or_else(|| "-".to_string(), |texts| Fnv1a::texts(&texts))
+    }
+}
+
+impl Fnv1a {
+    /// The offset basis of FNV-1a with 64 bits.
+    pub(crate) fn start() -> Fnv1a {
+        Fnv1a(0xcbf2_9ce4_8422_2325)
+    }
+
+    /// The hash after each byte of `bytes`. The product wraps modulo 2^64: that is the
+    /// definition of the hash.
+    pub(crate) fn add(self, bytes: &[u8]) -> Fnv1a {
+        Fnv1a(
+            bytes
+                .iter()
+                .fold(self.0, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)),
         )
+    }
+
+    pub(crate) fn value(self) -> u64 {
+        self.0
+    }
+
+    /// The digest of texts in hexadecimal, with 16 digits. The byte 0xFF follows each text: it
+    /// is never a byte of UTF-8, so two lists of texts with the same bytes in another split
+    /// have another digest.
+    pub(crate) fn texts(texts: &[String]) -> String {
+        let hash = texts.iter().fold(Fnv1a::start(), |hash, text| hash.add(text.as_bytes()).add(&[0xff]));
+        format!("{:016x}", hash.value())
     }
 }
 
