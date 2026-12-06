@@ -103,8 +103,8 @@ step "Add 2 in next."
   in fn next
     [1] replace { 1 } => { 2 }
         src/lib.rs:31 -> 31 impl DataContainer<Id, D, S> > fn next
-        -   31  n + 1
-        +   31  n + 2
+        -   31  n + [-1-]
+        +   31  n + {+2+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

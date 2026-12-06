@@ -51,10 +51,10 @@ step "Put the sum in the call."
 step "Put the sum in the call."
   [1] inline let s
       - src/lib.rs:2 fn total
-      -    2  let s = a * 3 + b;
+      -    2  [-let s =-] a * 3 + b[-;-]
       src/lib.rs:3 -> 2 fn total
-      -    3  keep(s)
-      +    2  keep(a * 3 + b)
+      -    3  keep([-s-])
+           2  keep(a * 3 + b)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

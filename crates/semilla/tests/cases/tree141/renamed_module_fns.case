@@ -72,8 +72,8 @@ step "The module b is c."
 step "The module b is c."
   [1] rename b => c
       src/lib.rs:10-17 mod b -> src/lib.rs:10-17 mod c
-      -   10  pub mod b {
-      +   10  pub mod c {
+      -   10  pub mod [-b-] {
+      +   10  pub mod {+c+} {
           11      pub fn x(v: &[u8]) -> usize {
           12          v.len()
 === command semilla verify

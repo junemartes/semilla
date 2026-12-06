@@ -132,33 +132,33 @@ step "A gauge adds two, the ticks go down by two, and three helpers are private.
   in impl {  From<u32> for Gauge  }
     [1] replace { x as u64 + 1 } => { x as u64 + 2 }
         src/lib.rs:7 -> 7 impl From<u32> for Gauge > fn from
-        -    7  Gauge { level: x as u64 + 1 }
-        +    7  Gauge { level: x as u64 + 2 }
+        -    7  Gauge { level: [-x as u64 + 1-] }
+        +    7  Gauge { level: {+x as u64 + 2+} }
   in impl {  Iterator for Ticks  }
     [2] replace { checked_sub(1) } => { checked_sub(2) }
         src/lib.rs:18 -> 18 impl Iterator for Ticks > fn next
-        -   18  self.left = self.left.checked_sub(1)?;
-        +   18  self.left = self.left.checked_sub(2)?;
+        -   18  self.left = self.left.[-checked_sub(1)-]?;
+        +   18  self.left = self.left.{+checked_sub(2)+}?;
   in fn total
     [3] remove { pub(crate) }
         src/lib.rs:23-25 -> 23-25 fn total
-        -   23  pub(crate) fn total(x: u32) -> u64 {
-        +   23  fn total(x: u32) -> u64 {
+        -   23  [-pub(crate)-] fn total(x: u32) -> u64 {
+            23  fn total(x: u32) -> u64 {
             24      u64::from(x) * 2
             25  }
         note: one shape: statement 3 (intent line 4): 3 statements of this step (intent lines 4, 5, 6) have one shape: one `rewrite` with holes can say them: `remove { pub(crate) }`; the sites: old src/lib.rs:23, old src/lib.rs:27, old src/lib.rs:35
   in fn count
     [4] remove { pub(crate) }
         src/lib.rs:27-33 -> 27-33 fn count
-        -   27  pub(crate) fn count(n: u32) -> u32 {
-        +   27  fn count(n: u32) -> u32 {
+        -   27  [-pub(crate)-] fn count(n: u32) -> u32 {
+            27  fn count(n: u32) -> u32 {
             28      let mut s = 0;
             29      for i in 0..n {
   in fn direct
     [5] remove { pub(crate) }
         src/lib.rs:35-37 -> 35-37 fn direct
-        -   35  pub(crate) fn direct(x: u32) -> u64 {
-        +   35  fn direct(x: u32) -> u64 {
+        -   35  [-pub(crate)-] fn direct(x: u32) -> u64 {
+            35  fn direct(x: u32) -> u64 {
             36      Gauge::from(x).level
             37  }
 === command semilla verify

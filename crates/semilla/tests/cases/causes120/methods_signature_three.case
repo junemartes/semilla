@@ -79,14 +79,14 @@ step "The methods of Tool take the tool by value."
 step "The methods of Tool take the tool by value."
   [1] rewrite { &self } => { self }
       src/lib.rs:7 -> 7 impl Tool > fn a
-      -    7  pub fn a(&self) -> u32 {
-      +    7  pub fn a(self) -> u32 {
+      -    7  pub fn a([-&self-]) -> u32 {
+      +    7  pub fn a({+self+}) -> u32 {
       src/lib.rs:11 -> 11 impl Tool > fn b
-      -   11  pub fn b(&self) -> u32 {
-      +   11  pub fn b(self) -> u32 {
+      -   11  pub fn b([-&self-]) -> u32 {
+      +   11  pub fn b({+self+}) -> u32 {
       src/lib.rs:15 -> 15 impl Tool > fn c
-      -   15  pub fn c(&self) -> u32 {
-      +   15  pub fn c(self) -> u32 {
+      -   15  pub fn c([-&self-]) -> u32 {
+      +   15  pub fn c({+self+}) -> u32 {
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

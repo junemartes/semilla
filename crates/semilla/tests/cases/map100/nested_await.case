@@ -53,8 +53,7 @@ step "Fetch two times."
 step "Fetch two times."
   [1] wrap { fetch(a).await } => { fetch(…).await }
       src/lib.rs:6 -> 6 fn sum
-      -    6  fetch(a).await + 1
-      +    6  fetch(fetch(a).await).await + 1
+      +    6  {+fetch(+}fetch(a).await{+).await+} + 1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -52,14 +52,14 @@ step "Call the type Food a meal."
 step "Call the type Food a meal."
   [1] rename Food => Meal
       src/lib.rs:2 struct Food -> src/lib.rs:2 struct Meal
-      -    2  pub struct Food;
-      +    2  pub struct Meal;
+      -    2  pub struct [-Food-];
+      +    2  pub struct {+Meal+};
       src/lib.rs:3 impl Tax for Food -> src/lib.rs:3 impl Tax for Meal
-      -    3  impl Tax for Food { fn rate(&self) -> u32 { 5 } }
-      +    3  impl Tax for Meal { fn rate(&self) -> u32 { 5 } }
+      -    3  impl Tax for [-Food-] { fn rate(&self) -> u32 { 5 } }
+      +    3  impl Tax for {+Meal+} { fn rate(&self) -> u32 { 5 } }
       src/lib.rs:6 -> 6 fn price
-      -    6  let item = Food;
-      +    6  let item = Meal;
+      -    6  let item = [-Food-];
+      +    6  let item = {+Meal+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

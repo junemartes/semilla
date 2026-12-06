@@ -44,8 +44,8 @@ step "Halve the weight from 3 up."
 step "Halve the weight from 3 up."
   [1] replace { w > 3 } => { w >= 3 }
       src/lib.rs:2 -> 2 fn tax
-      -    2  if w > 3 { w / 2 } else { w }
-      +    2  if w >= 3 { w / 2 } else { w }
+      -    2  if [-w > 3-] { w / 2 } else { w }
+      +    2  if {+w >= 3+} { w / 2 } else { w }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

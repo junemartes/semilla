@@ -137,61 +137,60 @@ step "Move the methods of Cart into the new trait Basket, with tax and price."
       +   18  }
   [2] replace { impl $keep1 } => { impl Basket for $keep1 }
       src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
-      -   13  impl Cart {
-      -   15          self.items.iter().map(|n| price(*n)).sum()
-      +   20  impl Basket for Cart {
-      +   21      fn total(&self) -> u32 {
+      -   13  [-impl-] Cart {
+      +   20  {+impl Basket for+} Cart {
+          21      fn total(&self) -> u32 {
           22          let sum: u32 = self.items.iter().map(|n| price(*n)).sum();
           23          sum + tax(sum)
           24      }
           25  
-      -   19          self.items.len()
-      +   26      fn count(&self) -> usize {
+          26      fn count(&self) -> usize {
           27          if self.items.is_empty() { 0 } else { self.items.len() }
           28      }
           29  
-      +   30      fn first(&self) -> u32 {
+          30      fn first(&self) -> u32 {
           31          match self.items.first() {
           32              Some(n) => price(*n),
              …
           35      }
           36  
-      +   37      fn last(&self) -> u32 {
+          37      fn last(&self) -> u32 {
           38          tax(self.items.iter().copied().max().unwrap_or(0))
           39      }
   in impl {  Cart  }
     [3] rewrite { pub } => { }
         src/lib.rs:14-16 impl Cart > fn total -> src/lib.rs:21-24 impl Basket for Cart > fn total
-        -   14  pub fn total(&self) -> u32 {
+        -   14  [-pub-] fn total(&self) -> u32 {
             21  fn total(&self) -> u32 {
             22      let sum: u32 = self.items.iter().map(|n| price(*n)).sum();
             23      sum + tax(sum)
         src/lib.rs:18-20 impl Cart > fn count -> src/lib.rs:26-28 impl Basket for Cart > fn count
-        -   18  pub fn count(&self) -> usize {
+        -   18  [-pub-] fn count(&self) -> usize {
             26  fn count(&self) -> usize {
             27      if self.items.is_empty() { 0 } else { self.items.len() }
             28  }
         src/lib.rs:22-24 impl Cart > fn first -> src/lib.rs:30-35 impl Basket for Cart > fn first
-        -   22  pub fn first(&self) -> u32 {
+        -   22  [-pub-] fn first(&self) -> u32 {
             30  fn first(&self) -> u32 {
             31      match self.items.first() {
             32          Some(n) => price(*n),
         src/lib.rs:26-28 impl Cart > fn last -> src/lib.rs:37-39 impl Basket for Cart > fn last
-        -   26  pub fn last(&self) -> u32 {
+        -   26  [-pub-] fn last(&self) -> u32 {
             37  fn last(&self) -> u32 {
             38      tax(self.items.iter().copied().max().unwrap_or(0))
             39  }
     in fn total
       [4] wrap { self.items.iter() … () } => { let sum: u32 = … ; }
           src/lib.rs:15 impl Cart > fn total -> src/lib.rs:22 impl Basket for Cart > fn total
-          +   22  let sum: u32 = self.items.iter().map(|n| price(*n)).sum();
+          +   22  {+let sum: u32 =+} self.items.iter().map(|n| price(*n)).sum(){+;+}
       [5] add { sum + tax(sum) } after { self.items.iter() … () }
           + src/lib.rs:23 impl Basket for Cart > fn total
           +   23  sum + tax(sum)
     in fn count
       [6] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }
           + src/lib.rs:27 impl Basket for Cart > fn count
-          +   27  if self.items.is_empty() { 0 } else { self.items.len() }
+          +   27  {+if self.items.is_empty() { 0 } else {+} self.items.len() {+}+}
+          moved src/lib.rs:19 impl Cart > fn count -> src/lib.rs:27 impl Basket for Cart > fn count
     in fn first
       [7] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first() { Some(n) =>
           price(*n), None => 0, } }

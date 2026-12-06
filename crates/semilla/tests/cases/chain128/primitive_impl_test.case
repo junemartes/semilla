@@ -106,12 +106,12 @@ step "Keep the code of the char in a local value, and move the limit of a width 
         +    7  let code = c as u32;
     [2] replace { (c as u32) < 10 } => { code < 20 }
         src/lib.rs:7 -> 8-12 fn lookup
-        -    7  if (c as u32) < 10 { 1 } else { 2 }
-        +    8  if code < 20 {
-        +    9      1
-        +   10  } else {
-        +   11      2
-        +   12  }
+        -    7  if [-(c as u32) < 10-] { 1 } else { 2 }
+        +    8  if {+code < 20+} {
+             9      1
+            10  } else {
+            11      2
+            12  }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

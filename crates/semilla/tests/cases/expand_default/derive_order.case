@@ -49,8 +49,8 @@ step "Debug is the last derive of Point."
 step "Debug is the last derive of Point."
   [1] move { Debug } to after { PartialEq }
       src/lib.rs:1 -> 1 struct Point
-      -    1  #[derive(Debug, Clone, PartialEq)]
-      +    1  #[derive(Clone, PartialEq, Debug)]
+      -    1  #[derive(Debug[-,-] Clone, PartialEq)]
+      +    1  #[derive(Clone, PartialEq{+,+} Debug)]
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

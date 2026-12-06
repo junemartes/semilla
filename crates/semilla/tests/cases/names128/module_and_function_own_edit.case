@@ -54,8 +54,8 @@ step "Add two to the read value."
   in fn gauge
     [1] replace { 1 } => { 2 }
         src/lib.rs:8 -> 8 fn gauge
-        -    8  gauge::read() + 1
-        +    8  gauge::read() + 2
+        -    8  gauge::read() + [-1-]
+        +    8  gauge::read() + {+2+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

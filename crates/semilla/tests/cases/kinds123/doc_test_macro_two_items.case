@@ -75,16 +75,16 @@ step "Cast the values in the doc examples of the macro."
       src/lib.rs:1-17 -> 1-17 macro pair
            4  ///
            5  /// ```
-      -    6  /// let _ = depot::Tank;
-      +    6  /// let _ = depot::Tank as _;
+      -    6  /// let _ = [-depot::Tank;-]
+      +    6  /// let _ = {+depot::Tank as _;+}
            7  /// ```
            8  pub struct $first;
   [2] text "depot::Pipe;" => "depot::Pipe as _;"
       src/lib.rs:1-17 -> 1-17 macro pair
           11  ///
           12  /// ```
-      -   13  /// let _ = depot::Pipe;
-      +   13  /// let _ = depot::Pipe as _;
+      -   13  /// let _ = [-depot::Pipe;-]
+      +   13  /// let _ = {+depot::Pipe as _;+}
           14  /// ```
           15  pub struct $second;
 === command semilla verify

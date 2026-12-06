@@ -52,8 +52,8 @@ step "The text of A names b."
   [1] replace { "macro_rules! a" } => { "macro_rules! b" }
       src/lib.rs:5-7 item `table!( A = "macro_rules! a" …` -> src/lib.rs:5-7 item `table!( A = "macro_rules! b" …`
            5  table!(
-      -    6      A = "macro_rules! a",
-      +    6      A = "macro_rules! b",
+      -    6      A = [-"macro_rules! a"-],
+      +    6      A = {+"macro_rules! b"+},
            7  );
 === command semilla verify
 exit: 0

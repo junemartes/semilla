@@ -55,13 +55,13 @@ step "Call it load."
 step "Call it load."
   [1] rename fetch => load
       src/lib.rs:3-5 fn fetch -> src/lib.rs:3-5 fn load
-      -    3  pub fn fetch(a: u32) -> u32 {
-      +    3  pub fn load(a: u32) -> u32 {
+      -    3  pub fn [-fetch-](a: u32) -> u32 {
+      +    3  pub fn {+load+}(a: u32) -> u32 {
            4      a + 1
            5  }
       src/util.rs:2 -> 2 fn twice
-      -    2  crate::fetch(a) * 2
-      +    2  crate::load(a) * 2
+      -    2  crate::[-fetch-](a) * 2
+      +    2  crate::{+load+}(a) * 2
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -44,8 +44,8 @@ step "Start from b times three."
 step "Start from b times three."
   [1] replace { a * 2 } => { b * 3 }
       src/lib.rs:2 -> 2 fn total
-      -    2  let x = a * 2;
-      +    2  let x = b * 3;
+      -    2  let x = [-a * 2-];
+      +    2  let x = {+b * 3+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

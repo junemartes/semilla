@@ -93,8 +93,8 @@ step "Import the trait `First` by its re-export."
 step "Import the trait `First` by its re-export."
   [1] replace { use crate::seq::$keep1; } => { use crate::again::$keep1; }
       src/lib.rs:27 -> 27 fn f
-      -   27  use crate::seq::First;
-      +   27  use crate::again::First;
+      -   27  [-use crate::seq::-]First[-;-]
+      +   27  {+use crate::again::+}First{+;+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

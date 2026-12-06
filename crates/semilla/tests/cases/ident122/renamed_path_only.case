@@ -77,25 +77,25 @@ step "Rename the error type to NewError."
   [1] rename OldError => NewError
       src/lib.rs:1-5 enum OldError -> src/lib.rs:1-5 enum NewError
            1  #[derive(Debug, PartialEq)]
-      -    2  pub enum OldError {
-      +    2  pub enum NewError {
+      -    2  pub enum [-OldError-] {
+      +    2  pub enum {+NewError+} {
            3      Empty,
            4      Long,
       src/lib.rs:7-15 -> 7-15 fn check
-      -    7  pub fn check(s: &str) -> Result<(), OldError> {
-      +    7  pub fn check(s: &str) -> Result<(), NewError> {
+      -    7  pub fn check(s: &str) -> Result<(), [-OldError-]> {
+      +    7  pub fn check(s: &str) -> Result<(), {+NewError+}> {
            8      if s.is_empty() {
-      -    9          return Err(OldError::Empty);
-      +    9          return Err(NewError::Empty);
+      -    9          return Err([-OldError-]::Empty);
+      +    9          return Err({+NewError+}::Empty);
           10      }
           11      if s.len() > 8 {
-      -   12          return Err(OldError::Long);
-      +   12          return Err(NewError::Long);
+      -   12          return Err([-OldError-]::Long);
+      +   12          return Err({+NewError+}::Long);
           13      }
           14      Ok(())
       src/lib.rs:18 -> 18 fn code
-      -   18  let e = if long { OldError::Long } else { OldError::Empty };
-      +   18  let e = if long { NewError::Long } else { NewError::Empty };
+      -   18  let e = if long { [-OldError-]::Long } else { [-OldError-]::Empty };
+      +   18  let e = if long { {+NewError+}::Long } else { {+NewError+}::Empty };
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

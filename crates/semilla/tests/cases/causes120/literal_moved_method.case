@@ -69,14 +69,14 @@ step "The impl of Tool goes into the module ops, and b adds 2."
   in impl {  Tool  }
     [2] replace { Tool } => { super::Tool }
         src/lib.rs:5-9 impl Tool -> src/lib.rs:6-10 mod ops > impl super::Tool
-        -    5  impl Tool {
-        +    6      impl super::Tool {
+        -    5  impl [-Tool-] {
+        +    6      impl {+super::Tool+} {
              7          pub fn b(&self) -> u32 {
              8              self.n.wrapping_add(2)
     [3] replace { 1 } => { 2 }
         src/lib.rs:7 impl Tool > fn b -> src/lib.rs:8 mod ops > impl super::Tool > fn b
-        -    7  self.n.wrapping_add(1)
-        +    8      self.n.wrapping_add(2)
+        -    7  self.n.wrapping_add([-1-])
+        +    8      self.n.wrapping_add({+2+})
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -51,8 +51,8 @@ step "Pick a when the two values are equal."
 step "Pick a when the two values are equal."
   [1] replace { a > b } => { a >= b }
       src/lib.rs:2-6 -> 2-6 fn pick
-      -    2  if a > b {
-      +    2  if a >= b {
+      -    2  if [-a > b-] {
+      +    2  if {+a >= b+} {
            3      a
            4  } else {
 === command semilla verify

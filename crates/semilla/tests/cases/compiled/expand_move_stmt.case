@@ -42,8 +42,7 @@ step "Push b first."
 step "Push b first."
   [1] move { $$b.push(2); } to before { $$a.push(1); }
       src/lib.rs:1 -> 1 macro log2
-      -    1  macro_rules! log2 { ($a:expr, $b:expr) => { $a.push(1); $b.push(2); $a.push(3); } }
-      +    1  macro_rules! log2 { ($a:expr, $b:expr) => { $b.push(2); $a.push(1); $a.push(3); } }
+           1  macro_rules! log2 { ($a:expr, $b:expr) => { $b.push(2); $a.push(1); $a.push(3); } }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

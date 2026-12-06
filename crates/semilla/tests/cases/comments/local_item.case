@@ -85,8 +85,8 @@ step "Remove the lower limit of the price and raise the fee part."
            6  }
   [2] replace { max(min(x, 100), 1) } => { min(x, 100) }
       src/lib.rs:7 -> 5 fn price
-      -    7  max(min(x, 100), 1) + x / 10
-      +    5  min(x, 100) + x / 10
+      -    7  [-max(min(x, 100), 1)-] + x / 10
+      +    5  {+min(x, 100)+} + x / 10
   in fn part
     [3] replace { x / 10 } => { x / 5 }
         src/lib.rs:13 -> 11 fn fee > fn part

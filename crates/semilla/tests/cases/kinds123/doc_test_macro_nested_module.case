@@ -63,8 +63,8 @@ step "Use 2 in the doc example of the macro."
       src/lib.rs:1-12 -> 1-12 macro gauge
            5  ///
            6  /// ```
-      -    7  /// let _ = 1;
-      +    7  /// let _ = 2;
+      -    7  /// [-let _ = 1;-]
+      +    7  /// {+let _ = 2;+}
            8  /// ```
            9  pub fn level() {}
 === command semilla verify

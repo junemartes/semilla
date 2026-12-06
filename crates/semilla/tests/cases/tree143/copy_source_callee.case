@@ -78,10 +78,8 @@ step "Step adds two."
 step "A copy of plain that multiplies by four."
   [2] copy mod plain to twice {
       copied src/lib.rs:5-9 mod plain -> src/lib.rs:11-15 mod twice
-      -    5  pub mod plain {
-      +   11  pub mod twice {
+      +   11  pub mod {+twice+} {
           12      pub fn total(x: u32) -> u32 {
-      -    7          crate::step(x) * 2
           13          crate::step(x) * 4
           14      }
       [3] replace { crate::step(x) * 2 } => { crate::step(x) * 4 }

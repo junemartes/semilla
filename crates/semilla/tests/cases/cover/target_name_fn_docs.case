@@ -75,8 +75,8 @@ step "Change the doc of the function larger."
   file "src/list.rs"
     [1] text "The larger one." => "The largest one."
         src/list.rs:10 -> 10 fn larger
-        -   10  /// The larger one.
-        +   10  /// The largest one.
+        -   10  /// [-The larger one.-]
+        +   10  /// {+The largest one.+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

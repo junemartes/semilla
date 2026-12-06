@@ -85,14 +85,14 @@ step "The fn side adds 2. The callers name their local second."
       +    5  x.wrapping_add(2)
   [2] rename first => second
       src/lib.rs:15 -> 15 fn report
-      -   15  let first = a;
-      +   15  let second = a;
+      -   15  let [-first-] = a;
+      +   15  let {+second+} = a;
       src/lib.rs:16 -> 16 fn report
-      -   16  first == b
-      +   16  second == b
+      -   16  [-first-] == b
+      +   16  {+second+} == b
       src/lib.rs:20 -> 20 fn plain
-      -   20  let first = side(x);
-      +   20  let second = side(x);
+      -   20  let [-first-] = side(x);
+      +   20  let {+second+} = side(x);
       src/lib.rs:21 -> 21 fn plain
       -   21  first
       +   21  second

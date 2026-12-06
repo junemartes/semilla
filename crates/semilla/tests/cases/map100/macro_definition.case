@@ -52,8 +52,8 @@ step "Limit the value at the bottom too."
   [1] replace { else { $$v } } => { else if $$v < 2 { 2 } else { $$v } }
       src/lib.rs:1-3 -> 1-3 macro limit
            1  macro_rules! limit {
-      -    2      ($v:expr) => { if $v > 9 { 9 } else { $v } };
-      +    2      ($v:expr) => { if $v > 9 { 9 } else if $v < 2 { 2 } else { $v } };
+      -    2      ($v:expr) => { if $v > 9 { 9 } [-else { $v }-] };
+      +    2      ($v:expr) => { if $v > 9 { 9 } {+else if $v < 2 { 2 } else { $v }+} };
            3  }
 === command semilla verify
 exit: 0

@@ -45,8 +45,7 @@ step "The variant `Other` gets a character."
 step "The variant `Other` gets a character."
   [1] add { char }
       src/lib.rs:4 -> 4 enum Kind
-      -    4  Other(u8),
-      +    4  Other(u8, char),
+      +    4  Other(u8{+, char+}),
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

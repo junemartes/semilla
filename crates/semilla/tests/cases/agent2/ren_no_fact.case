@@ -132,21 +132,26 @@ flags: none
 contents:
 step "Rename the enum Mode to State and its variant Idle to Rest."
   [1] rename Mode => State  (changed -3 +3)
-  [2] rename Idle => Rest  (see [1])
+  [2] rename Idle => Rest  (shows -3 +3)
 
 step "Rename the enum Mode to State and its variant Idle to Rest."
   [1] rename Mode => State
       src/lib.rs:22 enum Mode -> src/lib.rs:22 enum State
-      -   22 [1][2]  pub enum Mode { Idle, Busy }
-      +   22 [1][2]  pub enum State { Rest, Busy }
+      -   22 [1][2]  pub enum [-Mode-] { Idle, Busy }
+      +   22 [1][2]  pub enum {+State+} { Rest, Busy }
       src/lib.rs:23 -> 23 fn mode_name
-      -   23 [1][2]  pub fn mode_name(m: &Mode) -> &'static str { match m { Mode::Idle => "idle", Mode::Busy => "busy" } }
-      +   23 [1][2]  pub fn mode_name(m: &State) -> &'static str { match m { State::Rest => "idle", State::Busy => "busy" } }
+      -   23 [1][2]  pub fn mode_name(m: &[-Mode-]) -> &'static str { match m { [-Mode-]::Idle => "idle", [-Mode-]::Busy => "busy" } }
+      +   23 [1][2]  pub fn mode_name(m: &{+State+}) -> &'static str { match m { {+State+}::Rest => "idle", {+State+}::Busy => "busy" } }
       src/lib.rs:24 -> 24 fn start
-      -   24 [1][2]  pub fn start() -> Mode { Mode::Idle }
-      +   24 [1][2]  pub fn start() -> State { State::Rest }
+      -   24 [1][2]  pub fn start() -> [-Mode-] { [-Mode-]::Idle }
+      +   24 [1][2]  pub fn start() -> {+State+} { {+State+}::Rest }
   [2] rename Idle => Rest
-      see [1]: src/lib.rs:22-24, old src/lib.rs:22-24
+      -   22 [1][2]  pub enum Mode { [-Idle-], Busy }
+      -   23 [1][2]  pub fn mode_name(m: &Mode) -> &'static str { match m { Mode::[-Idle-] => "idle", Mode::Busy => "busy" } }
+      -   24 [1][2]  pub fn start() -> Mode { Mode::[-Idle-] }
+      +   22 [1][2]  pub enum State { {+Rest+}, Busy }
+      +   23 [1][2]  pub fn mode_name(m: &State) -> &'static str { match m { State::{+Rest+} => "idle", State::Busy => "busy" } }
+      +   24 [1][2]  pub fn start() -> State { State::{+Rest+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -160,7 +165,7 @@ step 0  "the change"
   contents:
   step "Rename the enum Mode to State and its variant Idle to Rest."
     [1] rename Mode => State  (changed -3 +3)
-    [2] rename Idle => Rest  (see [1])
+    [2] rename Idle => Rest  (shows -3 +3)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 2 with equal compiled code, 0 with a compiled difference

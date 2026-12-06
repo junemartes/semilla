@@ -57,8 +57,7 @@ step "Charge one more unit in bill."
   in fn bill
     [1] wrap { n } => { ….wrapping_add(1) }
         src/lib.rs:9 -> 9 fn bill
-        -    9  pub fn bill(n: u32) -> u32 { charge(&Food, n) }
-        +    9  pub fn bill(n: u32) -> u32 { charge(&Food, n.wrapping_add(1)) }
+        +    9  pub fn bill(n: u32) -> u32 { charge(&Food, n{+.wrapping_add(1)+}) }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -44,8 +44,8 @@ step "Call `level` with 2 in the doc example."
 step "Call `level` with 2 in the doc example."
   [1] replace { "```\nlet _ = depot::level(1);\n```" } => { "```\nlet _ = depot::level(2);\n```" }
       src/lib.rs:1 -> 1 fn level
-      -    1  #[cfg_attr(all(), doc = "```\nlet _ = depot::level(1);\n```")]
-      +    1  #[cfg_attr(all(), doc = "```\nlet _ = depot::level(2);\n```")]
+      -    1  #[cfg_attr(all(), doc = [-"```\nlet _ = depot::level(1);\n```"-])]
+      +    1  #[cfg_attr(all(), doc = {+"```\nlet _ = depot::level(2);\n```"+})]
       ! a `cfg` condition changes: #[cfg_attr(all(), doc = "```\nlet _ = depot::level(1);\n```")] -> #[cfg_attr(all(), doc = "```\nlet _ = depot::level(2);\n```")] on src/lib.rs fn level
 === command semilla verify
 exit: 0

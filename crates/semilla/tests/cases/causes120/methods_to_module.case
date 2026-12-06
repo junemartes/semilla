@@ -88,8 +88,8 @@ step "The impl of Tool goes into the module ops."
   in impl {  Tool  }
     [2] replace { Tool } => { super::Tool }
         src/lib.rs:5-17 impl Tool -> src/lib.rs:6-18 mod ops > impl super::Tool
-        -    5  impl Tool {
-        +    6      impl super::Tool {
+        -    5  impl [-Tool-] {
+        +    6      impl {+super::Tool+} {
              7          pub fn a(&self) -> u32 {
              8              self.n
 === command semilla verify

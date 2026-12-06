@@ -117,8 +117,8 @@ step "The made function total_1 gets the name total."
           src/lib.rs:13-25 -> 13-25 macro make
               16      1
               17  }
-          -   18  pub fn total_1() -> u32 {
-          +   18  pub fn total() -> u32 {
+          -   18  pub fn [-total_1-]() -> u32 {
+          +   18  pub fn {+total+}() -> u32 {
               19      fn base() -> u32 {
               20          2
 
@@ -127,8 +127,8 @@ step "The limit of a shop is 4."
     in impl {  Rate for Shop  }
       [2] replace { 3 } => { 4 }
           src/lib.rs:7 -> 7 impl Rate for Shop > const LIMIT
-          -    7  const LIMIT: u32 = 3;
-          +    7  const LIMIT: u32 = 4;
+          -    7  const LIMIT: u32 = [-3-];
+          +    7  const LIMIT: u32 = {+4+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -75,7 +75,8 @@ step "Busy is the first mode."
 step "Busy is the first mode."
   [1] move { Busy } to before { Idle }
       moved src/lib.rs:1 enum Mode -> src/lib.rs:1 enum Mode
-           1  pub enum Mode { Busy, Idle, Done }
+      +    1  pub enum Mode { Busy{+,+} Idle, Done }
+      -    1  pub enum Mode { Idle, Busy[-,-] Done }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

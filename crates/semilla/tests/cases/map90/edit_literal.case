@@ -54,8 +54,8 @@ step "Multiply by three."
 step "Multiply by three."
   [1] replace { a * 2 } => { a * 3 }
       src/lib.rs:6 -> 6 fn total
-      -    6  let sum = keep(a * 2);
-      +    6  let sum = keep(a * 3);
+      -    6  let sum = keep([-a * 2-]);
+      +    6  let sum = keep({+a * 3+});
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

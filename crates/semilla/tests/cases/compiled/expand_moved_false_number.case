@@ -51,8 +51,8 @@ step "Make the value six, and document f."
   [1] replace { 5u32 } => { 6u32 }
       src/lib.rs:1-3 -> 1-3 macro m
            1  macro_rules! m {
-      -    2      () => { 5u32 };
-      +    2      () => { 6u32 };
+      -    2      () => { [-5u32-] };
+      +    2      () => { {+6u32+} };
            3  }
   [2] doc fn f
       + src/lib.rs:5 fn f

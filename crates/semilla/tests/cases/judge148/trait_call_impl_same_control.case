@@ -127,23 +127,23 @@ step "Three helpers are private."
   in fn total
     [1] remove { pub(crate) }
         src/lib.rs:23-25 -> 23-25 fn total
-        -   23  pub(crate) fn total(x: u32) -> u64 {
-        +   23  fn total(x: u32) -> u64 {
+        -   23  [-pub(crate)-] fn total(x: u32) -> u64 {
+            23  fn total(x: u32) -> u64 {
             24      u64::from(x) * 2
             25  }
         note: one shape: statement 1 (intent line 2): 3 statements of this step (intent lines 2, 3, 4) have one shape: one `rewrite` with holes can say them: `remove { pub(crate) }`; the sites: old src/lib.rs:23, old src/lib.rs:27, old src/lib.rs:35
   in fn count
     [2] remove { pub(crate) }
         src/lib.rs:27-33 -> 27-33 fn count
-        -   27  pub(crate) fn count(n: u32) -> u32 {
-        +   27  fn count(n: u32) -> u32 {
+        -   27  [-pub(crate)-] fn count(n: u32) -> u32 {
+            27  fn count(n: u32) -> u32 {
             28      let mut s = 0;
             29      for i in 0..n {
   in fn direct
     [3] remove { pub(crate) }
         src/lib.rs:35-37 -> 35-37 fn direct
-        -   35  pub(crate) fn direct(x: u32) -> u64 {
-        +   35  fn direct(x: u32) -> u64 {
+        -   35  [-pub(crate)-] fn direct(x: u32) -> u64 {
+            35  fn direct(x: u32) -> u64 {
             36      Gauge::from(x).level
             37  }
 === command semilla verify

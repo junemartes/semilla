@@ -87,17 +87,17 @@ step "Each check keeps the result in r first."
       [1] rewrite { assert_eq!(pick($..a).unwrap_err(), $..e); } => { let r = pick($..a);
           assert_eq!(r.unwrap_err(), $..e); }
           src/lib.rs:11 -> 11-12 fn check
-          -   11  assert_eq!(pick(&xs, |x| x.1).unwrap_err(), ());
-          +   11  let r = pick(&xs, |x| x.1);
-          +   12  assert_eq!(r.unwrap_err(), ());
+          -   11  [-assert_eq!(pick(-]&xs, |x| x.1[-).unwrap_err(),-] ()[-);-]
+          +   11  {+let r = pick(+}&xs, |x| x.1{+);+}
+          +   12  {+assert_eq!(r.unwrap_err(),+} (){+);+}
           src/lib.rs:16 -> 17-18 fn check
-          -   16  assert_eq!(pick(&xs, |x| x.1 - 1).unwrap_err(), ());
-          +   17  let r = pick(&xs, |x| x.1 - 1);
-          +   18  assert_eq!(r.unwrap_err(), ());
+          -   16  [-assert_eq!(pick(-]&xs, |x| x.1 - 1[-).unwrap_err(),-] ()[-);-]
+          +   17  {+let r = pick(+}&xs, |x| x.1 - 1{+);+}
+          +   18  {+assert_eq!(r.unwrap_err(),+} (){+);+}
       [2] replace { assert!(pick($..a).is_ok()); } => { let r = pick($..a); assert!(r.is_ok()); }
           src/lib.rs:17 -> 19 fn check
-          -   17  assert!(pick(&xs, |x| x.1 * 2).is_ok());
-          +   19  let r = pick(&xs, |x| x.1 * 2);
+          -   17  [-assert!(pick(-]&xs, |x| x.1 * 2[-).is_ok());-]
+          +   19  {+let r = pick(+}&xs, |x| x.1 * 2{+);+}
           + src/lib.rs:20 fn check
           +   20  assert!(r.is_ok());
           note: pasted code: statement 2 (intent line 5): the new side writes 10 of its 17 tokens again from its old side (58 %); the longest run (6 tokens, old line 17, new src/lib.rs:20) is `.is_ok());`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes

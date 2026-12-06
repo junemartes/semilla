@@ -101,18 +101,18 @@ step "Change the numbers of the three methods of the cart."
   in fn total
     [1] replace { 1 } => { 2 }
         shop/src/lib.rs:8 -> 8 impl Cart > fn total
-        -    8  self.sum + 1
-        +    8  self.sum + 2
+        -    8  self.sum + [-1-]
+        +    8  self.sum + {+2+}
   in fn half
     [2] replace { 2 } => { 3 }
         shop/src/lib.rs:12 -> 12 impl Cart > fn half
-        -   12  self.sum / 2
-        +   12  self.sum / 3
+        -   12  self.sum / [-2-]
+        +   12  self.sum / {+3+}
   in fn double
     [3] replace { 2 } => { 4 }
         shop/src/lib.rs:16 -> 16 impl Cart > fn double
-        -   16  self.sum * 2
-        +   16  self.sum * 4
+        -   16  self.sum * [-2-]
+        +   16  self.sum * {+4+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

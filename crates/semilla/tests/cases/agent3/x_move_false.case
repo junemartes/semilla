@@ -141,13 +141,13 @@ step "Move limit into the module stock, and raise the limit from 10 to 11."
   [1] move { pub fn limit() -> u32 { 10 } } to after { pub struct Bin(pub u32); } {
       [2] replace { 10 } => { 11 }
           src/lib.rs:25 fn limit -> src/lib.rs:18 mod stock > fn limit
-          -   25  pub fn limit() -> u32 { 10 }
-          +   18      pub fn limit() -> u32 { 11 }
+          -   25  pub fn limit() -> u32 { [-10-] }
+          +   18      pub fn limit() -> u32 { {+11+} }
   in fn uses_limit
     [3] rewrite { limit() } => { stock::limit() }
         src/lib.rs:26 -> 27 fn uses_limit
-        -   26  pub fn uses_limit() -> u32 { limit() + limit() }
-        +   27  pub fn uses_limit() -> u32 { stock::limit() + stock::limit() }
+        -   26  pub fn uses_limit() -> u32 { [-limit()-] + [-limit()-] }
+        +   27  pub fn uses_limit() -> u32 { {+stock::limit()+} + {+stock::limit()+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

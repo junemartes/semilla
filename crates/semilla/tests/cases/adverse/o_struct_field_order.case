@@ -44,7 +44,7 @@ step "Put the field `b` before `a`, so the C layout changes."
 step "Put the field `b` before `a`, so the C layout changes."
   [1] move { pub b: u32 } to before { pub a: u8 }
       moved src/lib.rs:4 struct P -> src/lib.rs:3 struct P
-           3  pub b: u32,
+      +    3  pub b: u32{+,+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

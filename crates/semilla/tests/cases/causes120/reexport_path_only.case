@@ -68,8 +68,8 @@ step "The crate root exports base, and outer uses that path."
       +    7  pub use inner::base;
   [2] replace { use crate::inner::$keep1; } => { use crate::$keep1; }
       src/lib.rs:8 -> 10 mod outer
-      -    8  use crate::inner::base;
-      +   10  use crate::base;
+      -    8  [-use crate::inner::-]base[-;-]
+      +   10  {+use crate::+}base{+;+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -65,8 +65,8 @@ step "The arm adds 20, and `total` gets the new name `sum`."
              5  }
   [2] rename fn total => sum
       src/lib.rs:7-9 fn total -> src/lib.rs:7-9 fn sum
-      -    7  pub fn total() -> u32 {
-      +    7  pub fn sum() -> u32 {
+      -    7  pub fn [-total-]() -> u32 {
+      +    7  pub fn {+sum+}() -> u32 {
            8      pick!(1)
            9  }
 === command semilla expand --macros --step 0

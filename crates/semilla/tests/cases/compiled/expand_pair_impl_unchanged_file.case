@@ -85,12 +85,12 @@ step "Raise the fee to 2, and give the cost with no fee."
   in macro fee
     [1] replace { 1 } => { 2 }
         src/lib.rs:1 -> 1 macro fee
-        -    1  macro_rules! fee { ($v:expr) => { $v + 1 } }
-        +    1  macro_rules! fee { ($v:expr) => { $v + 2 } }
+        -    1  macro_rules! fee { ($v:expr) => { $v + [-1-] } }
+        +    1  macro_rules! fee { ($v:expr) => { $v + {+2+} } }
   [2] replace { fee!(5) } => { 5 }
       src/lib.rs:7 -> 7 fn cost
-      -    7  pub fn cost() -> u32 { fee!(5) }
-      +    7  pub fn cost() -> u32 { 5 }
+      -    7  pub fn cost() -> u32 { [-fee!(5)-] }
+      +    7  pub fn cost() -> u32 { {+5+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

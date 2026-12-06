@@ -55,10 +55,12 @@ step "The table call ends with a semicolon."
   in fn make
     [1] replace { table! { A = 1, } } => { table! { A = 1, }; }
         src/lib.rs:6-8 -> 6-8 fn make
-             6  table! {
-             7      A = 1,
+        +    6  table! {
+        +    7      A = 1,
         -    8  }
         +    8  };
+        -    6  table! {
+        -    7      A = 1,
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

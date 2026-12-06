@@ -88,8 +88,8 @@ step "Add the bench extra, and write the base as 1 + 0."
   in macro base
     [1] replace { 1 } => { 1 + 0 }
         src/lib.rs:1 -> 1 macro base
-        -    1  macro_rules! base { () => { 1 } }
-        +    1  macro_rules! base { () => { 1 + 0 } }
+        -    1  macro_rules! base { () => { [-1-] } }
+        +    1  macro_rules! base { () => { {+1 + 0+} } }
 [2] add file "benches/extra.rs"
     outline:
       macro ck  1-1

@@ -42,7 +42,7 @@ step "Swap the two fields of the tuple struct `T`."
 step "Swap the two fields of the tuple struct `T`."
   [1] move { pub u32 } to before { pub u8 }
       moved src/lib.rs:3 struct T -> src/lib.rs:2 struct T
-           2  pub u32,
+      +    2  pub u32{+,+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

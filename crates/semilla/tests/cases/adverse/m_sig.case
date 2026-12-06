@@ -74,8 +74,7 @@ step "Move the list module to `list/mod.rs` and add a `where` clause to `larger`
     [2] add { where u32: Copy, } after { pub fn larger(a: u32, b: u32) -> u32 }
         src/list.rs:10-14 fn larger -> src/list/mod.rs:10-14 fn larger
             10  /// The larger one.
-        -   11  pub fn larger(a: u32, b: u32) -> u32 {
-        +   11  pub fn larger(a: u32, b: u32) -> u32 where u32: Copy, {
+        +   11  pub fn larger(a: u32, b: u32) -> u32 {+where u32: Copy+}, {
             12      let m = max(a, b);
             13      m
 === command semilla verify

@@ -42,8 +42,8 @@ step "Mask with 2."
 step "Mask with 2."
   [1] replace { 1 } => { 2 }
       src/lib.rs:2 -> 2 fn mask
-      -    2  v ^ 1
-      +    2  v ^ 2
+      -    2  v ^ [-1-]
+      +    2  v ^ {+2+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

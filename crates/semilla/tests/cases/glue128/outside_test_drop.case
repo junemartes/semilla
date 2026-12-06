@@ -67,8 +67,7 @@ step "Opts gets an optional label."
       +    4  pub label: Option<String>,
   [2] add { label: None }
       src/lib.rs:8 -> 9 impl Opts > fn new
-      -    8  Opts { width, name: String::new() }
-      +    9  Opts { width, name: String::new(), label: None }
+      +    9  Opts { width, name: String::new(){+, label: None+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

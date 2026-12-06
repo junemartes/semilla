@@ -75,8 +75,8 @@ step "Move the list module to `list/mod.rs` and add a space in the string `S`."
 [1] file "src/list.rs" => "src/list/mod.rs" {
     [2] replace { "a b" } => { "a  b" }
         src/list.rs:15 const S -> src/list/mod.rs:15 const S
-        -   15  pub const S: &str = "a b";
-        +   15  pub const S: &str = "a  b";
+        -   15  pub const S: &str = [-"a b"-];
+        +   15  pub const S: &str = {+"a  b"+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

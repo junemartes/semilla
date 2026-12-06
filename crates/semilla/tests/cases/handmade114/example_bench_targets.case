@@ -82,12 +82,12 @@ step "The probe, the example, and the bench change their numbers."
       +    7  x + 2
   [2] replace { shop::fee(7) } => { shop::fee(8) }
       benches/load.rs:2 -> 2 fn main
-      -    2  let _ = shop::fee(7);
-      +    2  let _ = shop::fee(8);
+      -    2  let _ = [-shop::fee(7)-];
+      +    2  let _ = {+shop::fee(8)+};
   [3] replace { shop::fee(100) } => { shop::fee(200) }
       examples/demo.rs:2 -> 2 fn main
-      -    2  println!("{}", shop::fee(100));
-      +    2  println!("{}", shop::fee(200));
+      -    2  println!("{}", [-shop::fee(100)-]);
+      +    2  println!("{}", {+shop::fee(200)+});
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

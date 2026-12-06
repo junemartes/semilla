@@ -72,7 +72,7 @@ step "The field b comes first in Item."
 step "The field b comes first in Item."
   [1] move { pub b: u32 } to before { pub a: u8 }
       moved shop/src/lib.rs:4 struct Item -> shop/src/lib.rs:3 struct Item
-           3  pub b: u32,
+      +    3  pub b: u32{+,+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

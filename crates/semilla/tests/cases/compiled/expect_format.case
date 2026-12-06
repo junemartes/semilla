@@ -42,12 +42,12 @@ step "Fail on no value, and show the number."
 step "Fail on no value, and show the number."
   [1] replace { o.unwrap_or(0) } => { o.expect("none") }
       src/lib.rs:1 -> 1 fn first
-      -    1  pub fn first(o: Option<u32>) -> u32 { o.unwrap_or(0) }
-      +    1  pub fn first(o: Option<u32>) -> u32 { o.expect("none") }
+      -    1  pub fn first(o: Option<u32>) -> u32 { [-o.unwrap_or(0)-] }
+      +    1  pub fn first(o: Option<u32>) -> u32 { {+o.expect("none")+} }
   [2] replace { String::new() } => { format!("{x}") }
       src/lib.rs:2 -> 2 fn show
-      -    2  pub fn show(x: u32) -> String { String::new() }
-      +    2  pub fn show(x: u32) -> String { format!("{x}") }
+      -    2  pub fn show(x: u32) -> String { [-String::new()-] }
+      +    2  pub fn show(x: u32) -> String { {+format!("{x}")+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

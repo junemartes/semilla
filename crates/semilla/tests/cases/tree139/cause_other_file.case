@@ -61,8 +61,8 @@ step "Use 32 bits for the size."
     [1] replace { u16 } => { u32 }
         src/size.rs:1-4 -> 1-4 fn size
              1  #[inline(always)]
-        -    2  pub fn size() -> u16 {
-        +    2  pub fn size() -> u32 {
+        -    2  pub fn size() -> [-u16-] {
+        +    2  pub fn size() -> {+u32+} {
              3      4
              4  }
 === command semilla verify

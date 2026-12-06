@@ -93,13 +93,13 @@ step "Change the literal in the bench and the index in `first`."
   file "benches/list.rs"
     [1] replace { [1u32] } => { [2u32] }
         benches/list.rs:2 -> 2 fn main
-        -    2  let v = [1u32];
-        +    2  let v = [2u32];
+        -    2  let v = [-[1u32]-];
+        +    2  let v = {+[2u32]+};
   file "src/list.rs"
     [2] replace { v[0] } => { v[1] }
         src/list.rs:8 -> 8 fn first
-        -    8  pub fn first(v: &[u32]) -> u32 { v[0] }
-        +    8  pub fn first(v: &[u32]) -> u32 { v[1] }
+        -    8  pub fn first(v: &[u32]) -> u32 { [-v[0]-] }
+        +    8  pub fn first(v: &[u32]) -> u32 { {+v[1]+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -59,8 +59,8 @@ step "The limit is 4."
 step "The limit is 4."
   [1] replace { 3 } => { 4 }
       src/lib.rs:1 -> 1 const LIMIT
-      -    1  pub const LIMIT: u32 = 3;
-      +    1  pub const LIMIT: u32 = 4;
+      -    1  pub const LIMIT: u32 = [-3-];
+      +    1  pub const LIMIT: u32 = {+4+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

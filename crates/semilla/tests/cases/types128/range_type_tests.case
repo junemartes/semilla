@@ -165,17 +165,17 @@ step "Store the hour and the sub-second part as plain integers."
   [1] replace { Option<t::Hour> } => { Option<i8> }
       src/m/mod.rs:13-14 -> 13-14 struct B
           13  /// The hour.
-      -   14  hour: Option<t::Hour>,
-      +   14  hour: Option<i8>,
+      -   14  hour: [-Option<t::Hour>-],
+      +   14  hour: {+Option<i8>+},
   [2] replace { subsec: Option<t::Nanos> } => { subsec: Option<i32> }
       src/m/mod.rs:15-16 -> 15-16 struct B
           15  /// The sub-second part — in nanoseconds.
-      -   16  subsec: Option<t::Nanos>,
-      +   16  subsec: Option<i32>,
+      -   16  [-subsec: Option<t::Nanos>-],
+      +   16  {+subsec: Option<i32>+},
   [3] replace { v.and_then(t::Nanos::new) } => { v }
       src/m/mod.rs:22 -> 22 impl B > fn set_subsec
-      -   22  self.subsec = v.and_then(t::Nanos::new);
-      +   22  self.subsec = v;
+      -   22  self.subsec = [-v.and_then(t::Nanos::new)-];
+      +   22  self.subsec = {+v+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

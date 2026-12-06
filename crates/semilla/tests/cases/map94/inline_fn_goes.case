@@ -48,8 +48,8 @@ step "Put the code of the helper in its one call."
 step "Put the code of the helper in its one call."
   [1] inline fn part into { part(a, b) }
       src/lib.rs:2 -> 2 fn total
-      -    2  let s = part(a, b);
-      +    2  let s = a * 3 + b;
+      -    2  let s = [-part(a, b)-];
+           2  let s = a * 3 + b;
       - src/lib.rs:6-8 fn part
       -    6  fn part(a: u32, b: u32) -> u32 {
              … 1 line, moved to src/lib.rs:2-2 …

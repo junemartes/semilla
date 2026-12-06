@@ -53,8 +53,8 @@ step "The base is 30."
 step "The base is 30."
   [1] replace { 3 } => { 30 }
       src/lib.rs:5 -> 5 fn base
-      -    5  pub fn base() -> u32 { 3 }
-      +    5  pub fn base() -> u32 { 30 }
+      -    5  pub fn base() -> u32 { [-3-] }
+      +    5  pub fn base() -> u32 { {+30+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

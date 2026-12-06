@@ -46,12 +46,11 @@ step "Move the value into a helper."
 step "Move the value into a helper."
   [1] move { a ^ b } => { part(a, b) } to fn part
       src/lib.rs:2 -> 2 fn total
-      -    2  *p = a ^ b;
-      +    2  *p = part(a, b);
+      +    2  *p = {+part(a, b)+};
       + src/lib.rs:5-7 fn part
       +    5  fn part(a: u32, b: u32) -> u32 {
              … changed on the way, from src/lib.rs:2 fn total …
-      +    6      a ^ b
+           6      a ^ b
       +    7  }
 === command semilla verify
 exit: 0

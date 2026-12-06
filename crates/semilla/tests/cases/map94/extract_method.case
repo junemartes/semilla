@@ -64,18 +64,17 @@ step "Move the sum of the items into a new method."
   [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { Cart } after { pub
       fn total … }
       src/lib.rs:9 -> 8 impl Cart > fn total
-      +    8  self.subtotal() + self.fee
+      +    8  {+self.subtotal()+} + self.fee
       + src/lib.rs:11-13 impl Cart > fn subtotal
-      +   11 [1]     fn subtotal(&self) -> u32 {
+      +   11  fn subtotal(&self) -> u32 {
              … changed on the way, from src/lib.rs:8 impl Cart > fn total …
-      -    8 [1][2]      let sum: u32 = self.items.iter().sum();
-      +   12             self.items.iter().sum()
-      +   13 [1]     }
+          12      self.items.iter().sum()
+      +   13  }
   [2] inline let sum
       src/lib.rs:9 -> 8 impl Cart > fn total
-      -    9  sum + self.fee
+      -    9  [-sum-] + self.fee
            8  self.subtotal() + self.fee
-      see [1]: old src/lib.rs:8
+      -    8  [-let sum: u32 =-] self.items.iter().sum()[-;-]
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

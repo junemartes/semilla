@@ -57,8 +57,8 @@ step "Widen the balance to u64."
   [1] replace { pub balance: u32 } => { pub balance: u64 }
       src/lib.rs:3-4 -> 3-4 struct Account
            3  /// The balance in cents, at most 2^32.
-      -    4  pub balance: u32,
-      +    4  pub balance: u64,
+      -    4  [-pub balance: u32-],
+      +    4  {+pub balance: u64+},
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

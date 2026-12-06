@@ -47,8 +47,8 @@ step "Rename the shop."
 step "Rename the shop."
   [1] replace { "shop" } => { "store" }
       src/lib.rs:1 -> 1 static NAME
-      -    1  pub static NAME: &str = "shop";
-      +    1  pub static NAME: &str = "store";
+      -    1  pub static NAME: &str = [-"shop"-];
+      +    1  pub static NAME: &str = {+"store"+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

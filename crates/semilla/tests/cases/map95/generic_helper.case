@@ -48,12 +48,11 @@ step "Move the max into a generic helper."
 step "Move the max into a generic helper."
   [1] move { a.max(b) } => { larger(a, b) } to fn larger
       src/lib.rs:2 -> 2 fn total
-      -    2  let s = a.max(b);
-      +    2  let s = larger(a, b);
+      +    2  let s = {+larger(a, b)+};
       + src/lib.rs:6-8 fn larger
       +    6  fn larger<T: Ord>(a: T, b: T) -> T {
              … changed on the way, from src/lib.rs:2 fn total …
-      +    7      a.max(b)
+           7      a.max(b)
       +    8  }
 === command semilla verify
 exit: 0

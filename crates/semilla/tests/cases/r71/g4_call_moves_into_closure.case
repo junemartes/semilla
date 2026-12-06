@@ -61,8 +61,7 @@ step "Call helper inside the closure of run."
   in fn run
     [1] wrap { x.wrapping_add(1) } => { helper(…) }
         src/lib.rs:6 -> 6 fn run
-        -    6  let h = |x: u32| x.wrapping_add(1);
-        +    6  let h = |x: u32| helper(x.wrapping_add(1));
+        +    6  let h = |x: u32| {+helper(+}x.wrapping_add(1){+)+};
     [2] replace { helper(h(v)) } => { h(v) }
         src/lib.rs:7 -> 7 fn run
         -    7  helper(h(v))

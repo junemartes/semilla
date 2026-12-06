@@ -52,11 +52,10 @@ step "Raise the tax to 20 percent; the note goes into the body."
   [1] move comment "The tax is 10 percent." to before { x + x / 10 }
   [2] replace { x / 10 } => { x / 5 }
       src/lib.rs:1-4 -> 1-4 fn price
-      -    1  // The tax is 10 percent.
            1  pub fn price(x: u32) -> u32 {
-      -    3      x + x / 10
-      +    2      // The tax is 10 percent.
-      +    3      x + x / 5
+      -    3      x + [-x / 10-]
+           2      // The tax is 10 percent.
+      +    3      x + {+x / 5+}
            4  }
 === command semilla verify
 exit: 0

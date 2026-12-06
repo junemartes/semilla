@@ -84,8 +84,8 @@ step "Call `level` with 2 in the doc example."
 step "Call `level` with 2 in the doc example."
   [1] text "level(1)" => "level(2)"
       depot/src/lib.rs:4 -> 4 fn level
-      -    4  /// let _ = depot::level(1);
-      +    4  /// let _ = depot::level(2);
+      -    4  /// let _ = depot::[-level(1)-];
+      +    4  /// let _ = depot::{+level(2)+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

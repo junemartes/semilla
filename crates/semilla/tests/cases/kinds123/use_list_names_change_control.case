@@ -59,8 +59,8 @@ step "Import only `min`, and call `max` by its full path."
   in use  core::cmp::{max, min} 
     [1] remove { max }
         src/lib.rs:1 -> 1 item `use core::cmp: …`
-        -    1  use core::cmp::{max, min};
-        +    1  use core::cmp::min;
+        -    1  use core::cmp::[-{max,-] min[-}-];
+             1  use core::cmp::min;
   [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }
       src/lib.rs:8 -> 8 fn top
       -    8  max(n, 4)

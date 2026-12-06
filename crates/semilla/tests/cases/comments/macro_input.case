@@ -63,9 +63,10 @@ step "Raise the tax part to 20 percent."
       src/lib.rs:3-8 -> 3-8 fn parts
            5      x, // base
            6      // The tax is 10 percent.
-      -    7      x / 10, // ten
-      +    7      x / 5, // ten
+      -    7      [-x / 10-], // ten
+      +    7      {+x / 5+}, // ten
            8  ]
+      -    6  // The tax is 10 percent.
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

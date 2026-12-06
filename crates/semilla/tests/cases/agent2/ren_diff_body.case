@@ -131,19 +131,20 @@ flags: none
 contents:
 step "Rename limit to cap, and raise the limit from 10 to 77."
   [1] rename fn limit => cap  (changed -2 +2)
-  [2] replace { 10 } => { 77 }  (see [1])
+  [2] replace { 10 } => { 77 }  (shows -1 +1)
 
 step "Rename limit to cap, and raise the limit from 10 to 77."
   [1] rename fn limit => cap
       src/lib.rs:25 fn limit -> src/lib.rs:25 fn cap
-      -   25 [1][2]  pub fn limit() -> u32 { 10 }
-      +   25 [1][2]  pub fn cap() -> u32 { 77 }
+      -   25 [1][2]  pub fn [-limit-]() -> u32 { 10 }
+      +   25 [1][2]  pub fn {+cap+}() -> u32 { 77 }
       src/lib.rs:26 -> 26 fn uses_limit
-      -   26  pub fn uses_limit() -> u32 { limit() + limit() }
-      +   26  pub fn uses_limit() -> u32 { cap() + cap() }
+      -   26  pub fn uses_limit() -> u32 { [-limit-]() + [-limit-]() }
+      +   26  pub fn uses_limit() -> u32 { {+cap+}() + {+cap+}() }
   in fn limit
     [2] replace { 10 } => { 77 }
-        see [1]: src/lib.rs:25, old src/lib.rs:25
+        -   25 [1][2]  pub fn limit() -> u32 { [-10-] }
+        +   25 [1][2]  pub fn cap() -> u32 { {+77+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -157,7 +158,7 @@ step 0  "the change"
   contents:
   step "Rename limit to cap, and raise the limit from 10 to 77."
     [1] rename fn limit => cap  (changed -2 +2)
-    [2] replace { 10 } => { 77 }  (see [1])
+    [2] replace { 10 } => { 77 }  (shows -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

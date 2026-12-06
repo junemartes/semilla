@@ -80,14 +80,14 @@ step "Saturate on overflow, and keep the label with the helpers."
 step "Saturate on overflow, and keep the label with the helpers."
   [1] rewrite { $e.unwrap() } => { $e.unwrap_or(u32::MAX) }
       src/lib.rs:4 -> 4 fn total
-      -    4  a.checked_add(b).unwrap()
-      +    4  a.checked_add(b).unwrap_or(u32::MAX)
+      -    4  a.checked_add(b)[-.unwrap()-]
+      +    4  a.checked_add(b){+.unwrap_or(u32::MAX)+}
       src/lib.rs:8 -> 8 fn double
-      -    8  a.checked_mul(2).unwrap()
-      +    8  a.checked_mul(2).unwrap_or(u32::MAX)
+      -    8  a.checked_mul(2)[-.unwrap()-]
+      +    8  a.checked_mul(2){+.unwrap_or(u32::MAX)+}
       src/lib.rs:12 -> 12 fn triple
-      -   12  a.checked_mul(3).unwrap()
-      +   12  a.checked_mul(3).unwrap_or(u32::MAX)
+      -   12  a.checked_mul(3)[-.unwrap()-]
+      +   12  a.checked_mul(3){+.unwrap_or(u32::MAX)+}
   [2] move { pub fn label … } to file "src/util.rs"
       moved src/lib.rs:15-17 fn label -> src/util.rs:5-7 fn label
            5  pub fn label() -> &'static str {

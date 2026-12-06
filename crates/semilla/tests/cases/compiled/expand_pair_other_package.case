@@ -92,8 +92,8 @@ step "Take the size of three bytes."
   file "shop/src/lib.rs"
     [1] replace { (u8, u8) } => { (u8, u8, u8) }
         shop/src/lib.rs:5 -> 5 fn price
-        -    5  pub fn price() -> usize { twice!(<(u8, u8)>::size()) }
-        +    5  pub fn price() -> usize { twice!(<(u8, u8, u8)>::size()) }
+        -    5  pub fn price() -> usize { twice!(<[-(u8, u8)-]>::size()) }
+        +    5  pub fn price() -> usize { twice!(<{+(u8, u8, u8)+}>::size()) }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -84,8 +84,8 @@ step "The area of a square is a sum, and measure is private."
   in fn measure
     [2] remove { pub(crate) }
         src/lib.rs:13-15 -> 13-15 fn measure
-        -   13  pub(crate) fn measure(s: &dyn Shape) -> u32 {
-        +   13  fn measure(s: &dyn Shape) -> u32 {
+        -   13  [-pub(crate)-] fn measure(s: &dyn Shape) -> u32 {
+            13  fn measure(s: &dyn Shape) -> u32 {
             14      s.area()
             15  }
 === command semilla verify

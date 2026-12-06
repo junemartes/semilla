@@ -44,7 +44,7 @@ step "The point loses the field `y`."
 step "The point loses the field `y`."
   [1] remove { pub y: i32 }
       - src/lib.rs:4 struct Point
-      -    4  pub y: i32,
+      -    4  [-pub y: i32-],
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

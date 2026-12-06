@@ -79,8 +79,8 @@ step "A price holds a u16."
 step "A price holds a u16."
   [1] replace { pub u32 } => { pub u16 }
       src/price.rs:1 -> 1 struct Price
-      -    1  pub struct Price(pub u32);
-      +    1  pub struct Price(pub u16);
+      -    1  pub struct Price([-pub u32-]);
+      +    1  pub struct Price({+pub u16+});
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 2 steps, the session of this folder (not a commit)

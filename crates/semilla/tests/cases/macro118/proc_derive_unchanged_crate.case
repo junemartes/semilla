@@ -97,11 +97,11 @@ step "Rename the struct to `Label`."
   [1] rename Tagged => Label
       probe/src/main.rs:1-2 struct Tagged -> probe/src/main.rs:1-2 struct Label
            1  #[derive(pm::Named)]
-      -    2  struct Tagged;
-      +    2  struct Label;
+      -    2  struct [-Tagged-];
+      +    2  struct {+Label+};
       probe/src/main.rs:5 -> 5 fn main
-      -    5  println!("{}", Tagged::name());
-      +    5  println!("{}", Label::name());
+      -    5  println!("{}", [-Tagged-]::name());
+      +    5  println!("{}", {+Label+}::name());
 === command semilla expand --macros --step 0
 exit: 0
 Macro calls with a difference of expanded code: 2 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)

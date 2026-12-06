@@ -52,8 +52,8 @@ step "Fetch a later value."
 step "Fetch a later value."
   [1] replace { fetch(a) } => { fetch(a + 2) }
       src/lib.rs:6 -> 6 fn sum
-      -    6  fetch(a).await + 1
-      +    6  fetch(a + 2).await + 1
+      -    6  [-fetch(a)-].await + 1
+      +    6  {+fetch(a + 2)+}.await + 1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

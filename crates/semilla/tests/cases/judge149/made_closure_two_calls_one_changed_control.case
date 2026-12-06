@@ -63,8 +63,8 @@ step "The second count uses 2."
     in fn both
       [1] replace { pairs!(ys, 1) } => { pairs!(ys, 2) }
           src/lib.rs:8 -> 8 fn both
-          -    8  pairs!(xs, 1) + pairs!(ys, 1)
-          +    8  pairs!(xs, 1) + pairs!(ys, 2)
+          -    8  pairs!(xs, 1) + [-pairs!(ys, 1)-]
+          +    8  pairs!(xs, 1) + {+pairs!(ys, 2)+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

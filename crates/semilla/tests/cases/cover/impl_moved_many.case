@@ -140,8 +140,8 @@ step "Move the type Tool to the end of the file, change size and grow, and keep 
           +   38  self.n += by + 1;
   [4] replace { *x > best } => { *x >= best }
       src/lib.rs:31-33 -> 12-14 fn beta
-      -   31  if *x > best {
-      +   12  if *x >= best {
+      -   31  if [-*x > best-] {
+      +   12  if {+*x >= best+} {
           13      best = *x;
           14  }
 === command semilla verify

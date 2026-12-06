@@ -56,7 +56,7 @@ step "Put the field b first."
 step "Put the field b first."
   [1] move { pub b: u64 } to before { pub a: u32 }
       moved src/lib.rs:4 struct Pair -> src/lib.rs:3 struct Pair
-           3  pub b: u64,
+      +    3  pub b: u64{+,+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

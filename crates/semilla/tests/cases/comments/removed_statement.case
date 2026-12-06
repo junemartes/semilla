@@ -60,7 +60,6 @@ step "Log only the tax value, not the price."
 step "Log only the tax value, not the price."
   [1] remove { log(x); }
       - src/lib.rs:3-4 fn price
-      -    3  // Log the price for the audit.
       -    4  log(x);
   [2] remove { log(tax); }
       - src/lib.rs:6-7 fn price

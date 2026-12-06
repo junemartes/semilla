@@ -74,12 +74,11 @@ step "Give the first part of the word a name."
   [1] move { x.wrapping_mul(3).wrapping_add(7) } => { helper(x) }
       to fn helper after { pub fn fwd(x: u32) -> u32 { let y = x.wrapping_mul(3) … } }
       src/lib.rs:12 -> 12 mod word > fn fwd
-      -   12  let y = x.wrapping_mul(3).wrapping_add(7);
-      +   12  let y = helper(x);
+      +   12  let y = {+helper(x)+};
       + src/lib.rs:16-18 mod word > fn helper
       +   16  pub fn helper(x: u32) -> u32 {
              … changed on the way, from src/lib.rs:12 mod word > fn fwd …
-      +   17      x.wrapping_mul(3).wrapping_add(7)
+          17      x.wrapping_mul(3).wrapping_add(7)
       +   18  }
 === command semilla verify
 exit: 0

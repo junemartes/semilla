@@ -58,8 +58,7 @@ step "Add the talk of a cat to the result of all."
 step "Add the talk of a cat to the result of all."
   [1] wrap { talk(&Dog) } => { ….wrapping_add(talk(&Cat)) }
       src/lib.rs:11 -> 11 fn all
-      -   11  pub fn all() -> u32 { talk(&Dog) }
-      +   11  pub fn all() -> u32 { talk(&Dog).wrapping_add(talk(&Cat)) }
+      +   11  pub fn all() -> u32 { talk(&Dog){+.wrapping_add(talk(&Cat))+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

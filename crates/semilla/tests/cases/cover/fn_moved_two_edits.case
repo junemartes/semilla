@@ -103,6 +103,10 @@ step "Move alpha after beta, and change the start value and the result of beta."
         src/lib.rs:16 -> 8 fn beta
         -   16  best
         +    8  best + 0
+        -   11  for x in v {
+        -   15  }
+        +    3  for x in v {
+        +    7  }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

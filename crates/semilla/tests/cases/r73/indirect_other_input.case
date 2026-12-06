@@ -68,12 +68,12 @@ step "Change the base to 8 and keep the type u32 of k."
   in macro base
     [1] replace { 7 } => { 8 }
         src/lib.rs:1 -> 1 macro base
-        -    1  macro_rules! base { () => { 7 } }
-        +    1  macro_rules! base { () => { 8 } }
+        -    1  macro_rules! base { () => { [-7-] } }
+        +    1  macro_rules! base { () => { {+8+} } }
   [2] replace { n as u16 } => { n }
       src/lib.rs:8 -> 8 fn price
-      -    8  let k = n as u16;
-      +    8  let k = n;
+      -    8  let k = [-n as u16-];
+      +    8  let k = {+n+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

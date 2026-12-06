@@ -44,8 +44,8 @@ step "Count only the values above 3."
 step "Count only the values above 3."
   [1] replace { x + 1 } => { if *x > 3 { x + 1 } else { 0 } }
       src/lib.rs:2 -> 2 fn total
-      -    2  v.iter().map(|x| x + 1).sum()
-      +    2  v.iter().map(|x| if *x > 3 { x + 1 } else { 0 }).sum()
+      -    2  v.iter().map(|x| [-x + 1-]).sum()
+      +    2  v.iter().map(|x| {+if *x > 3 { x + 1 } else { 0 }+}).sum()
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

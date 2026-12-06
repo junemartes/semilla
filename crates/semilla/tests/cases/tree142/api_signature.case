@@ -43,8 +43,8 @@ step "Take a smaller price."
 step "Take a smaller price."
   [1] replace { u32 } => { u16 }
       src/lib.rs:1 -> 1 fn price
-      -    1  pub fn price(a: u32) -> u64 {
-      +    1  pub fn price(a: u16) -> u64 {
+      -    1  pub fn price(a: [-u32-]) -> u64 {
+      +    1  pub fn price(a: {+u16+}) -> u64 {
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

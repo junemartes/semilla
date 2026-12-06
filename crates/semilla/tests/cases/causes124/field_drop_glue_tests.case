@@ -146,8 +146,7 @@ step "Add an optional label to Opts."
   in fn new
     [2] add { label: None }
         src/lib.rs:10 -> 11 impl Opts > fn new
-        -   10  Opts { width, name: Cow::Borrowed("x") }
-        +   11  Opts { width, name: Cow::Borrowed("x"), label: None }
+        +   11  Opts { width, name: Cow::Borrowed("x"){+, label: None+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

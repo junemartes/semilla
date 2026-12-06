@@ -128,8 +128,8 @@ step "The helper code of the test moves to tests/common/mod.rs, and make is publ
         moved tests/a.rs:22-24 fn make -> tests/common/mod.rs:22-24 fn make
         [3] replace { fn make } => { pub fn make }
             tests/a.rs:22-24 fn make -> tests/common/mod.rs:22-24 fn make
-            -   22  fn make(n: u8) -> u8 {
-            +   22  pub fn make(n: u8) -> u8 {
+            -   22  [-fn make-](n: u8) -> u8 {
+            +   22  {+pub fn make+}(n: u8) -> u8 {
                 23      Word::new(n).pair().map(|p| p.0).unwrap_or(0)
                 24  }
 === command semilla verify

@@ -81,8 +81,8 @@ step "Remove the reset arm, and write a bracket before the text in the last arm.
       +   13  f.write_str("[")?;
   [3] replace { f.write_str(s)? } => { f.write_str(s.as_ref())? }
       src/lib.rs:14 -> 14 fn show
-      -   14  f.write_str(s)?;
-      +   14  f.write_str(s.as_ref())?;
+      -   14  [-f.write_str(s)?-];
+      +   14  {+f.write_str(s.as_ref())?+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -222,14 +222,14 @@ step "Store the sub-second part as a plain integer."
 step "Store the sub-second part as a plain integer."
   [1] rewrite { Option<t::Nanos> } => { Option<i32> }
       src/m.rs:11 -> 11 struct B
-      -   11  pub subsec: Option<t::Nanos>,
-      +   11  pub subsec: Option<i32>,
+      -   11  pub subsec: [-Option<t::Nanos>-],
+      +   11  pub subsec: {+Option<i32>+},
       src/m.rs:19 -> 19 struct Pair
-      -   19  pub struct Pair(pub Option<t::Nanos>, pub u8);
-      +   19  pub struct Pair(pub Option<i32>, pub u8);
+      -   19  pub struct Pair(pub [-Option<t::Nanos>-], pub u8);
+      +   19  pub struct Pair(pub {+Option<i32>+}, pub u8);
       src/m.rs:22 -> 22 enum Ev
-      -   22  A { s: Option<t::Nanos> },
-      +   22  A { s: Option<i32> },
+      -   22  A { s: [-Option<t::Nanos>-] },
+      +   22  A { s: {+Option<i32>+} },
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

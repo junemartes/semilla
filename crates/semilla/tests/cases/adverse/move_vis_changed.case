@@ -75,8 +75,8 @@ step "Move the list module to `list/mod.rs` and make `larger` visible only in th
       [2] replace { pub } => { pub(crate) }
           src/list.rs:10-14 fn larger -> src/list/mod.rs:10-14 fn larger
               10  /// The larger one.
-          -   11  pub fn larger(a: u32, b: u32) -> u32 {
-          +   11  pub(crate) fn larger(a: u32, b: u32) -> u32 {
+          -   11  [-pub-] fn larger(a: u32, b: u32) -> u32 {
+          +   11  {+pub(crate)+} fn larger(a: u32, b: u32) -> u32 {
               12      let m = max(a, b);
               13      m
 === command semilla verify

@@ -64,13 +64,11 @@ step "The module inner uses std::fmt, not std::ops."
 step "The module inner uses std::fmt, not std::ops."
   [1] replace { use std::ops; } => { }
       - src/lib.rs:1-3 item `use std::ops;`
-      -    1  // The header of the file.
-      -    2  // It has two lines.
       -    3  use std::ops;
   in mod inner
     [2] add { use std::fmt; }
         + src/lib.rs:6-7 mod inner
-        +    6  // The names of the module.
+             6  // The names of the module.
         +    7  use std::fmt;
 === command semilla verify
 exit: 0

@@ -74,8 +74,8 @@ step "Move the level of the gauge to the module tune, read the data, and keep it
       moved src/lib.rs:5-9 impl Gauge -> src/tune.rs:3-8 impl Gauge
       [3] replace { pub } => { pub(crate) }
           src/lib.rs:6-8 impl Gauge > fn level -> src/tune.rs:4-7 impl Gauge > fn level
-          -    6  pub fn level(&self) -> u64 {
-          +    4  pub(crate) fn level(&self) -> u64 {
+          -    6  [-pub-] fn level(&self) -> u64 {
+          +    4  {+pub(crate)+} fn level(&self) -> u64 {
                5      let a = self.data;
                6      a
       in fn level

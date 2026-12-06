@@ -50,12 +50,11 @@ step "Move the sum of the total into a helper function."
 step "Move the sum of the total into a helper function."
   [1] move { a * 3 + b } => { part(a, b) } to fn part
       src/lib.rs:2 -> 2 fn total
-      -    2  let s = a * 3 + b;
-      +    2  let s = part(a, b);
+      +    2  let s = {+part(a, b)+};
       + src/lib.rs:6-8 fn part
       +    6  fn part(a: u32, b: u32) -> u32 {
              … changed on the way, from src/lib.rs:2 fn total …
-      +    7      a * 3 + b
+           7      a * 3 + b
       +    8  }
 === command semilla verify
 exit: 0

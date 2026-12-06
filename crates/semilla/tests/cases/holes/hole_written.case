@@ -52,5 +52,5 @@ step "Raise the second argument of the call in f."
 step "Raise the second argument of the call in f."
   [1] replace { 2 } => { 3 }
       src/lib.rs:6 -> 6 fn f
-      -    6  let b = g(a, 2);
-      +    6  let b = g(a, 3);
+      -    6  let b = g(a, [-2-]);
+      +    6  let b = g(a, {+3+});

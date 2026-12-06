@@ -74,8 +74,8 @@ step "Move the level of the gauge to the module tune and read the data."
       moved src/lib.rs:5-9 impl Gauge<T> -> src/tune.rs:3-8 impl Gauge<T>
       [3] replace { impl<T> Gauge<T> } => { impl<T: Copy + Into<u64>> Gauge<T> }
           src/lib.rs:5 impl Gauge<T> -> src/tune.rs:3 impl Gauge<T>
-          -    5  impl<T> Gauge<T> {
-          +    3  impl<T: Copy + Into<u64>> Gauge<T> {
+          -    5  [-impl<T> Gauge<T>-] {
+          +    3  {+impl<T: Copy + Into<u64>> Gauge<T>+} {
       in fn level
         [4] replace { 0 } => { let a = self.data; a.into() }
             src/lib.rs:7 impl Gauge<T> > fn level -> src/tune.rs:5-6 impl Gauge<T> > fn level

@@ -54,11 +54,11 @@ step "The point loses the field `y`, and the origin sets one field."
 step "The point loses the field `y`, and the origin sets one field."
   [1] remove { pub y: i32 }
       - src/lib.rs:4 struct Point
-      -    4  pub y: i32,
+      -    4  [-pub y: i32-],
   [2] remove { y: 0 }
       src/lib.rs:8 -> 7 fn origin
-      -    8  Point { x: 0, y: 0 }
-      +    7  Point { x: 0 }
+      -    8  Point { x: 0[-, y: 0-] }
+           7  Point { x: 0 }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -56,14 +56,13 @@ step "The list gets a third value."
 step "The list gets a third value."
   [1] replace { [u32; 2] } => { [u32; 3] }
       src/lib.rs:7-9 -> 7-9 fn arms
-      -    7  pub fn arms() -> [u32; 2] {
-      -    8      [pick!(1), pick!(2)]
-      +    7  pub fn arms() -> [u32; 3] {
+      -    7  pub fn arms() -> [-[u32; 2]-] {
+      +    7  pub fn arms() -> {+[u32; 3]+} {
            8      [pick!(1), pick!(5), pick!(2)]
            9  }
   [2] add { pick!(5) } after { pick!(1) }
       src/lib.rs:8 -> 8 fn arms
-      +    8  [pick!(1), pick!(5), pick!(2)]
+      +    8  [pick!(1), {+pick!(5),+} pick!(2)]
 === command semilla expand --macros --step 0
 exit: 0
 Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)

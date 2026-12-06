@@ -48,8 +48,7 @@ step "Add the field z to the point."
   [1] add { pub z: i32 }
       src/lib.rs:1-2 -> 1-2 struct Point
            1  #[derive(PartialEq, Debug)]
-      -    2  pub struct Point { pub x: i32, pub y: i32 }
-      +    2  pub struct Point { pub x: i32, pub y: i32, pub z: i32 }
+      +    2  pub struct Point { pub x: i32, pub y: i32{+, pub z: i32+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

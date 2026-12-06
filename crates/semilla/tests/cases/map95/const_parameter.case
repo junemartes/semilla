@@ -54,8 +54,8 @@ step "Move the multiplication into a helper with a const parameter."
       +    7  }
       [2] replace { 4 } => { N }
           src/lib.rs:2 fn total -> src/lib.rs:6 fn scaled
-          -    2  x.wrapping_mul(4)
-          +    6  x.wrapping_mul(N)
+          -    2  x.wrapping_mul([-4-])
+          +    6  x.wrapping_mul({+N+})
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

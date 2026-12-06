@@ -40,8 +40,8 @@ step "Change the limit of the closure of F."
 step "Change the limit of the closure of F."
   [1] replace { 3 } => { 4 }
       src/lib.rs:1 -> 1 static F
-      -    1  pub static F: fn(u32) -> u32 = |x| if x > 3 { x } else { 0 };
-      +    1  pub static F: fn(u32) -> u32 = |x| if x > 4 { x } else { 0 };
+      -    1  pub static F: fn(u32) -> u32 = |x| if x > [-3-] { x } else { 0 };
+      +    1  pub static F: fn(u32) -> u32 = |x| if x > {+4+} { x } else { 0 };
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

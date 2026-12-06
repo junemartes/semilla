@@ -57,22 +57,21 @@ step "Move the length into a helper with an early return, which drops the string
 step "Move the length into a helper with an early return, which drops the string."
   [1] move { if a > 9 { 0 } else { s.len() } } => { part(a, s) } to fn part {
       src/lib.rs:2 -> 2 fn total
-      +    2  let n = part(a, s);
+      +    2  let n = {+part(a, s)+};
       + src/lib.rs:7-12 fn part
       +    7  fn part(a: u32, s: String) -> usize {
              … 1 line under [2] …
              … changed on the way, from src/lib.rs:2 fn total …
              … 1 line under [2] …
              … changed on the way, from src/lib.rs:2 fn total …
-      +   11      s.len()
+          11      s.len()
       +   12  }
       [2] rewrite { if $c { $z } else { $e } } => { if $c { return $z; } $e }
           src/lib.rs:2 fn total -> src/lib.rs:9 fn part
-          -    2  let n = if a > 9 { 0 } else { s.len() };
-          +    9      return 0;
+          -    2  let n = [-if-] a > 9 [-{-] 0 [-} else {-] s.len() [-}-];
+          +    9      {+return+} 0{+;+}
           + src/lib.rs:8-10 fn part
-          +    8  if a > 9 {
-               9      return 0;
+          +    8  {+if+} a > 9 {+{+}
           +   10  }
   [3] remove { drop(s); }
       - src/lib.rs:4 fn total

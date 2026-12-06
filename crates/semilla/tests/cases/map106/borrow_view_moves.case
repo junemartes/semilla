@@ -154,7 +154,7 @@ step "Remove the view type: its methods move to the core, and one sum adds one."
       - src/lib.rs:6-9 struct View
       -    6  struct View<'a> {
       -    7      items: &'a mut Vec<u32>,
-      -    8      count: &'a mut usize,
+      -    8      [-count: &'a mut usize-],
       -    9  }
   [2] remove fn view
       - src/lib.rs:12-14 impl Core > fn view
@@ -163,17 +163,17 @@ step "Remove the view type: its methods move to the core, and one sum adds one."
       -   14  }
   [3] rewrite { self.view().$m($..a) } => { self.$m($..a) }
       src/lib.rs:17 -> 8 impl Core > fn add
-      -   17  self.view().push_item(x)
-      +    8  self.push_item(x)
+      -   17  [-self.view().-]push_item[-(-]x[-)-]
+      +    8  {+self.+}push_item{+(+}x{+)+}
       src/lib.rs:21 -> 12 impl Core > fn reset
-      -   21  self.view().clear_all()
-      +   12  self.clear_all()
+      -   21  [-self.view().-]clear_all[-()-]
+      +   12  {+self.+}clear_all{+()+}
       src/lib.rs:25 -> 16 impl Core > fn total
-      -   25  self.view().sum_items()
-      +   16  self.sum_items()
+      -   25  [-self.view().-]sum_items[-()-]
+      +   16  {+self.+}sum_items{+()+}
       src/lib.rs:29 -> 20 impl Core > fn again
-      -   29  self.view().clear_and_push(x)
-      +   20  self.clear_and_push(x)
+      -   29  [-self.view().-]clear_and_push[-(-]x[-)-]
+      +   20  {+self.+}clear_and_push{+(+}x{+)+}
   [4] move fn push_item in impl { View<'a> } to impl { Core } {
       moved src/lib.rs:34-37 impl View<'a> > fn push_item -> src/lib.rs:23-26 impl Core > fn push_item
       [5] replace { *self.count += 1; } => { self.count += 1; }

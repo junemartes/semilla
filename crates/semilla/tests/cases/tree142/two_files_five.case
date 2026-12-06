@@ -92,12 +92,12 @@ step "Change the tax."
       +    7  }
   [3] replace { tax::cut(a) } => { tax::cut(a) + tax::back() }
       src/lib.rs:4 -> 4 fn net
-      -    4  a - tax::cut(a)
-      +    4  a - tax::cut(a) + tax::back()
+      -    4  a - [-tax::cut(a)-]
+      +    4  a - {+tax::cut(a) + tax::back()+}
   [4] rename old_name => new_name
       src/lib.rs:7-9 fn old_name -> src/lib.rs:7-9 fn new_name
-      -    7  pub fn old_name() -> u32 {
-      +    7  pub fn new_name() -> u32 {
+      -    7  pub fn [-old_name-]() -> u32 {
+      +    7  pub fn {+new_name+}() -> u32 {
            8      1
            9  }
   [5] replace { 30 } => { 40 }

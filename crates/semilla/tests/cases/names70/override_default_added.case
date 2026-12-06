@@ -63,8 +63,8 @@ step "Give the name of the trait a default body and use it for the dog."
   in fn name in trait Speak
     [1] add { { 3 } }
         src/lib.rs:2 -> 2-4 trait Speak > fn name
-        -    2  fn name(&self) -> u32;
-        +    2  fn name(&self) -> u32 {
+        -    2  fn name(&self) -> u32[-;-]
+        +    2  fn name(&self) -> u32 {+{+}
         +    3      3
         +    4  }
   [2] remove fn name in impl { Speak for Dog }

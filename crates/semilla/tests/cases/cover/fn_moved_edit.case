@@ -93,8 +93,8 @@ step "Move beta to the end of the file, and keep an equal value as the best."
       moved src/lib.rs:9-17 fn beta -> src/lib.rs:19-27 fn beta
       [2] replace { *x > best } => { *x >= best }
           src/lib.rs:12-14 -> 22-24 fn beta
-          -   12  if *x > best {
-          +   22  if *x >= best {
+          -   12  if [-*x > best-] {
+          +   22  if {+*x >= best+} {
               23      best = *x;
               24  }
 === command semilla verify

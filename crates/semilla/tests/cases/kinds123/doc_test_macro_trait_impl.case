@@ -79,8 +79,8 @@ step "Use 2 in the doc example of the macro."
       src/lib.rs:7-20 -> 7-20 macro level
           11  ///
           12  /// ```
-      -   13  /// let _ = 1;
-      +   13  /// let _ = 2;
+      -   13  /// [-let _ = 1;-]
+      +   13  /// {+let _ = 2;+}
           14  /// ```
           15  fn level(&self) -> u32 {
 === command semilla verify

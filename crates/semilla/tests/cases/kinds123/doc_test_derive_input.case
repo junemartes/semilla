@@ -84,8 +84,8 @@ step "Name the value in the doc example."
 step "Name the value in the doc example."
   [1] text "let _ = depot::Tank;" => "let _tank = depot::Tank;"
       depot/src/lib.rs:6 -> 6 struct Tank
-      -    6  /// let _ = depot::Tank;
-      +    6  /// let _tank = depot::Tank;
+      -    6  /// [-let _ = depot::Tank;-]
+      +    6  /// {+let _tank = depot::Tank;+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

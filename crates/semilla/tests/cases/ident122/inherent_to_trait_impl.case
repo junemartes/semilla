@@ -74,15 +74,15 @@ step "Give the square root of Big through the trait Roots."
 step "Give the square root of Big through the trait Roots."
   [1] replace { impl $keep1 } => { impl Roots for $keep1 }
       src/big.rs:9-17 impl Big -> src/big.rs:9-17 impl Roots for Big
-      -    9  impl Big {
-      +    9  impl Roots for Big {
-      +   10      fn sqrt(&self) -> u64 {
+      -    9  [-impl-] Big {
+      +    9  {+impl Roots for+} Big {
+          10      fn sqrt(&self) -> u64 {
           11          let mut r = 0;
           12          while (r + 1) * (r + 1) <= self.v {
   in fn sqrt
     [2] remove { pub }
         src/big.rs:10-16 impl Big > fn sqrt -> src/big.rs:10-16 impl Roots for Big > fn sqrt
-        -   10  pub fn sqrt(&self) -> u64 {
+        -   10  [-pub-] fn sqrt(&self) -> u64 {
             10  fn sqrt(&self) -> u64 {
             11      let mut r = 0;
             12      while (r + 1) * (r + 1) <= self.v {

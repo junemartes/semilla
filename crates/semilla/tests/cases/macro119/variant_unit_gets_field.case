@@ -45,7 +45,7 @@ step "The variant `Other` gets a character."
 step "The variant `Other` gets a character."
   [1] replace { Other } => { Other(char) }
       src/lib.rs:4 -> 4 enum Kind
-      -    4  Other,
+      -    4  [-Other-],
       +    4  Other(char),
 === command semilla verify
 exit: 0

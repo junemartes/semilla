@@ -89,11 +89,11 @@ step "Make the fields of the private block wider."
 step "Make the fields of the private block wider."
   [1] rewrite { u8 } => { u16 }
       src/lib.rs:3 -> 3 mod a > struct Block
-      -    3  x: u8,
-      +    3  x: u16,
+      -    3  x: [-u8-],
+      +    3  x: {+u16+},
       src/lib.rs:4 -> 4 mod a > struct Block
-      -    4  pub y: u8,
-      +    4  pub y: u16,
+      -    4  pub y: [-u8-],
+      +    4  pub y: {+u16+},
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

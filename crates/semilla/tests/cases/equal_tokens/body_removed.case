@@ -49,10 +49,10 @@ step "The gross price loses its default body."
   in fn gross
     [1] replace { { self.net() + 2 } } => { ; }
         src/lib.rs:3-5 -> 3 trait Price > fn gross
-        -    3  fn gross(&self) -> u32 {
+        -    3  fn gross(&self) -> u32 [-{-]
         -    4      self.net() + 2
         -    5  }
-        +    3  fn gross(&self) -> u32;
+        +    3  fn gross(&self) -> u32{+;+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

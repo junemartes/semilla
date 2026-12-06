@@ -79,15 +79,20 @@ step "Saturate the total, and raise the fee and the limit."
 step "Saturate the total, and raise the fee and the limit."
   [1] rewrite { $e.unwrap() } => { $e.unwrap_or(0) }
       src/lib.rs:2 -> 2 fn total
-      -    2  a.checked_add(b).unwrap()
-      +    2  a.checked_add(b).unwrap_or(0)
+      -    2  a.checked_add(b)[-.unwrap()-]
+      +    2  a.checked_add(b){+.unwrap_or(0)+}
   [2] replace fn price
       src/lib.rs:5-8 -> 5-8 fn price
-           5  pub fn price(base: u32) -> u32 {
-           6      let tax = base / 10;
+      +    5  pub fn price(base: u32) -> u32 {
+      +    6      let tax = base / 10;
       -    7      let fee = 2;
       +    7      let fee = 3;
-           8      base + tax + fee
+      +    8      base + tax + fee
+      -    5  pub fn price(base: u32) -> u32 {
+      -    6      let tax = base / 10;
+      -    8      base + tax + fee
+      -    9  }
+      +    9  }
   in fn limit
     [3] replace { 10 } => { 20 }
         src/lib.rs:12 -> 12 fn limit

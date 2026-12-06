@@ -74,8 +74,8 @@ step "Move the list module to `list/mod.rs` and import `max` from `core`."
     [2] replace { std::cmp::$keep1 } => { core::cmp::$keep1 }
         src/list.rs:4-5 item `use std::cmp: …` -> src/list/mod.rs:4-5 item `use core::cmp: …`
              4  // A plain comment.
-        -    5  use std::cmp::max;
-        +    5  use core::cmp::max;
+        -    5  use [-std::cmp::-]max;
+        +    5  use {+core::cmp::+}max;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

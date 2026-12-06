@@ -79,8 +79,8 @@ step "Change the docs of the library module list."
   file "src/list.rs"
     [1] text "Tools for lists." => "Tools for lists and more."
         src/list.rs:1 doc `//! Tools for lists.` -> src/list.rs:1 doc `//! Tools for lists and more.`
-        -    1  //! Tools for lists.
-        +    1  //! Tools for lists and more.
+        -    1  //! [-Tools for lists.-]
+        +    1  //! {+Tools for lists and more.+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

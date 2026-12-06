@@ -153,17 +153,26 @@ step "Remove the default methods of Shape, and make the methods of Sq inherent a
       +   23  }
   in impl {  Shape for Sq  }
     [5] move { fn area(&self) … fn half(&self) … } to impl { Sq } {
+        moved src/lib.rs:20 impl Shape for Sq > fn area -> src/lib.rs:14 impl Sq > fn area
+            14  pub fn area(&self) -> u32 {
+            15  self.0 * self.0
+        moved src/lib.rs:23 impl Shape for Sq > fn round -> src/lib.rs:17 impl Sq > fn round
+            17  pub fn round(&self) -> u32 {
+            18  self.0 * 4
+        moved src/lib.rs:26 impl Shape for Sq > fn half -> src/lib.rs:20 impl Sq > fn half
+            20  pub fn half(&self) -> u32 {
+            21  self.0 / 2
         see [4]: src/lib.rs:14-22
         [6] rewrite { fn $f:ident } => { pub fn $f }
             src/lib.rs:20 impl Shape for Sq > fn area -> src/lib.rs:14 impl Sq > fn area
-            -   20  fn area(&self) -> u32 {
-            +   14  pub fn area(&self) -> u32 {
+            -   20  [-fn-] area(&self) -> u32 {
+            +   14  {+pub fn+} area(&self) -> u32 {
             src/lib.rs:23 impl Shape for Sq > fn round -> src/lib.rs:17 impl Sq > fn round
-            -   23  fn round(&self) -> u32 {
-            +   17  pub fn round(&self) -> u32 {
+            -   23  [-fn-] round(&self) -> u32 {
+            +   17  {+pub fn+} round(&self) -> u32 {
             src/lib.rs:26 impl Shape for Sq > fn half -> src/lib.rs:20 impl Sq > fn half
-            -   26  fn half(&self) -> u32 {
-            +   20  pub fn half(&self) -> u32 {
+            -   26  [-fn-] half(&self) -> u32 {
+            +   20  {+pub fn+} half(&self) -> u32 {
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

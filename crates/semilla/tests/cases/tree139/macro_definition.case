@@ -67,8 +67,8 @@ step "Triple each price."
       src/lib.rs:1-7 -> 1-7 macro price_fn
            2  ($name:ident, $value:expr) => {
            3      pub fn $name() -> u32 {
-      -    4          $value * 2
-      +    4          $value * 3
+      -    4          $value [-* 2-]
+      +    4          $value {+* 3+}
            5      }
            6  };
 === command semilla verify

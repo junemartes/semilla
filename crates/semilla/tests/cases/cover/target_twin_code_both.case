@@ -92,13 +92,13 @@ step "Change the index in the library function first and in its twin of the test
   file "src/list.rs"
     [1] replace { v[0] } => { v[1] }
         src/list.rs:8 -> 8 fn first
-        -    8  pub fn first(v: &[u32]) -> u32 { v[0] }
-        +    8  pub fn first(v: &[u32]) -> u32 { v[1] }
+        -    8  pub fn first(v: &[u32]) -> u32 { [-v[0]-] }
+        +    8  pub fn first(v: &[u32]) -> u32 { {+v[1]+} }
   file "tests/list.rs"
     [2] replace { v[0] } => { v[2] }
         tests/list.rs:4 -> 4 fn first
-        -    4  pub fn first(v: &[u32]) -> u32 { v[0] }
-        +    4  pub fn first(v: &[u32]) -> u32 { v[2] }
+        -    4  pub fn first(v: &[u32]) -> u32 { [-v[0]-] }
+        +    4  pub fn first(v: &[u32]) -> u32 { {+v[2]+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -65,14 +65,14 @@ step "Call the rate a factor, and lower the high value."
 step "Call the rate a factor, and lower the high value."
   [1] rename RATE => FACTOR
       src/lib.rs:1 const RATE -> src/lib.rs:1 const FACTOR
-      -    1  pub const RATE: u32 = 3;
-      +    1  pub const FACTOR: u32 = 3;
+      -    1  pub const [-RATE-]: u32 = 3;
+      +    1  pub const {+FACTOR+}: u32 = 3;
       src/lib.rs:4 -> 4 fn low
-      -    4  a * RATE
-      +    4  a * FACTOR
+      -    4  a * [-RATE-]
+      +    4  a * {+FACTOR+}
       src/lib.rs:8 -> 8 fn mid
-      -    8  a + RATE
-      +    8  a + FACTOR
+      -    8  a + [-RATE-]
+      +    8  a + {+FACTOR+}
   [2] rewrite { a - RATE } => { a - FACTOR - 1 }
       src/lib.rs:12 -> 12 fn high
       -   12  a - RATE

@@ -49,8 +49,8 @@ step "Widen the price to u64."
   [1] replace { pub fn price(x: u32) -> u32 } => { pub fn price(x: u64) -> u64 }
       src/lib.rs:1-4 -> 1-4 fn price
            1  /// Gives the price of a count below 2^32.
-      -    2  pub fn price(x: u32) -> u32 {
-      +    2  pub fn price(x: u64) -> u64 {
+      -    2  [-pub fn price(x: u32) -> u32-] {
+      +    2  {+pub fn price(x: u64) -> u64+} {
            3      x + x / 10
            4  }
       note: pasted code: statement 1 (intent line 2): the new side writes 11 of its 11 tokens again from its old side (100 %); the longest run (11 tokens, old line 2, new src/lib.rs:2) is `pub fn price(x: u64) -> u64`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes

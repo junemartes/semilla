@@ -121,8 +121,8 @@ step "Move probe before its helpers, set a first file, and push only the next va
         +   14  }
     [7] replace { push(dir) } => { push(d) }
         src/lib.rs:18 -> 13 fn probe
-        -   18  result.dirs.push(dir);
-        +   13      result.dirs.push(d);
+        -   18  result.dirs.[-push(dir)-];
+        +   13      result.dirs.{+push(d)+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

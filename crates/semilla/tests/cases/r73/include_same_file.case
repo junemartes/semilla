@@ -48,8 +48,8 @@ step "Add one to the value of each made function."
   in macro mkfn
     [1] replace { { $$v } } => { { $$v + 1 } }
         src/lib.rs:1 -> 1 macro mkfn
-        -    1  macro_rules! mkfn { ($n:ident, $v:expr) => { pub fn $n() -> u32 { $v } } }
-        +    1  macro_rules! mkfn { ($n:ident, $v:expr) => { pub fn $n() -> u32 { $v + 1 } } }
+        -    1  macro_rules! mkfn { ($n:ident, $v:expr) => { pub fn $n() -> u32 [-{ $v }-] } }
+        +    1  macro_rules! mkfn { ($n:ident, $v:expr) => { pub fn $n() -> u32 {+{ $v + 1 }+} } }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

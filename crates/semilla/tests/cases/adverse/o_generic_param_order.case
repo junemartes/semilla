@@ -40,7 +40,8 @@ step "Swap the two type parameters of `f`."
 step "Swap the two type parameters of `f`."
   [1] move { B: Default } to before { A: Default }
       moved src/lib.rs:1 fn f -> src/lib.rs:1 fn f
-           1  pub fn f<B: Default, A: Default>() -> (A, B) {
+      +    1  pub fn f<B: Default{+,+} A: Default>() -> (A, B) {
+      -    1  pub fn f<A: Default[-,-] B: Default>() -> (A, B) {
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

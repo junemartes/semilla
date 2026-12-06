@@ -48,8 +48,8 @@ step "Use the constant HOUR."
   in fn secs
     [1] replace { 3600 } => { HOUR }
         src/lib.rs:4 -> 4 fn secs
-        -    4  hours * 3600
-        +    4  hours * HOUR
+        -    4  hours * [-3600-]
+        +    4  hours * {+HOUR+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

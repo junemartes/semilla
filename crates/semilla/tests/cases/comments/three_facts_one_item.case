@@ -61,19 +61,19 @@ step "Widen the price to u64, raise the tax to 20 percent, and add two units for
   [1] rewrite { u32 } => { u64 }
       src/lib.rs:1-7 -> 1-7 fn price
            1  /// Gives the price with a tax of 10 percent.
-      -    2  pub fn price(x: u32, n: u32) -> u32 {
-      +    2  pub fn price(x: u64, n: u64) -> u64 {
+      -    2  pub fn price(x: [-u32-], n: [-u32-]) -> [-u32-] {
+      +    2  pub fn price(x: {+u64+}, n: {+u64+}) -> {+u64+} {
            3      let tax = x / 5;
            4      // One unit more for the box.
   [2] replace { x / 10 } => { x / 5 }
       src/lib.rs:3 -> 3 fn price
-      -    3  let tax = x / 10;
-      +    3  let tax = x / 5;
+      -    3  let tax = [-x / 10-];
+      +    3  let tax = {+x / 5+};
   [3] replace { n + 1 } => { n + 2 }
       src/lib.rs:4-5 -> 4-5 fn price
            4  // One unit more for the box.
-      -    5  let count = n + 1;
-      +    5  let count = n + 2;
+      -    5  let count = [-n + 1-];
+      +    5  let count = {+n + 2+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

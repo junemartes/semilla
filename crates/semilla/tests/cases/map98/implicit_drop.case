@@ -53,8 +53,7 @@ step "Add the length of a text to the size."
         +    2  let text = String::from("x");
     [2] wrap { n } => { … + text.len() }
         src/lib.rs:2 -> 3 fn size
-        -    2  n
-        +    3  n + text.len()
+        +    3  n {++ text.len()+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

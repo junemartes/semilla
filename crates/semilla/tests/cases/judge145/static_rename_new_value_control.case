@@ -45,18 +45,19 @@ flags: none
 contents:
 step "The static LIMIT gets the name MAX and the value 4."
   [1] rename LIMIT => MAX  (changed -2 +2)
-  [2] replace { 3 } => { 4 }  (see [1])
+  [2] replace { 3 } => { 4 }  (shows -1 +1)
 
 step "The static LIMIT gets the name MAX and the value 4."
   [1] rename LIMIT => MAX
       src/lib.rs:1 static LIMIT -> src/lib.rs:1 static MAX
-      -    1 [1][2]  pub static LIMIT: u32 = 3;
-      +    1 [1][2]  pub static MAX: u32 = 4;
+      -    1 [1][2]  pub static [-LIMIT-]: u32 = 3;
+      +    1 [1][2]  pub static {+MAX+}: u32 = 4;
       src/lib.rs:4 -> 4 fn total
-      -    4  x + LIMIT
-      +    4  x + MAX
+      -    4  x + [-LIMIT-]
+      +    4  x + {+MAX+}
   [2] replace { 3 } => { 4 }
-      see [1]: src/lib.rs:1, old src/lib.rs:1
+      -    1 [1][2]  pub static LIMIT: u32 = [-3-];
+      +    1 [1][2]  pub static MAX: u32 = {+4+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -70,7 +71,7 @@ step 0  "the change"
   contents:
   step "The static LIMIT gets the name MAX and the value 4."
     [1] rename LIMIT => MAX  (changed -2 +2)
-    [2] replace { 3 } => { 4 }  (see [1])
+    [2] replace { 3 } => { 4 }  (shows -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 1 with equal compiled code, 1 with a compiled difference

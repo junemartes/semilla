@@ -57,8 +57,8 @@ step "Put the sum in a variable."
       +    2  let s = a * 3 + b;
   [2] replace { a * 3 + b } => { s }
       src/lib.rs:2 -> 3 fn total
-      -    2  keep(a * 3 + b)
-      +    3  keep(s)
+      -    2  keep([-a * 3 + b-])
+      +    3  keep({+s+})
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

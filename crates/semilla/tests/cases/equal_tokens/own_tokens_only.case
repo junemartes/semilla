@@ -53,7 +53,8 @@ step "The future gives two and does not move."
         -    3      1
         +    2  async {
         +    3      2
-             4  }
+        +    4  }
+        -    4  }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

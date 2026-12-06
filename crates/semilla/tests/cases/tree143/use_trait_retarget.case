@@ -101,8 +101,8 @@ step "Use the trait of the module second."
 step "Use the trait of the module second."
   [1] replace { use first::$keep1; } => { use second::$keep1; }
       src/lib.rs:27 item `use first::Fill;` -> src/lib.rs:27 item `use second::Fill;`
-      -   27  use first::Fill;
-      +   27  use second::Fill;
+      -   27  [-use first::-]Fill[-;-]
+      +   27  {+use second::+}Fill{+;+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

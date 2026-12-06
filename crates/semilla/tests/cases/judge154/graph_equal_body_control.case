@@ -46,21 +46,24 @@ flags: none
 contents:
 step "New local names."
   [1] rename a => c  (changed -3 +3)
-  [2] rename b => d  (see [1])
+  [2] rename b => d  (shows -2 +2)
 
 step "New local names."
   [1] rename a => c
       src/lib.rs:2 -> 2 fn both
-      -    2  let a = x;
-      +    2  let c = x;
+      -    2  let [-a-] = x;
+      +    2  let {+c+} = x;
       src/lib.rs:3 -> 3 fn both
-      -    3 [1][2]  let b = a;
-      +    3 [1][2]  let d = c;
+      -    3 [1][2]  let b = [-a-];
+      +    3 [1][2]  let d = {+c+};
       src/lib.rs:4 -> 4 fn both
-      -    4 [1][2]  a + b
-      +    4 [1][2]  c + d
+      -    4 [1][2]  [-a-] + b
+      +    4 [1][2]  {+c+} + d
   [2] rename b => d
-      see [1]: src/lib.rs:3-4, old src/lib.rs:3-4
+      -    3 [1][2]  let [-b-] = a;
+      -    4 [1][2]  a + [-b-]
+      +    3 [1][2]  let {+d+} = c;
+      +    4 [1][2]  c + {+d+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -74,7 +77,7 @@ step 0  "the change"
   contents:
   step "New local names."
     [1] rename a => c  (changed -3 +3)
-    [2] rename b => d  (see [1])
+    [2] rename b => d  (shows -2 +2)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference

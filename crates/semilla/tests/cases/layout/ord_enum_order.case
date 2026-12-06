@@ -75,7 +75,8 @@ step "High is the first level."
 step "High is the first level."
   [1] move { High } to before { Low }
       moved src/lib.rs:4 enum Level -> src/lib.rs:4 enum Level
-           4  pub enum Level { High, Low }
+      +    4  pub enum Level { High{+,+} Low }
+      -    4  pub enum Level { Low[-,-] High }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

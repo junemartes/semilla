@@ -125,8 +125,8 @@ step "Move the roots of Big to a module, and compare the cube root with v plus o
       in fn cbrt
         [3] replace { <= self.v } => { < self.v + 1 }
             src/big.rs:22-24 impl Big > fn cbrt -> src/big/roots.rs:14-16 impl Big > fn cbrt
-            -   22  while (r + 1) * (r + 1) * (r + 1) <= self.v {
-            +   14  while (r + 1) * (r + 1) * (r + 1) < self.v + 1 {
+            -   22  while (r + 1) * (r + 1) * (r + 1) [-<= self.v-] {
+            +   14  while (r + 1) * (r + 1) * (r + 1) {+< self.v + 1+} {
                 15      r += 1;
                 16  }
   file "src/big/roots.rs"

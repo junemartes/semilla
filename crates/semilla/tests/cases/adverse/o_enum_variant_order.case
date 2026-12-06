@@ -44,7 +44,7 @@ step "Put the variant `High` before `Low`, so the order of the values changes."
 step "Put the variant `High` before `Low`, so the order of the values changes."
   [1] move { High } to before { Low }
       moved src/lib.rs:4 enum E -> src/lib.rs:3 enum E
-           3  High,
+      +    3  High{+,+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

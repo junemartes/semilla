@@ -50,8 +50,7 @@ step "Walk the slice from the end."
 step "Walk the slice from the end."
   [1] wrap { v.iter() } => { ….rev() }
       src/lib.rs:3-5 -> 3-5 fn sum
-      -    3  for x in v.iter() {
-      +    3  for x in v.iter().rev() {
+      +    3  for x in v.iter(){+.rev()+} {
            4      s ^= *x;
            5  }
 === command semilla verify

@@ -72,8 +72,8 @@ step "Start the count at 7."
 step "Start the count at 7."
   [1] replace { 5 } => { 7 }
       src/lib.rs:3 -> 3 static COUNT
-      -    3  pub static COUNT: AtomicU32 = AtomicU32::new(5);
-      +    3  pub static COUNT: AtomicU32 = AtomicU32::new(7);
+      -    3  pub static COUNT: AtomicU32 = AtomicU32::new([-5-]);
+      +    3  pub static COUNT: AtomicU32 = AtomicU32::new({+7+});
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

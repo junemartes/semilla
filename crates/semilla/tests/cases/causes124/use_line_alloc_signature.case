@@ -95,13 +95,12 @@ step "Take Vec from alloc in store, raise BASE to 2, and give one more in size."
     in const BASE
       [3] replace { 1 } => { 2 }
           src/lib.rs:4 -> 6 mod store > const BASE
-          -    4  pub const BASE: u32 = 1;
-          +    6  pub const BASE: u32 = 2;
+          -    4  pub const BASE: u32 = [-1-];
+          +    6  pub const BASE: u32 = {+2+};
     in fn size
       [4] wrap { v.len() } => { … + 1 }
           src/lib.rs:7 -> 9 mod store > fn size
-          -    7  v.len()
-          +    9  v.len() + 1
+          +    9  v.len() {++ 1+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

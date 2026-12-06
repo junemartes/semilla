@@ -57,12 +57,11 @@ step "Compute y first, and move the part into a helper."
            2  let y = b | 3;
   [2] move { x.wrapping_mul(3) ^ y } => { part(x, y) } to fn part
       src/lib.rs:4 -> 4 fn total
-      -    4  let s = x.wrapping_mul(3) ^ y;
-      +    4  let s = part(x, y);
+      +    4  let s = {+part(x, y)+};
       + src/lib.rs:8-10 fn part
       +    8  fn part(x: u32, y: u32) -> u32 {
              … changed on the way, from src/lib.rs:4 fn total …
-      +    9      x.wrapping_mul(3) ^ y
+           9      x.wrapping_mul(3) ^ y
       +   10  }
 === command semilla verify
 exit: 0

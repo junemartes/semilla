@@ -61,8 +61,8 @@ step "Keep the type u32 of k."
 step "Keep the type u32 of k."
   [1] replace { n as u16 } => { n }
       src/lib.rs:6 -> 6 fn price
-      -    6  let k = n as u16;
-      +    6  let k = n;
+      -    6  let k = [-n as u16-];
+      +    6  let k = {+n+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

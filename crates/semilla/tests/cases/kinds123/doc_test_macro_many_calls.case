@@ -63,8 +63,8 @@ step "Use 2 in the doc example of the macro."
       src/lib.rs:1-10 -> 1-10 macro level
            4  ///
            5  /// ```
-      -    6  /// let _ = 1;
-      +    6  /// let _ = 2;
+      -    6  /// [-let _ = 1;-]
+      +    6  /// {+let _ = 2;+}
            7  /// ```
            8  pub fn $name() {}
 === command semilla verify

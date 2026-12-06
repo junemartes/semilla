@@ -60,8 +60,8 @@ step "Move the call of helper into the closure."
   in fn run
     [1] replace { x.wrapping_sub(2) } => { helper(x).wrapping_sub(2) }
         src/lib.rs:6 -> 6 fn run
-        -    6  let h = |x: u32| x.wrapping_sub(2);
-        +    6  let h = |x: u32| helper(x).wrapping_sub(2);
+        -    6  let h = |x: u32| [-x.wrapping_sub(2)-];
+        +    6  let h = |x: u32| {+helper(x).wrapping_sub(2)+};
     [2] replace { h(helper(v)) } => { h(v) }
         src/lib.rs:7 -> 7 fn run
         -    7  h(helper(v))

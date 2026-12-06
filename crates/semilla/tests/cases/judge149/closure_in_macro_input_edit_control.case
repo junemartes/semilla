@@ -63,8 +63,8 @@ step "The limit of the check is 200."
     in fn total
       [1] replace { 100 } => { 200 }
           src/lib.rs:3 -> 3 fn total
-          -    3  assert!(xs.iter().all(|x| *x < 100));
-          +    3  assert!(xs.iter().all(|x| *x < 200));
+          -    3  assert!(xs.iter().all(|x| *x < [-100-]));
+          +    3  assert!(xs.iter().all(|x| *x < {+200+}));
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

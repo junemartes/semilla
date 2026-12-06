@@ -74,8 +74,7 @@ step "Add optional parameters to Request."
   in fn make
     [2] add { params: None }
         src/lib.rs:9 -> 10 fn make
-        -    9  Request { id, name: String::new() }
-        +   10  Request { id, name: String::new(), params: None }
+        +   10  Request { id, name: String::new(){+, params: None+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

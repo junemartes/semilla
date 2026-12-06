@@ -50,10 +50,11 @@ step "Change the attribute text inside the string."
       #[c]
       " }
       src/lib.rs:2-4 -> 2-4 item `s!("a …);`
-           2  s!("a
+      +    2  s!({+"a+}
       -    3  #[b]
       +    3  #[c]
            4  ");
+      -    2  s!([-"a-]
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

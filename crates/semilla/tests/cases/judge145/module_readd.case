@@ -78,8 +78,8 @@ step "Move `Proxy` to the module `proxy` of the crate root, and remove the modul
         +    1  mod proxy;
     [2] replace { crate::kit::proxy::$keep1 } => { crate::proxy::$keep1 }
         src/lib.rs:3 item `use crate::kit: …` -> src/lib.rs:3 item `use crate::proxy: …`
-        -    3  use crate::kit::proxy::Proxy;
-        +    3  use crate::proxy::Proxy;
+        -    3  use [-crate::kit::proxy::-]Proxy;
+        +    3  use {+crate::proxy::+}Proxy;
   [3] remove file "src/kit/mod.rs"
       - src/kit/mod.rs:1 mod proxy
       -    1  pub mod proxy;

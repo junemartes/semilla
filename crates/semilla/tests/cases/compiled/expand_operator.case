@@ -52,8 +52,8 @@ step "Multiply in the add arm."
     [1] replace { $$a + $$b } => { $$a * $$b }
         src/lib.rs:1-4 -> 1-4 macro calc
              1  macro_rules! calc {
-        -    2      (add $a:expr, $b:expr) => { $a + $b };
-        +    2      (add $a:expr, $b:expr) => { $a * $b };
+        -    2      (add $a:expr, $b:expr) => { [-$a + $b-] };
+        +    2      (add $a:expr, $b:expr) => { {+$a * $b+} };
              3      (sub $a:expr, $b:expr) => { $a - $b };
              4  }
 === command semilla verify

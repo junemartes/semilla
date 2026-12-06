@@ -55,8 +55,8 @@ step "The table is for windows."
 step "The table is for windows."
   [1] replace { unix } => { windows }
       src/lib.rs:5 attr `#[cfg(unix) …` -> src/lib.rs:5 attr `#[cfg(windows) …`
-      -    5  #[cfg(unix)]
-      +    5  #[cfg(windows)]
+      -    5  #[cfg([-unix-])]
+      +    5  #[cfg({+windows+})]
       ! a `cfg` condition changes: #[cfg(unix)] -> #[cfg(windows)] on src/lib.rs item `#[cfg(windows) …`
 === command semilla verify
 exit: 0

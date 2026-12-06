@@ -89,12 +89,12 @@ step "The module util has the name tools."
       +    1  #[path = "util.rs"]
   [2] rename util => tools
       src/lib.rs:1 mod util -> src/lib.rs:1-2 mod tools
-      -    1  mod util;
+      -    1  mod [-util-];
            1  #[path = "util.rs"]
-      +    2  mod tools;
+      +    2  mod {+tools+};
       src/lib.rs:4 -> 5 fn total
-      -    4  util::helper(a).wrapping_add(1)
-      +    5  tools::helper(a).wrapping_add(1)
+      -    4  [-util-]::helper(a).wrapping_add(1)
+      +    5  {+tools+}::helper(a).wrapping_add(1)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 2 steps, the session of this folder (not a commit)

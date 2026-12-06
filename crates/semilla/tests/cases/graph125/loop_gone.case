@@ -69,8 +69,8 @@ step "Read the names with next into one buffer, in place of a for loop."
     [1] replace { names: Box<dyn Iterator<Item = String>> } => { mut names: Box<dyn Iterator<Item = String>>
         }
         src/lib.rs:1 -> 1 fn emit
-        -    1  pub fn emit(names: Box<dyn Iterator<Item = String>>, out: &mut Vec<String>) -> Result<(), String> {
-        +    1  pub fn emit(mut names: Box<dyn Iterator<Item = String>>, out: &mut Vec<String>) -> Result<(), String> {
+        -    1  pub fn emit([-names: Box<dyn Iterator<Item = String>>-], out: &mut Vec<String>) -> Result<(), String> {
+        +    1  pub fn emit({+mut names: Box<dyn Iterator<Item = String>>+}, out: &mut Vec<String>) -> Result<(), String> {
         note: pasted code: statement 1 (intent line 3): the new side writes 12 of its 13 tokens again from its old side (92 %); the longest run (12 tokens, old line 1, new src/lib.rs:1) is `names: Box<dyn Iterator<Item = String>>`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
     [2] replace { for name in names { write(out, &name)?; } Ok(()) } => { let mut buf = String::new(); loop
         { buf.clear(); match names.next() { Some(name) => buf.push_str(&name), None => return Ok(()), }
@@ -84,10 +84,11 @@ step "Read the names with next into one buffer, in place of a for loop."
         +    5      match names.next() {
         +    6          Some(name) => buf.push_str(&name),
         +    7          None => return Ok(()),
-             8      }
+        +    8      }
         -    5  Ok(())
         +    9      write(out, &buf)?;
         +   10  }
+        -    4  }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

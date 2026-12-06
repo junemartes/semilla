@@ -57,8 +57,8 @@ step "The visitor loses its text."
       -    3  pub expecting: &'static str,
   [2] remove { expecting: "a text" }
       src/lib.rs:8 -> 7 fn make
-      -    8  Visitor { expecting: "a text", count }
-      +    7  Visitor { count }
+      -    8  Visitor { [-expecting: "a text",-] count }
+           7  Visitor { count }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

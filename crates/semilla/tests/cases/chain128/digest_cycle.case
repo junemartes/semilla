@@ -70,8 +70,8 @@ step "Add 2 in other."
   in fn other
     [1] replace { 1 } => { 2 }
         src/lib.rs:16 -> 16 fn other
-        -   16  x.wrapping_add(1)
-        +   16  x.wrapping_add(2)
+        -   16  x.wrapping_add([-1-])
+        +   16  x.wrapping_add({+2+})
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

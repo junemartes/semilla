@@ -60,8 +60,8 @@ step "Use the cost in the total."
 step "Use the cost in the total."
   [1] replace { price(q) } => { cost(q) }
       src/lib.rs:10 -> 10 fn total
-      -   10  let t = price(q);
-      +   10  let t = cost(q);
+      -   10  let t = [-price(q)-];
+      +   10  let t = {+cost(q)+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

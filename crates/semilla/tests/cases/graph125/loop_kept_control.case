@@ -45,8 +45,8 @@ step "Push each name in upper case."
 step "Push each name in upper case."
   [1] replace { name.clone() } => { name.to_uppercase() }
       src/lib.rs:3 -> 3 fn emit
-      -    3  out.push(name.clone());
-      +    3  out.push(name.to_uppercase());
+      -    3  out.push([-name.clone()-]);
+      +    3  out.push({+name.to_uppercase()+});
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

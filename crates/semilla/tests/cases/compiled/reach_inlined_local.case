@@ -62,14 +62,14 @@ step "Give the tier 1 the value 5, and use the tier directly in cost."
 step "Give the tier 1 the value 5, and use the tier directly in cost."
   [1] replace { 1 => 4 } => { 1 => 5 }
       src/lib.rs:4 -> 4 fn tier
-      -    4  1 => 4,
-      +    4  1 => 5,
+      -    4  [-1 => 4-],
+      +    4  {+1 => 5+},
   [2] inline let t
       - src/lib.rs:10 fn cost
-      -   10  let t = tier(k);
+      -   10  [-let t =-] tier(k)[-;-]
       src/lib.rs:11 -> 10 fn cost
-      -   11  n * t
-      +   10  n * tier(k)
+      -   11  n * [-t-]
+          10  n * tier(k)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

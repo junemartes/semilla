@@ -95,33 +95,33 @@ step "The methods of Tool are the trait Ops."
       +    9  }
   [2] replace { impl $keep1 } => { impl Ops for $keep1 }
       src/lib.rs:5-17 impl Tool -> src/lib.rs:11-23 impl Ops for Tool
-      -    5  impl Tool {
-      +   11  impl Ops for Tool {
-      +   12      fn a(&self) -> u32 {
+      -    5  [-impl-] Tool {
+      +   11  {+impl Ops for+} Tool {
+          12      fn a(&self) -> u32 {
           13          self.n
           14      }
           15  
-      +   16      fn b(&self) -> u32 {
+          16      fn b(&self) -> u32 {
           17          self.n + 1
           18      }
           19  
-      +   20      fn c(&self) -> u32 {
+          20      fn c(&self) -> u32 {
           21          self.n + 2
           22      }
   in impl {  Tool  }
     [3] rewrite { pub } => { }
         src/lib.rs:6-8 impl Tool > fn a -> src/lib.rs:12-14 impl Ops for Tool > fn a
-        -    6  pub fn a(&self) -> u32 {
+        -    6  [-pub-] fn a(&self) -> u32 {
             12  fn a(&self) -> u32 {
             13      self.n
             14  }
         src/lib.rs:10-12 impl Tool > fn b -> src/lib.rs:16-18 impl Ops for Tool > fn b
-        -   10  pub fn b(&self) -> u32 {
+        -   10  [-pub-] fn b(&self) -> u32 {
             16  fn b(&self) -> u32 {
             17      self.n + 1
             18  }
         src/lib.rs:14-16 impl Tool > fn c -> src/lib.rs:20-22 impl Ops for Tool > fn c
-        -   14  pub fn c(&self) -> u32 {
+        -   14  [-pub-] fn c(&self) -> u32 {
             20  fn c(&self) -> u32 {
             21      self.n + 2
             22  }

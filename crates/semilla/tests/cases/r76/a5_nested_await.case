@@ -55,8 +55,7 @@ step "Call get on the result of get."
 step "Call get on the result of get."
   [1] wrap { get(a).await } => { get(…).await }
       src/lib.rs:6 -> 6 fn total
-      -    6  get(a).await
-      +    6  get(get(a).await).await
+      +    6  {+get(+}get(a).await{+).await+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

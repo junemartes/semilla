@@ -117,20 +117,19 @@ step "The point gets the field `y`, and the count derive adds 0."
     [1] replace { "impl {name} {{ pub fn count() -> usize {{ {fields} }} }}" } => { "impl {name} {{ pub fn
         count() -> usize {{ {fields} + 0 }} }}" }
         pm/src/lib.rs:15 -> 15 fn count
-        -   15  format!("impl {name} {{ pub fn count() -> usize {{ {fields} }} }}").parse().unwrap()
-        +   15  format!("impl {name} {{ pub fn count() -> usize {{ {fields} + 0 }} }}").parse().unwrap()
+        -   15  format!([-"impl {name} {{ pub fn count() -> usize {{ {fields} }} }}"-]).parse().unwrap()
+        +   15  format!({+"impl {name} {{ pub fn count() -> usize {{ {fields} + 0 }} }}"+}).parse().unwrap()
   file "probe/src/main.rs"
     [2] add { y: i32 }
         + probe/src/main.rs:4 struct Point
         +    4  y: i32,
     [3] add { y: 2 }
         probe/src/main.rs:7 -> 8 fn main
-        -    7  let p = Point { x: 1 };
-        +    8  let p = Point { x: 1, y: 2 };
+        +    8  let p = Point { x: 1{+, y: 2+} };
     [4] replace { p.x } => { p.x + p.y }
         probe/src/main.rs:8 -> 9 fn main
-        -    8  println!("{} {}", Point::count(), p.x);
-        +    9  println!("{} {}", Point::count(), p.x + p.y);
+        -    8  println!("{} {}", Point::count(), [-p.x-]);
+        +    9  println!("{} {}", Point::count(), {+p.x + p.y+});
 === command semilla expand --macros --step 0
 exit: 0
 Macro calls with a difference of expanded code: 3 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)

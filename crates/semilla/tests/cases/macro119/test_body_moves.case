@@ -103,16 +103,14 @@ step "The helper keeps the value in a let, and the test multiplies by 3."
       +    9  // A helper that calls `two`.
           10  #[allow(dead_code)]
           11  fn helper() -> u32 {
-      -   11      two()
-          12      let value = two();
-          13      value
+             …
   [3] add { #[allow(dead_code)] }
       + src/lib.rs:10 mod tests > fn helper
       +   10  #[allow(dead_code)]
   in fn helper
     [4] wrap { two() } => { let value = …; }
         src/lib.rs:11 -> 12 mod tests > fn helper
-        +   12  let value = two();
+        +   12  {+let value =+} two(){+;+}
     [5] add { value } after { two() }
         + src/lib.rs:13 mod tests > fn helper
         +   13  value
@@ -122,9 +120,9 @@ step "The helper keeps the value in a let, and the test multiplies by 3."
           19  assert_eq!(helper() * 3, 6);
   [7] replace { helper() * 2, 4 } => { helper() * 3, 6 }
       src/lib.rs:16 -> 18-19 mod tests > fn first
-      -   16  assert_eq!(helper() * 2, 4);
+      -   16  assert_eq!([-helper() * 2, 4-]);
           18  // The product of the helper.
-      +   19  assert_eq!(helper() * 3, 6);
+      +   19  assert_eq!({+helper() * 3, 6+});
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

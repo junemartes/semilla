@@ -46,8 +46,7 @@ step "Add b when a is larger."
   [1] wrap { a } => { if a > b { a + b } else { … } }
       + src/lib.rs:2 fn total
              … changed on the way, from src/lib.rs:2 fn total …
-      -    2  a
-      +    2  if a > b { a + b } else { a }
+      +    2  {+if a > b { a + b } else {+} a {+}+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

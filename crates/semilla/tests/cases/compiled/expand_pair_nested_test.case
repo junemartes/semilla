@@ -106,18 +106,18 @@ step "Bump by 2, and bump in keep in place of pick."
   in macro bump
     [1] replace { 1 } => { 2 }
         src/lib.rs:1 -> 1 macro bump
-        -    1  macro_rules! bump { ($v:expr) => { $v + 1 } }
-        +    1  macro_rules! bump { ($v:expr) => { $v + 2 } }
+        -    1  macro_rules! bump { ($v:expr) => { $v + [-1-] } }
+        +    1  macro_rules! bump { ($v:expr) => { $v + {+2+} } }
   in fn pick
     [2] replace { bump!(v) } => { v }
         src/lib.rs:3 -> 3 fn pick
-        -    3  pub fn pick(v: u32) -> u32 { bump!(v) }
-        +    3  pub fn pick(v: u32) -> u32 { v }
+        -    3  pub fn pick(v: u32) -> u32 { [-bump!(v)-] }
+        +    3  pub fn pick(v: u32) -> u32 { {+v+} }
   in fn keep
     [3] replace { { v } } => { { bump!(v) } }
         src/lib.rs:4 -> 4 fn keep
-        -    4  pub fn keep(v: u32) -> u32 { v }
-        +    4  pub fn keep(v: u32) -> u32 { bump!(v) }
+        -    4  pub fn keep(v: u32) -> u32 [-{ v }-]
+        +    4  pub fn keep(v: u32) -> u32 {+{ bump!(v) }+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

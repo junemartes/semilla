@@ -61,8 +61,8 @@ step "The limits take a wider type."
   in fn limit
     [1] rewrite { u32 } => { u64 }
         src/lib.rs:3-5 -> 3-5 mod api > fn limit
-        -    3  pub fn limit(x: u32) -> u32 {
-        +    3  pub fn limit(x: u64) -> u64 {
+        -    3  pub fn limit(x: [-u32-]) -> [-u32-] {
+        +    3  pub fn limit(x: {+u64+}) -> {+u64+} {
              4      x
              5  }
         src/lib.rs:9-11 -> 9-11 mod open > fn limit

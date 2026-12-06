@@ -57,21 +57,19 @@ step "Each part gets a name."
 step "Each part gets a name."
   [1] move { a.wrapping_mul(3).wrapping_add(b) } => { part_a(a, b) } to fn part_a after { pub fn total … }
       src/lib.rs:2 -> 2 fn total
-      -    2  let s = a.wrapping_mul(3).wrapping_add(b);
-      +    2  let s = part_a(a, b);
+      +    2  let s = {+part_a(a, b)+};
       + src/lib.rs:7-9 fn part_a
       +    7  fn part_a(a: u32, b: u32) -> u32 {
              … changed on the way, from src/lib.rs:2 fn total …
-      +    8      a.wrapping_mul(3).wrapping_add(b)
+           8      a.wrapping_mul(3).wrapping_add(b)
       +    9  }
   [2] move { s.rotate_left(5) ^ b } => { part_b(s, b) } to fn part_b
       src/lib.rs:3 -> 3 fn total
-      -    3  let t = s.rotate_left(5) ^ b;
-      +    3  let t = part_b(s, b);
+      +    3  let t = {+part_b(s, b)+};
       + src/lib.rs:11-13 fn part_b
       +   11  fn part_b(s: u32, b: u32) -> u32 {
              … changed on the way, from src/lib.rs:3 fn total …
-      +   12      s.rotate_left(5) ^ b
+          12      s.rotate_left(5) ^ b
       +   13  }
 === command semilla verify
 exit: 0

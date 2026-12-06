@@ -72,8 +72,8 @@ step "Return the second element in the function first of the test target."
   file "tests/list.rs"
     [1] replace { v[0] } => { v[1] }
         tests/list.rs:4 -> 4 fn first
-        -    4  pub fn first(v: &[u32]) -> u32 { v[0] }
-        +    4  pub fn first(v: &[u32]) -> u32 { v[1] }
+        -    4  pub fn first(v: &[u32]) -> u32 { [-v[0]-] }
+        +    4  pub fn first(v: &[u32]) -> u32 { {+v[1]+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

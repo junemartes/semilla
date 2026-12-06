@@ -111,8 +111,8 @@ step "The name of a type starts with the word type, in version 0.2.0 of pm."
     [2] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } => { "impl {name} {{
         pub fn name() -> &'static str {{ \"type {name}\" }} }}" }
         pm/src/lib.rs:14 -> 14 fn named
-        -   14  format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
-        +   14  format!("impl {name} {{ pub fn name() -> &'static str {{ \"type {name}\" }} }}").parse().unwrap()
+        -   14  format!([-"impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}"-]).parse().unwrap()
+        +   14  format!({+"impl {name} {{ pub fn name() -> &'static str {{ \"type {name}\" }} }}"+}).parse().unwrap()
 === command semilla expand --macros --step 0
 exit: 0
 Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)

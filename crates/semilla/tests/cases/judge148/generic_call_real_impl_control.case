@@ -102,8 +102,8 @@ step "A fill of a vector adds one, and total is private."
   in fn total
     [2] remove { pub(crate) }
         src/lib.rs:22-24 -> 22-24 fn total
-        -   22  pub(crate) fn total() -> Vec<u32> {
-        +   22  fn total() -> Vec<u32> {
+        -   22  [-pub(crate)-] fn total() -> Vec<u32> {
+            22  fn total() -> Vec<u32> {
             23      collect::<Vec<u32>>(3)
             24  }
 === command semilla verify

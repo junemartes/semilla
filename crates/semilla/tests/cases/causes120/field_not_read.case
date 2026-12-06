@@ -69,12 +69,12 @@ step "The field a has 16 bits, and the limit is 2."
 step "The field a has 16 bits, and the limit is 2."
   [1] replace { pub a: u32 } => { pub a: u16 }
       src/lib.rs:2 -> 2 struct Pair
-      -    2  pub a: u32,
-      +    2  pub a: u16,
+      -    2  [-pub a: u32-],
+      +    2  {+pub a: u16+},
   [2] replace { 1 } => { 2 }
       src/lib.rs:6 -> 6 const LIMIT
-      -    6  pub const LIMIT: u32 = 1;
-      +    6  pub const LIMIT: u32 = 2;
+      -    6  pub const LIMIT: u32 = [-1-];
+      +    6  pub const LIMIT: u32 = {+2+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

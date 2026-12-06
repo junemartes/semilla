@@ -55,8 +55,8 @@ step "The doc of A names the first entry."
   [1] text "The first." => "The first entry."
       src/lib.rs:5-8 item `table!( /// The first. A = …` -> src/lib.rs:5-8 item `table!( /// The first entry. A = …`
            5  table!(
-      -    6      /// The first.
-      +    6      /// The first entry.
+      -    6      /// [-The first.-]
+      +    6      /// {+The first entry.+}
            7      A = 1,
            8  );
 === command semilla verify

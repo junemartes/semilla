@@ -76,8 +76,8 @@ step "Load the list module from `impl_b.rs` in place of `impl_a.rs`."
 step "Load the list module from `impl_b.rs` in place of `impl_a.rs`."
   [1] replace { "impl_a.rs" } => { "impl_b.rs" }
       src/lib.rs:3 -> 3 mod list
-      -    3  #[path = "impl_a.rs"]
-      +    3  #[path = "impl_b.rs"]
+      -    3  #[path = [-"impl_a.rs"-]]
+      +    3  #[path = {+"impl_b.rs"+}]
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

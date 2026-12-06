@@ -55,8 +55,8 @@ step "Make fuel in place of food."
   in fn make
     [1] rewrite { Food } => { Fuel }
         src/lib.rs:7 -> 7 fn make
-        -    7  pub fn make() -> Food { Food }
-        +    7  pub fn make() -> Fuel { Fuel }
+        -    7  pub fn make() -> [-Food-] { [-Food-] }
+        +    7  pub fn make() -> {+Fuel+} { {+Fuel+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

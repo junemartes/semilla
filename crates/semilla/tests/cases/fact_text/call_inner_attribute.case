@@ -57,8 +57,8 @@ step "The constant B is for windows."
       src/lib.rs:5-9 -> 5-9 item `table!( A = 1 …`
            5  table!(
            6      A = 1,
-      -    7      #[cfg(unix)]
-      +    7      #[cfg(windows)]
+      -    7      #[cfg([-unix-])]
+      +    7      #[cfg({+windows+})]
            8      B = 2,
            9  );
 === command semilla verify

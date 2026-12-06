@@ -205,16 +205,16 @@ step "Add a first block to the bits and read the first block."
         +   17  let first: Block = 0;
     [2] replace { words * BITS } => { words * BITS + first }
         src/lib.rs:17 -> 18 impl Bits > fn with_capacity_and_blocks
-        -   17  let length = bits.min(words * BITS);
-        +   18  let length = bits.min(words * BITS + first);
+        -   17  let length = bits.min([-words * BITS-]);
+        +   18  let length = bits.min({+words * BITS + first+});
   in fn get_unchecked
     [3] rename subblock => index
         src/lib.rs:23 -> 24 impl Bits > fn get_unchecked
-        -   23  pub unsafe fn get_unchecked(&self, subblock: usize) -> &Block {
-        +   24  pub unsafe fn get_unchecked(&self, index: usize) -> &Block {
+        -   23  pub unsafe fn get_unchecked(&self, [-subblock-]: usize) -> &Block {
+        +   24  pub unsafe fn get_unchecked(&self, {+index+}: usize) -> &Block {
         src/lib.rs:24 -> 25 impl Bits > fn get_unchecked
-        -   24  &*self.data.as_ptr().cast::<Block>().add(subblock)
-        +   25  &*self.data.as_ptr().cast::<Block>().add(index)
+        -   24  &*self.data.as_ptr().cast::<Block>().add([-subblock-])
+        +   25  &*self.data.as_ptr().cast::<Block>().add({+index+})
   [4] add fn first_block
       + src/lib.rs:32-38 impl Bits > fn first_block
       +   32  pub fn first_block(&self) -> Block {

@@ -44,8 +44,8 @@ step "Halve the value also at three."
 step "Halve the value also at three."
   [1] replace { v > 3 } => { v >= 3 }
       src/lib.rs:2 -> 2 fn tax
-      -    2  if v > 3 { v / 2 } else { v }
-      +    2  if v >= 3 { v / 2 } else { v }
+      -    2  if [-v > 3-] { v / 2 } else { v }
+      +    2  if {+v >= 3+} { v / 2 } else { v }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

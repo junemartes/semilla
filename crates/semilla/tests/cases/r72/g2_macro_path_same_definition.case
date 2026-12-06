@@ -48,8 +48,8 @@ step "Name format by its path in alloc."
 step "Name format by its path in alloc."
   [1] rewrite { format!($..a) } => { alloc::format!($..a) }
       src/lib.rs:4 -> 4 fn label
-      -    4  format!("n = {}", n)
-      +    4  alloc::format!("n = {}", n)
+      -    4  [-format!(-]"n = {}", n[-)-]
+      +    4  {+alloc::format!(+}"n = {}", n{+)+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

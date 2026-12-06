@@ -51,8 +51,8 @@ step "Use the large function."
 step "Use the large function."
   [1] replace { small(v) } => { large(v) }
       src/lib.rs:5 -> 5 fn run
-      -    5  let a = small(v);
-      +    5  let a = large(v);
+      -    5  let a = [-small(v)-];
+      +    5  let a = {+large(v)+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

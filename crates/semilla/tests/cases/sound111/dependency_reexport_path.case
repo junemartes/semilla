@@ -99,8 +99,8 @@ step "Add the dependency base, and eight calls twice by its own path."
   in fn eight
     [2] replace { facade::twice } => { base::deep::twice }
         shop/src/lib.rs:7 -> 7 fn eight
-        -    7  facade::twice(four(n))
-        +    7  base::deep::twice(four(n))
+        -    7  [-facade::twice-](four(n))
+        +    7  {+base::deep::twice+}(four(n))
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

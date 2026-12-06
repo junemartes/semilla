@@ -62,23 +62,24 @@ contents:
 step "Test the double of three in place of the double of two."
   [1] rename fn four => six  (changed -1 +1)
   [2] replace { 2 } => { 3 }  (changed -1 +1)
-  [3] replace { 4 } => { 6 }  (see [2])
+  [3] replace { 4 } => { 6 }  (shows -1 +1)
 
 step "Test the double of three in place of the double of two."
   file "tests/suite/beta.rs"
     [1] rename fn four => six
         tests/suite/beta.rs:1-4 fn four -> tests/suite/beta.rs:1-4 fn six
              1  #[test]
-        -    2  fn four() {
-        +    2  fn six() {
+        -    2  fn [-four-]() {
+        +    2  fn {+six+}() {
              3      assert_eq!(shop::double(3), 6);
              4  }
     [2] replace { 2 } => { 3 }
         tests/suite/beta.rs:3 fn four -> tests/suite/beta.rs:3 fn six
-        -    3 [2][3]  assert_eq!(shop::double(2), 4);
-        +    3 [2][3]  assert_eq!(shop::double(3), 6);
+        -    3 [2][3]  assert_eq!(shop::double([-2-]), 4);
+        +    3 [2][3]  assert_eq!(shop::double({+3+}), 6);
     [3] replace { 4 } => { 6 }
-        see [2]: tests/suite/beta.rs:3, old tests/suite/beta.rs:3
+        -    3 [2][3]  assert_eq!(shop::double(2), [-4-]);
+        +    3 [2][3]  assert_eq!(shop::double(3), {+6+});
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -93,7 +94,7 @@ step 0  "the change"
   step "Test the double of three in place of the double of two."
     [1] rename fn four => six  (changed -1 +1)
     [2] replace { 2 } => { 3 }  (changed -1 +1)
-    [3] replace { 4 } => { 6 }  (see [2])
+    [3] replace { 4 } => { 6 }  (shows -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

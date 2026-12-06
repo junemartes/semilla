@@ -50,8 +50,8 @@ step "The gross price gets a default body."
   in fn gross
     [1] add { { let tax = 2; self.net() + tax } }
         src/lib.rs:3 -> 3-6 trait Price > fn gross
-        -    3  fn gross(&self) -> u32;
-        +    3  fn gross(&self) -> u32 {
+        -    3  fn gross(&self) -> u32[-;-]
+        +    3  fn gross(&self) -> u32 {+{+}
         +    4      let tax = 2;
         +    5      self.net() + tax
         +    6  }

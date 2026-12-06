@@ -60,8 +60,8 @@ step "The function one gets the name first."
   file "src/lib.rs"
     [1] rename one => first
         src/lib.rs:7-9 fn one -> src/lib.rs:7-9 fn first
-        -    7  pub fn one(xs: &[u32]) -> usize {
-        +    7  pub fn first(xs: &[u32]) -> usize {
+        -    7  pub fn [-one-](xs: &[u32]) -> usize {
+        +    7  pub fn {+first+}(xs: &[u32]) -> usize {
              8      pairs!(xs)
              9  }
 === command semilla verify

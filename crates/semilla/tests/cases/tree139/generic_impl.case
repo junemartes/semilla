@@ -77,8 +77,8 @@ step "Give three copies."
   in fn twice
     [1] replace { (T, T) } => { (T, T, T) }
         src/lib.rs:8-10 -> 8-10 impl Holder<T> > fn twice
-        -    8  pub fn twice(&self) -> (T, T) {
-        +    8  pub fn twice(&self) -> (T, T, T) {
+        -    8  pub fn twice(&self) -> [-(T, T)-] {
+        +    8  pub fn twice(&self) -> {+(T, T, T)+} {
              9      (self.0, self.0, self.0)
             10  }
     [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }

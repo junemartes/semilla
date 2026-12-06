@@ -66,8 +66,8 @@ step "Saturate the total, and raise the fee and the limit."
 step "Saturate the total, and raise the fee and the limit."
   [1] rewrite { $e.unwrap() } => { $e.unwrap_or(0) }
       src/lib.rs:2 -> 2 fn total
-      -    2  a.checked_add(b).unwrap()
-      +    2  a.checked_add(b).unwrap_or(0)
+      -    2  a.checked_add(b)[-.unwrap()-]
+      +    2  a.checked_add(b){+.unwrap_or(0)+}
   [2] replace { let fee = 2; } => { let fee = 3; }
       src/lib.rs:7 -> 7 fn price
       -    7  let fee = 2;

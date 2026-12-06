@@ -57,8 +57,7 @@ step "The point gets the field `y`, and the origin sets it to zero."
       +    4  pub y: i32,
   [2] add { y: 0 }
       src/lib.rs:7 -> 8 fn origin
-      -    7  Point { x: 0 }
-      +    8  Point { x: 0, y: 0 }
+      +    8  Point { x: 0{+, y: 0+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

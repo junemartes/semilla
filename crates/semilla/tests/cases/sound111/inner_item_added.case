@@ -47,8 +47,8 @@ step "Rotate by 20 through a new inner constant ROTATE."
       +    2  const ROTATE: u32 = 20;
   [2] replace { 16 } => { ROTATE }
       src/lib.rs:2 -> 3 fn mix
-      -    2  x.rotate_left(16) ^ 7
-      +    3  x.rotate_left(ROTATE) ^ 7
+      -    2  x.rotate_left([-16-]) ^ 7
+      +    3  x.rotate_left({+ROTATE+}) ^ 7
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

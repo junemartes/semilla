@@ -75,7 +75,8 @@ step "The right part is the first field."
 step "The right part is the first field."
   [1] move { pub right: u8 } to before { pub left: u32 }
       moved src/lib.rs:2 struct Pair -> src/lib.rs:2 struct Pair
-           2  pub struct Pair { pub right: u8, pub left: u32 }
+      +    2  pub struct Pair { pub right: u8{+,+} pub left: u32 }
+      -    2  pub struct Pair { pub left: u32[-,-] pub right: u8 }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

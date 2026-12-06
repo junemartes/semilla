@@ -68,10 +68,8 @@ step "A copy of the module a doubles x."
 step "A copy of the module a doubles x."
   [1] copy mod a to b {
       copied src/lib.rs:1-8 mod a -> src/lib.rs:10-17 mod b
-      -    1  pub mod a {
-      +   10  pub mod b {
+      +   10  pub mod {+b+} {
           11      pub fn x(v: &[u8]) -> usize {
-      -    3          v.len()
           12          v.len() * 2
           13      }
       in fn x

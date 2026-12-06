@@ -61,8 +61,8 @@ step "Add the type Pair, and make the macro twice add the value to itself."
     [1] replace { $$e * 2 } => { $$e + $$e }
         src/lib.rs:1-3 -> 1-3 macro twice
              1  macro_rules! twice {
-        -    2      ($e:expr) => { $e * 2 };
-        +    2      ($e:expr) => { $e + $e };
+        -    2      ($e:expr) => { [-$e * 2-] };
+        +    2      ($e:expr) => { {+$e + $e+} };
              3  }
   [2] add struct Pair
       + src/lib.rs:5-8 struct Pair

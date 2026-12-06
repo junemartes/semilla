@@ -43,8 +43,7 @@ step "Limit the level to 7."
   [1] wrap { x } => { if x > 7 { 7 } else { … } }
       + src/lib.rs:2 fn level
              … changed on the way, from src/lib.rs:2 fn level …
-      -    2  x
-      +    2  if x > 7 { 7 } else { x }
+      +    2  {+if x > 7 { 7 } else {+} x {+}+}
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -71,8 +71,8 @@ step "Load the unused file as a module and change the result of `dead`."
   file "src/unused.rs"
     [2] replace { 1 } => { 2 }
         src/unused.rs:1 -> 1 fn dead
-        -    1  pub fn dead() -> u32 { 1 }
-        +    1  pub fn dead() -> u32 { 2 }
+        -    1  pub fn dead() -> u32 { [-1-] }
+        +    1  pub fn dead() -> u32 { {+2+} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

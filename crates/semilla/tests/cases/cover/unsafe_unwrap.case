@@ -76,7 +76,6 @@ step "Put only the pointer write in the unsafe block, with a safety comment."
         -   10  unsafe {
                … changed on the way, now at src/lib.rs:10-14 fn clear …
             10  if *live {
-        -   12          *p = 0;
             11      // SAFETY: the pointer is valid.
             12      unsafe { *p = 0 };
                … kept inside: 1 moved with it (expr `*p = 0`), 1 line …
@@ -86,10 +85,10 @@ step "Put only the pointer write in the unsafe block, with a safety comment."
         unsafe { … }
         }
         src/lib.rs:12 -> 12 fn clear
-        +   12  unsafe { *p = 0 };
+        +   12  {+unsafe {+} *p = 0 {+}+};
         src/lib.rs:12 -> 11-12 fn clear
         +   11  // SAFETY: the pointer is valid.
-            12  unsafe { *p = 0 };
+        moved src/lib.rs:12 fn clear -> src/lib.rs:12 fn clear
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

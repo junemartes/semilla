@@ -50,8 +50,8 @@ step "The check multiplies by 3."
 step "The check multiplies by 3."
   [1] replace { f(x) * 2 } => { f(x) * 3 }
       src/lib.rs:6 -> 6 fn check
-      -    6  assert_eq!(f(x) * 2, 4);
-      +    6  assert_eq!(f(x) * 3, 4);
+      -    6  assert_eq!([-f(x) * 2-], 4);
+      +    6  assert_eq!({+f(x) * 3+}, 4);
 === command semilla expand --macros --step 0
 exit: 0
 Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)

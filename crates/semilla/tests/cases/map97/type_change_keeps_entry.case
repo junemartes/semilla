@@ -58,12 +58,12 @@ step "Give the variant Other a text, and compute the length from the bounds."
 step "Give the variant Other a text, and compute the length from the bounds."
   [1] replace { Other } => { Other(&'static str) }
       src/lib.rs:2 -> 2 enum Kind
-      -    2  Other,
-      +    2  Other(&'static str),
+      -    2  [-Other-],
+      +    2  {+Other(&'static str)+},
   [2] replace { input.len() } => { bounds.len() }
       src/lib.rs:9 -> 9 fn err
-      -    9  Error(Kind::Group { group: 4, len: input.len() - 3 })
-      +    9  Error(Kind::Group { group: 4, len: bounds.len() - 3 })
+      -    9  Error(Kind::Group { group: 4, len: [-input.len()-] - 3 })
+      +    9  Error(Kind::Group { group: 4, len: {+bounds.len()+} - 3 })
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

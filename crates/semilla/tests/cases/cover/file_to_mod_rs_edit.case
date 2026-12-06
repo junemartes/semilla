@@ -74,8 +74,8 @@ step "Move the module file to list/mod.rs and swap the arguments of max."
 [1] file "src/list.rs" => "src/list/mod.rs" {
     [2] replace { max(a, b) } => { max(b, a) }
         src/list.rs:12 fn larger -> src/list/mod.rs:12 fn larger
-        -   12  let m = max(a, b);
-        +   12  let m = max(b, a);
+        -   12  let m = [-max(a, b)-];
+        +   12  let m = {+max(b, a)+};
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -53,10 +53,10 @@ step "Compute the length sum after the push."
 step "Compute the length sum after the push."
   [1] inline let s
       - src/lib.rs:2 fn total
-      -    2  let s = v.len() + a as usize;
+      -    2  [-let s =-] v.len() + a as usize[-;-]
       src/lib.rs:4 -> 3 fn total
-      -    4  keep(s)
-      +    3  keep(v.len() + a as usize)
+      -    4  keep([-s-])
+           3  keep(v.len() + a as usize)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
