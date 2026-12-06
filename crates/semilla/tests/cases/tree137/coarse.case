@@ -49,7 +49,7 @@ rejected: step 0 "the change" is not stored
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: COARSE: 3 statements, 0 false, 1 coarse; 0 errors of the intent file; 0 files differ
+  result: COARSE: 3 statements, 0 false, 1 coarse, 1 mixed; 0 errors of the intent file; 0 files differ
   measure: changed one to one 5 (own tokens 2); groups 1 (4 to 4); added 0; removed 0; moved 0; copied 0
   changed lines by unit: group 8, one to one 6; tokens outside a unit that is not kept: 0; coarse units 1 (unique alignment 1)
   statement 2 (intent line 3) replace: true at "src/lib.rs" line 5

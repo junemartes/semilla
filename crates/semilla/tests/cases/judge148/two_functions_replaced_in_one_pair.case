@@ -38,7 +38,7 @@ pub fn run(v: &[u32]) -> u32 {
 }
 === new .semilla/intent/step.intent
 step "Two new functions replace sum and max." {
-    replace { pub fn sum(v: &[u32]) -> u32 { v.iter().sum() } pub fn max(v: &[u32]) -> u32 { v.iter().copied().max().unwrap_or(0) } } => { pub fn fold(v: &[u32]) -> u32 { v.iter().fold(0, |a, b| a ^ b) } pub fn scale(v: &[u32]) -> u32 { v.first().copied().unwrap_or(1) * 3 } }
+    replace { pub fn sum … pub fn max … } => { pub fn fold(v: &[u32]) -> u32 { v.iter().fold(0, |a, b| a ^ b) } pub fn scale(v: &[u32]) -> u32 { v.first().copied().unwrap_or(1) * 3 } }
 }
 === expected
 exit: 0
