@@ -1,0 +1,126 @@
+step "Four new modules find the mixed holes, write their exact forms, and count the full map." {
+    // holes.rs: the sites, the holes, and the kept and changed list elements under them.
+    add file "crates/semilla-transform/src/holes.rs"
+    // holeforms.rs: the switch REFUSE_MIXED, the MIXED answers, and the exact forms.
+    add file "crates/semilla-transform/src/holeforms.rs"
+    // stmttokens.rs: the old and new tokens of each site of a statement and their local diff.
+    add file "crates/semilla-transform/src/stmttokens.rs"
+    // mapcount.rs: the public MapCount, the counts of the `map:` line.
+    add file "crates/semilla-transform/src/mapcount.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod holeforms; mod holes; }
+        add { mod mapcount; }
+        add { mod stmttokens; }
+        // The counts of the map are public, for `main.rs`.
+        add { pub use mapcount::MapCount; }
+    }
+}
+
+step "The report refuses a statement with a mixed hole: a MIXED line, a count in the result line, and the verdict MIXED." {
+    file "crates/semilla-transform/src/check.rs" {
+        add { pub(crate) mixed: … }
+        in fn text in impl { Report<'_> } {
+            add { let refused = …; } before { let verdict = … }
+            in stmt { let verdict = … } { add { refused } after { self.coarse.is_empty() } }
+            replace { (false, _) } => { (false, ..) }
+            in arm { (true, true) } { replace { ($keep1, $keep2) } => { ($keep1, $keep2, 0) } }
+            add { (true, true, _) => "MIXED", } after { (true, true) => "EQUAL", }
+            in arm { (true, false) } { add { _ } after { false } }
+            add { let mixed = …; } after { let verdict = … }
+            text "false{coarse}{notes}" => "false{coarse}{mixed}{notes}"
+            wrap { equal && self.coarse.is_empty() } => { … && refused == 0 }
+        }
+        in fn stmt_line in impl { Report<'_> } {
+            add { if let Some(message) = self.mixed.get(&stmt.id) { … } }
+        }
+    }
+}
+
+step "The coarse check gets the mixed answers in a new fn run_with, which tries the exact forms only when `forms` is true." {
+    file "crates/semilla-transform/src/coarse.rs" {
+        in impl { Checker<'_> } {
+            doc fn run
+            move { let (mut checked, outcome) = self.plain(); … checked } => { self.run_with(false) } to fn run_with after { pub(crate) fn run … } {
+                add { let mixed = self.mixed_answers(&checked, forms); checked.map = mixed.map; } after { let (mut checked, outcome) = self.plain(); }
+                move { pairs.coarse.iter().any(|coarse| true_ids.contains(&coarse.stmt)) } => { coarse } to let coarse
+                wrap { !pairs.coarse.iter().any(…) } => { … && mixed.answers.is_empty() }
+                wrap { checked.pairs.is_some() } => { … && coarse }
+                wrap { self.messages((pairs, &checked.entries), (&budget, &sites), &outcome) } => { if coarse { … } else { Answers { coarse: BTreeMap::new(), notes: BTreeMap::new(), forms: Vec::new(), trials: 0, } } }
+                add { mixed: &mixed.answers, } after { notes: &answers.notes, }
+                wrap { budget.applies.get() + answers.trials } => { … + mixed.trials }
+                add { let taken: … ; let more = …; } before { checked.refined = answers.forms; }
+                wrap { answers.forms } => { ….into_iter().chain(more).collect() }
+            }
+            in fn plain_as {
+                add { mixed: &BTreeMap::new(), } after { notes: &BTreeMap::new(), }
+            }
+        }
+    }
+}
+
+step "check prints a map: line for an accepted file; Checked keeps the counts, and Verdict::map_count gives them." {
+    file "crates/semilla-transform/src/coarse.rs" {
+        add { pub(crate) map: … }
+        in fn plain_as in impl { Checker<'_> } {
+            add { map: None, }
+        }
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        // The counts of the full map of an accepted file; also when no rule of the mixed holes ran.
+        add fn map_count
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        in fn check in impl { Command } {
+            add { if let Some(map) = verdict.map_count() { … } }
+        }
+    }
+}
+
+step "refine uses the new Mapping::check_forms, which also tries the exact form of each mixed hole." {
+    file "crates/semilla-transform/src/mapping.rs" {
+        // The check with the exact forms of the mixed holes: run_with(true).
+        add fn check_forms
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        in fn refine in impl { Command } {
+            replace { .check() } => { .check_forms() }
+        }
+    }
+}
+
+step "with_holes takes the whole new text when the kept ranges do not follow each other in the new range, not a panic." {
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn with_holes {
+            add { let in_order = …; } before { if kept.len() != olds.len() … }
+            wrap { kept.len() != olds.len() || kept.is_empty() } => { … || !in_order }
+        }
+    }
+}
+
+step "New unit tests give the minimal pairs of the rule; old tests that now have a mixed hole write their code out." {
+    add file "crates/semilla-transform/src/tests_part44.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part44; }
+    }
+    file "crates/semilla-transform/src/tests_part43.rs" {
+        add fn map
+        add fn refined
+    }
+    file "crates/semilla-transform/src/tests_cover.rs" {
+        add comment "// A whole new function: `replace fn a` keeps no code under its holes." before { let changed = … }
+        in let changed { text "v.push(2);" => "v.push(2);\\n}" }
+        replace { "fn a(w: &mut Vec<u8>) {\n    w.push(5);\n    w.push(6);" } => { "fn a() -> bool {\n    true\n}" }
+    }
+    file "crates/semilla-transform/src/tests_part23.rs" {
+        text "assert!($..a); assert!($..b); assert!($..c); assert!($..d); } => { assert!(…); assert!(…);" => "assert!(out.contains(\\\"a\\\"), \\\"{out}\\\"); assert!(out.contains(\\\"b\\\"), \\\"{out}\\\"); assert!(out.contains(\\\"d\\\"), \\\"{out}\\\"); assert!(out.contains(\\\"e\\\"), \\\"{out}\\\"); } => { assert!(out.contains(\\\"A\\\"), \\\"{out}\\\"); assert!(out.contains(\\\"B\\\"), \\\"{out}\\\");"
+    }
+    file "crates/semilla-transform/src/tests_part9.rs" {
+        text "{ format!(…) }" => "{ format!(\\\"{} … {}!\\\", …) }"
+    }
+}
+
+step "The README gets the section Part 44, the guide gets the rule line, and the case tree137/coarse gets the new result line." {
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla/tests/cases/tree137/coarse.case" changed
+}
