@@ -82,50 +82,61 @@ impl Eval<'_> {
     /// The doc lines of a variant or a field: the one node of that kind and name in the old
     /// scope, and the one node of the kind and of its name (after a `rename`) in the new scope.
     fn member_doc(&self, id: usize, name: &ScopeName, ctx: &[Place]) -> Result<Done, String> {
-        let kind = if name.kind == "variant" {
-            SyntaxKind::VARIANT
-        } else {
-            SyntaxKind::RECORD_FIELD
-        };
-        let named = |src: &Source, scope: &Scope, wanted: &str| -> Vec<(usize, usize)> {
-            let is_named = |node: &SyntaxNode| node.children().any(|child| child.kind() == SyntaxKind::NAME && child.text() == wanted);
-            src.root
-                .descendants()
-                .filter(|node| node.kind() == kind && is_named(node))
-                .map(|node| src.tok_range(&NodeOrToken::Node(node)))
-                .filter(|range| scope.holds(*range))
-                .collect()
-        };
-        let ctx = self.narrow(&name.within, ctx)?;
-        let olds: Vec<(&Place, (usize, usize))> = ctx
-            .iter()
-            .flat_map(|place| {
-                named(self.old_src(place), &place.old, name.name.trim())
-                    .into_iter()
-                    .map(move |range| (place, range))
-            })
-            .collect();
         let (kind_name, shown) = (&name.kind, name.name.trim());
-        let [(place, (lo, hi))] = olds.as_slice() else {
-            return Err(format!(
-                "the old tree has {} {kind_name}s `{shown}` in the scope; one is needed: name the scope after it, `doc {kind_name} {shown} in enum E`",
-                olds.len()
-            ));
-        };
+        let (place, (lo, hi)) = self.one_member(name, ctx)?;
+        let place = &place;
         let (new, scope) = self.new_side(place)?;
         let wanted = self.renamed(name).map_or_else(|| shown.to_string(), |to| to.name);
-        let news = named(new, &Scope { owned: false, ..scope }, &wanted);
+        let news = Eval::members(new, &Scope { owned: false, ..scope }, (kind_name, &wanted));
         let [(a, b)] = news.as_slice() else {
             return Err(format!("the new tree has {} {kind_name}s `{wanted}` here; one is needed", news.len()));
         };
         let old = self.old_src(place);
         let lines = DocLines {
-            old: old.item_docs((*lo, *hi)),
+            old: old.item_docs((lo, hi)),
             new: new.item_docs((*a, *b)),
-            first: old.lead(*lo),
-            site: *lo,
+            first: old.lead(lo),
+            site: lo,
         };
         self.doc_edits(id, (place, new), &lines, name)
+    }
+
+    /// The old place and the token range of the one variant or field of a name in the scope
+    /// (`doc variant A`, `remove field f in struct S`).
+    pub(crate) fn one_member(&self, name: &ScopeName, ctx: &[Place]) -> Result<(Place, (usize, usize)), String> {
+        let ctx = self.narrow(&name.within, ctx)?;
+        let (kind_name, shown) = (&name.kind, name.name.trim());
+        let olds: Vec<(&Place, (usize, usize))> = ctx
+            .iter()
+            .flat_map(|place| {
+                Eval::members(self.old_src(place), &place.old, (kind_name, shown))
+                    .into_iter()
+                    .map(move |range| (place, range))
+            })
+            .collect();
+        let [(place, range)] = olds.as_slice() else {
+            return Err(format!(
+                "the old tree has {} {kind_name}s `{shown}` in the scope; one is needed: name the scope after it, `{kind_name} {shown} in enum E`",
+                olds.len()
+            ));
+        };
+        Ok(((*place).clone(), *range))
+    }
+
+    /// The token ranges of the variants (`kind` "variant") or the fields of a name in a scope.
+    pub(crate) fn members(src: &Source, scope: &Scope, (kind, wanted): (&str, &str)) -> Vec<(usize, usize)> {
+        let kind = if kind == "variant" {
+            SyntaxKind::VARIANT
+        } else {
+            SyntaxKind::RECORD_FIELD
+        };
+        let is_named = |node: &SyntaxNode| node.children().any(|child| child.kind() == SyntaxKind::NAME && child.text() == wanted);
+        src.root
+            .descendants()
+            .filter(|node| node.kind() == kind && is_named(node))
+            .map(|node| src.tok_range(&NodeOrToken::Node(node)))
+            .filter(|range| scope.holds(*range))
+            .collect()
     }
 
     /// The inner doc lines (`//!`) at the top of a file: the docs of a crate or module root.

@@ -1,6 +1,10 @@
 //! The statements that take old code to a new place: `move` (in one file or to a different
 //! file) and `copy` (a new item that is an old item with a new name and inner edits).
 //!
+//! A `copy { OLD }` with no name copies old list elements (a match arm, a field, a run of
+//! statements) to an anchor, by default after OLD; its new node is the run of new elements next
+//! to the new twin of the anchor, with as many elements as OLD.
+//!
 //! A moved node is a hole of the old text: the inner statements change it there. A move to a
 //! different file exports the hole from its old file and imports the text in the new file. A
 //! copy is a hole that holds only the edits of its own inner statements, so the old item stays.
@@ -27,9 +31,6 @@ impl Eval<'_> {
         let (_, found) = self.one_first(mv.old, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])?;
         let place = ctx[found.place].clone();
         let targets = match mv.file {
-            Some(path) if self.trees.whole_adds.contains(path) => Err(format!(
-                "conflict: `add file \"{path}\"` takes the whole file from the new tree, so no `move` can put code into it"
-            )),
             Some(path) => self
                 .file_place(path)
                 .map(|target| vec![target])
@@ -350,5 +351,74 @@ impl Eval<'_> {
         };
         let edit = Eval::insert(place, point, (parts, order, origin), id);
         Ok((vec![edit], vec![point_line]))
+    }
+
+    /// The edits of a copy of old list elements with no name: the copy goes to the anchor
+    /// (with no anchor: after the old code), and only the inner statements change it.
+    pub(crate) fn copy_run(&mut self, id: usize, (old, at, inner): (&Block, Option<&Anchor>, &[Entry]), ctx: &[Place]) -> Result<Done, String> {
+        let (_, found) = self.one_first(old, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])?;
+        let place = ctx[found.place].clone();
+        let src = self.old_src(&place);
+        let lo = src.snap_start(found.site.lo, found.site.hi);
+        let hi = src.snap_end(lo, found.site.hi);
+        let count = Eval::elem_count(src, (lo, hi))
+            .ok_or("a copy with no name takes whole list elements: a statement, a match arm, a field, an item, or a run of them")?;
+        let anchor = at.cloned().unwrap_or_else(|| Anchor::After(old.clone()));
+        let (k, point) = self.anchor_point(&anchor, ctx)?;
+        if ctx[k].file != place.file {
+            return Err("a copy to a different file is not built; write `add` with the new code".to_string());
+        }
+        let copy = self.copy_node(&anchor, ctx, count);
+        let new_src = self.new_src(&ctx[k]);
+        let (whole, hole) = Eval::elem_bytes(src, &found.site, true);
+        let hole = hole.unwrap_or(whole);
+        // The only element of a comma list has no `,`: the list of the copy in the new tree has one.
+        let listed = copy.zip(new_src).is_some_and(|((a, b), new)| new.in_comma_list(a, b));
+        let comma = (src.in_comma_list(lo, hi) || listed).then_some(src.own_comma(lo, hi));
+        let parts = Eval::join(src, point, comma, Part::Copy(hole.0, hole.1));
+        let mut edit = Eval::insert(&ctx[k], point, (parts, copy.map(|(a, _)| Edit::node_order(a)), None), id);
+        edit.claim = self.anchor_claim(&anchor, ctx);
+        let mut inner_place = self.site_place(&place, &found.site);
+        inner_place.new = copy.zip(new_src).map(|((a, b), new)| Scope {
+            owned: true,
+            ..Scope::of_range(new, a, b)
+        });
+        self.entries(inner, &[inner_place]);
+        let lines = vec![
+            self.site_line(&place, Side::Old, found.site.lo),
+            (place.file.clone(), src.tokens.line(point)),
+        ];
+        Ok((vec![edit], lines))
+    }
+
+    /// The count of the list elements of the old tokens `lo..hi`; `None` when they are no
+    /// whole elements of one list.
+    fn elem_count(src: &crate::source::Source, (lo, hi): (usize, usize)) -> Option<usize> {
+        let list = src.list_of(lo, hi)?;
+        let count = src.elems(&list).iter().filter(|elem| lo <= elem.lo && elem.hi <= hi).count();
+        (count > 0).then_some(count)
+    }
+
+    /// The new node of a copy: the run of `count` new elements next to the new twin of the
+    /// anchor, on the side of the anchor. `None` when the anchor has no twin.
+    fn copy_node(&self, anchor: &Anchor, ctx: &[Place], count: usize) -> Option<(usize, usize)> {
+        let (block, after) = match anchor {
+            Anchor::After(block) => (block, true),
+            Anchor::Before(block) => (block, false),
+            Anchor::Start | Anchor::End | Anchor::Tree => return None,
+        };
+        let found = self.anchor_site(block, ctx).ok()?;
+        let target = &ctx[found.place];
+        let (a, b) = self.new_twin(target, (self.old_src(target), (found.site.lo, found.site.hi)))?;
+        let (new, _) = self.src(target, Side::New)?;
+        let elems = new.elems(&new.list_of(a, b)?);
+        let first = elems.iter().position(|elem| elem.hi > a)?;
+        let last = elems.iter().rposition(|elem| elem.lo < b)?;
+        let run = if after {
+            elems.get(last + 1..last + 1 + count)?
+        } else {
+            elems.get(first.checked_sub(count)?..first)?
+        };
+        Some((run.first()?.lo, run.last()?.hi))
     }
 }

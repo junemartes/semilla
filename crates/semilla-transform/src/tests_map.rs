@@ -137,12 +137,14 @@ fn add_by_name_is_false_when_the_old_tree_has_the_item() {
         intent: "add fn first",
     }
     .not_equal("the old tree has fn `first` already, and no other statement gives it a new name");
+    // The old `fn first() {}` has no name, literal, or operator apart from its own name: it is
+    // no candidate of the similarity, and `replace fn first` names a whole new item.
     Case {
         old: ITEMS,
         new,
         intent: "replace fn first",
     }
-    .refused("SIMILAR: the added fn first");
+    .equal();
     Case {
         old: ITEMS,
         new,

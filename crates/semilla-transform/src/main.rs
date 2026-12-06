@@ -346,20 +346,22 @@ impl Command {
             return false;
         }
         let all = verdict.similar();
-        let others = [verdict.similar_by(Measure::Content), verdict.similar_by(Measure::Unnamed)];
+        let others = [verdict.similar_by(Measure::All), verdict.similar_by(Measure::Content)];
         for (k, thing) in all.iter().enumerate() {
-            let measures: Vec<String> = [Some(thing), others[0].get(k), others[1].get(k)]
+            let measures: Vec<String> = [others[0].get(k), others[1].get(k), Some(thing)]
                 .iter()
                 .zip(["m1", "m2", "m3"])
                 .map(|(measured, name)| {
                     let apart = measured.and_then(Similar::apart);
-                    apart.map_or_else(
+                    let same = measured.and_then(|m| m.percent(0)).map_or("-".to_string(), |percent| percent.to_string());
+                    let apart = apart.map_or_else(
                         || format!("{name} - {} tokens", measured.map_or(0, |m| m.tokens)),
                         |(_, percent, best)| {
                             let tokens = measured.map_or(0, |m| m.tokens);
                             format!("{name} {percent} {tokens} tokens: {} at \"{}\" line {}", best.label, best.at.0, best.at.1)
                         },
-                    )
+                    );
+                    format!("{apart}; same place {same}")
                 })
                 .collect();
             let percent = |class: usize| thing.percent(class).map_or("-".to_string(), |percent| percent.to_string());

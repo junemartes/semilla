@@ -329,6 +329,26 @@ impl Verdict<'_> {
         if words.is_empty() { "none".to_string() } else { words.join(",") }
     }
 
+    /// The similarity of each added whole thing with its best candidate in the same place, by
+    /// all tokens and by the names, literals, and operators with no name of the item itself,
+    /// as one word for each thing with a candidate in the same place by one of the two
+    /// measures: `GROUP.TOKENS.ALL.UNNAMED` (`x`: no candidate), the words joined by `,`
+    /// (`none`: no such thing). The word has only names of kinds and numbers.
+    #[must_use]
+    pub fn same_words(&self) -> String {
+        let [all, unnamed] = [crate::Measure::All, crate::Measure::Unnamed].map(|measure| self.similar_by(measure));
+        let share = |thing: Option<&crate::Similar>| {
+            thing
+                .and_then(|thing| thing.percent(0))
+                .map_or_else(|| "x".to_string(), |percent| percent.to_string())
+        };
+        let words: Vec<String> = (all.iter().zip(&unnamed))
+            .filter(|(thing, other)| thing.added && (thing.best[0].is_some() || other.best[0].is_some()))
+            .map(|(thing, other)| format!("{}.{}.{}.{}", thing.group, thing.tokens, share(Some(thing)), share(Some(other))))
+            .collect();
+        if words.is_empty() { "none".to_string() } else { words.join(",") }
+    }
+
     /// The pairs of similar whole things above the limit of each class, with the edits of the
     /// intent file that put the restated form of each pair in place of its statements (see
     /// "The similarity by place" in `README.md`).

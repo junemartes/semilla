@@ -1,7 +1,7 @@
 //! The warnings of the similarity (see "The warnings of the similarity" in `README.md`).
 //!
 //! - A whole item or file that a statement adds or removes and that is more than
-//!   [`crate::convert::SIMILAR_PERCENT`] similar by [`SCOPE_MEASURE`] to a thing at a different
+//!   [`crate::convert::SIMILAR_PERCENT`] similar by [`crate::similar::MEASURE`] to a thing at a different
 //!   place (a thing that the file removes or adds, or the node with the same name) gets a
 //!   warning, when its kind is in [`SCOPE_KINDS`]. The top items of an added or a removed file
 //!   are whole things too; an item of a file with a warning gets no second warning. A removed
@@ -24,11 +24,8 @@ use semilla_syntax::rs::SyntaxKind;
 use crate::intent::{Entry, Parser, Stmt, Unlike};
 use crate::mapcount::Sides;
 use crate::notes::Notes;
-use crate::similar::{Measure, Similar};
+use crate::similar::Similar;
 use crate::stmttokens::StmtTokens;
-
-/// The measure of the scope of the warnings.
-pub(crate) const SCOPE_MEASURE: Measure = Measure::Unnamed;
 
 /// The kinds of whole items that get a warning; a whole file gets one too.
 pub(crate) const SCOPE_KINDS: [SyntaxKind; 6] = [
@@ -159,7 +156,7 @@ impl StmtTokens<'_> {
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
         let lines: BTreeMap<usize, usize> = stmts.iter().map(|stmt| (stmt.id, stmt.line)).collect();
-        let things = self.similar_warned(sides, SCOPE_MEASURE);
+        let things = self.similar_warned(sides);
         let added: Vec<&Similar> = things.iter().filter(|thing| thing.added).collect();
         // An item of an added or a removed file gets no warning when its file has one.
         let files: BTreeSet<(bool, String)> = (things.iter())

@@ -98,6 +98,7 @@ impl Eval<'_> {
                 };
                 self.copy(id, (from, &to, inner), ctx)
             }
+            Op::CopyRun { old, at, inner } => self.copy_run(id, (old, at.as_ref(), inner), ctx),
             Op::Text { from, to } => self.text(id, (from, to), ctx),
             Op::ChangeFile(path) => self.change_file(path),
             Op::ModeFile(path) => self.mode_file(path),
@@ -108,7 +109,7 @@ impl Eval<'_> {
             Op::Rename { kind, from, to } => self.rename(id, (kind.as_deref(), from, to), ctx),
             Op::Comment { from, to } => self.comment(id, (from, to), ctx),
             Op::MoveComment { from, at, line, inner } => self.move_comment(id, (from, at, *line), inner, ctx),
-            Op::AddFile { path, body } => self.add_file(path, body.as_deref()),
+            Op::AddFile { path, body } => self.add_file(id, path, body.as_deref()),
             Op::RemoveFile(path) => self.remove_file(path),
         }
     }
@@ -787,6 +788,9 @@ impl Eval<'_> {
     }
 
     fn remove_item(&mut self, id: usize, name: &ScopeName, ctx: &[Place]) -> Result<Done, String> {
+        if crate::intent::MEMBER_KINDS.contains(&name.kind.as_str()) {
+            return self.remove_member(id, name, ctx);
+        }
         let item = self.one_item(name, ctx)?;
         if let Some(new) = item.new.filter(|_| !self.moved(name)) {
             let line = self.site_line(&item, Side::New, new.lo).1;
@@ -800,6 +804,24 @@ impl Eval<'_> {
         let src = self.old_src(&item);
         let range = (src.lead(item.old.lo), src.trail(item.old.hi, true));
         Ok((vec![Eval::cut(&item, range, id)], vec![self.site_line(&item, Side::Old, item.old.lo)]))
+    }
+
+    /// The edit of `remove variant X` or `remove field f`: the one old member of the name goes,
+    /// with its docs, its attributes, and its `,`; the new scope must not have it.
+    fn remove_member(&mut self, id: usize, name: &ScopeName, ctx: &[Place]) -> Result<Done, String> {
+        let (place, (lo, hi)) = self.one_member(name, ctx)?;
+        let (new, scope) = self.new_side(&place)?;
+        let wanted = self.renamed(name).map_or_else(|| name.name.trim().to_string(), |to| to.name);
+        if let Some((a, _)) = Eval::members(new, &Scope { owned: false, ..scope }, (&name.kind, &wanted)).first() {
+            let line = new.tokens.line(new.tokens.bytes(*a, *a).0);
+            return Err(format!(
+                "the new tree still has {} `{wanted}` at new line {line}; write `replace {{ … }}` for a changed {}",
+                name.kind, name.kind
+            ));
+        }
+        let src = self.old_src(&place);
+        let range = (src.lead(lo), src.trail(hi, true));
+        Ok((vec![Eval::cut(&place, range, id)], vec![self.site_line(&place, Side::Old, lo)]))
     }
 
     fn rename(&mut self, id: usize, (kind, from, to): (Option<&str>, &String, &String), ctx: &[Place]) -> Result<Done, String> {
@@ -864,7 +886,7 @@ impl Eval<'_> {
         }
     }
 
-    fn add_file(&mut self, path: &str, body: Option<&[Entry]>) -> Result<Done, String> {
+    fn add_file(&mut self, id: usize, path: &str, body: Option<&[Entry]>) -> Result<Done, String> {
         if !self.trees.new_files.contains(path) || self.trees.old_files.contains(path) {
             return Err(format!(
                 "`add file \"{path}\"`: the new tree must have the file and the old tree must not"
@@ -872,6 +894,10 @@ impl Eval<'_> {
         }
         let site = vec![(path.to_string(), 1)];
         let Some(body) = body else {
+            if self.trees.added.contains(path) {
+                self.fills.push((id, path.to_string()));
+                return Ok((Vec::new(), site));
+            }
             if self.trees.move_targets.contains(path) {
                 return Err(format!(
                     "conflict: `add file \"{path}\"` takes the whole file from the new tree, and a `move` puts code into it; write `add file \"{path}\" {{ add {{ … }} }}` for its new nodes, or no `add file`"

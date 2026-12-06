@@ -162,6 +162,14 @@ pub(crate) enum Op {
         within: Vec<ScopeName>,
         inner: Vec<Entry>,
     },
+    /// A copy of old code with no name (a match arm, a field, a run of statements): `copy {
+    /// OLD } to after { ANCHOR } { inner }`. The old code stays; the copy goes to the anchor
+    /// (with no place: after OLD), and only the inner statements change it.
+    CopyRun {
+        old: Block,
+        at: Option<Anchor>,
+        inner: Vec<Entry>,
+    },
     /// A text edit in each plain comment and doc comment of the scope.
     Text {
         from: String,
@@ -405,6 +413,7 @@ impl Op {
             | Op::MoveInto { inner, .. }
             | Op::Wrap { inner, .. }
             | Op::Copy { inner, .. }
+            | Op::CopyRun { inner, .. }
             | Op::Extract { inner, .. }
             | Op::ExtractLet { inner, .. }
             | Op::Inline { inner, .. }
@@ -427,6 +436,9 @@ pub(crate) const HOLE_KIND: &str = "$";
 pub(crate) const KINDS: &[&str] = &[
     "fn", "struct", "enum", "union", "trait", "mod", "const", "static", "type", "macro", "impl",
 ];
+/// The kinds of a member of an item: `remove`, `rename`, and `doc` name a variant or a field
+/// by its kind and name (`remove variant A`, `rename field f => g`, `doc field f`).
+pub(crate) const MEMBER_KINDS: &[&str] = &["variant", "field"];
 /// The kinds of a scope below an item, only after `in`: a `let` statement by its pattern
 /// (`let known`, `let { (a, b) }`), a statement by its first tokens (`stmt { self.check(…) }`),
 /// a match arm by its pattern (`arm { Carry::None }`), and a `use` item by the start of its
@@ -819,7 +831,7 @@ impl Parser {
     /// `file "P"` for the inner docs (`//!`) at the top of a file.
     fn doc_target(&self, i: usize) -> Parsed<ScopeName> {
         match self.src.tokens.toks.get(i).map(|tok| tok.text.as_str()) {
-            Some(kind @ ("variant" | "field")) => {
+            Some(kind) if MEMBER_KINDS.contains(&kind) => {
                 let (name, next) = self.name(i + 1)?;
                 self.within(ScopeName::plain(kind, &name), (i, next))
             }
@@ -1010,7 +1022,7 @@ impl Parser {
                 let keep_comment = self.is(end, "keep") && self.is(end + 1, "comment");
                 Ok((Op::Remove { old, keep_comment }, if keep_comment { end + 2 } else { end }))
             }
-            "remove" => self.scoped(i).map(|(name, end)| (Op::RemoveItem(name), end)),
+            "remove" => self.doc_target(i).map(|(name, end)| (Op::RemoveItem(name), end)),
             "add" if self.is(i, "file") => self.add_file(i + 1),
             "add" if self.is(i, "comment") => {
                 let (text, next) = self.string(i + 1)?;
@@ -1030,7 +1042,7 @@ impl Parser {
             }
             "add" if self.is(i, "{") => self.add(i),
             "add" => {
-                let (name, next) = self.target(i)?;
+                let (name, next) = self.scoped(i)?;
                 if ["after", "before", "at"].iter().any(|word| self.is(next, word)) {
                     return self.anchor(next).map(|(at, end)| (Op::AddItem(name, Some(at)), end));
                 }
@@ -1050,6 +1062,16 @@ impl Parser {
                 let (site, next) = self.block(self.word(next, "into")?)?;
                 let (inner, end) = self.inner(next)?;
                 Ok((Op::Inline { item, site, inner }, end))
+            }
+            "copy" if self.is(i, "{") => {
+                let (old, next) = self.block(i)?;
+                let (at, next) = if self.is(next, "to") {
+                    self.anchor(next + 1).map(|(at, end)| (Some(at), end))?
+                } else {
+                    (None, next)
+                };
+                let (inner, end) = self.inner(next)?;
+                Ok((Op::CopyRun { old, at, inner }, end))
             }
             "copy" => {
                 let (from, next) = self.scoped(i)?;
@@ -1081,7 +1103,7 @@ impl Parser {
             "rename" => {
                 let text = |k: usize| self.src.tokens.toks.get(k).map_or("", |tok| tok.text.as_str());
                 let kinded =
-                    (KINDS.contains(&text(i)) || ["field", "variant", "local"].contains(&text(i))) && text(i) != "impl" && text(i + 1) != "=";
+                    (KINDS.contains(&text(i)) || MEMBER_KINDS.contains(&text(i)) || text(i) == "local") && text(i) != "impl" && text(i + 1) != "=";
                 let kind = kinded.then(|| text(i).to_string());
                 let (from, next) = self.name(i + usize::from(kinded))?;
                 let (to, end) = self.name(self.arrow(next)?)?;

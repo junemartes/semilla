@@ -85,21 +85,104 @@ impl StmtTokens<'_> {
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
         let (made, removed, counts) = (&sides.made, &sides.removed, self.edit_counts());
+        let copies = Copied::of(&stmts);
         let none = Vec::new();
         stmts
             .iter()
             .filter(|stmt| made.contains_key(&stmt.id) || removed.contains_key(&stmt.id))
             .map(|stmt| {
                 let many = counts.get(&stmt.id).is_some_and(|count| *count > 1);
-                self.local(stmt, (made.get(&stmt.id).unwrap_or(&none), removed.get(&stmt.id).unwrap_or(&none)), many)
+                let copy = copies.get(&stmt.id).map(|copy| self.copied(*copy));
+                let sides: (&[At], &[At]) = (made.get(&stmt.id).unwrap_or(&none), removed.get(&stmt.id).unwrap_or(&none));
+                self.local(stmt, sides, (many, copy.as_ref()))
+            })
+            .collect()
+    }
+
+    /// The old tokens and the old comment units that a `copy` carries into the new tree.
+    fn copied(&self, copy: usize) -> Copied {
+        let carried = |provs: &[crate::trace::Prov]| -> Vec<At> {
+            let of_copy = provs.iter().filter_map(|prov| match prov {
+                crate::trace::Prov::Old {
+                    file,
+                    index,
+                    carry: crate::trace::Carry::Copy(by),
+                } if *by == copy => Some((file.clone(), *index)),
+                _ => None,
+            });
+            of_copy.collect()
+        };
+        let (toks, comments) = self
+            .pairs
+            .map
+            .toks
+            .values()
+            .map(|(toks, comments)| (carried(toks), carried(comments)))
+            .unzip::<_, _, Vec<_>, Vec<_>>();
+        Copied {
+            copy,
+            toks: toks.into_iter().flatten().collect(),
+            comments: comments.into_iter().flatten().collect(),
+        }
+    }
+
+    /// The old tokens that a statement inside a `copy` takes away from the copied code: the
+    /// tokens of its edits that the copy does not carry and that no edit of a different
+    /// statement inside them holds.
+    fn removed_in_copy(&self, stmt: usize, copied: &Copied) -> Vec<At> {
+        let map = &self.pairs.map;
+        let edits = self.edit_ranges(stmt);
+        let others: Vec<(&String, usize, usize)> = (map.edits.iter())
+            .filter_map(|(file, edits)| Some((file, edits, map.old.get(file)?)))
+            .flat_map(|(file, edits, src)| {
+                let others = edits.iter().filter(move |edit| edit.2 != stmt && edit.2 != copied.copy);
+                others.map(move |edit| {
+                    let (lo, hi) = src.tokens.range_of(edit.0, edit.1);
+                    (file, lo, hi)
+                })
+            })
+            .collect();
+        let inner = |file: &String, i: usize| {
+            others.iter().any(|(to, lo, hi)| {
+                *to == file && *lo <= i && i < *hi && edits.iter().any(|(at, a, b)| at == to && a <= lo && hi <= b && (a, b) != (lo, hi))
+            })
+        };
+        let tokens = edits.iter().flat_map(|(file, lo, hi)| (*lo..*hi).map(move |i| ((*file).clone(), i)));
+        tokens
+            .filter(|at| !copied.toks.contains(at) && !inner(&at.0, at.1))
+            .collect::<BTreeSet<At>>()
+            .into_iter()
+            .collect()
+    }
+}
+
+/// The old tokens and the old comment units that one `copy` carries into the new tree. A
+/// statement inside the copy takes away from the copied code each old token of its edits that
+/// the copy does not carry: that is the old side of its holes.
+pub(crate) struct Copied {
+    copy: usize,
+    toks: BTreeSet<At>,
+    comments: BTreeSet<At>,
+}
+
+impl Copied {
+    /// The `copy` around each statement inside a `copy`, by the statement.
+    fn of(stmts: &[&Stmt]) -> BTreeMap<usize, usize> {
+        let copies = stmts.iter().filter(|stmt| matches!(stmt.op, Op::Copy { .. }));
+        copies
+            .flat_map(|copy| {
+                let mut inner = Vec::new();
+                Entry::stmts(copy.op.inner(), &mut inner);
+                inner.into_iter().map(|stmt| (stmt.id, copy.id)).collect::<Vec<_>>()
             })
             .collect()
     }
 }
 
 impl StmtTokens<'_> {
-    /// The local diffs of one statement; `many` is true for a statement with more than one edit.
-    fn local(&self, stmt: &Stmt, (made, removed): (&[At], &[At]), many: bool) -> Local {
+    /// The local diffs of one statement; `many` is true for a statement with more than one edit,
+    /// and `copy` is the code that the `copy` around the statement carries.
+    fn local(&self, stmt: &Stmt, (made, removed): (&[At], &[At]), (many, copy): (bool, Option<&Copied>)) -> Local {
         let doc = matches!(stmt.op, Op::Doc(_) | Op::Text { .. } | Op::Comment { .. } | Op::MoveComment { .. });
         let sided = stmt.op.two_sided();
         let mut local = Local {
@@ -126,7 +209,7 @@ impl StmtTokens<'_> {
             site.add_to(&mut local);
         }
         if let Some(kind) = sided {
-            local.over = self.over_holes((stmt, kind), (made, removed));
+            local.over = self.over_holes((stmt, kind), (made, removed), copy);
         }
         local
     }
@@ -139,11 +222,14 @@ impl StmtTokens<'_> {
     /// named hole of OLD whose code goes (NEW does not use it) hold code that changes.
     /// A site of the statement inside a different site of it (`rewrite { f($a) } => { g($a) }`
     /// over `f(f(1))`) changes its own tokens: they are no code under a hole of the outer site.
-    fn over_holes(&self, (statement, kind): (&Stmt, &str), (made, removed): (&[At], &[At])) -> Vec<HoleOverChange> {
+    /// A statement inside a `copy` changes the copied code: the old side of its holes is the old
+    /// code that the copy does not carry (see [`Copied`]).
+    fn over_holes(&self, (statement, kind): (&Stmt, &str), (made, removed): (&[At], &[At]), copy: Option<&Copied>) -> Vec<HoleOverChange> {
         if statement.op.one_side() {
             return Vec::new();
         }
         let stmt = statement.id;
+        let in_copy = copy.map_or_else(Vec::new, |copied| self.removed_in_copy(stmt, copied));
         let edits = self.edit_ranges(stmt);
         let nested = edits.iter().filter(|(file, lo, hi)| {
             let outer = |(to, a, b): &&(&String, usize, usize)| to == file && a <= lo && hi <= b && (a, b) != (lo, hi);
@@ -170,7 +256,7 @@ impl StmtTokens<'_> {
         let inner_old = |at: &&At| in_again(at) || nested.iter().any(|(to, lo, hi, _)| to == &at.0 && *lo <= at.1 && at.1 < *hi);
         let inner_new = |(file, i): &&At| (nested.iter().filter_map(|(.., new)| new.as_ref())).any(|(to, lo, hi)| to == file && lo <= i && i < hi);
         let mine: (BTreeSet<&At>, BTreeSet<&At>) = (
-            removed.iter().filter(|at| !inner_old(at)).collect(),
+            removed.iter().chain(&in_copy).filter(|at| !inner_old(at)).collect(),
             made.iter().filter(|at| !inner_new(at)).collect(),
         );
         let under = Under {
@@ -178,6 +264,7 @@ impl StmtTokens<'_> {
             stmt,
             mine,
             written: Under::written(&statement.op),
+            copied: copy.map(|copied| &copied.comments),
         };
         let holes = records.iter().flat_map(|holes| under.pairs(holes));
         holes.flat_map(|pair| self.hole_over_change((stmt, kind), &pair)).collect()
@@ -463,6 +550,9 @@ struct Under<'c, 'a> {
     mine: (BTreeSet<&'c At>, BTreeSet<&'c At>),
     /// The plain comments that OLD and NEW write, with their spaces cut to one.
     written: (BTreeSet<String>, BTreeSet<String>),
+    /// For a statement inside a `copy`: the old comment units that the copy carries. Each other
+    /// old comment unit of a hole is taken away from the copied code.
+    copied: Option<&'c BTreeSet<At>>,
 }
 
 impl Under<'_, '_> {
@@ -563,7 +653,9 @@ impl Under<'_, '_> {
             return Vec::new();
         };
         let ours = |k: usize| {
-            if old {
+            if let (true, Some(copied)) = (old, self.copied) {
+                !copied.contains(&(file.to_string(), k))
+            } else if old {
                 let gone = map.images.get(file).is_some_and(|images| images.1.get(k).is_some_and(Option::is_none));
                 gone && map.deleters.get(file).is_some_and(|deleters| deleters.1.get(k) == Some(&Some(self.stmt)))
             } else {

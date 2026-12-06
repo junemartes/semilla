@@ -19,12 +19,11 @@ pub(crate) struct Trees {
     pub(crate) new: BTreeMap<String, Source>,
     /// The old path and the new path of each renamed file.
     pub(crate) renames: BTreeMap<String, String>,
-    /// The Rust files that `add file "PATH" { … }` names, with an empty old source.
+    /// The new Rust files that statements fill (`add file "PATH" { … }`, a `move` into the
+    /// file, a `file "PATH" { … }` entry), with an empty old source.
     pub(crate) added: BTreeSet<String>,
-    /// The new files that a `move` fills, and the new files that `add file "PATH"` with no
-    /// body takes whole from the new tree: a path in both sets is a conflict.
+    /// The new files that a `move` or a folder move fills.
     pub(crate) move_targets: BTreeSet<String>,
-    pub(crate) whole_adds: BTreeSet<String>,
     /// The kind and the normal name of each item that a statement makes whole: `add fn x`,
     /// `add { fn x … }`, the target of a `copy` or of an extract. A site of an `add` inside
     /// such an item is no site.
@@ -115,6 +114,10 @@ pub(crate) struct Eval<'a> {
     /// The `file` entries that name only new files: they run after each other entry, so the
     /// places that moves make are known.
     deferred: Vec<(Vec<String>, usize, Vec<Entry>)>,
+    /// The statement and the path of each `add file "PATH"` with no body whose file other
+    /// statements also fill: it adds the rest of the file after each other statement (see
+    /// `addfile`).
+    pub(crate) fills: Vec<(usize, String)>,
     /// The old code that a true `remove` takes away whole: the file, the byte range, and the
     /// statement. It is no site and no use of a different statement (see `Gone`).
     pub(crate) gone: Vec<Gone>,
@@ -167,6 +170,7 @@ impl<'a> Eval<'a> {
             wraps: Vec::new(),
             made: Vec::new(),
             deferred: Vec::new(),
+            fills: Vec::new(),
             gone: Vec::new(),
             carriers: BTreeSet::new(),
             heads: Vec::new(),

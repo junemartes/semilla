@@ -29,10 +29,10 @@ type Taken = Option<(Vec<(usize, usize)>, String)>;
 pub(crate) type Partner = ((usize, usize), bool, crate::neighbors::Key);
 
 /// A node of the new tree that a statement adds: its place index and its token range.
-struct Added {
-    place: usize,
-    lo: usize,
-    hi: usize,
+pub(crate) struct Added {
+    pub(crate) place: usize,
+    pub(crate) lo: usize,
+    pub(crate) hi: usize,
 }
 
 impl Eval<'_> {
@@ -111,6 +111,9 @@ impl Eval<'_> {
     /// the one new item of the name in each file that has one; a file with two such items needs
     /// a narrower scope. With an anchor, the anchor names the one place.
     pub(crate) fn add_item(&mut self, id: usize, (name, at): (&ScopeName, Option<&Anchor>), ctx: &[Place]) -> Result<Done, String> {
+        // A scope after the name (`add fn x in impl { B }`) names old code, as `in` does.
+        let narrowed = self.narrow(&name.within, ctx)?;
+        let ctx = if name.within.is_empty() { ctx } else { &narrowed[..] };
         let files: std::collections::BTreeSet<&String> = ctx.iter().map(|place| &place.new_file).collect();
         // An anchor names one place, also in a different file.
         if files.len() < 2 || at.is_some() {
@@ -224,7 +227,7 @@ impl Eval<'_> {
         Some((vec![edit], vec![self.site_line(place, Side::New, added.lo)]))
     }
 
-    fn add_found(&mut self, id: usize, added: &Added, at: Option<&Anchor>, ctx: &[Place]) -> Result<Done, String> {
+    pub(crate) fn add_found(&mut self, id: usize, added: &Added, at: Option<&Anchor>, ctx: &[Place]) -> Result<Done, String> {
         if let Some(done) = at.is_none().then(|| self.new_body(id, added, ctx)).flatten() {
             return Ok(done);
         }
@@ -750,7 +753,7 @@ impl Eval<'_> {
         };
         let partner = |elem: &(usize, usize, SyntaxKind)| {
             runs.is_none()
-                .then(|| Eval::twin((new, *elem), old, &scope))
+                .then(|| Eval::twin((new, *elem), old, &scope).or_else(|| self.renamed_partner((new, *elem), old, &scope)))
                 .flatten()
                 .or_else(|| by_index.iter().find(|(at, _)| *at == elem.0).map(|(_, range)| *range))
         };
@@ -967,6 +970,17 @@ impl Eval<'_> {
             .map(|(lo, hi, _)| (lo, hi))
             .collect();
         (equal.len() == 1).then(|| equal[0])
+    }
+
+    /// The one old item in a scope that a `rename` with a kind gives the name of a new item:
+    /// after `rename fn compare => check`, the old `fn compare` is the partner of the new `fn
+    /// check`, so a new node next to it takes its place there.
+    fn renamed_partner(&self, (new, (a, b, kind)): (&Source, (usize, usize, SyntaxKind)), old: &Source, scope: &Scope) -> Option<(usize, usize)> {
+        let item = ItemScope::of(new, new.node_of((a, b), kind)?)?;
+        let (_, from, _) = (self.trees.item_renames.iter()).find(|(rename, _, to)| *to == item.name && rename.as_deref() == Some(item.kind))?;
+        let name = ScopeName::plain(item.kind, from);
+        let [one] = Eval::items(old, scope, &name)[..] else { return None };
+        Some((one.lo, one.hi))
     }
 
     /// The start of the old scope, when the new list is the whole new scope or a file.

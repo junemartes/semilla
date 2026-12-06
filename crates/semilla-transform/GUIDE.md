@@ -41,7 +41,7 @@ step "Why the change is made." {                 // a step holds statements for 
     add { let p = take(&$a); } { move { base.join(&n) } to $a }   // old code into new code: the move fills the hole `$a` of NEW
     add { pub fn a … pub fn d }                  // a run of items: the last one by its first tokens (also `remove`)
     add { : Index<usize> } after { pub trait S }   add comment "// Why." before { fn f … }   // a bound: write its `:` or `+`; a new comment above a node
-    remove fn old_name   remove { b: u8 }   remove { let s = …; } keep comment   // a removed node with its docs, attributes, `,`; `keep comment`: the plain comment above it stays
+    remove fn old_name   remove variant A   remove field f in struct S   remove { b: u8 }   remove { let s = …; } keep comment   // a removed node with its docs, attributes, `,`; `keep comment`: the plain comment above it stays
     replace fn parse                             // the item is new code: read it in the new tree
     replace { OLD } => { NEW }                   // OLD fits exactly one site
     rewrite { $a.unwrap() } => { $a? }           // each site where OLD fits
@@ -52,6 +52,7 @@ step "Why the change is made." {                 // a step holds statements for 
     move { pub struct Gauge<T> … } to file "src/b.rs" { inner }   // at the place of its code in the new tree
     move fn g to impl { B } in file "src/b.rs"   wrap { a(); } => { if c { … } }   // a target with scopes; into new code (`move { S } to fn f`: into the block that a wrap or an `add` writes)
     copy fn new to new_with_hasher { inner statements }       // the old item stays; `to x in impl { B } { inner }`: the inner statements change the copy
+    copy { "a" => f(1) } { replace { "a" } => { "b" } }   copy { let a = …; a.go(); } to before { z(); } { … }   // no name: whole elements; after OLD or at the anchor
     move { let s = 0; for … } => { sum(v) } to fn sum in impl { S } after { fn a … } { inner }  // extract (also `in file "P"`)
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
@@ -72,8 +73,8 @@ file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b
 file "run.sh" mode   // the mode changes: the executable bit, a file that becomes a link, a new link target
 ```
 
-- A target, and an item of `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
-  after its name: `fn s in impl { D for K } in file "src/b.rs"` (a target scope names the new tree).
+- A target, and an item of `add`, `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
+  after its name: `fn s in impl { D for K } in file "src/b.rs"` (a target scope names the new tree; `add fn c in impl { B }`: the old impl).
 - A scope and a `doc` name an old item by its old name and old head (`in old fn new` says it when a statement
   adds a new `fn new`); its new side is the item of its `rename fn new => x` (an impl: `impl B` after `rename struct A => B`).
   `in file "P"` keeps the item at the top level of P when P has twins of the name.
@@ -140,8 +141,8 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
   that code (a note says so); if each site is such code, the statement is false ("no effect"); code that a `remove` takes away is no site of a different statement.
 - In an extract, the head of the new item comes from the new tree and its body is the moved
   run; inner statements change it. In a scope that `add` makes (`add impl`), the run fills it. A
-  new `impl T` that holds only the new item is made by the extract, also beside other `impl T`.
-- A move whose code stays is false. `add file "P"` and a `move` into P conflict. Order never counts. A new file that a statement names (`in file "P"`, a target `… in file "P"`, `doc file "P"`) starts empty. A file in a moved folder keeps its own statements: name it by its old path or its new path. A new statement in the function that an extract makes: `add { S }` inside the extract (in an impl that `add impl` makes: `add { S } after { OLD }`).
+  new `impl T` that holds only the new item is made by the extract, also beside other `impl T`. A split function: `rename fn a => b` + `in fn a { move { REST } => { self.c(x) } to fn c in impl { S } { inner } }`; a body into new code: `remove fn f` + `add { … $b … } { move { { BODY } } to $b }`.
+- A move whose code stays is false. `add file "P"` adds each part of P that no other statement puts there: `add file "P"` + `move { fn a … } to file "P" { inner }`; `remove file "P"` takes the rest after `file "P" { move … }`. Order never counts. A new file that a statement names (`in file "P"`, a target `… in file "P"`, `doc file "P"`) starts empty. A file in a moved folder keeps its own statements: name it by its old path or its new path. A new statement in the function that an extract makes: `add { S }` inside the extract (in an impl that `add impl` makes: `add { S } after { OLD }`).
 
 ## How to read `check`
 - `statement 6 … add: FALSE: the node of new line 40 is at a wrong place: …`; "no effect at": a site is gone. "fits N sites": add tokens or narrow the scope. "DIFFERS": the result is not the new tree.

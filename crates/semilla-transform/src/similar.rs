@@ -6,9 +6,11 @@
 //!   things (`add fn f`, `remove fn f`, `replace fn f`, `add { … }`, `remove { … }`) makes or
 //!   removes, or the file of `add file` and `remove file`.
 //! - The SIMILARITY of a thing X with a candidate Y is the count of the tokens of one longest
-//!   common run of the token texts of X and Y (in order; no layout, no plain comment), divided
-//!   by the count of the tokens of the larger of the two. So a high similarity needs a large
-//!   common part of EACH of them: a small thing in a large candidate is not similar.
+//!   common run of the counted token texts of X and Y (in order), divided by the count of the
+//!   counted tokens of the larger of the two. So a high similarity needs a large common part of
+//!   EACH of them: a small thing in a large candidate is not similar. Each decision (the answer
+//!   `SIMILAR:`, the warnings, and the note `similar:`) counts by one measure, [`MEASURE`]: the
+//!   names, the literals, and the operators, with no name of the item itself.
 //! - The candidates of a thing are elements of the same kind (files for a file) of the other
 //!   side, in three classes: (i-same) the whole things of the other side of the same intent
 //!   file in the SAME GAP of one list (a whole old thing that a whole new thing replaces);
@@ -170,6 +172,10 @@ pub(crate) enum Rule {
 /// The rule of the `SIMILAR:` answer when the switch of the answer is on.
 pub(crate) const RULE: Rule = Rule::SameGap;
 
+/// The measure of each decision of the similarity: the answer `SIMILAR:`, the warnings, and
+/// the note `similar:`. The other measures are only printed for a reader.
+pub(crate) const MEASURE: Measure = Measure::Unnamed;
+
 /// The limit in percent of the note `similar:` of a whole item whose kind gets no warning.
 pub(crate) const NOTE_PERCENT: usize = 90;
 
@@ -226,7 +232,7 @@ impl Similar {
 
     /// The quality note `similar:` of a whole item whose kind gets no warning (see
     /// [`crate::warnings`]), that [`RULE`] does not refuse, and whose best candidate at a
-    /// different place or of the same name is above [`NOTE_PERCENT`] by all tokens: a near copy
+    /// different place or of the same name is above [`NOTE_PERCENT`] by [`MEASURE`]: a near copy
     /// of a small item; `None` for each other self.
     pub(crate) fn note(&self) -> Option<String> {
         let wide = self.group == "item" && !self.warned_kind() && self.refused(RULE).is_none();
@@ -302,16 +308,17 @@ struct Thing {
 }
 
 impl StmtTokens<'_> {
-    /// The similarity of each whole thing of an accepted file, in the order of the statements.
+    /// The similarity by [`MEASURE`] of each whole thing of an accepted file, in the order of
+    /// the statements.
     pub(crate) fn similar(&self, sides: &Sides) -> Vec<Similar> {
-        self.similar_with(sides, (true, false), Measure::All)
+        self.similar_with(sides, (true, false), MEASURE)
     }
 
-    /// The similarity by one measure of each whole thing that the warnings read: the classes
+    /// The similarity by [`MEASURE`] of each whole thing that the warnings read: the classes
     /// (i-other) and (ii) of a whole item or file above [`crate::convert::SIMILAR_PERCENT`].
     /// The top items of an added or a removed file are whole things too.
-    pub(crate) fn similar_warned(&self, sides: &Sides, measure: Measure) -> Vec<Similar> {
-        self.similar_with(sides, (false, true), measure)
+    pub(crate) fn similar_warned(&self, sides: &Sides) -> Vec<Similar> {
+        self.similar_with(sides, (false, true), MEASURE)
     }
 
     /// The similarity of each whole thing of an accepted file by one measure, in the order of
@@ -322,9 +329,9 @@ impl StmtTokens<'_> {
 
     /// The similarity of each whole thing that the answers of the check read: the class
     /// (i-same) of each thing, and the classes (i-other) and (ii) of a whole item or file only
-    /// (the note `similar:`); the other classes are empty.
+    /// (the note `similar:`); the other classes are empty. The measure is [`MEASURE`].
     pub(crate) fn similar_answers(&self, sides: &Sides) -> Vec<Similar> {
-        self.similar_with(sides, (false, false), Measure::All)
+        self.similar_with(sides, (false, false), MEASURE)
     }
 
     /// The similarity of each whole thing; with `full` false, only the classes that the answers

@@ -244,7 +244,7 @@ The relations between two places:
 
 - A new file that moves fill: the file has an empty old text; an `add` there takes its place
   from the new tree among the moved nodes, and the place check runs after the texts of the
-  moves settle. `add file "P"` with no body and a `move` into P are a conflict.
+  moves settle. `add file "P"` with no body adds the rest of P (see "The parts of a new file").
 - A place that a statement makes: a `move` to a different file makes its node in the new
   file. A `file` entry that names only new files runs after each other entry; its places are
   the moved nodes (the old range of each node and its new range), then the whole new files.
@@ -757,8 +757,8 @@ Worse, or lost:
 - **A new file that a statement names starts empty:** a `file "P"` entry, `in file "P"` after a
   target (`move … to fn p in file "P"`, an extract, a copy), and `doc file "P"` give a new Rust file
   P of the new tree an empty old text, as `move … to file "P"` does. The statements fill it, and an
-  `add` there takes its place from the new tree. `add file "P"` with no body still takes the whole
-  file and conflicts with a move into P.
+  `add` there takes its place from the new tree. `add file "P"` with no body adds the rest of the
+  file (see "The parts of a new file").
 - **An `in` entry takes the chain of a target:** `in fn f in impl { T } { … }` (also `in file
   "P"`); the scopes narrow from the outermost.
 - **The files that a check reads, with stronger keys:** a key of a pattern also holds its runs: the
@@ -2767,8 +2767,15 @@ states.
   `remove { … }` of whole elements, `replace fn f` and `replace item`): the statement names one
   whole new or removed thing; a `…` in it abbreviates the thing. Its guard is the similarity: a
   removed and an added whole thing in the same gap of one list that are more than 50 % similar
-  (`similar.rs`: the common tokens of one longest common run, in order, divided by the tokens of
-  the larger of the two) are one change in place.
+  (`similar.rs`: by the measure M3 of "The warnings of the similarity", the counted tokens of one
+  longest common run, in order, divided by the counted tokens of the larger of the two) are one
+  change in place.
+- **A statement inside a `copy` or a `move`:** an inner statement with two sides changes the
+  copied or moved code, and the rule of the holes holds for it as for each other statement. The
+  old side of a hole of a statement inside a `copy` is the old code in its range that the copy
+  does not carry (the old item stays, so no old token goes): `copy fn f to g { replace { a(…);
+  b(1); } => { a(…); b(2); } }` over `a(1)` to `a(2)` in the copy is `HOLE:`, and over `a(1)` in
+  the two items it is context. A code token, a doc line, and a comment line count the same.
 
 ### The answers
 
@@ -2787,9 +2794,10 @@ states.
   the same place): state the change, the move, or the copy with its edits` and the restated
   form (`restate` writes and tries it; the check does not try it). Only the added thing of a
   pair gets the answer (the measure is the same in the two directions). The limit is the
-  constant `SIMILAR_PERCENT` (50, the choice of the user).
+  constant `SIMILAR_PERCENT` (50, the choice of the user). N is the count of the tokens that
+  the measure M3 counts.
 - `warning: similar: …` for a whole item or file at a different place (see "The warnings of
-  the similarity"); `note: similar: …` only for a near copy (above 90 %) of a small item of a
+  the similarity"); `note: similar: …` only for a near copy (above 90 % by M3) of a small item of a
   kind that gets no warning.
 - An inner statement in code that a run `…` of NEW reads from the new tree has no effect: its
   answer names the outer statement that reads its NEW from the new tree and gives the form with
@@ -2883,7 +2891,11 @@ refuses each open warning, as `-D warnings` of the Rust compiler.
 ### The measures
 
 `similar.rs` has three measures of the similarity (`Measure`): the common tokens of one longest
-common run, in order, divided by the tokens of the larger of the two things.
+common run, in order, divided by the tokens of the larger of the two things. Each decision (the
+`SIMILAR:` answer in the same place, the warnings at a different place, and the note `similar:`)
+uses one measure, M3 (`similar::MEASURE`): a keyword, a bracket, or a separator that two things
+have in common does not make them similar. M1 and M2 are only printed for a reader (`similar`,
+`set --measure yes`).
 
 - M1 (`All`): each token (no layout, no plain comment), as before.
 - M2 (`Content`): only the leaves with content, by the kind of the syntax token: a name
@@ -2893,15 +2905,24 @@ common run, in order, divided by the tokens of the larger of the two things.
 - M3 (`Unnamed`): M2 without the token of the name of the item itself (its `NAME` node). A
   thing with no counted token has no candidate.
 
-`similar` prints the three measures of each thing; `set --measure yes` writes them in the
-field `measure=` (kind names and numbers only).
+`similar` prints the three measures of each thing (at a different place and in the same place);
+`set --measure yes` writes them in the field `measure=` (kind names and numbers only), and the
+field `same=GROUP.TOKENS.M1.M3`: each added whole thing with a candidate in the same place, by
+M1 and by M3 (`x`: no candidate).
+
+A whole thing has only tokens that its statement removes or makes: an element is a whole thing
+only when each of its tokens is such a token (`covered`), and a file of `add file` or `remove
+file` is made or removed whole (a `move` into an added file conflicts with it; a removed file
+is no site of a different statement). So a `remove fn f` whose body parts a `move` carries is
+no whole thing: its parts that the `remove` takes away are the whole things, and the moved
+tokens count for no thing.
 
 ### The scope
 
 A whole item of the kinds `fn`, `struct`, `enum`, `trait`, `impl`, `union`, or a whole file,
 that a statement adds or removes and whose best candidate at a different place (a thing that
 the file removes or adds, or the node with the same name) is more than 50 % similar by M3,
-gets a warning (`warnings.rs`: `SCOPE_MEASURE`, `SCOPE_KINDS`). The top items of an added or a
+gets a warning (`warnings.rs`: `SCOPE_KINDS`). The top items of an added or a
 removed file are whole things too, as the items of a file that stays; an item of a file with a
 warning gets no second warning. A removed thing whose best candidate is an added thing with a
 warning for this pair gets no second warning. A run of old code that one statement removes and
@@ -2951,3 +2972,60 @@ file.
 
 `check --deny-warnings` and `set … --deny-warnings` (`Mapping::check_denying`): each open
 warning is an error, and the verdict is `WARNING`. The dogfood test does not use it.
+
+## The parts of a new file
+
+The decision of the user: fix the gaps where a writer cannot state a change, so that the rule
+(the written text is the change; a hole is code that stays) or a warning leaves the writer with
+a removal and an addition where the code moved, was copied, or was split.
+
+- `add file "P"` with no body, when other statements also put code into P (a `move … to file
+  "P"` with its inner edits, a `file "P" { … }` entry, a target `… in file "P"`): the other
+  statements run first; then `add file` adds each top-level element of the new file that no
+  other statement puts there (`addfile.rs`), as an `add` of that element with no anchor would.
+  An element is taken when it holds the new place of a moved node, the node of an `add` or a
+  `copy`, or the order of an insertion. A moved item with a missing or false inner edit makes
+  the file differ: `add file` never writes over it. With no other statement in P, `add file`
+  takes the whole file, as before. A part that has no place makes the `add file` false.
+- `remove file "P"` with moves out of P: the moves name their code in `file "P" { move … }`
+  (the top scope has no file that the new tree does not have), and `remove file` removes the
+  rest. This works with no new code; a test holds it.
+- Limit: an element is a top-level element of P. A move into an item of P that `add file`
+  writes (a `mod tests { … }`) is not built: write the item with `add` and the move with `to
+  fn …`.
+- `copy { OLD } { inner }` and `copy { OLD } to after { ANCHOR } { inner }` (also `to before`):
+  a copy of old code with no name (a match arm, a field with its attributes, an argument, a run
+  of statements). OLD fits one site of whole list elements; the old code stays; the copy goes
+  after OLD, or to the anchor, in the same file; only the inner statements change it (as in
+  `copy fn`). Its new node is the run of new elements next to the new twin of the anchor, with
+  as many elements as OLD: the inner statements read it as their new side, and its place orders
+  it among the other insertions. A copy into a comma list writes the `,` of the list. Limits:
+  no copy to a different file; a copy with no edits of an element whose new twin is not one
+  (the original and the copy are equal) has no new node, so an inner statement that reads the
+  new side fails; the warning of the similarity does not suggest the form yet (`warnings.rs` is
+  outside this part).
+- A function that is split in two, and a helper that goes into new code (`tests_part48b.rs`):
+  - `compare` becomes `check` and `verdict`: `rename fn compare => check` and `in fn compare {
+    move { REST } => { self.verdict(a) } to fn verdict in impl { C } { inner } }`. The new
+    function goes next to the renamed function: a neighbor of an added node now takes as its
+    old partner the one old item that a `rename` with a kind gives its name
+    (`Eval::renamed_partner`); before, the place was not found.
+  - `run` becomes `run` and `trees`: `replace` of the first statement, and an extract of the
+    rest whose call is the new code: `move { let Some(r) = … 0 } => { self.trees().map_or(…) }
+    to fn trees in impl { C } { inner }`. This works with the forms of before.
+  - `places` goes into a match arm (or a closure) of a new function: `remove fn places` and
+    `add { fn reason(…) … $body … } { move { { BODY } } to $body { inner } }`: the body block
+    moves into the hole of the new code. This works with the forms of before.
+  - An expression that goes into a new closure and leaves a call: `add { let holds = …
+    .any($m) … } { move { |part| … } to $m }`, as before.
+  - Not built: an `inline fn f into $hole` (the body statements of f, not its block, into a
+    hole of an `add`); a move of the body block says it when the new code has the block.
+- Small gaps of the forms:
+  - `remove variant A` and `remove field f` (with scopes): `remove`, `rename`, and `doc` take the
+    kinds of one list for a member of an item (`MEMBER_KINDS`). The one old member goes with its
+    docs, attributes, and `,`; a new scope that still has the member makes it false.
+  - `add fn c in impl { B }` (also as the last statement of a block): `add KIND NAME` takes scopes
+    after its name, as `remove` does; the scope names the old code, as an `in` entry does.
+  - Not built in this part: a choice of one of two `impl B` for `move fn f … to impl { B }`, and
+    `after { … }` for a move into an item; `move { E } => { a } to $a`; a `rename fn` in a
+    `file` entry that reaches a call in a different file.
