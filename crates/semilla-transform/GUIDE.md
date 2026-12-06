@@ -25,6 +25,9 @@ The statements state exactly the diff, and no code that did not change:
 - A new or removed whole item or file that is more than 50 % similar to a thing at a different place gets `warning: similar:` (also code that one statement removes and a different one writes again). A warning does not refuse the file; answer it: state the `move`, `copy`, `replace`, or `rename`, or confirm at the statement that the thing is new, name the compared thing, and give the reason:
   `add fn parse_v2 unlike fn parse: "a new format; parse stays for the old one"` (also `unlike file "P"`, `unlike { first tokens }`).
   A confirmation with no warning of its statement is refused (`UNLIKE:`); an empty reason is an error. `check --deny-warnings` refuses each open warning.
+  Put the confirmation at the statement under which the warning prints: the one that writes the code again or adds the thing, not the remover (unless the warning names the removed thing).
+  The clause ends its statement, after the anchor and after the inner block: `add { … } after { … } { move { … } to $a } unlike { … }: "…"`; before the anchor it is an error.
+  Copy the name of a run from the warning: `unlike { assert ! ( v [ 0 … ] ) }: "…"`; a clause whose brackets do not pair is an error at its line, and the statement is checked with no confirmation.
 - `check` prints the `map:` line of a file whose result equals the new tree; an accepted file has `0 holes over a change`.
 
 ## The statements

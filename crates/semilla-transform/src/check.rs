@@ -332,8 +332,16 @@ impl Report<'_> {
         lines.flatten().for_each(|line| {
             let _ = writeln!(out, "    {line}");
         });
-        self.warnings.0.iter().filter(|warning| warning.stmt == stmt.id).for_each(|warning| {
-            let _ = writeln!(out, "    {}", warning.answer());
+        let warned = self.warnings.0.iter().filter(|warning| warning.stmt == stmt.id).flat_map(|warning| {
+            let moved = warning
+                .moved
+                .iter()
+                .filter(|_| warning.open())
+                .map(|note| format!("        possibly moved: {note}"));
+            std::iter::once(format!("    {}", warning.answer())).chain(moved)
+        });
+        warned.for_each(|line| {
+            let _ = writeln!(out, "{line}");
         });
         ok
     }

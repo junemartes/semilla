@@ -31,6 +31,7 @@ impl Mutants<'_> {
                     text,
                     old: self.old,
                     new: self.new,
+                    warnings: &[],
                 };
                 let _ = (pairs.text(), pairs.measure().text(), review.text());
             }

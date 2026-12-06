@@ -3,17 +3,21 @@
 //! - A whole item or file that a statement adds or removes and that is more than
 //!   [`crate::convert::SIMILAR_PERCENT`] similar by [`SCOPE_MEASURE`] to a thing at a different
 //!   place (a thing that the file removes or adds, or the node with the same name) gets a
-//!   warning, when its kind is in [`SCOPE_KINDS`]. A removed thing whose best candidate is an
-//!   added thing with a warning for this pair gets no second warning.
+//!   warning, when its kind is in [`SCOPE_KINDS`]. The top items of an added or a removed file
+//!   are whole things too; an item of a file with a warning gets no second warning. A removed
+//!   thing whose best candidate is an added thing with a warning for this pair gets no second
+//!   warning.
 //! - A run of old code that one statement removes and a different statement writes again (the
-//!   code possibly moved) gets a warning with the share 100 %, when the writer has no warning
-//!   of a whole thing.
+//!   code possibly moved) gets a warning with the share 100 %, when no added whole thing of the
+//!   writer with a warning holds the new place of the run.
+//! - A warning covers the elements that the measure lists as possibly moved under its pair of
+//!   statements ([`Warning::moved`]).
 //! - A warning does not refuse the file. The writer states what happened (`move`, `copy`,
 //!   `replace`, `rename`), or confirms at the statement that the thing is new with `unlike
 //!   THING: "reason"`. A confirmation that names no warning of its statement refuses the file
 //!   (`UNLIKE:`). With [`crate::coarse::Forms::Deny`], each open warning refuses the file.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_syntax::rs::SyntaxKind;
 
@@ -58,6 +62,8 @@ pub struct Warning {
     /// True for a run of code that one statement removes and a different one writes again;
     /// false for a whole item or file.
     pub run: bool,
+    /// The statement that removes the run of a run warning; `None` for a whole thing.
+    pub remover: Option<usize>,
     /// The kind and name of the thing (`fn g`), or the short code of a run.
     pub thing: String,
     /// The file and the first line (from 1) of the thing.
@@ -75,12 +81,20 @@ pub struct Warning {
     pub state: WarningState,
     /// The full text of the answer.
     pub text: String,
+    /// The elements that the measure lists as possibly moved under the pair of statements of
+    /// the warning (`old FILE:LINE = new FILE:LINE: CODE`). The warning covers them: the
+    /// measure does not list them, and an open warning prints them under its answer.
+    pub moved: Vec<String>,
+    /// The pairs of the old and the new element of each line of [`Warning::moved`].
+    pub(crate) small: Vec<(crate::pairs::At, crate::pairs::At)>,
 }
 
 /// One warning before its confirmation: the warning, and the code of the compared thing.
 struct Raw {
     warning: Warning,
     code: String,
+    /// For a whole thing: its file and its first and last line on its side.
+    lines: Option<(String, usize, usize)>,
 }
 
 /// The warnings of a file and the `UNLIKE:` answers of the confirmations that name no warning.
@@ -105,6 +119,37 @@ impl Warning {
     pub fn open(&self) -> bool {
         self.state == WarningState::Open
     }
+
+    /// The line of the warning in the review view: its state, the pair, the place of the
+    /// compared thing, and the share. A confirmed warning gives its reason.
+    #[must_use]
+    pub fn view_line(&self) -> String {
+        let state = match &self.state {
+            WarningState::Open => "warning (open)".to_string(),
+            WarningState::Confirmed(reason) => format!("warning (confirmed: {reason:?})"),
+        };
+        let (word, other, side) = if self.added {
+            ("added", "removed", "old")
+        } else {
+            ("removed", "added", "new")
+        };
+        if self.run {
+            return format!(
+                "{state}: the code `{}` at {}:{} is {} % similar to the code that statement {} removes at old {}:{}",
+                self.thing,
+                self.at.0,
+                self.at.1,
+                self.percent,
+                self.remover.unwrap_or_default(),
+                self.other_at.0,
+                self.other_at.1
+            );
+        }
+        format!(
+            "{state}: the {word} {} is {} % similar to the {other} {} at {side} {}:{}",
+            self.thing, self.percent, self.other, self.other_at.0, self.other_at.1
+        )
+    }
 }
 
 impl StmtTokens<'_> {
@@ -116,32 +161,60 @@ impl StmtTokens<'_> {
         let lines: BTreeMap<usize, usize> = stmts.iter().map(|stmt| (stmt.id, stmt.line)).collect();
         let things = self.similar_warned(sides, SCOPE_MEASURE);
         let added: Vec<&Similar> = things.iter().filter(|thing| thing.added).collect();
-        let mut raws: Vec<Raw> = things.iter().filter_map(|thing| self.raw(thing, &added, &lines)).collect();
-        // A statement with a warning of a whole thing gets no second warning for a run of it.
-        let moved = Notes::of(self.pairs, (&entries, self.text)).possibly_moved().into_iter();
+        // An item of an added or a removed file gets no warning when its file has one.
+        let files: BTreeSet<(bool, String)> = (things.iter())
+            .filter(|thing| thing.el.1 == usize::MAX)
+            .filter_map(|thing| {
+                self.raw(thing, (&added, &BTreeSet::new()), &lines)
+                    .map(|_| (thing.added, thing.el.0.clone()))
+            })
+            .collect();
+        let mut raws: Vec<Raw> = things.iter().filter_map(|thing| self.raw(thing, (&added, &files), &lines)).collect();
+        // A run inside an added whole thing with a warning of the same statement gets no second
+        // warning: that warning covers the elements of the run.
+        let moved = Notes::of(self.pairs, (&entries, self.text)).possibly_moved();
         let moved: Vec<Raw> = moved
-            .filter(|run| !raws.iter().any(|raw| raw.warning.stmt == run.writer))
-            .map(Raw::moved)
+            .into_iter()
+            .filter_map(|run| match raws.iter_mut().find(|raw| raw.holds(&run)) {
+                Some(raw) => {
+                    raw.warning.small.extend(run.small);
+                    None
+                }
+                None => Some(Raw::moved(run)),
+            })
             .collect();
         raws.extend(moved);
+        for raw in &mut raws {
+            raw.warning.moved = raw.warning.small.iter().map(|pair| self.pairs.note(pair)).collect();
+        }
         Warned::confirm(&raws, &stmts)
     }
 
-    /// The warning of a whole thing in the scope, or `None`.
-    fn raw(&self, thing: &Similar, added: &[&Similar], lines: &BTreeMap<usize, usize>) -> Option<Raw> {
+    /// The warning of a whole thing in the scope, or `None`. An item of a file of `files` (by
+    /// its side, true for added, and its path) gets no warning.
+    fn raw(&self, thing: &Similar, (added, files): (&[&Similar], &BTreeSet<(bool, String)>), lines: &BTreeMap<usize, usize>) -> Option<Raw> {
         let (class, percent, best) = thing.apart().filter(|(_, percent, _)| *percent > crate::convert::SIMILAR_PERCENT)?;
         let refused = thing.refused(crate::similar::RULE).is_some();
         let twin = !thing.added
             && added
                 .iter()
                 .any(|that| that.el == best.el && that.apart().is_some_and(|(_, _, other)| other.el == thing.el));
-        (thing.warned_kind() && !refused && !twin).then_some(())?;
+        let in_file = thing.el.1 != usize::MAX && files.contains(&(thing.added, thing.el.0.clone()));
+        (thing.warned_kind() && !refused && !twin && !in_file).then_some(())?;
         let name = if best.el.1 == usize::MAX {
-            format!("file {}", best.el.0)
+            Unlike::file_name(&best.el.0)
         } else {
-            best.label.clone()
+            Unlike::item_name(&best.label)
         };
         let code = self.code_of(thing.added, &best.el).unwrap_or_default();
+        let span = match self.el_of(!thing.added, &thing.el) {
+            Some(el) => (
+                thing.el.0.clone(),
+                thing.at.1,
+                self.line_of(!thing.added, &(thing.el.0.clone(), el.hi - 1)).1,
+            ),
+            None => (thing.el.0.clone(), 1, usize::MAX),
+        };
         let text = format!(
             "{}: state the move, the copy with its edits, or the rename; or confirm at the statement that it is {}: `unlike {name}: \"reason\"`",
             thing.head(class)?,
@@ -153,6 +226,7 @@ impl StmtTokens<'_> {
                 line: lines.get(&thing.stmt).copied().unwrap_or_default(),
                 added: thing.added,
                 run: false,
+                remover: None,
                 thing: thing.label.clone(),
                 at: thing.at.clone(),
                 other: best.label.clone(),
@@ -161,19 +235,28 @@ impl StmtTokens<'_> {
                 name,
                 state: WarningState::Open,
                 text,
+                moved: Vec::new(),
+                small: Vec::new(),
             },
             code,
+            lines: Some(span),
         })
     }
 }
 
 impl Raw {
+    /// True when the warning is of an added whole thing of the writer of a run, and the thing
+    /// holds the new place of the run.
+    fn holds(&self, run: &crate::noteruns::Moved) -> bool {
+        let inside = |(file, first, last): &(String, usize, usize)| *file == run.new.0 && (*first..=*last).contains(&run.new.1);
+        self.warning.added && self.warning.stmt == run.writer && self.lines.as_ref().is_some_and(inside)
+    }
+
     /// The warning of a run of old code that one statement removes and a different statement
     /// writes again.
     fn moved(moved: crate::noteruns::Moved) -> Raw {
         let (remover, line) = moved.remover;
-        let start: Vec<&str> = moved.code.split(' ').take(6).collect();
-        let name = format!("{{ {} }}", start.join(" "));
+        let name = Unlike::run_name(&moved.code);
         let text = format!(
             "statement {remover} (intent line {line}) removes `{}` ({} tokens) at old {}:{}, and this statement writes it again at {}:{}: 100 % similar, the code possibly moved; say `move` (or an `add` with a hole `$a` and an inner `move {{ … }} to $a`), or confirm that it is new: `unlike {name}: \"reason\"`",
             moved.shown, moved.tokens, moved.old.0, moved.old.1, moved.new.0, moved.new.1
@@ -184,6 +267,7 @@ impl Raw {
                 line: 0,
                 added: true,
                 run: true,
+                remover: Some(remover),
                 thing: moved.shown.clone(),
                 at: moved.new,
                 other: moved.shown,
@@ -192,8 +276,11 @@ impl Raw {
                 name,
                 state: WarningState::Open,
                 text,
+                moved: Vec::new(),
+                small: moved.small,
             },
             code: moved.code,
+            lines: None,
         }
     }
 }

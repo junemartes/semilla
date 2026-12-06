@@ -350,7 +350,7 @@ impl Verdict<'_> {
     /// The measure of the mapping, when the result equals the new tree.
     #[must_use]
     pub fn measure(&self) -> Option<String> {
-        self.checked.pairs.as_ref().map(|pairs| pairs.measure().text().block())
+        (self.checked.pairs.as_ref()).map(|pairs| pairs.measure_without(&self.checked.warnings).text().block())
     }
 
     /// The pairs of the list elements of the two trees, when the result equals the new tree:
@@ -413,10 +413,7 @@ impl Verdict<'_> {
     /// character other than a line break and a tab as its escape.
     #[must_use]
     pub fn review_data(&self, fold: crate::ViewFold) -> Option<crate::ReviewData> {
-        self.view().map(|review| crate::ReviewData {
-            warnings: self.checked.warnings.clone(),
-            ..review.data(fold)
-        })
+        self.view().map(|review| review.data(fold))
     }
 
     /// The warnings of the similarity, open or confirmed, when the result equals the new tree
@@ -574,6 +571,7 @@ impl Verdict<'_> {
             text: self.mapping.text,
             old: self.mapping.old,
             new: self.mapping.new,
+            warnings: &self.checked.warnings,
         }
     }
 

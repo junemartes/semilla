@@ -49,6 +49,7 @@ impl Pair {
             text: self.intent,
             old: &Pair::files(self.old),
             new: &Pair::files(self.new),
+            warnings: &[],
         }
         .text()
     }

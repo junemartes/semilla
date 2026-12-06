@@ -67,6 +67,14 @@ impl Pairs {
 
     /// The counts of the mapping and of the changed lines.
     pub(crate) fn measure(&self) -> Measure {
+        self.measure_without(&[])
+    }
+
+    /// The measure with no note "possibly moved" for the pairs of elements that a warning of
+    /// the similarity covers (see [`crate::Warning::moved`]).
+    pub(crate) fn measure_without(&self, warnings: &[crate::Warning]) -> Measure {
+        let covered: BTreeSet<&(At, At)> = warnings.iter().flat_map(|warning| &warning.small).collect();
+        let small: Vec<&(At, At)> = self.small.iter().filter(|pair| !covered.contains(pair)).collect();
         let mut measure = Measure::default();
         self.records.iter().for_each(|record| match record.kind {
             Kind::Changed => {
@@ -85,13 +93,13 @@ impl Pairs {
         let (lines, uncovered) = self.changed_lines();
         measure.lines = lines;
         measure.uncovered = uncovered;
-        measure.small = self.small.iter().map(|(old, _)| old).collect::<BTreeSet<_>>().len();
-        measure.notes = self.small.iter().map(|pair| self.note(pair)).collect();
+        measure.small = small.iter().map(|(old, _)| old).collect::<BTreeSet<_>>().len();
+        measure.notes = small.iter().map(|pair| self.note(pair)).collect();
         measure
     }
 
     /// The two places of a pair of a note, and the text of the new element.
-    fn note(&self, (old, new): &(At, At)) -> String {
+    pub(crate) fn note(&self, (old, new): &(At, At)) -> String {
         let place = |(file, i): &At, old: bool| {
             let (els, src) = if old {
                 (&self.old_els[file], &self.map.old[file])

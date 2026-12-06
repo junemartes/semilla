@@ -2901,11 +2901,13 @@ field `measure=` (kind names and numbers only).
 A whole item of the kinds `fn`, `struct`, `enum`, `trait`, `impl`, `union`, or a whole file,
 that a statement adds or removes and whose best candidate at a different place (a thing that
 the file removes or adds, or the node with the same name) is more than 50 % similar by M3,
-gets a warning (`warnings.rs`: `SCOPE_MEASURE`, `SCOPE_KINDS`). A removed thing whose best
-candidate is an added thing with a warning for this pair gets no second warning. A run of old
-code that one statement removes and a different one writes again (the note "possibly moved"
-before) is a warning of 100 %, when its writer has no warning of a whole thing. The `SIMILAR:`
-refusal in the same place does not change.
+gets a warning (`warnings.rs`: `SCOPE_MEASURE`, `SCOPE_KINDS`). The top items of an added or a
+removed file are whole things too, as the items of a file that stays; an item of a file with a
+warning gets no second warning. A removed thing whose best candidate is an added thing with a
+warning for this pair gets no second warning. A run of old code that one statement removes and
+a different one writes again (the note "possibly moved" before) is a warning of 100 %, when no
+added whole thing of its writer with a warning holds its new place. The `SIMILAR:` refusal in
+the same place does not change.
 
 ### The answers
 
@@ -2913,19 +2915,35 @@ refusal in the same place does not change.
   to the removed fn f (…, at a different place): state the move, the copy with its edits, or
   the rename; or confirm at the statement that it is new: `unlike fn f: "reason"``; a confirmed
   one: `warning: similar (confirmed: "reason"): …`.
+- The elements that the measure lists as "possibly moved" under the pair of statements of a
+  warning (`Warning::moved`) belong to the warning: the measure does not list them, and under
+  an open warning the check prints each of them one time (`possibly moved: old … = new …`).
+- The review view (each fold, and `ReviewData`): the head line `warnings: W open, C confirmed`
+  when the file has a warning, and after the head of each statement one line for each of its
+  warnings (`ReviewStatement::warnings`, `Warning::view_line`): `! warning (open): the added fn
+  g is P % similar to the removed fn f at old F:L`, or `! warning (confirmed: "reason"): …`; for
+  a run: `the code `…` at F:L is 100 % similar to the code that statement S removes at old
+  F:L`.
 - The result line: `, W warning(s) open, C confirmed` when the file has a warning. The set line:
   `warnings=open:W,confirmed:C,runs:R`.
 - `Verdict::warnings` gives each warning as data (`Warning`: the statement, the two things and
   their places, the share, `run`, the state); `ReviewData::warnings` carries them. `semilla
   step` prints them in its review view, after the quality notes, each under its statement, and
-  the head line of the notes counts them.
+  the head line of the notes counts them; the print of each statement of its stored review
+  (`StatementReview::print`) has the lines of the review view.
 
 ### The confirmation
 
 `add fn g unlike fn f: "reason"` (also after `remove`, `add { … }`, `add file`, `replace fn`): the
 clause `unlike THING: "reason"` ends a statement; `THING` is `KIND NAME`, `file "P"`, or `{ CODE }`
 (the first tokens of the compared code). It confirms the warning of its statement whose
-compared thing it names. Two errors: a confirmation that names no warning of its statement
+compared thing it names. The warning prints the name (`Unlike::run_name`, `Unlike::item_name`,
+`Unlike::file_name`), and the check compares the clause with that name: for a run, its first
+six tokens, and when they cut a bracket a `…` and the close of each open bracket (`{ assert !
+( v [ 0 … ] ) }`); for an `impl`, its header in a block (`impl { S }`); for a file, `file
+"P"`. A `{ CODE }` also names a run whose code starts with the part before its first `…`. A
+clause whose brackets do not pair, or that does not parse, is an error of the intent file at
+its line; the statement is checked with no confirmation, and the parse goes on after it. Two errors: a confirmation that names no warning of its statement
 refuses the file (`UNLIKE:`, the verdict `UNLIKE`); an empty reason is an error of the intent
 file.
 

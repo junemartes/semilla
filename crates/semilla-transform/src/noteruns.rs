@@ -47,7 +47,14 @@ pub(crate) struct Moved {
     pub(crate) old: (String, usize),
     /// The new file and line of the run.
     pub(crate) new: (String, usize),
+    /// The elements that the measure lists as possibly moved under the same two statements:
+    /// each pair of an old and a new element.
+    pub(crate) small: Vec<(crate::pairs::At, crate::pairs::At)>,
 }
+
+/// One pair of elements that the measure lists as possibly moved: the writer and the remover,
+/// the old and the new element, and the run when the old element is long enough.
+type SmallMove = ((usize, usize), (crate::pairs::At, crate::pairs::At), Option<Moved>);
 
 /// The token texts of one side of a statement in one file: each run of indexes that follow
 /// each other.
@@ -368,9 +375,22 @@ impl Notes<'_> {
         let mut moves: BTreeMap<(usize, usize), Moved> = kept
             .map(|(pair, (k, new, echo))| (pair, self.moved(pair, (&olds[k].1, new), echo)))
             .collect();
-        self.small_moves().into_iter().for_each(|(pair, moved)| {
-            moves.entry(pair).or_insert(moved);
-        });
+        let small = self.small_moves();
+        small
+            .iter()
+            .filter_map(|(pair, _, moved)| Some((pair, moved.as_ref()?)))
+            .for_each(|(pair, moved)| {
+                moves.entry(*pair).or_insert_with(|| moved.clone());
+            });
+        let mut ats = small
+            .into_iter()
+            .fold(BTreeMap::new(), |mut map: BTreeMap<(usize, usize), Vec<_>>, (pair, at, _)| {
+                map.entry(pair).or_default().push(at);
+                map
+            });
+        for (pair, moved) in &mut moves {
+            moved.small = ats.remove(pair).unwrap_or_default();
+        }
         moves.into_values().collect()
     }
 
@@ -385,12 +405,14 @@ impl Notes<'_> {
             tokens: echo.len,
             old: (old.file.to_string(), old.line(echo.old)),
             new: (new.file.to_string(), new.line(echo.new)),
+            small: Vec::new(),
         }
     }
 
     /// The elements that the measure lists as possibly moved (a removed element and an added
-    /// element with equal tokens under two statements), by the writer and the remover.
-    fn small_moves(&self) -> Vec<((usize, usize), Moved)> {
+    /// element with equal tokens under two statements), by the writer and the remover: each
+    /// pair of elements, and its run when the old element has `MOVED_RUN` tokens or more.
+    fn small_moves(&self) -> Vec<SmallMove> {
         let of = |stmts: &BTreeMap<usize, BTreeMap<String, Vec<usize>>>, file: &str, at: usize| {
             stmts
                 .iter()
@@ -403,14 +425,19 @@ impl Notes<'_> {
                 self.pairs.new_els.get(new_file)?.list.get(*n)?,
             );
             let (remover, writer) = (of(&self.effects.removed, old_file, el.lo)?, of(&self.effects.made, new_file, new.lo)?);
-            (el.hi - el.lo >= MOVED_RUN).then_some(())?;
-            let (old, new_side) = (self.side(true, remover, old_file)?, self.side(false, writer, new_file)?);
-            let echo = Echo {
-                old: el.lo,
-                new: new.lo,
-                len: el.hi - el.lo,
-            };
-            Some(((writer, remover), self.moved((writer, remover), (&old, &new_side), echo)))
+            let at = ((old_file.clone(), *o), (new_file.clone(), *n));
+            let sides = (el.hi - el.lo >= MOVED_RUN)
+                .then(|| Some((self.side(true, remover, old_file)?, self.side(false, writer, new_file)?)))
+                .flatten();
+            let moved = sides.map(|(old, new_side)| {
+                let echo = Echo {
+                    old: el.lo,
+                    new: new.lo,
+                    len: el.hi - el.lo,
+                };
+                self.moved((writer, remover), (&old, &new_side), echo)
+            });
+            Some(((writer, remover), at, moved))
         });
         found.collect()
     }

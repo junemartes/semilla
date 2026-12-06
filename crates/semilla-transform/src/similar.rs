@@ -304,31 +304,33 @@ struct Thing {
 impl StmtTokens<'_> {
     /// The similarity of each whole thing of an accepted file, in the order of the statements.
     pub(crate) fn similar(&self, sides: &Sides) -> Vec<Similar> {
-        self.similar_with(sides, true, Measure::All)
+        self.similar_with(sides, (true, false), Measure::All)
     }
 
     /// The similarity by one measure of each whole thing that the warnings read: the classes
     /// (i-other) and (ii) of a whole item or file above [`crate::convert::SIMILAR_PERCENT`].
+    /// The top items of an added or a removed file are whole things too.
     pub(crate) fn similar_warned(&self, sides: &Sides, measure: Measure) -> Vec<Similar> {
-        self.similar_with(sides, false, measure)
+        self.similar_with(sides, (false, true), measure)
     }
 
     /// The similarity of each whole thing of an accepted file by one measure, in the order of
     /// the statements.
     pub(crate) fn similar_by(&self, sides: &Sides, measure: Measure) -> Vec<Similar> {
-        self.similar_with(sides, true, measure)
+        self.similar_with(sides, (true, false), measure)
     }
 
     /// The similarity of each whole thing that the answers of the check read: the class
     /// (i-same) of each thing, and the classes (i-other) and (ii) of a whole item or file only
     /// (the note `similar:`); the other classes are empty.
     pub(crate) fn similar_answers(&self, sides: &Sides) -> Vec<Similar> {
-        self.similar_with(sides, false, Measure::All)
+        self.similar_with(sides, (false, false), Measure::All)
     }
 
     /// The similarity of each whole thing; with `full` false, only the classes that the answers
-    /// of the check read.
-    fn similar_with(&self, sides: &Sides, full: bool, measure: Measure) -> Vec<Similar> {
+    /// of the check read. With `items` true, the top items of an added or a removed file are
+    /// whole things too, as the items of a file that stays.
+    fn similar_with(&self, sides: &Sides, (full, items): (bool, bool), measure: Measure) -> Vec<Similar> {
         let entries = Parser::parse(self.text);
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
@@ -340,9 +342,20 @@ impl StmtTokens<'_> {
                 let new_toks = if adds { sides.made.get(&stmt.id).unwrap_or(&none) } else { &none };
                 let old_toks = if removes { sides.removed.get(&stmt.id).unwrap_or(&none) } else { &none };
                 let file = matches!(stmt.op, Op::AddFile { .. } | Op::RemoveFile(_));
+                let items = file && items;
                 [
                     self.things(stmt.id, (false, new_toks), file),
                     self.things(stmt.id, (true, old_toks), file),
+                    if items {
+                        self.things(stmt.id, (false, new_toks), false)
+                    } else {
+                        Vec::new()
+                    },
+                    if items {
+                        self.things(stmt.id, (true, old_toks), false)
+                    } else {
+                        Vec::new()
+                    },
                 ]
                 .concat()
             })

@@ -14,8 +14,8 @@ pub struct ReviewData {
     /// are in a step with no text.
     pub steps: Vec<ReviewStep>,
     /// The warnings of the similarity, open or confirmed, in the order of the statements (see
-    /// "The warnings of the similarity" in `README.md`). [`ReviewData::text`] does not print
-    /// them: a frontend prints them with the answers of the check.
+    /// "The warnings of the similarity" in `README.md`). Each statement holds its own warnings
+    /// too ([`ReviewStatement::warnings`]), and the view prints them there.
     pub warnings: Vec<crate::Warning>,
 }
 
@@ -50,6 +50,9 @@ pub struct ReviewStatement {
     /// The counts of the own lines of the statement (`new 3, changed -1 +2`), or the
     /// statements that print its lines (`see [4]`), or `no own lines`.
     pub counts: String,
+    /// The warnings of the similarity of the statement, open or confirmed. The view prints
+    /// each of them after the head of the statement ([`crate::Warning::view_line`]).
+    pub warnings: Vec<crate::Warning>,
     /// The outline of the new Rust file that the statement adds: each item at the top of the
     /// file. Empty for a different statement.
     pub outline: Vec<ReviewOutline>,
@@ -252,6 +255,7 @@ impl ReviewStatement {
             format!("{pad}{mark}{line}\n")
         });
         let indent = " ".repeat(pad.len() + label.len());
+        let warnings = self.warnings.iter().map(|warning| format!("{indent}! {}\n", warning.view_line()));
         let outline = self.outline.iter().map(|item| {
             let doc = item.doc.as_ref().map_or_else(String::new, |doc| format!("  {doc}"));
             format!("{indent}  {} {}  {}-{}{doc}\n", item.kind, item.name, item.lines.0, item.lines.1)
@@ -259,6 +263,7 @@ impl ReviewStatement {
         let title = (!self.outline.is_empty()).then(|| format!("{indent}outline:\n"));
         scopes
             .chain(head)
+            .chain(warnings)
             .chain(title)
             .chain(outline)
             .chain(self.blocks.iter().map(ReviewBlock::text))

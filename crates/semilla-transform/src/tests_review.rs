@@ -57,6 +57,7 @@ impl View {
             text: self.intent,
             old: &old,
             new: &new,
+            warnings: &[],
         }
         .text_with(fold)
     }
