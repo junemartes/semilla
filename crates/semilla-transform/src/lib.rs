@@ -243,4 +243,6 @@ mod tests_part43b;
 mod tests_part44;
 #[cfg(test)]
 mod tests_part44b;
+#[cfg(test)]
+mod tests_part44c;
 pub use notes::{Note, NoteRule};

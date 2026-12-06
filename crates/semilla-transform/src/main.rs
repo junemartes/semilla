@@ -361,7 +361,7 @@ impl Places<'_> {
                 format!("becomes new {} ({})", self.token(false, token), Places::carrier(*carrier, *file_move))
             }
             TokenFate::Removed(stmt) => format!("statement {stmt} removes it"),
-            TokenFate::Free => "a trailing `,` that the new tree does not have".to_string(),
+            TokenFate::Free => "a trailing `,` of the old tree with no image and no statement".to_string(),
         }
     }
 }

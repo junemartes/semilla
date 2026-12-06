@@ -158,7 +158,9 @@ impl Origins<'_> {
                 return Ok(());
             };
             let (el, new) = (&pairs.old_els[ofile].list[*o], &pairs.new_els[nfile].list[*n]);
-            let own = |t: &usize| matches!(&pairs.map.images[ofile].0[*t], Some((file, k)) if file == nfile && new.lo <= *k && *k < new.hi);
+            let counted = |k: usize| !matches!(pairs.map.toks[nfile].0[k], Prov::Free);
+            let own =
+                |t: &usize| matches!(&pairs.map.images[ofile].0[*t], Some((file, k)) if file == nfile && new.lo <= *k && *k < new.hi && counted(*k));
             let agrees = |t: usize| match self.fate(ofile, (false, t)) {
                 TokenFate::New { carrier, file_move, .. } => carrier != Carrier::Kept || file_move.is_some(),
                 TokenFate::Removed(_) | TokenFate::Free => true,

@@ -219,8 +219,8 @@ impl Finer<'_> {
         let (file, o) = &inside.old;
         let el = &self.pairs.old_els[file].list[*o];
         let tokens = &self.pairs.map.old[file].tokens;
-        let head = Finer::show(tokens, (el.lo, inside.range.0), true);
-        let tail = Finer::show(tokens, (inside.range.1, el.hi), true);
+        let head = Finer::show(tokens, (el.lo, inside.range.0));
+        let tail = Finer::show(tokens, (inside.range.1, el.hi));
         // A space goes next to the hole where the old text of the element has one.
         let gap = |at: usize| {
             if at > el.lo && at < el.hi && tokens.toks[at - 1].end < tokens.toks[at].start {
@@ -237,8 +237,8 @@ impl Finer<'_> {
         let (file, n) = &inside.new;
         let el = &self.pairs.new_els[file].list[*n];
         let tokens = &self.pairs.map.new[file].tokens;
-        let head = Finer::show(tokens, (el.lo, inside.range.0), false);
-        let tail = Finer::show(tokens, (inside.range.1, el.hi), false);
+        let head = Finer::show(tokens, (el.lo, inside.range.0));
+        let tail = Finer::show(tokens, (inside.range.1, el.hi));
         format!("{head} … {tail}").trim().to_string()
     }
 }

@@ -65,7 +65,7 @@ impl Finer<'_> {
     fn occurrence(&self, (o, n): &(At, At)) -> Option<Occurrence> {
         let (eo, en) = (&self.pairs.old_els[&o.0].list[o.1], &self.pairs.new_els[&n.0].list[n.1]);
         let (old_src, new_src) = (&self.pairs.map.old[&o.0], &self.pairs.map.new[&n.0]);
-        if eo.hi <= eo.lo || Finer::show(&old_src.tokens, (eo.lo, eo.hi), true) != Finer::show(&new_src.tokens, (en.lo, en.hi), false) {
+        if eo.hi <= eo.lo || Finer::show(&old_src.tokens, (eo.lo, eo.hi)) != Finer::show(&new_src.tokens, (en.lo, en.hi)) {
             return None;
         }
         let start = old_src.tokens.toks[eo.lo].start;
@@ -88,15 +88,15 @@ impl Finer<'_> {
         let new_lo = (0..en.0).rev().take_while(|k| inside(k)).last().unwrap_or(en.0);
         let new_hi = (en.1..provs.len()).take_while(|k| inside(k)).last().map_or(en.1, |k| k + 1);
         let len = eo.1 - eo.0;
-        let place = |src: &crate::source::Source, (lo, hi): (usize, usize), at: usize, old: bool| {
+        let place = |src: &crate::source::Source, (lo, hi): (usize, usize), at: usize| {
             let starts: Vec<usize> = (lo..hi.saturating_sub(len - 1))
-                .filter(|k| Finer::show(&src.tokens, (*k, k + len), old) == text)
+                .filter(|k| Finer::show(&src.tokens, (*k, k + len)) == text)
                 .collect();
             Some((starts.iter().position(|k| *k == at)?, starts.len()))
         };
         Some(Occurrence {
-            old: place(old_src, (old_lo, old_hi), eo.0, true)?,
-            new: place(new_src, (new_lo, new_hi), en.0, false)?,
+            old: place(old_src, (old_lo, old_hi), eo.0)?,
+            new: place(new_src, (new_lo, new_hi), en.0)?,
             text,
         })
     }
@@ -120,11 +120,11 @@ impl Finer<'_> {
         };
         let step = |(a, b): ((usize, usize), (usize, usize))| {
             let (x, y) = (outer(old, a)?, outer(new, b)?);
-            let equal = Finer::show(&old.tokens, x, true) == Finer::show(&new.tokens, y, false);
+            let equal = Finer::show(&old.tokens, x) == Finer::show(&new.tokens, y);
             (equal && site.0 <= x.0 && x.1 <= site.1).then_some((x, y))
         };
         let top = std::iter::successors(Some((a, b)), |pair| step(*pair)).last().unwrap_or((a, b));
-        (top, Finer::show(&old.tokens, top.0, true))
+        (top, Finer::show(&old.tokens, top.0))
     }
 
     /// The statement `text` with a hole for each equal element at its place (see

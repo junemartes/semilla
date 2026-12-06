@@ -9,6 +9,10 @@ use crate::pattern::{Accept, Bind, Holes, Pattern, Site};
 use crate::relocate::Move;
 use crate::scope::{Place, Scope};
 use crate::source::Source;
+use crate::trace::SiteHoles;
+
+/// Token ranges of one file.
+type TokenRanges = Vec<(usize, usize)>;
 
 /// The name of a run that stands for a hole of the old side in a probe of the new tree.
 const KEEP: &str = "semilla_keep";
@@ -356,10 +360,13 @@ impl Eval<'_> {
             self.binds.insert(id, texts);
         }
         self.note_macro_sites(id, ctx, &found);
-        let edits = found
+        let (edits, holes): (Vec<Edit>, Vec<SiteHoles>) = found
             .iter()
             .map(|f| self.pair_edit(id, &ctx[f.place], (&f.site, &pattern), new))
-            .collect::<Result<Vec<Edit>, String>>()?;
+            .collect::<Result<Vec<(Edit, SiteHoles)>, String>>()?
+            .into_iter()
+            .unzip();
+        self.holes.extend(holes);
         if !inner.is_empty() {
             let places: Vec<Place> = found.iter().map(|f| self.site_place(&ctx[f.place], &f.site)).collect();
             self.entries(inner, &places);
@@ -386,16 +393,17 @@ impl Eval<'_> {
         }
     }
 
-    /// The edit of a `replace` or a `rewrite` site. The comments, the attributes, and the doc
-    /// comments above the site belong to its node; they stay, up to the first comment of the
-    /// pattern when that comment is above the site.
-    fn pair_edit(&self, id: usize, place: &Place, (site, pattern): (&Site, &Pattern), new: &Block) -> Result<Edit, String> {
+    /// The edit of a `replace` or a `rewrite` site, and the holes of the site. The comments, the
+    /// attributes, and the doc comments above the site belong to its node; they stay, up to the
+    /// first comment of the pattern when that comment is above the site.
+    fn pair_edit(&self, id: usize, place: &Place, (site, pattern): (&Site, &Pattern), new: &Block) -> Result<(Edit, SiteHoles), String> {
         let src = self.old_src(place);
         let lo = src.snap_start(site.lo, site.hi);
         let elem = src.list_of(lo, src.snap_end(lo, site.hi)).is_some();
         let start = if elem { src.lead_of(lo, site.hi) } else { src.tokens.toks[lo].start };
         let first = src.tokens.toks[site.lo].start;
-        let (new_parts, from_new) = self.new_parts(place, site, new)?;
+        let (new_parts, new_holes) = self.new_parts(place, site, new)?;
+        let from_new = new_holes.is_some();
         let cut = pattern.comments.first().map_or(first, |wanted| {
             let above = |comment: &&crate::lex::Comment| comment.start >= start && comment.end <= first && Pattern::normal(&comment.text) == *wanted;
             src.tokens.comments.iter().find(above).map_or(first, |comment| comment.start)
@@ -413,7 +421,12 @@ impl Eval<'_> {
             ((start, src.tokens.toks[site.hi - 1].end), None)
         };
         let parts = keep.into_iter().chain(new_parts).chain(comma).collect();
-        Ok(Edit {
+        let holes = SiteHoles {
+            stmt: id,
+            old: (place.file.clone(), site.binds.iter().map(|bind| (bind.lo, bind.hi)).collect()),
+            new: new_holes.map(|ranges| (place.new_file.clone(), ranges)),
+        };
+        let edit = Edit {
             file: place.file.clone(),
             start,
             end,
@@ -422,7 +435,8 @@ impl Eval<'_> {
             order: None,
             origin: None,
             claim: None,
-        })
+        };
+        Ok((edit, holes))
     }
 
     /// True if the site `lo..hi` is a field of a struct expression or of a struct pattern with
@@ -457,8 +471,9 @@ impl Eval<'_> {
     }
 
     /// The parts of a NEW text: its holes are the old text of their binding. A NEW text with a
-    /// run `…` is read from the new tree, with the comments above it (then `true`).
-    fn new_parts(&self, place: &Place, site: &Site, new: &Block) -> Result<(Vec<Part>, bool), String> {
+    /// run `…` is read from the new tree, with the comments above it (then the token ranges of
+    /// its holes in the new tree).
+    fn new_parts(&self, place: &Place, site: &Site, new: &Block) -> Result<(Vec<Part>, Option<TokenRanges>), String> {
         let spans = Pattern::spans(&new.text).map_err(|error| format!("the new text of line {}: {error}", new.line))?;
         let src = self.old_src(place);
         let bound = |name: &str| site.binds.iter().find(|bind| bind.name == name && !name.starts_with(".."));
@@ -476,7 +491,7 @@ impl Eval<'_> {
         });
         parts.push(Part::Text(new.text[at..].to_string()));
         if !spans.iter().any(|(_, _, name)| name.starts_with("..") && bound(name).is_none()) {
-            return Ok((parts, false));
+            return Ok((parts, None));
         }
         // A hole is a run `$..KEEPk` in the probe (`Some(false)`), its old text between two marks
         // (`Some(true)`), or its old text (`None`).
@@ -519,8 +534,10 @@ impl Eval<'_> {
         };
         let ((start, _), _) = Eval::elem_bytes(nsrc, &found, false);
         let end = nsrc.tokens.bytes(found.lo, found.hi).1;
-        let kept = self.kept_holes(place, &block(Some(marked)), (&found, olds.len()));
-        Ok((Eval::with_holes((nsrc, start, end), &olds, &kept.unwrap_or_default()), true))
+        let kept = self.kept_holes(place, &block(Some(marked)), (&found, olds.len())).unwrap_or_default();
+        let runs = found.binds.iter().map(|bind| (bind.lo, bind.hi));
+        let holes = runs.chain(kept.iter().map(|(lo, hi)| nsrc.tokens.range_of(*lo, *hi))).collect();
+        Ok((Eval::with_holes((nsrc, start, end), &olds, &kept), Some(holes)))
     }
 
     /// The text of a NEW text with a run `…`, from the new tree, as parts: the text of each hole

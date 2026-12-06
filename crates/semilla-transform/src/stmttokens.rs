@@ -4,10 +4,14 @@
 //!
 //! - The token origins give, for each statement, the tokens of the new tree that it makes and
 //!   the tokens of the old tree that it removes (`mapcount.rs`).
-//! - A made token is WRITTEN when one longest common run of the made tokens and of the tokens
-//!   of the new side of the statement outside its holes (repeated once for each site) pairs it.
-//!   A removed token is written when one longest common run with the tokens of the old side
-//!   outside the holes pairs it. Each other token is under a hole (`holes.rs`).
+//! - A made token is WRITTEN when no hole of the statement holds it; a removed token is written
+//!   when no hole holds it. Each other token is under a hole (`holes.rs`). The match of a
+//!   `replace` or a `rewrite` gives its holes (`SiteHoles`): the token ranges of the holes of
+//!   OLD at each site, and of the holes of a NEW that the check reads from the new tree; a later
+//!   use of one hole in NEW is under that hole (`Map::repeats`).
+//! - A statement of a different kind has no record of its holes: one longest common run of its
+//!   tokens and of the tokens of its text outside the holes (once for each site) gives the
+//!   tokens that it writes.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,9 +20,9 @@ use crate::pairs::Pairs;
 use crate::pattern::{Elem, Holes, Pattern};
 use crate::source::Source;
 use crate::textdiff::TextDiff;
+use crate::trace::SiteHoles;
 
-/// A token of one side: its file and its token index.
-pub(crate) type At = (String, usize);
+pub(crate) use crate::trace::At;
 
 /// The map of an accepted file, its two trees, and its intent text.
 pub(crate) struct StmtTokens<'a> {
@@ -79,10 +83,19 @@ impl StmtTokens<'_> {
     /// The code that a statement writes outside its holes: for its made tokens and for its
     /// removed tokens, true when the text writes the token. `None` for a statement that writes
     /// each token (a `rename`, a text edit) or names a whole thing.
-    pub(crate) fn writes(&self, op: &Op, (made, removed): (&[At], &[At]), sites: usize) -> Option<(Vec<bool>, Vec<bool>)> {
+    pub(crate) fn writes(&self, (id, op): (usize, &Op), (made, removed): (&[At], &[At]), sites: usize) -> Option<(Vec<bool>, Vec<bool>)> {
         let written = Written::of(op);
         if written.all || Written::whole(op) {
             return None;
+        }
+        let map = &self.pairs.map;
+        let holes: Vec<&SiteHoles> = map.holes.iter().filter(|holes| holes.stmt == id).collect();
+        if !holes.is_empty() {
+            let new = made
+                .iter()
+                .map(|at| !map.repeats.contains(at) && !holes.iter().any(|holes| holes.holds(false, at)));
+            let old = removed.iter().map(|at| !holes.iter().any(|holes| holes.holds(true, at)));
+            return Some((new.collect(), old.collect()));
         }
         let new_texts: Vec<&str> = made.iter().map(|at| self.text_of(false, at)).collect();
         let old_texts: Vec<&str> = removed.iter().map(|at| self.text_of(true, at)).collect();
@@ -110,6 +123,14 @@ impl StmtTokens<'_> {
         (0..all.len())
             .map(|k| if close(&all[k]) { closes.contains(&k) } else { written.contains(&k) })
             .collect()
+    }
+}
+
+impl SiteHoles {
+    /// True when a hole of the site holds a token of one side.
+    fn holds(&self, old: bool, (file, i): &At) -> bool {
+        let side = if old { Some(&self.old) } else { self.new.as_ref() };
+        side.is_some_and(|(path, ranges)| path == file && ranges.iter().any(|(lo, hi)| lo <= i && i < hi))
     }
 }
 

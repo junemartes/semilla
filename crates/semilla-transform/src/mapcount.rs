@@ -141,17 +141,12 @@ impl Sides {
         count
     }
 
-    /// Adds an old token with no image: the statement that removes it gets it. An old `,` at
-    /// the end of a list with no statement does not count, as a trailing `,` of the new tree
-    /// does not. A `,` after a list element follows the element: with no statement of its own,
-    /// the statement that removes the token before it removes it: the `,` is an old token of
-    /// that statement in the map and in the counts.
+    /// Adds an old token with no image: the statement that removes it gets it (a separator
+    /// goes with its list element: see `Build::deleters`). An old `,` at the end of a list with
+    /// no statement does not count, as a trailing `,` of the new tree does not.
     fn removed_token(&mut self, src: Option<&Source>, (file, i): (&String, usize), deleters: &[Option<usize>]) {
-        let own = deleters[i].filter(|stmt| *stmt != 0);
-        let comma = src.is_some_and(|src| src.tokens.toks[i].text == ",");
-        let before = i.checked_sub(1).and_then(|k| deleters[k]).filter(|_| comma);
         let free = src.is_some_and(|src| src.end_commas.contains(&i));
-        match own.or(before) {
+        match deleters[i] {
             Some(stmt) if stmt != 0 => {
                 self.removed.entry(stmt).or_default().push((file.clone(), i));
                 self.count.removed += 1;
