@@ -3484,11 +3484,11 @@ const MACRO_VALUES: [(&str, &str, &str, &[&str], &str); 9] = [
     ),
 ];
 
-/// The text of the functions of [`MACRO_VALUES`], and their names. With `folded`, each body is
-/// the value that the check build gives: `a + 1`.
-fn macro_value_functions(folded: bool) -> (String, Vec<String>) {
+/// The text of the functions of [`MACRO_VALUES`], and the name and the old body of each
+/// function. With `folded`, each body is the value that the check build gives: `a + 1`.
+fn macro_value_functions(folded: bool) -> (String, Vec<(String, String)>) {
     let mut text = String::from("#![allow(dead_code, unexpected_cfgs)]\n");
-    let mut names = Vec::new();
+    let mut functions = Vec::new();
     for (kind, ty, call, tests, arms) in MACRO_VALUES {
         // The value comes from the macro call, a constant, a static, or a function of the crate.
         for carrier in ["direct", "const", "static", "function"] {
@@ -3512,9 +3512,10 @@ fn macro_value_functions(folded: bool) -> (String, Vec<String>) {
                         format!("v_{name}()")
                     }
                 };
-                let body = if folded { "a + 1".to_string() } else { form.replace('V', &value) };
+                let old = form.replace('V', &value);
+                let body = if folded { "a + 1" } else { old.as_str() };
                 let _ = writeln!(text, "pub fn {name}(a: u64) -> u64 {{ {body} }}");
-                names.push(name);
+                functions.push((name, old));
             }
         }
     }
@@ -3525,7 +3526,7 @@ fn macro_value_functions(folded: bool) -> (String, Vec<String>) {
         "pub fn control(a: u64) -> u64 {{ {} }}",
         if folded { "a + 1" } else { "if OFF { a } else { a + 1 }" }
     );
-    (text, names)
+    (text, functions)
 }
 
 #[test]
@@ -3536,18 +3537,20 @@ fn no_proof_uses_the_value_of_a_macro_that_the_tree_does_not_decide() {
     // body has a compiled difference. The control folds a constant of the tree.
     let dir = setup();
     let repo = &dir.path().join("repo");
-    let (before, names) = macro_value_functions(false);
+    let (before, functions) = macro_value_functions(false);
     let (after, _) = macro_value_functions(true);
+    // Each statement writes the old body that goes: a hole holds only code that stays. Each old
+    // body occurs one time in the file, so a statement needs no scope.
+    let statements = functions.iter().map(|(_, old)| format!("replace {{ {old} }} => {{ a + 1 }}"));
+    let control = "replace { if OFF { a } else { $kept } } => { $kept }".to_string();
+    let intent = statements.chain(std::iter::once(control)).collect::<Vec<String>>().join("\n");
     write(repo, "crates/shop-core/src/lib.rs", "pub mod cart;\npub mod values;\n");
     write(repo, "crates/shop-core/src/note.txt", "note");
     write(repo, "crates/shop-core/src/values.rs", &before);
     git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"]);
     git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "values"]);
     write(repo, "crates/shop-core/src/values.rs", &after);
-    no_proof_uses_the_value_of_a_macro_that_the_tree_does_not_decide_intent(
-        repo,
-        "rewrite { if $c { a + 1 } else { a } } => { a + 1 }\nrewrite { match $v { $..arms } } => { a + 1 }\nreplace { if OFF { a } else { $kept } } => { $kept }",
-    );
+    no_proof_uses_the_value_of_a_macro_that_the_tree_does_not_decide_intent(repo, &intent);
     // The variable of the command does not reach the build: the result is the same.
     let output = semilla_env(repo, &["step", "fold"], &[("SEMILLA_T_X", "1")]);
     assert!(
@@ -3557,7 +3560,7 @@ fn no_proof_uses_the_value_of_a_macro_that_the_tree_does_not_decide() {
         String::from_utf8_lossy(&output.stderr)
     );
     let out = run(repo, &["status", "--verbose", "--wait", "600"], 0);
-    for name in &names {
+    for (name, _) in &functions {
         let path = format!("`shop_core::values::{name}`");
         assert!(
             out.contains(&format!("differs: {path}")) && !out.contains(&format!("equal: {path}")),
