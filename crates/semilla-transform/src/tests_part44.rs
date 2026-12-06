@@ -50,7 +50,7 @@ fn a_run_over_statements_that_keeps_two_and_changes_one_is_mixed() {
     let (accepted, report) = check(&pair, body);
     assert!(!accepted && report.contains(HEAD), "{report}");
     assert!(
-        report.contains("of each of its sides holds list elements that stay (old \"src/lib.rs\" lines 3-5, new \"src/lib.rs\" lines 3-5) and 2 list element(s) that change with no statement; it changes: expr_stmt (old line 4), expr_stmt (new line 4)"),
+        report.contains("of each of its sides holds list elements that stay (old \"src/lib.rs\" lines 3, 5, new \"src/lib.rs\" lines 3, 5) and 2 list element(s) that change with no statement; it changes: expr_stmt (old line 4), expr_stmt (new line 4)"),
         "{report}"
     );
 }

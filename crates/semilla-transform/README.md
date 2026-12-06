@@ -2607,7 +2607,8 @@ from the token origins and from the local diff of each site of each statement.
   (carried by a move or a copy), or made by a statement; each old token with no image is removed
   by a statement. A trailing `,` that does not count is kept. A file has a FULL map when each
   token has exactly one of these answers and no statement has a mixed hole. `check` prints one
-  line for an accepted file: `map: N kept, R removed, A added, M moved; U under a mixed hole; C
+  line for a file whose result equals the new tree (also a `COARSE` or a `MIXED` file; a file
+  that differs gets no line, because its map is not the map of the new tree): `map: N kept, R removed, A added, M moved; U under a mixed hole; C
   written again by a statement and equal at its place: S at the start or the end of the
   statement (context), D in the middle`, then `; the map is full` or `; the map is not full`
   (with `; X with no answer` when a token has no answer). The counts are tokens: a comment unit
@@ -2654,7 +2655,11 @@ from the token origins and from the local diff of each site of each statement.
   - **Not mixed:** a hole inside one list element (a value, an expression, a type, a pattern):
     `replace { let b = …; } => { let b = …; }` over `g(a, 2)` and `g(a, 3)` (a changed
     statement is a whole); a run whose elements all change, go, or come (`add { let frame = …;
-    }`, `remove { let x = …; }`, a block whose statements all change); a run whose elements are
+    }`, `remove { let x = …; }`, a block whose statements all change); a GROUP of changed
+    elements (more than one old or new element between two kept neighbors, or one with one of
+    two kinds): the group is a whole and no rule looks into it, as the coarse rule does not look
+    into a group of one statement (an element that stays inside the elements of a group is not
+    found); a run whose elements are
     all kept (the coarse rule answers a run of equal elements that a statement pairs); a named
     hole; a hole whose changes inner statements state (their tokens are theirs); a `doc`, a
     `text`, a `comment`; a statement that names a whole thing (`add fn f`, `remove file "P"`) or
@@ -2678,8 +2683,11 @@ from the token origins and from the local diff of each site of each statement.
   item as a whole is exact only for `add` and `remove`.
 - **The answer** (`holeforms.rs`; `note: mixed hole:` in place of `MIXED:` with the switch
   off): `MIXED: the hole of the statement holds list elements that stay (old FILE line L, new
-  FILE lines A-B) and N list element(s) that change with no statement; it changes: KIND (old
-  line L), …` (at most 3 elements), then the exact form when the check accepts one, else what
+  FILE lines A, B-C) and N list element(s) that change with no statement; it changes: KIND (old
+  line L), …` (at most 3 elements of each list). The lines are the lines of the elements that
+  stay. N counts the elements that change at the deepest paired level: a pair whose child
+  lists hold a change is no changed element of its own; a pair is a changed element only when
+  no element of its child lists changes. Then the exact form when the check accepts one, else what
   the writer must write.
 - **The exact form:** the same command with the code of its one site written out
   (`holeforms.rs`). `refine` (`Mapping::check_forms`) tries it: the file with the form in place
@@ -2709,3 +2717,8 @@ from the token origins and from the local diff of each site of each statement.
     between its first and its last changed element) is counted, not refused.
   - A comment unit is not in the local diff and not in the counts of the `map:` line.
   - Two holes with no written token between them are one run.
+  - The written tokens of a statement come from one longest common run of the token texts, not
+    from the match of the pattern: a token under a hole with the text of a written token can
+    count as written. `replace { a1(); … (1); } => { a2(); … (2); }` over `a1(); b(); c(1);` can
+    take the `(` of `b()` on one side and the `(` of `c(1)` on the other: the `map:` line then
+    has one pair more in the middle and one less under the holes.

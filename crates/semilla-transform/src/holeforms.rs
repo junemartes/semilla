@@ -134,9 +134,12 @@ impl Checker<'_> {
     }
 
     /// A form with the lines of its code in the layout of `refine`: the first line as it is,
-    /// and each other line one level deeper than the statement, with one more level for each 4
-    /// spaces that the line has more than the least indented line.
-    fn layout(form: &str) -> String {
+    /// and each other line one level deeper than the statement for each 4 spaces that the line
+    /// has more than the least indented line. A least indented line that starts with a close
+    /// bracket closes the code of the first line: it is at the level of the statement. With no
+    /// such line, the least indented lines go on the code of the first line: each line is one
+    /// more level deeper.
+    pub(crate) fn layout(form: &str) -> String {
         let mut lines = form.lines();
         let first = lines.next().unwrap_or_default().to_string();
         let rest: Vec<&str> = lines.collect();
@@ -147,8 +150,10 @@ impl Checker<'_> {
             .map(|line| indent(line))
             .min()
             .unwrap_or_default();
+        let closes = |line: &&str| indent(line) == least && line.trim_start().starts_with(['}', ')', ']']);
+        let base = usize::from(!rest.iter().any(closes));
         let shaped = rest.iter().map(|line| {
-            let depth = 1 + indent(line).saturating_sub(least) / 4;
+            let depth = base + indent(line).saturating_sub(least) / 4;
             format!("{}{}", " ".repeat(8 * depth), line.trim_start_matches(' '))
         });
         std::iter::once(first).chain(shaped).collect::<Vec<String>>().join("\n")
@@ -182,7 +187,7 @@ impl StmtTokens<'_> {
                     Some(Anchor::Before(block)) => format!(" before {{ {} }}", block.text),
                     _ => String::new(),
                 };
-                Some(format!("add {{ {new} }}{anchor}"))
+                Some(format!("add {{ {} }}{anchor}", new.replace('$', "$$")))
             }
             (Op::Remove { keep_comment, .. }, Some(old), _) => {
                 Some(format!("remove {{ {old} }}{}", if *keep_comment { " keep comment" } else { "" }))
