@@ -2629,23 +2629,29 @@ from the token origins and from the local diff of each site of each statement.
   the first place, in the order: its place, one token back, one token on, two back, two on, ...
   where its tokens are one node of the tree, with or without a `,` at one end. With no such
   place, the run stays where the longest common run puts it.
+- **Kept code:** a KEPT RUN is a run of pairs of the local diff that are next to each other in O
+  and next to each other in N, each one under a hole or each one written, on each side. A WORD
+  is a name, a keyword, a literal, or a lifetime (not a bracket, a `,`, a `;`, a `.`, or an
+  operator). A kept pair is KEPT CODE only in a kept run with two words or more. A lone equal
+  name, keyword, or literal (with or without marks around it) is not kept code: the map calls
+  its two tokens removed and added, which is a full answer. `self.a()` and `self.b()` keep the
+  run `self .` (one word) and the run `( )` (no word): no kept code. `Ok(x)` and `Ok(y + 1)`:
+  no kept code. `g(a, 2)` and `g(a, 3)` keep the run `g ( a ,` (two words): kept code.
 - **A hole:** a run of the tokens of one side that the text of the statement does not write (a
-  close bracket is written when its open bracket is written). Its positions are all kept (code
-  that stays), all removed, or all added (a whole thing that goes or comes). A hole is MIXED
-  when it holds a kept WORD (a name, a keyword, a literal, a lifetime; not a bracket, a `,`, a
-  `;`, a `.`, or an operator) and a removed or added token. `replace { let b = …; } => { let b =
-  …; }` over `g(a, 2)` and `g(a, 3)` keeps `g` and `a` under the holes and changes `2` and `3`:
-  mixed. Its exact forms: `replace { let b = g(a, 2); } => { let b = g(a, 3); }`, or `in let b {
+  close bracket is written when its open bracket is written). A hole is MIXED when it holds
+  kept code and a removed or added token. `replace { let b = …; } => { let b = …; }` over `g(a,
+  2)` and `g(a, 3)` keeps the run `g ( a ,` under the holes and changes `2` and `3`: mixed. Its exact forms: `replace { let b = g(a, 2); } => { let b = g(a, 3); }`, or `in let b {
   replace { 2 } => { 3 } }`.
 - **Not mixed:** `add { let frame = …; }` (all added); `remove { let x = …; }` (all removed); a
-  whole old value and a whole new value that keep only marks (`g(1)` and `k(3)` keep `(` and `)`:
-  a WHOLE PART, counted apart); a hole whose code is equal on the two sides; a named hole; a hole
+  whole old value and a whole new value with no kept code (`g(1)` and `k(3)` keep `(` and `)`;
+  `log(1, 2)` and `log(1, 3)` keep the lone `1`: a WHOLE PART, counted apart);
+  a hole whose code is equal on the two sides; a named hole; a hole
   whose change an inner statement states; a `doc`, a `text`, a `comment`; a statement that names
   a whole thing (`add fn f`, `remove file "P"`) or writes each token (`rename`).
-- **Context:** the scope (`in …`), the anchor (`after { … }`), and the kept pairs from the first
-  position of the site on and back from its last position are context: they find the place and
+- **Context:** the scope (`in …`), the anchor (`after { … }`), and the pairs of kept code from
+  the first position of the site on and back from its last position are context: they find the place and
   claim nothing (S of the `map:` line).
-- **Kept code in the middle:** a kept pair outside a hole between the first and the last changed
+- **Kept code in the middle:** a pair of kept code outside a hole between the first and the last changed
   position is code that the statement writes again (D of the `map:` line). `exact` counts the
   largest elements (a statement, an arm, a block, a call with its arguments, an operator
   expression, a field, a variant, an item) whose new tokens are all such pairs: `kept elements in
@@ -2653,7 +2659,13 @@ from the token origins and from the local diff of each site of each statement.
 - **Carried code:** a `move`, an extract, a `wrap`, or a `rename` carries old code; a change of
   that code with no inner statement gives a result that differs, so the check asks for an inner
   statement for it.
-- **The answer** (`holeforms.rs`): `mixed hole: the hole of the statement holds code that stays
+- **The refusal** (the switch `REFUSE_MIXED` in `holeforms.rs`; off, the answer is a note and
+  the verdict does not change): the check refuses each statement with a mixed hole. The statement gets the
+  answer `MIXED: …`; the result line gets `, N mixed`; the verdict is `MIXED` when no statement
+  is coarse (`COARSE` wins). A `replace fn NAME` or a `replace item` whose holes keep code with
+  a change is refused as a `replace { … }` is; a named item as a whole is exact only for `add`
+  and `remove`.
+- **The answer** (`holeforms.rs`; `note: mixed hole:` in place of `MIXED:` with the switch off): `MIXED: the hole of the statement holds code that stays
   (old FILE line L, new FILE lines A-B) with N changed token(s) that no statement states; it
   changes: KIND (old line L), …` (the smallest element of each changed token, at most 3), then
   the exact form when the check accepts one, else what the writer must write.
@@ -2670,8 +2682,8 @@ from the token origins and from the local diff of each site of each statement.
 
 ### Not built in this part
 
-- The refusal is built behind a switch (`REFUSE_MIXED` in `holeforms.rs`), off: the rule
-  gives a note until the rows of the dogfood set and the cases follow it.
+- The switch of the refusal is off: 18 statements of one dogfood row have no exact form that
+  the check accepts.
 - A comment unit is not in the local diff and not in the counts of the `map:` line.
 - Two holes with no written token between them are one run.
 

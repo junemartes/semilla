@@ -66,14 +66,51 @@ step "A new module gives one result for each pair of macro calls from the record
         remove { unit: usize }
         replace { (Vec<CallResult>, Option<Virtuals>) } => { Vec<CallResult> }
         // run: the result of each pair of calls whose expansion changes.
-        replace { { let changed: Vec<usize> = …; … (results, crates) } } => { { pairs.iter().filter(…).map(…).collect() } }
+        replace { {
+                let changed: Vec<usize> = (0..pairs.len()).filter(|index| self.differs(pairs[*index])).collect();
+                let call = |side: usize, pair: usize| pairs[pair][side].map(|index| &self.sides[side].calls[index]);
+                let files: [Virtual; 2] = [0, 1].map(|side| {
+                    let codes = self.codes(side, changed.iter().filter_map(|pair| call(side, *pair)));
+                    let mut file = Virtual::default();
+                    changed
+                        .iter()
+                        .filter_map(|pair| Some((*pair, call(side, *pair)?)))
+                        .for_each(|(pair, found)| file.add(pair, found, &self.sides[side], &codes));
+                    file
+                });
+                let both: Vec<usize> = changed.iter().copied().filter(|pair| pairs[*pair].iter().all(Option::is_some)).collect();
+                let (crates, mut by_pair) = if both.is_empty() { (None, BTreeMap::new()) } else { self.diff(&files) };
+                let results = changed
+                    .iter()
+                    .map(|pair| {
+                        let nodes = match pairs[*pair] {
+                            [Some(_), Some(_)] => by_pair
+                                .remove(pair)
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|(nodes, edit)| (nodes, Some(At { unit, edit })))
+                                .collect(),
+                            _ => vec![([0, 1].map(|side| Self::whole(&files[side], *pair)), None)],
+                        };
+                        self.result(pairs[*pair], &files, nodes)
+                    })
+                    .collect();
+                (results, crates)
+            } } => { {
+                pairs.iter().filter(|pair| self.differs(**pair)).map(|pair| self.result(*pair)).collect()
+            } }
     }
     move fn differs in impl { Compare<'s, 'a> } in file "crates/semilla-verify/src/macros/compare.rs" to impl { Results<'_, '_> } in file "crates/semilla-verify/src/macros/result.rs"
     move fn result in impl { Compare<'s, 'a> } in file "crates/semilla-verify/src/macros/compare.rs" to impl { Results<'_, '_> } in file "crates/semilla-verify/src/macros/result.rs" {
         doc fn result
         remove { files: &[Virtual; 2] }
         remove { nodes: Vec<([NodeSet; 2], Option<At>)> }
-        replace { let (name, kind) = (0..2).find_map(|$s| { … }).unwrap_or_default(); } => { let (kind, name) = (0..2).find_map(|$s| Some(self.sides[$s].name(calls[$s]?))).unwrap_or_default(); }
+        replace { let (name, kind) = (0..2)
+            .find_map(|$keep1| {
+                let expansion = self.sides[side].record.expansion(calls[side]?.top)?;
+                Some((expansion.n.clone(), expansion.k.clone()))
+            })
+            .unwrap_or_default(); } => { let (kind, name) = (0..2).find_map(|$keep1| Some(self.sides[side].name(calls[side]?))).unwrap_or_default(); }
         add { let listed = …; … let new_place = …; } after { let places = …; }
         move { self.changed.direct(self.sides, calls) } => { direct } to let direct
         replace { direct: self.changed.direct(self.sides, calls) } => { direct }
@@ -88,7 +125,35 @@ step "A new module gives one result for each pair of macro calls from the record
         doc fn numbers_only
         remove { pub(crate) }
         add { calls: [&Call; 2] }
-        replace { { use semilla_syntax::rs::{self, AstNode, Edition, SyntaxElement, SyntaxKind}; … } } => { { let [old, new] = …; … } }
+        replace { {
+                use semilla_syntax::rs::{self, AstNode, Edition, SyntaxElement, SyntaxKind};
+                let tokens = |text: &str| -> Vec<(SyntaxKind, String)> {
+                    rs::parse_checked(text, Edition::CURRENT)
+                        .0
+                        .syntax()
+                        .descendants_with_tokens()
+                        .filter_map(SyntaxElement::into_token)
+                        .filter(|token| !token.kind().is_trivia())
+                        .map(|token| (token.kind(), token.text().to_string()))
+                        .collect()
+                };
+                let [old, new] = [0, 1].map(|side| tokens(&self.texts[side]));
+                old.len() == new.len()
+                    && old
+                        .iter()
+                        .zip(&new)
+                        .all(|(one, other)| one == other || (one.0 == SyntaxKind::INT_NUMBER && other.0 == SyntaxKind::INT_NUMBER))
+            } } => { {
+                let [old, new] = [0, 1].map(|side| self.sides[side].plain_code(calls[side]));
+                let [old, new] = [&old, &new].map(|text| semilla_core::budget::token_texts(text));
+                let number = |token: &str| token.starts_with(|c: char| c.is_ascii_digit());
+                old.len() == new.len()
+                    && old != new
+                    && old
+                        .iter()
+                        .zip(&new)
+                        .all(|(before, after)| before == after || (number(before) && number(after)))
+            } }
     }
     file "crates/semilla-verify/src/macros.rs" {
         doc file "crates/semilla-verify/src/macros.rs"
@@ -117,8 +182,23 @@ step "A new module gives one result for each pair of macro calls from the record
         replace { #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)] } => { #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)] }
         text "Each call with at least one difference" => "Each pair of calls whose expansion changes"
         in fn compare {
-            replace { { let read = …; Some(…) } } => { Some([Side::of(old?, versions.trees[0])?, Side::of(new?, versions.trees[1])?]) }
-            replace { let mut calls: Vec<CallResult> = Vec::new(); … calls.iter_mut().enumerate().for_each(…); } => { let calls: Vec<CallResult> = pairs.iter().flat_map(|sides| result::Results { sides, changed: &changed }.run(&step.pair_calls(sides))).collect(); }
+            replace { {
+                    let read = |unit: Option<&ExpansionUnit>| unit.and_then(|unit| unit.macros.as_deref()).and_then(MacroRecord::read);
+                    Some([Side::new(read(old)?, versions.trees[0]), Side::new(read(new)?, versions.trees[1])])
+                } } => { Some([Side::of(old?, versions.trees[0])?, Side::of(new?, versions.trees[1])?]) }
+            replace { let mut calls: Vec<CallResult> = Vec::new();
+                let mut virtuals: Vec<Virtuals> = Vec::new();
+                for sides in &pairs {
+                    let (found, crates) = compare::Compare::new(sides, &changed).run(&step.pair_calls(sides), virtuals.len());
+                    calls.extend(found);
+                    virtuals.extend(crates);
+                }
+                calls.iter_mut().enumerate().for_each(|(index, call)| {
+                    call.differences.iter_mut().for_each(|difference| difference.call = index);
+                }); } => { let calls: Vec<CallResult> = pairs
+                    .iter()
+                    .flat_map(|sides| result::Results { sides, changed: &changed }.run(&step.pair_calls(sides)))
+                    .collect(); }
         }
     }
     file "crates/semilla-verify/src/macros/class.rs" {
@@ -150,12 +230,28 @@ step "A moved call is a call of the new result whose flag says that only its pos
     file "crates/semilla-verify/src/diffmap/inner/other.rs" {
         doc file "crates/semilla-verify/src/diffmap/inner/other.rs"
         doc fn moves
-        replace { matches!(&call.places, …) && … } => { call.moves && call.definitions.is_empty() }
+        replace { matches!(&call.places, [Some(old), Some(new)] if old != new)
+            && !call.differences.is_empty()
+            && call.differences.iter().all(|difference| {
+                difference.definitions.is_empty()
+                    && difference.inputs.is_empty()
+                    && difference.made_at.is_empty()
+                    && difference.reads.is_empty()
+                    && !difference.copies
+                    && difference.numbers_only()
+            }) } => { call.moves && call.definitions.is_empty() }
     }
     file "crates/semilla-verify/src/moves.rs" {
         doc fn of_step
         inline let moves
-        replace { |call: &&crate::macros::CallResult| { … } } => { |call| call.moves && call.definitions.is_empty() }
+        replace { |call: &&crate::macros::CallResult| {
+                matches!(&call.places, [Some(old), Some(new)] if old != new)
+                    && !call.differences.is_empty()
+                    && call
+                        .differences
+                        .iter()
+                        .all(|difference| difference.made && difference.definitions.is_empty() && difference.numbers_only())
+            } } => { |call| call.moves && call.definitions.is_empty() }
     }
 }
 
@@ -198,7 +294,7 @@ step "A call with no place pairs only when each unit has exactly one call of its
         doc fn placeless
         in fn placeless {
             replace { old.len() == new.len() } => { let ([one], [other]) = (old.as_slice(), new.as_slice()) }
-            replace { return old.into_iter().zip(new).map(…).collect::<Vec<_>>(); } => { return vec![[Some(*one), Some(*other)]]; }
+            replace { return old.into_iter().zip(new).map(|(one, other)| [Some(one), Some(other)]).collect::<Vec<_>>(); } => { return vec![[Some(*one), Some(*other)]]; }
         }
     }
 }
@@ -208,8 +304,58 @@ step "The text of `semilla expand --macros` shows the result of each pair of cal
         doc file "crates/semilla-verify/src/macros/view.rs"
         text "design 118: data only; no result of the step reads it" => "design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired"
         in fn call {
-            replace { let place = match &call.places { … }; } => { let (place, expansion) = match &call.places { … }; }
-            replace { let mut by_class: … ; … format!(…) } => { let form = … ; … out }
+            replace { let place = match &call.places {
+                    [Some(old), Some(new)] if old == new => new.clone(),
+                    [Some(old), Some(new)] => format!("{new} (old: {old})"),
+                    [None, Some(new)] => format!("{new} (added)"),
+                    [Some(old), None] => format!("{old} (removed)"),
+                    [None, None] => "no place in the source".to_string(),
+                }; } => { let (place, expansion) = match &call.places {
+                    [Some(old), Some(new)] if old == new => (new.clone(), "changed"),
+                    [Some(old), Some(new)] => (format!("{new} (old: {old})"), "changed"),
+                    [None, Some(new)] => (format!("{new} (added)"), "added"),
+                    [Some(old), None] => (format!("{old} (removed)"), "removed"),
+                    [None, None] => ("no place in the source".to_string(), "changed"),
+                }; }
+            replace { let mut by_class: BTreeMap<Class, Vec<&Difference>> = BTreeMap::new();
+                for difference in &call.differences {
+                    by_class.entry(difference.class).or_default().push(difference);
+                }
+                let counts: Vec<String> = by_class.iter().map(|(class, list)| format!("{} {}", list.len(), class.text())).collect();
+                let examples: String = by_class.iter().map(|(class, list)| Self::example(*class, list.len(), list[0])).collect();
+                format!(
+                    "\n`{}` at {place}\n  direct changes: {}\n  differences: {}\n{examples}",
+                    call.name,
+                    Self::direct(call),
+                    counts.join(", ")
+                ) } => { let form = match call.kind.as_str() {
+                    "bang" => format!("{}!", call.name),
+                    "derive" => format!("#[derive({})]", call.name),
+                    "attr" => format!("#[{}]", call.name),
+                    kind => format!("{kind} {}", call.name),
+                };
+                let mut out = format!(
+                    "\n`{}` at {place}\n  call: `{form}`\n  direct changes: {}\n  expansion: {expansion}\n  made items: {}\n",
+                    call.name,
+                    Self::direct(call),
+                    Self::items(call)
+                );
+                if let Some(context) = &call.context {
+                    let _ = writeln!(out, "  {context}");
+                }
+                if call.moves {
+                    out.push_str("  only the position changes (R128-16)\n");
+                }
+                let definitions = if call.definitions.is_empty() {
+                    "none".to_string()
+                } else {
+                    call.definitions.join("; ")
+                };
+                let _ = writeln!(out, "  changed definitions: {definitions}");
+                if let Some(place) = call.places[1].as_ref().or(call.places[0].as_ref()) {
+                    let _ = writeln!(out, "  texts: `semilla expand {place}`");
+                }
+                out }
         }
         remove fn example
         // items: the count of the kept made items, and each new and each removed one.
@@ -251,7 +397,14 @@ step "The tests follow the new result." {
         }
         doc fn side_of
         in fn side_of {
-            replace { format!("{{\"k\":\"{kind}\",\"n\":\"{name}\",\"d\":0,\"c\":[0,{start},{end}]}}") } => { { let site = …; format!(…) } }
+            replace { format!("{{\"k\":\"{kind}\",\"n\":\"{name}\",\"d\":0,\"c\":[0,{start},{end}]}}") } => { {
+                    let site = if *kind == "pass" {
+                        String::new()
+                    } else {
+                        format!(",\"c\":[0,{start},{end}]")
+                    };
+                    format!("{{\"k\":\"{kind}\",\"n\":\"{name}\",\"d\":0{site}}}")
+                } }
             add { &[] }
         }
         in fn a_call_pairs_with_the_old_call_of_its_tokens_and_names_its_direct_changes {

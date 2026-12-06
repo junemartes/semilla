@@ -9,9 +9,12 @@
 //!   changed tokens of one side that can move between equal places takes the first place (the
 //!   place of the run, then one token back, one token on, two back, ...) where it is a whole
 //!   node of the tree, with or without a `,` at one end; with no such place, the run stays.
+//! - A KEPT RUN is a run of the pairs of the local diff that are next to each other in O and
+//!   next to each other in N, each one under a hole or each one written, on each side. A WORD
+//!   is a name, a keyword, a literal, or a lifetime. A kept token is KEPT CODE only in a kept
+//!   run with two words or more; the map calls each other kept token removed and added.
 //! - A HOLE is a run of the tokens of one side that the text of the statement does not write.
-//!   It is MIXED when it holds a word (a name, a keyword, a literal, a lifetime) that the local
-//!   diff keeps and a token that the local diff changes.
+//!   It is MIXED when it holds kept code and a token that the local diff changes.
 //! - The CONTEXT of a site is the kept tokens from its first position on and back from its last
 //!   position. A kept pair outside a hole between them is kept code in the MIDDLE.
 
@@ -21,6 +24,7 @@ use semilla_syntax::rs::{AstNode, SyntaxKind, ast};
 
 use crate::exact::{Align, At, Census};
 use crate::intent::{Entry, Op, Parser, Stmt};
+use crate::mapcount::Sides;
 
 /// A hole that holds code that stays and a change.
 #[derive(Clone, Debug)]
@@ -59,8 +63,8 @@ pub(crate) struct Local {
     pub(crate) middle: usize,
     /// The largest elements in the middle whose tokens are all kept pairs.
     pub(crate) elements: Vec<(String, usize)>,
-    /// The count of the holes with a change that keep marks only: a whole old part or a whole
-    /// new part whose brackets are equal.
+    /// The count of the holes with a change and no kept code that hold a token that the local
+    /// diff pairs outside the kept code (a lone equal word or mark).
     pub(crate) whole_parts: usize,
 }
 
@@ -72,11 +76,11 @@ const BACK: usize = 400;
 
 impl Census<'_> {
     /// The local diffs of each statement, in the order of the intent file.
-    pub(crate) fn locals(&self) -> Vec<Local> {
+    pub(crate) fn locals(&self, sides: &Sides) -> Vec<Local> {
         let entries = Parser::parse(self.text);
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
-        let (made, removed, counts) = (self.made(), self.removed(), self.edit_counts());
+        let (made, removed, counts) = (&sides.made, &sides.removed, self.edit_counts());
         let none = Vec::new();
         stmts
             .iter()
@@ -125,6 +129,7 @@ impl Census<'_> {
                 old,
                 written,
                 pairs: Vec::new(),
+                lone: (BTreeSet::new(), BTreeSet::new()),
             };
             site.diff();
             site.add_to(&mut local);
@@ -196,8 +201,10 @@ struct Site<'c, 'a> {
     old: Vec<At>,
     /// For each token of N and of O: true when the text of the statement writes it.
     written: (Vec<bool>, Vec<bool>),
-    /// The kept pairs of the local diff: (index in N, index in O), in order.
+    /// The pairs of the kept code of the local diff: (index in N, index in O), in order.
     pairs: Vec<(usize, usize)>,
+    /// The tokens of O and of N that the local diff pairs outside the kept code.
+    lone: (BTreeSet<usize>, BTreeSet<usize>),
 }
 
 impl Site<'_, '_> {
@@ -213,6 +220,19 @@ impl Site<'_, '_> {
         }
         self.pairs = Align::pairs(&self.texts(false), &self.texts(true));
         (0..=self.pairs.len()).for_each(|k| self.slide(k));
+        self.keep_code();
+    }
+
+    /// Keeps the pairs of the kept runs with two words or more; the other pairs are lone.
+    fn keep_code(&mut self) {
+        let texts = self.texts(false);
+        let (new, old) = &self.written;
+        let runs = self
+            .pairs
+            .chunk_by(|p, q| q.0 == p.0 + 1 && q.1 == p.1 + 1 && new[p.0] == new[q.0] && old[p.1] == old[q.1]);
+        let (code, lone): (Vec<_>, Vec<_>) = runs.partition(|run| run.iter().filter(|(a, _)| Align::word(texts[*a])).count() >= 2);
+        self.lone = lone.concat().into_iter().map(|(a, b)| (b, a)).unzip();
+        self.pairs = code.concat();
     }
 
     /// Moves the run of changed tokens of one side in front of the kept pair `k` to its place.
@@ -318,8 +338,8 @@ impl Site<'_, '_> {
         })
     }
 
-    /// The class of one hole: a mixed hole goes to the statement; a hole whose kept tokens are
-    /// marks only, with a change, is a whole part.
+    /// The class of one hole: a mixed hole goes to the statement; a hole with a change, no kept
+    /// code, and a token that the local diff pairs is a whole part.
     fn class(&self, old: bool, hole: &[usize], kept: &BTreeSet<usize>, local: &mut Local) {
         let side = if old { &self.old } else { &self.new };
         let census = self.census;
@@ -334,8 +354,9 @@ impl Site<'_, '_> {
         if changed.is_empty() {
             return;
         }
-        if words.is_empty() {
-            local.whole_parts += usize::from(hole.iter().any(|k| kept.contains(k)));
+        if !hole.iter().any(|k| kept.contains(k)) {
+            let lone = if old { &self.lone.0 } else { &self.lone.1 };
+            local.whole_parts += usize::from(hole.iter().any(|k| lone.contains(k)));
             return;
         }
         let line = |k: usize| census.line_of(old, &side[k]);

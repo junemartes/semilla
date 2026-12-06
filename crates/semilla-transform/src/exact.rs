@@ -22,7 +22,6 @@ use crate::pairs::Pairs;
 use crate::pattern::{Elem, Holes, Pattern};
 use crate::source::Source;
 use crate::textdiff::TextDiff;
-use crate::trace::Prov;
 
 /// A token of one side: its file and its token index.
 pub(crate) type At = (String, usize);
@@ -132,8 +131,8 @@ impl Census<'_> {
         let entries = Parser::parse(self.text);
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
-        let made = self.made();
-        let removed = self.removed();
+        let origins = self.sides();
+        let (made, removed) = (&origins.made, &origins.removed);
         let mut sites = self.edit_counts();
         let outside = crate::exactsites::Outside { census: self }.counts(&stmts);
         let measured: Vec<ExactStmt> = stmts
@@ -161,8 +160,8 @@ impl Census<'_> {
             .filter(|line| lines.contains(line))
             .collect::<BTreeSet<_>>()
             .len();
-        let locals = self.locals();
-        let map = self.map_count(&locals);
+        let locals = self.locals(&origins);
+        let map = origins.map_count(&locals);
         let middle = locals
             .iter()
             .filter(|local| !local.elements.is_empty())
@@ -185,35 +184,6 @@ impl Census<'_> {
             map,
             middle,
         }
-    }
-
-    /// The tokens of the new tree that each statement makes, in the order of the files.
-    pub(crate) fn made(&self) -> BTreeMap<usize, Vec<At>> {
-        let all = self.pairs.map.toks.iter().flat_map(|(file, (toks, _))| {
-            toks.iter().enumerate().filter_map(move |(i, prov)| match prov {
-                Prov::Made(stmt) if *stmt != 0 => Some((*stmt, (file.clone(), i))),
-                _ => None,
-            })
-        });
-        all.fold(BTreeMap::new(), |mut map: BTreeMap<usize, Vec<At>>, (stmt, at)| {
-            map.entry(stmt).or_default().push(at);
-            map
-        })
-    }
-
-    /// The tokens of the old tree that each statement removes, in the order of the files.
-    pub(crate) fn removed(&self) -> BTreeMap<usize, Vec<At>> {
-        let all = self.pairs.map.deleters.iter().flat_map(|(file, (toks, _))| {
-            let kept = self.pairs.map.images.get(file);
-            toks.iter().enumerate().filter_map(move |(i, deleter)| {
-                let gone = kept.is_none_or(|(images, _)| images[i].is_none());
-                deleter.filter(|stmt| *stmt != 0 && gone).map(|stmt| (stmt, (file.clone(), i)))
-            })
-        });
-        all.fold(BTreeMap::new(), |mut map: BTreeMap<usize, Vec<At>>, (stmt, at)| {
-            map.entry(stmt).or_default().push(at);
-            map
-        })
     }
 
     /// The count of the edits of each statement in the old tree.

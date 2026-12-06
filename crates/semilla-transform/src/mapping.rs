@@ -238,7 +238,8 @@ impl Verdict<'_> {
             trees: (self.mapping.old, self.mapping.new),
             text: self.mapping.text,
         };
-        Some(census.map_count(&census.locals()))
+        let sides = census.sides();
+        Some(sides.map_count(&census.locals(&sides)))
     }
 
     /// The measure of the mapping, when the result equals the new tree.

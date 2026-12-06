@@ -146,7 +146,22 @@ step "The pass over the expanded code no longer parses the two texts of a change
             replace { &mut self } => { &self }
             remove { compare: … }
             rewrite { ($a, $b, false) } => { ($a, $b) }
-            replace { let found = … ("expansion changed", facts, doc_test) } => { … ("expansion changed", vec![changed_text(&old.text, &new.text)]) }   // the changed part of the text, with no check on it
+            replace {
+                let found = self
+                    .cache
+                    .entry([(old.module.clone(), old.text.clone()), (new.module.clone(), new.text.clone())])
+                    .or_insert_with(|| compare(old, new, &site.crate_name));
+                let doc_test = found.as_ref().is_ok_and(|list| list.iter().any(|(.., doc_test)| *doc_test));
+                let facts: Vec<String> = match found {
+                    Ok(list) if list.is_empty() => vec!["no fact: the two texts differ only in the layout".to_string()],
+                    // R63.9-8: a fact of the whole virtual file (`src/lib.rs: changed`) names
+                    // a file that the author does not have: the line gives the changed text.
+                    Ok(list) if list.iter().all(|(text, ..)| text.starts_with("src/lib.rs:")) => vec![changed_text(&old.text, &new.text)],
+                    Ok(list) => list.iter().map(|(text, category, _)| format!("{text} [{}]", category.name())).collect(),
+                    Err(error) => vec![format!("not compared: {error}"), changed_text(&old.text, &new.text)],
+                };
+                ("expansion changed", facts, doc_test)
+            } => { … ("expansion changed", vec![changed_text(&old.text, &new.text)]) }   // the changed part of the text, with no check on it
         }
     }
     file "crates/semilla-verify/src/lib.rs" {

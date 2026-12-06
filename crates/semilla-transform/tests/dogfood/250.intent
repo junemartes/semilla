@@ -47,7 +47,7 @@ step "A visibility is a part of the head of its owner, an item or a field: the n
             replace { Eval::twin((old, (a, b, node.kind())), new, &scope) } => { Owner::of(old, tok.parent()).and_then(|owner| owner.twin(old, new, &scope)) }
         }
         in fn old_head in impl { Eval<'_> } {
-            replace { std::iter::successors(tok.parent(), SyntaxNode::parent).find(…).and_then(|node| { let (a, b) = …; if scope == Some((a, b)) $ret Eval::twin((new, (a, b, node.kind())), old, &place.old) }) } => { Owner::of(new, tok.parent()).and_then(|owner| { if scope == Some(owner.range(new)) $ret owner.twin(new, old, &place.old) }) }
+            replace { std::iter::successors(tok.parent(), SyntaxNode::parent).find(|node| ItemScope::of(new, node.clone()).is_some()).and_then(|node| { let (a, b) = …; if scope == Some((a, b)) $ret Eval::twin((new, (a, b, node.kind())), old, &place.old) }) } => { Owner::of(new, tok.parent()).and_then(|owner| { if scope == Some(owner.range(new)) $ret owner.twin(new, old, &place.old) }) }
         }
     }
 }

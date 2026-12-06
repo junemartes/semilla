@@ -172,17 +172,116 @@ step "The readers of an edit go: the check of a step has no edit list, so each r
     doc fn check_statement_edit
     in fn check_statement_edit {
       replace { kind: EditKind } => { what: &str }
-      replace { match context … { … } } => { match semilla_syntax::resolve_node(context.before, at) { Some(_) => Outcome::new(ClaimStatus::Empty), None => Outcome::malformed(format!("no {what} at `{at}` before the step")), } }
+      replace { match context
+          .edits
+          .iter()
+          .position(|edit| edit.kind == kind && edit.before.as_ref() == Some(at))
+        {
+          Some(index) => texts(context, &[index], Outcome::verified("shape", vec![index])),
+          None if semilla_syntax::resolve_node(context.before, at).is_none() => Outcome::malformed(format!("no statement at `{at}` before the step")),
+          None => Outcome::new(ClaimStatus::Empty),
+        } } => { match semilla_syntax::resolve_node(context.before, at) {
+          Some(_) => Outcome::new(ClaimStatus::Empty),
+          None => Outcome::malformed(format!("no {what} at `{at}` before the step")),
+        } }
     }
     in fn check_move_statement {
       remove { context: … }
       remove { let at = claim.at.as_ref().unwrap(); }
-      replace { let Some(to) = to else { return $r; }; match … { … } } => { match to { Some(_) => Outcome::new(ClaimStatus::Empty), None => $r, } }
+      replace { let Some(to) = to else {
+          return Outcome::malformed("`to` is not an anchor");
+        };
+        match context
+          .edits
+          .iter()
+          .position(|edit| edit.kind == EditKind::Moved && edit.before.as_ref() == Some(at) && edit.after.as_ref() == Some(&to))
+        {
+          Some(index) => texts(context, &[index], Outcome::verified("shape", vec![index])),
+          None => Outcome::new(ClaimStatus::Empty),
+        } } => { match to {
+          Some(_) => Outcome::new(ClaimStatus::Empty),
+          None => Outcome::malformed("`to` is not an anchor"),
+        } }
     }
     in fn check_wrap {
       remove { context: … }
       remove { wrap: bool }
-      replace { let Some((parent, first)) = split_statement(at) else { return $r; }; … texts(context, &[holder], Outcome::verified("shape", explains)) } => { match split_statement(at) { Some(_) => Outcome::new(ClaimStatus::Empty), None => $r, } }
+      replace { let Some((parent, first)) = split_statement(at) else {
+          return Outcome::malformed("the anchor is not a statement");
+        };
+        let block_anchor = Anchor {
+          item: at.item.clone(),
+          path: parent.clone(),
+        };
+        let (removed_kind, added_kind) = if wrap {
+          (EditKind::Deleted, EditKind::Inserted)
+        } else {
+          (EditKind::Inserted, EditKind::Deleted)
+        };
+        let (old_ws, new_ws) = if wrap {
+          (context.before, context.after)
+        } else {
+          (context.after, context.before)
+        };
+        let side = |edit: &Edit, removed: bool| if removed == wrap { edit.before.clone() } else { edit.after.clone() };
+        // The compound statement that holds the statements.
+        let Some(holder) = context.edits.iter().position(|edit| {
+          edit.kind == added_kind && side(edit, false).is_some_and(|a| a.path.len() == parent.len() + 1 && block_anchor.contains(&a)) && edit.block_like
+        }) else {
+          return Outcome::new(ClaimStatus::Empty);
+        };
+        let holder_anchor = side(&context.edits[holder], false).unwrap();
+        let holder_node = semilla_syntax::resolve_node(new_ws, &holder_anchor);
+        if let (Some(with), Some(node)) = (claim.arg_str("with"), holder_node) {
+          let expected = match with {
+            "block" => "block_expr",
+            other => other,
+          };
+          if wrap && node.kind != expected {
+            return Outcome::refuted(format!("the new statement is a `{}`, not `{with}`", node.kind));
+          }
+        }
+        let inner: Vec<String> = holder_node.map_or_default(|node| {
+          node.children
+            .iter()
+            .filter(|c| c.kind == "block")
+            .flat_map(|b| b.children.iter().map(|s| s.text.clone()))
+            .collect()
+        });
+        let mut explains = vec![holder];
+        let mut moved = Vec::new();
+        for (index, edit) in context.edits.iter().enumerate() {
+          // A statement that the statement mapper moves into the new block is a move edit
+          // (design 41).
+          if edit.kind != removed_kind && edit.kind != EditKind::Moved {
+            continue;
+          }
+          let Some(anchor) = side(edit, true) else { continue };
+          if anchor.path.len() == parent.len() + 1
+            && block_anchor.contains(&anchor)
+            && let Some(Segment::Stmt(i)) = anchor.path.last()
+            && *i >= first
+          {
+            let text = if wrap { edit.text_before.clone() } else { edit.text_after.clone() };
+            moved.push(text.unwrap_or_default());
+            explains.push(index);
+          }
+        }
+        let _ = old_ws;
+        let count = claim
+          .args
+          .get("count")
+          .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
+        if count.is_some_and(|count| usize::try_from(count).ok() != Some(moved.len())) {
+          return Outcome::refuted(format!("`count` is {}, but {} statements moved", count.unwrap_or(0), moved.len()));
+        }
+        if moved != inner || moved.is_empty() {
+          return Outcome::refuted("the statements inside the new block are not the moved statements");
+        }
+        texts(context, &[holder], Outcome::verified("shape", explains)) } => { match split_statement(at) {
+          Some(_) => Outcome::new(ClaimStatus::Empty),
+          None => Outcome::malformed("the anchor is not a statement"),
+        } }
     }
     remove fn check_neutral_region
     remove fn check_expression
@@ -194,7 +293,44 @@ step "The readers of an edit go: the check of a step has no edit list, so each r
     remove fn check_swap
     remove fn check_wrap_expression
     in fn check_argument {
-      replace { let before = semilla_syntax::resolve_node(context.before, at); … texts(…) } => { match semilla_syntax::resolve_node(context.before, at).filter(|n| matches!(n.kind, "call" | "method_call")) { Some(_) => Outcome::new(ClaimStatus::Empty), None => Outcome::malformed("the anchor is not a call"), } }
+      replace { let before = semilla_syntax::resolve_node(context.before, at);
+        let Some(before) = before.filter(|n| matches!(n.kind, "call" | "method_call")) else {
+          return Outcome::malformed("the anchor is not a call");
+        };
+        let explains = edits_inside(context, at, false);
+        let Some(after) = explains
+          .first()
+          .and_then(|&i| context.edits[i].after.as_ref())
+          .and_then(|a| semilla_syntax::resolve_node(context.after, a))
+        else {
+          return Outcome::new(ClaimStatus::Empty);
+        };
+        let args = |node: &Node| {
+          node.children
+            .iter()
+            .filter(|c| c.role.starts_with("args["))
+            .map(|c| c.text.clone())
+            .collect::<Vec<_>>()
+        };
+        let (old, new) = (args(before), args(after));
+        let (short, long) = if claim.op == "add-argument" { (&old, &new) } else { (&new, &old) };
+        let one_more = long.len() == short.len() + 1
+          && (0..long.len()).any(|skip| {
+            let mut rest = long.clone();
+            rest.remove(skip);
+            &rest == short
+          });
+        let same_target = before.attr == after.attr && before.child("callee").map(|c| &c.text) == after.child("callee").map(|c| &c.text);
+        if !(one_more && same_target) {
+          return Outcome::refuted(format!(
+            "the call does not have one {} argument",
+            if claim.op == "add-argument" { "more" } else { "less" }
+          ));
+        }
+        texts(context, &explains.clone(), Outcome::verified("shape", explains)) } => { match semilla_syntax::resolve_node(context.before, at).filter(|n| matches!(n.kind, "call" | "method_call")) {
+          Some(_) => Outcome::new(ClaimStatus::Empty),
+          None => Outcome::malformed("the anchor is not a call"),
+        } }
     }
     remove fn alternatives
     remove fn alternatives_added
@@ -307,7 +443,45 @@ step "The readers of an edit go: the check of a step has no edit list, so each r
       remove { let nodes = &held[fact_index]; }
       replace { fact.nodes = …; } => { fact.nodes = Vec::new(); }
       remove { let explained_by_check = …; }
-      replace { let (kind, syntax_only, check, start) = match … { … }; } => { let (kind, syntax_only, check) = match fact.kind { … }; }
+      replace {
+        let (kind, syntax_only, check, start) = match nodes
+            .iter()
+            .min_by_key(|(number, found, _)| (priority(found.kind), !explained_by_check(*number), found.syntax_only))
+        {
+            Some((_, found, _)) => {
+                let more = if nodes.len() > 1 {
+                    format!("; {} nodes", nodes.len())
+                } else {
+                    String::new()
+                };
+                let labels = labels(found.kind, nodes, one_element[fact_index].iter().map(|other| ids[*other].as_str()));
+                // [R106.17-2] The mark of an entry that pass A made from the nodes of one site.
+                let shaped = if fact.check == MERGED { format!("; {MERGED}") } else { String::new() };
+                // [R106.21-2] The start of the check that the kind gives, before the labels.
+                let start = format!("{}, {}", found.rule, found.check);
+                (
+                    found.kind,
+                    nodes.iter().all(|(_, found, _)| found.syntax_only),
+                    format!("{start}{more}{shaped}{labels}{}", derived[fact_index]),
+                    start.len(),
+                )
+            }
+            // [R94.1-2] The entry of the code that a transformation does not explain keeps its
+            // kind and its check.
+            None if fact.part == "transformation" && fact.kind.is_some() => (fact.kind.unwrap_or(EntryKind::Replace), false, fact.check.clone(), 0),
+            None => {
+                let (kind, syntax_only, check) = no_node_kind(fact, files[fact_index]);
+                (kind, syntax_only, check, 0)
+            }
+        };
+      } => {
+        // [R94.1-2] The entry of the code that a transformation does not explain keeps its
+        // kind and its check.
+        let (kind, syntax_only, check) = match fact.kind {
+            Some(kind) if fact.part == "transformation" => (kind, false, fact.check.clone()),
+            _ => no_node_kind(fact),
+        };
+      }
       in stmt { fact.check_head = start; } { replace { start } => { 0 } }
       remove { fact.order = nodes.iter() … ; } keep comment
       replace { if fact.order.is_none() && nodes.is_empty() { $..b } } => { $..b }
@@ -457,7 +631,22 @@ step "The readers of an edit go: the check of a step has no edit list, so each r
     }
     doc fn add_tests
     in fn add_tests {
-      replace { for (index, _) in self.checks.iter().enumerate() { for (_, verdict, _) in &self.body_results[index] { $..b } … } } => { for results in &self.body_results { for (_, verdict, _) in results { $..b } } }
+      replace { for (index, _) in self.checks.iter().enumerate() {
+          for (_, verdict, _) in &self.body_results[index] {
+            add_test(&mut flow.tests, verdict);
+          }
+          for ((owner, _), results) in &self.fact_results {
+            if *owner == index {
+              for (_, verdict) in results {
+                add_test(&mut flow.tests, verdict);
+              }
+            }
+          }
+        } } => { for results in &self.body_results {
+          for (_, verdict, _) in results {
+            add_test(&mut flow.tests, verdict);
+          }
+        } }
     }
   }
   file "crates/semilla-verify/src/expand.rs" {
@@ -579,7 +768,10 @@ step "The readers of an edit go: the check of a step has no edit list, so each r
     in fn group_works {
       remove { let empty: … ; }
       remove { let pairs = …; }
-      replace { let edit = match … { … }; } => { let edit = item.is_none() || old_item.is_none(); }
+      replace { let edit = match (&item, &old_item) {
+          (Some(item), Some(old)) => edit_in_body(&self.outcome.edits, item, old, self.sides),
+          _ => true,
+        }; } => { let edit = item.is_none() || old_item.is_none(); }
       add comment "// The step has no edit list: only an item with no path on a side counts as edited." before { let edit = match … { … }; }
       replace { pairs.is_empty() && ($e) } => { $e }
       in let { (partner, weak) } { remove { pairs } }
@@ -647,7 +839,18 @@ step "The readers of an edit go: the check of a step has no edit list, so each r
       text "(the two cases of the module text)." => "(the cases of the module text). The step has no\nedit of an attribute, so a changed made body follows its item."
       in fn follows {
         remove { &self }
-        replace { match $t { $a | $b | (BodyStatus::Equal { .. }, _) => true, … } } => { matches!($t, $a | $b | (BodyStatus::Equal { .. } | BodyStatus::Different { .. }, _)) }
+        replace { match (&body.status, statuses.get(made.item)) {
+            (BodyStatus::AfterOnly, Some(BodyStatus::AfterOnly))
+            | (BodyStatus::BeforeOnly, Some(BodyStatus::BeforeOnly))
+            | (BodyStatus::Equal { .. }, _) => true,
+            (BodyStatus::Different { .. }, _) => !self.attributes_change(made.item),
+            _ => false,
+          } } => { matches!(
+            (&body.status, statuses.get(made.item)),
+            (BodyStatus::AfterOnly, Some(BodyStatus::AfterOnly))
+              | (BodyStatus::BeforeOnly, Some(BodyStatus::BeforeOnly))
+              | (BodyStatus::Equal { .. } | BodyStatus::Different { .. }, _)
+          ) }
       }
       in fn split { remove { &self } }
     }
@@ -1037,7 +1240,31 @@ step "The MIR map keeps no edit owner: an element that differs gets the cause of
                 remove { let region = …; }
                 remove { if let Some(edit) = region { … } }
                 remove { out.positional.extend(…); }
-                replace { Item { … } } => { let cause = if element.jump { Cause::Jump } else if glue { Cause::Glue } else { Cause::Nothing }; *out.causes.entry(cause.name()).or_default() += 1; match (cause, node) { (Cause::Jump | Cause::Glue, _) => out.glue += 1, (_, Some(node)) => { out.unowned.insert((side, node)); } (_, None) => out.lost += 1, } }
+                replace { Item {
+                    side,
+                    element: element.clone(),
+                    node,
+                    owners: owners.into_iter().collect(),
+                    cause,
+                    at_edit,
+                    jump,
+                    glue,
+                    region,
+                  } } => { let cause = if element.jump {
+                        Cause::Jump
+                      } else if glue {
+                        Cause::Glue
+                      } else {
+                        Cause::Nothing
+                      };
+                      *out.causes.entry(cause.name()).or_default() += 1;
+                      match (cause, node) {
+                        (Cause::Jump | Cause::Glue, _) => out.glue += 1,
+                        (_, Some(node)) => {
+                          out.unowned.insert((side, node));
+                        }
+                        (_, None) => out.lost += 1,
+                      } }
             }
             move comment "A jump with no value has no value of the source: its target" to before { Item { … } } { comment "A jump with no value has no value of the source: its target" => "// A jump with no value has no value of the source: its target follows a change\n// at a different place, and that change has its own elements (fix round 2)." }
             remove fn add_links

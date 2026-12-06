@@ -53,8 +53,9 @@ impl Checker<'_> {
             trees: (self.old, self.new),
             text: self.text,
         };
-        let locals = census.locals();
-        out.map = Some(census.map_count(&locals));
+        let sides = census.sides();
+        let locals = census.locals(&sides);
+        out.map = Some(sides.map_count(&locals));
         let found = crate::holes::Mixed::of(locals);
         if found.is_empty() {
             return out;
@@ -62,7 +63,7 @@ impl Checker<'_> {
         let mut all = Vec::new();
         Entry::stmts(&checked.entries, &mut all);
         let spans: BTreeMap<usize, (usize, usize)> = all.iter().map(|stmt| (stmt.id, stmt.span)).collect();
-        let made = census.made();
+        let made = &sides.made;
         let none = Vec::new();
         let written: Vec<Form> = all
             .iter()

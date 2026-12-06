@@ -103,7 +103,23 @@ step "The view writes into a builder of the data in place of a string, so that e
         move { fn parts … } to after { fn written … } {
             doc fn data
             replace { fn parts($..p) -> (String, String) } => { pub(crate) fn data($..p) -> crate::viewdata::ReviewData }
-            replace { let mut contents = String::from("\ncontents:\n"); self.entries.iter().for_each(|entry| view.contents(entry, 1, &mut contents)); (view.head() + &contents, view.out) } => { let mut data = … data }
+            replace { let mut contents = String::from("\ncontents:\n");
+                self.entries.iter().for_each(|entry| view.contents(entry, 1, &mut contents));
+                (view.head() + &contents, view.out) } => { let mut data = view.out.data.clone();
+                data.head = view.head().lines().map(str::to_string).collect();
+                self.entries.iter().zip(&view.step_of).for_each(|(entry, step)| {
+                    let mut contents = String::new();
+                    view.contents(entry, 1, &mut contents);
+                    data.steps[*step].contents.extend(contents.lines().map(str::to_string));
+                });
+                data.steps.iter_mut().flat_map(|step| &mut step.statements).for_each(|stmt| {
+                    stmt.summary = view.heads.get(&stmt.number).cloned().unwrap_or_default();
+                    stmt.counts = view
+                        .per
+                        .get(&stmt.number)
+                        .map_or_else(String::new, |counts| counts.text(view.sees.get(&stmt.number)));
+                });
+                data }
         }
         // A step at the top of the intent file starts a step of the data; the entries outside
         // each step go into one step with no text.
@@ -119,7 +135,12 @@ step "The view writes into a builder of the data in place of a string, so that e
             move { if k == 0 { label.clone() } else { " ".repeat(label.len()) } } to fn text in impl { ReviewStatement } in file "crates/semilla-transform/src/viewdata.rs"
         }
         in fn removed_node {
-            replace { let _ = writeln!(self.out, "{}- {}", " ".repeat(indent), self.place(std::slice::from_ref(at), true)); } => { let place = …; self.out.place(indent, place); }
+            replace { let _ = writeln!(self.out, "{}- {}", " ".repeat(indent), self.place(std::slice::from_ref(at), true)); } => { let place = crate::viewdata::ReviewPlace {
+                    kind: crate::viewdata::PlaceKind::Removed,
+                    old: Some(self.place(std::slice::from_ref(at), true)),
+                    new: None,
+                };
+                self.out.place(indent, place); }
         }
         rewrite { let lines = by_owner.into_iter().fold(String::new(), |mut lines, (owner, $p)| { $..b let _ = writeln!(lines, "{pad}see [{owner}]: {}", places.join(", ")); lines }); self.out.push_str(&lines); } => { for (target, $p) in by_owner { $..b self.out.line(indent, ReviewLine::See { target, places }); } }
         in fn write {
@@ -127,7 +148,21 @@ step "The view writes into a builder of the data in place of a string, so that e
         }
     }
     file "crates/semilla-transform/src/viewmove.rs" {
-        replace { let _ = writeln!(self.out, "{pad}{word} {} -> {}", self.place(&record.old, true), self.place(&record.new, false)); } => { let place = …; self.out.place(indent, place); }
+        replace { let _ = writeln!(
+                self.out,
+                "{pad}{word} {} -> {}",
+                self.place(&record.old, true),
+                self.place(&record.new, false)
+            ); } => { let place = crate::viewdata::ReviewPlace {
+                kind: if word == "moved" {
+                    crate::viewdata::PlaceKind::Moved
+                } else {
+                    crate::viewdata::PlaceKind::Copied
+                },
+                old: Some(self.place(&record.old, true)),
+                new: Some(self.place(&record.new, false)),
+            };
+            self.out.place(indent, place); }
     }
     file "crates/semilla-transform/src/viewunit.rs" {
         add { use crate::viewdata::{PlaceKind, ReviewPlace}; } after { use crate::review::View; }

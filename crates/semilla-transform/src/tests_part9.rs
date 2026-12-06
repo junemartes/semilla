@@ -18,7 +18,7 @@ fn a_dots_character_inside_a_string_literal_of_a_pattern_is_text() {
     case("replace { format!(\"{} … {}\", a, b) } => { format!(\"{} … {}!\", a, b) }").equal();
     // Controls: a `…` token outside the literal is a run, on the OLD side and on the NEW side.
     case("replace { format!(\"{} … {}\", … ) } => { format!(\"{} … {}!\", a, b) }").equal();
-    case("replace { format!(\"{} … {}\", a, b) } => { format!(…) }").equal();
+    case("replace { format!(\"{} … {}\", a, b) } => { format!(\"{} … {}!\", …) }").equal();
     case("replace { format!(\"{} {}\", a, b) } => { format!(\"{} … {}!\", a, b) }").not_equal("fits no site");
 }
 

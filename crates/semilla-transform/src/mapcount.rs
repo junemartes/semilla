@@ -7,8 +7,11 @@
 //! the text writes is code written again (context at the start or the end of the site, else in
 //! the middle). A token with none of these answers has no answer.
 
-use crate::exact::Census;
+use std::collections::BTreeMap;
+
+use crate::exact::{At, Census};
 use crate::holes::Local;
+use crate::source::Source;
 use crate::trace::{Carry, Prov};
 
 /// The counts of the full map of a file, in tokens.
@@ -29,7 +32,7 @@ pub struct MapCount {
     pub middle: usize,
     /// The largest elements in the middle of a site whose tokens are all kept pairs.
     pub elements: usize,
-    /// The holes with a change whose kept tokens are marks only.
+    /// The holes with a change and no kept code that hold a lone equal token.
     pub whole_parts: usize,
     /// The tokens with no answer: a new token of no statement, an old token with no image and
     /// no statement.
@@ -86,40 +89,50 @@ impl MapCount {
     }
 }
 
+/// The tokens that each statement makes and removes, in the order of the files, and the counts
+/// of the map from the token origins: one pass over the tokens of each tree.
+pub(crate) struct Sides {
+    pub(crate) made: BTreeMap<usize, Vec<At>>,
+    pub(crate) removed: BTreeMap<usize, Vec<At>>,
+    count: MapCount,
+}
+
 impl Census<'_> {
-    /// The counts of the full map from the token origins and the local diffs.
-    pub(crate) fn map_count(&self, locals: &[Local]) -> MapCount {
+    /// The made and the removed tokens of each statement and the counts of the token origins.
+    pub(crate) fn sides(&self) -> Sides {
         let map = &self.pairs.map;
-        let new = map.toks.values().flat_map(|(toks, _)| toks.iter());
-        let mut count = new.fold(MapCount::default(), |mut count, prov| {
-            match prov {
-                Prov::Old { carry: Carry::None, .. } | Prov::Free => count.kept += 1,
-                Prov::Old { .. } => count.moved += 1,
-                Prov::Made(0) => count.none += 1,
-                Prov::Made(_) => count.added += 1,
+        let mut sides = Sides {
+            made: BTreeMap::new(),
+            removed: BTreeMap::new(),
+            count: MapCount::default(),
+        };
+        let new = map
+            .toks
+            .iter()
+            .flat_map(|(file, (toks, _))| toks.iter().enumerate().map(move |(i, prov)| (file, i, prov)));
+        new.for_each(|(file, i, prov)| match prov {
+            Prov::Old { carry: Carry::None, .. } | Prov::Free => sides.count.kept += 1,
+            Prov::Old { .. } => sides.count.moved += 1,
+            Prov::Made(0) => sides.count.none += 1,
+            Prov::Made(stmt) => {
+                sides.count.added += 1;
+                sides.made.entry(*stmt).or_default().push((file.clone(), i));
             }
-            count
         });
-        // An old `,` at the end of a list with no image and no statement does not count, as
-        // a trailing `,` of the new tree does not. A `,` after a list element follows the
-        // element: with no statement of its own, the statement that removes the token before it
-        // removes it.
         let old = map.deleters.iter().flat_map(|(file, (deleters, _))| {
             let images = map.images.get(file).map(|images| &images.0);
-            let src = map.old.get(file);
             let gone = (0..deleters.len()).filter(move |i| images.is_none_or(|images| images[*i].is_none()));
-            gone.map(move |i| {
-                let comma = src.is_some_and(|src| src.tokens.toks[i].text == ",");
-                let before = i.checked_sub(1).and_then(|k| deleters[k]).filter(|_| comma);
-                let free = src.is_some_and(|src| src.end_commas.contains(&i));
-                (free, deleters[i].filter(|stmt| *stmt != 0).or(before))
-            })
+            gone.map(move |i| (file, i, deleters))
         });
-        old.for_each(|(free, deleter)| match deleter {
-            Some(stmt) if stmt != 0 => count.removed += 1,
-            _ if free => {}
-            _ => count.none += 1,
-        });
+        old.for_each(|(file, i, deleters)| sides.removed_token(map.old.get(file), (file, i), deleters));
+        sides
+    }
+}
+
+impl Sides {
+    /// The counts of the full map from the token origins and the local diffs.
+    pub(crate) fn map_count(&self, locals: &[Local]) -> MapCount {
+        let mut count = self.count;
         for local in locals {
             let paired = local.in_holes + local.context + local.middle;
             count.kept += local.in_holes;
@@ -133,5 +146,24 @@ impl Census<'_> {
             count.mixed += usize::from(!local.mixed.is_empty());
         }
         count
+    }
+
+    /// Adds an old token with no image: the statement that removes it gets it. An old `,` at
+    /// the end of a list with no statement does not count, as a trailing `,` of the new tree
+    /// does not. A `,` after a list element follows the element: with no statement of its own,
+    /// the statement that removes the token before it removes it.
+    fn removed_token(&mut self, src: Option<&Source>, (file, i): (&String, usize), deleters: &[Option<usize>]) {
+        let own = deleters[i].filter(|stmt| *stmt != 0);
+        if let Some(stmt) = own {
+            self.removed.entry(stmt).or_default().push((file.clone(), i));
+        }
+        let comma = src.is_some_and(|src| src.tokens.toks[i].text == ",");
+        let before = i.checked_sub(1).and_then(|k| deleters[k]).filter(|_| comma);
+        let free = src.is_some_and(|src| src.end_commas.contains(&i));
+        match own.or(before) {
+            Some(stmt) if stmt != 0 => self.count.removed += 1,
+            _ if free => {}
+            _ => self.count.none += 1,
+        }
     }
 }
