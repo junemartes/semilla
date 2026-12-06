@@ -269,15 +269,26 @@ impl Verdict<'_> {
     /// thing" in `README.md`).
     #[must_use]
     pub fn similar(&self) -> Vec<crate::Similar> {
-        let Some(pairs) = self.checked.pairs.as_ref() else {
-            return Vec::new();
-        };
-        let stmt_tokens = crate::stmttokens::StmtTokens {
-            pairs,
+        self.stmt_tokens()
+            .map_or_else(Vec::new, |stmt_tokens| stmt_tokens.similar(&stmt_tokens.sides()))
+    }
+
+    /// The pairs of similar whole things above the limit of each class, with the edits of the
+    /// intent file that put the restated form of each pair in place of its statements (see
+    /// "The similarity by place" in `README.md`).
+    #[must_use]
+    pub fn restated(&self) -> Vec<crate::Restated> {
+        self.stmt_tokens()
+            .map_or_else(Vec::new, |stmt_tokens| stmt_tokens.restated(&stmt_tokens.similar(&stmt_tokens.sides())))
+    }
+
+    /// The statement tokens of the file, when the result equals the new tree.
+    fn stmt_tokens(&self) -> Option<crate::stmttokens::StmtTokens<'_>> {
+        Some(crate::stmttokens::StmtTokens {
+            pairs: self.checked.pairs.as_ref()?,
             trees: (self.mapping.old, self.mapping.new),
             text: self.mapping.text,
-        };
-        stmt_tokens.similar(&stmt_tokens.sides())
+        })
     }
 
     /// The measure of the mapping, when the result equals the new tree.

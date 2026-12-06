@@ -10,9 +10,15 @@
 //!   by the count of the tokens of the larger of the two. So a high similarity needs a large
 //!   common part of EACH of them: a small thing in a large candidate is not similar.
 //! - The candidates of a thing are elements of the same kind (files for a file) of the other
-//!   side, in two classes: (i) the whole things of the other side of the same intent file;
-//!   (ii) the elements with the same kind and name, and for an element with no name, the
-//!   elements of its kind in the twin of its parent.
+//!   side, in three classes: (i-same) the whole things of the other side of the same intent
+//!   file in the SAME GAP of one list (a whole old thing that a whole new thing replaces);
+//!   (i-other) the other whole things of the other side of the same intent file; (ii) the
+//!   elements with the same kind and name, and for an element with no name, the elements of
+//!   its kind in the twin of its parent.
+//! - A removed old element and an added new element are in the same gap when the parent of the
+//!   new one is the twin of the parent of the old one, and the new one lies between the images
+//!   of the nearest kept old tokens before and after the old one in its parent. A file is in no
+//!   gap.
 //! - The best candidate of a class is exact: the candidates go in the order of a bound (the
 //!   count of the tokens of X that Y also holds, by text, divided by the larger count), and a
 //!   candidate whose bound is not more than the best similarity found so far is not compared.
@@ -55,13 +61,84 @@ pub struct Similar {
     pub at: (String, usize),
     /// The count of the tokens of the thing.
     pub tokens: usize,
-    /// The best candidate of the classes (i) and (ii); `None` when a class is empty.
-    pub best: [Option<Candidate>; 2],
+    /// The group of the kind (see [`Similar::group_of`]).
+    pub group: &'static str,
+    /// The best candidate of the classes (i-same), (i-other), and (ii) ([`CLASSES`]); `None`
+    /// when a class is empty.
+    pub best: [Option<Candidate>; 3],
     /// The element of the thing, or its file with `usize::MAX`.
     pub(crate) el: Ref,
 }
 
+/// The names of the classes of the candidates, in the order of [`Similar::best`].
+pub const CLASSES: [&str; 3] = ["i-same", "i-other", "ii"];
+
+/// The limits of the rule of the similar whole things (see "The similarity by place" in
+/// `README.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Rule {
+    /// Each class above [`crate::convert::SIMILAR_PERCENT`].
+    Each,
+    /// Only the class (i-same) above [`crate::convert::SIMILAR_PERCENT`].
+    SameGap,
+    /// The class (i-same) above [`crate::convert::SIMILAR_PERCENT`]; the classes (i-other) and
+    /// (ii) above it for a file or an item, and above [`ABOVE_KIND`] for each other kind.
+    ByKind,
+}
+
+/// The rule of the `SIMILAR:` answer when the switch of the answer is on.
+pub(crate) const RULE: Rule = Rule::ByKind;
+
+/// The limit in percent of the classes (i-other) and (ii) for a thing that is no file and no
+/// item, in [`Rule::ByKind`].
+pub(crate) const ABOVE_KIND: usize = 90;
+
 impl Similar {
+    /// The group of the kind of a thing: `file`, `import`, `field` (a field or a variant),
+    /// `arm`, `item`, `statement`, `expression`, or `other`.
+    #[must_use]
+    pub fn group_of(kind: Option<SyntaxKind>) -> &'static str {
+        use semilla_syntax::rs::ast::{AstNode as _, Expr, Item, Stmt};
+        match kind {
+            None => "file",
+            Some(SyntaxKind::USE | SyntaxKind::USE_TREE | SyntaxKind::EXTERN_CRATE) => "import",
+            Some(
+                SyntaxKind::RECORD_FIELD
+                | SyntaxKind::TUPLE_FIELD
+                | SyntaxKind::VARIANT
+                | SyntaxKind::RECORD_EXPR_FIELD
+                | SyntaxKind::RECORD_PAT_FIELD,
+            ) => "field",
+            Some(SyntaxKind::MATCH_ARM) => "arm",
+            Some(kind) if Item::can_cast(kind) => "item",
+            Some(kind) if Stmt::can_cast(kind) => "statement",
+            Some(kind) if Expr::can_cast(kind) => "expression",
+            Some(_) => "other",
+        }
+    }
+
+    /// For each rule (each class, the same gap only, by kind): true when the rule refuses the
+    /// thing.
+    #[must_use]
+    pub fn refused_by(&self) -> [bool; 3] {
+        [Rule::Each, Rule::SameGap, Rule::ByKind].map(|rule| self.refused(rule).is_some())
+    }
+
+    /// The class with the highest similarity above the limit of a rule (the first class on a
+    /// tie), or `None`.
+    #[must_use]
+    pub(crate) fn refused(&self, rule: Rule) -> Option<usize> {
+        let base = crate::convert::SIMILAR_PERCENT;
+        let limit = |class: usize| match (rule, class) {
+            (_, 0) | (Rule::Each, _) => Some(base),
+            (Rule::SameGap, _) => None,
+            (Rule::ByKind, _) if matches!(self.group, "file" | "item") => Some(base),
+            (Rule::ByKind, _) => Some(ABOVE_KIND),
+        };
+        let above = (0..CLASSES.len()).filter(|class| limit(*class).zip(self.percent(*class)).is_some_and(|(limit, percent)| percent > limit));
+        above.rev().max_by_key(|class| self.percent(*class))
+    }
+
     /// The similarity with the best candidate of a class, in percent: the common tokens divided
     /// by the tokens of the larger of the two. A thing has one token or more.
     #[must_use]
@@ -133,7 +210,7 @@ impl StmtTokens<'_> {
             .collect()
     }
 
-    fn el_of(&self, old: bool, (file, i): &Ref) -> Option<&crate::elems::El> {
+    pub(crate) fn el_of(&self, old: bool, (file, i): &Ref) -> Option<&crate::elems::El> {
         self.els(old, file).and_then(|els| els.list.get(*i))
     }
 
@@ -164,24 +241,56 @@ impl StmtTokens<'_> {
     fn similar_of(&self, thing: &Thing, all: &[Thing]) -> Similar {
         let x = self.texts_of(thing.old, &thing.at);
         let other = !thing.old;
-        let same_file: Vec<Ref> = all
+        let gap = |that: &Thing| {
+            if thing.old {
+                self.same_gap((&thing.at, &that.at))
+            } else {
+                self.same_gap((&that.at, &thing.at))
+            }
+        };
+        let (same, apart): (Vec<&Thing>, Vec<&Thing>) = all
             .iter()
             .filter(|that| that.old == other && that.kind == thing.kind)
-            .map(|that| that.at.clone())
-            .collect();
-        let classes = [same_file, self.named_or_placed(thing)];
+            .partition(|that| gap(that));
+        let refs = |things: Vec<&Thing>| things.into_iter().map(|that| that.at.clone()).collect::<Vec<Ref>>();
+        let classes = [refs(same), refs(apart), self.named_or_placed(thing)];
         let best = classes.map(|class| self.best(&x, other, &class));
         let (at, label) = self.place_of(thing.old, &thing.at);
         Similar {
             stmt: thing.stmt,
             added: !thing.old,
             kind: thing.kind.clone(),
+            group: Similar::group_of(self.el_of(thing.old, &thing.at).map(|el| el.kind)),
             label,
             at,
             tokens: x.len(),
             best,
             el: thing.at.clone(),
         }
+    }
+
+    /// True when a removed old element and an added new element are in the same gap of one
+    /// list (see the module doc). A file is in no gap.
+    fn same_gap(&self, (old, new): (&Ref, &Ref)) -> bool {
+        let (Some(x), Some(y)) = (self.el_of(true, old), self.el_of(false, new)) else {
+            return false;
+        };
+        let twin = self.twin_parent(true, (&old.0, x.parent));
+        let Some(images) = self
+            .pairs
+            .map
+            .images
+            .get(&old.0)
+            .filter(|_| twin == Some((new.0.clone(), y.parent.unwrap_or(usize::MAX))))
+        else {
+            return false;
+        };
+        let parent = x.parent.and_then(|p| self.el_of(true, &(old.0.clone(), p)));
+        let (lo, hi) = parent.map_or((0, images.0.len()), |p| (p.lo, p.hi));
+        let image = |i: usize| images.0[i].as_ref().filter(|(file, _)| *file == new.0).map(|(_, at)| *at);
+        let before = (lo..x.lo).rev().find_map(image);
+        let after = (x.hi..hi).find_map(image);
+        before.is_none_or(|at| at < y.lo) && after.is_none_or(|at| y.hi <= at)
     }
 
     /// The best candidate of a class: the candidates in the order of their bound, and a
@@ -228,23 +337,21 @@ impl StmtTokens<'_> {
         })
     }
 
-    /// The `SIMILAR:` answer of a whole thing whose best candidate is more than
-    /// [`crate::convert::SIMILAR_PERCENT`] similar, with the restated form: a `replace` of the
-    /// old one of the two by the new one, written out (`refine` puts a `$keep` hole for each
-    /// part that stays). `None` for a thing with no such candidate.
+    /// The `SIMILAR:` answer of a whole thing whose best candidate is above the limit of
+    /// [`RULE`], with the restated form (see [`StmtTokens::restated_form`]). `None` for a thing
+    /// with no such candidate.
     pub(crate) fn similar_line(&self, thing: &Similar) -> Option<String> {
-        let class = (0..2)
-            .filter(|class| thing.percent(*class).is_some_and(|percent| percent > crate::convert::SIMILAR_PERCENT))
-            .max_by_key(|class| thing.percent(*class))?;
+        let class = thing.refused(RULE)?;
         let best = thing.best[class].as_ref()?;
         let (word, other) = match (thing.added, class) {
-            (true, 0) => ("added", "removed"),
-            (false, 0) => ("removed", "added"),
-            (true, _) => ("added", "old"),
-            (false, _) => ("removed", "new"),
+            (true, 2) => ("added", "old"),
+            (false, 2) => ("removed", "new"),
+            (true, _) => ("added", "removed"),
+            (false, _) => ("removed", "added"),
         };
+        let place = ["in the same place", "at a different place", "of the same name or place"][class];
         let head = format!(
-            "SIMILAR: the {word} {} (\"{}\" line {}, {} tokens) is {} % similar to the {other} {} (\"{}\" line {}, {} tokens{}): state the change, the move, or the copy with its edits",
+            "SIMILAR: the {word} {} (\"{}\" line {}, {} tokens) is {} % similar to the {other} {} (\"{}\" line {}, {} tokens, {place}): state the change, the move, or the copy with its edits",
             thing.label,
             thing.at.0,
             thing.at.1,
@@ -254,22 +361,17 @@ impl StmtTokens<'_> {
             best.at.0,
             best.at.1,
             best.tokens,
-            if class == 0 {
-                ", of this intent file"
-            } else {
-                ", of the same name or place"
-            },
         );
         let (old, new) = if thing.added { (&best.el, &thing.el) } else { (&thing.el, &best.el) };
-        let form = self.code_of(true, old).zip(self.code_of(false, new)).map(|(old, new)| {
-            let form = crate::coarse::Checker::layout(&format!("replace {{ {old} }} => {{ {new} }}"));
+        let form = self.restated_form(class, (old, new)).ok().map(|form| {
+            let form = crate::coarse::Checker::layout(&form);
             format!("; the restated form (not tried):\n{}", crate::coarse::Finer::indent(&form))
         });
         Some(head + &form.unwrap_or_default())
     }
 
     /// The code of an element of one side, with `$$` for each `$` token; `None` for a file.
-    fn code_of(&self, old: bool, (file, i): &Ref) -> Option<String> {
+    pub(crate) fn code_of(&self, old: bool, (file, i): &Ref) -> Option<String> {
         let el = self.el_of(old, &(file.clone(), *i))?;
         let src = self.source(old, file)?;
         let (start, end) = src.tokens.bytes(el.lo, el.hi);

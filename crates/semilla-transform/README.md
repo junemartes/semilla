@@ -3076,3 +3076,84 @@ In the order of value:
    statement) as a hole: such a site still has no form.
 3. The intent parse error of one dogfood form, and the forms that state changed tokens as kept.
 4. A shorter anchor for an `add` when both neighbors are long.
+
+## Part 45e
+
+### The similarity by place
+
+The rule of the user: a whole file or object that is added or removed must be sufficiently
+different from the existing syntax nodes; more than 50 % similar means that something is wrong.
+The test has two roles. IN THE SAME PLACE, a whole old thing that a whole new thing replaces is a
+change that the file must state. AT A DIFFERENT PLACE, an added thing that is similar to a removed
+thing or to the node with the same name is a move, a rename, or a copy with edits. This part
+measures the two roles. It changes no answer of the check: the switch stays off.
+
+- **The classes** (`similar.rs`): (i-same) a whole thing of the other side of the same intent
+  file in the SAME GAP of one list; (i-other) each other whole thing of the other side of the
+  file; (ii) the element with the same kind and name, or of its kind in the twin of its parent.
+- **The same gap:** a removed old element X and an added new element Y are in the same gap when
+  the parent of Y is the twin of the parent of X, and Y lies between the images of the nearest
+  kept old tokens before and after X in its parent. A file is in no gap.
+- **The group of a kind** (`Similar::group_of`): `file`; `import` (`USE`, `USE_TREE`,
+  `EXTERN_CRATE`); `field` (`RECORD_FIELD`, `TUPLE_FIELD`, `VARIANT`, `RECORD_EXPR_FIELD`,
+  `RECORD_PAT_FIELD`); `arm` (`MATCH_ARM`); `item` (each other item kind); `statement`;
+  `expression`; `other` (for example `PARAM`, `DOC_COMMENT`, `ATTR`, `SELF_PARAM`).
+- **The rules** (`Rule`, the constant `RULE` of the `SIMILAR:` answer): `Each` refuses each class
+  above 50 %; `SameGap` refuses only (i-same) above 50 %; `ByKind` refuses (i-same) above 50 %,
+  and (i-other) and (ii) above 50 % for a file or an item and above 90 % (`ABOVE_KIND`) for each
+  other kind. The `similar` command prints the three classes, the group, and the refusal of each
+  rule (`refused yny`).
+- **The restated form** (`restate.rs`; the command `restate OLD NEW FILE OUT [KEYS]`): for each
+  pair above 50 % (the best class of a thing; each pair one time), the statements that remove
+  the old thing and add the new thing give their place to one form: `replace { OLD } => { NEW }`
+  for (i-same); `move { OLD } to file "P" { replace { OLD } => { NEW } }` when the old thing is
+  removed and the new thing is added; `copy KIND NAME to NAME { replace { OLD } => { NEW } }`
+  when the old thing stays. A thing that a written `add` or `remove` of more things holds is cut
+  out of its text (each run of white space is equal). The command writes the trial file of each
+  pair, and with KEYS the loop file of those pairs together; `refine` then aligns each written
+  `replace`.
+
+### On real files
+
+- **The classes** (things with a candidate above 50 % / above 90 %):
+  - the 90 dogfood rows (18,688 things): (i-same) 37 / 0 of 107; (i-other) 2,481 / 425 of
+    6,993; (ii) 1,010 / 101 of 2,353;
+  - the 7 open files (383 things): (i-same) 0 of 3; (i-other) 26 / 0 of 74; (ii) 119 / 28 of 150;
+  - the 59 equal closed files (2,994 things): (i-same) 14 / 0 of 30; (i-other) 189 / 73 of 721;
+    (ii) 192 / 39 of 528.
+- **What the classes hold:** a pair in the same gap is a change in place (a const with a new
+  value, an arm with a new pattern, a function with a new name and edits). In (i-other) and (ii)
+  most pairs are code of the same idiom: a statement, a parameter, an attribute, a doc comment, an
+  import, or a field of the same shape at a different place. Above 90 % in (i-other), 173 of 425
+  dogfood things have 1 to 4 tokens (`&self`, `#[test]`). The moves and the copies (a function
+  that goes to a different impl, a test fixture in a new test) are items.
+- **The rules on the dry run** (rows accepted with the switch on; things refused):
+  - `Each`: dogfood 34 of 90 (3,175 things); open 2 of 7 (133); closed 13 of 59 (358);
+  - `SameGap`: dogfood 83 (37); open 7 (0); closed 57 (14);
+  - `ByKind`: dogfood 58 (645); open 3 (96); closed 33 (165).
+- **The restated forms, tried** (`restate`, then `refine`; accepted when the written file has the
+  result of the new tree): of 2,998 dogfood pairs above 50 % (19 / 2,191 / 788 by class), 174
+  get a written form; of the tried 47, 24 are accepted. Of 131 open pairs, 21 get a form and 2
+  are accepted. No form: a statement that removes an item whose parts other statements move
+  (1,863 pairs), an old thing that stays as the candidate of a removed thing (406: two equal
+  things become one), an old thing that stays and has no name (345: a copy of a statement, a
+  field, or an import has no form), a thing that its statement writes more than one time or with
+  a `…` (161). Not accepted: the moved node is at a wrong place for an `add` next to it, a form
+  that changes the same tokens as a different statement, and a file that differs.
+- **The cost:** with `ByKind` on, `check` takes 12.8 to 13.2 s in place of 11.7 s on the largest
+  dogfood row, and 22.8 s in place of 22.7 s on the 60 closed files.
+- **After one loop** (the accepted forms of each file together, then `refine`): the 15 dogfood
+  files and the 1 open file with a loop file are all accepted with the switch off. With the
+  switch on, the dogfood rows that are accepted go from 34 / 83 / 58 to 34 / 88 / 61
+  (`Each` / `SameGap` / `ByKind`), the open files from 2 / 7 / 3 to 2 / 7 / 3.
+
+### Not built in this part
+
+In the order of value:
+
+1. The switch: the rule stays a measure.
+2. A form for the pairs that have none: a `copy` of a thing with no name, a `move` of a part of a
+   removed item, and a merge of two equal things into one.
+3. An anchor for a moved node whose place an `add` next to it also needs.
+4. A cheaper trial of a form on the largest rows (a trial of one pair takes more than 600 s on one
+   row).

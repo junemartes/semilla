@@ -53,6 +53,7 @@ mod place;
 mod refine;
 mod relocate;
 mod renames;
+mod restate;
 mod review;
 mod scope;
 mod set;
@@ -225,9 +226,10 @@ pub use origins::{Carrier, RangeOrigin, Token, TokenFate, TokenOrigin};
 pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
+pub use restate::{Restated, TextEdit};
 pub use set::{RowResult, SetList, SetOptions, SetRow, Split};
 pub use setcompare::{Compared, SetCompare};
-pub use similar::{Candidate, Similar};
+pub use similar::{CLASSES, Candidate, Similar};
 pub use viewcover::{SideLine, ViewLines};
 pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, view_escape};
 pub use viewfold::ViewFold;
@@ -271,4 +273,6 @@ mod tests_part45b;
 mod tests_part45c;
 #[cfg(test)]
 mod tests_part45d;
+#[cfg(test)]
+mod tests_part45e;
 pub use notes::{Note, NoteRule};
