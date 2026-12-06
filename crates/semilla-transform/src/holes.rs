@@ -37,13 +37,13 @@ use crate::stmttokens::{Align, At, StmtTokens};
 pub(crate) struct MixedHole {
     /// True for the holes of the old side.
     pub(crate) old: bool,
-    /// The count of the list elements under the holes that are not kept.
+    /// The count of the list elements under the holes that change at the deepest paired level.
     pub(crate) changed: usize,
     /// The count of the tokens under the holes.
     pub(crate) tokens: usize,
-    /// The file, the first line, and the last line (from 1) of the holes.
-    pub(crate) lines: (String, usize, usize),
-    /// The kind and the line of each list element that is not kept.
+    /// The file, the first line, and the last line (from 1) of each list element that stays.
+    pub(crate) kept: Vec<(String, usize, usize)>,
+    /// The kind and the line of each list element that changes.
     pub(crate) elements: Vec<(String, usize)>,
 }
 
@@ -377,6 +377,9 @@ impl Site<'_, '_> {
         let texts = |side: bool, all: &[Ref]| -> Vec<String> { all.iter().map(|el| stmt_tokens.el_text(side, el)).collect() };
         let (old_texts, new_texts) = (texts(true, old), texts(false, new));
         let kept = Align::pairs(&StmtTokens::strs(&new_texts), &StmtTokens::strs(&old_texts));
+        lists
+            .kept
+            .extend(kept.iter().flat_map(|(a, b)| [(true, old[*b].clone()), (false, new[*a].clone())]));
         let starts = std::iter::once((0, 0)).chain(kept.iter().map(|(a, b)| (a + 1, b + 1)));
         let ends = kept.iter().copied().chain(std::iter::once((new.len(), old.len())));
         let inner = starts
@@ -389,27 +392,33 @@ impl Site<'_, '_> {
     }
 
     /// The elements between two kept neighbors: each one changes; one old and one new element
-    /// of the same kind are a pair. True when the pair holds a kept element.
+    /// of the same kind are a pair. A pair changes as a whole only when no element of its child
+    /// lists changes (then its own tokens change). True when the pair holds a kept element.
     fn gap(&self, (old, new): (&[Ref], &[Ref]), lists: &mut Lists) -> bool {
-        lists.changed.extend(old.iter().map(|el| (true, el.clone())));
-        lists.changed.extend(new.iter().map(|el| (false, el.clone())));
         let stmt_tokens = self.stmt_tokens;
-        match (old, new) {
+        let before = lists.changed.len();
+        let kept = match (old, new) {
             ([a], [b]) if stmt_tokens.el_kind(true, a) == stmt_tokens.el_kind(false, b) => {
                 self.pair_lists((stmt_tokens.child_lists(true, a), stmt_tokens.child_lists(false, b)), lists)
             }
             _ => false,
+        };
+        if lists.changed.len() == before {
+            lists.changed.extend(old.iter().map(|el| (true, el.clone())));
+            lists.changed.extend(new.iter().map(|el| (false, el.clone())));
         }
+        kept
     }
 
-    /// The mixed hole of one side of a mixed site: its tokens under a hole and the elements that
-    /// change.
+    /// The mixed hole of one side of a mixed site: its tokens under a hole, the elements that
+    /// stay, and the elements that change.
     fn mixed_hole(&self, old: bool, lists: &Lists) -> Option<MixedHole> {
         let under = self.under(old);
-        let (first, last) = (under.first()?, under.last()?);
+        under.first()?;
         let stmt_tokens = self.stmt_tokens;
         let el = |(file, i): &Ref| stmt_tokens.els(old, file).map(|els| &els.list[*i]);
-        let changed: Vec<Ref> = lists.changed.iter().filter(|(side, _)| *side == old).map(|(_, el)| el.clone()).collect();
+        let side = |all: &[(bool, Ref)]| -> Vec<Ref> { all.iter().filter(|(side, _)| *side == old).map(|(_, el)| el.clone()).collect() };
+        let changed = side(&lists.changed);
         let elements = changed
             .iter()
             .filter_map(|at| {
@@ -419,12 +428,19 @@ impl Site<'_, '_> {
                 ))
             })
             .collect();
-        let (file, line) = stmt_tokens.line_of(old, first);
+        let kept = side(&lists.kept)
+            .iter()
+            .filter_map(|at| {
+                let (lo, hi) = (el(at)?.lo, el(at)?.hi);
+                let (file, first) = stmt_tokens.line_of(old, &(at.0.clone(), lo));
+                Some((file, first, stmt_tokens.line_of(old, &(at.0.clone(), hi - 1)).1))
+            })
+            .collect();
         Some(MixedHole {
             old,
             changed: changed.len(),
             tokens: under.len(),
-            lines: (file, line, stmt_tokens.line_of(old, last).1),
+            kept,
             elements,
         })
     }
@@ -437,6 +453,7 @@ type Ref = (String, usize);
 #[derive(Default)]
 struct Lists {
     changed: Vec<(bool, Ref)>,
+    kept: Vec<(bool, Ref)>,
     /// True when a list holds a kept element and an element that is not kept, or a pair holds a
     /// kept element.
     mixed: bool,
@@ -548,19 +565,30 @@ impl Mixed {
         self.holes.iter().map(|hole| hole.changed).sum()
     }
 
-    /// The answer of the check: where the holes are, the count of the elements that change,
-    /// and the elements that change under them.
+    /// The answer of the check: the elements that stay under the holes, the count of the
+    /// elements that change, and the elements that change under them.
     #[must_use]
     pub(crate) fn reason(&self) -> String {
         let side = |old: bool| {
-            let mut lines = self.holes.iter().filter(|hole| hole.old == old).map(|hole| &hole.lines);
-            let first = lines.next()?;
-            let last = lines.next_back().unwrap_or(first);
+            let kept: Vec<&(String, usize, usize)> = self.holes.iter().filter(|hole| hole.old == old).flat_map(|hole| &hole.kept).collect();
             let word = if old { "old" } else { "new" };
-            Some(if first.0 == last.0 && first.1 == last.2 {
-                format!("{word} \"{}\" line {}", first.0, first.1)
+            let (file, first, last) = kept.first()?;
+            let one_file = kept.iter().all(|(other, _, _)| other == file);
+            let range = |(first, last): (&usize, &usize)| if first == last { first.to_string() } else { format!("{first}-{last}") };
+            let ranges: Vec<String> = kept.iter().take(SHOWN).map(|(_, first, last)| range((first, last))).collect();
+            let more = kept.len().saturating_sub(SHOWN);
+            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+            Some(if one_file && kept.len() == 1 && first == last {
+                format!("{word} \"{file}\" line {first}")
+            } else if one_file {
+                format!("{word} \"{file}\" lines {}{more}", ranges.join(", "))
             } else {
-                format!("{word} \"{}\" lines {}-{}", first.0, first.1, last.2.max(first.2))
+                let at: Vec<String> = kept
+                    .iter()
+                    .take(SHOWN)
+                    .map(|(file, first, last)| format!("\"{file}\" {}", range((first, last))))
+                    .collect();
+                format!("{word} {}{more}", at.join(", "))
             })
         };
         let at: Vec<String> = [side(true), side(false)].into_iter().flatten().collect();
