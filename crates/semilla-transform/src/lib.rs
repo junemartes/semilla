@@ -220,7 +220,7 @@ pub use origins::{Carrier, RangeOrigin, Token, TokenFate, TokenOrigin};
 pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
-pub use set::{RowResult, SetList, SetOptions, SetRow, Source as SetSource, Split};
+pub use set::{RowResult, SetList, SetOptions, SetRow, Split};
 pub use setcompare::{Compared, SetCompare};
 pub use viewcover::{SideLine, ViewLines};
 pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, view_escape};

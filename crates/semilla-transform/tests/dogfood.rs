@@ -7,7 +7,7 @@
 //! review texts (`view=off`). See `tests/dogfood/README.md`.
 //!
 //! - `SEMILLA_DOGFOOD_GIT_DIR`: the git folder. Else the `.git` folder of the workspace root.
-//! - `SEMILLA_DOGFOOD=required`: a missing history is a failure. Else each row with no history
+//! - `SEMILLA_DOGFOOD=required`: a missing commit is a failure. Else each row with no commits
 //!   gets the word `SKIPPED`, and the test passes.
 //! - `SEMILLA_DOGFOOD_ONLY=ID`: the test checks only the row with that id.
 
@@ -22,6 +22,7 @@ fn each_pull_request_of_the_set_is_accepted_on_its_two_trees() {
     let options = SetOptions {
         git_dir: std::env::var_os("SEMILLA_DOGFOOD_GIT_DIR").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.git"), PathBuf::from),
         required: std::env::var("SEMILLA_DOGFOOD").is_ok_and(|value| value == "required"),
+        cache: None,
         only: std::env::var("SEMILLA_DOGFOOD_ONLY").ok(),
         split: None,
         view: false,

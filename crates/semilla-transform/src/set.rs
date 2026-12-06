@@ -1,8 +1,10 @@
 //! A set of real pull requests: one list format and one runner (see `tests/dogfood/README.md`).
 //!
-//! A list is a file of rows with four fields that a tab separates: the id, the source of the
-//! two trees, the accepted intent file, and the split. The runner gives each row the same
-//! checks and writes one result line for each row. The line of a `validation` row is masked:
+//! A list is a file of rows with six fields that a tab separates: the id, the git repository,
+//! the old commit, the new commit, the accepted intent file, and the split. A seventh field
+//! `upstream` is free text for a human. The runner makes the two trees of a row from its
+//! repository in a cache folder, gives each row the same checks, and writes one result line
+//! for each row. The line of a `validation` row is masked:
 //! it has the row number in place of the id, and only words, numbers, and `yes` or `no`.
 
 use std::collections::BTreeMap;
@@ -10,6 +12,7 @@ use std::num::NonZeroU64;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::files::Files;
@@ -26,15 +29,6 @@ pub enum Split {
     Validation,
 }
 
-/// The place of the two trees of a row.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Source {
-    /// A commit of the git history: the new tree. Its first parent is the old tree.
-    History(String),
-    /// A folder with `old/` and `new/`, relative to the folder of the list.
-    Trees(String),
-}
-
 /// One row of a list: one pull request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetRow {
@@ -44,10 +38,19 @@ pub struct SetRow {
     /// The line of the row in the list file, from 1, with each line counted.
     pub line: usize,
     pub id: String,
-    pub source: Source,
+    /// The git repository that holds the two commits: `.` is the repository of the list (the
+    /// git folder of the options), else a path relative to the folder of the list.
+    pub repo: String,
+    /// The full hash of the commit of the old tree.
+    pub old: String,
+    /// The full hash of the commit of the new tree.
+    pub new: String,
     /// The accepted intent file, relative to the folder of the list.
     pub intent: String,
     pub split: Split,
+    /// The address of the source of the repository and the reference of the pull request:
+    /// free text for a human. The runner does not read it.
+    pub upstream: Option<String>,
 }
 
 /// A list of rows and the folder of the list.
@@ -60,10 +63,13 @@ pub struct SetList {
 /// The options of a run of a list.
 #[derive(Clone, Debug)]
 pub struct SetOptions {
-    /// The git folder that holds the commits of the `history` rows.
+    /// The git folder of the repository `.`: the repository that holds the list.
     pub git_dir: PathBuf,
-    /// True: a `history` row whose commit is not in the git folder fails. Else it is skipped.
+    /// True: a row whose repository does not have its two commits fails. Else it is skipped.
     pub required: bool,
+    /// The folder of the trees of the commits. It stays after the run, and a run uses each
+    /// tree that it has. `None`: a temporary folder that the run removes.
+    pub cache: Option<PathBuf>,
     /// Only the row with this id.
     pub only: Option<String>,
     /// Only the rows of this split.
@@ -89,12 +95,20 @@ pub(crate) struct RowCheck<'a> {
     pub(crate) row: &'a SetRow,
     pub(crate) list: &'a SetList,
     pub(crate) options: &'a SetOptions,
+    pub(crate) cache: &'a TreeCache,
 }
 
-/// A temporary folder that holds the two trees of a `history` row. The folder goes away with
-/// the value.
-struct Scratch {
+/// The folder of the trees of the commits: the folder `HASH` holds the tree of the commit
+/// HASH. A tree is complete or absent: the runner writes it under a temporary name and then
+/// renames it. A temporary cache goes away with the value.
+pub(crate) struct TreeCache {
     root: PathBuf,
+    temporary: bool,
+}
+
+/// A git repository, by its git folder. A command on it writes no lock file.
+struct Repository {
+    git_dir: PathBuf,
 }
 
 /// The counts of the result line of the check: statements, false, coarse, mixed.
@@ -177,10 +191,17 @@ impl SetList {
     /// Runs each row that the options select, in the order of the list, and gives each result
     /// to `each` when it is ready.
     pub fn run(&self, options: &SetOptions, mut each: impl FnMut(&RowResult)) -> Vec<RowResult> {
+        let cache = TreeCache::new(options.cache.as_deref());
         let selected = self.rows.iter().filter(|row| row.selected(options));
         selected
             .map(|row| {
-                let result = RowCheck { row, list: self, options }.checked();
+                let result = RowCheck {
+                    row,
+                    list: self,
+                    options,
+                    cache: &cache,
+                }
+                .checked();
                 each(&result);
                 result
             })
@@ -192,18 +213,28 @@ impl SetRow {
     /// The row of a line of the list: its row number, its line, and its text.
     fn parse((number, line): (usize, usize), text: &str) -> Result<SetRow, String> {
         let fields: Vec<&str> = text.split('\t').collect();
-        let [id, source, intent, split] = fields[..] else {
-            return Err(format!("line {line}: a row has 4 fields that a tab separates: id, source, intent, split"));
+        let (head, upstream) = match fields.len() {
+            7 => (&fields[..6], Some(fields[6].to_string())),
+            _ => (&fields[..], None),
+        };
+        let [id, repo, old, new, intent, split] = head[..] else {
+            return Err(format!(
+                "line {line}: a row has 6 or 7 fields that a tab separates: id, repo, old, new, intent, split, and upstream"
+            ));
         };
         let word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
         if id.is_empty() || !id.chars().all(word) {
             return Err(format!("line {line}: the id is one word of the characters A-Z a-z 0-9 . _ -"));
         }
-        let source = match source.split_once(' ') {
-            Some(("history", commit)) => Source::History(commit.to_string()),
-            Some(("trees", dir)) => Source::Trees(dir.to_string()),
-            _ => return Err(format!("line {line}: the source is `history COMMIT` or `trees DIR`")),
-        };
+        if repo.is_empty() {
+            return Err(format!("line {line}: the repo is `.` or a path relative to the folder of the list"));
+        }
+        let hash = |text: &str| matches!(text.len(), 40 | 64) && text.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'));
+        if !hash(old) || !hash(new) {
+            return Err(format!(
+                "line {line}: the old and the new commit are full hashes of 40 or 64 digits 0-9 a-f"
+            ));
+        }
         let split = match split {
             "open" => Split::Open,
             "validation" => Split::Validation,
@@ -213,9 +244,12 @@ impl SetRow {
             number,
             line,
             id: id.to_string(),
-            source,
+            repo: repo.to_string(),
+            old: old.to_string(),
+            new: new.to_string(),
             intent: intent.to_string(),
             split,
+            upstream,
         })
     }
 
@@ -271,13 +305,7 @@ impl RowCheck<'_> {
     /// The result of the row, or of the error that stops it.
     pub(crate) fn run(&self) -> RowResult {
         let start = Instant::now();
-        let outcome = match &self.row.source {
-            Source::Trees(dir) => {
-                let root = self.list.dir.join(dir);
-                self.check((&root.join("old"), &root.join("new")), start)
-            }
-            Source::History(commit) => self.history_row(commit),
-        };
+        let outcome = self.trees().and_then(|(old, new)| self.check((&old, &new), Instant::now()));
         outcome.unwrap_or_else(|(word, reason)| {
             self.result(
                 &format!("{word} seconds={:.2}", start.elapsed().as_secs_f64()),
@@ -287,50 +315,21 @@ impl RowCheck<'_> {
         })
     }
 
-    /// The row of a commit: the two trees from the history, or a skip when the history does
-    /// not have the commit and the options do not require it.
-    fn history_row(&self, commit: &str) -> Result<RowResult, (&'static str, String)> {
-        if let Some(reason) = self.missing(commit) {
+    /// The two trees of the row from the cache, or a skip when the repository does not have
+    /// the two commits and the options do not require them.
+    fn trees(&self) -> Result<(PathBuf, PathBuf), (&'static str, String)> {
+        let repository = Repository {
+            git_dir: match self.row.repo.as_str() {
+                "." => self.options.git_dir.clone(),
+                repo => self.list.dir.join(repo),
+            },
+        };
+        if let Some(reason) = repository.missing(&[&self.row.old, &self.row.new]) {
             let word = if self.options.required { "ERROR" } else { "SKIPPED" };
             return Err((word, reason));
         }
-        let scratch = Scratch::new(&self.row.number.to_string()).map_err(|error| ("ERROR", error))?;
-        let (old, new) = (scratch.root.join("old"), scratch.root.join("new"));
-        self.extract(&format!("{commit}^1"), &old).map_err(|error| ("ERROR", error))?;
-        self.extract(commit, &new).map_err(|error| ("ERROR", error))?;
-        self.check((&old, &new), Instant::now())
-    }
-
-    /// A git command that reads the history and writes no lock file.
-    fn git(&self) -> Command {
-        let mut command = Command::new("git");
-        command.arg("--git-dir").arg(&self.options.git_dir).env("GIT_OPTIONAL_LOCKS", "0");
-        command
-    }
-
-    /// The reason why the history cannot give the two trees of `commit`, if there is one.
-    fn missing(&self, commit: &str) -> Option<String> {
-        let git_dir = &self.options.git_dir;
-        if !git_dir.exists() {
-            return Some(format!("no git folder at `{}`", git_dir.display()));
-        }
-        let found = self
-            .git()
-            .args(["cat-file", "-e", &format!("{commit}^1^{{commit}}")])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success());
-        (!found).then(|| format!("the commit {commit} or its first parent is not in `{}`", git_dir.display()))
-    }
-
-    /// Writes the tree of `revision` into the folder `into`, with `git archive` and `tar`.
-    fn extract(&self, revision: &str, into: &Path) -> Result<(), String> {
-        let archive = into.with_extension("tar");
-        std::fs::create_dir_all(into).map_err(|error| format!("{}: {error}", into.display()))?;
-        let output = self.git().args(["archive", "--format=tar", "-o"]).arg(&archive).arg(revision).output();
-        Scratch::program("git archive", output)?;
-        let output = Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(into).output();
-        Scratch::program("tar", output)
+        let tree = |hash: &str| self.cache.tree(&repository, hash).map_err(|error| ("ERROR", error));
+        Ok((tree(&self.row.old)?, tree(&self.row.new)?))
     }
 
     /// The checks of the row on its two trees.
@@ -537,11 +536,44 @@ impl Fnv1a {
     }
 }
 
-impl Scratch {
-    fn new(name: &str) -> Result<Scratch, String> {
-        let root = std::env::temp_dir().join(format!("semilla-set-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&root).map_err(|error| format!("{}: {error}", root.display()))?;
-        Ok(Scratch { root })
+impl TreeCache {
+    /// The cache in the folder `dir`, or in a new temporary folder.
+    pub(crate) fn new(dir: Option<&Path>) -> TreeCache {
+        // Each run of a process has its own temporary folder: two runs of one process (two
+        // tests) can run at the same time.
+        static RUNS: AtomicUsize = AtomicUsize::new(0);
+        dir.map_or_else(
+            || {
+                let run = RUNS.fetch_add(1, Ordering::Relaxed);
+                TreeCache {
+                    root: std::env::temp_dir().join(format!("semilla-set-{}-{run}", std::process::id())),
+                    temporary: true,
+                }
+            },
+            |dir| TreeCache {
+                root: dir.to_path_buf(),
+                temporary: false,
+            },
+        )
+    }
+
+    /// The folder of the tree of the commit `hash`. The cache makes it from the repository
+    /// with `git archive` and `tar` when it does not have it.
+    fn tree(&self, repository: &Repository, hash: &str) -> Result<PathBuf, String> {
+        let tree = self.root.join(hash);
+        if tree.exists() {
+            return Ok(tree);
+        }
+        let part = self.root.join(format!("{hash}.part-{}", std::process::id()));
+        let archive = self.root.join(format!("{hash}.part-{}.tar", std::process::id()));
+        std::fs::create_dir_all(&part).map_err(|error| format!("{}: {error}", part.display()))?;
+        let output = repository.git().args(["archive", "--format=tar", "-o"]).arg(&archive).arg(hash).output();
+        TreeCache::program("git archive", output)?;
+        let output = Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(&part).output();
+        TreeCache::program("tar", output)?;
+        std::fs::remove_file(&archive).map_err(|error| format!("{}: {error}", archive.display()))?;
+        std::fs::rename(&part, &tree).map_err(|error| format!("{}: {error}", tree.display()))?;
+        Ok(tree)
     }
 
     /// An error with the output of a program that fails to start or fails.
@@ -554,8 +586,36 @@ impl Scratch {
     }
 }
 
-impl Drop for Scratch {
+impl Drop for TreeCache {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        if self.temporary {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+}
+
+impl Repository {
+    /// A git command on the repository that writes no lock file.
+    fn git(&self) -> Command {
+        let mut command = Command::new("git");
+        command.arg("--git-dir").arg(&self.git_dir).env("GIT_OPTIONAL_LOCKS", "0");
+        command
+    }
+
+    /// The reason why the repository cannot give the trees of the commits `hashes`, if there
+    /// is one.
+    fn missing(&self, hashes: &[&str]) -> Option<String> {
+        if !self.git_dir.exists() {
+            return Some(format!("no git folder at `{}`", self.git_dir.display()));
+        }
+        let absent = hashes.iter().find(|hash| {
+            let status = self
+                .git()
+                .args(["cat-file", "-e", &format!("{hash}^{{commit}}")])
+                .stderr(std::process::Stdio::null())
+                .status();
+            !status.is_ok_and(|status| status.success())
+        })?;
+        Some(format!("the commit {absent} is not in `{}`", self.git_dir.display()))
     }
 }

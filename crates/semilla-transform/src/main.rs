@@ -31,11 +31,11 @@
 //!   measure, with their count at the end of the result line.
 //! - `inventory OLD_DIR NEW_DIR [FILE]` lists the units of the old tree (or of the result of
 //!   FILE) and of the new tree that are not equal.
-//! - `set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]`
+//! - `set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]`
 //!   runs each row of a list of real pull requests and prints a header line and one result line
 //!   for each row (see `tests/dogfood/README.md`). The exit code is 0 only when each row passes.
-//!   A row of the history needs the git folder: `--git-dir`, else `SEMILLA_DOGFOOD_GIT_DIR`, else
-//!   `.git`.
+//!   The repository `.` of a row is the git folder: `--git-dir`, else `SEMILLA_DOGFOOD_GIT_DIR`,
+//!   else `.git`. `--cache` names a folder for the trees of the commits that stays after the run.
 //! - `compare BASE NEW [--list-changed]` compares two result files of `set`. The exit code is 0
 //!   only when no row loses its accept, no row is lost, and no property gets worse.
 
@@ -77,7 +77,7 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
+            "usage: spike-transform check|result|pairs|review|nodes|lines|origins|notes OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
@@ -329,8 +329,7 @@ impl Command {
 
 impl SetCommand {
     fn parse(args: &[String]) -> Result<SetCommand, String> {
-        let usage =
-            "usage: spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]";
+        let usage = "usage: spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE]";
         let [list, flags @ ..] = args else {
             return Err(usage.to_string());
         };
@@ -340,6 +339,7 @@ impl SetCommand {
             options: SetOptions {
                 git_dir,
                 required: true,
+                cache: None,
                 only: None,
                 split: None,
                 view: true,
@@ -363,6 +363,7 @@ impl SetCommand {
             ("--split", "open") => command.options.split = Some(Split::Open),
             ("--split", "validation") => command.options.split = Some(Split::Validation),
             ("--git-dir", dir) => command.options.git_dir = PathBuf::from(dir),
+            ("--cache", dir) => command.options.cache = Some(PathBuf::from(dir)),
             ("--view", "yes") => command.options.view = true,
             ("--view", "no") => command.options.view = false,
             ("--timeout", seconds) => command.options.timeout = seconds.parse().ok()?,

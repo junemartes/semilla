@@ -4,42 +4,72 @@ use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::set::{Fnv1a, Properties, RowCheck, SetList, SetOptions, Split};
+use crate::set::{Fnv1a, Properties, RowCheck, SetList, SetOptions, Split, TreeCache};
 use crate::setcompare::SetCompare;
 
-/// A list in a temporary folder: one `open` row and one `validation` row on the same two trees.
-/// The folder goes away with the value.
+/// A list in a temporary folder: one `open` row and one `validation` row on the same two
+/// commits of a git repository in the folder. The folder goes away with the value.
 struct Fixture {
     root: PathBuf,
+    old: String,
+    new: String,
 }
 
 impl Fixture {
     fn new(name: &str) -> Fixture {
         let root = std::env::temp_dir().join(format!("semilla-set-test-{}-{name}", std::process::id()));
-        let files = [
-            ("trees/one/old/src/lib.rs", "fn f() {\n    b(1);\n}\n"),
-            ("trees/one/new/src/lib.rs", "fn f() {\n    b(2);\n}\n"),
-            (
-                "intent/one.intent",
-                "step \"Change the argument.\" {\n    file \"src/lib.rs\" {\n        replace { b(1) } => { b(2) }\n    }\n}\n",
-            ),
-            (
-                "list.tsv",
-                "# id\tsource\tintent\tsplit\nsecret-name\ttrees trees/one\tintent/one.intent\topen\nother-secret\ttrees trees/one\tintent/one.intent\tvalidation\n",
-            ),
-        ];
-        for (path, text) in files {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().unwrap_or(&root)).unwrap_or_else(|error| panic!("{error}"));
-            std::fs::write(&path, text).unwrap_or_else(|error| panic!("{error}"));
-        }
-        Fixture { root }
+        let mut fixture = Fixture {
+            root,
+            old: String::new(),
+            new: String::new(),
+        };
+        fixture.write(
+            "intent/one.intent",
+            "step \"Change the argument.\" {\n    file \"src/lib.rs\" {\n        replace { b(1) } => { b(2) }\n    }\n}\n",
+        );
+        fixture.git(&["init", "-q", "work"]);
+        fixture.old = fixture.commit("fn f() {\n    b(1);\n}\n");
+        fixture.new = fixture.commit("fn f() {\n    b(2);\n}\n");
+        let rows = format!(
+            "# id\trepo\told\tnew\tintent\tsplit\nsecret-name\twork/.git\t{old}\t{new}\tintent/one.intent\topen\nother-secret\twork/.git\t{old}\t{new}\tintent/one.intent\tvalidation\tan upstream text\n",
+            old = fixture.old,
+            new = fixture.new
+        );
+        fixture.write("list.tsv", &rows);
+        fixture
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap_or(&self.root)).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(&path, text).unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    /// The standard output of a git command in the folder of the fixture.
+    fn git(&self, args: &[&str]) -> String {
+        let output = std::process::Command::new("git")
+            .current_dir(&self.root)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    /// The hash of a new commit of the repository with `text` in `src/lib.rs`.
+    fn commit(&self, text: &str) -> String {
+        self.write("work/src/lib.rs", text);
+        self.git(&["-C", "work", "add", "src/lib.rs"]);
+        self.git(&["-C", "work", "commit", "-q", "-m", "c"]);
+        self.git(&["-C", "work", "rev-parse", "HEAD"])
     }
 
     fn options(split: Option<Split>) -> SetOptions {
         SetOptions {
             git_dir: PathBuf::from("/no/git/folder"),
             required: false,
+            cache: None,
             only: None,
             split,
             view: true,
@@ -75,11 +105,7 @@ fn the_runner_gives_one_line_for_each_row_and_masks_the_validation_row() {
 #[test]
 fn the_reason_of_a_failure_prints_only_for_an_open_row() {
     let fixture = Fixture::new("reason");
-    std::fs::write(
-        fixture.root.join("intent/one.intent"),
-        "file \"src/lib.rs\" {\n    replace { b(1) } => { b(3) }\n}\n",
-    )
-    .unwrap_or_else(|error| panic!("{error}"));
+    fixture.write("intent/one.intent", "file \"src/lib.rs\" {\n    replace { b(1) } => { b(3) }\n}\n");
     let list = SetList::read(&fixture.root.join("list.tsv")).unwrap_or_else(|error| panic!("{error}"));
     let results = list.run(&Fixture::options(None), |_| {});
     assert!(results.iter().all(|result| !result.passed));
@@ -105,17 +131,65 @@ fn the_split_option_selects_its_rows() {
     assert!(results[0].line.starts_with("row-2 "));
 }
 
-/// A row with a missing field or an unknown source is an error of the list.
+/// A row with a missing field or a commit that is not a full hash is an error of the list.
 #[test]
 fn a_row_with_a_wrong_field_is_an_error_of_the_list() {
     let fixture = Fixture::new("wrong");
     let path = fixture.root.join("list.tsv");
-    std::fs::write(&path, "one\tfolder x\tone.intent\topen\n").unwrap_or_else(|error| panic!("{error}"));
+    let hash = "a".repeat(40);
+    std::fs::write(&path, format!("one\t.\tHEAD\t{hash}\tone.intent\topen\n")).unwrap_or_else(|error| panic!("{error}"));
     let error = SetList::read(&path).err().unwrap_or_default();
-    assert!(error.contains("line 1: the source is `history COMMIT` or `trees DIR`"), "{error}");
-    std::fs::write(&path, "one\ttrees x\tone.intent\n").unwrap_or_else(|error| panic!("{error}"));
-    assert!(SetList::read(&path).is_err());
+    assert!(error.contains("line 1: the old and the new commit are full hashes"), "{error}");
+    std::fs::write(&path, format!("one\t.\t{hash}\t{hash}\tone.intent\n")).unwrap_or_else(|error| panic!("{error}"));
+    let error = SetList::read(&path).err().unwrap_or_default();
+    assert!(error.contains("line 1: a row has 6 or 7 fields"), "{error}");
     assert!(SetList::read(Path::new("/no/list.tsv")).is_err());
+}
+
+/// A row whose repository does not have its commits is skipped, or fails when the options
+/// require the commits.
+#[test]
+fn a_row_with_no_commits_is_skipped_or_fails_when_they_are_required() {
+    let fixture = Fixture::new("missing");
+    let path = fixture.root.join("list.tsv");
+    let other = "b".repeat(40);
+    let row = format!("one\twork/.git\t{}\t{other}\tintent/one.intent\topen\n", fixture.old);
+    std::fs::write(&path, row).unwrap_or_else(|error| panic!("{error}"));
+    let list = SetList::read(&path).unwrap_or_else(|error| panic!("{error}"));
+    let skipped = list.run(&Fixture::options(None), |_| {});
+    assert!(skipped[0].passed && skipped[0].line.starts_with("one SKIPPED "), "{skipped:?}");
+    assert!(skipped[0].reason.contains(&format!("the commit {other} is not in")), "{skipped:?}");
+    let options = SetOptions {
+        required: true,
+        ..Fixture::options(None)
+    };
+    let failed = list.run(&options, |_| {});
+    assert!(!failed[0].passed && failed[0].line.starts_with("one ERROR "), "{failed:?}");
+}
+
+/// A cache folder keeps the tree of each commit under its hash, and a later run uses the tree
+/// that the cache has: a change of a tree in the cache changes the result.
+#[test]
+fn a_cache_folder_keeps_each_tree_and_a_later_run_uses_it() {
+    let fixture = Fixture::new("cache");
+    let list = SetList::read(&fixture.root.join("list.tsv")).unwrap_or_else(|error| panic!("{error}"));
+    let cache = fixture.root.join("cache");
+    let options = SetOptions {
+        cache: Some(cache.clone()),
+        ..Fixture::options(Some(Split::Open))
+    };
+    assert!(list.run(&options, |_| {})[0].passed);
+    let mut names: Vec<String> = std::fs::read_dir(&cache)
+        .unwrap_or_else(|error| panic!("{error}"))
+        .map(|entry| entry.map_or_else(|error| error.to_string(), |entry| entry.file_name().to_string_lossy().to_string()))
+        .collect();
+    names.sort();
+    let mut expected = vec![fixture.old.clone(), fixture.new.clone()];
+    expected.sort();
+    assert_eq!(names, expected);
+    fixture.write(&format!("cache/{}/src/lib.rs", fixture.old), "fn f() {\n    b(5);\n}\n");
+    let result = &list.run(&options, |_| {})[0];
+    assert!(!result.passed && result.line.starts_with("secret-name NOT-EQUAL "), "{result:?}");
 }
 
 /// The compare names a row that loses its accept, a property that gets worse, and a slower row.
@@ -147,18 +221,16 @@ fn the_compare_names_each_change_that_is_worse() {
 fn the_list_format_refuses_a_bad_id_a_second_id_and_a_carriage_return() {
     let fixture = Fixture::new("format");
     let path = fixture.root.join("list.tsv");
+    let row = |id: &str| format!("{id}\t.\t{hash}\t{hash}\tone.intent\topen\n", hash = "a".repeat(40));
     let errors = [
         (
-            "# c\n\nbad/id\ttrees x\tone.intent\topen\n",
+            format!("# c\n\n{}", row("bad/id")),
             "line 3: the id is one word of the characters A-Z a-z 0-9 . _ -",
         ),
-        ("\ttrees x\tone.intent\topen\n", "line 1: the id is one word"),
-        (
-            "# c\none\ttrees x\tone.intent\topen\n# c\none\ttrees y\tone.intent\topen\n",
-            "line 4: the id is also on line 2",
-        ),
-        ("# c\r\none\ttrees x\tone.intent\topen\n", "line 1: the line ends with a carriage return"),
-        ("# c\n# d\none\tfolder x\tone.intent\topen\n", "line 3: the source is"),
+        (row(""), "line 1: the id is one word"),
+        (format!("# c\n{}# c\n{}", row("one"), row("one")), "line 4: the id is also on line 2"),
+        (format!("# c\r\n{}", row("one")), "line 1: the line ends with a carriage return"),
+        ("# c\n# d\none\t\tH\tH\tone.intent\topen\n".to_string(), "line 3: the repo is"),
     ];
     let wrong: Vec<String> = errors
         .iter()
@@ -169,7 +241,7 @@ fn the_list_format_refuses_a_bad_id_a_second_id_and_a_carriage_return() {
         })
         .collect();
     assert!(wrong.is_empty(), "{wrong:?}");
-    std::fs::write(&path, "# c\nA-z.0_9\ttrees x\tone.intent\topen\n").unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(&path, format!("# c\n{}", row("A-z.0_9"))).unwrap_or_else(|error| panic!("{error}"));
     let list = SetList::read(&path).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!((list.rows[0].number, list.rows[0].line), (1, 2));
     assert_eq!(list.header(), "# list rows=1");
@@ -203,6 +275,7 @@ fn a_panic_or_a_late_answer_fails_only_its_row() {
     let fixture = Fixture::new("panic");
     let list = SetList::read(&fixture.root.join("list.tsv")).unwrap_or_else(|error| panic!("{error}"));
     let options = Fixture::options(None);
+    let cache = TreeCache::new(None);
     let start = std::time::Instant::now();
     let checks: Vec<RowCheck> = list
         .rows
@@ -211,6 +284,7 @@ fn a_panic_or_a_late_answer_fails_only_its_row() {
             row,
             list: &list,
             options: &options,
+            cache: &cache,
         })
         .collect();
     let panicked = |check: &RowCheck| check.finish(Err(Box::new("the text of the change")), start);

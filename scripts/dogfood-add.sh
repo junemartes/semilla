@@ -5,12 +5,13 @@
 # Usage: scripts/dogfood-add.sh NUMBER COMMIT FILE
 #
 #   NUMBER  the number of the pull request
-#   COMMIT  its merge commit on `main` (the new tree; its first parent is the old tree)
+#   COMMIT  its merge commit on `main` (the new commit; its first parent is the old commit)
 #   FILE    its accepted tree intent file
 #
 # The script checks that COMMIT is on `main`, copies FILE to NUMBER.intent in the data folder
-# of the set, adds the row `NUMBER<TAB>history COMMIT<TAB>NUMBER.intent<TAB>open` to list.tsv,
-# and runs the test for that row. The git folder is
+# of the set, adds the row `NUMBER<TAB>.<TAB>OLD<TAB>NEW<TAB>NUMBER.intent<TAB>open` to list.tsv
+# (NEW is the full hash of COMMIT, OLD the full hash of its first parent), and runs the test for
+# that row. The git folder is
 # SEMILLA_DOGFOOD_GIT_DIR if it is set, else the `.git` folder of the repository.
 set -euo pipefail
 
@@ -50,9 +51,10 @@ git() {
 }
 full="$(git rev-parse --verify --quiet "$commit^{commit}")" || fail "the commit $commit is not in $git_dir"
 git merge-base --is-ancestor "$full" main || fail "the commit $full is not on main"
+parent="$(git rev-parse --verify --quiet "$full^1")" || fail "the commit $full has no parent"
 
 cp "$file" "$target"
-printf '%s\thistory %s\t%s\topen\n' "$number" "$full" "$number.intent" >> "$set_dir/list.tsv"
+printf '%s\t.\t%s\t%s\t%s\topen\n' "$number" "$parent" "$full" "$number.intent" >> "$set_dir/list.tsv"
 echo "added pull request $number: $full"
 
 cd "$root"
