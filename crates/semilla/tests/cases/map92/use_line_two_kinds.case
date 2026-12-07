@@ -71,7 +71,7 @@ step "Add size for a BTreeMap."
       +    1  use std::collections::{BTreeMap, HashMap};
       - src/lib.rs:2 item `use std::collections: …`
       -    2  use std::collections::HashMap;
-      note: pasted code: statement 2 (intent line 3): the new side writes 7 of its 13 tokens again from its old side (53 %); the longest run (7 tokens, old line 2, new src/lib.rs:1) is `use std::collections::`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
+      note: pasted code: statement 2 (intent line 3): the new side writes 7 of its 13 tokens again from its old side (53 %); the longest run (7 tokens, old line 2, new src/lib.rs:1) is `use std::collections::`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
   [3] add fn size
       + src/lib.rs:12-14 fn size
       +   12  pub fn size(map: &BTreeMap<u32, u32>) -> usize {

@@ -119,7 +119,7 @@ step "Make the crate no_std and name the items by core and alloc."
       src/lib.rs:13 -> 20 fn f
       -   13  core::cmp::min(1, 2) + std::mem::size_of::<usize>()
       +   20  core::cmp::min(1, 2) + core::mem::size_of::<usize>()
-      note: pasted code: statement 3 (intent line 4): the new side writes 14 of its 14 tokens again from its old side (100 %); the longest run (14 tokens, old line 13, new src/lib.rs:20) is `core::mem::size_of::<usize> …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
+      note: pasted code: statement 3 (intent line 4): the new side writes 14 of its 14 tokens again from its old side (100 %); the longest run (14 tokens, old line 13, new src/lib.rs:20) is `core::mem::size_of::<usize> …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

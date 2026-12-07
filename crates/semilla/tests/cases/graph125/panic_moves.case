@@ -87,7 +87,7 @@ step "Test next with a local base, and give the third check a longer message."
         src/lib.rs:9 -> 10 mod tests > fn first
         -    9  assert_eq!(super::next(1), 2);
         +   10  assert_eq!(super::next(base), 11);
-        note: pasted code: statement 2 (intent line 4): the new side writes 8 of its 14 tokens again from its old side (57 %); the longest run (8 tokens, old line 9, new src/lib.rs:10) is `assert_eq!(super::next(`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
+        note: pasted code: statement 2 (intent line 4): the new side writes 8 of its 14 tokens again from its old side (57 %); the longest run (8 tokens, old line 9, new src/lib.rs:10) is `assert_eq!(super::next(`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
     [3] replace { "five" } => { "five and one" }
         src/lib.rs:11 -> 12 mod tests > fn first
         -   11  assert_eq!(super::next(5), 6, "five");

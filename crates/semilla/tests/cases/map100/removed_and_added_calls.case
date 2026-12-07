@@ -67,7 +67,7 @@ step "Use tick and tock."
         +    7  let c = tick(v);
         +    8  let d = tock(v);
         +    9  c | d
-        note: pasted code: statement 1 (intent line 3): the new side writes 17 of its 19 tokens again from its old side (89 %); the longest run (17 tokens, old line 7, new src/lib.rs:7) is `let c = tick(v); let d = tock …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
+        note: pasted code: statement 1 (intent line 3): the new side writes 17 of its 19 tokens again from its old side (89 %); the longest run (17 tokens, old line 7, new src/lib.rs:7) is `let c = tick(v); let d = tock …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

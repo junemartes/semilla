@@ -83,7 +83,7 @@ step "Sum copies of the items in a test assertion, and give the assertion a mess
         +   14      6,
         +   15      "the sum"
             16  );
-        note: pasted code: statement 1 (intent line 3): the new side writes 15 of its 22 tokens again from its old side (68 %); the longest run (15 tokens, old line 13, new src/lib.rs:13) is `.copied().sum::<u32>( …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
+        note: pasted code: statement 1 (intent line 3): the new side writes 15 of its 22 tokens again from its old side (68 %); the longest run (15 tokens, old line 13, new src/lib.rs:13) is `.copied().sum::<u32>( …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

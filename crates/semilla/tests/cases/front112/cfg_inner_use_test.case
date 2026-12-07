@@ -69,7 +69,7 @@ step "The test uses a larger input."
       src/lib.rs:11 -> 11 mod tests > fn t
       -   11  assert_eq!(super::fee(100), 10);
       +   11  assert_eq!(super::fee(200), 20);
-      note: pasted code: statement 1 (intent line 2): the new side writes 8 of its 14 tokens again from its old side (57 %); the longest run (8 tokens, old line 11, new src/lib.rs:11) is `assert_eq!(super::fee(`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
+      note: pasted code: statement 1 (intent line 2): the new side writes 8 of its 14 tokens again from its old side (57 %); the longest run (8 tokens, old line 11, new src/lib.rs:11) is `assert_eq!(super::fee(`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

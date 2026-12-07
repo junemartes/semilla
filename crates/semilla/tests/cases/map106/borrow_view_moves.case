@@ -195,7 +195,7 @@ step "Remove the view type: its methods move to the core, and one sum adds one."
           -   45  self.items.iter().sum::<u32>()
           + src/lib.rs:34 impl Core > fn sum_items
           +   34  self.items.iter().sum::<u32>().wrapping_add(1)
-          note: pasted code: statement 9 (intent line 12): the new side writes 14 of its 21 tokens again from its old side (66 %); the longest run (14 tokens, old line 45, new src/lib.rs:34) is `self.items.iter().sum::< …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
+          note: pasted code: statement 9 (intent line 12): the new side writes 14 of its 21 tokens again from its old side (66 %); the longest run (14 tokens, old line 45, new src/lib.rs:34) is `self.items.iter().sum::< …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
   [10] move fn clear_and_push in impl { View<'a> } to impl { Core }
        moved src/lib.rs:48-51 impl View<'a> > fn clear_and_push -> src/lib.rs:37-40 impl Core > fn clear_and_push
   [11] remove { impl<'a> View<'a> … }

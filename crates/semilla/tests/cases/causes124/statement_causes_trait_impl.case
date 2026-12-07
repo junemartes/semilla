@@ -201,14 +201,14 @@ step "Move the methods of Cart into the new trait Basket, with tax and price."
           +   32      Some(n) => price(*n),
           +   33      None => 0,
           +   34  }
-          note: pasted code: statement 7 (intent line 14): the statement writes 7 tokens of code that stays on its two sides (`self.items.first()`): keep it with a named hole (`$keep1`); `refine` writes the better form when the check accepts it
+          note: pasted code: statement 7 (intent line 14): the statement writes 7 tokens of code that stays on its two sides (`self.items.first()`): keep it with a named hole (`$keep1`); run `refine` to try the form
     in fn last
       [8] replace { self.items.last().copied().unwrap_or(0) } => {
           tax(self.items.iter().copied().max().unwrap_or(0)) }
           src/lib.rs:27 impl Cart > fn last -> src/lib.rs:38 impl Basket for Cart > fn last
           -   27  self.items.last().copied().unwrap_or(0)
           +   38  tax(self.items.iter().copied().max().unwrap_or(0))
-          note: pasted code: statement 8 (intent line 17): the new side writes 12 of its 23 tokens again from its old side (52 %); the longest run (12 tokens, old line 27, new src/lib.rs:38) is `.copied().max().unwrap_or(0`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
+          note: pasted code: statement 8 (intent line 17): the new side writes 12 of its 23 tokens again from its old side (52 %); the longest run (12 tokens, old line 27, new src/lib.rs:38) is `.copied().max().unwrap_or(0`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

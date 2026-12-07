@@ -81,7 +81,7 @@ step "Each sum goes into a local before the check."
           -    7  assert_eq!(xs.iter().map(|x| x * 3).sum::<i32>(), 6);
           +    8  let s = xs.iter().map(|x| x * 3).sum::<i32>();
           +    9  assert_eq!(s, 6);
-          note: pasted code: statement 1 (intent line 4): the new side writes 22 of its 40 tokens again from its old side (55 %); the longest run (9 tokens, old line 7, new src/lib.rs:8) is `.sum::<i32>()`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
+          note: pasted code: statement 1 (intent line 4): the new side writes 22 of its 40 tokens again from its old side (55 %); the longest run (9 tokens, old line 7, new src/lib.rs:8) is `.sum::<i32>()`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

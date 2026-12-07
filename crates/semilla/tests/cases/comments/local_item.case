@@ -88,7 +88,7 @@ step "Remove the lower limit of the price and raise the fee part."
       src/lib.rs:7 -> 5 fn price
       -    7  max(min(x, 100), 1) + x / 10
       +    5  min(x, 100) + x / 10
-      note: pasted code: statement 2 (intent line 3): the statement writes 6 tokens of code that stays on its two sides (`min(x, 100)`): keep it with a named hole (`$keep1`); `refine` writes the better form when the check accepts it
+      note: pasted code: statement 2 (intent line 3): the statement writes 6 tokens of code that stays on its two sides (`min(x, 100)`): keep it with a named hole (`$keep1`); run `refine` to try the form
   in fn part
     [3] replace { x / 10 } => { x / 5 }
         src/lib.rs:13 -> 11 fn fee > fn part
