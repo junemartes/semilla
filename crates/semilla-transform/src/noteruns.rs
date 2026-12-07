@@ -293,7 +293,7 @@ impl Notes<'_> {
         (total >= PASTED_SIZE && run >= PASTED_RUN && again * 100 >= PASTED_SHARE * total).then(|| {
             let longest = echoes.iter().max_by_key(|echo| echo.len).copied().unwrap_or(Echo { old: 0, new: 0, len: 0 });
             let text = format!(
-                "the new side writes {again} of its {total} tokens again from its old side ({} %); the longest run ({} tokens, old line {}, new {}:{}) is `{}`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it",
+                "the new side writes {again} of its {total} tokens again from its old side ({} %); the longest run ({} tokens, old line {}, new {}:{}) is `{}`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes",
                 again * 100 / total,
                 longest.len,
                 old.line(longest.old),

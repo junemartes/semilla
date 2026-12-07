@@ -3041,15 +3041,25 @@ check, and `refine` applies it.
   largest whole node of at least 5 tokens that is no whole run and whose tokens occur one time
   in its made tokens as a whole new node becomes the named hole `$keepN` on the two sides. The
   hole goes at the one place of the tokens of the node in OLD and in NEW of the text of the
-  statement; a node with no such place gets no hole. `refine` proves the forms of the file
+  statement; a node with no such place gets no hole.
+- **A named hole stands for whole nodes** (in the candidates of `keptforms.rs`, not in the
+  print): a kept hole is one whole node of the tree. Two holes with no written token between
+  them are one hole when their two parts together are one whole node of the old tree and of
+  the made tokens; else the statement gets no form. A new hole with no written token between
+  it and a hole that the statement already has (`$x`, `$..x`, `…`) gives no form too. So no form cuts the closure
+  `|(_, other)| other.h.get(k)` into `$keep2 $keep3` when the old closure body also holds
+  `== s.h.get(k)`. `refine` proves the forms of the file
   together (`Checker::proved_forms`): the file with the form is accepted, and the form states
   each token that the statement changes. `refine` writes a proved form: `replace { let parts =
   $keep1; } => { … None => ($keep1, None), … }` for a `replace` that wrote `Eval::join(…)` on
   its two sides.
 - **The check makes no trial of a form.** The check is a fixed function of the two trees and
-  the intent file. A note of the check names the weaker form and its measure, and says
-  "`refine` writes the better form when the check accepts it" (a statement with a trial form
-  and no note `pasted code` gets one with the count of the kept tokens). `refine` makes the
+  the intent file. A note of the check names the weaker form, its measure, and how the writer
+  states it. A note never says that `refine` writes a form: only a trial knows that. A note
+  says "run `refine` to try the form" only when its statement has a candidate that `refine`
+  tries (the same test that makes the candidates of `refine`, with no apply of the file); a
+  statement with a candidate and no note `pasted code` gets one with the count of the kept
+  tokens. A note with no candidate does not name `refine`. `refine` makes the
   trials. Its bound is a count of the applies of the intent file in the whole run (see "The
   bound of a refine run"), never a time: two runs of `refine` on one file write the same
   file. The time of `check` is the time with no trial: the sum of the dogfood rows and the
@@ -3066,8 +3076,11 @@ check, and `refine` applies it.
   where the old tree has an item `b` (of the kind of the statement) and the new tree still has
   an item `a`, gets the note `no rename`: a use of `a`
   becomes a use of a different item; the note gives `replace { a } => { b }`.
-- **One shape:** the `rewrite` of the note `one shape` of a group of `replace` and `rewrite`
-  statements is a trial: the `rewrite` at the place of the first statement, and the other
+- **One shape:** the note shows the form by its kind. A group of `replace` and `rewrite`
+  statements gets the `rewrite` that can say them; a group of other statements (`add`,
+  `remove`, …) gets its shape only (`add { $h1: Vec<crate::$h2::$h3> }`), with no claim of one
+  statement and no line on `refine`: `refine` has no form for it. The `rewrite` of the note
+  `one shape` of a group of `replace` and `rewrite` statements is a trial: the `rewrite` at the place of the first statement, and the other
   statements of the group removed. Two holes with the same text in each statement of the group
   get one name (`rewrite { $h1.get(0) } => { $h1.first() }`). When the check accepts the trial,
   the note prints the `rewrite`, and `refine` writes it. A group in different scopes (`in fn a`,
@@ -3084,7 +3097,8 @@ moved get the form that states the move (`moveforms.rs`). `refine` writes, for e
 the file with the form, the warning of the pair is closed, and no new warning is open. The
 better forms of the notes come before the forms of a move (see "The bound of a refine run");
 a form whose edits overlap a proved form, or whose warning a proved form closes, gets no trial. `refine` prints one line
-for each written form (`refine: the form of a move (KIND) closes the warning at P (old Q)`).
+for each written form (`refine: the form of a move (KIND) closes the warning at P (old Q)`,
+`refine: the better form of a note (pasted code, intent line N)`).
 
 - **A node** (`remove { X }` and `add { Y } before { A }` with no inner block): one `move { X }
   to before { A }` in place of the two. It goes after the outer statement of the writer (the

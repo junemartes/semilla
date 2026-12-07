@@ -9,6 +9,9 @@
 //!   is code that stays: the form keeps it with the named hole `$keepN` on the two sides.
 //! - The hole goes at the place of the code in the text of the statement: the tokens of the
 //!   node occur exactly one time in OLD and one time in NEW. Else the node gets no hole.
+//! - A named hole stands for whole nodes. Two holes with no written token between them are one
+//!   hole when their two parts together are one whole node of the two trees. Else the statement
+//!   gets no form: a reader cannot see that one node of two holes stays.
 //! - `refine` PROVES each form with a trial (see [`Checker::proved_forms`]): the file with the
 //!   form is accepted, and the form states each token that the statement changes. The check
 //!   makes no trial: it is a fixed function of the two trees and the intent file.
@@ -19,6 +22,7 @@ use crate::coarse::Checker;
 use crate::convert::{Form, Proof};
 use crate::holes::Local;
 use crate::intent::{Entry, Op, Stmt};
+use crate::lex::Class;
 use crate::mapcount::Sides;
 use crate::notes::{Note, NoteRule, Notes};
 use crate::refine::Refine;
@@ -29,8 +33,8 @@ use crate::stmttokens::{At, StmtTokens};
 /// The least count of tokens of a whole node of kept code that gets a named hole.
 const KEPT_NODE: usize = 5;
 
-/// The line of a note of the check whose better form `refine` tries.
-pub(crate) const REFINE_LINE: &str = "`refine` writes the better form when the check accepts it";
+/// The line of a note of the check whose statement has a form that `refine` tries.
+pub(crate) const REFINE_LINE: &str = "run `refine` to try the form";
 
 /// The default bound of one run of `refine`: a count of the applies of the intent file in all
 /// its rounds, so the result is the same on each run (see "The bound of a refine run" in
@@ -49,11 +53,17 @@ pub(crate) struct Kept {
     pub(crate) form: Form,
 }
 
-/// A whole node of kept code: its token texts and a short text of it.
+/// A whole node of kept code: its token texts, a short text of it, and the file and the first
+/// token of it in the old tree.
 struct Node {
     texts: Vec<String>,
     shown: String,
+    at: (String, usize),
 }
+
+/// The place of a named hole: the first token of its node in OLD and in NEW of the text of the
+/// statement, and the node.
+type Place = (usize, usize, Node);
 
 /// One side of the text of a statement: its tokens in the order of the text.
 struct Written<'s> {
@@ -70,6 +80,17 @@ impl Written<'_> {
         let mut found = (lo..hi.saturating_sub(texts.len() - 1)).filter(|at| (0..texts.len()).all(|k| toks[at + k].text == texts[k]));
         let first = found.next()?;
         found.next().is_none().then_some(first)
+    }
+
+    /// True when a hole of the text (`$x`, `$..x`, `…`) is directly before or after the `len`
+    /// tokens from `at`, with no written token between them.
+    fn by_hole(&self, at: usize, len: usize) -> bool {
+        let toks = &self.src.tokens.toks;
+        let text = |i: Option<usize>| i.and_then(|i| toks.get(i)).map_or("", |tok| tok.text.as_str());
+        let name = at.checked_sub(1).and_then(|i| toks.get(i)).is_some_and(|tok| tok.class == Class::Ident);
+        let dollar = text(at.checked_sub(2)) == "$" || (text(at.checked_sub(2)) == ".." && text(at.checked_sub(3)) == "$");
+        let before = text(at.checked_sub(1)) == "…" || (name && dollar);
+        before || matches!(text(Some(at + len)), "$" | "…")
     }
 }
 
@@ -112,6 +133,7 @@ impl StmtTokens<'_> {
             .map(|(at, end)| Node {
                 texts: texts(at, end),
                 shown: old.tokens.short(at, end, 12),
+                at: (file.clone(), at),
             })
             .collect()
     }
@@ -161,7 +183,7 @@ impl StmtTokens<'_> {
             },
         );
         let mut used: BTreeSet<usize> = BTreeSet::new();
-        let places: Vec<(usize, usize, Node)> = self
+        let places: Vec<Place> = self
             .kept_nodes(sides)
             .into_iter()
             .filter_map(|node| Some((written.0.once(&node.texts)?, written.1.once(&node.texts)?, node)))
@@ -174,6 +196,7 @@ impl StmtTokens<'_> {
                 free
             })
             .collect();
+        let places = self.whole_holes(places, (&written, &StmtTokens::runs(sides.1)))?;
         let shown = places.first()?.2.shown.clone();
         let names = (1..).map(|k| format!("$keep{k}")).filter(|name| !text.contains(name.as_str()));
         let mut cuts: Vec<(usize, usize, String)> = places
@@ -193,6 +216,49 @@ impl StmtTokens<'_> {
             .fold(text.to_string(), |form, (lo, hi, name)| format!("{}{name}{}", &form[..*lo], &form[*hi..]));
         let tokens = places.iter().map(|(_, _, node)| node.texts.len()).sum();
         Some(((stmt.span, self.refine_layout(stmt.span.0, &form)), tokens, shown))
+    }
+
+    /// The places of the named holes of a form, in the order of OLD, with each two holes that
+    /// have no written token between them in OLD joined into one hole. `None` when a join is no
+    /// whole node (see [`StmtTokens::join`]), when two holes have no written token between
+    /// them in NEW only, or when a hole has no written token between it and a hole of the text:
+    /// a named hole stands for whole nodes, so the form is not written.
+    fn whole_holes(&self, places: Vec<Place>, (written, made): (&(Written, Written), &[Vec<&At>])) -> Option<Vec<Place>> {
+        let mut places = places;
+        places.sort_by_key(|(a, _, _)| *a);
+        let joined = places.into_iter().try_fold(Vec::new(), |mut out: Vec<Place>, place| {
+            match out.pop() {
+                Some(last) if last.0 + last.2.texts.len() == place.0 => out.push(self.join(last, place, made)?),
+                Some(last) => out.extend([last, place]),
+                None => out.push(place),
+            }
+            Some(out)
+        })?;
+        let mut news: Vec<(usize, usize)> = joined.iter().map(|(_, b, node)| (*b, node.texts.len())).collect();
+        news.sort_unstable();
+        let apart = news.windows(2).all(|pair| pair[0].0 + pair[0].1 != pair[1].0);
+        let alone = (joined.iter()).all(|(a, b, node)| !written.0.by_hole(*a, node.texts.len()) && !written.1.by_hole(*b, node.texts.len()));
+        (apart && alone).then_some(joined)
+    }
+
+    /// One hole for two holes that follow each other in OLD of the text of the statement: the
+    /// two follow each other in NEW too, the two nodes follow each other in the old tree and
+    /// make one whole node there, and their texts are one whole node of the made tokens.
+    fn join(&self, (a, b, first): Place, (_, next_b, next): Place, made: &[Vec<&At>]) -> Option<Place> {
+        let old = self.source(true, &first.at.0)?;
+        let (lo, len) = (first.at.1, first.texts.len());
+        let end = lo + len + next.texts.len();
+        let texts: Vec<String> = first.texts.iter().chain(&next.texts).cloned().collect();
+        let follows = next.at.0 == first.at.0 && next.at.1 == lo + len && next_b == b + len;
+        let whole = follows && old.nodes_at(lo).iter().any(|(hi, _)| *hi == end) && self.made_node(made, &texts);
+        whole.then(|| {
+            let node = Node {
+                texts,
+                shown: old.tokens.short(lo, end, 12),
+                at: first.at,
+            };
+            (a, b, node)
+        })
     }
 
     /// The text of a statement at byte `at` of the intent file in the layout that
@@ -283,10 +349,14 @@ impl Checker<'_> {
             .map(|(_, form)| form.as_str())
             .find(|form| !form.is_empty())
             .unwrap_or_default();
+        // The proved form takes the place of the line that says that `refine` tries it.
+        let text = note
+            .text
+            .strip_suffix(REFINE_LINE)
+            .map_or(note.text.as_str(), |text| text.trim_end_matches("; "));
         Note {
             text: format!(
-                "{}; the form (the check accepts it; `refine` writes it, and removes the other statements of the group):\n{}",
-                note.text,
+                "{text}; the form (the check accepts it; `refine` writes it, and removes the other statements of the group):\n{}",
                 crate::coarse::Finer::indent(shown)
             ),
             forms: note.trial.clone(),
@@ -298,8 +368,9 @@ impl Checker<'_> {
 impl Notes<'_> {
     /// The notes `all` with the trial form of each statement of `kept`. With `proved` (the
     /// check accepts each form), a note "pasted code" of the statement gets the form, and a
-    /// statement with no such note gets one with the form. Else a statement with no such note
-    /// gets one that names the code that stays, with no form.
+    /// statement with no such note gets one with the form. Else the note of the statement says
+    /// that `refine` tries the form, with no form: a statement with no such note gets one that
+    /// names the code that stays.
     pub(crate) fn with_kept(&self, all: Vec<Note>, (kept, proved): (&[Kept], bool)) -> Vec<Note> {
         let mut all = all;
         for found in kept {
@@ -309,9 +380,7 @@ impl Notes<'_> {
                 .iter_mut()
                 .find(|note| note.rule == NoteRule::Pasted && note.statement == Some(found.stmt));
             if let Some(note) = pasted {
-                if proved {
-                    note.text = format!("{}; {line}", note.text);
-                }
+                note.text = format!("{}; {line}", note.text);
                 note.forms = forms;
             } else {
                 let text = format!(

@@ -73,7 +73,8 @@ impl Notes<'_> {
     /// `remove`, `replace`, `rewrite`, `move`, `wrap`; not a statement that names an item by its
     /// kind and name) and have one shape after each name and each literal becomes a hole, with
     /// at least `SHAPE_TOKENS` other tokens and no `…` in its first pattern. One `rewrite` with
-    /// holes can say them.
+    /// holes can say a group of `replace` and `rewrite` statements; the note of a different
+    /// group shows the shape.
     pub(crate) fn one_shape(&self) -> Vec<Note> {
         let pattern = |op: &Op| {
             matches!(
@@ -134,14 +135,24 @@ impl Notes<'_> {
             String::new()
         };
         let shown = text.0.trim_end().to_string();
+        let trial = self.shape_trial(group, &shown);
+        // The note shows the form that `refine` tries, else the shape by the kind of its
+        // statements: only a group of `replace` and `rewrite` statements has one statement form.
+        let (form, refine) = match trial.first() {
+            Some((_, rewrite)) => (
+                format!("one `rewrite` with holes can say them: `{rewrite}`"),
+                format!("; {}", crate::keptforms::REFINE_LINE),
+            ),
+            None => (format!("`{shown}`"), String::new()),
+        };
         let text = format!(
-            "{} statements of this step (intent lines {}) have one shape: one `rewrite` with holes can say them: `{shown}`; the sites{many}: {}; `refine` writes the better form when the check accepts it",
+            "{} statements of this step (intent lines {}) have one shape: {form}; the sites{many}: {}{refine}",
             group.len(),
             lines.join(", "),
             sites.join(", ")
         );
         let mut note = self.note(NoteRule::OneShape, *first, text);
-        note.trial = self.shape_trial(group, &shown);
+        note.trial = trial;
         note
     }
 
