@@ -5,26 +5,10 @@ use std::collections::BTreeMap;
 
 use crate::files::Files;
 use crate::mapping::Mapping;
-use crate::tests_mapping::Trees;
 use crate::tests_part16::view_lines;
 
 const ASSERTS_OLD: &str = "fn f(out: &str) {\n    let a = 1;\n    assert!(out.contains(\"a\"), \"{out}\");\n    assert!(out.contains(\"b\"), \"{out}\");\n    assert!(\n        out.contains(\"d\"),\n        \"{out}\"\n    );\n    assert!(\n        out.contains(\"e\"),\n        \"{out}\"\n    );\n    let z = 2;\n}\n";
 const ASSERTS_NEW: &str = "fn f(out: &str) {\n    let a = 1;\n    assert!(\n        out.contains(\"A\"),\n        \"{out}\"\n    );\n    assert!(\n        out.contains(\"B\"),\n        \"{out}\"\n    );\n    // c\n    assert!(\n        out.contains(\"C\"),\n        \"{out}\"\n    );\n    let z = 3;\n}\n";
-
-/// A group whose NEW is read from the new tree, inside a function that a second statement
-/// changes: the diff of the function and the diff of the group align the equal lines
-/// `"{out}"` and `);` in two ways.
-#[test]
-fn a_line_that_a_statement_writes_is_never_kept_with_a_line_that_a_statement_removes() {
-    let intent = "in fn f {\n    replace { assert!(out.contains(\"a\"), \"{out}\"); assert!(out.contains(\"b\"), \"{out}\"); assert!(out.contains(\"d\"), \"{out}\"); assert!(out.contains(\"e\"), \"{out}\"); } => { assert!(out.contains(\"A\"), \"{out}\"); assert!(out.contains(\"B\"), \"{out}\"); // c\n    assert!(out.contains(\"C\"), \"{out}\"); }\n    replace { 2 } => { 3 }\n}";
-    let lines = view_lines(ASSERTS_OLD, ASSERTS_NEW, intent);
-    assert!(lines.contains("view lines: complete (5 old, 8 new)"), "{lines}");
-    // Control: with no second statement, the two diffs are one diff.
-    let new = ASSERTS_NEW.replace("let z = 3;", "let z = 2;");
-    let intent = "in fn f {\n    replace { assert!(out.contains(\"a\"), \"{out}\"); assert!(out.contains(\"b\"), \"{out}\"); assert!(out.contains(\"d\"), \"{out}\"); assert!(out.contains(\"e\"), \"{out}\"); } => { assert!(out.contains(\"A\"), \"{out}\"); assert!(out.contains(\"B\"), \"{out}\"); // c\n    assert!(out.contains(\"C\"), \"{out}\"); }\n}";
-    let lines = view_lines(ASSERTS_OLD, &new, intent);
-    assert!(lines.contains("view lines: complete ("), "{lines}");
-}
 
 /// A line whose tokens a hole keeps stays one line with its old line.
 #[test]
@@ -85,31 +69,6 @@ fn a_comment_line_of_a_removed_file_is_a_line_of_the_text_diff() {
     assert!(lines.contains("extra new src/lib.rs:"), "{lines}");
 }
 
-#[test]
-fn a_plain_comment_above_old_code_that_moves_moves_with_it() {
-    let old = "struct S;\n\nimpl S {\n    fn b(&self) -> u8 {\n        self.c()\n    }\n\n    fn c(&self) -> u8 {\n        let a = g();\n        // note\n        x(a);\n        a\n    }\n}\n";
-    let new = "struct S;\n\nimpl S {\n    fn b(&self) -> u8 {\n        let a = g();\n        // note\n        x(a);\n        a\n    }\n}\n";
-    let trees = Trees::of(old, new);
-    let review = trees
-        .mapping("inline fn c in impl { S } into { self.c() }")
-        .check()
-        .review()
-        .unwrap_or_default();
-    assert!(
-        review.contains("… 4 lines, moved to src/lib.rs:5-8 …") && !review.contains("// note"),
-        "{review}"
-    );
-    // Control: a comment above code that the statement removes is a removed line.
-    let new = "struct S;\n\nimpl S {\n    fn b(&self) -> u8 {\n        let a = g();\n        a\n    }\n}\n";
-    let trees = Trees::of(old, new);
-    let review = trees
-        .mapping("inline fn c in impl { S } into { self.c() } { remove { x(a); } }")
-        .check()
-        .review()
-        .unwrap_or_default();
-    assert!(review.contains("// note"), "{review}");
-}
-
 /// Two files: `a.rs` that a true statement changes, and `b.rs` whose statement is false.
 fn part_trees() -> (Files, Files) {
     let files = |list: &[(&str, &str)]| {
@@ -129,30 +88,6 @@ fn part_trees() -> (Files, Files) {
             ("b.rs", "fn g() { h(); }\n"),
         ]),
     )
-}
-
-#[test]
-fn pairs_and_review_show_each_file_whose_result_equals_the_new_file() {
-    let (old, new) = part_trees();
-    let verdict = Mapping {
-        old: &old,
-        new: &new,
-        text: "in fn f { replace { 1 } => { 2 } } in fn g { add { j(); } }",
-    }
-    .check();
-    assert!(!verdict.accepted() && verdict.review().is_none());
-    let (review, left) = verdict.part_review().unwrap_or_default();
-    assert!(review.contains("+    7  2") && left == ["b.rs".to_string()], "{review}");
-    let (pairs, _) = verdict.part_pairs_text().unwrap_or_default();
-    assert!(pairs.contains("changed a.rs:7 fn f > expr `1` -> a.rs:7 fn f > expr `2` by 1"), "{pairs}");
-    // Control: an accepted file has no part view.
-    let verdict = Mapping {
-        old: &old,
-        new: &new,
-        text: "in fn f { replace { 1 } => { 2 } } in fn g { add { h(); } }",
-    }
-    .check();
-    assert!(verdict.accepted() && verdict.part_review().is_none());
 }
 
 #[test]

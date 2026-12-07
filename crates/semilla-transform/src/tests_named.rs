@@ -129,7 +129,8 @@ impl Viewed<'_> {
             new: self.new,
             warnings: &[],
         };
-        let lines = crate::viewcover::Cover { review: &review }.lines();
-        assert!(lines.complete() && lines.statements_complete(), "{}\n{}", lines.text(), review.text());
+        let input = crate::viewdiff::DiffInput::new((self.old, self.new), (&pairs.map.old, &pairs.map.new));
+        let diff = input.check(&review.data(crate::ViewFold::default()));
+        assert!(diff.complete(), "{}\n{}", diff.text(), review.text());
     }
 }

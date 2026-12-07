@@ -57,6 +57,8 @@ pub(crate) struct Local {
     /// The old and the new token of each place of a site where the local diff changes exactly
     /// one token to one token.
     pub(crate) swaps: Vec<(At, At)>,
+    /// The old and the new token of each pair of the local diff of each site.
+    pub(crate) links: Vec<(At, At)>,
 }
 
 /// A hole of one side of a site of a statement with two sides that holds code that goes or
@@ -84,27 +86,21 @@ pub struct HoleOverChange {
     pub text: String,
 }
 
-/// The CONTEXT of the statements of an accepted file: the one source of the tokens that a
-/// statement writes on its two sides with equal text at its place (see "The places of the view
-/// lines" in `README.md`). The changed tokens of a statement are the tokens that it removes or
-/// makes minus its context. The view, the properties of the view lines, and the `map:` line
-/// read it.
+/// The CONTEXT of the statements of an accepted file: the pairs of tokens that a statement
+/// writes on its two sides with equal text at its place. The lines of the view keep such a
+/// pair (see "The lines of the view" in `README.md`).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Context {
-    /// The tokens that the local diff of their statement pairs: true for an old token.
-    pub(crate) tokens: BTreeSet<(bool, At)>,
-    /// The old and the new token of each place where the local diff of a statement changes
-    /// exactly one token to one token.
-    pub(crate) swaps: Vec<(At, At)>,
+    /// The old and the new token of each pair of the local diffs.
+    pub(crate) links: Vec<(At, At)>,
 }
 
 impl StmtTokens<'_> {
     /// The context of each statement, from the local diffs.
     pub(crate) fn context(&self) -> Context {
         let locals = self.locals(&self.sides());
-        let tokens = locals.iter().flat_map(|local| local.paired.iter().cloned()).collect();
-        let swaps = locals.into_iter().flat_map(|local| local.swaps).collect();
-        Context { tokens, swaps }
+        let links = locals.iter().flat_map(|local| local.links.iter().cloned()).collect();
+        Context { links }
     }
 
     /// The local diffs of each statement, in the order of the intent file.
@@ -236,6 +232,9 @@ impl StmtTokens<'_> {
             local.changed.extend(site.unpaired());
             local.paired.extend(site.paired());
             local.swaps.extend(site.swaps());
+            local
+                .links
+                .extend(site.pairs.iter().map(|(n, o)| (site.old[*o].clone(), site.new[*n].clone())));
             site.add_to(&mut local);
         }
         if let Some(kind) = sided {

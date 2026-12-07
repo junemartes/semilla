@@ -29,18 +29,6 @@ fn changed_by(pair: &Pair, number: usize) -> bool {
     pair.own && pair.statements.iter().any(|statement| statement.number == number)
 }
 
-/// A struct that gets a field, and an enum that loses a variant, is changed by the statement.
-/// The view still shows a new block and a removed block: the `,` goes with its element.
-#[test]
-fn a_struct_that_gets_a_field_and_an_enum_that_loses_a_variant_are_changed() {
-    let old = "#[derive(Clone)]\npub struct Point {\n    pub x: i32,\n}\npub enum E {\n    A,\n    B,\n}\n";
-    let new = "#[derive(Clone)]\npub struct Point {\n    pub x: i32,\n    pub y: i32,\n}\npub enum E {\n    A,\n}\n";
-    let (list, view) = pairs(old, new, "add { pub y: i32 }\nremove { B, }\n");
-    assert!(changed_by(find(&list, "struct Point"), 1), "{list:#?}");
-    assert!(changed_by(find(&list, "enum E"), 2), "{list:#?}");
-    assert!(view.contains("(new 1)") && view.contains("(removed 1)"), "{view}");
-}
-
 /// The rule reads the elements, not a separator: a trait that gets an item (a list with no
 /// separator) is changed by the statement. An impl only groups its items, and a block that gets
 /// a statement is a list of code: their holders only hold the changed pairs.

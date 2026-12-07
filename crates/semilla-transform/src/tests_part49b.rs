@@ -73,15 +73,6 @@ pub(crate) fn under(view: &str, stmt: usize) -> String {
     lines[start.min(lines.len())..end].join("\n")
 }
 
-#[test]
-fn lines_that_move_out_of_a_pair_do_not_print_as_removed_under_a_parameter_remove() {
-    let lib = Lib::of(OLD_EXTRACT, NEW_EXTRACT);
-    let view = lib.view(INTENT_EXTRACT, ViewFold::default());
-    let first = under(&view, 1);
-    assert!(!first.contains(".files"), "{first}\n---\n{view}");
-    assert!(first.contains("moved to"), "{first}\n---\n{view}");
-}
-
 /// A run that moves into a new function, and a `let` that a second `move` carries into the
 /// moved run.
 const OLD_TAIL: &str = "struct J;
@@ -128,22 +119,4 @@ fn a_move_into_code_that_a_different_statement_shows_prints_its_moved_lines() {
     let last = under(&view, 3);
     assert!(last.contains("moved src/lib.rs:6 "), "{last}\n---\n{view}");
     assert!(last.contains("let count = |k: u8| k + 1;"), "{last}\n---\n{view}");
-}
-
-/// A comment statement and a `replace` whose unit holds the comment line: each prints the line
-/// that it changes, and no line that only the other changes.
-#[test]
-fn each_statement_prints_the_lines_that_it_changes_and_no_other_changed_line() {
-    let lib = Lib::of("fn a() {\n    // one\n    f(1);\n}\n", "fn a() {\n    // two\n    let y = g(2);\n}\n");
-    let verdict = lib
-        .verdict(
-            "comment \"one\" => \"// two\"\nreplace { f(1); } => { let y = g(2); }\n",
-            ViewFold::default(),
-        )
-        .0;
-    let places = verdict.view_places().unwrap_or_default();
-    assert!(places.complete(), "{}", places.text());
-    let view = verdict.review().unwrap_or_default();
-    assert!(under(&view, 1).contains("-    2  // one"), "{view}");
-    assert!(!under(&view, 2).contains("// one"), "{view}");
 }

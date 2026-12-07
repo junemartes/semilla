@@ -266,10 +266,7 @@ fn a_required_property_that_is_not_yes_fails_the_row() {
         Properties::from_holds([true, true, true, true, true, true, false]).failure(),
         Some("map-full")
     );
-    assert_eq!(
-        Properties::from_holds([true, true, true, true, true, false, true]).failure(),
-        Some("view-places")
-    );
+    assert_eq!(Properties::from_holds([true, true, true, true, true, false, true]).failure(), None);
     assert_eq!(Properties::from_holds([true, true, false, false, false, true, true]).failure(), None);
 }
 

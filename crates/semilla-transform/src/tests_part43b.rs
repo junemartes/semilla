@@ -128,27 +128,6 @@ fn a_short_path_fits_no_longer_path_in_a_macro_input() {
     assert!(accepted, "{report}");
 }
 
-/// A statement before the statement that prints its line (`View::see_later`): the comment line
-/// above a statement that a later `replace` writes into a statement of a different kind is in
-/// the unit of the `replace`, so the line prints under the `replace`, and the `comment` prints the
-/// line that it changes with its sign and no `see` line.
-#[test]
-fn a_statement_before_the_statement_that_prints_its_line_says_where_it_prints() {
-    let old = "fn a() {\n    // one\n    f(1);\n}\n";
-    let new = "fn a() {\n    // two\n    let y = g(2);\n}\n";
-    let lib = crate::tests_view37::Lib::of(old, new);
-    let intent = "comment \"one\" => \"// two\"\nreplace { f(1); } => { let y = g(2); }\n";
-    let view = lib.view(intent, crate::viewfold::ViewFold::Removed);
-    assert!(
-        view.contains("[1] comment \"one\" => \"// two\"\n    src/lib.rs:2 -> 2\n    -    2  // one\n    +    2  // two\n[2]"),
-        "{view}"
-    );
-    assert!(
-        view.contains("         2  // two\n    -    3  «f»(«1»);\n    +    3  «let y = g»(«2»);\n"),
-        "{view}"
-    );
-}
-
 /// Semilla does not know the grammar of a macro: a site in a macro input is a site, the answer
 /// names the sites in macro inputs apart, and `except in` a local scope leaves one out. Here
 /// the quoted tokens of `quote!` stay, and `f(1)` of `format!` changes.

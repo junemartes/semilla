@@ -450,12 +450,14 @@ impl Verdict<'_> {
         self.view().map(|review| crate::viewcover::Cover { review: &review }.lines())
     }
 
-    /// The three properties of the places of the view lines, when the result equals the new
-    /// tree (see [`ViewPlaces`]).
+    /// The two checks of the review view against a plain line diff and of its marks, when the
+    /// result equals the new tree (see [`crate::ViewDiff`]).
     #[must_use]
-    pub fn view_places(&self) -> Option<crate::ViewPlaces> {
-        self.view()
-            .map(|review| crate::ViewPlaces::of((review.pairs, &review.context()), &review.data(crate::viewfold::ViewFold::default())))
+    pub fn view_diff(&self) -> Option<crate::ViewDiff> {
+        self.view().map(|review| {
+            let input = crate::viewdiff::DiffInput::new((review.old, review.new), (&review.pairs.map.old, &review.pairs.map.new));
+            input.check(&review.data(crate::viewfold::ViewFold::default()))
+        })
     }
 
     /// The frame of the review view, when the result equals the new tree: its head (the counts

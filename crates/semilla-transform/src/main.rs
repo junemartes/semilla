@@ -460,8 +460,8 @@ impl Command {
             return false;
         };
         print!("{}", lines.text());
-        if let Some(places) = verdict.view_places() {
-            print!("{}", places.text());
+        if let Some(diff) = verdict.view_diff() {
+            print!("{}", diff.text());
         }
         lines.complete()
     }

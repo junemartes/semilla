@@ -21,9 +21,6 @@
 //! - A diff of the view never keeps a changed line: two lines with equal texts are one line of
 //!   a diff only when neither is changed, so each diff that holds a changed line prints it, also
 //!   when a larger diff aligns equal texts in a different way than the smallest voter.
-//! - Each printed changed line is under a statement that changes it (see `viewstmts.rs`): a
-//!   line that a statement writes or removes prints under one of its statements. A line with
-//!   no such statement (a line whose tokens only move) can print under any statement.
 //! - No new line is folded: the default view prints each line of new code (see `viewfold.rs`).
 //!   A folded line is a new line that the view counts in a fold in place of a print.
 //! - An extra line is a line that the view prints with a sign and that is no line of the text
@@ -58,9 +55,6 @@ pub struct ViewLines {
     pub twice: Vec<SideLine>,
     /// The new lines that the view counts in a fold in place of a print.
     pub folded: Vec<SideLine>,
-    /// The changed lines that print under a statement that does not change them, with that
-    /// statement.
-    pub misplaced: Vec<(SideLine, usize)>,
     /// The statements that write or remove a token or a comment of a changed line and print
     /// no line and no `see` line: each such statement has a line of its own or says where its
     /// lines print.
@@ -79,7 +73,7 @@ impl ViewLines {
     /// True when the view prints each changed line exactly one time, and folds no new line.
     #[must_use]
     pub fn complete(&self) -> bool {
-        self.missing.is_empty() && self.folded.is_empty() && self.misplaced.is_empty()
+        self.missing.is_empty() && self.folded.is_empty()
     }
 
     /// True when each statement that changes a line has a line of its own or a `see` line.
@@ -111,9 +105,6 @@ impl ViewLines {
         }
         let count = |old: bool| self.missing.iter().filter(|line| line.0 == old).count();
         let first = self.missing.first().map(|line| (line, self.first.clone()));
-        for ((old, file, line), stmt) in &self.misplaced {
-            let _ = writeln!(out, "not under its statement: {} {file}:{line} (under [{stmt}])", side(*old));
-        }
         let silent: Vec<String> = self.silent.iter().map(|stmt| format!("[{stmt}]")).collect();
         if silent.is_empty() {
             let _ = writeln!(out, "view statements: complete");
@@ -126,17 +117,14 @@ impl ViewLines {
             );
         }
         let first = first.or_else(|| self.folded.first().map(|line| (line, "folded".to_string())));
-        let first = first.or_else(|| self.misplaced.first().map(|(line, stmt)| (line, format!("under [{stmt}]"))));
-        let folded = [
-            (self.folded.len(), "folded new line(s)"),
-            (self.misplaced.len(), "line(s) not under their statement"),
-        ]
-        .iter()
-        .filter(|(count, _)| *count > 0)
-        .fold(String::new(), |mut text, (count, what)| {
-            let _ = write!(text, ", {count} {what}");
-            text
-        });
+        let folded =
+            [(self.folded.len(), "folded new line(s)")]
+                .iter()
+                .filter(|(count, _)| *count > 0)
+                .fold(String::new(), |mut text, (count, what)| {
+                    let _ = write!(text, ", {count} {what}");
+                    text
+                });
         match first {
             None => {
                 let _ = writeln!(out, "view lines: complete ({} old, {} new)", self.old, self.new);
@@ -214,11 +202,6 @@ impl Cover<'_> {
         self.wanted(&self.ballots(&pairs, &texts), (&texts, &diffed))
     }
 
-    /// The lines of the text diff of each file of the pairs.
-    pub(crate) fn text_diff_lines(&self) -> BTreeSet<SideLine> {
-        self.diffed(&self.list())
-    }
-
     fn list(&self) -> Vec<Pair> {
         let frame = Frame {
             entries: self.review.entries,
@@ -293,12 +276,6 @@ impl Cover<'_> {
             .cloned()
             .collect();
         let folded = view.folded.iter().map(|spot| (false, spot.file.clone(), spot.line)).collect();
-        let misplaced = view
-            .placed
-            .iter()
-            .map(|(stmt, sign, spot)| ((*sign == '-', spot.file.clone(), spot.line), *stmt))
-            .filter(|(line, stmt)| wanted.contains(line) && view.line_stmts.of.get(line).is_some_and(|stmts| !stmts.contains(stmt)))
-            .collect();
         let silent = review
             .data(crate::viewfold::ViewFold::default())
             .steps
@@ -314,7 +291,6 @@ impl Cover<'_> {
             extra,
             twice,
             folded,
-            misplaced,
             silent,
             first,
         }

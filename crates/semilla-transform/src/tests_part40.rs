@@ -2,7 +2,6 @@
 //! several statements on one line.
 
 use crate::tests_view37::Lib;
-use crate::viewdata::{LineSide, PlaceKind, ReviewLine};
 use crate::viewfold::ViewFold;
 
 /// The text of the review is the print of its data, in each fold mode.
@@ -17,50 +16,6 @@ fn the_text_of_the_review_is_the_print_of_its_data() {
         let (verdict, view) = lib.verdict(intent, fold);
         assert_eq!(verdict.review_data(fold).unwrap_or_default().text(), view);
     }
-}
-
-/// Each line of the data carries its side, its file, its number, its text, and its marks; a
-/// later statement of the line has a `see` line with its target.
-#[test]
-fn a_line_of_the_data_carries_its_side_number_and_marks() {
-    let lib = Lib::of(
-        "fn a() {\n    let v = f(1, 2);\n    w();\n}\n",
-        "fn a() {\n    let v = g(1, 3);\n    w();\n}\n",
-    );
-    let intent = "step \"s\" {\n    replace { f } => { g }\n    replace { 2 } => { 3 }\n}\n";
-    let (verdict, _) = lib.verdict(intent, ViewFold::Removed);
-    let data = verdict.review_data(ViewFold::Removed).unwrap_or_default();
-    let step = &data.steps[0];
-    assert_eq!(step.text.as_deref(), Some("s"));
-    let [first, second] = step.statements.as_slice() else {
-        panic!("{data:?}");
-    };
-    assert_eq!((first.number, first.counts.as_str()), (1, "changed -1 +1"));
-    assert_eq!(first.head, vec!["replace { f } => { g }".to_string()]);
-    let block = &first.blocks[0];
-    assert_eq!(block.place.as_ref().map(|place| place.kind), Some(PlaceKind::Changed));
-    let added = block
-        .lines
-        .iter()
-        .find(|line| matches!(line, ReviewLine::Code { side: LineSide::New, .. }));
-    assert_eq!(
-        added,
-        Some(&ReviewLine::Code {
-            side: LineSide::New,
-            file: "src/lib.rs".to_string(),
-            line: 2,
-            text: "    let v = g(1, 3);".to_string(),
-            marks: vec![1, 2],
-            changed: vec![(12, 13)],
-        })
-    );
-    let see = second
-        .blocks
-        .iter()
-        .flat_map(|block| &block.lines)
-        .any(|line| matches!(line, ReviewLine::See { .. }));
-    assert!(!see, "{data:?}");
-    assert_eq!(second.counts, "changed -1 +1");
 }
 
 /// Two trees of the files `src/lib.rs` and `src/b.rs` (or the files of `new`).
@@ -115,16 +70,4 @@ fn an_outline_name_is_the_node_that_names_the_item() {
         [("use", "a::b"), ("use", "c::{d, e}"), ("extern crate", "f"), ("macro", "make")],
         "{view}"
     );
-}
-
-/// Controls: a file that is not Rust has no outline; two new functions in an old file print
-/// with the empty line between them and no outline.
-#[test]
-fn a_new_data_file_and_new_functions_have_no_outline() {
-    let trees = files("fn a() {}\n", &[("src/lib.rs", "fn a() {}\n"), ("data.txt", "x\n\ny\n")]);
-    let (view, _) = view_of(&trees, "add file \"data.txt\"\n");
-    assert!(!view.contains("outline:"), "{view}");
-    let trees = files("fn a() {}\n", &[("src/lib.rs", "fn a() {}\n\nfn b() {}\n\nfn c() {}\n")]);
-    let (view, _) = view_of(&trees, "add fn b\nadd fn c\n");
-    assert!(!view.contains("outline:") && view.contains("[1] add fn b  (new 1)"), "{view}");
 }

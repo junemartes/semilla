@@ -8,7 +8,7 @@ use crate::viewfold::ViewFold;
 /// The view of an intent file that the check accepts, with the property of the view places.
 fn checked(lib: &Lib, intent: &str) -> String {
     let (verdict, view) = lib.verdict(intent, ViewFold::default());
-    let places = verdict.view_places().unwrap_or_default();
+    let places = verdict.view_diff().unwrap_or_default();
     assert!(places.complete(), "{}\n{view}", places.text());
     view
 }
@@ -22,38 +22,6 @@ fn a_rewrite_marks_only_the_token_that_changes() {
     let first = under(&view, 1);
     assert!(first.contains("type T = [(u8, bool); «6»];"), "{first}");
     assert!(first.contains("type T = [(u8, bool); «7»];"), "{first}");
-}
-
-const OLD_CHAIN: &str = "fn f(a: A, head: H) -> usize {\n    a.iter()\n        .chain(head)\n        .count()\n}\n";
-
-const NEW_CHAIN: &str = "fn f(a: A, head: H) -> usize {\n    a.iter()\n        .chain(head)\n        .chain(folded)\n        .count()\n}\n";
-
-/// A line that a `replace` writes again with equal text on its two sides is a context line:
-/// it has no sign, and only the new line has a sign.
-#[test]
-fn a_line_that_a_statement_writes_again_with_equal_text_is_context() {
-    let lib = Lib::of(OLD_CHAIN, NEW_CHAIN);
-    let view = checked(&lib, "replace { .chain(head) } => { .chain(head).chain(folded) }\n");
-    let first = under(&view, 1);
-    assert!(!first.contains("-    3"), "{first}");
-    assert!(!first.contains("+    3"), "{first}");
-    assert!(
-        first.contains("+    4  .chain(folded)") || first.contains("+    4      .chain(folded)"),
-        "{first}"
-    );
-}
-
-/// A line that a statement writes as a whole and that keeps a part shows the part that changes.
-#[test]
-fn a_line_that_a_statement_writes_whole_marks_its_changed_part() {
-    let lib = Lib::of(
-        "fn f() {\n    let p = (sides, Free::default());\n}\n",
-        "fn f() {\n    let p = (sides, Free::default(), Vec::new());\n}\n",
-    );
-    let view = checked(&lib, "replace { (sides, Free::default()) } => { (sides, Free::default(), Vec::new()) }\n");
-    let first = under(&view, 1);
-    assert!(first.contains("let p = (sides, Free::default()«, Vec::new()»);"), "{first}");
-    assert!(!first.contains("-    2"), "{first}");
 }
 
 const OLD_ATTR: &str = "macro_rules! table { ($($(#[$m:meta])* $n:ident = $v:expr,)*) => { $($(#[$m])* pub const $n: u32 = $v;)* } }\ntable!(\n    A = 1,\n    B = 2,\n);\n";
@@ -86,47 +54,4 @@ fn the_equal_first_line_of_a_changed_string_is_context() {
     assert!(first.contains("-    3  #[b]") && first.contains("+    3  #[c]"), "{first}");
     assert!(!first.contains("-    2") && !first.contains("+    2"), "{first}");
     assert!(!first.contains('«'), "{first}");
-}
-
-/// An old line with a sign prints at its place in the file: before the context line that a
-/// line of it changes into, and the property of the order reads each block.
-#[test]
-fn an_old_line_prints_before_the_context_line_that_it_changes_into() {
-    let lib = Lib::of("fn f(a: u8, b: u8, c: u8) {}\n", "fn f(a: u8, c: u8) {}\n");
-    let view = checked(&lib, "remove { b: u8 }\n");
-    assert!(
-        view.contains("    -old 1  fn f(a: u8, «b: u8,» c: u8) {}\n     new 1  fn f(a: u8, c: u8) {}\n"),
-        "{view}"
-    );
-    let line = |side, line| crate::ReviewLine::Code {
-        side,
-        file: "src/lib.rs".to_string(),
-        line,
-        text: String::new(),
-        marks: Vec::new(),
-        changed: Vec::new(),
-    };
-    let block = crate::ReviewBlock {
-        indent: 0,
-        place: None,
-        lines: vec![
-            line(crate::LineSide::Old, 26),
-            line(crate::LineSide::Both, 25),
-            line(crate::LineSide::Old, 25),
-        ],
-    };
-    assert_eq!(crate::vieworder::LineOrder::disorder(&block), vec![(true, "src/lib.rs".to_string(), 25)]);
-}
-
-/// The counts of a head are the lines with a sign below it: an `add` of a visibility shows only
-/// the new line, so its head says `changed -0 +1`.
-#[test]
-fn the_counts_of_a_head_are_its_lines_with_a_sign() {
-    let lib = Lib::of(
-        "fn is_zero(n: u8) -> bool {\n    n == 0\n}\n",
-        "pub(crate) fn is_zero(n: u8) -> bool {\n    n == 0\n}\n",
-    );
-    let view = checked(&lib, "add { pub(crate) } before { fn is_zero }\n");
-    assert!(view.contains("(changed -0 +1)"), "{view}");
-    assert!(!under(&view, 1).contains("-    1"), "{view}");
 }

@@ -156,17 +156,6 @@ fn a_type_goes_after_the_equal_first_tokens_of_its_let() {
     assert!(report.contains("add: FALSE: the added node is a part of the list element"), "{report}");
 }
 
-#[test]
-fn a_see_line_names_the_lines_of_its_statement() {
-    let new = "struct T;\n\nimpl T {\n    fn h() -> u8 {\n        0\n    }\n\n    fn g() -> u8 {\n        let a = 1;\n        let b = a + 2;\n        b\n    }\n}\n\nfn f() -> u8 {\n    T::g()\n}\n";
-    let lib = Lib::of("struct T;\n\nfn f() -> u8 {\n    let a = 1;\n    let b = a + 2;\n    b\n}\n", new);
-    let text = step("        add impl { T }\n        move { let a = 1; … b } => { T::g() } to fn g in impl { T }\n");
-    lib.pairs(&text);
-    let view = lib.verdict(&text).review().expect("an accepted file has a view");
-    assert!(view.contains("moved src/lib.rs:4 fn f -> src/lib.rs:9 impl T > fn g\n"), "{view}");
-    assert!(!view.contains("see [1]"), "{view}");
-}
-
 /// The view of a change of one Rust file and of data files, each data file in a step of its own
 /// statement list.
 fn data_view(data: &[&str]) -> String {

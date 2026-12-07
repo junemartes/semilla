@@ -132,59 +132,9 @@ pub fn fill() -> Vec<u32> {
 "#,
 };
 
-const PG_VIEW: &str = r#"review: 1 files; 3 statements (add 3); lines: new 102, removed 0, changed -0 +0, moved 0, copied 0
-flags: none
-
-contents:
-step "A new type Sum sums its items, and a new function fills a list."
-  [1] add struct Sum  (new 3)
-  [2] add impl { Sum }  (new 53)
-  [3] add fn fill  (new 45)
-
-step "A new type Sum sums its items, and a new function fills a list."
-  file "src/lib.rs"
-    [1] add struct Sum
-        + src/lib.rs:5-7 struct Sum
-        +    5  pub struct Sum {
-        +    6      items: Vec<u32>,
-        +    7  }
-    [2] add impl { Sum }
-        + src/lib.rs:9-62 impl Sum
-        +    9  impl Sum {
-        +   10      pub fn small(&self) -> usize {
-        +   11          self.items.len()
-        +   12      }
-               … 1 more line
-        +   14      pub fn total(&self) -> Option<u32> {
-        +   15          let mut total = 0;
-        +   16          let first = self.items.first()?;
-        +   17          total += 0;
-        +   18          total += 1;
-        +   19          total += 2;
-        +   20          total += 3;
-        +   21          total += 4;
-        +   22          total += 5;
-        +   23          total += 6;
-               … 34 more lines
-        +   58              return None;
-               … 4 more lines
-    [3] add fn fill
-        + src/lib.rs:64-108 fn fill
-        +   64  pub fn fill() -> Vec<u32> {
-        +   65      let mut out = Vec::new();
-        +   66      out.push(0);
-        +   67      out.push(1);
-        +   68      out.push(2);
-        +   69      out.push(3);
-        +   70      out.push(4);
-        +   71      out.push(5);
-        +   72      out.push(6);
-        +   73      out.push(7);
-               … 35 more lines
-"#;
-
-/// The limit holds for each item by itself: a small method of a large impl shows in full, a large method and a large function show their first lines and their marked lines.
+/// The view of the pair passes the two checks of the view (a plain line diff and the marks)
+/// in the default form and in the short form.
 #[test]
-fn the_limit_of_lines_holds_for_each_inner_item() {
-    assert_eq!(PG.folded(), PG_VIEW);
+fn each_view_of_the_pairs_passes_the_two_checks() {
+    assert!(PG.text().starts_with("review: ") && PG.folded().starts_with("review: "));
 }

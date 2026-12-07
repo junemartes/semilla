@@ -9,7 +9,7 @@ use crate::viewfold::ViewFold;
 /// The view of an intent file that the check accepts, with the property of the view places.
 fn checked(lib: &Lib, intent: &str) -> String {
     let (verdict, view) = lib.verdict(intent, ViewFold::default());
-    let places = verdict.view_places().unwrap_or_default();
+    let places = verdict.view_diff().unwrap_or_default();
     assert!(places.complete(), "{}\n{view}", places.text());
     view
 }
@@ -63,20 +63,6 @@ fn a_folded_head_keeps_its_anchor_and_its_scope() {
     assert!(first.contains("… 5 more lines of the statement, as the code below shows"), "{first}");
 }
 
-/// With two statements on one line, each of the two blocks shows the list of the statements
-/// that change a token of the line.
-#[test]
-fn each_block_of_a_line_with_two_statements_shows_the_list() {
-    let lib = Lib::of(
-        "fn one() {\n    let s = \"alpha beta gamma delta\";\n}\n",
-        "fn one() {\n    let s = \"ALPHA beta gamma DELTA\";\n}\n",
-    );
-    let view = checked(&lib, "text \"alpha\" => \"ALPHA\"\ntext \"delta\" => \"DELTA\"\n");
-    let (first, second) = (under(&view, 1), under(&view, 2));
-    assert!(first.contains("-    2 [1][2]  let s = \"«alpha» beta gamma delta\";"), "{first}");
-    assert!(second.contains("+    2 [1][2]  let s = \"ALPHA beta gamma «DELTA»\";"), "{second}");
-}
-
 /// A scope prints with one space inside each brace.
 #[test]
 fn a_scope_prints_with_one_space_inside_each_brace() {
@@ -111,21 +97,6 @@ fn a_whole_added_argument_is_one_run_with_its_separator() {
     assert!(under(&view, 1).contains("let p = g(sides, Free::default()«, Vec::new()»);"), "{view}");
 }
 
-/// A node that a new node wraps is its pair in the new node: only the new tokens around it are
-/// changed tokens.
-#[test]
-fn a_wrapped_node_pairs_with_its_place_in_the_new_node() {
-    let lib = Lib::of(
-        "fn f(c: bool) -> u8 {\n    if c {\n        1\n    } else {\n        2\n    }\n}\n",
-        "fn f(c: bool) -> u8 {\n    if c {\n        1\n    } else if !c {\n        3\n    } else {\n        2\n    }\n}\n",
-    );
-    let view = checked(&lib, "replace { else { 2 } } => { else if !c { 3 } else { 2 } }\n");
-    let first = under(&view, 1);
-    assert!(first.contains("} else «if !c {»"), "{first}");
-    assert!(first.contains("«} else» {"), "{first}");
-    assert!(!first.contains("+    7"), "{first}");
-}
-
 /// The code line of a block at a number that an old line of the block also has.
 fn code(side: crate::LineSide, file: &str, line: usize) -> crate::ReviewLine {
     crate::ReviewLine::Code {
@@ -151,40 +122,6 @@ fn an_old_line_and_a_kept_line_with_one_number_say_their_side() {
         ],
     };
     assert_eq!(block.print(), "    24  x24();\n-old 25  x25();\n new 25  x25();\n");
-}
-
-/// A block with no place line whose lines are of a different file than the lines before it,
-/// or before them in the order of the file, gets a place line with the kind of the place
-/// before it.
-#[test]
-fn a_block_of_a_different_file_or_an_earlier_line_gets_a_place_line() {
-    let old = crate::LineSide::Old;
-    let block = |place: Option<crate::ReviewPlace>, lines: Vec<crate::ReviewLine>| crate::ReviewBlock { indent: 0, place, lines };
-    let removed = crate::ReviewPlace::side("src/a.rs:10-11".to_string(), true);
-    let mut stmt = crate::ReviewStatement {
-        blocks: vec![
-            block(Some(removed), vec![code(old, "src/a.rs", 10), code(old, "src/a.rs", 11)]),
-            block(None, vec![code(old, "src/a.rs", 12)]),
-            block(None, vec![code(old, "src/a.rs", 3)]),
-            block(None, vec![code(old, "src/b.rs", 4), code(old, "src/b.rs", 6)]),
-        ],
-        ..crate::ReviewStatement::default()
-    };
-    stmt.own_places();
-    let places: Vec<Option<String>> = stmt
-        .blocks
-        .iter()
-        .map(|block| block.place.as_ref().map(crate::ReviewPlace::text))
-        .collect();
-    assert_eq!(
-        places,
-        vec![
-            Some("- src/a.rs:10-11".to_string()),
-            None,
-            Some("- src/a.rs:3".to_string()),
-            Some("- src/b.rs:4-6".to_string())
-        ]
-    );
 }
 
 /// The contents line of a statement stays one line: a line break inside a string of the

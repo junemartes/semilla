@@ -173,8 +173,7 @@ derive the finer pairs itself. It does not: the file is the record, so it reject
 
 **`review OLD NEW FILE`** prints the view that a reviewer reads. The intent file is the
 mapping; the view is made from it, one rule for each part (see the headers of `review.rs`,
-`viewtext.rs`, `viewplan.rs`, `viewunit.rs`, `viewfold.rs`, `viewmove.rs`, `viewtable.rs`,
-`viewflags.rs`):
+`viewtext.rs`, `viewplan.rs`, `viewgroups.rs`, `viewbody.rs`, `viewflags.rs`):
 
 - **The head:** the count of files, of statements by kind, and of lines that are new,
   removed, changed (`-` and `+`), moved, and copied; then the list of flags.
@@ -1114,8 +1113,7 @@ Worse, or lost:
   moves with the statement, so each node is a `moved` pair with its image, and an inner
   statement changes it (the old scope is the file or the block, the new scope the block or
   the file). The view prints `mod a;` and the braces as the changed lines and each node as a
-  moved unit (`viewcarry.rs`): in a changed pair, the lines of a moved unit whose other side
-  is outside the other side of the pair print with that unit.
+  moved unit (see "The lines of the view").
 - **A comment that a statement removes is not the comment of an added node.** The rule of part
   18 (an added node under the comment of an old node that stays takes that comment) does not
   apply when a `comment "FROM" => ""` removes that comment: the added node then takes its own
@@ -3032,132 +3030,78 @@ a removal and an addition where the code moved, was copied, or was split.
     `after { … }` for a move into an item; `move { E } => { a } to $a`; a `rename fn` in a
     `file` entry that reaches a call in a different file.
 
-## The places of the view lines
+## The lines of the view
 
-The view writes each changed line one time and counts it there (the property `lines`). The
-review data then places the lines of each statement by the origins of the tokens: the statement
-that removes each old token and comment unit, and the statement that makes each new one.
+The code under each statement of the view follows one definition, from the syntax trees and
+the token map alone (no compiled data). It replaces the rules of the places of the view lines,
+the folds of new and removed nodes, the moved notes, the tables, and the notes of equal places.
 
-### The rules
+### The definition (`viewgroups.rs`, `viewbody.rs`)
 
-- **Moved code** (`viewacross.rs`): a line of a side of a changed pair whose tokens each move
-  across the pair with one `move` or `copy` statement is moved code. The diff of the pair leaves
-  it out and prints one note for each carrier and direction: `… 4 lines, moved to FILE:LINES
-  under [S] …`. A moved or a copied unit with no change on the way that a different statement
-  shows (a new function that holds it, or a fold) prints again under the statement that moves
-  it: `moved OLD -> NEW` and its lines by the rules of a moved unit. The head counts it one time.
-- **Context** (`viewalso.rs`): a line of Rust code with a sign under a statement that removes or
-  makes no token or comment unit of it is context there: a new line prints with no sign, and an
-  old line goes. An empty line and a line of a file that is not Rust keep their sign.
-- **One time under a statement**: under one statement, each line prints one time; a line with
-  a sign wins over a context line of the same line.
-- **Each statement shows its lines**: each statement that removes or makes a token or a comment
-  unit that starts on a line shows the line with its sign and the marks of the statements of the
-  line. A context line of the statement gets the sign; else the line prints in a block at the end
-  of the lines of the statement. The view does not count such a line again, so `lines` and the
-  counts of the head do not change.
+- **A unit**: a token (the characters of one joined operator, `::` or `!=`, are one unit) or a
+  comment unit. A new unit is kept from an old unit, carried by a `move` or a `copy`, made by a
+  statement, or a trailing `,` with no source. An old unit is kept, carried, or removed. Two
+  units that the local diff of a statement pairs (`Context`) are kept.
+- **The same line**: an old line and a new line whose counted units are each kept, in order,
+  from one to the other in one file (one path, or a moved file), with equal texts (white space
+  at the start and the end aside). The
+  pairs form one chain in the order of the two files. An empty line between two same lines
+  pairs in order from each end of its run. In each region between two same lines, the other
+  lines with equal texts on the two sides in one longest common run are the same line too.
+- **Moved code**: a new line whose units are each carried by one statement from one old line
+  with an equal text. A copy keeps its old line.
+- **A group**: the other lines. Two lines are in one group when a unit of the one is kept or
+  carried in the other, when one unit is on both lines, or when the lines of the two groups of
+  one side and file interleave. An empty line joins the group of the line before it, else of
+  the line after it.
+- **Signs**: each line of a group prints with its sign, the old lines first, then the new
+  lines, at the place of the group in the file. A changed line prints its two sides.
+- **Marks**: in a group with old and new lines, the units that are not in the longest chain of
+  kept pairs (of equal text) inside the group. A group of one side has no marks.
+- **The owner**: the statements that remove or make a unit of the group, or carry a unit of
+  it to a line that is not moved code, or change a part of a unit. A group prints one time,
+  under its first owner in the order of the view, with the list of its owners; each other
+  owner gets `see [a]: FILE:LINES`. A group with no owner is LAYOUT: it prints in the part
+  `layout only` at the end of the view, one line `FILE:OLD -> NEW, layout only` for each group,
+  and the head counts its lines.
+- **Context**: at most 2 same lines of the new side before and after a group, up to the next
+  group of the block.
+- **A block**: the groups of one statement in one item of one file, in the order of the file,
+  with a place line whose ranges cover the lines below it. A file of one side only is one block.
+- **Moved code** prints one time, under its statement: `moved OLD -> NEW`, then its lines as
+  kept lines; above 12 lines, the first 3 lines and a fold. No line of moved code has a sign.
+- **Folds**: a run of more than 40 removed lines with no marks prints its first 10 lines and a
+  fold (`review --full` prints each line).
+- **Counts**: the counts of a statement are its lines with a sign by the kind of the place of
+  their block, and its lines of moved code. The head counts each line one time, with layout.
 
-- **The changed tokens of a statement** (`holes.rs`, `Context`): the local diff of each site
-  of a statement pairs the tokens that it writes on its two sides with equal text at their
-  place: they are the CONTEXT of the statement. The changed tokens of a statement are the tokens
-  that it removes or makes minus its context. `Context` is the one source: the origins of the
-  view lines, the properties below, and the counts of the `map:` line read it. A token over more
-  than one line that a statement changes to one token (a string) keeps the statement only on its
-  lines between the lines that are equal at its start and at its end. A line whose tokens of a
-  statement are all context is a context line of the statement.
-- **The alignment of a site by the trees** (`treealign.rs`): the local diff of a site takes its
-  pairs from the trees of its two sides, from the smallest node that holds the tokens of the site
-  on each side. Two lists of elements (the children of two nodes) pair their elements with equal
-  tokens in order. Between two such pairs, one old and one new node: when the text of one equals
-  a child of the other (a node that wraps it), that child is its pair; else two nodes of the same
-  kind align their children by the same rule. Each other run with elements on its two sides
-  aligns by one longest common run of its token texts. So a whole added or removed list element
-  is one run of changed tokens with its separator: `(sides, Free::default())` to `(sides,
-  Free::default(), Vec::new())` changes `, Vec::new()`. The alignment applies when the tokens of
-  each side are in one file and in the order of the file, and when it pairs as many tokens as
-  one longest common run of the token texts (a chain of calls nests to the left, so a tree can
-  pair less); else the site takes that longest common run. The view, the properties, and the
-  counts of the `map:` line read this one alignment through `Context`.
-- **The order of a block** (`vieworder.rs`): a block prints in the order of the file. An old
-  line prints at its place, before the new lines that replace it; in a run of lines with a
-  sign, the k-th new line that becomes context takes the place of the k-th old line that goes.
-  A line that a statement shows in addition to the lines of its diffs goes into the block of
-  its file at its place; the lines with no such block go into one block for each file.
-- **A place line for each place**: a block with no place line gets one when its first line of
-  code is in a different file than the last line of code before it under its statement, or
-  before that line in the order of the file, or when no line of code is before it. The place
-  line has the kind of the place before it: `- FILE:LINES`, `+ FILE:LINES`, or for a changed
-  place `FILE:OLD -> NEW` (`old FILE:LINES` or `FILE:LINES` with lines of one side only).
-- **The side of a number**: when an old line and a kept line of one block have the same number,
-  each of them says its side before the number: `-old 25` and ` new 25`.
-- **The counts of a head**: the counts `new`, `removed`, and `changed -A +B` of a statement are
-  its lines with a sign (as code, or in a fold or a note of equal lines), by the kind of the
-  place of their block. The head of the view counts each changed line one time.
+### The two checks (`viewdiff.rs`, the field `view-diff`)
 
-### The properties (`viewprops.rs`, `ViewPlaces`)
+The checks read only the lines that the view prints, the texts of the two trees, and the
+tokens of the lexer. The `set` runner, the dogfood test, and the command `lines` give the field
+`view-diff=yes|no`. It replaces the property `view-places`. It is a measure until each dogfood
+row passes it (one row does not yet: a group that a removed file and a move share).
 
-- **P1** (`foreign`): a line with a `-` or a `+` under statement S (as code, or counted by a fold
-  or a note of equal lines) holds a token or a comment unit that S removes or makes. A token over
-  more than one line is on each of its lines. A line with no token and no origin is layout.
-- **P2** (`unshown`): each statement that removes or makes a token or a comment unit shows the
-  line where it starts with a sign.
-- **P3** (`twice`): under one statement, no line of a side prints two times as code.
-- **P5** (`order`): in each block, the lines of each side of one file print in the order of
-  their numbers (a kept line is a line of the new side).
-- **P6** (`counts`): the counts of the head of a statement are its lines with a sign.
+- **V1**: a plain line diff of each file (a longest common run of the line texts by the method
+  of Myers, with white space at the start and the end left out, and with the lines of moved
+  code left out) against the lines with a sign. For each file and side, the multiset of the
+  texts of the signed lines equals the multiset of the changed lines. An extra line is a
+  signed line that the diff keeps; a missing line is a changed line with no sign. A path of
+  one tree only pairs with the path of the other tree only that shares most of its lines (a
+  moved file), and two paths that swap their texts pair. An extra old and an extra new line of
+  one file with equal texts cancel, and so do two missing lines: the token map and the plain
+  diff align that pair in two ways (the count `aligned`).
+- **V2**: a group of the print is a run of signed lines of one block, old lines then new
+  lines. It is removed lines with no marks, at most one group with old and new lines whose
+  texts with the marked runs left out are equal (white space aside), and added lines with no
+  marks. A mark never cuts a token of the lexer (a joined operator is one token); it can cut
+  a string literal or a doc comment at a word (`STRING_ENDS`, a named list of the language).
 
-The command `lines` prints `view places: complete` or the count of each kind and the first one
-(with P4 below).
-The `set` runner and the dogfood test give the field `view-places=yes|no`. A row passes only when
-it is `yes` (a required property, as `named`, `origins`, and `map-full`).
+### Where the definition does not hold
 
-### The marks, the parts of a token, and no repeated code
-
-- **The parts of a token** (`tokparts.rs`): a `text`, `comment`, or `doc` statement can change a
-  part of a string literal or of a comment, and more than one statement can change parts of one
-  such token. A layer next to the origins names the statement of each changed part: on the old
-  side, each edit that holds a part of a token and not all of it (when the smallest edit that
-  holds the token does not hold all of it); on the new side, each part of the result that a
-  statement writes inside a token that also holds old text. The view and the properties read
-  the parts in place of the origin of the whole token, so each such statement shows the line of
-  its own part, and only that line of a token over many lines.
-- **The marks of the changed tokens** (`viewalso.rs`): a line with a sign under statement S holds
-  the byte ranges of the tokens and parts that S removes (an old line) or makes (a new line)
-  (`ReviewLine::Code::changed`). The text form puts each run of them between ONE pair of marks,
-  `«` before and `»` after: the sign of the line says the side (`-    8  v[«0»]`, `+    8
-  v[«1»]`). Two runs with only white space between them are one run. Each `«` and `»` of the
-  code prints two times (`««`, `»»`), so a single `«` or `»` is always a mark. Each print of the
-  review (the text forms, the stored form, and the frontends) writes a marked line with one
-  method, `ReviewLine::marked`. A line that S removes or makes as a whole (each byte that is not white
-  space is in a range of S or in a token that does not count in the compare, a trailing `,`) has
-  no marks. A line that two statements change shows under each with the marks of that statement.
-- **The list of the statements of a line**: each line with a sign has the list of the statements
-  that change a token of it (`[1][2]`), in the order of the view; each block that holds a line
-  with two or more statements prints the list of each line.
-- **The count of a line** (`viewalso.rs`): a line that the view counts under a statement that
-  does not change it counts under the first statement, in the order of the file, that shows it
-  with a sign and writes it.
-- **No `see` line for a statement with lines**: a statement that shows a line with a sign has no
-  `see` line; its count in the contents is `shows -A +B` when a different statement counts its
-  lines. A `see` line stays for a statement with no line of its own (a `move` with no edit, a
-  `rename` of a file).
-- **The fold of a head** (`viewhead.rs`): when more than 2 lines of the head of a statement (each
-  of 12 characters or more, not a comment) are in a line of code below it, the head is the
-  statement on one line after its comments, with each block of code (a block after the kind word
-  or after `=>`) as `{ … }`, and one line `… N more lines of the statement, as the code below
-  shows`. The folded head keeps each part that is no code of the lines below: the kind, the
-  scope, the anchor, `except`, and `unlike` (`add { … } after { start(); }`).
-- **The contents line and the scope lines**: the contents line of a statement keeps the spaces
-  inside a string literal (only a run of white space outside a string is one space); a scope
-  prints with one space inside each brace (`in impl { Counts }`). The data counts the lines that the fold
-  leaves out (`ReviewStatement::head_folded`).
-- **A text statement in a long doc, comment, or string** (`viewhead.rs`): a `text`, `comment`, or
-  `doc` statement shows the lines that it changes and at most 2 kept lines before and after them;
-  a run of other kept lines is one `…`.
-- **P4** (`heads`, `ViewPlaces`): the head of a statement does not print again below it: at most 2
-  lines of the head are in a line of code below it.
-
-### Not built
-
-- A comment that becomes the doc of an extracted function still shows as removed and added: its
-  text changes, so a statement writes it.
+- A line pair that the token map aligns in a different way than a plain diff of equal length
+  (two equal lines of a region, a `}` that two statements share): V1 cancels it and counts it.
+- A `text` statement marks its whole comment unit or string: the word as the unit of the marks
+  is not built.
+- The context of a statement (the local diff of a site) is not changed: the whole equal lines
+  of a site do not pair first.

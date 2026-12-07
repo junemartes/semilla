@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 /// The properties of a result line, as `yes` or `no`.
-const PROPERTIES: [&str; 7] = ["named", "origins", "nodes", "lines", "view-statements", "view-places", "map-full"];
+const PROPERTIES: [&str; 7] = ["named", "origins", "nodes", "lines", "view-statements", "view-diff", "map-full"];
 
 /// The counts of the answers of a result line.
 const ANSWERS: [&str; 4] = ["statements", "false", "coarse", "refused"];

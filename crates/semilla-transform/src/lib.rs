@@ -201,22 +201,18 @@ mod tokparts;
 mod trace;
 mod treealign;
 mod usegroup;
-mod viewacross;
-mod viewalso;
-mod viewcarry;
+mod viewbody;
 mod viewcover;
 mod viewdata;
+mod viewdiff;
 mod viewflags;
 mod viewfold;
+mod viewgroups;
 mod viewhead;
 mod viewlines;
-mod viewmove;
-mod vieworder;
 mod viewplan;
-mod viewprops;
 mod viewsink;
 mod viewstmts;
-mod viewtable;
 mod viewtext;
 mod viewunit;
 mod visowner;
@@ -239,8 +235,8 @@ pub use setcompare::{Compared, SetCompare};
 pub use similar::{CLASSES, Candidate, Measure, Similar};
 pub use viewcover::{SideLine, ViewLines};
 pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, view_escape};
+pub use viewdiff::ViewDiff;
 pub use viewfold::ViewFold;
-pub use viewprops::ViewPlaces;
 pub use warnings::{Warning, WarningState};
 
 /// The guide for a writer of an intent file in the tree form.
@@ -308,4 +304,6 @@ mod tests_part49c;
 mod tests_part49e;
 #[cfg(test)]
 mod tests_part49f;
+#[cfg(test)]
+mod tests_part49g;
 pub use notes::{Note, NoteRule};

@@ -16,16 +16,6 @@ use semilla_syntax::rs::SyntaxKind;
 use crate::elems::Els;
 use crate::pairs::{At, Kind, Pairs, Record};
 
-/// The kinds of the child node that is the body of an item.
-const BODIES: &[SyntaxKind] = &[
-    SyntaxKind::BLOCK_EXPR,
-    SyntaxKind::ITEM_LIST,
-    SyntaxKind::ASSOC_ITEM_LIST,
-    SyntaxKind::RECORD_FIELD_LIST,
-    SyntaxKind::VARIANT_LIST,
-    SyntaxKind::EXTERN_ITEM_LIST,
-];
-
 /// The flags of the units of an accepted file.
 pub(crate) struct Flags<'a> {
     pub(crate) pairs: &'a Pairs,
@@ -71,27 +61,6 @@ impl<'a> Flags<'a> {
             return els.list[i].label.clone();
         }
         chain.into_iter().rev().collect::<Vec<_>>().join(" > ")
-    }
-
-    /// The token range of the head of an element: from its first token that is not an
-    /// attribute or a doc comment to its body.
-    pub(crate) fn head(&self, (file, i): &At, old: bool) -> (usize, usize) {
-        let src = if old { &self.pairs.map.old[file] } else { &self.pairs.map.new[file] };
-        let el = &self.els(old, file).list[*i];
-        let Some(node) = &el.node else {
-            return (el.lo, el.hi);
-        };
-        let start = node
-            .children_with_tokens()
-            .filter(|child| !matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT | SyntaxKind::COMMENT) && !child.kind().is_trivia())
-            .map(|child| src.tok_range(&child).0)
-            .next()
-            .unwrap_or(el.lo);
-        let body = node
-            .children()
-            .find(|child| BODIES.contains(&child.kind()))
-            .map_or(el.hi, |body| src.tok_range(&body.into()).0);
-        (start, body.clamp(start, el.hi))
     }
 
     /// The count of `unsafe` tokens of the elements of one side.

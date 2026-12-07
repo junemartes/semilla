@@ -3,17 +3,8 @@
 //! its full text and its `//` comments (see `viewtext.rs`). Under each statement the view
 //! shows its own edits:
 //!
-//! - For each unit of the statement (see `viewplan.rs`) that no other unit of it holds: the old
-//!   and the new lines that differ, with at most 2 kept lines around each changed line, and
-//!   the file and the line numbers. A unit that several statements edit shows one time, under
-//!   the first statement, with the list of the statements; each later statement says "see".
-//! - A moved or a copied node: `moved OLD -> NEW`, then only the lines that change on the way
-//!   (see `viewmove.rs`).
-//! - A new or a removed node: see `viewfold.rs`. A `remove` whose code shows under no unit of
-//!   it shows each node that it removes by the same rules.
-//! - Each place of a statement prints its changed lines. A place whose changed lines are
-//!   equal token for token to those of an earlier place of the statement prints its place and
-//!   a note "the same changed lines as `FILE:LINES`".
+//! - The groups of lines that the statement owns, its moved code, and a `see` line for each
+//!   group of a different owner that it changes (see `viewgroups.rs` and `viewbody.rs`).
 //! - A file that is not Rust: each hunk of its diff.
 //! - Flags (see `viewflags.rs`): one line for each, at the statement of its unit.
 //!
@@ -26,12 +17,10 @@ use std::fmt::Write as _;
 
 use crate::files::Files;
 use crate::intent::{Entry, Op, Stmt};
-use crate::pairs::{At, Pairs};
-use crate::trace::Prov;
-use crate::viewdata::ReviewLine;
+use crate::pairs::Pairs;
 use crate::viewflags::Flags;
 use crate::viewfold::ViewFold;
-use crate::viewlines::{Line, Spot};
+use crate::viewlines::Spot;
 use crate::viewplan::Plan;
 use semilla_syntax::rs::SyntaxKind;
 
@@ -63,8 +52,6 @@ pub(crate) struct View<'a> {
     pub(crate) fold: ViewFold,
     pub(crate) plan: Plan<'a>,
     pub(crate) flags: Flags<'a>,
-    /// The statement under which each shown unit is.
-    pub(crate) owner: BTreeMap<usize, usize>,
     /// The review data that the view writes.
     pub(crate) out: crate::viewsink::Sink,
     /// The step of the data for each entry at the top of the intent file.
@@ -74,15 +61,9 @@ pub(crate) struct View<'a> {
     pub(crate) files: BTreeSet<String>,
     /// The lines of each file, by side (true for old) and path.
     pub(crate) lines: BTreeMap<(bool, String), Vec<String>>,
-    /// The lines that a shown unit holds, by side, file, and line: a unit whose lines are
-    /// all shown already is not shown again.
-    pub(crate) covered: BTreeSet<(bool, String, usize)>,
     /// The statement, the kind, the file, and the last line of the new or removed node that
     /// the view shows last: a node right after it in its file shows no header of its own.
     pub(crate) last: Option<(usize, crate::pairs::Kind, String, usize)>,
-    /// The statement and the old and new item of the move that the view shows last: a move
-    /// of the same statement with the same items shows no header of its own.
-    pub(crate) last_move: Option<(usize, (String, String))>,
     /// The first statement of each long anchor, by its word and text.
     pub(crate) anchors: BTreeMap<String, usize>,
     /// The counts of the own lines of each statement.
@@ -94,9 +75,6 @@ pub(crate) struct View<'a> {
     pub(crate) folds: BTreeMap<usize, String>,
     /// The statements that show the units of each statement that says "see".
     pub(crate) sees: BTreeMap<usize, BTreeSet<usize>>,
-    /// The first place of each statement with its changed lines, by the statement and the
-    /// signs and the texts of the lines.
-    pub(crate) sites: BTreeMap<(usize, Vec<(char, String)>), String>,
     /// Each line that the view prints or counts with a `-` or a `+`, with its sign.
     pub(crate) signed: Vec<(char, Spot)>,
     /// Each new line that the view counts in a fold in place of a print.
@@ -108,14 +86,10 @@ pub(crate) struct View<'a> {
     pub(crate) line_stmts: crate::viewstmts::LineStmts,
     /// The statement whose unit the view writes.
     pub(crate) at_stmt: Option<usize>,
-    /// The changed lines (see `viewcover.rs`): a diff of the view never keeps one.
-    pub(crate) changed_lines: BTreeSet<crate::viewcover::SideLine>,
-    /// The lines of the text diff of each file of the pairs.
-    pub(crate) diffed: BTreeSet<crate::viewcover::SideLine>,
 }
 
 impl Counts {
-    fn plus(&self, more: &Counts) -> Counts {
+    pub(crate) fn plus(&self, more: &Counts) -> Counts {
         Counts {
             new: self.new + more.new,
             removed: self.removed + more.removed,
@@ -199,39 +173,34 @@ impl Review<'_> {
         };
         let plan = Plan::of(self.pairs);
         let changed_lines = crate::viewcover::Cover { review: self }.changed_lines();
-        let line_stmts = crate::viewstmts::LineStmts::of(self.pairs, &plan, self.entries, &changed_lines);
+        let line_stmts = crate::viewstmts::LineStmts::of(self.pairs, self.entries, &changed_lines);
         let mut view = View {
             review: self,
             fold,
             plan,
             flags: Flags::of(self.pairs),
-            owner: BTreeMap::new(),
             out: crate::viewsink::Sink::default(),
             step_of: Vec::new(),
             counts: Counts::default(),
             flagged: Vec::new(),
             files: BTreeSet::new(),
             lines: lines(true, self.old).into_iter().chain(lines(false, self.new)).collect(),
-            covered: BTreeSet::new(),
             last: None,
-            last_move: None,
             anchors: BTreeMap::new(),
             per: BTreeMap::new(),
             heads: BTreeMap::new(),
             folds: BTreeMap::new(),
             sees: BTreeMap::new(),
-            sites: BTreeMap::new(),
             signed: Vec::new(),
             folded: Vec::new(),
             placed: Vec::new(),
             line_stmts,
             at_stmt: None,
-            changed_lines,
-            diffed: crate::viewcover::Cover { review: self }.text_diff_lines(),
         };
-        self.entries.iter().for_each(|entry| view.top(entry));
-        view.see_later();
-        view.places();
+        for entry in self.entries {
+            view.top(entry);
+        }
+        view.regroup();
         view
     }
 
@@ -314,67 +283,19 @@ impl View<'_> {
         }
         let indent = depth * 2 + label.len();
         self.not_rust(stmt, indent);
-        let roots = self.plan.roots(stmt.id);
-        let (seen, fresh): (Vec<usize>, Vec<usize>) = roots.into_iter().partition(|i| self.owner.contains_key(i));
-        let seen: Vec<usize> = seen.into_iter().filter(|i| !self.part(*i, stmt.id, indent)).collect();
-        let shown = fresh.iter().filter(|i| self.unit(**i, stmt.id, indent)).count() > 0;
-        // A line of the statement that a unit holds by a different unit (a node that moves out
-        // of it) prints with that unit.
-        let swept = fresh.iter().filter(|i| self.part(**i, stmt.id, indent)).count() > 0;
-        let shown = shown || swept;
-        self.moved_again(stmt.id, indent);
-        self.see_lines(&seen, stmt.id, indent);
-        if !shown && matches!(stmt.op, Op::Remove { .. } | Op::RemoveItem(_)) {
-            self.removed_code(stmt.id, indent);
+        let fresh = self.plan.roots(stmt.id);
+        let flags: Vec<String> = fresh
+            .iter()
+            .filter_map(|i| self.flags.of_record(&self.review.pairs.records[*i]))
+            .collect();
+        for flag in flags {
+            self.flag(stmt.id, flag, Some(indent));
         }
         self.unsafe_flag(&fresh, stmt.id, indent);
         self.per.insert(stmt.id, self.counts.minus(&before));
         for entry in stmt.op.inner() {
             self.entry(entry, depth + 2);
         }
-    }
-
-    /// The code of each node that a `remove` removes, when no unit of it shows it and the view
-    /// does not show its lines already. The head counts each line one time.
-    fn removed_code(&mut self, stmt: usize, indent: usize) {
-        let pairs = self.review.pairs;
-        let nodes: Vec<(String, usize)> = pairs
-            .map
-            .deleters
-            .iter()
-            .filter_map(|(file, dels)| Some((file, dels, pairs.old_els.get(file)?)))
-            .flat_map(|(file, dels, els)| {
-                let gone = move |k: usize| {
-                    let el = &els.list[k];
-                    el.lo < el.hi && (el.lo..el.hi).all(|t| dels.0[t] == Some(stmt))
-                };
-                (0..els.list.len())
-                    .filter(move |k| gone(*k) && !els.list[*k].parent.is_some_and(gone))
-                    .map(move |k| (file.clone(), k))
-            })
-            .collect();
-        let removed = self.counts.removed;
-        for at in nodes {
-            let shown: BTreeSet<&Spot> = self.signed.iter().filter(|(sign, _)| *sign == '-').map(|(_, spot)| spot).collect();
-            let fresh = self.span(std::slice::from_ref(&at), true).into_iter().any(|(line, text)| {
-                let spot = Spot { file: at.0.clone(), line };
-                !text.trim().is_empty() && !shown.contains(&spot)
-            });
-            if fresh {
-                self.removed_node(&at, indent);
-            }
-        }
-        self.counts.removed = removed;
-    }
-
-    /// The place and the lines of one removed node, with each line that the view shows already
-    /// left out.
-    fn removed_node(&mut self, at: &(String, usize), indent: usize) {
-        let place = crate::viewdata::ReviewPlace::side(self.place(std::slice::from_ref(at), true), true);
-        self.out.place(indent, place);
-        let lines = self.full(at, true);
-        let lines = self.once(lines);
-        self.write(&lines, indent);
     }
 
     /// The line of the contents for an entry: a step with its sentence, a statement with its
@@ -475,77 +396,6 @@ impl View<'_> {
         self.flag(stmt, flag, Some(indent));
     }
 
-    /// The `see` lines of a statement whose changed lines print only under later statements:
-    /// each statement of a changed line has a line of its own or says where the line prints.
-    fn see_later(&mut self) {
-        let printed: BTreeSet<usize> = self.placed.iter().map(|(under, _, _)| *under).collect();
-        let silent: Vec<usize> = self
-            .out
-            .data
-            .steps
-            .iter()
-            .flat_map(|step| &step.statements)
-            .filter(|stmt| stmt.blocks.is_empty() && !printed.contains(&stmt.number) && !self.sees.contains_key(&stmt.number))
-            .map(|stmt| stmt.number)
-            .collect();
-        for stmt in silent {
-            let by_owner = self.elsewhere(stmt);
-            if by_owner.is_empty() {
-                continue;
-            }
-            self.sees.insert(stmt, by_owner.keys().copied().collect());
-            let sees = by_owner.into_iter().map(|(target, files)| ReviewLine::See {
-                target,
-                places: View::see_places(files),
-            });
-            self.out.see_later(stmt, sees.collect());
-        }
-    }
-
-    /// The lines that print under a different statement than `stmt` and that `stmt` changes,
-    /// by that statement, by side and file.
-    fn elsewhere(&self, stmt: usize) -> BTreeMap<usize, BTreeMap<(bool, String), BTreeSet<usize>>> {
-        let elsewhere = self.placed.iter().filter(|(under, sign, spot)| {
-            *under != stmt
-                && self
-                    .line_stmts
-                    .of
-                    .get(&(*sign == '-', spot.file.clone(), spot.line))
-                    .is_some_and(|stmts| stmts.contains(&stmt))
-        });
-        elsewhere.fold(BTreeMap::new(), |mut map, (under, sign, spot)| {
-            map.entry(*under)
-                .or_default()
-                .entry((*sign == '-', spot.file.clone()))
-                .or_default()
-                .insert(spot.line);
-            map
-        })
-    }
-
-    /// The places of the lines of a `see` line: `FILE:LINES`, with `old` before an old place.
-    fn see_places(files: BTreeMap<(bool, String), BTreeSet<usize>>) -> Vec<String> {
-        files
-            .into_iter()
-            .map(|((old, file), numbers)| format!("{}{file}:{}", if old { "old " } else { "" }, View::ranges(&numbers)))
-            .collect()
-    }
-
-    /// Where the changed lines of a statement print under an earlier statement: `see [N]:
-    /// FILE:LINES` for each such statement. With no such line, the units of the statement that
-    /// an earlier statement shows (`seen`).
-    fn see_lines(&mut self, seen: &[usize], stmt: usize, indent: usize) {
-        let by_owner = self.elsewhere(stmt);
-        if by_owner.is_empty() {
-            return self.see(seen, stmt, indent);
-        }
-        self.sees.insert(stmt, by_owner.keys().copied().collect());
-        for (target, files) in by_owner {
-            let places = View::see_places(files);
-            self.out.line(indent, ReviewLine::See { target, places });
-        }
-    }
-
     /// Line numbers as runs: `3, 7-9`.
     pub(crate) fn ranges(numbers: &BTreeSet<usize>) -> String {
         let list: Vec<usize> = numbers.iter().copied().collect();
@@ -557,24 +407,6 @@ impl View<'_> {
             })
             .collect();
         runs.join(", ")
-    }
-
-    /// The place of the lines of a statement in the new elements of a run: `FILE:LINES` of the
-    /// tokens of the first file of the run that the statement writes, moves, or copies there.
-    /// `None` when it has none there.
-    fn stmt_place(&self, run: &[At], stmt: usize) -> Option<String> {
-        let pairs = self.review.pairs;
-        let (file, _) = run.first()?;
-        let (src, provs) = (&pairs.map.new[file], &pairs.map.toks[file].0);
-        let own = |tok: &usize| matches!(&provs[*tok], Prov::Made(by) if *by == stmt) || Pairs::carrier(&provs[*tok]) == Some(stmt);
-        let lines: BTreeSet<usize> = run
-            .iter()
-            .filter(|(other, _)| other == file)
-            .flat_map(|(_, n)| pairs.new_els[file].list[*n].lo..pairs.new_els[file].list[*n].hi)
-            .filter(own)
-            .map(|tok| src.tokens.line(src.tokens.toks[tok].start))
-            .collect();
-        (!lines.is_empty()).then(|| format!("{file}:{}", View::ranges(&lines)))
     }
 
     /// The outline of a new Rust file: each element at the top of the file with its kind, its
@@ -617,61 +449,6 @@ impl View<'_> {
                 Some(crate::viewdata::ReviewOutline { kind, name, lines, doc })
             })
             .collect()
-    }
-
-    /// The units of a statement that an earlier statement shows.
-    fn see(&mut self, seen: &[usize], stmt: usize, indent: usize) {
-        let by_owner = seen.iter().fold(BTreeMap::new(), |mut map: BTreeMap<usize, Vec<String>>, i| {
-            let record = &self.review.pairs.records[*i];
-            // The place of a pair has a label after its lines; the lines of a statement have none.
-            let lines = |place: String| place.split(' ').next().unwrap_or_default().to_string();
-            let place = if record.new.is_empty() {
-                format!("old {}", lines(self.place(&record.old, true)))
-            } else {
-                self.stmt_place(&record.new, stmt)
-                    .unwrap_or_else(|| lines(self.place(&record.new, false)))
-            };
-            let places = map.entry(self.owner[i]).or_default();
-            if !places.contains(&place) {
-                places.push(place);
-            }
-            map
-        });
-        if !by_owner.is_empty() {
-            self.sees.insert(stmt, by_owner.keys().copied().collect());
-        }
-        for (target, places) in by_owner {
-            self.out.line(indent, ReviewLine::See { target, places });
-        }
-    }
-
-    /// Writes lines of code with `indent` spaces before each, and keeps each line that they
-    /// print or count with a sign.
-    pub(crate) fn write(&mut self, lines: &[Line], indent: usize) {
-        let data = lines.iter().map(|line| line.data(self.line_stmts.line_marks(line))).collect();
-        self.out.code(indent, data);
-        self.sign(lines);
-    }
-
-    /// Keeps each line that `lines` print or count with a sign, with the statement of the view.
-    pub(crate) fn sign(&mut self, lines: &[Line]) {
-        let signed = lines.iter().flat_map(Line::signed).map(|(sign, spot)| (sign, spot.clone()));
-        let under = self.at_stmt.unwrap_or(0);
-        self.placed.extend(signed.clone().map(|(sign, spot)| (under, sign, spot)));
-        self.signed.extend(signed);
-        let folded = lines.iter().filter(|line| matches!(line, Line::Fold(..))).flat_map(Line::signed);
-        self.folded.extend(folded.filter(|(sign, _)| *sign == '+').map(|(_, spot)| spot.clone()));
-    }
-
-    /// Marks unit `i` and each unit inside it as shown under statement `stmt`, and gives
-    /// the statements of all of them.
-    pub(crate) fn own(&mut self, i: usize, stmt: usize) -> BTreeSet<usize> {
-        let inner = self.plan.inner(i);
-        std::iter::once(i).chain(inner).fold(BTreeSet::new(), |mut stmts, j| {
-            self.owner.entry(j).or_insert(stmt);
-            stmts.extend(self.plan.stmts[j].iter().flatten());
-            stmts
-        })
     }
 
     /// The head of the view: the counts and the flags.

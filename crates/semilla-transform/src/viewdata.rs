@@ -17,6 +17,9 @@ pub struct ReviewData {
     /// "The warnings of the similarity" in `README.md`). Each statement holds its own warnings
     /// too ([`ReviewStatement::warnings`]), and the view prints them there.
     pub warnings: Vec<crate::Warning>,
+    /// The part "layout only" at the end of the view: one block for each file with a line for
+    /// each group of lines whose tokens are all kept (only line breaks or white space differ).
+    pub layout: Vec<ReviewBlock>,
 }
 
 /// One step of the view.
@@ -217,7 +220,12 @@ impl ReviewData {
 
     /// The code part of the view: each step with its statements.
     fn body(&self) -> String {
-        self.steps.iter().map(ReviewStep::text).collect()
+        let layout = if self.layout.is_empty() {
+            String::new()
+        } else {
+            "\nlayout only\n".to_string() + &self.layout.iter().map(ReviewBlock::text).collect::<String>()
+        };
+        self.steps.iter().map(ReviewStep::text).collect::<String>() + &layout
     }
 }
 

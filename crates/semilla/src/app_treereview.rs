@@ -318,6 +318,7 @@ impl Body {
             head: Vec::new(),
             steps: vec![step],
             warnings: Vec::new(),
+            layout: Vec::new(),
         };
         let (text, frame) = (data.text(), data.frame());
         Body(text[frame.len()..].lines().map(str::to_string).collect())

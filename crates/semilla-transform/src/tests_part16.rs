@@ -15,32 +15,6 @@ fn pairs(old: &'static str, new: &'static str, intent: &'static str) -> String {
     tree.pairs()
 }
 
-const FLAT: &str = "pub struct Tool {\n    pub n: u32,\n}\n\nimpl Tool {\n    pub fn a(&self) -> u32 {\n        self.n\n    }\n\n    pub fn b(&self) -> u32 {\n        self.n + 1\n    }\n}\n";
-const NESTED: &str = "pub struct Tool {\n    pub n: u32,\n}\n\nmod ops {\n    impl super::Tool {\n        pub fn a(&self) -> u32 {\n            self.n\n        }\n\n        pub fn b(&self) -> u32 {\n            self.n + 1\n        }\n    }\n}\n";
-const WRAP: &str = "wrap { impl Tool … } => { mod ops { … } }\nin impl { Tool } { replace { Tool } => { super::Tool } }";
-
-#[test]
-fn a_method_that_a_wrap_takes_into_a_new_module_moves_by_the_wrap() {
-    let text = pairs(FLAT, NESTED, WRAP);
-    assert!(
-        text.contains("moved src/lib.rs:6-8 impl Tool > fn a -> src/lib.rs:7-9 mod ops > impl super::Tool > fn a by 1\n"),
-        "{text}"
-    );
-    assert!(
-        text.contains("moved src/lib.rs:10-12 impl Tool > fn b -> src/lib.rs:11-13 mod ops > impl super::Tool > fn b by 1\n"),
-        "{text}"
-    );
-    assert!(!text.contains("kept x2"), "{text}");
-    // The view counts their lines as moved, in a note inside the moved impl.
-    let trees = Trees::of(FLAT, NESTED);
-    let verdict = trees.mapping(WRAP).check();
-    let view = verdict.review().unwrap_or_default();
-    assert!(view.contains("… kept inside: 2 moved with it (fn a, fn b), 6 lines …"), "{view}");
-    assert!(view.contains("(new 2, moved 6)") && view.contains("(changed -0 +1)"), "{view}");
-    let lines = verdict.view_lines().map_or_else(String::new, |lines| lines.text());
-    assert!(lines.contains("view lines: complete"), "{lines}");
-}
-
 #[test]
 fn a_method_whose_impl_moves_into_a_module_that_stays_moves_by_the_move() {
     let old = "pub struct Tool;\n\nmod ops {\n    pub fn z() {}\n}\n\nimpl Tool {\n    pub fn a(&self) -> u32 {\n        1\n    }\n\n    pub fn b(&self) -> u32 {\n        2\n    }\n}\n";
@@ -112,15 +86,6 @@ pub(crate) fn view_lines(old: &str, new: &str, text: &str) -> String {
     let verdict = trees.mapping(text).check();
     assert!(verdict.accepted(), "{}", verdict.report());
     verdict.view_lines().map_or_else(String::new, |lines| lines.text())
-}
-
-#[test]
-fn a_line_of_a_removed_node_is_never_one_line_with_a_line_of_an_added_node() {
-    let old = "mod m {}\n\nfn f(x: Option<u8>) -> u8 {\n    let a = 1;\n    let b = match x {\n        Some(e) => e,\n        None => 0,\n    };\n    a + b\n}\n";
-    let new = "mod m {\n    fn f(x: Option<u8>) -> u8 {\n        let a = 1;\n        let Some(b) = x else {\n            return 0;\n        };\n        a + b\n    }\n}\n";
-    let text = "move fn f to mod m\nin fn f { remove { let b = match x { … }; } add { let Some(b) = x else { … }; } }";
-    let lines = view_lines(old, new, text);
-    assert!(lines.contains("view lines: complete (4 old, 3 new)"), "{lines}");
 }
 
 #[test]

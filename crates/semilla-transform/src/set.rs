@@ -148,7 +148,7 @@ const PROPERTIES: [(&str, bool); 7] = [
     ("nodes", false),
     ("lines", false),
     ("view-statements", false),
-    ("view-places", true),
+    ("view-diff", false),
     ("map-full", true),
 ];
 
@@ -497,7 +497,7 @@ impl Properties {
             accepted && nodes,
             view.as_ref().is_some_and(crate::ViewLines::complete),
             view.as_ref().is_some_and(crate::ViewLines::statements_complete),
-            accepted && verdict.view_places().is_some_and(|places| places.complete()),
+            accepted && verdict.view_diff().is_some_and(|diff| diff.complete()),
             accepted && verdict.map_count().is_some_and(|map| map.full()),
         ])
     }

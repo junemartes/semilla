@@ -5,69 +5,6 @@ use crate::tests_part49b::under;
 use crate::tests_view37::Lib;
 use crate::viewfold::ViewFold;
 
-const OLD_TEXTS: &str = "fn one() {\n    let s = \"one two three\";\n    f(s);\n}\n";
-
-const NEW_TEXTS: &str = "fn two() {\n    let s = \"uno two tres\";\n    f(s);\n}\n";
-
-const INTENT_TEXTS: &str = "rename fn one => two\ntext \"one\" => \"uno\"\ntext \"three\" => \"tres\"\n";
-
-/// Two `text` statements on one string literal: each shows the line with the marks of its own
-/// part, and the property of the view places sees each of them.
-#[test]
-fn each_text_statement_on_one_string_shows_the_line_with_its_own_part() {
-    let lib = Lib::of(OLD_TEXTS, NEW_TEXTS);
-    let (verdict, view) = lib.verdict(INTENT_TEXTS, ViewFold::default());
-    let places = verdict.view_places().unwrap_or_default();
-    assert!(places.complete(), "{}\n{view}", places.text());
-    let second = under(&view, 2);
-    assert!(second.contains("let s = \"«one» two three\";"), "{second}\n---\n{view}");
-    assert!(second.contains("let s = \"«uno» two tres\";"), "{second}\n---\n{view}");
-    let third = under(&view, 3);
-    assert!(third.contains("let s = \"one two «three»\";"), "{third}\n---\n{view}");
-    assert!(third.contains("let s = \"uno two «tres»\";"), "{third}\n---\n{view}");
-}
-
-/// A rename marks the name token on the old and on the new line; a line that a statement adds
-/// as a whole has no marks.
-#[test]
-fn a_line_marks_only_the_tokens_that_its_statement_changes() {
-    let lib = Lib::of("fn one() {\n    f(1);\n}\n", "fn two() {\n    f(1);\n    g(2);\n}\n");
-    let view = lib.view("rename fn one => two\nadd { g(2); } after { f(1); }\n", ViewFold::default());
-    let first = under(&view, 1);
-    assert!(first.contains("fn «one»() {"), "{first}\n---\n{view}");
-    assert!(first.contains("fn «two»() {"), "{first}\n---\n{view}");
-    let second = under(&view, 2);
-    assert!(second.contains("+    3  g(2);"), "{second}\n---\n{view}");
-}
-
-/// The data holds the ranges of the marks; the text form prints them.
-#[test]
-fn the_review_data_holds_the_changed_ranges_of_a_line() {
-    let lib = Lib::of(OLD_TEXTS, NEW_TEXTS);
-    let (verdict, _) = lib.verdict(INTENT_TEXTS, ViewFold::default());
-    let data = verdict.review_data(ViewFold::default()).unwrap_or_default();
-    let third = data.steps.iter().flat_map(|step| &step.statements).find(|stmt| stmt.number == 3);
-    let ranges: Vec<Vec<(usize, usize)>> = third
-        .into_iter()
-        .flat_map(|stmt| &stmt.blocks)
-        .flat_map(|block| &block.lines)
-        .filter_map(|line| match line {
-            crate::ReviewLine::Code { changed, .. } => Some(changed.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(ranges, vec![vec![(21, 26)], vec![(21, 25)]]);
-}
-
-/// A statement that shows lines with a sign has no `see` line and no `no own lines` count.
-#[test]
-fn a_statement_with_lines_of_its_own_says_no_see_and_shows_its_count() {
-    let lib = Lib::of(OLD_TEXTS, NEW_TEXTS);
-    let view = lib.view(INTENT_TEXTS, ViewFold::default());
-    assert!(!view.contains("no own lines"), "{view}");
-    assert!(!view.contains("see ["), "{view}");
-}
-
 const OLD_ADD: &str = "fn a() {\n    start();\n}\n";
 
 const NEW_ADD: &str = "fn a() {\n    start();\n    let alpha_value = compute_alpha(1);\n    let beta_value = compute_beta(2);\n    let gamma_value = compute_gamma(3);\n}\n";
@@ -80,7 +17,7 @@ const INTENT_ADD: &str = "add {\n    let alpha_value = compute_alpha(1);\n    le
 fn a_head_that_the_code_below_prints_again_folds_to_one_line() {
     let lib = Lib::of(OLD_ADD, NEW_ADD);
     let (verdict, view) = lib.verdict(INTENT_ADD, ViewFold::default());
-    let places = verdict.view_places().unwrap_or_default();
+    let places = verdict.view_diff().unwrap_or_default();
     assert!(places.complete(), "{}\n{view}", places.text());
     let first = under(&view, 1);
     assert_eq!(first.matches("let gamma_value").count(), 1, "{first}\n---\n{view}");
@@ -114,16 +51,4 @@ fn a_fold_never_hides_moved_code_with_an_inner_edit() {
     let view = lib.view(crate::tests_part49b::INTENT_EXTRACT, ViewFold::Large);
     assert!(view.contains(".cloned()"), "{view}");
     assert!(under(&view, 5).contains(".cloned()"), "{view}");
-}
-
-/// A `move` into a new `let` and a `wrap` of the next statement: the line of the `if` prints
-/// first under the `move` (in its unit) and the `wrap` writes it. The view counts it under the
-/// `wrap`, which shows it with a sign, so the property of the view lines holds.
-#[test]
-fn a_line_counts_under_the_statement_that_shows_it_with_a_sign() {
-    let old = "fn see(map: &mut M, i: usize, place: P) {\n    map.entry(i).or_default().push(place);\n}\n";
-    let new = "fn see(map: &mut M, i: usize, place: P) {\n    let places = map.entry(i).or_default();\n    if !places.contains(&place) {\n        places.push(place);\n    }\n}\n";
-    let intent = "in fn see {\n    move { map.entry(i).or_default() } => { places } to let places\n    wrap { map.entry(i).or_default().push(place); } => { if !places.contains(&place) { … } }\n}\n";
-    let view = Lib::of(old, new).view(intent, ViewFold::default());
-    assert!(under(&view, 2).contains("+    3  if !places.contains(&place) {"), "{view}");
 }
