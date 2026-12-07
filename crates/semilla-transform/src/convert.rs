@@ -42,6 +42,9 @@ pub const TRIAL_SECONDS: u64 = 600;
 /// reached.
 const NOT_TRIED: &str = "not tried: the trials reached the bound of the time (`convert --seconds N`)";
 
+/// The answer of a form that `refine` does not try because the count of the trials is reached.
+pub(crate) const NOT_COUNTED: &str = "not tried: the trials reached their count (`refine --trials N`)";
+
 /// The count of the texts that a `HOLE:` answer shows.
 const SHOWN: usize = 2;
 
@@ -185,7 +188,13 @@ pub(crate) struct Proof {
     pub(crate) lines: BTreeMap<(usize, usize), Vec<Lines>>,
     /// The time after which no trial starts.
     pub(crate) until: Option<std::time::Instant>,
+    /// The count of the applies of the intent file after which no trial starts.
+    pub(crate) limit: Option<usize>,
 }
+
+/// The bound of the trials of the converter: the time after which no trial starts, when it
+/// has one, and the count of applies.
+pub(crate) type TrialBound = (Option<std::time::Instant>, usize);
 
 /// The forms that a trial accepts with their rounds, and the reason for each form that it does
 /// not accept.
@@ -222,6 +231,7 @@ impl Proof {
             wider: BTreeMap::new(),
             lines: BTreeMap::new(),
             until: None,
+            limit: None,
         }
     }
 
@@ -327,7 +337,7 @@ impl Checker<'_> {
         &self,
         stmt_tokens: &StmtTokens,
         (locals, all): (&[Local], &[&Stmt]),
-        (made, until): (&BTreeMap<usize, Vec<At>>, std::time::Instant),
+        (made, (until, limit)): (&BTreeMap<usize, Vec<At>>, TrialBound),
         trials: &Cell<usize>,
     ) -> (Vec<Form>, Vec<Converted>) {
         let over: BTreeSet<usize> = locals.iter().filter(|local| !local.over.is_empty()).map(|local| local.stmt).collect();
@@ -362,7 +372,8 @@ impl Checker<'_> {
         let proof = Proof {
             wider,
             lines,
-            until: Some(until),
+            until,
+            limit: Some(limit),
             ..Proof::of(locals, all, self.text)
         };
         let (accepted, refused) = self.proved_forms((&forms, &[]), &proof, trials);
@@ -400,13 +411,17 @@ impl Checker<'_> {
     /// them. A file that differs at a line in the new code of a form, or by a plain comment that
     /// the text of a form holds, names that form. So the
     /// accepted forms are accepted together, and each form is tried. After the time of the
-    /// proof, no trial starts: each form that is left gets the answer [`NOT_TRIED`].
+    /// proof, or after the count of applies of the proof, no trial starts: each form that is
+    /// left gets the answer [`NOT_TRIED`] or [`NOT_COUNTED`].
     pub(crate) fn proved_forms(&self, (forms, base): (&[Form], &[Form]), proof: &Proof, trials: &Cell<usize>) -> Trials {
         if forms.is_empty() {
             return (Vec::new(), Vec::new());
         }
         if proof.until.is_some_and(|until| std::time::Instant::now() >= until) {
             return (Vec::new(), forms.iter().map(|(span, _)| (*span, NOT_TRIED.to_string())).collect());
+        }
+        if proof.limit.is_some_and(|limit| trials.get() >= limit) {
+            return (Vec::new(), forms.iter().map(|(span, _)| (*span, NOT_COUNTED.to_string())).collect());
         }
         let refusal = match self.proof_trial((forms, base), proof, trials) {
             Ok(rounds) => return (forms.iter().map(|form| (form.clone(), rounds)).collect(), Vec::new()),

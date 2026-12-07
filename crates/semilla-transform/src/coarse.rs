@@ -53,6 +53,9 @@ pub(crate) struct Checked {
     pub(crate) converted: Vec<crate::convert::Converted>,
     /// The warnings of the similarity, when the result equals the new tree.
     pub(crate) warnings: Vec<crate::Warning>,
+    /// The trial form of each statement that writes code that stays, with no trial (see
+    /// [`crate::keptforms`]).
+    pub(crate) kept: Vec<crate::keptforms::Kept>,
 }
 
 /// The answers of the granularity rule: the coarse messages and the notes by statement, the
@@ -100,8 +103,9 @@ pub(crate) enum Forms {
     /// The check of [`Forms::Check`] where each open warning refuses the file (as `-D
     /// warnings` of the Rust compiler).
     Deny,
-    /// `refine`: the converted forms, with the trials of the converter until the time.
-    Refine(std::time::Instant),
+    /// `refine`: the converted forms. No trial of the converter starts after the time, when it
+    /// has one, or after the count of applies.
+    Refine(Option<std::time::Instant>, usize),
     /// A later round of `refine`: no converted form.
     Rounds,
 }
@@ -120,6 +124,7 @@ impl Checker<'_> {
         let mut holes = self.hole_answers(&checked, forms);
         checked.map = holes.map;
         checked.converted = std::mem::take(&mut holes.converted);
+        checked.kept = std::mem::take(&mut holes.kept);
         let warned = self.warned(&checked, forms);
         holes.refused.extend(warned.wrong);
         checked.warnings = warned.warnings;
@@ -241,6 +246,7 @@ impl Checker<'_> {
             map: None,
             converted: Vec::new(),
             warnings: Vec::new(),
+            kept: Vec::new(),
         };
         (checked, outcome)
     }

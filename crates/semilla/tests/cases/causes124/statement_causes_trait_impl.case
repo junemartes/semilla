@@ -105,13 +105,13 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 8 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
+  result: EQUAL: 8 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes
   measure: changed one to one 6 (own tokens 6); groups 2 (1 to 1, 1 to 1); added 4; removed 0; moved 1; copied 0
   changed lines by unit: added 8, group 7, one to one 7; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-quality notes: 1 (a note does not change the result)
+quality notes: 2 (a note does not change the result)
 review: 1 files; 8 statements (add 2, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -9 +11, moved 0, copied 0
 flags: none
 
@@ -201,6 +201,7 @@ step "Move the methods of Cart into the new trait Basket, with tax and price."
           +   32      Some(n) => price(*n),
           +   33      None => 0,
           +   34  }
+          note: pasted code: statement 7 (intent line 14): the statement writes 7 tokens of code that stays on its two sides (`self.items.first()`): keep it with a named hole (`$keep1`); run `refine` to try the form
     in fn last
       [8] replace { self.items.last().copied().unwrap_or(0) } => {
           tax(self.items.iter().copied().max().unwrap_or(0)) }
@@ -215,7 +216,7 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 8 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
+  result: EQUAL: 8 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes
   review: 1 files; 8 statements (add 2, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -9 +11, moved 0, copied 0
   flags: none
   contents:

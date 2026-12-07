@@ -68,12 +68,12 @@ step "Swap the kinds of the two checks."
       src/lib.rs:9 -> 9 mod tests > fn adds
       -    9  assert_eq!(super::add(1, 2), 3);
       +    9  assert!(super::add(1, 2) > 2);
-      note: pasted code: statement 1 (intent line 2): the new side writes 12 of its 16 tokens again from its old side (75 %); the longest run (12 tokens, old line 9, new src/lib.rs:9) is `assert!(super::add(1, 2)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
+      note: pasted code: statement 1 (intent line 2): the new side writes 12 of its 16 tokens again from its old side (75 %); the longest run (12 tokens, old line 9, new src/lib.rs:9) is `assert!(super::add(1, 2)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; run `refine` to try the form
   [2] replace { assert!(super::add(2, 2) > 3); } => { assert_eq!(super::add(2, 2), 4); }
       src/lib.rs:10 -> 10 mod tests > fn adds
       -   10  assert!(super::add(2, 2) > 3);
       +   10  assert_eq!(super::add(2, 2), 4);
-      note: pasted code: statement 2 (intent line 3): the new side writes 12 of its 16 tokens again from its old side (75 %); the longest run (12 tokens, old line 10, new src/lib.rs:10) is `assert_eq!(super::add(2, 2)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
+      note: pasted code: statement 2 (intent line 3): the new side writes 12 of its 16 tokens again from its old side (75 %); the longest run (12 tokens, old line 10, new src/lib.rs:10) is `assert_eq!(super::add(2, 2)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; run `refine` to try the form
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

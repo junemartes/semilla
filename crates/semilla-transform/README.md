@@ -3029,3 +3029,125 @@ a removal and an addition where the code moved, was copied, or was split.
   - Not built in this part: a choice of one of two `impl B` for `move fn f … to impl { B }`, and
     `after { … }` for a move into an item; `move { E } => { a } to $a`; a `rename fn` in a
     `file` entry that reaches a call in a different file.
+
+## The better forms of the notes
+
+The decision of the user: each note of a weaker form prints the better form, proved by the
+check, and `refine` applies it.
+
+- **Code that stays, written again** (`keptforms.rs`): the local diff of a site of a `replace`
+  or a `rewrite` pairs the equal old and new tokens. A statement with at least 5 kept pairs in
+  the middle (outside a hole) gets a trial form: in each run of old tokens that it removes, the
+  largest whole node of at least 5 tokens that is no whole run and whose tokens occur one time
+  in its made tokens as a whole new node becomes the named hole `$keepN` on the two sides. The
+  hole goes at the one place of the tokens of the node in OLD and in NEW of the text of the
+  statement; a node with no such place gets no hole.
+- **A named hole stands for whole nodes** (in the candidates of `keptforms.rs`, not in the
+  print): a kept hole is one whole node of the tree. Two holes with no written token between
+  them are one hole when their two parts together are one whole node of the old tree and of
+  the made tokens; else the statement gets no form. A new hole with no written token between
+  it and a hole that the statement already has (`$x`, `$..x`, `…`) gives no form too. So no form cuts the closure
+  `|(_, other)| other.h.get(k)` into `$keep2 $keep3` when the old closure body also holds
+  `== s.h.get(k)`. `refine` proves the forms of the file
+  together (`Checker::proved_forms`): the file with the form is accepted, and the form states
+  each token that the statement changes. `refine` writes a proved form: `replace { let parts =
+  $keep1; } => { … None => ($keep1, None), … }` for a `replace` that wrote `Eval::join(…)` on
+  its two sides.
+- **The check makes no trial of a form.** The check is a fixed function of the two trees and
+  the intent file. A note of the check names the weaker form, its measure, and how the writer
+  states it. A note never says that `refine` writes a form: only a trial knows that. A note
+  says "run `refine` to try the form" only when its statement has a candidate that `refine`
+  tries (the same test that makes the candidates of `refine`, with no apply of the file); a
+  statement with a candidate and no note `pasted code` gets one with the count of the kept
+  tokens. A note with no candidate does not name `refine`. `refine` makes the
+  trials. Its bound is a count of the applies of the intent file in the whole run (see "The
+  bound of a refine run"), never a time: two runs of `refine` on one file write the same
+  file. The time of `check` is the time with no trial: the sum of the dogfood rows and the
+  twenty open files is 218.0 s, and 220.9 s for the build before the trial forms. The trials
+  of `refine` take time: 3,600 s are not enough for the largest dogfood row.
+- A statement with a confirmation `unlike` gets no form: the form can take away the warning
+  that the confirmation names, and the check then refuses the file (`UNLIKE:`).
+- `refine` writes the proved form of each note when the check has no other form (a converted
+  form of a `HOLE:` answer goes first). The lines of the form keep the layout of the statement.
+- **Hidden name:** a name counts as named when the code of the file writes it, a comment or a
+  step text has it in backticks, or the `//` lines directly above the statement have it, as
+  the note says ("name them in the statement or in a comment above it").
+- **No rename** (rule 8): `rename a => b` that writes no name of a definition (a `NAME` node),
+  where the old tree has an item `b` (of the kind of the statement) and the new tree still has
+  an item `a`, gets the note `no rename`: a use of `a`
+  becomes a use of a different item; the note gives `replace { a } => { b }`.
+- **One shape:** the note shows the form by its kind. A group of `replace` and `rewrite`
+  statements gets the `rewrite` that can say them; a group of other statements (`add`,
+  `remove`, …) gets its shape only (`add { $h1: Vec<crate::$h2::$h3> }`), with no claim of one
+  statement and no line on `refine`: `refine` has no form for it. The `rewrite` of the note
+  `one shape` of a group of `replace` and `rewrite` statements is a trial: the `rewrite` at the place of the first statement, and the other
+  statements of the group removed. Two holes with the same text in each statement of the group
+  get one name (`rewrite { $h1.get(0) } => { $h1.first() }`). When the check accepts the trial,
+  the note prints the `rewrite`, and `refine` writes it. A group in different scopes (`in fn a`,
+  `in fn b`) gets no proved form: the `rewrite` stays in the scope of the first statement.
+- Not built: the form of a smaller pair of nodes for kept code; the note `one shape` as a
+  warning with a confirmation, and a group of two statements; the `text` form of a whole
+  comment or string written again.
+
+## The forms of a move
+
+The top proposal of the reviewers for the tool: a removal and an addition where the code
+moved get the form that states the move (`moveforms.rs`). `refine` writes, for each open
+`warning: similar:`, the first form of the list below that the check proves: the check accepts
+the file with the form, the warning of the pair is closed, and no new warning is open. The
+better forms of the notes come before the forms of a move (see "The bound of a refine run");
+a form whose edits overlap a proved form, or whose warning a proved form closes, gets no trial. `refine` prints one line
+for each written form (`refine: the form of a move (KIND) closes the warning at P (old Q)`,
+`refine: the better form of a note (pasted code, intent line N)`).
+
+- **A node** (`remove { X }` and `add { Y } before { A }` with no inner block): one `move { X }
+  to before { A }` in place of the two. It goes after the outer statement of the writer (the
+  anchor can be in the code that an extract moves), else at the place of the writer, else at
+  the place of the remover.
+- **A new `let`** (`replace { E } => { a }` and `add { let a = …; }`): `move { E } => { a } to
+  let a` at the place of the `replace`; the `add` goes.
+- **Into new code** (an `add` that writes the run): the run in the `add` becomes the hole
+  `$moved`, and the inner statement `move { RUN } to $moved` fills it. When a `…` of the `add`
+  holds the run, the `add` gets the new code of its one run of made tokens, with `{ … }` for
+  each block that holds no token of the run: `add { let ((start, end), _) = if gone { … } else
+  { ((start, $moved), None) }; } { move { src.tokens.toks[site.hi - 1].end } to $moved }`.
+- **A whole thing**: the restated form of the pair (see "The similarity by place").
+- No form: the extract of a run with edits inside it (the inner edits are not found), a move
+  between two `in` scopes (the anchor of a `move` takes no scope), and code that goes into the
+  new side of a `replace`, a `rewrite`, or a `move … => { … }` (only an `add` has a hole that an
+  inner `move` fills).
+
+## The bound of a refine run
+
+The decision of the user: `refine` always ends, in a time that the writer can plan
+(`refineround.rs`, `refinerun.rs`).
+
+- **One bound over the run:** `refine --trials N` is the count of the applies of the intent
+  file in the whole run: the checks of the rounds, the trials of the converter, and the trials
+  of the better forms. No round and no trial starts after the bound; a check that starts runs
+  to its end, so a run can use the applies of one more check. The trials of the better forms
+  of the notes keep one apply for the check of their forms with the warnings. A trial reads
+  only the files that the check reads. The default is 40: on the largest dogfood row (about
+  1,300 statements) one apply takes about 6 s, the load and the first check about 10 s, so a
+  run ends in less than 300 s.
+- **The order of value** of each round:
+  1. The finer forms of the check: the check proves them, with no trial.
+  2. The better forms of the notes, the form that removes the most written tokens first (the
+     tokens of the statement less the tokens of the form). The forms with a named hole for
+     code that stays go first, as one group: one trial can prove them all. The forms of a
+     group of statements of one shape come next. When the check refuses the file with all of
+     them, they are kept one at a time in the same order.
+  3. The forms of a move, in the order of the warnings: each closes a warning and takes one
+     check. On a large file most of them are refused, so they go after the notes.
+- **The result at the bound:** the run writes the file with each form that it proved up to
+  there. Its last line gives the applies, the written forms by kind, and the count of the
+  candidates that the bound leaves with no trial: `refine: 60 of 60 trials, 31 forms written
+  (0 finer, 0 move, 31 note), 12 candidates not tried; run it again to continue`.
+- **A second run continues:** a proved form is in the file, so the next run tries the
+  candidates that are left. When no candidate is left, a run changes nothing. A candidate that
+  the check refuses stays a candidate: each run tries it again. A run whose bound such
+  refusals use up writes no new form.
+- **Fewer applies for one proof:** a trial text with a parse error gets no check; the check
+  does not accept it.
+- The command `convert --seconds N` keeps its bound of time for the converter, and the count
+  of the run bounds it too.

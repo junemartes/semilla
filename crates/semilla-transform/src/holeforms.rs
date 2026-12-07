@@ -26,6 +26,9 @@ pub(crate) struct HoleAnswers {
     pub(crate) holes: usize,
     /// The quality notes `similar:` of the switch `SIMILAR:`, by statement.
     pub(crate) similar: BTreeMap<usize, Vec<String>>,
+    /// The trial form of each statement that writes code that stays (see
+    /// [`crate::keptforms`]): no trial of it runs in the check.
+    pub(crate) kept: Vec<crate::keptforms::Kept>,
 }
 
 impl Checker<'_> {
@@ -41,6 +44,7 @@ impl Checker<'_> {
             refused: BTreeMap::new(),
             holes: 0,
             similar: BTreeMap::new(),
+            kept: Vec::new(),
         };
         let Some(pairs) = checked.pairs.as_ref() else {
             return out;
@@ -57,8 +61,8 @@ impl Checker<'_> {
         Entry::stmts(&checked.entries, &mut all);
         let trials = Cell::new(0);
         let switches = wanted != Forms::Trial;
-        let (converted, answers) = if let Forms::Refine(until) = wanted {
-            self.convert(&stmt_tokens, (&locals, &all), (&sides.made, until), &trials)
+        let (converted, answers) = if let Forms::Refine(until, limit) = wanted {
+            self.convert(&stmt_tokens, (&locals, &all), (&sides.made, (until, limit)), &trials)
         } else {
             (Vec::new(), Vec::new())
         };
@@ -77,6 +81,9 @@ impl Checker<'_> {
         out.holes = (locals.iter().filter(|local| answered(&local.stmt))).map(|local| local.over.len()).sum();
         out.converted = answers;
         out.forms = converted;
+        if switches {
+            out.kept = stmt_tokens.kept_forms((&locals, &all), &sides);
+        }
         out.trials = trials.get();
         out
     }

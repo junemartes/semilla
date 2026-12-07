@@ -49,13 +49,13 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes
   measure: changed one to one 2 (own tokens 1); groups 1 (2 to 2); added 0; removed 0; moved 0; copied 0
   changed lines by unit: group 13, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-quality notes: 1 (a note does not change the result)
+quality notes: 2 (a note does not change the result)
 review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -4 +9, moved 0, copied 0
 flags: none
 
@@ -88,6 +88,7 @@ step "Read the names with next into one buffer, in place of a for loop."
         -    5  Ok(())
         +    9      write(out, &buf)?;
         +   10  }
+        note: pasted code: statement 2 (intent line 4): the statement writes 5 tokens of code that stays on its two sides (`Ok(())`): keep it with a named hole (`$keep1`); run `refine` to try the form
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -95,7 +96,7 @@ checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
 Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
-  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes
   review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -4 +9, moved 0, copied 0
   flags: none
   contents:

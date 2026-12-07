@@ -37,7 +37,7 @@ impl Refine<'_> {
 
     /// One step of the indent of the file: the white space at the start of the first line
     /// that has some, else 4 spaces.
-    fn step(&self) -> &str {
+    pub(crate) fn step(&self) -> &str {
         self.text
             .lines()
             .map(|line| &line[..line.len() - line.trim_start().len()])
@@ -47,7 +47,7 @@ impl Refine<'_> {
 
     /// The white space before byte `at` on its line, or nothing when the line has other text
     /// before it.
-    fn indent(&self, at: usize) -> &str {
+    pub(crate) fn indent(&self, at: usize) -> &str {
         let start = self.text[..at].rfind('\n').map_or(0, |k| k + 1);
         let head = &self.text[start..at];
         if head.chars().all(char::is_whitespace) { head } else { "" }

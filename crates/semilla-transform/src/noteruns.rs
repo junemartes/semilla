@@ -50,6 +50,8 @@ pub(crate) struct Moved {
     /// The elements that the measure lists as possibly moved under the same two statements:
     /// each pair of an old and a new element.
     pub(crate) small: Vec<(crate::pairs::At, crate::pairs::At)>,
+    /// The byte range of the run in the old file and in the new file.
+    pub(crate) bytes: ((usize, usize), (usize, usize)),
 }
 
 /// One pair of elements that the measure lists as possibly moved: the writer and the remover,
@@ -74,6 +76,12 @@ struct Echo {
 }
 
 impl<'a> Side<'a> {
+    /// The byte range of the `len` tokens from token `at`.
+    fn bytes(&self, at: usize, len: usize) -> (usize, usize) {
+        let toks = &self.src.tokens.toks;
+        (toks[at].start, toks[at + len - 1].end)
+    }
+
     fn of(src: &'a Source, file: &'a str, indexes: &[usize]) -> Side<'a> {
         let runs = indexes.iter().fold(Vec::new(), |mut runs: Vec<Vec<usize>>, i| {
             match runs.last_mut() {
@@ -406,6 +414,7 @@ impl Notes<'_> {
             old: (old.file.to_string(), old.line(echo.old)),
             new: (new.file.to_string(), new.line(echo.new)),
             small: Vec::new(),
+            bytes: (old.bytes(echo.old, echo.len), new.bytes(echo.new, echo.len)),
         }
     }
 
