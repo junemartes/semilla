@@ -455,7 +455,7 @@ impl Verdict<'_> {
     #[must_use]
     pub fn view_places(&self) -> Option<crate::ViewPlaces> {
         self.view()
-            .map(|review| crate::ViewPlaces::of(review.pairs, &review.data(crate::viewfold::ViewFold::default())))
+            .map(|review| crate::ViewPlaces::of((review.pairs, &review.context()), &review.data(crate::viewfold::ViewFold::default())))
     }
 
     /// The frame of the review view, when the result equals the new tree: its head (the counts

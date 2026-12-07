@@ -261,6 +261,50 @@ impl ReviewStatement {
         })
     }
 
+    /// The lines with a sign that the statement shows (as code, or in a fold or a note of
+    /// equal lines), by the kind of the place of their block: the new lines of new code, the
+    /// old lines of removed code, and the old and the new lines of each other block. A block
+    /// with no place line has the kind of the block before it.
+    #[must_use]
+    pub fn shown_lines(&self) -> [usize; 4] {
+        let kinds = self.blocks.iter().scan(PlaceKind::Changed, |kind, block| {
+            *kind = block.place.as_ref().map_or(*kind, |place| place.kind);
+            Some((*kind, block))
+        });
+        let signs = kinds.flat_map(|(kind, block)| {
+            block.lines.iter().flat_map(move |line| {
+                let signs: Vec<char> = match line {
+                    ReviewLine::Code { side, .. } => vec![side.sign()],
+                    ReviewLine::Fold { counted, .. } | ReviewLine::Same { counted, .. } => counted.iter().map(|(sign, ..)| *sign).collect(),
+                    _ => Vec::new(),
+                };
+                signs.into_iter().map(move |sign| (kind, sign))
+            })
+        });
+        signs.fold([0; 4], |mut sums, (kind, sign)| {
+            match (kind, sign) {
+                (PlaceKind::Added, '+') => sums[0] += 1,
+                (PlaceKind::Removed, '-') => sums[1] += 1,
+                (_, '-') => sums[2] += 1,
+                (_, '+') => sums[3] += 1,
+                _ => {}
+            }
+            sums
+        })
+    }
+
+    /// The count of the old and of the new lines in the counts of the head of the statement:
+    /// `new N` and `changed -A +B` are new lines, `removed N` and `-A` are old lines.
+    #[must_use]
+    pub fn head_lines(&self) -> (usize, usize) {
+        let number = |word: &str| {
+            let rest = self.counts.split(word).nth(1)?;
+            rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse::<usize>().ok()
+        };
+        let (new, removed) = (number("new ").unwrap_or(0), number("removed ").unwrap_or(0));
+        (removed + number("changed -").unwrap_or(0), new + number(" +").unwrap_or(0))
+    }
+
     /// The count of spaces before the second line of the head of the statement: the indent of
     /// its depth and the width of its label `[N] `.
     #[must_use]

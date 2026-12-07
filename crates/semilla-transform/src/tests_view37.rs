@@ -98,7 +98,7 @@ fn each_changed_line_prints_under_the_statement_that_changes_it() {
         ViewFold::Removed,
     );
     let second = &view[view.rfind("[2] replace").unwrap_or(0)..];
-    assert!(second.contains("-    3  [-b(1)-];") && second.contains("+    3  {+b(2)+};"), "{view}");
+    assert!(second.contains("-    3  b([-1-]);") && second.contains("+    3  b({+2+});"), "{view}");
     assert!(!view.contains("see [1]") && !view.contains("by [1], [2]"), "{view}");
     assert!(view.contains("[2] replace { b(1) } => { b(2) }  (changed -1 +1)"), "{view}");
 }
@@ -127,8 +127,8 @@ fn each_place_of_a_statement_prints_its_lines_and_equal_places_fold() {
         ViewFold::Removed,
     );
     for line in [
-        "+    6  y(){+.expect(\"e\")+}",
-        "+   14  z(){+.expect(\"e\")+}",
+        "+    6  y().{+expect+}({+\"e\"+})",
+        "+   14  z().{+expect+}({+\"e\"+})",
         "… the same changed lines as src/lib.rs:2 …",
     ] {
         assert!(view.contains(line), "{line}\n{view}");

@@ -1,4 +1,4 @@
-//! The places of the lines of the review view: four properties of the review data, by the
+//! The places of the lines of the review view: six properties of the review data, by the
 //! origins of the tokens (the statement that removes each old token and comment unit, and the
 //! statement that makes each new one).
 //!
@@ -13,16 +13,22 @@
 //!   line is a line of the new side).
 //! - P4 (`heads`): the head of a statement does not print again below it: at most
 //!   `HEAD_AGAIN` lines of the head are in a line of code below it.
+//! - P5 (`order`): in each block, the lines of each side of one file print in the order of
+//!   their numbers (a kept line is a line of the new side).
+//! - P6 (`counts`): the counts of the head of a statement are its lines with a sign: the old
+//!   lines (`removed`, `changed -A`) and the new lines (`new`, `changed +B`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use crate::holes::Context;
 use crate::pairs::Pairs;
 use crate::source::Source;
 use crate::tokparts::Part;
 use crate::trace::Prov;
 use crate::viewcover::SideLine;
 use crate::viewdata::{LineSide, ReviewData, ReviewLine};
+use crate::vieworder::LineOrder;
 
 /// The result of the four properties of the places of the view lines.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -38,6 +44,12 @@ pub struct ViewPlaces {
     /// P4: the statements whose head prints again as code below it: more lines of the head
     /// than the limit of the fold are in a line of code below (see `viewhead.rs`).
     pub heads: Vec<usize>,
+    /// P5: the lines that print in a block after a line of the same side and file with a
+    /// greater number, with their statement (see `vieworder.rs`).
+    pub order: Vec<(usize, SideLine)>,
+    /// P6: the statements whose head counts other old or new lines than the lines with a sign
+    /// below it (as code, or in a fold or a note of equal lines).
+    pub counts: Vec<usize>,
 }
 
 /// The statements that remove or make a token or a comment unit of each line: by the lines
@@ -63,8 +75,8 @@ pub(crate) struct Shown {
 
 impl ViewPlaces {
     /// The three properties of the review data `data` of the pairs `pairs`.
-    pub(crate) fn of(pairs: &Pairs, data: &ReviewData) -> ViewPlaces {
-        let origins = Origins::of(pairs);
+    pub(crate) fn of((pairs, context): (&Pairs, &Context), data: &ReviewData) -> ViewPlaces {
+        let origins = Origins::of(pairs, context);
         let shown = Shown::of(data);
         let foreign = shown
             .iter()
@@ -90,14 +102,33 @@ impl ViewPlaces {
             .collect();
         let statements = data.steps.iter().flat_map(|step| &step.statements);
         let heads = statements
+            .clone()
             .filter(|stmt| stmt.head_again() > crate::viewhead::HEAD_AGAIN)
             .map(|stmt| stmt.number)
+            .collect();
+        let sums = statements.clone().fold(BTreeMap::new(), |mut sums: BTreeMap<usize, [usize; 4]>, stmt| {
+            let [new, removed, old, changed_new] = stmt.shown_lines();
+            let (head_old, head_new) = stmt.head_lines();
+            let sum = sums.entry(stmt.number).or_default();
+            *sum = [sum[0] + removed + old, sum[1] + new + changed_new, head_old, head_new];
+            sums
+        });
+        let counts = sums
+            .into_iter()
+            .filter(|(_, sum)| sum[0] != sum[2] || sum[1] != sum[3])
+            .map(|(stmt, _)| stmt)
+            .collect();
+        let blocks = statements.flat_map(|stmt| stmt.blocks.iter().map(move |block| (stmt.number, block)));
+        let order = blocks
+            .flat_map(|(stmt, block)| LineOrder::disorder(block).into_iter().map(move |line| (stmt, line)))
             .collect();
         ViewPlaces {
             foreign,
             unshown,
             twice,
             heads,
+            order,
+            counts,
         }
     }
 
@@ -111,7 +142,12 @@ impl ViewPlaces {
     /// True when the three properties hold.
     #[must_use]
     pub fn complete(&self) -> bool {
-        self.foreign.is_empty() && self.unshown.is_empty() && self.twice.is_empty() && self.heads.is_empty()
+        self.foreign.is_empty()
+            && self.unshown.is_empty()
+            && self.twice.is_empty()
+            && self.heads.is_empty()
+            && self.order.is_empty()
+            && self.counts.is_empty()
     }
 
     /// The line of the command `lines`: `view places: complete`, or the count of each kind of
@@ -130,7 +166,7 @@ impl ViewPlaces {
         let mut out = String::new();
         let _ = writeln!(
             out,
-            "view places: {} not changed by their statement{}, {} not shown under their statement{}, {} printed two times{}, {} heads printed again{}",
+            "view places: {} not changed by their statement{}, {} not shown under their statement{}, {} printed two times{}, {} heads printed again{}, {} out of the order of the file{}, {} heads with other counts than their lines{}",
             self.foreign.len(),
             first(&self.foreign),
             self.unshown.len(),
@@ -138,14 +174,24 @@ impl ViewPlaces {
             self.twice.len(),
             first(&self.twice),
             self.heads.len(),
-            self.heads.first().map_or_else(String::new, |stmt| format!(" (first: [{stmt}])"))
+            self.heads.first().map_or_else(String::new, |stmt| format!(" (first: [{stmt}])")),
+            self.order.len(),
+            first(&self.order),
+            self.counts.len(),
+            self.counts.first().map_or_else(String::new, |stmt| format!(" (first: [{stmt}])"))
         );
         out
     }
 }
 
 impl Origins {
-    pub(crate) fn of(pairs: &Pairs) -> Origins {
+    /// The origins of the tokens of the pairs `pairs`, with the context of each statement left
+    /// out (see [`Context`]): a token that a statement writes on its two sides with equal text
+    /// at its place has no statement here. A token over more than one line that a statement
+    /// changes to one token keeps the statement only on its lines between the lines that are
+    /// equal at its start and at its end.
+    pub(crate) fn of(pairs: &Pairs, context: &Context) -> Origins {
+        let mut lines = Lines::of(pairs, context);
         let old = pairs.map.deleters.iter().filter_map(|(file, dels)| {
             let src = pairs.map.old.get(file)?;
             Some((true, file, src, dels.0.clone(), dels.1.clone()))
@@ -163,26 +209,34 @@ impl Origins {
         });
         old.chain(new).fold(Origins::default(), |mut origins, (side, file, src, toks, comments)| {
             let parts = pairs.map.parts.get(&(side, file.clone())).map_or(&[][..], Vec::as_slice);
+            let toks = lines.own(side, file, src, (toks, parts));
             origins.add(side, file, src, (&toks, &comments), parts);
             origins
         })
     }
 
     /// Adds the statement of each token and each comment unit of one file of a side, and the
-    /// statement of each part of a unit that statements change only in part.
-    fn add(&mut self, old: bool, file: &str, src: &Source, (toks, comments): (&[Option<usize>], &[Option<usize>]), parts: &[Part]) {
-        let tokens = src.tokens.toks.iter().map(|tok| (tok.start, tok.end));
+    /// statement of each part of a unit that statements change only in part. A token is a
+    /// list of byte ranges with their statement.
+    fn add(&mut self, old: bool, file: &str, src: &Source, (toks, comments): (&[Vec<Part>], &[Option<usize>]), parts: &[Part]) {
         let units = src.tokens.comment_units();
-        let ranges = tokens.zip(toks).chain(units.into_iter().zip(comments));
-        let split = |(start, end): (usize, usize)| {
-            let k = parts.partition_point(|part| part.0 < start);
-            parts.get(k).is_some_and(|part| part.0 < end)
-        };
-        ranges
-            .filter_map(|((start, end), stmt)| Some((start, end, (*stmt)?)))
-            .filter(|(start, end, _)| !split((*start, *end)))
+        let units = units
+            .into_iter()
+            .zip(comments)
+            .filter_map(|((start, end), stmt)| Some((start, end, (*stmt)?)));
+        toks.iter()
+            .flatten()
+            .copied()
+            .chain(units)
+            .filter(|(start, end, _)| !Origins::split(parts, (*start, *end)))
             .chain(parts.iter().copied())
             .for_each(|range| self.range(old, file, src, range));
+    }
+
+    /// True if a part of `parts` (sorted) starts inside the byte range of a unit.
+    fn split(parts: &[Part], (start, end): (usize, usize)) -> bool {
+        let k = parts.partition_point(|part| part.0 < start);
+        parts.get(k).is_some_and(|part| part.0 < end)
     }
 
     /// Adds the statement of one byte range of a file of a side to the lines of the range.
@@ -232,6 +286,77 @@ impl Origins {
             }
             joined
         })
+    }
+}
+
+/// The context of the statements of an accepted file (see [`Context`]), by side and file: the
+/// token indexes of the context, and the changed byte range of each token over more than one
+/// line that a statement changes to one token (`None` when no line of the token changes on
+/// its side).
+struct Lines {
+    context: BTreeSet<(bool, String, usize)>,
+    ranges: BTreeMap<(bool, String, usize), Option<(usize, usize)>>,
+}
+
+/// The changed byte range of a token on its side, if a line of it changes.
+type Changed = Option<(usize, usize)>;
+
+impl Lines {
+    fn of(pairs: &Pairs, context: &Context) -> Lines {
+        let tokens = context.tokens.iter().map(|(old, (file, i))| (*old, file.clone(), *i)).collect();
+        let ranges = context.swaps.iter().filter_map(|(old, new)| {
+            let (src_old, src_new) = (pairs.map.old.get(&old.0)?, pairs.map.new.get(&new.0)?);
+            let (a, b) = (&src_old.tokens.toks[old.1], &src_new.tokens.toks[new.1]);
+            let (ranges_old, ranges_new) = Lines::middle((a.start, &a.text), (b.start, &b.text))?;
+            Some([((true, old.0.clone(), old.1), ranges_old), ((false, new.0.clone(), new.1), ranges_new)])
+        });
+        Lines {
+            context: tokens,
+            ranges: ranges.flatten().collect(),
+        }
+    }
+
+    /// The byte ranges of the lines of two token texts between their equal first lines and
+    /// their equal last lines; `None` when both tokens are on one line.
+    fn middle((start_old, old): (usize, &str), (start_new, new): (usize, &str)) -> Option<(Changed, Changed)> {
+        let (lines_old, lines_new): (Vec<&str>, Vec<&str>) = (old.split('\n').collect(), new.split('\n').collect());
+        if lines_old.len() < 2 && lines_new.len() < 2 {
+            return None;
+        }
+        let least = lines_old.len().min(lines_new.len());
+        let head = lines_old.iter().zip(&lines_new).take_while(|(a, b)| a == b).count().min(least);
+        let tail = (lines_old.iter().rev().zip(lines_new.iter().rev()))
+            .take_while(|(a, b)| a == b)
+            .count()
+            .min(least - head);
+        let range = |start: usize, lines: &[&str]| {
+            let starts: Vec<usize> = lines
+                .iter()
+                .scan(0, |at, line| Some(std::mem::replace(at, *at + line.len() + 1)))
+                .collect();
+            let end = lines.len() - tail;
+            (head < end).then(|| (start + starts[head], start + starts[end - 1] + lines[end - 1].len()))
+        };
+        Some((range(start_old, &lines_old), range(start_new, &lines_new)))
+    }
+
+    /// The ranges of the tokens of one file of a side with their statements: none for a token
+    /// of the context, and the changed lines only for a token over more than one line that a
+    /// statement changes to one token (when no part of the token splits it).
+    fn own(&mut self, old: bool, file: &str, src: &Source, (toks, parts): (Vec<Option<usize>>, &[Part])) -> Vec<Vec<Part>> {
+        let tokens = src.tokens.toks.iter().zip(toks).enumerate();
+        tokens
+            .map(|(i, (tok, stmt))| {
+                let key = (old, file.to_string(), i);
+                let Some(stmt) = stmt.filter(|_| !self.context.contains(&key)) else {
+                    return Vec::new();
+                };
+                match self.ranges.remove(&key) {
+                    Some(range) if !Origins::split(parts, (tok.start, tok.end)) => range.map(|(lo, hi)| (lo, hi, stmt)).into_iter().collect(),
+                    _ => vec![(tok.start, tok.end, stmt)],
+                }
+            })
+            .collect()
     }
 }
 

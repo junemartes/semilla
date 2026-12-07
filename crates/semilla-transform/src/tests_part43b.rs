@@ -144,7 +144,7 @@ fn a_statement_before_the_statement_that_prints_its_line_says_where_it_prints() 
         "{view}"
     );
     assert!(
-        view.contains("    -    3  f(1);\n         2  // two\n    +    3  let y = g(2);\n"),
+        view.contains("         2  // two\n    -    3  [-f-]([-1-]);\n    +    3  {+let y = g+}({+2+});\n"),
         "{view}"
     );
 }

@@ -3055,6 +3055,23 @@ that removes each old token and comment unit, and the statement that makes each 
   of the lines of the statement. The view does not count such a line again, so `lines` and the
   counts of the head do not change.
 
+- **The changed tokens of a statement** (`holes.rs`, `Context`): the local diff of each site
+  of a statement pairs the tokens that it writes on its two sides with equal text at their
+  place: they are the CONTEXT of the statement. The changed tokens of a statement are the tokens
+  that it removes or makes minus its context. `Context` is the one source: the origins of the
+  view lines, the properties below, and the counts of the `map:` line read it. A token over more
+  than one line that a statement changes to one token (a string) keeps the statement only on its
+  lines between the lines that are equal at its start and at its end. A line whose tokens of a
+  statement are all context is a context line of the statement.
+- **The order of a block** (`vieworder.rs`): a block prints in the order of the file. An old
+  line prints at its place, before the new lines that replace it; in a run of lines with a
+  sign, the k-th new line that becomes context takes the place of the k-th old line that goes.
+  A line that a statement shows in addition to the lines of its diffs goes into the block of
+  its file at its place.
+- **The counts of a head**: the counts `new`, `removed`, and `changed -A +B` of a statement are
+  its lines with a sign (as code, or in a fold or a note of equal lines), by the kind of the
+  place of their block. The head of the view counts each changed line one time.
+
 ### The properties (`viewprops.rs`, `ViewPlaces`)
 
 - **P1** (`foreign`): a line with a `-` or a `+` under statement S (as code, or counted by a fold
@@ -3063,6 +3080,9 @@ that removes each old token and comment unit, and the statement that makes each 
 - **P2** (`unshown`): each statement that removes or makes a token or a comment unit shows the
   line where it starts with a sign.
 - **P3** (`twice`): under one statement, no line of a side prints two times as code.
+- **P5** (`order`): in each block, the lines of each side of one file print in the order of
+  their numbers (a kept line is a line of the new side).
+- **P6** (`counts`): the counts of the head of a statement are its lines with a sign.
 
 The command `lines` prints `view places: complete` or the count of each kind and the first one
 (with P4 below).

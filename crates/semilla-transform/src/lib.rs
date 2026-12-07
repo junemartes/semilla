@@ -210,6 +210,7 @@ mod viewfold;
 mod viewhead;
 mod viewlines;
 mod viewmove;
+mod vieworder;
 mod viewplan;
 mod viewprops;
 mod viewsink;
@@ -302,4 +303,6 @@ mod tests_part48b;
 mod tests_part49b;
 #[cfg(test)]
 mod tests_part49c;
+#[cfg(test)]
+mod tests_part49e;
 pub use notes::{Note, NoteRule};

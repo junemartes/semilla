@@ -58,11 +58,16 @@ fn a_removed_middle_field_with_its_comma_is_a_removed_block() {
 }
 
 /// The control: a removed parameter on a line with code that stays is a changed line. The
-/// `,` stays a token of the list, so the view shows the old and the new line.
+/// `,` stays a token of the list, so the view shows the old line with its marks, and the new
+/// line, which holds no token that the statement makes, as context after it.
 #[test]
 fn a_removed_parameter_on_a_line_that_stays_is_a_changed_line() {
     let view = review("fn f(a: u8, b: u8, c: u8) {}\n", "fn f(a: u8, c: u8) {}\n", "remove { b: u8 }\n");
-    assert!(view.contains("(changed -1 +1)"), "{view}");
+    assert!(view.contains("(changed -1 +0)"), "{view}");
+    assert!(
+        view.contains("    -    1  fn f(a: u8, [-b: u8,-] c: u8) {}\n         1  fn f(a: u8, c: u8) {}\n"),
+        "{view}"
+    );
     assert!(view.contains("src/lib.rs:1 -> 1 fn f\n"), "{view}");
 }
 

@@ -60,7 +60,7 @@ fn a_line_of_the_data_carries_its_side_number_and_marks() {
         .flat_map(|block| &block.lines)
         .any(|line| matches!(line, ReviewLine::See { .. }));
     assert!(!see, "{data:?}");
-    assert_eq!(second.counts, "shows -1 +1");
+    assert_eq!(second.counts, "changed -1 +1");
 }
 
 /// Two trees of the files `src/lib.rs` and `src/b.rs` (or the files of `new`).

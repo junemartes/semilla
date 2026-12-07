@@ -108,7 +108,7 @@ flags: none
 contents:
 step "first gives `None` for an empty store, and a new method sums the items."
   [1] add fn sum  (new 13)
-  [2] replace { -> u32 } => { -> Option<u32> }  (changed -1 +1)
+  [2] replace { -> u32 } => { -> Option<u32> }  (changed -0 +1)
   [3] replace { self.items[0] } => { let first = self.items.first()?; Some(*first) }  (changed -1 +2)
 step "Two new functions follow alpha."
   [4] add fn gamma after { pub fn alpha(first: u32, second: u32, third: u32) -> u32 {  …  (new 3)
@@ -127,8 +127,7 @@ step "first gives `None` for an empty store, and a new method sums the items."
           +   27  }
       [2] replace { -> u32 } => { -> Option<u32> }
           src/lib.rs:10-12 -> 10-13 impl Store > fn first
-          -   10  pub fn first(&self) [--> u32-] {
-          +   10  pub fn first(&self) {+-> Option<u32>+} {
+          +   10  pub fn first(&self) -> {+Option<+}u32{+>+} {
               11      let first = self.items.first()?;
               12      Some(*first)
       [3] replace { self.items[0] }
@@ -137,8 +136,8 @@ step "first gives `None` for an empty store, and a new method sums the items."
           Some(*first)
           }
           src/lib.rs:11 -> 11-12 impl Store > fn first
-          -   11  self.items[0]
-          +   11  let first = self.items.first()?;
+          -   11  self.items[-[0]-]
+          +   11  {+let first =+} self.items{+.first()?;+}
           +   12  Some(*first)
 
 step "Two new functions follow alpha."

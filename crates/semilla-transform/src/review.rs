@@ -155,6 +155,16 @@ impl Counts {
 }
 
 impl Review<'_> {
+    /// The context of each statement (see [`crate::holes::Context`]).
+    pub(crate) fn context(&self) -> crate::holes::Context {
+        let stmt_tokens = crate::stmttokens::StmtTokens {
+            pairs: self.pairs,
+            trees: (self.old, self.new),
+            text: self.text,
+        };
+        stmt_tokens.context()
+    }
+
     /// The view with the default folds.
     pub(crate) fn text(&self) -> String {
         self.text_with(ViewFold::default())

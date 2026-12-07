@@ -138,7 +138,7 @@ flags: none
 contents:
 step "A new type Sum sums its items, and a new function fills a list."
   [1] add struct Sum  (new 3)
-  [2] add impl { Sum }  (new 54)
+  [2] add impl { Sum }  (new 53)
   [3] add fn fill  (new 45)
 
 step "A new type Sum sums its items, and a new function fills a list."
