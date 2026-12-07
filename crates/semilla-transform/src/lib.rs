@@ -54,6 +54,8 @@ mod pairtext;
 mod pattern;
 mod place;
 mod refine;
+mod refineround;
+mod refinerun;
 mod relocate;
 mod renames;
 mod restate;
@@ -298,5 +300,8 @@ mod tests_part48b;
 mod tests_part49a;
 #[cfg(test)]
 mod tests_part49d;
+#[cfg(test)]
+mod tests_part49h;
 pub use keptforms::NOTE_TRIALS;
 pub use notes::{Note, NoteRule};
+pub use refinerun::{RefineRun, Refined};

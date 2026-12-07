@@ -103,8 +103,9 @@ pub(crate) enum Forms {
     /// The check of [`Forms::Check`] where each open warning refuses the file (as `-D
     /// warnings` of the Rust compiler).
     Deny,
-    /// `refine`: the converted forms, with the trials of the converter until the time.
-    Refine(std::time::Instant),
+    /// `refine`: the converted forms. No trial of the converter starts after the time, when it
+    /// has one, or after the count of applies.
+    Refine(Option<std::time::Instant>, usize),
     /// A later round of `refine`: no converted form.
     Rounds,
 }

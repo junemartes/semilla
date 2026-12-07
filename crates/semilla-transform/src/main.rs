@@ -25,9 +25,11 @@
 //!   finer form that the check accepts by that form, at its place, until no such statement is
 //!   left, and writes the file to OUT (else to FILE). Each other byte of the file stays. It ends
 //!   with the result line of `check` on the written file. A file whose result is not the new
-//!   tree, or that has a false statement, is not written. The trials of the better forms of the
-//!   notes of one round stop after N applies of the intent file (default 400): the written file
-//!   is the same on each run. `check` makes no trial.
+//!   tree, or that has a false statement, is not written. The run stops after N applies of the
+//!   intent file in all its rounds (default 40; see "The bound of a refine run" in
+//!   `README.md`): the written file is the same on each run, and a second run continues. The
+//!   last line gives the applies, the written forms by kind, and the candidates not tried.
+//!   `check` makes no trial.
 //! - `notes OLD_DIR NEW_DIR FILE` prints the quality notes of an accepted file: what a reviewer
 //!   of the file does not see (see "Part 39" in `README.md`). `check` prints them after the
 //!   measure, with their count at the end of the result line.
@@ -59,8 +61,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use semilla_transform::{
-    Carrier, Files, Mapping, Measure, Restated, SetCompare, SetList, SetOptions, Similar, Split, Token, TokenFate, TokenOrigin, Verdict, ViewFold,
-    Warnings,
+    Carrier, Files, Mapping, Measure, RefineRun, Restated, SetCompare, SetList, SetOptions, Similar, Split, Token, TokenFate, TokenOrigin, Verdict,
+    ViewFold, Warnings,
 };
 
 /// The command line.
@@ -79,8 +81,8 @@ struct Command {
     keys: Option<String>,
     /// The bound in seconds of the trials of the converter in `refine` and `convert`.
     seconds: u64,
-    /// The bound of the trials of the better forms of the notes in one round of `refine`: a
-    /// count of the applies of the intent file.
+    /// The bound of one run of `refine`: a count of the applies of the intent file in all its
+    /// rounds.
     trials: usize,
 }
 
@@ -90,9 +92,6 @@ struct SetCommand {
     options: SetOptions,
     out: Option<PathBuf>,
 }
-
-/// The count of the rounds of `refine`: a form of a round can have a finer form in turn.
-const REFINE_ROUNDS: usize = 8;
 
 /// The two trees, to print a byte of a file as `PATH:LINE:COLUMN`.
 struct Places<'a> {
@@ -225,55 +224,28 @@ impl Command {
         }
     }
 
-    /// `refine`: each round replaces each coarse statement that has an accepted finer form by
-    /// that form; the last round has no such statement. A false statement or a file that
-    /// differs does not stop it: the trials of a form run on the files of its statement. A
-    /// round that adds a false statement, an error, or a file that differs is not kept, and
-    /// the file is then not written. With no form and a file that is not equal, the file is not
-    /// written. The answers of the last round show as `check` shows them.
+    /// `refine`: the run of [`RefineRun`]; it writes the file at its end, or says why not.
+    /// The last line gives the applies of the run, the written forms by kind, and the
+    /// candidates that the bound leaves with no trial.
     fn refine(&self, (old, new): (&Files, &Files), text: String) -> Result<bool, String> {
-        let mut text = text;
-        let mut rounds = 0;
-        let mut before = None;
-        loop {
-            let mapping = Mapping { old, new, text: &text };
-            let verdict = if rounds == 0 {
-                mapping.check_forms_within(self.seconds)
-            } else {
-                mapping.check_rounds()
-            };
-            if rounds == 0 && self.name == "convert" {
-                verdict.converted().iter().for_each(|converted| println!("{}", converted.line()));
-            }
-            let faults = Command::faults(&verdict);
-            let worse = before.is_some_and(|count| faults > count);
-            let (refined, moves) = verdict.refine_round(self.trials);
-            for line in &moves {
-                println!("{line}");
-            }
-            if worse || (rounds == 0 && !verdict.equal() && refined.is_none()) {
-                print!("{}", verdict.report());
-                let why = if worse {
-                    format!("a finer form of round {rounds} makes a statement false or a file differ")
-                } else {
-                    "a statement is false, or the result is not the new tree, and no coarse statement has a form that the check accepts; `check` shows why".to_string()
-                };
-                println!("refine: the file is not written: {why}");
-                return Ok(false);
-            }
-            before = Some(faults);
-            if let Some(next) = refined.filter(|_| rounds < REFINE_ROUNDS) {
-                text = next;
-                rounds += 1;
-                continue;
-            }
-            let out = self.out.as_ref().or(self.intent.as_ref()).ok_or("refine needs a file")?;
-            std::fs::write(out, &text).map_err(|error| format!("{}: {error}", out.display()))?;
-            verdict.answers().iter().for_each(|answer| println!("{answer}"));
-            println!("refine: {rounds} rounds; written to {}", out.display());
-            println!("{}", verdict.result_line());
-            return Ok(verdict.accepted());
+        let until = (self.name == "convert").then(|| std::time::Instant::now() + std::time::Duration::from_secs(self.seconds));
+        let run = RefineRun {
+            old,
+            new,
+            bound: self.trials,
+            until,
         }
+        .run(text);
+        run.lines.iter().for_each(|line| println!("{}", line.trim_end()));
+        if let Some(text) = &run.text {
+            let out = self.out.as_ref().or(self.intent.as_ref()).ok_or("refine needs a file")?;
+            std::fs::write(out, text).map_err(|error| format!("{}: {error}", out.display()))?;
+            run.answers.iter().for_each(|answer| println!("{answer}"));
+            println!("refine: {} rounds; written to {}", run.rounds, out.display());
+            println!("{}", run.result);
+        }
+        println!("{}", run.last_line());
+        Ok(run.text.is_some() && run.accepted)
     }
 
     /// `convert`: `refine` with OUT, with one line for each statement with a hole over a change
@@ -287,13 +259,6 @@ impl Command {
         let after = Mapping { old, new, text: &after }.intent_size();
         println!("convert: size before {before}; after {after}");
         Ok(accepted)
-    }
-
-    /// The count of the answers that are not on a true statement: the false statements, the
-    /// errors of the intent file, and the files that differ.
-    fn faults(verdict: &Verdict) -> usize {
-        let head = |answer: &&String| answer.lines().next().unwrap_or_default().contains(": true at ");
-        verdict.answers().iter().filter(|answer| !head(answer)).count()
     }
 
     /// The check, and the measure of a file whose result equals the new tree.

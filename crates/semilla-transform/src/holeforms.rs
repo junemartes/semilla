@@ -61,8 +61,8 @@ impl Checker<'_> {
         Entry::stmts(&checked.entries, &mut all);
         let trials = Cell::new(0);
         let switches = wanted != Forms::Trial;
-        let (converted, answers) = if let Forms::Refine(until) = wanted {
-            self.convert(&stmt_tokens, (&locals, &all), (&sides.made, until), &trials)
+        let (converted, answers) = if let Forms::Refine(until, limit) = wanted {
+            self.convert(&stmt_tokens, (&locals, &all), (&sides.made, (until, limit)), &trials)
         } else {
             (Vec::new(), Vec::new())
         };

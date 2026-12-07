@@ -3050,8 +3050,8 @@ check, and `refine` applies it.
   the intent file. A note of the check names the weaker form and its measure, and says
   "`refine` writes the better form when the check accepts it" (a statement with a trial form
   and no note `pasted code` gets one with the count of the kept tokens). `refine` makes the
-  trials. Its bound is a count of the applies of the intent file in one round (`refine
-  --trials N`, default 400), never a time: two runs of `refine` on one file write the same
+  trials. Its bound is a count of the applies of the intent file in the whole run (see "The
+  bound of a refine run"), never a time: two runs of `refine` on one file write the same
   file. The time of `check` is the time with no trial: the sum of the dogfood rows and the
   twenty open files is 218.0 s, and 220.9 s for the build before the trial forms. The trials
   of `refine` take time: 3,600 s are not enough for the largest dogfood row.
@@ -3082,8 +3082,8 @@ The top proposal of the reviewers for the tool: a removal and an addition where 
 moved get the form that states the move (`moveforms.rs`). `refine` writes, for each open
 `warning: similar:`, the first form of the list below that the check proves: the check accepts
 the file with the form, the warning of the pair is closed, and no new warning is open. The
-forms of the file come before the better forms of the notes; a form whose edits overlap a
-proved form, or whose warning a proved form closes, gets no trial. `refine` prints one line
+better forms of the notes come before the forms of a move (see "The bound of a refine run");
+a form whose edits overlap a proved form, or whose warning a proved form closes, gets no trial. `refine` prints one line
 for each written form (`refine: the form of a move (KIND) closes the warning at P (old Q)`).
 
 - **A node** (`remove { X }` and `add { Y } before { A }` with no inner block): one `move { X }
@@ -3102,3 +3102,38 @@ for each written form (`refine: the form of a move (KIND) closes the warning at 
   between two `in` scopes (the anchor of a `move` takes no scope), and code that goes into the
   new side of a `replace`, a `rewrite`, or a `move … => { … }` (only an `add` has a hole that an
   inner `move` fills).
+
+## The bound of a refine run
+
+The decision of the user: `refine` always ends, in a time that the writer can plan
+(`refineround.rs`, `refinerun.rs`).
+
+- **One bound over the run:** `refine --trials N` is the count of the applies of the intent
+  file in the whole run: the checks of the rounds, the trials of the converter, and the trials
+  of the better forms. No round and no trial starts after the bound; a check that starts runs
+  to its end, so a run can use the applies of one more check. The trials of the better forms
+  of the notes keep one apply for the check of their forms with the warnings. A trial reads
+  only the files that the check reads. The default is 40: on the largest dogfood row (about
+  1,300 statements) one apply takes about 6 s, the load and the first check about 10 s, so a
+  run ends in less than 300 s.
+- **The order of value** of each round:
+  1. The finer forms of the check: the check proves them, with no trial.
+  2. The better forms of the notes, the form that removes the most written tokens first (the
+     tokens of the statement less the tokens of the form). The forms with a named hole for
+     code that stays go first, as one group: one trial can prove them all. The forms of a
+     group of statements of one shape come next. When the check refuses the file with all of
+     them, they are kept one at a time in the same order.
+  3. The forms of a move, in the order of the warnings: each closes a warning and takes one
+     check. On a large file most of them are refused, so they go after the notes.
+- **The result at the bound:** the run writes the file with each form that it proved up to
+  there. Its last line gives the applies, the written forms by kind, and the count of the
+  candidates that the bound leaves with no trial: `refine: 60 of 60 trials, 31 forms written
+  (0 finer, 0 move, 31 note), 12 candidates not tried; run it again to continue`.
+- **A second run continues:** a proved form is in the file, so the next run tries the
+  candidates that are left. When no candidate is left, a run changes nothing. A candidate that
+  the check refuses stays a candidate: each run tries it again. A run whose bound such
+  refusals use up writes no new form.
+- **Fewer applies for one proof:** a trial text with a parse error gets no check; the check
+  does not accept it.
+- The command `convert --seconds N` keeps its bound of time for the converter, and the count
+  of the run bounds it too.

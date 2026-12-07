@@ -3,14 +3,13 @@
 //! commands of the binary.
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::coarse::{Checked, Checker};
 use crate::files::{Files, Outcome};
 use crate::imagemap::{Fate, Node, NodeMap, Origin};
 use crate::intent::Parser;
 use crate::inventory::Inventory;
-use crate::moveforms::WarningKey;
 use crate::narrow::Narrow;
 use crate::notes::{Note, NoteBlock, Notes};
 use crate::originprops::OriginProperties;
@@ -21,7 +20,6 @@ use crate::pairtext::PairText;
 use crate::review::Review;
 use crate::shown::Shown as _;
 use crate::viewcover::ViewLines;
-use crate::warnings::Warning;
 
 /// The words of the answers that refuse a true statement.
 const REFUSALS: [&str; 4] = ["COARSE", "HOLE", "SIMILAR", "UNLIKE"];
@@ -36,8 +34,8 @@ pub struct Mapping<'a> {
 
 /// The result of a check of an intent file.
 pub struct Verdict<'a> {
-    mapping: Mapping<'a>,
-    checked: Checked,
+    pub(crate) mapping: Mapping<'a>,
+    pub(crate) checked: Checked,
     nodes: OnceCell<Option<NodeMap>>,
     origin_index: OnceCell<OriginIndex>,
     /// The quality notes, and the report with their count in the result line.
@@ -96,7 +94,7 @@ impl<'a> Mapping<'a> {
     #[must_use]
     pub fn check_forms_within(&self, seconds: u64) -> Verdict<'a> {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
-        self.check_as(crate::coarse::Forms::Refine(until))
+        self.check_as(crate::coarse::Forms::Refine(Some(until), usize::MAX))
     }
 
     /// The check of [`Mapping::check_forms`] with no converted form: a later round of `refine`
@@ -106,7 +104,7 @@ impl<'a> Mapping<'a> {
         self.check_as(crate::coarse::Forms::Rounds)
     }
 
-    fn check_as(&self, forms: crate::coarse::Forms) -> Verdict<'a> {
+    pub(crate) fn check_as(&self, forms: crate::coarse::Forms) -> Verdict<'a> {
         let (old, new) = Narrow {
             old: self.old,
             new: self.new,
@@ -234,154 +232,6 @@ impl Verdict<'_> {
             || (head.starts_with("file ") && head.contains(" DIFFERS: "))
             || (head.starts_with("statement ")
                 && (head.contains(": FALSE: ") || REFUSALS.iter().any(|word| block.contains(&format!("\n    {word}: ")))))
-    }
-
-    /// The intent text with each coarse statement that has a finer form that the check
-    /// accepts replaced by that form, at its place, with each other byte kept, with the
-    /// default count of the trials of the better forms of the notes. `None` when no statement
-    /// has such a form.
-    #[must_use]
-    pub fn refined(&self) -> Option<String> {
-        self.refined_within(crate::keptforms::NOTE_TRIALS)
-    }
-
-    /// The text of [`Verdict::refined`]: when the check has no finer form, the better forms
-    /// of the notes that the check accepts, tried for at most `trials` applies of the intent
-    /// file. The result is a fixed function of the trees, the file, and `trials`.
-    #[must_use]
-    pub fn refined_within(&self, trials: usize) -> Option<String> {
-        self.refine_round(trials).0
-    }
-
-    /// The text of [`Verdict::refined_within`], and one line for each form of a move that it
-    /// writes for an open warning, and for each note whose better form it writes (see "The forms of a move" in `README.md`). The order: the
-    /// finer forms of the check, else the forms of a move, else the better forms of the notes.
-    #[must_use]
-    pub fn refine_round(&self, trials: usize) -> (Option<String>, Vec<String>) {
-        let moves = if self.checked.refined.is_empty() {
-            self.proved_moves(trials)
-        } else {
-            Vec::new()
-        };
-        let mut lines: Vec<String> = moves.iter().map(crate::moveforms::MoveForm::line).collect();
-        let edits: Vec<crate::convert::Form> = if !self.checked.refined.is_empty() {
-            self.checked.refined.clone()
-        } else if moves.is_empty() {
-            let notes = self.kept_notes(self.proved_notes(trials), trials);
-            lines.extend(notes.iter().map(Note::refine_line));
-            notes.into_iter().flat_map(|note| note.forms).collect()
-        } else {
-            moves.into_iter().flat_map(|found| found.forms).collect()
-        };
-        let text = (!edits.is_empty()).then(|| crate::refine::Refine { text: self.mapping.text }.apply(&edits));
-        (text, lines)
-    }
-
-    /// The forms of a move of the open warnings that the check proves (see
-    /// [`crate::moveforms`]), in the order of the warnings: no trial starts after `trials`
-    /// applies of the intent file. A form whose edits overlap an earlier proved form, or whose
-    /// warning an earlier form closes, gets no trial.
-    fn proved_moves(&self, trials: usize) -> Vec<crate::moveforms::MoveForm> {
-        let open: BTreeSet<WarningKey> = self.checked.warnings.iter().filter(|warning| warning.open()).map(Warning::key).collect();
-        let Some(pairs) = self.checked.pairs.as_ref().filter(|_| self.checked.accepted && !open.is_empty()) else {
-            return Vec::new();
-        };
-        let stmt_tokens = crate::stmttokens::StmtTokens {
-            pairs,
-            trees: (self.mapping.old, self.mapping.new),
-            text: self.mapping.text,
-        };
-        let mut all = Vec::new();
-        crate::intent::Entry::stmts(&self.checked.entries, &mut all);
-        let wholes = self.checked.warnings.iter().any(|warning| warning.open() && !warning.run);
-        let restated = if wholes {
-            stmt_tokens.restated(&stmt_tokens.similar(&stmt_tokens.sides()))
-        } else {
-            Vec::new()
-        };
-        let candidates = stmt_tokens.move_forms(&self.checked.warnings, (&all, &restated, &stmt_tokens.sides()));
-        let count = std::cell::Cell::new(0);
-        candidates.into_iter().fold(Vec::new(), |mut proved, candidate| {
-            let edits = proved.iter().flat_map(|found: &crate::moveforms::MoveForm| found.forms.iter());
-            let taken = edits
-                .clone()
-                .any(|((a, b), _)| candidate.forms.iter().any(|((lo, hi), _)| a < hi && lo < b));
-            let closed = proved.iter().any(|found| found.key == candidate.key);
-            if taken || closed || count.get() >= trials {
-                return proved;
-            }
-            let edits: Vec<crate::convert::Form> = edits.cloned().chain(candidate.forms.iter().cloned()).collect();
-            let text = crate::refine::Refine { text: self.mapping.text }.apply(&edits);
-            if self.closes(&text, (&open, Some(&candidate.key)), &count) {
-                proved.push(candidate);
-            }
-            proved
-        })
-    }
-
-    /// The notes of `notes` with a form whose forms keep the file accepted by the check (a
-    /// trial of a form runs with no warning, so a form can take away the warning that a
-    /// confirmation `unlike` of a different statement names). When the check refuses the file
-    /// with each form, the notes are taken one at a time, in their order: a note is kept when
-    /// the check accepts the file with it and the kept notes before it. No check starts after
-    /// `trials` applies of the intent file.
-    fn kept_notes(&self, notes: Vec<Note>, trials: usize) -> Vec<Note> {
-        let notes: Vec<Note> = notes.into_iter().filter(|note| !note.forms.is_empty()).collect();
-        let open: BTreeSet<WarningKey> = self.checked.warnings.iter().filter(|warning| warning.open()).map(Warning::key).collect();
-        let count = std::cell::Cell::new(0);
-        let text = |notes: &[&Note]| {
-            let edits: Vec<crate::convert::Form> = notes.iter().flat_map(|note| note.forms.iter().cloned()).collect();
-            crate::refine::Refine { text: self.mapping.text }.apply(&edits)
-        };
-        let all: Vec<&Note> = notes.iter().collect();
-        if notes.is_empty() || self.closes(&text(&all), (&open, None), &count) {
-            return notes;
-        }
-        let kept = notes.iter().fold(Vec::new(), |mut kept: Vec<&Note>, note| {
-            let with: Vec<&Note> = kept.iter().copied().chain([note]).collect();
-            if count.get() < trials && self.closes(&text(&with), (&open, None), &count) {
-                kept.push(note);
-            }
-            kept
-        });
-        kept.into_iter().cloned().collect()
-    }
-
-    /// True when the check accepts `text`, and each open warning of it is a warning of `open`
-    /// other than `key`. The count of the applies of the check goes to `count`.
-    fn closes(&self, text: &str, (open, key): (&BTreeSet<WarningKey>, Option<&WarningKey>), count: &std::cell::Cell<usize>) -> bool {
-        let verdict = Mapping {
-            old: self.mapping.old,
-            new: self.mapping.new,
-            text,
-        }
-        .check();
-        count.set(count.get() + verdict.checked.applies);
-        let still = |warning: &Warning| {
-            let found = warning.key();
-            Some(&found) != key && open.contains(&found)
-        };
-        verdict.checked.accepted && verdict.checked.warnings.iter().filter(|warning| warning.open()).all(still)
-    }
-
-    /// The notes of an accepted file with the better forms that the check accepts, tried for
-    /// at most `trials` applies of the intent file; none for a file that is not accepted.
-    fn proved_notes(&self, trials: usize) -> Vec<Note> {
-        let Some(pairs) = self.checked.pairs.as_ref().filter(|_| self.checked.accepted) else {
-            return Vec::new();
-        };
-        let notes = Notes::of(pairs, (&self.checked.entries, self.mapping.text));
-        let checker = Checker {
-            old: self.mapping.old,
-            new: self.mapping.new,
-            text: self.mapping.text,
-        };
-        let stmt_tokens = crate::stmttokens::StmtTokens {
-            pairs,
-            trees: (self.mapping.old, self.mapping.new),
-            text: self.mapping.text,
-        };
-        checker.better_notes(&notes, &self.checked.kept, (&stmt_tokens, &self.checked.entries), trials)
     }
 
     /// The counts of the full map, when the result equals the new tree (see "The full map" in

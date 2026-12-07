@@ -13,7 +13,6 @@
 //!   form is accepted, and the form states each token that the statement changes. The check
 //!   makes no trial: it is a fixed function of the two trees and the intent file.
 
-use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use crate::coarse::Checker;
@@ -23,6 +22,7 @@ use crate::intent::{Entry, Op, Stmt};
 use crate::mapcount::Sides;
 use crate::notes::{Note, NoteRule, Notes};
 use crate::refine::Refine;
+use crate::refineround::Spend;
 use crate::source::Source;
 use crate::stmttokens::{At, StmtTokens};
 
@@ -32,9 +32,10 @@ const KEPT_NODE: usize = 5;
 /// The line of a note of the check whose better form `refine` tries.
 pub(crate) const REFINE_LINE: &str = "`refine` writes the better form when the check accepts it";
 
-/// The default bound of the trials of the better forms of one round of `refine`: a count of
-/// the applies of the intent file, so the result is the same on each run.
-pub const NOTE_TRIALS: usize = 400;
+/// The default bound of one run of `refine`: a count of the applies of the intent file in all
+/// its rounds, so the result is the same on each run (see "The bound of a refine run" in
+/// `README.md`).
+pub const NOTE_TRIALS: usize = 40;
 
 /// The better form of a statement that writes code that stays.
 #[derive(Clone, Debug)]
@@ -239,35 +240,41 @@ impl StmtTokens<'_> {
 impl Checker<'_> {
     /// The notes of an accepted file with their better forms: the form of each statement of
     /// `kept` (see the module doc), and the trial forms of each note, when the check accepts
-    /// them. No trial starts after `trials` applies of the intent file.
-    pub(crate) fn better_notes(&self, notes: &Notes, kept: &[Kept], (stmt_tokens, entries): (&StmtTokens, &[Entry]), trials: usize) -> Vec<Note> {
+    /// them. The forms that remove the most written tokens go first: the forms of `kept` as one
+    /// group, then the trial forms of each note. No trial starts after the bound of `spend`.
+    pub(crate) fn better_notes(&self, notes: &Notes, kept: &[Kept], (stmt_tokens, entries): (&StmtTokens, &[Entry]), spend: &Spend) -> Vec<Note> {
         let sides = stmt_tokens.sides();
         let locals: Vec<Local> = stmt_tokens.locals(&sides);
         let mut all = Vec::new();
         Entry::stmts(entries, &mut all);
+        // One apply stays for the check of the proved forms with their warnings.
         let proof = Proof {
-            limit: Some(trials),
+            limit: Some(spend.bound.saturating_sub(1)),
             ..Proof::of(&locals, &all, self.text)
         };
-        let count = Cell::new(0);
-        let forms: Vec<Form> = kept.iter().map(|found| found.form.clone()).collect();
-        let (accepted, _) = self.proved_forms((&forms, &[]), &proof, &count);
+        let refine = Refine { text: self.text };
+        let mut forms: Vec<Form> = kept.iter().map(|found| found.form.clone()).collect();
+        forms.sort_by_key(|form| std::cmp::Reverse(refine.removed(std::slice::from_ref(form))));
+        let (accepted, refused) = self.proved_forms((&forms, &[]), &proof, &spend.used);
+        spend.skip_refused(&refused);
         let proved: Vec<Kept> = (kept.iter())
             .filter(|found| accepted.iter().any(|(form, _)| form.0 == found.form.0))
             .cloned()
             .collect();
-        let with_kept = notes.with_kept(notes.all(), (&proved, true));
-        with_kept.into_iter().map(|note| self.tried(note, &proof, &count)).collect()
+        let mut with_kept = notes.with_kept(notes.all(), (&proved, true));
+        with_kept.sort_by_key(|note| std::cmp::Reverse(refine.removed(&note.trial)));
+        with_kept.into_iter().map(|note| self.tried(note, &proof, spend)).collect()
     }
 
     /// The note with its trial forms as its forms when the check accepts them all, and the
-    /// text that says so.
-    fn tried(&self, note: Note, proof: &Proof, count: &Cell<usize>) -> Note {
+    /// text that says so. A note whose trial does not start counts as not tried.
+    fn tried(&self, note: Note, proof: &Proof, spend: &Spend) -> Note {
         if note.trial.is_empty() {
             return note;
         }
-        let (accepted, _) = self.proved_forms((&note.trial, &[]), proof, count);
+        let (accepted, refused) = self.proved_forms((&note.trial, &[]), proof, &spend.used);
         if accepted.len() < note.trial.len() {
+            spend.skip(usize::from(refused.iter().any(|(_, why)| why == crate::convert::NOT_COUNTED)));
             return note;
         }
         let shown = note

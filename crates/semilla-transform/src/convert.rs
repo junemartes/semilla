@@ -43,7 +43,7 @@ pub const TRIAL_SECONDS: u64 = 600;
 const NOT_TRIED: &str = "not tried: the trials reached the bound of the time (`convert --seconds N`)";
 
 /// The answer of a form that `refine` does not try because the count of the trials is reached.
-const NOT_COUNTED: &str = "not tried: the trials reached their count (`refine --trials N`)";
+pub(crate) const NOT_COUNTED: &str = "not tried: the trials reached their count (`refine --trials N`)";
 
 /// The count of the texts that a `HOLE:` answer shows.
 const SHOWN: usize = 2;
@@ -192,6 +192,10 @@ pub(crate) struct Proof {
     pub(crate) limit: Option<usize>,
 }
 
+/// The bound of the trials of the converter: the time after which no trial starts, when it
+/// has one, and the count of applies.
+pub(crate) type TrialBound = (Option<std::time::Instant>, usize);
+
 /// The forms that a trial accepts with their rounds, and the reason for each form that it does
 /// not accept.
 pub(crate) type Trials = (Vec<(Form, usize)>, Vec<((usize, usize), String)>);
@@ -333,7 +337,7 @@ impl Checker<'_> {
         &self,
         stmt_tokens: &StmtTokens,
         (locals, all): (&[Local], &[&Stmt]),
-        (made, until): (&BTreeMap<usize, Vec<At>>, std::time::Instant),
+        (made, (until, limit)): (&BTreeMap<usize, Vec<At>>, TrialBound),
         trials: &Cell<usize>,
     ) -> (Vec<Form>, Vec<Converted>) {
         let over: BTreeSet<usize> = locals.iter().filter(|local| !local.over.is_empty()).map(|local| local.stmt).collect();
@@ -368,7 +372,8 @@ impl Checker<'_> {
         let proof = Proof {
             wider,
             lines,
-            until: Some(until),
+            until,
+            limit: Some(limit),
             ..Proof::of(locals, all, self.text)
         };
         let (accepted, refused) = self.proved_forms((&forms, &[]), &proof, trials);
