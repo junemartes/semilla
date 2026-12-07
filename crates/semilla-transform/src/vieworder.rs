@@ -8,11 +8,16 @@
 //!   of its file at its place in this order.
 //! - The property of the order (`ViewPlaces::order`): in each block, the lines of each side of
 //!   one file print in the order of their numbers (a kept line is a line of the new side).
+//! - A block with no place line has a place line when its first line of code is in a different
+//!   file than the last line of code before it under its statement, or before that line in the
+//!   order of the file, or when no line of code is before it: a reader never takes the lines of
+//!   one place for the lines of another. The place line has the kind of the place before it
+//!   (see [`ReviewStatement::shown_lines`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::viewcover::SideLine;
-use crate::viewdata::{LineSide, ReviewBlock, ReviewLine};
+use crate::viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewLine, ReviewPlace, ReviewStatement};
 
 /// The kept pairs (old line, new line) of the text diff of each file, in order.
 pub(crate) struct LineOrder {
@@ -130,5 +135,49 @@ impl LineOrder {
             },
         );
         late
+    }
+}
+
+impl ReviewStatement {
+    /// Gives a place line to each block with no place line whose first line of code does not
+    /// go on from the last line of code before it (see the rules of this module).
+    pub(crate) fn own_places(&mut self) {
+        let mut last: Option<SideLine> = None;
+        let mut kind = PlaceKind::Changed;
+        self.blocks.iter_mut().for_each(|block| {
+            let keys: Vec<SideLine> = block.lines.iter().filter_map(LineOrder::key).collect();
+            kind = block.place.as_ref().map_or(kind, |place| place.kind);
+            let goes_on = |first: &SideLine| {
+                last.as_ref()
+                    .is_some_and(|last| last.1 == first.1 && (last.0 != first.0 || last.2 < first.2))
+            };
+            if let Some(first) = keys.first().filter(|first| block.place.is_none() && !goes_on(first)) {
+                block.place = Some(ReviewPlace::of_lines(kind, &first.1, &keys));
+            }
+            last = keys.last().cloned().or(last.take());
+        });
+    }
+}
+
+impl ReviewPlace {
+    /// The place of lines of code of one file with the kind of the place before them: the
+    /// first and the last line of each side.
+    fn of_lines(kind: PlaceKind, file: &str, keys: &[SideLine]) -> ReviewPlace {
+        let side = |old: bool| {
+            let numbers: Vec<usize> = keys.iter().filter(|key| key.0 == old && key.1 == file).map(|key| key.2).collect();
+            let (lo, hi) = (numbers.iter().min()?, numbers.iter().max()?);
+            Some(if lo == hi { format!("{file}:{lo}") } else { format!("{file}:{lo}-{hi}") })
+        };
+        match kind {
+            PlaceKind::Added | PlaceKind::Removed => ReviewPlace::side(
+                side(kind == PlaceKind::Removed).unwrap_or_else(|| file.to_string()),
+                kind == PlaceKind::Removed,
+            ),
+            _ => ReviewPlace {
+                kind: PlaceKind::Changed,
+                old: side(true),
+                new: side(false),
+            },
+        }
     }
 }

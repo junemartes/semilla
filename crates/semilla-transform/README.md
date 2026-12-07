@@ -2662,8 +2662,10 @@ from the token origins and from the local diff of each site of each statement.
   list of the new tokens that it makes there: the tokens that its new side writes and the tokens
   that the check fills into a `…`. A token that a named hole carries is kept by the map and is in
   neither. A token that an inner statement makes or removes is a token of the inner statement.
-- **The local diff of a site:** one longest common run of the token texts of O and N. It gives
-  each position of O and of N: kept at this site (with its partner), removed, or added. A kept
+- **The local diff of a site:** the alignment of the trees of O and N (`treealign.rs`, see "The
+  alignment of a site by the trees" below), else one longest common run of the token texts of O
+  and N. It gives each position of O and of N: kept at this site (with its partner), removed, or
+  added. A kept
   pair is written again by the statement unless both of its tokens are under a hole (then it is
   code that stays under the hole, and the map counts it as kept).
 - **Two equal places:** a run of changed tokens of one side between two kept pairs can move
@@ -3063,11 +3065,31 @@ that removes each old token and comment unit, and the statement that makes each 
   than one line that a statement changes to one token (a string) keeps the statement only on its
   lines between the lines that are equal at its start and at its end. A line whose tokens of a
   statement are all context is a context line of the statement.
+- **The alignment of a site by the trees** (`treealign.rs`): the local diff of a site takes its
+  pairs from the trees of its two sides, from the smallest node that holds the tokens of the site
+  on each side. Two lists of elements (the children of two nodes) pair their elements with equal
+  tokens in order. Between two such pairs, one old and one new node: when the text of one equals
+  a child of the other (a node that wraps it), that child is its pair; else two nodes of the same
+  kind align their children by the same rule. Each other run with elements on its two sides
+  aligns by one longest common run of its token texts. So a whole added or removed list element
+  is one run of changed tokens with its separator: `(sides, Free::default())` to `(sides,
+  Free::default(), Vec::new())` changes `, Vec::new()`. The alignment applies when the tokens of
+  each side are in one file and in the order of the file, and when it pairs as many tokens as
+  one longest common run of the token texts (a chain of calls nests to the left, so a tree can
+  pair less); else the site takes that longest common run. The view, the properties, and the
+  counts of the `map:` line read this one alignment through `Context`.
 - **The order of a block** (`vieworder.rs`): a block prints in the order of the file. An old
   line prints at its place, before the new lines that replace it; in a run of lines with a
   sign, the k-th new line that becomes context takes the place of the k-th old line that goes.
   A line that a statement shows in addition to the lines of its diffs goes into the block of
-  its file at its place.
+  its file at its place; the lines with no such block go into one block for each file.
+- **A place line for each place**: a block with no place line gets one when its first line of
+  code is in a different file than the last line of code before it under its statement, or
+  before that line in the order of the file, or when no line of code is before it. The place
+  line has the kind of the place before it: `- FILE:LINES`, `+ FILE:LINES`, or for a changed
+  place `FILE:OLD -> NEW` (`old FILE:LINES` or `FILE:LINES` with lines of one side only).
+- **The side of a number**: when an old line and a kept line of one block have the same number,
+  each of them says its side before the number: `-old 25` and ` new 25`.
 - **The counts of a head**: the counts `new`, `removed`, and `changed -A +B` of a statement are
   its lines with a sign (as code, or in a fold or a note of equal lines), by the kind of the
   place of their block. The head of the view counts each changed line one time.
@@ -3101,10 +3123,17 @@ it is `yes` (a required property, as `named`, `origins`, and `map-full`).
   its own part, and only that line of a token over many lines.
 - **The marks of the changed tokens** (`viewalso.rs`): a line with a sign under statement S holds
   the byte ranges of the tokens and parts that S removes (an old line) or makes (a new line)
-  (`ReviewLine::Code::changed`). The text form marks them as a word diff: `[-…-]` on an old line,
-  `{+…+}` on a new line. A line that S removes or makes as a whole (each byte that is not white
+  (`ReviewLine::Code::changed`). The text form puts each run of them between ONE pair of marks,
+  `«` before and `»` after: the sign of the line says the side (`-    8  v[«0»]`, `+    8
+  v[«1»]`). Two runs with only white space between them are one run. Each `«` and `»` of the
+  code prints two times (`««`, `»»`), so a single `«` or `»` is always a mark. Each print of the
+  review (the text forms, the stored form, and the frontends) writes a marked line with one
+  method, `ReviewLine::marked`. A line that S removes or makes as a whole (each byte that is not white
   space is in a range of S or in a token that does not count in the compare, a trailing `,`) has
   no marks. A line that two statements change shows under each with the marks of that statement.
+- **The list of the statements of a line**: each line with a sign has the list of the statements
+  that change a token of it (`[1][2]`), in the order of the view; each block that holds a line
+  with two or more statements prints the list of each line.
 - **The count of a line** (`viewalso.rs`): a line that the view counts under a statement that
   does not change it counts under the first statement, in the order of the file, that shows it
   with a sign and writes it.
@@ -3114,8 +3143,13 @@ it is `yes` (a required property, as `named`, `origins`, and `map-full`).
   `rename` of a file).
 - **The fold of a head** (`viewhead.rs`): when more than 2 lines of the head of a statement (each
   of 12 characters or more, not a comment) are in a line of code below it, the head is the
-  statement on one line (its kind and its first words) after its comments, and one line `… N more
-  lines of the statement, as the code below shows`. The data counts the lines that the fold
+  statement on one line after its comments, with each block of code (a block after the kind word
+  or after `=>`) as `{ … }`, and one line `… N more lines of the statement, as the code below
+  shows`. The folded head keeps each part that is no code of the lines below: the kind, the
+  scope, the anchor, `except`, and `unlike` (`add { … } after { start(); }`).
+- **The contents line and the scope lines**: the contents line of a statement keeps the spaces
+  inside a string literal (only a run of white space outside a string is one space); a scope
+  prints with one space inside each brace (`in impl { Counts }`). The data counts the lines that the fold
   leaves out (`ReviewStatement::head_folded`).
 - **A text statement in a long doc, comment, or string** (`viewhead.rs`): a `text`, `comment`, or
   `doc` statement shows the lines that it changes and at most 2 kept lines before and after them;

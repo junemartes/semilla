@@ -267,6 +267,24 @@ impl Origins {
             .any(|(lo, hi, _)| *lo <= at && at < *hi)
     }
 
+    /// The statements that remove or make a token or a part of a token on a line (its changed
+    /// tokens, with no context).
+    pub(crate) fn owners(&self, key: &SideLine) -> BTreeSet<usize> {
+        let ranges = self.cols.get(key).into_iter().flatten();
+        ranges
+            .filter(|(lo, hi, owner)| *owner != 0 && lo < hi)
+            .map(|(_, _, owner)| *owner)
+            .collect()
+    }
+
+    /// The statements that change a token of a line (see [`Origins::owners`]), in the order of
+    /// the statements in the view.
+    pub(crate) fn marks(&self, key: &SideLine, order: &BTreeMap<usize, usize>) -> Vec<usize> {
+        let mut marks: Vec<usize> = self.owners(key).into_iter().collect();
+        marks.sort_by_key(|stmt| order.get(stmt));
+        marks
+    }
+
     /// The byte ranges of the text of a line that statement `stmt` removes or makes, in order,
     /// with each two ranges that only white space parts joined.
     pub(crate) fn changed(&self, key: &SideLine, stmt: usize, text: &str) -> Vec<(usize, usize)> {

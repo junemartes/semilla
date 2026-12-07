@@ -96,7 +96,7 @@ pub enum PlaceKind {
     /// Removed code: `- FILE:LINES LABEL`.
     Removed,
     /// A changed unit: `FILE:OLD -> NEW LABEL`, or the two full places when the file or the
-    /// label differs.
+    /// label differs; with lines of one side only, `old FILE:LINES` or `FILE:LINES`.
     Changed,
     /// Moved code: `moved OLD -> NEW`.
     Moved,
@@ -148,7 +148,8 @@ pub enum ReviewLine {
         /// The byte ranges of `text` that the statement of the block removes (an old line) or
         /// makes (a new line), when the line also holds a token that the statement does not
         /// change. Empty for a line that the statement removes or makes as a whole, and for a
-        /// kept line. The text form marks them as a word diff: `[-…-]` and `{+…+}`.
+        /// kept line. The text form puts each range between `«` and `»` (see
+        /// [`ReviewLine::marked`]).
         changed: Vec<(usize, usize)>,
     },
     /// `…`: kept lines that the view leaves out.
@@ -348,7 +349,9 @@ impl ReviewBlock {
     }
 
     /// The text of the block. The code lines print with no indent that each of them has; the
-    /// marks print in a column when the lines have more than one statement.
+    /// marks print in a column when the lines have more than one statement. When an old line
+    /// and a kept line (a line of the new side) of the block have the same number, each of
+    /// them says its side before the number: `-old 25` and ` new 25`.
     fn text(&self) -> String {
         let pad = " ".repeat(self.indent);
         let place = self.place.as_ref().map_or_else(String::new, |place| format!("{pad}{}\n", place.text()));
@@ -370,6 +373,19 @@ impl ReviewBlock {
             })
         };
         let width = codes.map(|(_, list)| marks(list).chars().count()).max().unwrap_or(0);
+        let numbers = |wanted: LineSide| -> BTreeSet<usize> {
+            let lines = self.lines.iter().filter_map(|line| match line {
+                ReviewLine::Code { side, line, .. } if *side == wanted => Some(*line),
+                _ => None,
+            });
+            lines.collect()
+        };
+        let twins: BTreeSet<usize> = numbers(LineSide::Old).intersection(&numbers(LineSide::Both)).copied().collect();
+        let number = |side: LineSide, line: usize| match side {
+            LineSide::Old if twins.contains(&line) => format!("old {line}"),
+            LineSide::Both if twins.contains(&line) => format!("new {line}"),
+            _ => line.to_string(),
+        };
         let lines: String = self
             .lines
             .iter()
@@ -382,14 +398,14 @@ impl ReviewBlock {
                     changed,
                     ..
                 } => {
-                    let marked = side.marked(text, changed);
+                    let marked = ReviewLine::marked(text, changed);
                     let code = marked.get(margin..).unwrap_or(marked.trim_start()).trim_end();
                     let mark = if all.len() < 2 {
                         String::new()
                     } else {
                         format!(" {:<width$}", marks(list))
                     };
-                    format!("{pad}{}{line:>5}{mark}  {code}\n", side.sign())
+                    format!("{pad}{}{:>5}{mark}  {code}\n", side.sign(), number(*side, *line))
                 }
                 ReviewLine::Gap => format!("{pad}       …\n"),
                 ReviewLine::Note(text) | ReviewLine::Fold { text, .. } | ReviewLine::Same { text, .. } => format!("{pad}       {text}\n"),
@@ -398,6 +414,22 @@ impl ReviewBlock {
             })
             .collect();
         place + &lines
+    }
+}
+
+impl ReviewLine {
+    /// The text of a line of code with each changed range between the marks `«` and `»`: the
+    /// sign of the line says the side. Each `«` and `»` of the code prints two times, so a
+    /// single `«` or `»` is always a mark. Each print of a line of the view uses this method.
+    #[must_use]
+    pub fn marked(text: &str, changed: &[(usize, usize)]) -> String {
+        let code = |part: &str| part.replace('«', "««").replace('»', "»»");
+        let (mut out, end) = changed.iter().fold((String::new(), 0), |(mut out, at), (lo, hi)| {
+            let _ = write!(out, "{}«{}»", code(&text[at..*lo]), code(&text[*lo..*hi]));
+            (out, *hi)
+        });
+        out.push_str(&code(&text[end..]));
+        out
     }
 }
 
@@ -423,7 +455,11 @@ impl ReviewPlace {
             PlaceKind::Moved => format!("moved {old} -> {new}"),
             PlaceKind::Copied => format!("copied {old} -> {new}"),
             PlaceKind::File => new.to_string(),
-            PlaceKind::Changed => Self::pair(old, new),
+            PlaceKind::Changed => match (&self.old, &self.new) {
+                (Some(old), None) => format!("old {old}"),
+                (None, Some(new)) => new.clone(),
+                _ => Self::pair(old, new),
+            },
         }
     }
 
@@ -436,7 +472,7 @@ impl ReviewPlace {
         };
         let ((ofile, olines, opath), (nfile, nlines, npath)) = (split(old), split(new));
         if ofile == nfile && opath == npath {
-            format!("{ofile}:{olines} -> {nlines} {npath}")
+            format!("{ofile}:{olines} -> {nlines} {npath}").trim_end().to_string()
         } else {
             format!("{old} -> {new}")
         }
@@ -452,19 +488,6 @@ impl LineSide {
             LineSide::New => '+',
             LineSide::Both => ' ',
         }
-    }
-
-    /// The text of a line with each changed range in the marks of the side: `[-…-]` for an
-    /// old line and `{+…+}` for a new line.
-    #[must_use]
-    pub fn marked(self, text: &str, changed: &[(usize, usize)]) -> String {
-        let (open, close) = if self == LineSide::Old { ("[-", "-]") } else { ("{+", "+}") };
-        let (mut out, end) = changed.iter().fold((String::new(), 0), |(mut out, at), (lo, hi)| {
-            let _ = write!(out, "{}{open}{}{close}", &text[at..*lo], &text[*lo..*hi]);
-            (out, *hi)
-        });
-        out.push_str(&text[end..]);
-        out
     }
 
     /// The side of a sign.

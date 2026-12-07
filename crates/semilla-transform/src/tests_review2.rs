@@ -116,7 +116,7 @@ step "Two new functions follow alpha."
 
 step "first gives `None` for an empty store, and a new method sums the items."
   file "src/lib.rs"
-    in impl {  Store  }
+    in impl { Store }
       [1] add fn sum // the sum wraps
           // on overflow
           + src/lib.rs:15-27 impl Store > fn sum
@@ -127,7 +127,7 @@ step "first gives `None` for an empty store, and a new method sums the items."
           +   27  }
       [2] replace { -> u32 } => { -> Option<u32> }
           src/lib.rs:10-12 -> 10-13 impl Store > fn first
-          +   10  pub fn first(&self) -> {+Option<+}u32{+>+} {
+          +   10  pub fn first(&self) -> «Option<»u32«>» {
               11      let first = self.items.first()?;
               12      Some(*first)
       [3] replace { self.items[0] }
@@ -136,8 +136,8 @@ step "first gives `None` for an empty store, and a new method sums the items."
           Some(*first)
           }
           src/lib.rs:11 -> 11-12 impl Store > fn first
-          -   11  self.items[-[0]-]
-          +   11  {+let first =+} self.items{+.first()?;+}
+          -   11  self.items«[0]»
+          +   11  «let first =» self.items«.first()?;»
           +   12  Some(*first)
 
 step "Two new functions follow alpha."

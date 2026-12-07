@@ -140,11 +140,11 @@ fn a_statement_before_the_statement_that_prints_its_line_says_where_it_prints() 
     let intent = "comment \"one\" => \"// two\"\nreplace { f(1); } => { let y = g(2); }\n";
     let view = lib.view(intent, crate::viewfold::ViewFold::Removed);
     assert!(
-        view.contains("[1] comment \"one\" => \"// two\"\n    -    2  // one\n    +    2  // two\n[2]"),
+        view.contains("[1] comment \"one\" => \"// two\"\n    src/lib.rs:2 -> 2\n    -    2  // one\n    +    2  // two\n[2]"),
         "{view}"
     );
     assert!(
-        view.contains("         2  // two\n    -    3  [-f-]([-1-]);\n    +    3  {+let y = g+}({+2+});\n"),
+        view.contains("         2  // two\n    -    3  «f»(«1»);\n    +    3  «let y = g»(«2»);\n"),
         "{view}"
     );
 }

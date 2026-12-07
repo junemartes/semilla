@@ -20,8 +20,8 @@ fn a_rewrite_marks_only_the_token_that_changes() {
     let lib = Lib::of("type T = [(u8, bool); 6];\n", "type T = [(u8, bool); 7];\n");
     let view = checked(&lib, "rewrite { [$t; 6] } => { [$t; 7] }\n");
     let first = under(&view, 1);
-    assert!(first.contains("type T = [(u8, bool); [-6-]];"), "{first}");
-    assert!(first.contains("type T = [(u8, bool); {+7+}];"), "{first}");
+    assert!(first.contains("type T = [(u8, bool); «6»];"), "{first}");
+    assert!(first.contains("type T = [(u8, bool); «7»];"), "{first}");
 }
 
 const OLD_CHAIN: &str = "fn f(a: A, head: H) -> usize {\n    a.iter()\n        .chain(head)\n        .count()\n}\n";
@@ -52,7 +52,7 @@ fn a_line_that_a_statement_writes_whole_marks_its_changed_part() {
     );
     let view = checked(&lib, "replace { (sides, Free::default()) } => { (sides, Free::default(), Vec::new()) }\n");
     let first = under(&view, 1);
-    assert!(first.contains("let p = (sides, Free::default(){+, Vec::new("), "{first}");
+    assert!(first.contains("let p = (sides, Free::default()«, Vec::new()»);"), "{first}");
     assert!(!first.contains("-    2"), "{first}");
 }
 
@@ -85,7 +85,7 @@ fn the_equal_first_line_of_a_changed_string_is_context() {
     let first = under(&view, 1);
     assert!(first.contains("-    3  #[b]") && first.contains("+    3  #[c]"), "{first}");
     assert!(!first.contains("-    2") && !first.contains("+    2"), "{first}");
-    assert!(!first.contains("{+") && !first.contains("[-"), "{first}");
+    assert!(!first.contains('«'), "{first}");
 }
 
 /// An old line with a sign prints at its place in the file: before the context line that a
@@ -95,7 +95,7 @@ fn an_old_line_prints_before_the_context_line_that_it_changes_into() {
     let lib = Lib::of("fn f(a: u8, b: u8, c: u8) {}\n", "fn f(a: u8, c: u8) {}\n");
     let view = checked(&lib, "remove { b: u8 }\n");
     assert!(
-        view.contains("    -    1  fn f(a: u8, [-b: u8,-] c: u8) {}\n         1  fn f(a: u8, c: u8) {}\n"),
+        view.contains("    -old 1  fn f(a: u8, «b: u8,» c: u8) {}\n     new 1  fn f(a: u8, c: u8) {}\n"),
         "{view}"
     );
     let line = |side, line| crate::ReviewLine::Code {

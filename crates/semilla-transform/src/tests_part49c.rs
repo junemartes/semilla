@@ -20,11 +20,11 @@ fn each_text_statement_on_one_string_shows_the_line_with_its_own_part() {
     let places = verdict.view_places().unwrap_or_default();
     assert!(places.complete(), "{}\n{view}", places.text());
     let second = under(&view, 2);
-    assert!(second.contains("let s = \"[-one-] two three\";"), "{second}\n---\n{view}");
-    assert!(second.contains("let s = \"{+uno+} two tres\";"), "{second}\n---\n{view}");
+    assert!(second.contains("let s = \"«one» two three\";"), "{second}\n---\n{view}");
+    assert!(second.contains("let s = \"«uno» two tres\";"), "{second}\n---\n{view}");
     let third = under(&view, 3);
-    assert!(third.contains("let s = \"one two [-three-]\";"), "{third}\n---\n{view}");
-    assert!(third.contains("let s = \"uno two {+tres+}\";"), "{third}\n---\n{view}");
+    assert!(third.contains("let s = \"one two «three»\";"), "{third}\n---\n{view}");
+    assert!(third.contains("let s = \"uno two «tres»\";"), "{third}\n---\n{view}");
 }
 
 /// A rename marks the name token on the old and on the new line; a line that a statement adds
@@ -34,8 +34,8 @@ fn a_line_marks_only_the_tokens_that_its_statement_changes() {
     let lib = Lib::of("fn one() {\n    f(1);\n}\n", "fn two() {\n    f(1);\n    g(2);\n}\n");
     let view = lib.view("rename fn one => two\nadd { g(2); } after { f(1); }\n", ViewFold::default());
     let first = under(&view, 1);
-    assert!(first.contains("fn [-one-]() {"), "{first}\n---\n{view}");
-    assert!(first.contains("fn {+two+}() {"), "{first}\n---\n{view}");
+    assert!(first.contains("fn «one»() {"), "{first}\n---\n{view}");
+    assert!(first.contains("fn «two»() {"), "{first}\n---\n{view}");
     let second = under(&view, 2);
     assert!(second.contains("+    3  g(2);"), "{second}\n---\n{view}");
 }

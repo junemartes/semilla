@@ -48,11 +48,7 @@ impl View<'_> {
                 map.entry(stmt).or_default().insert(line);
                 map
             });
-        let marks = |line: &Key| {
-            let mut marks: Vec<usize> = origins.starts.get(line).into_iter().flatten().copied().collect();
-            marks.sort_by_key(|stmt| order.get(stmt));
-            marks
-        };
+        let marks = |line: &Key| origins.marks(line, &order);
         let texts = &self.lines;
         let file_order = crate::vieworder::LineOrder::of(texts, &self.diffed);
         let statements = self.out.data.steps.iter_mut().flat_map(|step| &mut step.statements);
@@ -78,15 +74,21 @@ impl View<'_> {
                 })
                 .collect();
             let code = file_order.insert(&mut stmt.blocks, code);
-            if !code.is_empty() {
-                stmt.blocks.push(ReviewBlock {
-                    indent: stmt.indent(),
-                    place: None,
-                    lines: code,
-                });
-            }
+            let indent = stmt.indent();
+            let files = code.into_iter().fold(Vec::new(), |mut files: Vec<(String, Vec<ReviewLine>)>, line| {
+                let file = Places::key(&line).map_or_else(String::new, |key| key.1);
+                match files.last_mut() {
+                    Some((last, lines)) if *last == file => lines.push(line),
+                    _ => files.push((file, vec![line])),
+                }
+                files
+            });
+            stmt.blocks
+                .extend(files.into_iter().map(|(_, lines)| ReviewBlock { indent, place: None, lines }));
         });
         self.marks(&origins);
+        let statements = self.out.data.steps.iter_mut().flat_map(|step| &mut step.statements);
+        statements.for_each(ReviewStatement::own_places);
         self.recount();
         self.no_see();
         self.no_repeats();
@@ -157,13 +159,14 @@ impl View<'_> {
 
     /// Gives each line with a sign under a statement the ranges of its text that the
     /// statement removes or makes, when the line also holds a token that the statement does
-    /// not change.
+    /// not change, and the list of the statements that change a token of the line.
     fn marks(&mut self, origins: &Origins) {
+        let order = &self.line_stmts.order;
         let statements = self.out.data.steps.iter_mut().flat_map(|step| &mut step.statements);
         statements.for_each(|stmt| {
             let number = stmt.number;
             let lines = stmt.blocks.iter_mut().flat_map(|block| &mut block.lines);
-            lines.for_each(|line| Places::changed(origins, number, line));
+            lines.for_each(|line| Places::changed(origins, (number, order), line));
         });
     }
 }
@@ -311,20 +314,24 @@ impl Places {
 
     /// Sets the changed ranges of a line with a sign of statement `stmt`: empty when the
     /// ranges of the statement and the tokens that do not count in the compare hold each byte
-    /// of the line that is not white space.
-    fn changed(origins: &Origins, stmt: usize, line: &mut ReviewLine) {
+    /// of the line that is not white space. Sets the marks of the line to the statements that
+    /// change a token of it, in the order of `order`.
+    fn changed(origins: &Origins, (stmt, order): (usize, &BTreeMap<usize, usize>), line: &mut ReviewLine) {
         let ReviewLine::Code {
             side,
             file,
             line,
             text,
             changed,
-            ..
+            marks,
         } = line
         else {
             return;
         };
         let key = (*side == LineSide::Old, file.clone(), *line);
+        if *side != LineSide::Both {
+            *marks = origins.marks(&key, order);
+        }
         let ranges = origins.changed(&key, stmt, text);
         let part = text.char_indices().any(|(at, ch)| !ch.is_whitespace() && !origins.held(&key, stmt, at));
         *changed = if *side != LineSide::Both && part { ranges } else { Vec::new() };

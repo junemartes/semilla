@@ -231,9 +231,9 @@ fn a_line_of_several_statements_prints_under_the_first_one_that_changes_a_token_
     let intent = "rename fn old_tax => new_tax\ntext \"old tax\" => \"new tax\"\ncomment \"It is 10 percent.\" => \"// It is 20 percent.\"\nin fn old_tax {\n    add { y: u32 }\n    replace { x / 10 } => { x / 5 + y }\n}\n";
     let view = lib.view(intent, crate::viewfold::ViewFold::Removed);
     assert!(view.contains("[1] rename fn old_tax => new_tax\n    src/lib.rs:3-5"), "{view}");
-    assert!(view.contains("+    5 [1][4][5]  pub fn {+new_tax+}"), "{view}");
+    assert!(view.contains("+    5 [1][4][5]  pub fn «new_tax»"), "{view}");
     assert!(
-        view.contains("[4] add { y: u32 }\n      +    5 [1][4][5]  pub fn new_tax(x: u32{+, y: u32+})"),
+        view.contains("[4] add { y: u32 }\n      src/lib.rs:5\n      +    5 [1][4][5]  pub fn new_tax(x: u32«, y: u32»)"),
         "{view}"
     );
     assert!(!view.contains("no own lines"), "{view}");
@@ -245,7 +245,7 @@ fn a_line_of_several_statements_prints_under_the_first_one_that_changes_a_token_
 fn a_rename_alone_prints_its_lines() {
     let lib = crate::tests_view37::Lib::of(TAX_OLD, &TAX_OLD.replace("old_tax", "new_tax"));
     let view = lib.view("rename fn old_tax => new_tax\n", crate::viewfold::ViewFold::Removed);
-    assert!(view.contains("+    5  pub fn {+new_tax+}(x: u32) -> u32 { x / 10 }"), "{view}");
+    assert!(view.contains("+    5  pub fn «new_tax»(x: u32) -> u32 { x / 10 }"), "{view}");
     let old = [("src/lib.rs", "fn a() {}\n"), ("docs/a.md", "x\n")];
     let lib = crate::tests_view37::Lib::trees(&old, &[("src/lib.rs", "fn a() {}\n"), ("docs/b.md", "x\n")]);
     let view = lib.view("file \"docs/a.md\" => \"docs/b.md\"\n", crate::viewfold::ViewFold::Removed);

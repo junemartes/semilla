@@ -7,7 +7,12 @@
 //! - Long lines wrap at `WIDTH` characters; no line is cut.
 //! - The text of a statement prints as the file has it, on as many lines as it needs: no
 //!   side of a statement is cut.
-//! - The contents show the text of a statement on one line, cut at `WIDTH - 20` characters.
+//! - The contents show the text of a statement on one line, cut at `WIDTH - 20` characters. The
+//!   line keeps the spaces inside a string literal: only a run of white space outside a string
+//!   becomes one space, and a line break inside a string is `\n`.
+//! - The folded head of a statement (see `viewhead.rs`) is its text on one line with each block
+//!   of code as `{ … }`: a block after the kind word of the statement or after `=>`. It keeps
+//!   each other part: the kind, the scope, the anchor, `except`, and `unlike`.
 //! - An anchor (`after { … }`, `before { … }`) of more than `ANCHOR_SHORT` characters shows
 //!   one time; a later statement with the same anchor says "after the same anchor as [N]".
 
@@ -100,7 +105,7 @@ impl Review<'_> {
     }
 
     /// A line cut into lines of at most `WIDTH` characters at spaces.
-    fn wrap(line: &str) -> Vec<String> {
+    pub(crate) fn wrap(line: &str) -> Vec<String> {
         line.split(' ').fold(Vec::new(), |mut lines: Vec<String>, word| {
             match lines.last_mut() {
                 Some(last) if last.chars().count() + 1 + word.chars().count() <= WIDTH => {
@@ -116,9 +121,8 @@ impl Review<'_> {
     /// The text of a scope of an `in` entry.
     pub(crate) fn scope_text(scope: &ScopeName) -> String {
         let own = match scope.kind.as_str() {
-            "impl" => format!("impl {{ {} }}", scope.name),
             "file" => format!("file \"{}\"", scope.name),
-            kind => format!("{kind} {}", scope.name),
+            _ => scope.text(),
         };
         let within: Vec<String> = scope.within.iter().map(Review::scope_text).collect();
         std::iter::once(own).chain(within).collect::<Vec<_>>().join(" in ")
@@ -142,21 +146,64 @@ struct Scan<'t> {
     open: usize,
     mode: Mode,
     groups: Vec<Group<'t>>,
+    /// The mode after each byte of the text.
+    modes: Vec<Mode>,
 }
 
 impl<'t> Scan<'t> {
-    /// The top-level brace groups of a text, with the word before each. A `//` comment and a
-    /// string literal hold no brace of a group.
-    fn groups(text: &'t str) -> Vec<Group<'t>> {
+    /// The scan of a text: its top-level brace groups, with the word before each, and the mode
+    /// of each byte. A `//` comment and a string literal hold no brace of a group.
+    fn of(text: &'t str) -> Scan<'t> {
         let mut scan = Scan {
             text,
             depth: 0,
             open: 0,
             mode: Mode::Code,
             groups: Vec::new(),
+            modes: Vec::with_capacity(text.len()),
         };
-        text.bytes().enumerate().for_each(|(at, byte)| scan.step(at, byte));
-        scan.groups
+        text.bytes().enumerate().for_each(|(at, byte)| {
+            scan.step(at, byte);
+            scan.modes.push(scan.mode);
+        });
+        scan
+    }
+
+    /// The top-level brace groups of a text, with the word before each.
+    fn groups(text: &'t str) -> Vec<Group<'t>> {
+        Scan::of(text).groups
+    }
+
+    /// The text on one line: each run of white space outside a string literal is one space,
+    /// and a line break inside a string literal is `\n` (`\r` for a carriage return).
+    fn one_line(text: &str) -> String {
+        let scan = Scan::of(text);
+        let spaced = text.char_indices().fold(String::new(), |mut out, (at, ch)| {
+            let in_string = matches!(scan.modes[at], Mode::Str(_));
+            match (ch, in_string) {
+                ('\n', true) => out.push_str("\\n"),
+                ('\r', true) => out.push_str("\\r"),
+                (_, true) => out.push(ch),
+                _ if !ch.is_whitespace() => out.push(ch),
+                _ if !out.ends_with(' ') => out.push(' '),
+                _ => {}
+            }
+            out
+        });
+        spaced.trim().to_string()
+    }
+
+    /// The folded form of the text of a statement on one line: each top-level block after the
+    /// kind word (the first word) or after `=>` is `{ … }`.
+    fn folded(text: &str) -> String {
+        let kind = text.split_whitespace().next().unwrap_or("");
+        let blocks = Scan::groups(text).into_iter().filter(|group| group.word == kind || group.word == "=>");
+        let edits: Vec<(usize, usize)> = blocks.map(|group| group.range).collect();
+        let short = edits.into_iter().rev().fold(text.to_string(), |mut text, (start, end)| {
+            text.replace_range(start..end, "{ … }");
+            text
+        });
+        Scan::one_line(&short)
     }
 
     fn step(&mut self, at: usize, byte: u8) {
@@ -214,8 +261,10 @@ impl View<'_> {
             review.below(first, review.line_of(line_end))
         };
         let own = self.short(stmt, &review.text[stmt.span.0..end]);
-        let one = own.split_whitespace().collect::<Vec<_>>().join(" ");
+        let one = Scan::one_line(&own);
         let one = one.trim_end_matches('{').trim_end();
+        let folded = Scan::folded(own.trim_end().trim_end_matches('{').trim_end());
+        self.folds.insert(stmt.id, folded);
         let head = match one.char_indices().nth(WIDTH - 20) {
             Some((at, _)) => format!("{} …", &one[..at]),
             None => one.to_string(),

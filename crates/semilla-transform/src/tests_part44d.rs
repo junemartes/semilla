@@ -65,7 +65,7 @@ fn a_removed_parameter_on_a_line_that_stays_is_a_changed_line() {
     let view = review("fn f(a: u8, b: u8, c: u8) {}\n", "fn f(a: u8, c: u8) {}\n", "remove { b: u8 }\n");
     assert!(view.contains("(changed -1 +0)"), "{view}");
     assert!(
-        view.contains("    -    1  fn f(a: u8, [-b: u8,-] c: u8) {}\n         1  fn f(a: u8, c: u8) {}\n"),
+        view.contains("    -old 1  fn f(a: u8, «b: u8,» c: u8) {}\n     new 1  fn f(a: u8, c: u8) {}\n"),
         "{view}"
     );
     assert!(view.contains("src/lib.rs:1 -> 1 fn f\n"), "{view}");

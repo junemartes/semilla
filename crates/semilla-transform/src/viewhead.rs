@@ -1,8 +1,9 @@
 //! No repeated code in the review data.
 //!
 //! - The head of a statement folds when more than [`HEAD_AGAIN`] of its lines print again as
-//!   code below it: the head keeps its comments and the statement on one line (its kind and its
-//!   first words); the data counts the lines that the fold leaves out.
+//!   code below it: the head keeps its comments and the statement on one line with each block of
+//!   code as `{ … }`, so it keeps each part that is no code of the lines below (the kind, the
+//!   scope, the anchor, `except`, `unlike`); the data counts the lines that the fold leaves out.
 //! - A `text`, `comment`, or `doc` statement shows only the lines that it changes, with
 //!   [`TEXT_CONTEXT`] kept lines before and after them: a long doc, comment, or string does not
 //!   print in full under each such statement.
@@ -27,12 +28,12 @@ const TEXT_KINDS: [&str; 3] = ["text", "comment", "doc"];
 impl View<'_> {
     /// Folds the heads that print again below and trims the context of the text statements.
     pub(crate) fn no_repeats(&mut self) {
-        let heads = &self.heads;
+        let folds = &self.folds;
         let statements = self.out.data.steps.iter_mut().flat_map(|step| &mut step.statements);
         statements.for_each(|stmt| {
             if stmt.head_again() > HEAD_AGAIN {
-                let summary = heads.get(&stmt.number).cloned().unwrap_or_default();
-                stmt.fold_head(summary);
+                let folded = folds.get(&stmt.number).map_or_else(Vec::new, |text| crate::review::Review::wrap(text));
+                stmt.fold_head(folded);
             }
             if TEXT_KINDS.contains(&stmt.kind()) {
                 stmt.blocks
@@ -69,11 +70,11 @@ impl ReviewStatement {
         line.and_then(|line| line.split_whitespace().next()).unwrap_or("")
     }
 
-    /// The head with its comments and the statement on one line in place of its text.
-    fn fold_head(&mut self, summary: String) {
+    /// The head with its comments and the folded lines of the statement in place of its text.
+    fn fold_head(&mut self, folded: Vec<String>) {
         let comments: Vec<String> = self.head.iter().take_while(|line| line.trim().starts_with("//")).cloned().collect();
-        self.head_folded = self.head.len() - comments.len() - 1;
-        self.head = comments.into_iter().chain(std::iter::once(summary)).collect();
+        self.head_folded = self.head.len().saturating_sub(comments.len() + folded.len());
+        self.head = comments.into_iter().chain(folded).collect();
     }
 
     /// The lines of a block with each kept line of code that is more than [`TEXT_CONTEXT`]

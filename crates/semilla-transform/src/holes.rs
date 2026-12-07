@@ -465,13 +465,27 @@ impl Site<'_, '_> {
         side.iter().map(|at| self.stmt_tokens.text_of(old, at)).collect()
     }
 
-    /// The local diff: one longest common run, with each one-side run at its place.
+    /// The local diff: the alignment of the trees (see `treealign.rs`) when each side is in one
+    /// file, else one longest common run of the token texts; then each one-side run at its
+    /// place.
     fn diff(&mut self) {
         if self.new.is_empty() || self.old.is_empty() {
             return;
         }
-        self.pairs = Align::pairs(&self.texts(false), &self.texts(true));
+        let common = Align::pairs(&self.texts(false), &self.texts(true));
+        self.pairs = self.tree_pairs(&common).unwrap_or(common);
         (0..=self.pairs.len()).for_each(|k| self.slide(k));
+    }
+
+    /// The pairs of the alignment of the trees, when the tokens of each side are in one file
+    /// and the trees pair as many tokens as one longest common run `common` of the texts.
+    fn tree_pairs(&self, common: &[(usize, usize)]) -> Option<Vec<(usize, usize)>> {
+        let file = |side: &[At]| side.iter().all(|at| at.0 == side[0].0).then(|| side[0].0.clone());
+        let (old_file, new_file) = (file(&self.old)?, file(&self.new)?);
+        let sources = (self.stmt_tokens.source(true, &old_file)?, self.stmt_tokens.source(false, &new_file)?);
+        let toks = |side: &[At]| -> Vec<usize> { side.iter().map(|at| at.1).collect() };
+        let pairs = crate::treealign::TreeAlign::pairs(sources, (&toks(&self.old), &toks(&self.new)))?;
+        (pairs.len() >= common.len()).then_some(pairs)
     }
 
     /// Moves the run of changed tokens of one side in front of the kept pair `k` to its place.

@@ -84,7 +84,7 @@ fn a_rename_and_a_comment_statement_each_print_their_line() {
     let counts: Vec<&str> = data.steps[0].statements.iter().map(|stmt| stmt.counts.as_str()).collect();
     assert_eq!(counts, ["changed -1 +1", "changed -1 +1"], "{view}");
     assert!(
-        view.contains("[1] rename fn old_tax => new_tax\n    src/lib.rs:3-6 fn old_tax -> src/lib.rs:3-6 fn new_tax\n    -    4  pub fn [-old_tax-]"),
+        view.contains("[1] rename fn old_tax => new_tax\n    src/lib.rs:3-6 fn old_tax -> src/lib.rs:3-6 fn new_tax\n    -    4  pub fn «old_tax»"),
         "{view}"
     );
 }

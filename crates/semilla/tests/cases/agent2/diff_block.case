@@ -2,8 +2,8 @@ note: an edit in the body of a `Drop` impl of a local type: the drop body has a 
 exit: 0
 command: verify
 must_match: accepted: step 0
-must_match: (?m)^\s*-\s+\d+\s+self\.0\[index\] = 0;
-must_match: (?m)^\s*\+\s+\d+\s+self\.0\[index\] = 1;
+must_match: (?m)^\s*-\s+\d+\s+self\.0\[index\] = «0»;
+must_match: (?m)^\s*\+\s+\d+\s+self\.0\[index\] = «1»;
 === both Cargo.toml
 [package]
 name = "depot"

@@ -89,6 +89,9 @@ pub(crate) struct View<'a> {
     pub(crate) per: BTreeMap<usize, Counts>,
     /// The text of each statement on one line, for the contents.
     pub(crate) heads: BTreeMap<usize, String>,
+    /// The folded head of each statement: its text on one line with each block of code as
+    /// `{ … }` (see `viewtext.rs`).
+    pub(crate) folds: BTreeMap<usize, String>,
     /// The statements that show the units of each statement that says "see".
     pub(crate) sees: BTreeMap<usize, BTreeSet<usize>>,
     /// The first place of each statement with its changed lines, by the statement and the
@@ -215,6 +218,7 @@ impl Review<'_> {
             anchors: BTreeMap::new(),
             per: BTreeMap::new(),
             heads: BTreeMap::new(),
+            folds: BTreeMap::new(),
             sees: BTreeMap::new(),
             sites: BTreeMap::new(),
             signed: Vec::new(),

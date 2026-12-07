@@ -199,6 +199,7 @@ mod textdiff;
 mod texts;
 mod tokparts;
 mod trace;
+mod treealign;
 mod usegroup;
 mod viewacross;
 mod viewalso;
@@ -305,4 +306,6 @@ mod tests_part49b;
 mod tests_part49c;
 #[cfg(test)]
 mod tests_part49e;
+#[cfg(test)]
+mod tests_part49f;
 pub use notes::{Note, NoteRule};
