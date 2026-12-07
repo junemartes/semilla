@@ -84,14 +84,14 @@ step "Move the price to the till."
       moved src/lib.rs:4-7 impl Cart > fn price -> src/lib.rs:12-15 impl Till > fn cost
       [2] rename fn price => cost
           src/lib.rs:4-7 impl Cart > fn price -> src/lib.rs:12-15 impl Till > fn cost
-          -    4  pub fn [-price-]() -> u32 {
-          +   12  pub fn {+cost+}() -> u32 {
+          -    4  pub fn «price»() -> u32 {
+          +   12  pub fn «cost»() -> u32 {
               13      let base = 40;
               14      base + 2
   [3] rewrite { Cart::price() } => { Till::cost() }
       src/lib.rs:19 -> 19 fn total
-      -   19  Cart::price()
-      +   19  Till::cost()
+      -   19  «Cart»::«price»()
+      +   19  «Till»::«cost»()
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

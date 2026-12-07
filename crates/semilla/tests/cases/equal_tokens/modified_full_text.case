@@ -45,20 +45,17 @@ flags: none
 
 contents:
 step "The total subtracts."
-  [1] replace { a + g(1, b) } => { a - g(1, b) }  (changed -2 +2)
+  [1] replace { a + g(1, b) } => { a - g(1, b) }  (changed -1 +1)
 
 step "The total subtracts."
   in fn total
     [1] replace { a + g(1, b) } => { a - g(1, b) }
         src/lib.rs:3-6 -> 3-6 fn total
-        -    3  a + g(
-        +    3  a - g(
-        +    4      1,
-        -    5      [-b-],
-        +    5      b
-        +    6  )
-        -    4      1,
-        -    6  )
+        -    3  a «+» g(
+        +    3  a «-» g(
+             4      1,
+             5      b
+             6  )
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -71,7 +68,7 @@ step 0  "the change"
   flags: none
   contents:
   step "The total subtracts."
-    [1] replace { a + g(1, b) } => { a - g(1, b) }  (changed -2 +2)
+    [1] replace { a + g(1, b) } => { a - g(1, b) }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

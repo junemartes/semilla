@@ -61,8 +61,8 @@ step "Compute the length sum before the push."
       +    2  let s = v.len() + a as usize;
   [2] replace { v.len() + a as usize } => { s }
       src/lib.rs:3 -> 4 fn total
-      -    3  keep([-v.len() + a as usize-])
-      +    4  keep({+s+})
+      -    3  keep(«v.len() + a as usize»)
+      +    4  keep(«s»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -65,8 +65,8 @@ step "Make the inner arm a product."
       src/lib.rs:1-8 -> 1-8 macro make
            5          }
            6      };
-      -    7      (@inner $name:ident ($d:tt) => ( $($e:expr),* )) => { [-0 $(+ $e)*-] };
-      +    7      (@inner $name:ident ($d:tt) => ( $($e:expr),* )) => { {+1 $(* $e)*+} };
+      -    7      (@inner $name:ident ($d:tt) => ( $($e:expr),* )) => { «0» $(«+» $e)* };
+      +    7      (@inner $name:ident ($d:tt) => ( $($e:expr),* )) => { «1» $(«*» $e)* };
            8  }
 === command semilla verify
 exit: 0

@@ -68,8 +68,8 @@ step "Read the count field in the size macro."
         src/lib.rs:6-10 -> 6-10 macro size
              6  macro_rules! size {
              7      ($c:expr) => {
-        -    8          $c.items.len()
-        +    8          $c.count
+        -    8          $c.«items.len()»
+        +    8          $c.«count»
              9      };
             10  }
 === command semilla verify

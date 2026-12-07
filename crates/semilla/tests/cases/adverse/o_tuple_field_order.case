@@ -37,12 +37,12 @@ flags: none
 
 contents:
 step "Swap the two fields of the tuple struct `T`."
-  [1] move { pub u32 } to before { pub u8 }  (moved 1)
+  [1] move { pub u32 } to before { pub u8 }  (changed -0 +1, moved 1)
 
 step "Swap the two fields of the tuple struct `T`."
   [1] move { pub u32 } to before { pub u8 }
       moved src/lib.rs:3 struct T -> src/lib.rs:2 struct T
-      +    2  pub u32{+,+}
+      +    2  pub u32«,»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -55,7 +55,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Swap the two fields of the tuple struct `T`."
-    [1] move { pub u32 } to before { pub u8 }  (moved 1)
+    [1] move { pub u32 } to before { pub u8 }  (changed -0 +1, moved 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

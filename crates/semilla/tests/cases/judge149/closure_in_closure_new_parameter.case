@@ -49,21 +49,22 @@ flags: none
 
 contents:
 step "The closure adds a second value."
-  [1] add { b: u32 } after { a: u32 }  (changed -1 +1)
-  [2] add { + b } after { + a }  (shows -0 +1)
-  [3] add { 5 } after { 2 }  (changed -1 +1)
+  [1] add { b: u32 } after { a: u32 }  (changed -0 +1)
+  [2] add { + b } after { + a }  (changed -0 +1)
+  [3] add { 5 } after { 2 }  (changed -0 +1)
 
 step "The closure adds a second value."
   file "src/lib.rs"
     in fn total
       [1] add { b: u32 } after { a: u32 }
           src/lib.rs:2 -> 2 fn total
-          +    2 [1][2]  let add = |a: u32{+, b: u32+}| xs.iter().map(|x| x + 1).sum::<u32>() + a + b;
+          +    2 [1][2]  let add = |a: u32«, b: u32»| xs.iter().map(|x| x + 1).sum::<u32>() + a + b;
       [2] add { + b } after { + a }
-          +    2 [1][2]  let add = |a: u32, b: u32| xs.iter().map(|x| x + 1).sum::<u32>() + a {++ b+};
+          src/lib.rs:2
+          +    2 [1][2]  let add = |a: u32, b: u32| xs.iter().map(|x| x + 1).sum::<u32>() + a «+ b»;
       [3] add { 5 } after { 2 }
           src/lib.rs:3 -> 3 fn total
-          +    3  add(2{+, 5+})
+          +    3  add(2«, 5»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -76,9 +77,9 @@ step 0  "the change"
   flags: none
   contents:
   step "The closure adds a second value."
-    [1] add { b: u32 } after { a: u32 }  (changed -1 +1)
-    [2] add { + b } after { + a }  (shows -0 +1)
-    [3] add { 5 } after { 2 }  (changed -1 +1)
+    [1] add { b: u32 } after { a: u32 }  (changed -0 +1)
+    [2] add { + b } after { + a }  (changed -0 +1)
+    [3] add { 5 } after { 2 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 3 bodies: 1 with equal compiled code, 2 with a compiled difference

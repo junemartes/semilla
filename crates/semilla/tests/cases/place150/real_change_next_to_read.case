@@ -67,8 +67,8 @@ step "The size of the root adds 2, and the build script runs again when PLACE_FL
   in fn root_size
     [2] replace { 1 } => { 2 }
         src/lib.rs:6 -> 6 fn root_size
-        -    6  env!("CARGO_MANIFEST_DIR").len() + [-1-]
-        +    6  env!("CARGO_MANIFEST_DIR").len() + {+2+}
+        -    6  env!("CARGO_MANIFEST_DIR").len() + «1»
+        +    6  env!("CARGO_MANIFEST_DIR").len() + «2»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

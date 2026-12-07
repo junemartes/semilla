@@ -65,20 +65,20 @@ step "The type Gauge gets the name Meter, and total adds two."
 step "The type Gauge gets the name Meter, and total adds two."
   [1] rename Gauge => Meter
       src/lib.rs:1-3 struct Gauge -> src/lib.rs:1-3 struct Meter
-      -    1  pub struct [-Gauge-] {
-      +    1  pub struct {+Meter+} {
+      -    1  pub struct «Gauge» {
+      +    1  pub struct «Meter» {
            2      pub level: u32,
            3  }
       src/lib.rs:5 -> 5 fn total
-      -    5  pub fn total(g: &[-Gauge-]) -> u32 {
-      +    5  pub fn total(g: &{+Meter+}) -> u32 {
+      -    5  pub fn total(g: &«Gauge») -> u32 {
+      +    5  pub fn total(g: &«Meter») -> u32 {
       src/lib.rs:10 -> 10 fn start
-      -   10  let g = [-Gauge-] { level: 3 };
-      +   10  let g = {+Meter+} { level: 3 };
+      -   10  let g = «Gauge» { level: 3 };
+      +   10  let g = «Meter» { level: 3 };
   [2] replace { g.level + 1 } => { g.level + 2 }
       src/lib.rs:6 -> 6 fn total
-      -    6  g.level + 1
-      +    6  g.level + 2
+      -    6  g.level + «1»
+      +    6  g.level + «2»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

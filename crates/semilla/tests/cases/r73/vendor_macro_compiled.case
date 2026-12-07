@@ -76,8 +76,8 @@ step "The fee of the dependency is 12."
     [1] replace { 10 } => { 12 }
         vendor/depot/src/lib.rs:1-2 -> 1-2 macro fee
              1  #[macro_export]
-        -    2  macro_rules! fee { ($v:expr) => { $v + [-10-] } }
-        +    2  macro_rules! fee { ($v:expr) => { $v + {+12+} } }
+        -    2  macro_rules! fee { ($v:expr) => { $v + «10» } }
+        +    2  macro_rules! fee { ($v:expr) => { $v + «12» } }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

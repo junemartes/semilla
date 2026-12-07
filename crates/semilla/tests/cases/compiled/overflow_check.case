@@ -42,8 +42,8 @@ step "Add with wrap, with no overflow check."
 step "Add with wrap, with no overflow check."
   [1] replace { a + b } => { a.wrapping_add(b) }
       src/lib.rs:2 -> 2 fn add
-      -    2  a + b
-      +    2  a.wrapping_add(b)
+      -    2  a «+» b
+      +    2  a«.wrapping_add(»b«)»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

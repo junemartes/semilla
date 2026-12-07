@@ -57,18 +57,18 @@ flags: none
 contents:
 step "Give the tier 1 the value 5, and use the tier directly in cost."
   [1] replace { 1 => 4 } => { 1 => 5 }  (changed -1 +1)
-  [2] inline let t  (removed 1, changed -1 +1)
+  [2] inline let t  (removed 1, changed -1 +0)
 
 step "Give the tier 1 the value 5, and use the tier directly in cost."
   [1] replace { 1 => 4 } => { 1 => 5 }
       src/lib.rs:4 -> 4 fn tier
-      -    4  [-1 => 4-],
-      +    4  {+1 => 5+},
+      -    4  1 => «4»,
+      +    4  1 => «5»,
   [2] inline let t
       - src/lib.rs:10 fn cost
-      -   10  [-let t =-] tier(k)[-;-]
+      -   10  «let t =» tier(k)«;»
       src/lib.rs:11 -> 10 fn cost
-      -   11  n * [-t-]
+      -   11  n * «t»
           10  n * tier(k)
 === command semilla verify
 exit: 0
@@ -83,7 +83,7 @@ step 0  "the change"
   contents:
   step "Give the tier 1 the value 5, and use the tier directly in cost."
     [1] replace { 1 => 4 } => { 1 => 5 }  (changed -1 +1)
-    [2] inline let t  (removed 1, changed -1 +1)
+    [2] inline let t  (removed 1, changed -1 +0)
   remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

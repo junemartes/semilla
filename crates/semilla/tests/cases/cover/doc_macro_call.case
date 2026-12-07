@@ -53,8 +53,8 @@ step "Write a new doc for the macro call."
 step "Write a new doc for the macro call."
   [1] text "The old doc." => "The new doc.\nOne more line."
       src/lib.rs:6 doc `/// The old doc.` -> src/lib.rs:6-7 doc `/// The new doc.`
-      -    6  /// [-The old doc.-]
-      +    6  /// {+The new doc.+}
+      -    6  /// «The old doc.»
+      +    6  /// «The new doc.»
       +    7  /// One more line.
 === command semilla verify
 exit: 0

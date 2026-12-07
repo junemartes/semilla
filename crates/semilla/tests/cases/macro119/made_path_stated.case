@@ -80,8 +80,8 @@ step "The arm adds 20."
         src/lib.rs:13-17 -> 13-17 macro pick
             13  macro_rules! pick {
             14      ($a:expr) => {
-        -   15          crate::g::norm($a) [-+ 10-]
-        +   15          crate::g::norm($a) {++ 20+}
+        -   15          crate::g::norm($a) + «10»
+        +   15          crate::g::norm($a) + «20»
             16      };
             17  }
 === command semilla verify

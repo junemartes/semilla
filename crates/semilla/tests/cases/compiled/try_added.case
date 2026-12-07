@@ -44,8 +44,8 @@ step "Return None when a is None, in place of the value 0."
 step "Return None when a is None, in place of the value 0."
   [1] replace { a.unwrap_or(0) } => { a? }
       src/lib.rs:2 -> 2 fn add
-      -    2  let x = [-a.unwrap_or(0)-];
-      +    2  let x = {+a?+};
+      -    2  let x = a«.unwrap_or(0)»;
+      +    2  let x = a«?»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

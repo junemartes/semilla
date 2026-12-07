@@ -40,13 +40,13 @@ flags: none
 
 contents:
 step "Add b when a is larger."
-  [1] wrap { a } => { if a > b { a + b } else { … } }  (changed -1 +1)
+  [1] wrap { a } => { if a > b { a + b } else { … } }  (new 1)
 
 step "Add b when a is larger."
   [1] wrap { a } => { if a > b { a + b } else { … } }
       + src/lib.rs:2 fn total
              … changed on the way, from src/lib.rs:2 fn total …
-      +    2  {+if a > b { a + b } else {+} a {+}+}
+      +    2  «if a > b { a + b } else {» a «}»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -59,7 +59,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Add b when a is larger."
-    [1] wrap { a } => { if a > b { a + b } else { … } }  (changed -1 +1)
+    [1] wrap { a } => { if a > b { a + b } else { … } }  (new 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

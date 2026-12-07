@@ -83,18 +83,18 @@ flags: none
 
 contents:
 step "Use 64 bits for the meters."
-  [1] rewrite { u32 } => { u64 }  (changed -3 +5)
+  [1] rewrite { u32 } => { u64 }  (changed -3 +3)
 
 step "Use 64 bits for the meters."
   [1] rewrite { u32 } => { u64 }
       src/lib.rs:1 -> 1 struct Meters
-      -    1  pub struct Meters(pub [-u32-]);
-      +    1  pub struct Meters(pub {+u64+});
+      -    1  pub struct Meters(pub «u32»);
+      +    1  pub struct Meters(pub «u64»);
       src/lib.rs:3-5 impl From<u32> for Meters -> src/lib.rs:3-7 impl From<u64> for Meters
-      -    3  impl From<[-u32-]> for Meters {
-      -    4      fn from(v: [-u32-]) -> Self { Meters(v) }
-      +    3  impl From<{+u64+}> for Meters {
-      +    4      fn from(v: {+u64+}) -> Self {
+      -    3  impl From<«u32»> for Meters {
+      -    4      fn from(v: «u32») -> Self { Meters(v) }
+      +    3  impl From<«u64»> for Meters {
+      +    4      fn from(v: «u64») -> Self {
            5          Meters(v)
            6      }
            7  }
@@ -110,7 +110,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Use 64 bits for the meters."
-    [1] rewrite { u32 } => { u64 }  (changed -3 +5)
+    [1] rewrite { u32 } => { u64 }  (changed -3 +3)
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

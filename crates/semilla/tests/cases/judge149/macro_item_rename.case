@@ -110,8 +110,8 @@ step "The made function total_1 gets the name total."
           src/lib.rs:13-25 -> 13-25 macro make
               16      1
               17  }
-          -   18  pub fn [-total_1-]() -> u32 {
-          +   18  pub fn {+total+}() -> u32 {
+          -   18  pub fn «total_1»() -> u32 {
+          +   18  pub fn «total»() -> u32 {
               19      fn base() -> u32 {
               20          2
 === command semilla verify

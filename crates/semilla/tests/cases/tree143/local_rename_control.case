@@ -55,8 +55,8 @@ step "Plain names its local second."
 step "Plain names its local second."
   [1] rename first => second
       src/lib.rs:6 -> 6 fn plain
-      -    6  let [-first-] = side(x);
-      +    6  let {+second+} = side(x);
+      -    6  let «first» = side(x);
+      +    6  let «second» = side(x);
       src/lib.rs:7 -> 7 fn plain
       -    7  first
       +    7  second

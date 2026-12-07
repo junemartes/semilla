@@ -54,11 +54,11 @@ step "Move the shipping cost into a helper, and raise its limit to 12."
              … kept inside: 2 moved with it (expr `15`, expr `5`), 2 lines …
       +    3  }
       src/lib.rs:2 -> 6 fn cost
-      +    6  let base = {+ship(w)+};
+      +    6  let base = «ship(w)»;
       [2] replace { 10 } => { 12 }
           src/lib.rs:2 fn cost -> src/lib.rs:2 fn ship
-          -    2  let base = if w > [-10-] { 15 } else { 5 };
-          +    2  if w > {+12+} { 15 } else { 5 }
+          -    2  let base = if w > «10» { 15 } else { 5 };
+          +    2  if w > «12» { 15 } else { 5 }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

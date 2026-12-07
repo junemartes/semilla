@@ -75,17 +75,17 @@ flags: none
 contents:
 step "Read the total of c through its method, and wrap it with wrap2."
   [1] rewrite { wrap($e) } => { wrap2($e) }  (changed -1 +1)
-  [2] replace { c.total } => { c.total() }  (shows -1 +1)
+  [2] replace { c.total } => { c.total() }  (changed -0 +1)
 
 step "Read the total of c through its method, and wrap it with wrap2."
   in fn both
     [1] rewrite { wrap($e) } => { wrap2($e) }
         src/lib.rs:8 -> 8 fn both
-        -    8 [1][2]  pub fn both(c: &Cart, d: &Cart) -> u32 { [-wrap(-]c.total + 1[-)-] + d.total }
-        +    8 [1][2]  pub fn both(c: &Cart, d: &Cart) -> u32 { {+wrap2(+}c.total() + 1{+)+} + d.total }
+        -    8 [1]     pub fn both(c: &Cart, d: &Cart) -> u32 { «wrap»(c.total + 1) + d.total }
+        +    8 [1][2]  pub fn both(c: &Cart, d: &Cart) -> u32 { «wrap2»(c.total() + 1) + d.total }
     [2] replace { c.total } => { c.total() }
-        -    8 [1][2]  pub fn both(c: &Cart, d: &Cart) -> u32 { wrap([-c.total-] + 1) + d.total }
-        +    8 [1][2]  pub fn both(c: &Cart, d: &Cart) -> u32 { wrap2({+c.total()+} + 1) + d.total }
+        src/lib.rs:8
+        +    8 [1][2]  pub fn both(c: &Cart, d: &Cart) -> u32 { wrap2(c.total«()» + 1) + d.total }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -99,7 +99,7 @@ step 0  "the change"
   contents:
   step "Read the total of c through its method, and wrap it with wrap2."
     [1] rewrite { wrap($e) } => { wrap2($e) }  (changed -1 +1)
-    [2] replace { c.total } => { c.total() }  (shows -1 +1)
+    [2] replace { c.total } => { c.total() }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

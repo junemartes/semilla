@@ -59,7 +59,7 @@ flags: none
 contents:
 step "Opts gets an optional label."
   [1] add { pub label: Option<String> }  (new 1)
-  [2] add { label: None }  (changed -1 +1)
+  [2] add { label: None }  (changed -0 +1)
 
 step "Opts gets an optional label."
   [1] add { pub label: Option<String> }
@@ -67,7 +67,7 @@ step "Opts gets an optional label."
       +    4  pub label: Option<String>,
   [2] add { label: None }
       src/lib.rs:8 -> 9 impl Opts > fn new
-      +    9  Opts { width, name: String::new(){+, label: None+} }
+      +    9  Opts { width, name: String::new()«, label: None» }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -81,7 +81,7 @@ step 0  "the change"
   contents:
   step "Opts gets an optional label."
     [1] add { pub label: Option<String> }  (new 1)
-    [2] add { label: None }  (changed -1 +1)
+    [2] add { label: None }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

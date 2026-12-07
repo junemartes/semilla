@@ -47,18 +47,18 @@ flags: none
 
 contents:
 step "Add a price with a lower tax."
-  [1] copy fn price to price_low  (changed -2 +1, copied 4)
+  [1] copy fn price to price_low  (changed -0 +1, copied 4)
     [2] rewrite { a / 10 } => { a / 20 }  (changed -0 +1)
 
 step "Add a price with a lower tax."
   [1] copy fn price to price_low {
       copied src/lib.rs:1-4 fn price -> src/lib.rs:6-9 fn price_low
-      +    6  pub fn {+price_low+}(a: u32) -> u32 {
+      +    6  pub fn «price_low»(a: u32) -> u32 {
            7      let tax = a / 20;
            8      a + tax
       [2] rewrite { a / 10 } => { a / 20 }
           src/lib.rs:2 fn price -> src/lib.rs:7 fn price_low
-          +    7  let tax = {+a / 20+};
+          +    7  let tax = «a / 20»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -71,7 +71,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Add a price with a lower tax."
-    [1] copy fn price to price_low  (changed -2 +1, copied 4)
+    [1] copy fn price to price_low  (changed -0 +1, copied 4)
       [2] rewrite { a / 10 } => { a / 20 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

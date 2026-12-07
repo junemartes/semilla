@@ -46,14 +46,14 @@ flags: none
 
 contents:
 step "Put the sum in the call."
-  [1] inline let s  (removed 1, changed -1 +1)
+  [1] inline let s  (removed 1, changed -1 +0)
 
 step "Put the sum in the call."
   [1] inline let s
       - src/lib.rs:2 fn total
-      -    2  [-let s =-] a * 3 + b[-;-]
+      -    2  «let s =» a * 3 + b«;»
       src/lib.rs:3 -> 2 fn total
-      -    3  keep([-s-])
+      -    3  keep(«s»)
            2  keep(a * 3 + b)
 === command semilla verify
 exit: 0
@@ -67,7 +67,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Put the sum in the call."
-    [1] inline let s  (removed 1, changed -1 +1)
+    [1] inline let s  (removed 1, changed -1 +0)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference

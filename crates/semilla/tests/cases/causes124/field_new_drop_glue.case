@@ -137,20 +137,20 @@ flags: none
 
 contents:
 step "Add an optional label to Opts."
-  [1] add { pub label: Option<Cow<'static, str>> }  (changed -1 +1)
-  [2] add { label: None }  (changed -1 +1)
+  [1] add { pub label: Option<Cow<'static, str>> }  (changed -0 +1)
+  [2] add { label: None }  (changed -0 +1)
 
 step "Add an optional label to Opts."
   [1] add { pub label: Option<Cow<'static, str>> }
       src/lib.rs:3-6 -> 3-6 struct Opts
            3  pub struct Opts {
            4      pub width: u32,
-      +    5      pub name: u32, {+pub label: Option<Cow<'static, str>>+},
+      +    5      pub name: u32, «pub label: Option<Cow<'static, str>>»,
            6  }
   in fn new
     [2] add { label: None }
         src/lib.rs:10 -> 10 impl Opts > fn new
-        +   10  Opts { width, name: 1{+, label: None+} }
+        +   10  Opts { width, name: 1«, label: None» }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -163,8 +163,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Add an optional label to Opts."
-    [1] add { pub label: Option<Cow<'static, str>> }  (changed -1 +1)
-    [2] add { label: None }  (changed -1 +1)
+    [1] add { pub label: Option<Cow<'static, str>> }  (changed -0 +1)
+    [2] add { label: None }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

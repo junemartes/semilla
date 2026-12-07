@@ -70,8 +70,8 @@ step "Use val of the module b."
 step "Use val of the module b."
   [1] replace { use a::$keep1; } => { use b::$keep1; }
       src/lib.rs:13 item `use a::val;` -> src/lib.rs:13 item `use b::val;`
-      -   13  [-use a::-]val[-;-]
-      +   13  {+use b::+}val{+;+}
+      -   13  use «a»::val;
+      +   13  use «b»::val;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

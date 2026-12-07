@@ -54,8 +54,8 @@ step "Call `level` with 2 in the doc example."
 step "Call `level` with 2 in the doc example."
   [1] text "level(1), 2)" => "level(2), 3)"
       src/lib.rs:4 -> 4 fn level
-      -    4  /// assert_eq!(depot::[-level(1), 2)-];
-      +    4  /// assert_eq!(depot::{+level(2), 3)+};
+      -    4  /// assert_eq!(depot::«level(1), 2)»;
+      +    4  /// assert_eq!(depot::«level(2), 3)»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

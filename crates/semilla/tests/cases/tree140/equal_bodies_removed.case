@@ -69,8 +69,8 @@ step "Remove the low function."
   in fn run
     [2] replace { low() + $keep1 } => { $keep1 + high() }
         src/lib.rs:12 -> 7 fn run
-        -   12  [-low() +-] high()
-        +    7  high() {++ high()+}
+        -   12  «low»() «+» high()
+        +    7  high() «+ high»()
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

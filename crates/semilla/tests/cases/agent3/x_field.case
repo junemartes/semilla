@@ -131,23 +131,24 @@ flags: none
 contents:
 step "Rename the field total of Cart to sum, and multiply by 3 in b."
   [1] rename total => sum  (changed -3 +3)
-  [2] replace { 2 } => { 3 }  (shows -1 +1)
+  [2] replace { 2 } => { 3 }  (changed -1 +1)
 
 step "Rename the field total of Cart to sum, and multiply by 3 in b."
   [1] rename total => sum
       src/lib.rs:29 -> 29 struct Cart
-      -   29  pub struct Cart { pub [-total-]: u32 }
-      +   29  pub struct Cart { pub {+sum+}: u32 }
+      -   29  pub struct Cart { pub «total»: u32 }
+      +   29  pub struct Cart { pub «sum»: u32 }
       src/lib.rs:30 -> 30 fn a
-      -   30  pub fn a(c: &Cart) -> u32 { wrap(c.[-total-] + 1) }
-      +   30  pub fn a(c: &Cart) -> u32 { wrap(c.{+sum+} + 1) }
+      -   30  pub fn a(c: &Cart) -> u32 { wrap(c.«total» + 1) }
+      +   30  pub fn a(c: &Cart) -> u32 { wrap(c.«sum» + 1) }
       src/lib.rs:31 -> 31 fn b
-      -   31 [1][2]  pub fn b(c: &Cart) -> u32 { wrap(c.[-total-] * 2) }
-      +   31 [1][2]  pub fn b(c: &Cart) -> u32 { wrap(c.{+sum+} * 3) }
+      -   31 [1][2]  pub fn b(c: &Cart) -> u32 { wrap(c.«total» * 2) }
+      +   31 [1][2]  pub fn b(c: &Cart) -> u32 { wrap(c.«sum» * 3) }
   in fn b
     [2] replace { 2 } => { 3 }
-        -   31 [1][2]  pub fn b(c: &Cart) -> u32 { wrap(c.total * [-2-]) }
-        +   31 [1][2]  pub fn b(c: &Cart) -> u32 { wrap(c.sum * {+3+}) }
+        src/lib.rs:31 -> 31
+        -   31 [1][2]  pub fn b(c: &Cart) -> u32 { wrap(c.total * «2») }
+        +   31 [1][2]  pub fn b(c: &Cart) -> u32 { wrap(c.sum * «3») }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -161,7 +162,7 @@ step 0  "the change"
   contents:
   step "Rename the field total of Cart to sum, and multiply by 3 in b."
     [1] rename total => sum  (changed -3 +3)
-    [2] replace { 2 } => { 3 }  (shows -1 +1)
+    [2] replace { 2 } => { 3 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 1 with equal compiled code, 1 with a compiled difference

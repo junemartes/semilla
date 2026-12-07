@@ -41,7 +41,7 @@ flags: none
 
 contents:
 step "Change the comment text inside the string."
-  [1] replace { "a // b " } => { "a // c " }  (changed -1 +1)
+  [1] replace { "a\n// b\n" } => { "a\n// c\n" }  (changed -1 +1)
 
 step "Change the comment text inside the string."
   [1] replace { "a
@@ -50,11 +50,10 @@ step "Change the comment text inside the string."
       // c
       " }
       src/lib.rs:2-4 -> 2-4 item `s!("a …);`
-      +    2  s!({+"a+}
+           2  s!("a
       -    3  // b
       +    3  // c
            4  ");
-      -    2  s!([-"a-]
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -67,7 +66,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Change the comment text inside the string."
-    [1] replace { "a // b " } => { "a // c " }  (changed -1 +1)
+    [1] replace { "a\n// b\n" } => { "a\n// c\n" }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

@@ -145,12 +145,12 @@ step "Change the last value of TABLE and the second name of NAMES."
 step "Change the last value of TABLE and the second name of NAMES."
   [1] replace { 3, 4 } => { 3, 5 }
       src/lib.rs:1 -> 1 const TABLE
-      -    1  pub const TABLE: [u8; 4] = [1, 2, [-3, 4-]];
-      +    1  pub const TABLE: [u8; 4] = [1, 2, {+3, 5+}];
+      -    1  pub const TABLE: [u8; 4] = [1, 2, 3, «4»];
+      +    1  pub const TABLE: [u8; 4] = [1, 2, 3, «5»];
   [2] replace { "b" } => { "c" }
       src/lib.rs:3 -> 3 static NAMES
-      -    3  pub static NAMES: [&str; 2] = ["a", [-"b"-]];
-      +    3  pub static NAMES: [&str; 2] = ["a", {+"c"+}];
+      -    3  pub static NAMES: [&str; 2] = ["a", «"b"»];
+      +    3  pub static NAMES: [&str; 2] = ["a", «"c"»];
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

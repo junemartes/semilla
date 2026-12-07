@@ -51,7 +51,7 @@ flags: none
 contents:
 step "The visitor loses its text, and `make` goes above the struct."
   [1] remove { pub expecting: &'static str }  (removed 1)
-  [2] move { pub fn make … } to before { pub struct Visitor … }  (changed -0 +1, moved 3)
+  [2] move { pub fn make … } to before { pub struct Visitor … }  (moved 3)
     [3] remove { expecting: "a text" }  (changed -1 +0)
 
 step "The visitor loses its text, and `make` goes above the struct."
@@ -65,7 +65,7 @@ step "The visitor loses its text, and `make` goes above the struct."
            3  }
       [3] remove { expecting: "a text" }
           src/lib.rs:8 -> 2 fn make
-          -    8  Visitor { [-expecting: "a text",-] count }
+          -    8  Visitor { «expecting: "a text",» count }
                2  Visitor { count }
 === command semilla verify
 exit: 0
@@ -80,7 +80,7 @@ step 0  "the change"
   contents:
   step "The visitor loses its text, and `make` goes above the struct."
     [1] remove { pub expecting: &'static str }  (removed 1)
-    [2] move { pub fn make … } to before { pub struct Visitor … }  (changed -0 +1, moved 3)
+    [2] move { pub fn make … } to before { pub struct Visitor … }  (moved 3)
       [3] remove { expecting: "a text" }  (changed -1 +0)
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

@@ -45,8 +45,8 @@ step "Raise the cap."
 step "Raise the cap."
   [1] replace { 100 } => { 120 }
       src/limits.rs:1 -> 1 const MAX
-      -    1  pub const MAX: u32 = [-100-];
-      +    1  pub const MAX: u32 = {+120+};
+      -    1  pub const MAX: u32 = «100»;
+      +    1  pub const MAX: u32 = «120»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

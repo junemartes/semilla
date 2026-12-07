@@ -55,8 +55,8 @@ step "Say in the module doc that the gauge is of a tank."
 step "Say in the module doc that the gauge is of a tank."
   [1] text "The gauge." => "The gauge of a tank."
       src/gauge.rs:1 doc `//! The gauge.` -> src/gauge.rs:1 doc `//! The gauge of a tank.`
-      -    1  //! [-The gauge.-]
-      +    1  //! {+The gauge of a tank.+}
+      -    1  //! «The gauge.»
+      +    1  //! «The gauge of a tank.»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

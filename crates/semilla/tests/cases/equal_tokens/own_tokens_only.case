@@ -43,18 +43,17 @@ flags: none
 
 contents:
 step "The future gives two and does not move."
-  [1] replace { async move { 1 } } => { async { 2 } }  (changed -2 +2)
+  [1] replace { async move { 1 } } => { async { 2 } }  (changed -2 +1)
 
 step "The future gives two and does not move."
   in fn run
     [1] replace { async move { 1 } } => { async { 2 } }
         src/lib.rs:2-4 -> 2-4 fn run
-        -    2  async move {
+        -old 2  async «move» {
+         new 2  async {
         -    3      1
-        +    2  async {
         +    3      2
-        +    4  }
-        -    4  }
+             4  }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -67,7 +66,7 @@ step 0  "the change"
   flags: none
   contents:
   step "The future gives two and does not move."
-    [1] replace { async move { 1 } } => { async { 2 } }  (changed -2 +2)
+    [1] replace { async move { 1 } } => { async { 2 } }  (changed -2 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

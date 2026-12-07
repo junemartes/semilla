@@ -98,8 +98,8 @@ step "Five tests of the arithmetic of `two`."
       src/lib.rs:5-13 -> 5-45 mod tests
            5  #[cfg(test)]
            6  mod tests {
-      -    7      use super::two;
-      +    7      use super::*;
+      -    7      use super::«two»;
+      +    7      use super::«*»;
            8  
            9      #[test]
              …

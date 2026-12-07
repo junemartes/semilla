@@ -53,13 +53,13 @@ step "Give food the rate 6, and mix the rate with 2."
 step "Give food the rate 6, and mix the rate with 2."
   [1] replace { 5 } => { 6 }
       src/lib.rs:3 -> 3 impl Tax for Food > fn rate
-      -    3  impl Tax for Food { fn rate(&self) -> u32 { [-5-] } }
-      +    3  impl Tax for Food { fn rate(&self) -> u32 { {+6+} } }
+      -    3  impl Tax for Food { fn rate(&self) -> u32 { «5» } }
+      +    3  impl Tax for Food { fn rate(&self) -> u32 { «6» } }
   in fn rated
     [2] replace { 1 } => { 2 }
         src/lib.rs:6 -> 6 fn rated
-        -    6  t.rate() ^ [-1-]
-        +    6  t.rate() ^ {+2+}
+        -    6  t.rate() ^ «1»
+        +    6  t.rate() ^ «2»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

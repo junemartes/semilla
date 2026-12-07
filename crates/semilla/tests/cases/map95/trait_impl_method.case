@@ -66,8 +66,8 @@ step "Call the tax rate of the food."
 step "Call the tax rate of the food."
   [1] replace { f.0.wrapping_mul(3) } => { f.rate() }
       src/lib.rs:14 -> 14 fn total
-      -   14  [-f.0.wrapping_mul(3)-] ^ 1
-      +   14  {+f.rate()+} ^ 1
+      -   14  f«.0».«wrapping_mul»(«3») ^ 1
+      +   14  f.«rate»() ^ 1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

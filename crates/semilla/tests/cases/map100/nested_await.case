@@ -48,12 +48,12 @@ flags: none
 
 contents:
 step "Fetch two times."
-  [1] wrap { fetch(a).await } => { fetch(…).await }  (changed -1 +1)
+  [1] wrap { fetch(a).await } => { fetch(…).await }  (changed -0 +1)
 
 step "Fetch two times."
   [1] wrap { fetch(a).await } => { fetch(…).await }
       src/lib.rs:6 -> 6 fn sum
-      +    6  {+fetch(+}fetch(a).await{+).await+} + 1
+      +    6  «fetch(»fetch(a).await«).await» + 1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -66,7 +66,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Fetch two times."
-    [1] wrap { fetch(a).await } => { fetch(…).await }  (changed -1 +1)
+    [1] wrap { fetch(a).await } => { fetch(…).await }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

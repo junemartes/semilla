@@ -98,8 +98,8 @@ step "The made function total_1 gets the name total."
           src/lib.rs:13-19 -> 13-19 macro make
               13  macro_rules! make {
               14      ($t:ty) => {
-          -   15          pub fn [-total_1-]() -> u32 {
-          +   15          pub fn {+total+}() -> u32 {
+          -   15          pub fn «total_1»() -> u32 {
+          +   15          pub fn «total»() -> u32 {
               16              2 + <$t as crate::Rate>::LIMIT
               17          }
 === command semilla verify

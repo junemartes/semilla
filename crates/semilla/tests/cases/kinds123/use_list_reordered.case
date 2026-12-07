@@ -41,12 +41,10 @@ flags: none
 
 contents:
 step "Sort the names of the import."
-  [1] rewrite { core::option::Option::{$a, $b} } => { core::option::Option::{$b, $a} }  (shows -1 +1)
+  [1] rewrite { core::option::Option::{$a, $b} } => { core::option::Option::{$b, $a} }  (no own lines)
 
 step "Sort the names of the import."
   [1] rewrite { core::option::Option::{$a, $b} } => { core::option::Option::{$b, $a} }
-      -    1  use [-core::option::Option::{-]Some[-,-] None[-}-];
-      +    1  use {+core::option::Option::{+}None{+,+} Some{+}+};
       note: pasted code: statement 1 (intent line 2): the new side writes 10 of its 12 tokens again from its old side (83 %); the longest run (10 tokens, old line 1, new src/lib.rs:1) is `core::option::Option::{`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
@@ -60,7 +58,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Sort the names of the import."
-    [1] rewrite { core::option::Option::{$a, $b} } => { core::option::Option::{$b, $a} }  (shows -1 +1)
+    [1] rewrite { core::option::Option::{$a, $b} } => { core::option::Option::{$b, $a} }  (no own lines)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

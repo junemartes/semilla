@@ -45,12 +45,12 @@ flags: none
 
 contents:
 step "Walk the slice from the end."
-  [1] wrap { v.iter() } => { ….rev() }  (changed -1 +1)
+  [1] wrap { v.iter() } => { ….rev() }  (changed -0 +1)
 
 step "Walk the slice from the end."
   [1] wrap { v.iter() } => { ….rev() }
       src/lib.rs:3-5 -> 3-5 fn sum
-      +    3  for x in v.iter(){+.rev()+} {
+      +    3  for x in v.iter()«.rev()» {
            4      s ^= *x;
            5  }
 === command semilla verify
@@ -65,7 +65,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Walk the slice from the end."
-    [1] wrap { v.iter() } => { ….rev() }  (changed -1 +1)
+    [1] wrap { v.iter() } => { ….rev() }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

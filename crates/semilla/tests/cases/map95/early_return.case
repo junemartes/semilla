@@ -46,13 +46,13 @@ flags: none
 
 contents:
 step "Move the value into a helper with an early return."
-  [1] move { if a > 9 { 0 } else { a.wrapping_mul(2) } } => { part(a) } to fn part  (new 2, changed -0 +2)
-    [2] rewrite { if $c { $z } else { $e } } => { if $c { return $z; } $e }  (new 2, changed -1 +1)
+  [1] move { if a > 9 { 0 } else { a.wrapping_mul(2) } } => { part(a) } to fn part  (new 2, changed -0 +1)
+    [2] rewrite { if $c { $z } else { $e } } => { if $c { return $z; } $e }  (changed -1 +1)
 
 step "Move the value into a helper with an early return."
   [1] move { if a > 9 { 0 } else { a.wrapping_mul(2) } } => { part(a) } to fn part {
       src/lib.rs:2 -> 2 fn total
-      +    2  let s = {+part(a)+};
+      +    2  let s = «part(a)»;
       + src/lib.rs:6-11 fn part
       +    6  fn part(a: u32) -> u32 {
              … 1 line under [2] …
@@ -63,11 +63,11 @@ step "Move the value into a helper with an early return."
       +   11  }
       [2] rewrite { if $c { $z } else { $e } } => { if $c { return $z; } $e }
           src/lib.rs:2 fn total -> src/lib.rs:8 fn part
-          -    2  let s = [-if-] a > 9 [-{-] 0 [-} else {-] a.wrapping_mul(2) [-}-];
-          +    8      {+return+} 0{+;+}
+          -    2  let s = if a > 9 { 0 } «else {» a.wrapping_mul(2) «}»;
+          +    8      «return» 0«;»
           + src/lib.rs:7-9 fn part
-          +    7  {+if+} a > 9 {+{+}
-          +    9  }
+               7  if a > 9 {
+               9  }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -80,8 +80,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Move the value into a helper with an early return."
-    [1] move { if a > 9 { 0 } else { a.wrapping_mul(2) } } => { part(a) } to fn part  (new 2, changed -0 +2)
-      [2] rewrite { if $c { $z } else { $e } } => { if $c { return $z; } $e }  (new 2, changed -1 +1)
+    [1] move { if a > 9 { 0 } else { a.wrapping_mul(2) } } => { part(a) } to fn part  (new 2, changed -0 +1)
+      [2] rewrite { if $c { $z } else { $e } } => { if $c { return $z; } $e }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

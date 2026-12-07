@@ -51,7 +51,7 @@ flags: none
 contents:
 step "The function `at` gets `must_use`, and its value doubles."
   [1] add { #[must_use] }  (new 1)
-  [2] replace { here!() } => { here!() * 2 }  (changed -1 +1)
+  [2] replace { here!() } => { here!() * 2 }  (changed -0 +1)
 
 step "The function `at` gets `must_use`, and its value doubles."
   [1] add { #[must_use] }
@@ -59,8 +59,7 @@ step "The function `at` gets `must_use`, and its value doubles."
       +    7  #[must_use]
   [2] replace { here!() } => { here!() * 2 }
       src/lib.rs:8 -> 9 fn at
-      -    8  here!()
-      +    9  here!() * 2
+      +    9  here!() «* 2»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -74,7 +73,7 @@ step 0  "the change"
   contents:
   step "The function `at` gets `must_use`, and its value doubles."
     [1] add { #[must_use] }  (new 1)
-    [2] replace { here!() } => { here!() * 2 }  (changed -1 +1)
+    [2] replace { here!() } => { here!() * 2 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

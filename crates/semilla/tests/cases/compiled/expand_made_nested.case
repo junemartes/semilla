@@ -51,8 +51,8 @@ step "Multiply in the macro add."
 step "Multiply in the macro add."
   [1] replace { $$a + $$b } => { $$a * $$b }
       src/lib.rs:1 -> 1 macro add
-      -    1  macro_rules! add { ($a:expr; $b:expr) => { [-$a + $b-] } }
-      +    1  macro_rules! add { ($a:expr; $b:expr) => { {+$a * $b+} } }
+      -    1  macro_rules! add { ($a:expr; $b:expr) => { $a «+» $b } }
+      +    1  macro_rules! add { ($a:expr; $b:expr) => { $a «*» $b } }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

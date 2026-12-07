@@ -81,8 +81,8 @@ step "The test multiplies by 3."
 step "The test multiplies by 3."
   [1] replace { helper() * 2, 4 } => { helper() * 3, 6 }
       src/lib.rs:16 -> 16 mod tests > fn first
-      -   16  assert_eq!([-helper() * 2, 4-]);
-      +   16  assert_eq!({+helper() * 3, 6+});
+      -   16  assert_eq!(helper() * «2», «4»);
+      +   16  assert_eq!(helper() * «3», «6»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

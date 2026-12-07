@@ -57,14 +57,14 @@ flags: none
 
 contents:
 step "Move the sum of the items into a new method."
-  [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { …  (new 2, changed -1 +2)
-  [2] inline let sum  (changed -1 +0)
+  [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { …  (new 2, changed -0 +1)
+  [2] inline let sum  (changed -2 +0)
 
 step "Move the sum of the items into a new method."
   [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { Cart } after { pub
       fn total … }
       src/lib.rs:9 -> 8 impl Cart > fn total
-      +    8  {+self.subtotal()+} + self.fee
+      +    8  «self.subtotal()» + self.fee
       + src/lib.rs:11-13 impl Cart > fn subtotal
       +   11  fn subtotal(&self) -> u32 {
              … changed on the way, from src/lib.rs:8 impl Cart > fn total …
@@ -72,9 +72,9 @@ step "Move the sum of the items into a new method."
       +   13  }
   [2] inline let sum
       src/lib.rs:9 -> 8 impl Cart > fn total
-      -    9  [-sum-] + self.fee
-           8  self.subtotal() + self.fee
-      -    8  [-let sum: u32 =-] self.items.iter().sum()[-;-]
+      -old 8  «let sum: u32 =» self.items.iter().sum()«;»
+      -    9  «sum» + self.fee
+       new 8  self.subtotal() + self.fee
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -87,8 +87,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Move the sum of the items into a new method."
-    [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { …  (new 2, changed -1 +2)
-    [2] inline let sum  (changed -1 +0)
+    [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { …  (new 2, changed -0 +1)
+    [2] inline let sum  (changed -2 +0)
   remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

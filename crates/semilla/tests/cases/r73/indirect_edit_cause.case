@@ -56,13 +56,13 @@ flags: none
 
 contents:
 step "Keep the type u32 of k."
-  [1] replace { n as u16 } => { n }  (changed -1 +1)
+  [1] replace { n as u16 } => { n }  (changed -1 +0)
 
 step "Keep the type u32 of k."
   [1] replace { n as u16 } => { n }
       src/lib.rs:6 -> 6 fn price
-      -    6  let k = [-n as u16-];
-      +    6  let k = {+n+};
+      -old 6  let k = n «as u16»;
+       new 6  let k = n;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -75,7 +75,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Keep the type u32 of k."
-    [1] replace { n as u16 } => { n }  (changed -1 +1)
+    [1] replace { n as u16 } => { n }  (changed -1 +0)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

@@ -70,21 +70,19 @@ flags: none
 
 contents:
 step "Give three copies."
-  [1] replace { (T, T) } => { (T, T, T) }  (changed -1 +1)
-  [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }  (changed -1 +1)
+  [1] replace { (T, T) } => { (T, T, T) }  (changed -0 +1)
+  [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }  (changed -0 +1)
 
 step "Give three copies."
   in fn twice
     [1] replace { (T, T) } => { (T, T, T) }
         src/lib.rs:8-10 -> 8-10 impl Holder<T> > fn twice
-        -    8  pub fn twice(&self) -> [-(T, T)-] {
-        +    8  pub fn twice(&self) -> {+(T, T, T)+} {
+        +    8  pub fn twice(&self) -> (T, T«, T») {
              9      (self.0, self.0, self.0)
             10  }
     [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }
         src/lib.rs:9 -> 9 impl Holder<T> > fn twice
-        -    9  (self.0, self.0)
-        +    9  (self.0, self.0, self.0)
+        +    9  (self.0, self.0«, self.0»)
         note: pasted code: statement 2 (intent line 4): the new side writes 8 of its 13 tokens again from its old side (61 %); the longest run (8 tokens, old line 9, new src/lib.rs:9) is `self.0, self.0)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
@@ -98,8 +96,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Give three copies."
-    [1] replace { (T, T) } => { (T, T, T) }  (changed -1 +1)
-    [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }  (changed -1 +1)
+    [1] replace { (T, T) } => { (T, T, T) }  (changed -0 +1)
+    [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

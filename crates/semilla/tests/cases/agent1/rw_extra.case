@@ -73,21 +73,20 @@ flags: none
 
 contents:
 step "Read the total through its method, and double the total by three in b."
-  [1] rewrite { c.total } => { c.total() } except in fn both  (changed -2 +2)
-  [2] replace { 2 } => { 3 }  (shows -1 +1)
+  [1] rewrite { c.total } => { c.total() } except in fn both  (changed -0 +2)
+  [2] replace { 2 } => { 3 }  (changed -1 +1)
 
 step "Read the total through its method, and double the total by three in b."
   [1] rewrite { c.total } => { c.total() } except in fn both
       src/lib.rs:6 -> 6 fn a
-      -    6  pub fn a(c: &Cart) -> u32 { [-c.total-] + 1 }
-      +    6  pub fn a(c: &Cart) -> u32 { {+c.total()+} + 1 }
+      +    6  pub fn a(c: &Cart) -> u32 { c.total«()» + 1 }
       src/lib.rs:7 -> 7 fn b
-      -    7 [1][2]  pub fn b(c: &Cart) -> u32 { [-c.total-] * 2 }
-      +    7 [1][2]  pub fn b(c: &Cart) -> u32 { {+c.total()+} * 3 }
+      +    7 [1][2]  pub fn b(c: &Cart) -> u32 { c.total«()» * 3 }
   in fn b
     [2] replace { 2 } => { 3 }
-        -    7 [1][2]  pub fn b(c: &Cart) -> u32 { c.total * [-2-] }
-        +    7 [1][2]  pub fn b(c: &Cart) -> u32 { c.total() * {+3+} }
+        src/lib.rs:7 -> 7
+        -    7 [2]     pub fn b(c: &Cart) -> u32 { c.total * «2» }
+        +    7 [1][2]  pub fn b(c: &Cart) -> u32 { c.total() * «3» }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -100,8 +99,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Read the total through its method, and double the total by three in b."
-    [1] rewrite { c.total } => { c.total() } except in fn both  (changed -2 +2)
-    [2] replace { 2 } => { 3 }  (shows -1 +1)
+    [1] rewrite { c.total } => { c.total() } except in fn both  (changed -0 +2)
+    [2] replace { 2 } => { 3 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

@@ -85,7 +85,7 @@ flags: none
 contents:
 step "The helper keeps the value in a let, and the test multiplies by 3."
   [1] replace { use super::two; } => { use super::*; }  (changed -1 +1)
-  [2] comment "A helper." => "// A helper that calls `two`."  (changed -2 +1)
+  [2] comment "A helper." => "// A helper that calls `two`."  (changed -1 +1)
   [3] add { #[allow(dead_code)] }  (new 1)
   [4] wrap { two() } => { let value = …; }  (changed -0 +1)
   [5] add { value } after { two() }  (new 1)
@@ -95,8 +95,8 @@ step "The helper keeps the value in a let, and the test multiplies by 3."
 step "The helper keeps the value in a let, and the test multiplies by 3."
   [1] replace { use super::two; } => { use super::*; }
       src/lib.rs:7 -> 7 mod tests
-      -    7  use super::two;
-      +    7  use super::*;
+      -    7  use super::«two»;
+      +    7  use super::«*»;
   [2] comment "A helper." => "// A helper that calls `two`."
       src/lib.rs:9-12 -> 9-14 mod tests > fn helper
       -    9  // A helper.
@@ -110,7 +110,7 @@ step "The helper keeps the value in a let, and the test multiplies by 3."
   in fn helper
     [4] wrap { two() } => { let value = …; }
         src/lib.rs:11 -> 12 mod tests > fn helper
-        +   12  {+let value =+} two(){+;+}
+        +   12  «let value =» two()«;»
     [5] add { value } after { two() }
         + src/lib.rs:13 mod tests > fn helper
         +   13  value
@@ -120,9 +120,9 @@ step "The helper keeps the value in a let, and the test multiplies by 3."
           19  assert_eq!(helper() * 3, 6);
   [7] replace { helper() * 2, 4 } => { helper() * 3, 6 }
       src/lib.rs:16 -> 18-19 mod tests > fn first
-      -   16  assert_eq!([-helper() * 2, 4-]);
+      -   16  assert_eq!(helper() * «2», «4»);
           18  // The product of the helper.
-      +   19  assert_eq!({+helper() * 3, 6+});
+      +   19  assert_eq!(helper() * «3», «6»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -136,7 +136,7 @@ step 0  "the change"
   contents:
   step "The helper keeps the value in a let, and the test multiplies by 3."
     [1] replace { use super::two; } => { use super::*; }  (changed -1 +1)
-    [2] comment "A helper." => "// A helper that calls `two`."  (changed -2 +1)
+    [2] comment "A helper." => "// A helper that calls `two`."  (changed -1 +1)
     [3] add { #[allow(dead_code)] }  (new 1)
     [4] wrap { two() } => { let value = …; }  (changed -0 +1)
     [5] add { value } after { two() }  (new 1)

@@ -78,8 +78,8 @@ step "Move the list module to `list/mod.rs` and change the result of `top`."
   file "src/lib.rs"
     [1] replace { 1 } => { 2 }
         src/lib.rs:5 -> 5 fn top
-        -    5  pub fn top() -> u32 { [-1-] }
-        +    5  pub fn top() -> u32 { {+2+} }
+        -    5  pub fn top() -> u32 { «1» }
+        +    5  pub fn top() -> u32 { «2» }
 [2] file "src/list.rs" => "src/list/mod.rs" { }
 === command semilla verify
 exit: 0

@@ -44,11 +44,11 @@ step "Call the local value of tax level."
 step "Call the local value of tax level."
   [1] rename w => level
       src/lib.rs:2 -> 2 fn tax
-      -    2  let [-w-] = v ^ 5;
-      +    2  let {+level+} = v ^ 5;
+      -    2  let «w» = v ^ 5;
+      +    2  let «level» = v ^ 5;
       src/lib.rs:3 -> 3 fn tax
-      -    3  if [-w-] > 3 { [-w-] / 2 } else { [-w-] }
-      +    3  if {+level+} > 3 { {+level+} / 2 } else { {+level+} }
+      -    3  if «w» > 3 { «w» / 2 } else { «w» }
+      +    3  if «level» > 3 { «level» / 2 } else { «level» }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -50,8 +50,8 @@ step "Put the code of the closure at its call."
       -    2  let part = |x: u32| x.wrapping_mul(3) ^ b;
   [2] replace { part(a) } => { a.wrapping_mul(3) ^ b }
       src/lib.rs:3 -> 2 fn total
-      -    3  let s = [-part(a)-];
-      +    2  let s = {+a.wrapping_mul(3) ^ b+};
+      -    3  let s = «part»(«a»);
+      +    2  let s = «a.wrapping_mul»(«3») «^ b»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

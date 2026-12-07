@@ -73,8 +73,8 @@ step "Saturate the area of a strip."
 step "Saturate the area of a strip."
   [1] replace { self.0 * self.1 } => { self.0.saturating_mul(self.1) }
       src/lib.rs:16 -> 16 impl Area for Strip > fn area
-      -   16  self.0 * self.1
-      +   16  self.0.saturating_mul(self.1)
+      -   16  self.0 «*» self.1
+      +   16  self.0«.saturating_mul(»self.1«)»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

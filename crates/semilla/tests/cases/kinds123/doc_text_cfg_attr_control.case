@@ -45,8 +45,8 @@ step "Say in the doc that the level is of a tank."
   [1] replace { "Gives the level.\n```\nlet _ = depot::level(1);\n```" } => { "Gives the level of a
       tank.\n```\nlet _ = depot::level(1);\n```" }
       src/lib.rs:1 -> 1 fn level
-      -    1  #[cfg_attr(all(), doc = [-"Gives the level.\n```\nlet _ = depot::level(1);\n```"-])]
-      +    1  #[cfg_attr(all(), doc = {+"Gives the level of a tank.\n```\nlet _ = depot::level(1);\n```"+})]
+      -    1  #[cfg_attr(all(), doc = «"Gives the level.\n```\nlet _ = depot::level(1);\n```"»)]
+      +    1  #[cfg_attr(all(), doc = «"Gives the level of a tank.\n```\nlet _ = depot::level(1);\n```"»)]
       ! a `cfg` condition changes: #[cfg_attr(all(), doc = "Gives the level.\n```\nlet _ = depot::level(1);\n```")] -> #[cfg_attr(all(), doc = "Gives the level of a tank.\n```\nlet _ = depot::level(1);\n …)] on src/lib.rs fn level
 === command semilla verify
 exit: 0

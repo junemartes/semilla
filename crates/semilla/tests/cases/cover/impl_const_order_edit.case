@@ -73,8 +73,8 @@ step "Put the custom start before the internal start, and move the internal star
         src/lib.rs:4-6 -> 8-10 impl Code > const INTERNAL_START
              8  /// Codes below this point are OS errors.
              9  /// The crates use the codes above it.
-        -    6  pub const INTERNAL_START: u32 = [-1 << 31-];
-        +   10  pub const INTERNAL_START: u32 = {+1 << 30+};
+        -    6  pub const INTERNAL_START: u32 = 1 << «31»;
+        +   10  pub const INTERNAL_START: u32 = 1 << «30»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

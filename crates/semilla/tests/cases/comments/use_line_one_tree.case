@@ -58,8 +58,8 @@ flags: none
 
 contents:
 step "The module inner uses std::fmt, not std::ops."
-  [1] replace { use std::ops; } => { }  (removed 3)
-  [2] add { use std::fmt; }  (new 2)
+  [1] replace { use std::ops; } => { }  (removed 1)
+  [2] add { use std::fmt; }  (new 1)
 
 step "The module inner uses std::fmt, not std::ops."
   [1] replace { use std::ops; } => { }
@@ -82,8 +82,8 @@ step 0  "the change"
   flags: none
   contents:
   step "The module inner uses std::fmt, not std::ops."
-    [1] replace { use std::ops; } => { }  (removed 3)
-    [2] add { use std::fmt; }  (new 2)
+    [1] replace { use std::ops; } => { }  (removed 1)
+    [2] add { use std::fmt; }  (new 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

@@ -55,8 +55,8 @@ step "Correct the tax in the docs."
   [1] text "10 percent" => "20 percent"
       src/lib.rs:1-2 -> 1-2 fn price
            1  // The tax table is in the wiki.
-      -    2  /// Gives the price with a tax of [-10 percent-].
-      +    2  /// Gives the price with a tax of {+20 percent+}.
+      -    2  /// Gives the price with a tax of «10 percent».
+      +    2  /// Gives the price with a tax of «20 percent».
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

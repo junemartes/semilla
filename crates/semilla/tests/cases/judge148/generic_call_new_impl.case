@@ -99,7 +99,7 @@ flags: none
 contents:
 step "A shop can be filled, and total is private."
   [1] add impl { Fill for Shop }  (new 5)
-  [2] remove { pub(crate) }  (changed -1 +1)
+  [2] remove { pub(crate) }  (changed -1 +0)
 
 step "A shop can be filled, and total is private."
   [1] add impl { Fill for Shop }
@@ -112,8 +112,8 @@ step "A shop can be filled, and total is private."
   in fn total
     [2] remove { pub(crate) }
         src/lib.rs:22-24 -> 22-24 fn total
-        -   22  [-pub(crate)-] fn total() -> Vec<u32> {
-            22  fn total() -> Vec<u32> {
+        -old 22  «pub(crate)» fn total() -> Vec<u32> {
+         new 22  fn total() -> Vec<u32> {
             23      collect::<Vec<u32>>(3)
             24  }
 === command semilla verify
@@ -129,7 +129,7 @@ step 0  "the change"
   contents:
   step "A shop can be filled, and total is private."
     [1] add impl { Fill for Shop }  (new 5)
-    [2] remove { pub(crate) }  (changed -1 +1)
+    [2] remove { pub(crate) }  (changed -1 +0)
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

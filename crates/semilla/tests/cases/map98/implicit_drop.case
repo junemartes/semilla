@@ -44,7 +44,7 @@ flags: none
 contents:
 step "Add the length of a text to the size."
   [1] add { let text = String::from("x"); } before { n }  (new 1)
-  [2] wrap { n } => { … + text.len() }  (changed -1 +1)
+  [2] wrap { n } => { … + text.len() }  (changed -0 +1)
 
 step "Add the length of a text to the size."
   in fn size
@@ -53,7 +53,7 @@ step "Add the length of a text to the size."
         +    2  let text = String::from("x");
     [2] wrap { n } => { … + text.len() }
         src/lib.rs:2 -> 3 fn size
-        +    3  n {++ text.len()+}
+        +    3  n «+ text.len()»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -67,7 +67,7 @@ step 0  "the change"
   contents:
   step "Add the length of a text to the size."
     [1] add { let text = String::from("x"); } before { n }  (new 1)
-    [2] wrap { n } => { … + text.len() }  (changed -1 +1)
+    [2] wrap { n } => { … + text.len() }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

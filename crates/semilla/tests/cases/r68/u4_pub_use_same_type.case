@@ -78,11 +78,11 @@ step "Use 16 bits for the field x and for the result of make."
 step "Use 16 bits for the field x and for the result of make."
   [1] rewrite { u8 } => { u16 }
       src/lib.rs:3 -> 3 mod a > struct Block
-      -    3  pub x: [-u8-],
-      +    3  pub x: {+u16+},
+      -    3  pub x: «u8»,
+      +    3  pub x: «u16»,
       src/lib.rs:19-21 -> 19-21 fn make
-      -   19  pub fn make() -> [-u8-] {
-      +   19  pub fn make() -> {+u16+} {
+      -   19  pub fn make() -> «u8» {
+      +   19  pub fn make() -> «u16» {
           20      a::Block::new().x
           21  }
 === command semilla verify

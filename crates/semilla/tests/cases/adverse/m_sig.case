@@ -67,14 +67,14 @@ flags: none
 contents:
 step "Move the list module to `list/mod.rs` and add a `where` clause to `larger`."
   [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
-    [2] add { where u32: Copy, } after { pub fn larger(a: u32, b: u32) -> u32 }  (changed -1 +1)
+    [2] add { where u32: Copy, } after { pub fn larger(a: u32, b: u32) -> u32 }  (changed -0 +1)
 
 step "Move the list module to `list/mod.rs` and add a `where` clause to `larger`."
 [1] file "src/list.rs" => "src/list/mod.rs" {
     [2] add { where u32: Copy, } after { pub fn larger(a: u32, b: u32) -> u32 }
         src/list.rs:10-14 fn larger -> src/list/mod.rs:10-14 fn larger
             10  /// The larger one.
-        +   11  pub fn larger(a: u32, b: u32) -> u32 {+where u32: Copy+}, {
+        +   11  pub fn larger(a: u32, b: u32) -> u32 «where u32: Copy», {
             12      let m = max(a, b);
             13      m
 === command semilla verify
@@ -90,7 +90,7 @@ step 0  "the change"
   contents:
   step "Move the list module to `list/mod.rs` and add a `where` clause to `larger`."
     [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
-      [2] add { where u32: Copy, } after { pub fn larger(a: u32, b: u32) -> u32 }  (changed -1 +1)
+      [2] add { where u32: Copy, } after { pub fn larger(a: u32, b: u32) -> u32 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 28 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference

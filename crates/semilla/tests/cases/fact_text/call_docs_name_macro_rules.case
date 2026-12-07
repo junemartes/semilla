@@ -55,8 +55,8 @@ step "The constant A is two."
       src/lib.rs:5-8 -> 5-8 item `/// Like macro_rules! of the std. table!( A = …`
            5  /// Like macro_rules! of the std.
            6  table!(
-      -    7      [-A = 1-],
-      +    7      {+A = 2+},
+      -    7      A = «1»,
+      +    7      A = «2»,
            8  );
 === command semilla verify
 exit: 0

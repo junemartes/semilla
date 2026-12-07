@@ -69,15 +69,14 @@ flags: none
 contents:
 step "Move the list module to `list/mod.rs` and add one to the result of `larger`."
   [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
-    [2] replace { $s:stmt m } => { $s m + 1 }  (changed -1 +1)
+    [2] replace { $s:stmt m } => { $s m + 1 }  (changed -0 +1)
 
 step "Move the list module to `list/mod.rs` and add one to the result of `larger`."
 [1] file "src/list.rs" => "src/list/mod.rs" {
     in fn larger
       [2] replace { $s:stmt m } => { $s m + 1 }
           src/list.rs:13 fn larger -> src/list/mod.rs:13 fn larger
-          -   13  m
-          +   13  m + 1
+          +   13  m «+ 1»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -91,7 +90,7 @@ step 0  "the change"
   contents:
   step "Move the list module to `list/mod.rs` and add one to the result of `larger`."
     [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
-      [2] replace { $s:stmt m } => { $s m + 1 }  (changed -1 +1)
+      [2] replace { $s:stmt m } => { $s m + 1 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 28 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

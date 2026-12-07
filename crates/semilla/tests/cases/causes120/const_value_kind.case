@@ -51,12 +51,12 @@ step "The limit is 12, and the start is 2."
 step "The limit is 12, and the start is 2."
   [1] replace { 10 } => { 12 }
       src/lib.rs:1 -> 1 const LIMIT
-      -    1  pub const LIMIT: u32 = [-10-];
-      +    1  pub const LIMIT: u32 = {+12+};
+      -    1  pub const LIMIT: u32 = «10»;
+      +    1  pub const LIMIT: u32 = «12»;
   [2] replace { 1 } => { 2 }
       src/lib.rs:2 -> 2 static START
-      -    2  pub static START: u32 = [-1-];
-      +    2  pub static START: u32 = {+2+};
+      -    2  pub static START: u32 = «1»;
+      +    2  pub static START: u32 = «2»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

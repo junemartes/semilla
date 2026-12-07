@@ -43,8 +43,8 @@ step "Use 100 in place of 1000."
 step "Use 100 in place of 1000."
   [1] replace { 1000 } => { 100 }
       src/lib.rs:2 -> 2 fn ms
-      -    2  n * (60 * [-1000-])
-      +    2  n * (60 * {+100+})
+      -    2  n * (60 * «1000»)
+      +    2  n * (60 * «100»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -43,9 +43,9 @@ step "Copy the source values into the slice in a for loop."
 step "Copy the source values into the slice in a for loop."
   [1] replace { dst.fill(src.len()); } => { for (a, b) in dst.iter_mut().zip(src) { *a = b; } }
       src/lib.rs:2 -> 2-4 fn fill
-      -    2  dst.fill(src.len());
-      +    2  for (a, b) in dst.iter_mut().zip(src) {
-      +    3      *a = b;
+      -    2  dst.«fill»(«src».«len»()«)»;
+      +    2  «for (a, b) in» dst.«iter_mut»(«)».«zip»(«src») «{»
+      +    3      «*a = b»;
       +    4  }
 === command semilla verify
 exit: 0

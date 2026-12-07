@@ -80,14 +80,14 @@ step "Count in sixty-four bits."
 step "Count in sixty-four bits."
   [1] rewrite { u32 } => { u64 }
       src/lib.rs:6 -> 6 struct Count
-      -    6  pub struct Count(pub [-u32-]);
-      +    6  pub struct Count(pub {+u64+});
+      -    6  pub struct Count(pub «u32»);
+      +    6  pub struct Count(pub «u64»);
       src/lib.rs:10 -> 10 impl Source for Count > type Item
-      -   10  type Item = [-u32-];
-      +   10  type Item = {+u64+};
+      -   10  type Item = «u32»;
+      +   10  type Item = «u64»;
       src/lib.rs:11-14 -> 11-14 impl Source for Count > fn next
-      -   11  fn next(&mut self) -> Option<[-u32-]> {
-      +   11  fn next(&mut self) -> Option<{+u64+}> {
+      -   11  fn next(&mut self) -> Option<«u32»> {
+      +   11  fn next(&mut self) -> Option<«u64»> {
           12      self.0 += 1;
           13      Some(self.0)
 === command semilla verify

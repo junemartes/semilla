@@ -66,8 +66,8 @@ step "Lower the rate to 6."
 step "Lower the rate to 6."
   [1] replace { 7 } => { 6 }
       src/lib.rs:1 -> 1 const RATE
-      -    1  pub const RATE: u32 = [-7-];
-      +    1  pub const RATE: u32 = {+6+};
+      -    1  pub const RATE: u32 = «7»;
+      +    1  pub const RATE: u32 = «6»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

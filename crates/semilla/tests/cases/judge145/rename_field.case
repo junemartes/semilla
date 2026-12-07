@@ -64,17 +64,17 @@ step "The field level gets the name depth."
 step "The field level gets the name depth."
   [1] rename level => depth
       src/lib.rs:2 -> 2 struct Gauge
-      -    2  pub [-level-]: u32,
-      +    2  pub {+depth+}: u32,
+      -    2  pub «level»: u32,
+      +    2  pub «depth»: u32,
       src/lib.rs:6 -> 6 impl Gauge > fn new
-      -    6  pub fn new([-level-]: u32) -> Gauge {
-      +    6  pub fn new({+depth+}: u32) -> Gauge {
+      -    6  pub fn new(«level»: u32) -> Gauge {
+      +    6  pub fn new(«depth»: u32) -> Gauge {
       src/lib.rs:7 -> 7 impl Gauge > fn new
-      -    7  Gauge { [-level-] }
-      +    7  Gauge { {+depth+} }
+      -    7  Gauge { «level» }
+      +    7  Gauge { «depth» }
       src/lib.rs:12 -> 12 fn total
-      -   12  g.[-level-] + 1
-      +   12  g.{+depth+} + 1
+      -   12  g.«level» + 1
+      +   12  g.«depth» + 1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

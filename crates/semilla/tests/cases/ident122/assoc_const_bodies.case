@@ -68,8 +68,8 @@ step "Make the narrow width sixteen bits."
 step "Make the narrow width sixteen bits."
   [1] replace { 8 } => { 16 }
       src/lib.rs:5 -> 5 impl Narrow > const BITS
-      -    5  pub const BITS: u32 = [-8-];
-      +    5  pub const BITS: u32 = {+16+};
+      -    5  pub const BITS: u32 = «8»;
+      +    5  pub const BITS: u32 = «16»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

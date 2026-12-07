@@ -193,10 +193,10 @@ flags:
 contents:
 step "Add a first block to the bits and read the first block."
   [1] add { let first: Block = 0; } after { let words = blocks.into_iter().count(); }  (new 1)
-  [2] replace { words * BITS } => { words * BITS + first }  (changed -1 +1)
+  [2] replace { words * BITS } => { words * BITS + first }  (changed -0 +1)
   [3] rename subblock => index  (changed -2 +2)
   [4] add fn first_block  (new 7)
-  [5] replace { self.data.len() * SimdBlock::USIZE_COUNT } => { let count = self.data. …  (changed -1 +2)
+  [5] replace { self.data.len() * SimdBlock::USIZE_COUNT } => { let count = self.data. …  (changed -0 +2)
 
 step "Add a first block to the bits and read the first block."
   in fn with_capacity_and_blocks
@@ -205,16 +205,15 @@ step "Add a first block to the bits and read the first block."
         +   17  let first: Block = 0;
     [2] replace { words * BITS } => { words * BITS + first }
         src/lib.rs:17 -> 18 impl Bits > fn with_capacity_and_blocks
-        -   17  let length = bits.min([-words * BITS-]);
-        +   18  let length = bits.min({+words * BITS + first+});
+        +   18  let length = bits.min(words * BITS «+ first»);
   in fn get_unchecked
     [3] rename subblock => index
         src/lib.rs:23 -> 24 impl Bits > fn get_unchecked
-        -   23  pub unsafe fn get_unchecked(&self, [-subblock-]: usize) -> &Block {
-        +   24  pub unsafe fn get_unchecked(&self, {+index+}: usize) -> &Block {
+        -   23  pub unsafe fn get_unchecked(&self, «subblock»: usize) -> &Block {
+        +   24  pub unsafe fn get_unchecked(&self, «index»: usize) -> &Block {
         src/lib.rs:24 -> 25 impl Bits > fn get_unchecked
-        -   24  &*self.data.as_ptr().cast::<Block>().add([-subblock-])
-        +   25  &*self.data.as_ptr().cast::<Block>().add({+index+})
+        -   24  &*self.data.as_ptr().cast::<Block>().add(«subblock»)
+        +   25  &*self.data.as_ptr().cast::<Block>().add(«index»)
   [4] add fn first_block
       + src/lib.rs:32-38 impl Bits > fn first_block
       +   32  pub fn first_block(&self) -> Block {
@@ -229,9 +228,8 @@ step "Add a first block to the bits and read the first block."
     [5] replace { self.data.len() * SimdBlock::USIZE_COUNT } => { let count = self.data.len(); count *
         SimdBlock::USIZE_COUNT }
         src/lib.rs:32 -> 41-42 impl Bits > fn blocks
-        -   32  self.data.len() * SimdBlock::USIZE_COUNT
-        +   41  let count = self.data.len();
-        +   42  count * SimdBlock::USIZE_COUNT
+        +   41  «let count =» self.data.len()«;»
+        +   42  «count» * SimdBlock::USIZE_COUNT
         note: pasted code: statement 5 (intent line 9): the new side writes 12 of its 17 tokens again from its old side (70 %); the longest run (7 tokens, old line 32, new src/lib.rs:41) is `self.data.len()`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
@@ -248,10 +246,10 @@ step 0  "the change"
   contents:
   step "Add a first block to the bits and read the first block."
     [1] add { let first: Block = 0; } after { let words = blocks.into_iter().count(); }  (new 1)
-    [2] replace { words * BITS } => { words * BITS + first }  (changed -1 +1)
+    [2] replace { words * BITS } => { words * BITS + first }  (changed -0 +1)
     [3] rename subblock => index  (changed -2 +2)
     [4] add fn first_block  (new 7)
-    [5] replace { self.data.len() * SimdBlock::USIZE_COUNT } => { let count = self.data. …  (changed -1 +2)
+    [5] replace { self.data.len() * SimdBlock::USIZE_COUNT } => { let count = self.data. …  (changed -0 +2)
   remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

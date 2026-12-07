@@ -100,7 +100,7 @@ step "Move the inline module to its own file."
       //! A second line.
       … } } => { pub mod list; }
       - src/lib.rs:3-18 mod list
-      -    3  pub mod list {
+      -    3  pub mod list «{»
       -    4      //! Tools for lists.
       -    5      //! A second line.
            6  
@@ -110,7 +110,7 @@ step "Move the inline module to its own file."
           17      }
       -   18  }
       + src/lib.rs:3 mod list
-      +    3  pub mod list;
+      +    3  pub mod list«;»
   [5] doc file "src/list.rs"
       + src/list.rs:1 doc `//! Tools for lists.`
       +    1  //! Tools for lists.

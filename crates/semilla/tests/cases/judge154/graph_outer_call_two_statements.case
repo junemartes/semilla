@@ -67,18 +67,19 @@ flags: none
 contents:
 step "Run calls `h` with `y`."
   [1] replace { g(x) } => { g(y) }  (changed -1 +1)
-  [2] replace { f } => { h }  (shows -1 +1)
+  [2] replace { f } => { h }  (changed -1 +1)
 
 step "Run calls `h` with `y`."
   in fn run
     [1] replace { g(x) } => { g(y) }
         src/lib.rs:14 -> 14 fn run
-        -   14 [1][2]  f([-g(x)-])
-        +   14 [1][2]  h({+g(y)+})
+        -   14 [1][2]  f(g(«x»))
+        +   14 [1][2]  h(g(«y»))
   in fn run
     [2] replace { f } => { h }
-        -   14 [1][2]  [-f-](g(x))
-        +   14 [1][2]  {+h+}(g(y))
+        src/lib.rs:14 -> 14
+        -   14 [1][2]  «f»(g(x))
+        +   14 [1][2]  «h»(g(y))
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -92,7 +93,7 @@ step 0  "the change"
   contents:
   step "Run calls `h` with `y`."
     [1] replace { g(x) } => { g(y) }  (changed -1 +1)
-    [2] replace { f } => { h }  (shows -1 +1)
+    [2] replace { f } => { h }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

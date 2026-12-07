@@ -76,12 +76,12 @@ step "Make the block wider and count the bytes in four bits."
   in fn bytes
     [1] replace { 8 } => { 4 }
         src/lib.rs:5 -> 5 mod sizes > fn bytes
-        -    5  BITS / [-8-]
-        +    5  BITS / {+4+}
+        -    5  BITS / «8»
+        +    5  BITS / «4»
   [2] replace { 64 } => { 128 }
       src/lib.rs:13 -> 13 mod block > impl Block > const BITS
-      -   13  pub const BITS: u32 = [-64-];
-      +   13  pub const BITS: u32 = {+128+};
+      -   13  pub const BITS: u32 = «64»;
+      +   13  pub const BITS: u32 = «128»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

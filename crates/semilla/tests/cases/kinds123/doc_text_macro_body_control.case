@@ -63,8 +63,8 @@ step "Say in the doc that the level is of a tank."
       src/lib.rs:1-12 -> 1-12 macro gauge
            1  macro_rules! gauge {
            2      () => {
-      -    3          /// [-Gives the level.-]
-      +    3          /// {+Gives the level of a tank.+}
+      -    3          /// «Gives the level.»
+      +    3          /// «Gives the level of a tank.»
            4          ///
            5          /// ```
 === command semilla verify

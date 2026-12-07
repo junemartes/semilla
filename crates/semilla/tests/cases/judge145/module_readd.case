@@ -66,7 +66,7 @@ flags: none
 contents:
 step "Move `Proxy` to the module `proxy` of the crate root, and remove the module `kit`."
   [1] replace { mod kit; } => { mod proxy; }  (changed -1 +1)
-  [2] replace { crate::kit::proxy::$keep1 } => { crate::proxy::$keep1 }  (changed -1 +1)
+  [2] replace { crate::kit::proxy::$keep1 } => { crate::proxy::$keep1 }  (changed -1 +0)
   [3] remove file "src/kit/mod.rs"  (removed 1)
   [4] file "src/kit/proxy.rs" => "src/proxy.rs" { }  (no own lines)
 
@@ -74,12 +74,12 @@ step "Move `Proxy` to the module `proxy` of the crate root, and remove the modul
   file "src/lib.rs"
     [1] replace { mod kit; } => { mod proxy; }
         src/lib.rs:1 mod kit -> src/lib.rs:1 mod proxy
-        -    1  mod kit;
-        +    1  mod proxy;
+        -    1  mod «kit»;
+        +    1  mod «proxy»;
     [2] replace { crate::kit::proxy::$keep1 } => { crate::proxy::$keep1 }
         src/lib.rs:3 item `use crate::kit: …` -> src/lib.rs:3 item `use crate::proxy: …`
-        -    3  use [-crate::kit::proxy::-]Proxy;
-        +    3  use {+crate::proxy::+}Proxy;
+        -old 3  use crate«::kit»::proxy::Proxy;
+         new 3  use crate::proxy::Proxy;
   [3] remove file "src/kit/mod.rs"
       - src/kit/mod.rs:1 mod proxy
       -    1  pub mod proxy;
@@ -97,7 +97,7 @@ step 0  "the change"
   contents:
   step "Move `Proxy` to the module `proxy` of the crate root, and remove the module `kit`."
     [1] replace { mod kit; } => { mod proxy; }  (changed -1 +1)
-    [2] replace { crate::kit::proxy::$keep1 } => { crate::proxy::$keep1 }  (changed -1 +1)
+    [2] replace { crate::kit::proxy::$keep1 } => { crate::proxy::$keep1 }  (changed -1 +0)
     [3] remove file "src/kit/mod.rs"  (removed 1)
     [4] file "src/kit/proxy.rs" => "src/proxy.rs" { }  (no own lines)
   remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no statement (an accepted tree intent file states each changed line)

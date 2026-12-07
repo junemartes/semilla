@@ -84,25 +84,25 @@ step "The type Gauge gets the name Meter."
   [1] rename Gauge => Meter
       src/lib.rs:1-4 struct Gauge -> src/lib.rs:1-4 struct Meter
            1  #[derive(Clone, Copy)]
-      -    2  pub struct [-Gauge-] {
-      +    2  pub struct {+Meter+} {
+      -    2  pub struct «Gauge» {
+      +    2  pub struct «Meter» {
            3      pub level: u32,
            4  }
       src/lib.rs:6-10 impl Gauge -> src/lib.rs:6-10 impl Meter
-      -    6  impl [-Gauge-] {
-      -    7      pub fn new(level: u32) -> [-Gauge-] {
-      -    8          [-Gauge-] { level }
-      +    6  impl {+Meter+} {
-      +    7      pub fn new(level: u32) -> {+Meter+} {
-      +    8          {+Meter+} { level }
+      -    6  impl «Gauge» {
+      -    7      pub fn new(level: u32) -> «Gauge» {
+      -    8          «Gauge» { level }
+      +    6  impl «Meter» {
+      +    7      pub fn new(level: u32) -> «Meter» {
+      +    8          «Meter» { level }
            9      }
           10  }
       src/lib.rs:16 -> 16 fn total
-      -   16  pub fn total(g: &[-Gauge-]) -> u32 {
-      +   16  pub fn total(g: &{+Meter+}) -> u32 {
+      -   16  pub fn total(g: &«Gauge») -> u32 {
+      +   16  pub fn total(g: &«Meter») -> u32 {
       src/lib.rs:21 -> 21 fn start
-      -   21  total(&pick([-Gauge-]::new(3)))
-      +   21  total(&pick({+Meter+}::new(3)))
+      -   21  total(&pick(«Gauge»::new(3)))
+      +   21  total(&pick(«Meter»::new(3)))
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

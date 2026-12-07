@@ -67,13 +67,13 @@ step "Double the width and count the bytes of a block in four bits."
 step "Double the width and count the bytes of a block in four bits."
   [1] replace { pub const BITS: u32 = 8; } => { pub const BITS: u32 = 16; }
       src/lib.rs:1 -> 1 const BITS
-      -    1  pub const BITS: u32 = 8;
-      +    1  pub const BITS: u32 = 16;
+      -    1  pub const BITS: u32 = «8»;
+      +    1  pub const BITS: u32 = «16»;
   in fn bytes
     [2] replace { 8 } => { 4 }
         src/lib.rs:10 -> 10 fn bytes
-        -   10  Block::BITS / [-8-]
-        +   10  Block::BITS / {+4+}
+        -   10  Block::BITS / «8»
+        +   10  Block::BITS / «4»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

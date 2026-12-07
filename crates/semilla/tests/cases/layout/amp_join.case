@@ -70,12 +70,10 @@ flags: none
 
 contents:
 step "The test of a and b uses the lazy and."
-  [1] replace { a & &*b } => { a && *b }  (shows -1 +1)
+  [1] replace { a & &*b } => { a && *b }  (no own lines)
 
 step "The test of a and b uses the lazy and."
   [1] replace { a & &*b } => { a && *b }
-      -    8  if [-a & &*b-] { n += 1; }
-      +    8  if {+a && *b+} { n += 1; }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -88,7 +86,7 @@ step 0  "the change"
   flags: none
   contents:
   step "The test of a and b uses the lazy and."
-    [1] replace { a & &*b } => { a && *b }  (shows -1 +1)
+    [1] replace { a & &*b } => { a && *b }  (no own lines)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

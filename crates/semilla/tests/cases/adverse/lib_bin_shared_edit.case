@@ -47,8 +47,8 @@ step "Change the factor in the shared helper."
 step "Change the factor in the shared helper."
   [1] replace { n * 2 } => { n * 3 }
       src/util.rs:2 -> 2 fn helper
-      -    2  let k = [-n * 2-];
-      +    2  let k = {+n * 3+};
+      -    2  let k = n * «2»;
+      +    2  let k = n * «3»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

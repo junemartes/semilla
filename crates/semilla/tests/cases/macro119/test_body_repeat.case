@@ -58,17 +58,16 @@ flags: none
 contents:
 step "The test counts other words and adds zero."
   [1] replace { "{} items" } => { "{} thing" }  (changed -1 +1)
-  [2] replace { text.len() } => { text.len() + 0 }  (changed -1 +1)
+  [2] replace { text.len() } => { text.len() + 0 }  (changed -0 +1)
 
 step "The test counts other words and adds zero."
   [1] replace { "{} items" } => { "{} thing" }
       src/lib.rs:10 -> 10 mod tests > fn two_is_two
-      -   10  let text = format!([-"{} items"-], value);
-      +   10  let text = format!({+"{} thing"+}, value);
+      -   10  let text = format!(«"{} items"», value);
+      +   10  let text = format!(«"{} thing"», value);
   [2] replace { text.len() } => { text.len() + 0 }
       src/lib.rs:11 -> 11 mod tests > fn two_is_two
-      -   11  assert_eq!([-text.len()-], 7);
-      +   11  assert_eq!({+text.len() + 0+}, 7);
+      +   11  assert_eq!(text.len() «+ 0», 7);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -82,7 +81,7 @@ step 0  "the change"
   contents:
   step "The test counts other words and adds zero."
     [1] replace { "{} items" } => { "{} thing" }  (changed -1 +1)
-    [2] replace { text.len() } => { text.len() + 0 }  (changed -1 +1)
+    [2] replace { text.len() } => { text.len() + 0 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

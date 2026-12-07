@@ -89,7 +89,7 @@ contents:
 step "Move alpha after beta, and change the start value and the result of beta."
   [1] move { pub fn alpha … } to after { pub fn beta … }  (moved 7)
   [2] replace { let mut best = 0; } => { let mut best = 1; }  (changed -1 +1)
-  [3] replace { for x in v { $..b } best } => { for x in v { $..b } best + 0 }  (changed -1 +1)
+  [3] replace { for x in v { $..b } best } => { for x in v { $..b } best + 0 }  (changed -0 +1)
 
 step "Move alpha after beta, and change the start value and the result of beta."
   [1] move { pub fn alpha … } to after { pub fn beta … }
@@ -97,16 +97,11 @@ step "Move alpha after beta, and change the start value and the result of beta."
   in fn beta
     [2] replace { let mut best = 0; } => { let mut best = 1; }
         src/lib.rs:10 -> 2 fn beta
-        -   10  let mut best = 0;
-        +    2  let mut best = 1;
+        -   10  let mut best = «0»;
+        +    2  let mut best = «1»;
     [3] replace { for x in v { $..b } best } => { for x in v { $..b } best + 0 }
         src/lib.rs:16 -> 8 fn beta
-        -   16  best
-        +    8  best + 0
-        -   11  for x in v {
-        -   15  }
-        +    3  for x in v {
-        +    7  }
+        +    8  best «+ 0»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -121,7 +116,7 @@ step 0  "the change"
   step "Move alpha after beta, and change the start value and the result of beta."
     [1] move { pub fn alpha … } to after { pub fn beta … }  (moved 7)
     [2] replace { let mut best = 0; } => { let mut best = 1; }  (changed -1 +1)
-    [3] replace { for x in v { $..b } best } => { for x in v { $..b } best + 0 }  (changed -1 +1)
+    [3] replace { for x in v { $..b } best } => { for x in v { $..b } best + 0 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 20 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference

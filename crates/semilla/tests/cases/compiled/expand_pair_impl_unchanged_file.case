@@ -79,18 +79,18 @@ flags: none
 contents:
 step "Raise the fee to 2, and give the cost with no fee."
   [1] replace { 1 } => { 2 }  (changed -1 +1)
-  [2] replace { fee!(5) } => { 5 }  (changed -1 +1)
+  [2] replace { fee!(5) } => { 5 }  (changed -1 +0)
 
 step "Raise the fee to 2, and give the cost with no fee."
   in macro fee
     [1] replace { 1 } => { 2 }
         src/lib.rs:1 -> 1 macro fee
-        -    1  macro_rules! fee { ($v:expr) => { $v + [-1-] } }
-        +    1  macro_rules! fee { ($v:expr) => { $v + {+2+} } }
+        -    1  macro_rules! fee { ($v:expr) => { $v + «1» } }
+        +    1  macro_rules! fee { ($v:expr) => { $v + «2» } }
   [2] replace { fee!(5) } => { 5 }
       src/lib.rs:7 -> 7 fn cost
-      -    7  pub fn cost() -> u32 { [-fee!(5)-] }
-      +    7  pub fn cost() -> u32 { {+5+} }
+      -old 7  pub fn cost() -> u32 { «fee!(»5«)» }
+       new 7  pub fn cost() -> u32 { 5 }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -104,7 +104,7 @@ step 0  "the change"
   contents:
   step "Raise the fee to 2, and give the cost with no fee."
     [1] replace { 1 } => { 2 }  (changed -1 +1)
-    [2] replace { fee!(5) } => { 5 }  (changed -1 +1)
+    [2] replace { fee!(5) } => { 5 }  (changed -1 +0)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

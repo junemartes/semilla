@@ -51,19 +51,19 @@ step "Stop each function on a bad input with a panic macro."
   in fn a
     [1] add { if x > 9 { panic!("too big"); } } before { x ^ 1 }
         + src/lib.rs:1 fn a
-        +    1  pub fn a(x: u32) -> u32 { {+if x > 9 { panic!("too big"); }+} x ^ 1 }
+        +    1  pub fn a(x: u32) -> u32 { «if x > 9 { panic!("too big"); }» x ^ 1 }
   in fn b
     [2] add { assert_eq!(x, y); } before { x ^ y }
         + src/lib.rs:2 fn b
-        +    2  pub fn b(x: u32, y: u32) -> u32 { {+assert_eq!(x, y);+} x ^ y }
+        +    2  pub fn b(x: u32, y: u32) -> u32 { «assert_eq!(x, y);» x ^ y }
   in fn c
     [3] add { if x > 9 { unreachable!() } } before { x ^ 3 }
         + src/lib.rs:3 fn c
-        +    3  pub fn c(x: u32) -> u32 { {+if x > 9 { unreachable!() }+} x ^ 3 }
+        +    3  pub fn c(x: u32) -> u32 { «if x > 9 { unreachable!() }» x ^ 3 }
   in fn d
     [4] add { if x > 9 { todo!() } } before { x ^ 4 }
         + src/lib.rs:4 fn d
-        +    4  pub fn d(x: u32) -> u32 { {+if x > 9 { todo!() }+} x ^ 4 }
+        +    4  pub fn d(x: u32) -> u32 { «if x > 9 { todo!() }» x ^ 4 }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

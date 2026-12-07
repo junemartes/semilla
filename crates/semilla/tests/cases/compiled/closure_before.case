@@ -47,13 +47,12 @@ flags: none
 
 contents:
 step "Keep only the items with a cost."
-  [1] replace { items.iter() } => { items.iter().filter(|x| x.cost() > 0) }  (changed -1 +1)
+  [1] replace { items.iter() } => { items.iter().filter(|x| x.cost() > 0) }  (changed -0 +1)
 
 step "Keep only the items with a cost."
   [1] replace { items.iter() } => { items.iter().filter(|x| x.cost() > 0) }
       src/lib.rs:7 -> 7 fn total
-      -    7  [-items.iter()-].map(|x| x.cost()).sum()
-      +    7  {+items.iter().filter(|x| x.cost() > 0)+}.map(|x| x.cost()).sum()
+      +    7  items.iter()«.filter(|x| x.cost() > 0)».map(|x| x.cost()).sum()
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -66,7 +65,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Keep only the items with a cost."
-    [1] replace { items.iter() } => { items.iter().filter(|x| x.cost() > 0) }  (changed -1 +1)
+    [1] replace { items.iter() } => { items.iter().filter(|x| x.cost() > 0) }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 3 bodies: 1 with equal compiled code, 2 with a compiled difference

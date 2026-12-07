@@ -95,18 +95,18 @@ step "The fn side adds 2. The callers name their local second."
 step "The fn side adds 2. The callers name their local second."
   [1] replace { x.wrapping_add(1) } => { x.wrapping_add(2) }
       src/lib.rs:8 -> 8 fn side
-      -    8  x.wrapping_add(1)
-      +    8  x.wrapping_add(2)
+      -    8  x.wrapping_add(«1»)
+      +    8  x.wrapping_add(«2»)
   [2] rename first => second
       src/lib.rs:22 -> 22 fn report
-      -   22  let [-first-]: Vec<Box<dyn Shape>> = vec![Box::new(Square(x))];
-      +   22  let {+second+}: Vec<Box<dyn Shape>> = vec![Box::new(Square(x))];
+      -   22  let «first»: Vec<Box<dyn Shape>> = vec![Box::new(Square(x))];
+      +   22  let «second»: Vec<Box<dyn Shape>> = vec![Box::new(Square(x))];
       src/lib.rs:23 -> 23 fn report
-      -   23  total(&[-first-])
-      +   23  total(&{+second+})
+      -   23  total(&«first»)
+      +   23  total(&«second»)
       src/lib.rs:27 -> 27 fn plain
-      -   27  let [-first-] = side(x);
-      +   27  let {+second+} = side(x);
+      -   27  let «first» = side(x);
+      +   27  let «second» = side(x);
       src/lib.rs:28 -> 28 fn plain
       -   28  first
       +   28  second

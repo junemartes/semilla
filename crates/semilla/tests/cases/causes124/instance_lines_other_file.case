@@ -84,20 +84,20 @@ step "Use feet in the library, and swap the two units in main."
   file "src/lib.rs"
     [1] rewrite { Meters } => { Feet }
         src/lib.rs:2 use-leaf `Meters` -> src/lib.rs:2 use-leaf `Feet`
-        -    2  use units::[-Meters-];
-        +    2  use units::{+Feet+};
+        -    2  use units::«Meters»;
+        +    2  use units::«Feet»;
         src/lib.rs:5 -> 5 fn base
-        -    5  let m = [-Meters-](3);
-        +    5  let m = {+Feet+}(3);
+        -    5  let m = «Meters»(3);
+        +    5  let m = «Feet»(3);
   file "src/main.rs"
     [2] replace { Feet(1) } => { Meters(1) }
         src/main.rs:8 -> 8 fn main
-        -    8  let _ = [-Feet(1)-];
-        +    8  let _ = {+Meters(1)+};
+        -    8  let _ = «Feet»(1);
+        +    8  let _ = «Meters»(1);
     [3] replace { Meters(k::base()) } => { Feet(k::base()) }
         src/main.rs:9 -> 9 fn main
-        -    9  run([-Meters(k::base())-]);
-        +    9  run({+Feet(k::base())+});
+        -    9  run(«Meters»(k::base()));
+        +    9  run(«Feet»(k::base()));
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

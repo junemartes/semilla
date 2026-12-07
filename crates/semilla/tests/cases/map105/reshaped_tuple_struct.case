@@ -61,7 +61,7 @@ contents:
 step "The tuple becomes a struct."
   [1] add { pub struct Bits(pub u32, pub usize); } before { pub fn start … }  (new 1)
   [2] rewrite { (u32, usize) } => { Bits }  (changed -2 +2)
-  [3] replace { (input, 0) } => { Bits(input, 0) }  (changed -1 +1)
+  [3] replace { (input, 0) } => { Bits(input, 0) }  (changed -0 +1)
 
 step "The tuple becomes a struct."
   [1] add { pub struct Bits(pub u32, pub usize); } before { pub fn start … }
@@ -69,17 +69,16 @@ step "The tuple becomes a struct."
       +    1  pub struct Bits(pub u32, pub usize);
   [2] rewrite { (u32, usize) } => { Bits }
       src/lib.rs:1-3 -> 3-5 fn start
-      -    1  pub fn start(input: u32) -> [-(u32, usize)-] {
-      +    3  pub fn start(input: u32) -> {+Bits+} {
+      -    1  pub fn start(input: u32) -> «(u32, usize)» {
+      +    3  pub fn start(input: u32) -> «Bits» {
            4      Bits(input, 0)
            5  }
       src/lib.rs:5 -> 7 fn offset
-      -    5  pub fn offset(b: &[-(u32, usize)-]) -> usize {
-      +    7  pub fn offset(b: &{+Bits+}) -> usize {
+      -    5  pub fn offset(b: &«(u32, usize)») -> usize {
+      +    7  pub fn offset(b: &«Bits») -> usize {
   [3] replace { (input, 0) } => { Bits(input, 0) }
       src/lib.rs:2 -> 4 fn start
-      -    2  (input, 0)
-      +    4  Bits(input, 0)
+      +    4  «Bits»(input, 0)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -94,7 +93,7 @@ step 0  "the change"
   step "The tuple becomes a struct."
     [1] add { pub struct Bits(pub u32, pub usize); } before { pub fn start … }  (new 1)
     [2] rewrite { (u32, usize) } => { Bits }  (changed -2 +2)
-    [3] replace { (input, 0) } => { Bits(input, 0) }  (changed -1 +1)
+    [3] replace { (input, 0) } => { Bits(input, 0) }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

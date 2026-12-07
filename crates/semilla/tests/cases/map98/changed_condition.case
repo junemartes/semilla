@@ -39,13 +39,12 @@ flags: none
 
 contents:
 step "Halve the weight from 3 up."
-  [1] replace { w > 3 } => { w >= 3 }  (changed -1 +1)
+  [1] replace { w > 3 } => { w >= 3 }  (changed -0 +1)
 
 step "Halve the weight from 3 up."
   [1] replace { w > 3 } => { w >= 3 }
       src/lib.rs:2 -> 2 fn tax
-      -    2  if [-w > 3-] { w / 2 } else { w }
-      +    2  if {+w >= 3+} { w / 2 } else { w }
+      +    2  if w >«=» 3 { w / 2 } else { w }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -58,7 +57,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Halve the weight from 3 up."
-    [1] replace { w > 3 } => { w >= 3 }  (changed -1 +1)
+    [1] replace { w > 3 } => { w >= 3 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

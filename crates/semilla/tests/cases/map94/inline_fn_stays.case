@@ -52,8 +52,8 @@ step "Put the code of the helper in the total."
 step "Put the code of the helper in the total."
   [1] replace { part(a, b) } => { a * 3 + b }
       src/lib.rs:2 -> 2 fn total
-      -    2  let s = [-part(a, b)-];
-      +    2  let s = {+a * 3 + b+};
+      -    2  let s = «part(»a«,» b«)»;
+      +    2  let s = a «* 3 +» b;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

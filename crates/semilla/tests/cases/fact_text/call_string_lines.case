@@ -58,7 +58,7 @@ flags: none
 
 contents:
 step "The second line of the string is a number."
-  [1] replace { "one // two #[three] four" } => { "one // 2 #[three] four" }  (changed -1 +1)
+  [1] replace { "one\n// two\n#[three]\nfour" } => { "one\n// 2\n#[three]\nfour" }  (changed -1 +1)
 
 step "The second line of the string is a number."
   [1] replace { "one
@@ -70,12 +70,11 @@ step "The second line of the string is a number."
       four" }
       src/lib.rs:5-10 -> 5-10 item `table!( A = "one … …`
            5  table!(
-      +    6      A = {+"one+}
+           6      A = "one
       -    7  // two
       +    7  // 2
            8  #[three]
            9  four",
-      -    6  A = [-"one-]
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -88,7 +87,7 @@ step 0  "the change"
   flags: none
   contents:
   step "The second line of the string is a number."
-    [1] replace { "one // two #[three] four" } => { "one // 2 #[three] four" }  (changed -1 +1)
+    [1] replace { "one\n// two\n#[three]\nfour" } => { "one\n// 2\n#[three]\nfour" }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

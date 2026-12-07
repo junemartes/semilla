@@ -74,12 +74,12 @@ step "Triple the value of `encode`, and its test."
 step "Triple the value of `encode`, and its test."
   [1] replace { n * 2 } => { n * 3 }
       src/lib.rs:7 -> 7 fn encode
-      -    7  n * 2
-      +    7  n * 3
+      -    7  n * «2»
+      +    7  n * «3»
   [2] replace { 6 } => { 9 }
       src/lib.rs:15 -> 15 mod tests > fn encodes
-      -   15  assert_eq!(super::encode(3), [-6-]);
-      +   15  assert_eq!(super::encode(3), {+9+});
+      -   15  assert_eq!(super::encode(3), «6»);
+      +   15  assert_eq!(super::encode(3), «9»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

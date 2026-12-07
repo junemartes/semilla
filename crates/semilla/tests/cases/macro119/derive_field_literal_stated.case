@@ -49,7 +49,7 @@ flags: none
 contents:
 step "The point gets the field `y`, and the origin sets it to zero."
   [1] add { pub y: i32 }  (new 1)
-  [2] add { y: 0 }  (changed -1 +1)
+  [2] add { y: 0 }  (changed -0 +1)
 
 step "The point gets the field `y`, and the origin sets it to zero."
   [1] add { pub y: i32 }
@@ -57,7 +57,7 @@ step "The point gets the field `y`, and the origin sets it to zero."
       +    4  pub y: i32,
   [2] add { y: 0 }
       src/lib.rs:7 -> 8 fn origin
-      +    8  Point { x: 0{+, y: 0+} }
+      +    8  Point { x: 0«, y: 0» }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -71,7 +71,7 @@ step 0  "the change"
   contents:
   step "The point gets the field `y`, and the origin sets it to zero."
     [1] add { pub y: i32 }  (new 1)
-    [2] add { y: 0 }  (changed -1 +1)
+    [2] add { y: 0 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

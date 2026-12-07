@@ -59,7 +59,7 @@ flags: none
 contents:
 step "Add size for a BTreeMap."
   [1] move { use std::fmt::Debug; } to after { use std::collections::HashMap; }  (moved 1)
-  [2] replace { use std::collections::HashMap; } => { use std::collections::{BTreeMap, …  (new 1, removed 1)
+  [2] replace { use std::collections::HashMap; } => { use std::collections::{BTreeMap, …  (new 1)
   [3] add fn size  (new 3)
 
 step "Add size for a BTreeMap."
@@ -68,9 +68,8 @@ step "Add size for a BTreeMap."
            2  use std::fmt::Debug;
   [2] replace { use std::collections::HashMap; } => { use std::collections::{BTreeMap, HashMap}; }
       + src/lib.rs:1 item `use std::collections: …`
-      +    1  use std::collections::{BTreeMap, HashMap};
+      +    1  use std::collections::«{BTreeMap,» HashMap«}»;
       - src/lib.rs:2 item `use std::collections: …`
-      -    2  use std::collections::HashMap;
       note: pasted code: statement 2 (intent line 3): the new side writes 7 of its 13 tokens again from its old side (53 %); the longest run (7 tokens, old line 2, new src/lib.rs:1) is `use std::collections::`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
   [3] add fn size
       + src/lib.rs:12-14 fn size
@@ -90,7 +89,7 @@ step 0  "the change"
   contents:
   step "Add size for a BTreeMap."
     [1] move { use std::fmt::Debug; } to after { use std::collections::HashMap; }  (moved 1)
-    [2] replace { use std::collections::HashMap; } => { use std::collections::{BTreeMap, …  (new 1, removed 1)
+    [2] replace { use std::collections::HashMap; } => { use std::collections::{BTreeMap, …  (new 1)
     [3] add fn size  (new 3)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

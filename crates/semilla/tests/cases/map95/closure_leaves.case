@@ -54,8 +54,8 @@ step "Call the closure for the part."
 step "Call the closure for the part."
   [1] replace { a.wrapping_mul(3) ^ b } => { part(a) }
       src/lib.rs:7 -> 7 fn total
-      -    7  let s = [-a.wrapping_mul(3) ^ b-];
-      +    7  let s = {+part(a)+};
+      -    7  let s = a«.wrapping_mul(3») «^ b»;
+      +    7  let s = «part(»a);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

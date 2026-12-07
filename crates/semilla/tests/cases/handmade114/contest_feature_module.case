@@ -52,8 +52,8 @@ step "The score adds two."
 step "The score adds two."
   [1] replace { x + 1 } => { x + 2 }
       src/lib.rs:4 -> 4 mod contest > fn score
-      -    4  x + 1
-      +    4  x + 2
+      -    4  x + «1»
+      +    4  x + «2»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

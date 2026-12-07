@@ -49,8 +49,8 @@ step "Make the price three for each item."
       +    1  /// The price of `n` items.
   [2] replace { 2 } => { 3 }
       src/lib.rs:3 -> 3 fn price
-      -    3  n * [-2-]
-      +    3  n * {+3+}
+      -    3  n * «2»
+      +    3  n * «3»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

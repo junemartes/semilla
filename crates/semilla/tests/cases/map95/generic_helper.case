@@ -43,12 +43,12 @@ flags: none
 
 contents:
 step "Move the max into a generic helper."
-  [1] move { a.max(b) } => { larger(a, b) } to fn larger  (new 2, changed -1 +2)
+  [1] move { a.max(b) } => { larger(a, b) } to fn larger  (new 2, changed -0 +1)
 
 step "Move the max into a generic helper."
   [1] move { a.max(b) } => { larger(a, b) } to fn larger
       src/lib.rs:2 -> 2 fn total
-      +    2  let s = {+larger(a, b)+};
+      +    2  let s = «larger(a, b)»;
       + src/lib.rs:6-8 fn larger
       +    6  fn larger<T: Ord>(a: T, b: T) -> T {
              … changed on the way, from src/lib.rs:2 fn total …
@@ -66,7 +66,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Move the max into a generic helper."
-    [1] move { a.max(b) } => { larger(a, b) } to fn larger  (new 2, changed -1 +2)
+    [1] move { a.max(b) } => { larger(a, b) } to fn larger  (new 2, changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

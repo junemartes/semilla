@@ -54,8 +54,8 @@ step "The build script writes a rate of 12."
 step "The build script writes a rate of 12."
   [1] replace { "macro_rules! rate { () => { 10 } }\n" } => { "macro_rules! rate { () => { 12 } }\n" }
       build.rs:3 -> 3 fn main
-      -    3  std::fs::write(format!("{out}/mac.rs"), [-"macro_rules! rate { () => { 10 } }\n"-]).unwrap();
-      +    3  std::fs::write(format!("{out}/mac.rs"), {+"macro_rules! rate { () => { 12 } }\n"+}).unwrap();
+      -    3  std::fs::write(format!("{out}/mac.rs"), «"macro_rules! rate { () => { 10 } }\n"»).unwrap();
+      +    3  std::fs::write(format!("{out}/mac.rs"), «"macro_rules! rate { () => { 12 } }\n"»).unwrap();
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

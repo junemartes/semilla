@@ -46,8 +46,8 @@ step "The closure adds 2."
 step "The closure adds 2."
   [1] replace { k + 1 } => { k + 2 }
       src/lib.rs:2 -> 2 fn pick
-      -    2  v.iter().map(|k| [-k + 1-]).collect()
-      +    2  v.iter().map(|k| {+k + 2+}).collect()
+      -    2  v.iter().map(|k| k + «1»).collect()
+      +    2  v.iter().map(|k| k + «2»).collect()
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

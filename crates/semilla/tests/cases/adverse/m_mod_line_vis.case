@@ -71,15 +71,15 @@ flags: none
 
 contents:
 step "Move the list module to `list/mod.rs` and make it private."
-  [1] replace { pub mod list; } => { mod list; }  (changed -1 +1)
+  [1] replace { pub mod list; } => { mod list; }  (changed -1 +0)
   [2] file "src/list.rs" => "src/list/mod.rs" { }  (no own lines)
 
 step "Move the list module to `list/mod.rs` and make it private."
   file "src/lib.rs"
     [1] replace { pub mod list; } => { mod list; }
         src/lib.rs:3 -> 3 mod list
-        -    3  pub mod list;
-        +    3  mod list;
+        -old 3  «pub» mod list;
+         new 3  mod list;
 [2] file "src/list.rs" => "src/list/mod.rs" { }
 === command semilla verify
 exit: 0
@@ -93,7 +93,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Move the list module to `list/mod.rs` and make it private."
-    [1] replace { pub mod list; } => { mod list; }  (changed -1 +1)
+    [1] replace { pub mod list; } => { mod list; }  (changed -1 +0)
     [2] file "src/list.rs" => "src/list/mod.rs" { }  (no own lines)
   remaining diff: 0 hunk(s), 0 of 30 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

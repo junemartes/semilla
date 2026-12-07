@@ -58,8 +58,8 @@ step "The test `adds` adds two and two."
 step "The test `adds` adds two and two."
   [1] replace { super::add(1, 2), 3 } => { super::add(2, 2), 4 }
       src/lib.rs:9 -> 9 mod tests > fn adds
-      -    9  assert_eq!([-super::add(1, 2), 3-]);
-      +    9  assert_eq!({+super::add(2, 2), 4+});
+      -    9  assert_eq!(super::add(«1», 2), «3»);
+      +    9  assert_eq!(super::add(«2», 2), «4»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

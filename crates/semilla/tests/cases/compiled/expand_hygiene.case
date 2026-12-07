@@ -42,8 +42,8 @@ step "Swap the operands of the macro."
 step "Swap the operands of the macro."
   [1] replace { $$e - x } => { x - $$e }
       src/lib.rs:1 -> 1 macro less
-      -    1  macro_rules! less { ($e:expr) => {{ let x = 1; [-$e - x-] }} }
-      +    1  macro_rules! less { ($e:expr) => {{ let x = 1; {+x - $e+} }} }
+      -    1  macro_rules! less { ($e:expr) => {{ let x = 1; $e «- x» }} }
+      +    1  macro_rules! less { ($e:expr) => {{ let x = 1; «x -» $e }} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

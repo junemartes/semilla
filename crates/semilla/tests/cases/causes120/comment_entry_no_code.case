@@ -69,8 +69,8 @@ step "The limit is 12."
 step "The limit is 12."
   [1] replace { pub const LIMIT: u32 = 10; } => { pub const LIMIT: u32 = 12; }
       src/lib.rs:1 -> 1 const LIMIT
-      -    1  pub const LIMIT: u32 = 10;
-      +    1  pub const LIMIT: u32 = 12;
+      -    1  pub const LIMIT: u32 = «10»;
+      +    1  pub const LIMIT: u32 = «12»;
   [2] comment "The three readers" => "// The readers of the limit: each one reads it one time."
       src/lib.rs:4-7 -> 4-7 mod m > fn f
       -    4  // The three readers of the limit.

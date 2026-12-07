@@ -57,8 +57,8 @@ step "Raise the tax to 20 percent."
   [1] replace { x / 10 } => { x / 5 }
       src/lib.rs:5-6 -> 5-6 fn price
            5  // This line is long: the tax is 10 percent today, and the law can change it to a different value at the start of each year.
-      -    6  x + [-x / 10-] /* ten */
-      +    6  x + {+x / 5+} /* ten */
+      -    6  x + x / «10» /* ten */
+      +    6  x + x / «5» /* ten */
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

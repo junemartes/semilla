@@ -44,13 +44,12 @@ flags: none
 
 contents:
 step "Swap the two calls in the constant block."
-  [1] rewrite { $a * 10 + $b } => { $b * 10 + $a }  (changed -1 +1)
+  [1] rewrite { $a * 10 + $b } => { $b * 10 + $a }  (no own lines)
 
 step "Swap the two calls in the constant block."
   [1] rewrite { $a * 10 + $b } => { $b * 10 + $a }
       src/lib.rs:5 -> 5 fn cap
-      -    5  const { small(3) [-* 10 +-] large(4) }
-      +    5  const { large(4) {+* 10 ++} small(3) }
+           5  const { large(4) * 10 + small(3) }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -63,7 +62,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Swap the two calls in the constant block."
-    [1] rewrite { $a * 10 + $b } => { $b * 10 + $a }  (changed -1 +1)
+    [1] rewrite { $a * 10 + $b } => { $b * 10 + $a }  (no own lines)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

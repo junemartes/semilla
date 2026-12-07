@@ -90,20 +90,19 @@ flags: none
 
 contents:
 step "A fill of a vector adds one, and total is private."
-  [1] replace { self.push(x); } => { self.push(x + 1); }  (changed -1 +1)
-  [2] remove { pub(crate) }  (changed -1 +1)
+  [1] replace { self.push(x); } => { self.push(x + 1); }  (changed -0 +1)
+  [2] remove { pub(crate) }  (changed -1 +0)
 
 step "A fill of a vector adds one, and total is private."
-  in impl {  Fill for Vec<u32>  }
+  in impl { Fill for Vec<u32> }
     [1] replace { self.push(x); } => { self.push(x + 1); }
         src/lib.rs:7 -> 7 impl Fill for Vec<u32> > fn fill
-        -    7  self.push(x);
-        +    7  self.push(x + 1);
+        +    7  self.push(x «+ 1»);
   in fn total
     [2] remove { pub(crate) }
         src/lib.rs:22-24 -> 22-24 fn total
-        -   22  [-pub(crate)-] fn total() -> Vec<u32> {
-            22  fn total() -> Vec<u32> {
+        -old 22  «pub(crate)» fn total() -> Vec<u32> {
+         new 22  fn total() -> Vec<u32> {
             23      collect::<Vec<u32>>(3)
             24  }
 === command semilla verify
@@ -118,8 +117,8 @@ step 0  "the change"
   flags: none
   contents:
   step "A fill of a vector adds one, and total is private."
-    [1] replace { self.push(x); } => { self.push(x + 1); }  (changed -1 +1)
-    [2] remove { pub(crate) }  (changed -1 +1)
+    [1] replace { self.push(x); } => { self.push(x + 1); }  (changed -0 +1)
+    [2] remove { pub(crate) }  (changed -1 +0)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

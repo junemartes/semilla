@@ -137,7 +137,7 @@ flags: none
 contents:
 step "Add an optional label to Opts."
   [1] add { pub label: Option<Cow<'static, str>> }  (new 1)
-  [2] add { label: None }  (changed -1 +1)
+  [2] add { label: None }  (changed -0 +1)
 
 step "Add an optional label to Opts."
   [1] add { pub label: Option<Cow<'static, str>> }
@@ -146,7 +146,7 @@ step "Add an optional label to Opts."
   in fn new
     [2] add { label: None }
         src/lib.rs:10 -> 11 impl Opts > fn new
-        +   11  Opts { width, name: Cow::Borrowed("x"){+, label: None+} }
+        +   11  Opts { width, name: Cow::Borrowed("x")«, label: None» }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -160,7 +160,7 @@ step 0  "the change"
   contents:
   step "Add an optional label to Opts."
     [1] add { pub label: Option<Cow<'static, str>> }  (new 1)
-    [2] add { label: None }  (changed -1 +1)
+    [2] add { label: None }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

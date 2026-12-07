@@ -81,8 +81,8 @@ step "Make the test target `extra` a module of the library and change its result
 [2] file "tests/extra.rs" => "src/extra.rs" {
     [3] replace { k + 1 } => { k + 2 }
         tests/extra.rs:3 fn value -> src/extra.rs:3 fn value
-        -    3  k + 1
-        +    3  k + 2
+        -    3  k + «1»
+        +    3  k + «2»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

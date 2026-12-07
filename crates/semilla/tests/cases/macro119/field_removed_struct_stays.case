@@ -49,7 +49,7 @@ flags: none
 contents:
 step "The visitor loses its text."
   [1] remove { pub expecting: &'static str }  (removed 1)
-  [2] remove { expecting: "a text" }  (changed -1 +1)
+  [2] remove { expecting: "a text" }  (changed -1 +0)
 
 step "The visitor loses its text."
   [1] remove { pub expecting: &'static str }
@@ -57,7 +57,7 @@ step "The visitor loses its text."
       -    3  pub expecting: &'static str,
   [2] remove { expecting: "a text" }
       src/lib.rs:8 -> 7 fn make
-      -    8  Visitor { [-expecting: "a text",-] count }
+      -    8  Visitor { «expecting: "a text",» count }
            7  Visitor { count }
 === command semilla verify
 exit: 0
@@ -72,7 +72,7 @@ step 0  "the change"
   contents:
   step "The visitor loses its text."
     [1] remove { pub expecting: &'static str }  (removed 1)
-    [2] remove { expecting: "a text" }  (changed -1 +1)
+    [2] remove { expecting: "a text" }  (changed -1 +0)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

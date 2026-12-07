@@ -39,16 +39,16 @@ flags: none
 
 contents:
 step "The pick needs a clone."
-  [1] replace { U: Copy } => { U: Clone }  (changed -1 +8)
+  [1] replace { U: Copy } => { U: Clone }  (changed -1 +1)
 
 step "The pick needs a clone."
   in fn pick
     [1] replace { U: Copy } => { U: Clone }
         src/lib.rs:1 -> 1-8 fn pick
-        -    1  pub fn pick<T, U>(t: T, u: U) -> T where [-U: Copy-], T: Default { let _ = u; t }
-             1  pub fn pick<T, U>(t: T, u: U) -> T
+        -old 1  pub fn pick<T, U>(t: T, u: U) -> T where U: «Copy», T: Default { let _ = u; t }
+         new 1  pub fn pick<T, U>(t: T, u: U) -> T
              2  where
-        +    3      {+U: Clone+},
+        +    3      U: «Clone»,
              4      T: Default,
              5  {
              6      let _ = u;
@@ -66,7 +66,7 @@ step 0  "the change"
   flags: none
   contents:
   step "The pick needs a clone."
-    [1] replace { U: Copy } => { U: Clone }  (changed -1 +8)
+    [1] replace { U: Copy } => { U: Clone }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

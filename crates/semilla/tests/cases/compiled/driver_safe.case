@@ -199,38 +199,38 @@ step "Use 2 in place of 1 in the result of each probe function."
   in fn talk
     [1] replace { 1 } => { 2 }
         src/lib.rs:43 -> 43 fn talk
-        -   43  s.loud() + [-1-]
-        +   43  s.loud() + {+2+}
+        -   43  s.loud() + «1»
+        +   43  s.loud() + «2»
   in fn bits
     [2] replace { 1 } => { 2 }
         src/lib.rs:47 -> 47 fn bits
-        -   47  x.count_ones() + [-1-]
-        +   47  x.count_ones() + {+2+}
+        -   47  x.count_ones() + «1»
+        +   47  x.count_ones() + «2»
   in fn copy_one
     [3] replace { 1 as u8 } => { 2 as u8 }
         src/lib.rs:52 -> 52 fn copy_one
-        -   52  b[0] + [-1 as u8-]
-        +   52  b[0] + {+2 as u8+}
+        -   52  b[0] + «1» as u8
+        +   52  b[0] + «2» as u8
   in fn first
     [4] replace { 1 } => { 2 }
         src/lib.rs:56 -> 56 fn first
-        -   56  (it.next(), [-1-])
-        +   56  (it.next(), {+2+})
+        -   56  (it.next(), «1»)
+        +   56  (it.next(), «2»)
   in fn wrap
     [5] replace { 1 } => { 2 }
         src/lib.rs:61 -> 61 fn wrap
-        -   61  (Wrap { inner, base }, [-1-])
-        +   61  (Wrap { inner, base }, {+2+})
+        -   61  (Wrap { inner, base }, «1»)
+        +   61  (Wrap { inner, base }, «2»)
   in fn later
     [6] replace { 1 } => { 2 }
         src/lib.rs:70 -> 70 fn later
-        -   70  x + [-1-]
-        +   70  x + {+2+}
+        -   70  x + «1»
+        +   70  x + «2»
   in fn run_later
     [7] replace { 1 } => { 2 }
         src/lib.rs:74 -> 74 fn run_later
-        -   74  later([-1-])
-        +   74  later({+2+})
+        -   74  later(«1»)
+        +   74  later(«2»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

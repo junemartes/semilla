@@ -61,8 +61,8 @@ step "The message names numbers."
 step "The message names numbers."
   [1] replace { "the values are {} and {}" } => { "the numbers are {} and {}" }
       src/lib.rs:11 -> 11 mod tests > fn first
-      -   11  assert!(low < high, [-"the values are {} and {}"-], low, high);
-      +   11  assert!(low < high, {+"the numbers are {} and {}"+}, low, high);
+      -   11  assert!(low < high, «"the values are {} and {}"», low, high);
+      +   11  assert!(low < high, «"the numbers are {} and {}"», low, high);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

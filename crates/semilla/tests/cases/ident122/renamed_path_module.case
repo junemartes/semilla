@@ -89,28 +89,28 @@ step "Rename the error type to NewError."
   [1] rename OldError => NewError
       src/lib.rs:2-6 mod errors > enum OldError -> src/lib.rs:2-6 mod errors > enum NewError
            2  #[derive(Debug, PartialEq)]
-      -    3  pub enum [-OldError-] {
-      +    3  pub enum {+NewError+} {
+      -    3  pub enum «OldError» {
+      +    3  pub enum «NewError» {
            4      Empty,
            5      Long(usize),
       src/lib.rs:12-20 -> 12-20 mod check > fn check
-      -   12  pub fn check(s: &str) -> Result<(), errors::[-OldError-]> {
-      +   12  pub fn check(s: &str) -> Result<(), errors::{+NewError+}> {
+      -   12  pub fn check(s: &str) -> Result<(), errors::«OldError»> {
+      +   12  pub fn check(s: &str) -> Result<(), errors::«NewError»> {
           13      if s.is_empty() {
-      -   14          return Err(errors::[-OldError-]::Empty);
-      +   14          return Err(errors::{+NewError+}::Empty);
+      -   14          return Err(errors::«OldError»::Empty);
+      +   14          return Err(errors::«NewError»::Empty);
           15      }
           16      if s.len() > 8 {
-      -   17          return Err(errors::[-OldError-]::Long(s.len()));
-      +   17          return Err(errors::{+NewError+}::Long(s.len()));
+      -   17          return Err(errors::«OldError»::Long(s.len()));
+      +   17          return Err(errors::«NewError»::Long(s.len()));
           18      }
           19      Ok(())
       src/lib.rs:22 -> 22 mod check > fn is_long
-      -   22  pub fn is_long(e: &errors::[-OldError-]) -> bool {
-      +   22  pub fn is_long(e: &errors::{+NewError+}) -> bool {
+      -   22  pub fn is_long(e: &errors::«OldError») -> bool {
+      +   22  pub fn is_long(e: &errors::«NewError») -> bool {
       src/lib.rs:23 -> 23 mod check > fn is_long
-      -   23  matches!(e, errors::[-OldError-]::Long(_))
-      +   23  matches!(e, errors::{+NewError+}::Long(_))
+      -   23  matches!(e, errors::«OldError»::Long(_))
+      +   23  matches!(e, errors::«NewError»::Long(_))
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

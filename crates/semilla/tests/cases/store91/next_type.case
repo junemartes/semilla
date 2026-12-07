@@ -50,13 +50,12 @@ flags: none
 
 contents:
 step "The cost adds 1."
-  [1] replace { u64::from(p.0) } => { u64::from(p.0) + 1 }  (changed -1 +1)
+  [1] replace { u64::from(p.0) } => { u64::from(p.0) + 1 }  (changed -0 +1)
 
 step "The cost adds 1."
   [1] replace { u64::from(p.0) } => { u64::from(p.0) + 1 }
       src/lib.rs:4 -> 4 fn cost
-      -    4  u64::from(p.0)
-      +    4  u64::from(p.0) + 1
+      +    4  u64::from(p.0) «+ 1»
       note: pasted code: statement 1 (intent line 2): the new side writes 9 of its 11 tokens again from its old side (81 %); the longest run (9 tokens, old line 4, new src/lib.rs:4) is `u64::from(p.0)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === next step
 exit: 0
@@ -79,8 +78,8 @@ step "A price holds a u16."
 step "A price holds a u16."
   [1] replace { pub u32 } => { pub u16 }
       src/price.rs:1 -> 1 struct Price
-      -    1  pub struct Price([-pub u32-]);
-      +    1  pub struct Price({+pub u16+});
+      -    1  pub struct Price(pub «u32»);
+      +    1  pub struct Price(pub «u16»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 2 steps, the session of this folder (not a commit)
@@ -93,7 +92,7 @@ step 0  "the change"
   flags: none
   contents:
   step "The cost adds 1."
-    [1] replace { u64::from(p.0) } => { u64::from(p.0) + 1 }  (changed -1 +1)
+    [1] replace { u64::from(p.0) } => { u64::from(p.0) + 1 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

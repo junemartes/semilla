@@ -70,15 +70,15 @@ step "The other module names VAL second."
 step "VAL is 2."
   [1] replace { 1 } => { 2 }
       src/lib.rs:2 -> 2 mod a > const VAL
-      -    2  pub const VAL: u32 = [-1-];
-      +    2  pub const VAL: u32 = {+2+};
+      -    2  pub const VAL: u32 = «1»;
+      +    2  pub const VAL: u32 = «2»;
 
 step "The other module names VAL second."
   file "src/other.rs"
     [2] replace { first } => { second }
         src/other.rs:1 use-leaf `VAL as first` -> src/other.rs:1 use-leaf `VAL as second`
-        -    1  pub use super::a::VAL as [-first-];
-        +    1  pub use super::a::VAL as {+second+};
+        -    1  pub use super::a::VAL as «first»;
+        +    1  pub use super::a::VAL as «second»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

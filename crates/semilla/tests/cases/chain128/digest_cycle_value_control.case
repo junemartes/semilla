@@ -68,11 +68,11 @@ step "Make the value of ONE for u32 two."
   [1] replace { 1 } => { 2 }  (changed -1 +1)
 
 step "Make the value of ONE for u32 two."
-  in impl {  One for u32  }
+  in impl { One for u32 }
     [1] replace { 1 } => { 2 }
         src/lib.rs:6 -> 6 impl One for u32 > const ONE
-        -    6  const ONE: u32 = [-1-];
-        +    6  const ONE: u32 = {+2+};
+        -    6  const ONE: u32 = «1»;
+        +    6  const ONE: u32 = «2»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

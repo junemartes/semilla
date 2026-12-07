@@ -59,8 +59,8 @@ step "Compute the fee first, at one eighth."
            4  let tax = x / 10;
   [2] replace { x / 4 } => { x / 8 }
       src/lib.rs:4 -> 2-3 fn price
-      -    4  let fee = [-x / 4-];
-      +    3  let fee = {+x / 8+};
+      -    4  let fee = x / «4»;
+      +    3  let fee = x / «8»;
   [3] move comment "First get the tax." to before { let fee = x / 4; }
 === command semilla verify
 exit: 0

@@ -101,12 +101,12 @@ step "Give the items of A as u32 values and step C down by two."
 step "Give the items of A as u32 values and step C down by two."
   [1] replace { u16 } => { u32 }
       src/lib.rs:9 -> 9 impl Iterator for A > type Item
-      -    9  type Item = (usize, [-u16-]);
-      +    9  type Item = (usize, {+u32+});
+      -    9  type Item = (usize, «u16»);
+      +    9  type Item = (usize, «u32»);
   [2] replace { self.left -= 1; } => { self.left -= 2; }
       src/lib.rs:27 -> 27 impl Iterator for C > fn next
-      -   27  self.left -= 1;
-      +   27  self.left -= 2;
+      -   27  self.left -= «1»;
+      +   27  self.left -= «2»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

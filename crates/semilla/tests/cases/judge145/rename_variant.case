@@ -72,11 +72,11 @@ step "The variant Empty gets the name NoItem."
 step "The variant Empty gets the name NoItem."
   [1] rename Empty => NoItem
       src/lib.rs:3 -> 3 enum Fault
-      -    3  [-Empty-],
-      +    3  {+NoItem+},
+      -    3  «Empty»,
+      +    3  «NoItem»,
       src/lib.rs:9 -> 9 fn check
-      -    9  return Err(Fault::[-Empty-]);
-      +    9  return Err(Fault::{+NoItem+});
+      -    9  return Err(Fault::«Empty»);
+      +    9  return Err(Fault::«NoItem»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -53,7 +53,7 @@ flags: none
 
 contents:
 step "Log only the tax value, not the price."
-  [1] remove { log(x); }  (removed 2)
+  [1] remove { log(x); }  (removed 1)
   [2] remove { log(tax); }  (removed 2)
   [3] move comment "Log the price for the audit." to before { let tax = x / 10; }  (no own lines)
 
@@ -78,7 +78,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Log only the tax value, not the price."
-    [1] remove { log(x); }  (removed 2)
+    [1] remove { log(x); }  (removed 1)
     [2] remove { log(tax); }  (removed 2)
     [3] move comment "Log the price for the audit." to before { let tax = x / 10; }  (no own lines)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)

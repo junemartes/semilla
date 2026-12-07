@@ -65,8 +65,8 @@ step "Use 32 bits for the unit."
       src/lib.rs:1-7 -> 1-7 macro unit_fn
            1  macro_rules! unit_fn {
            2      ($name:ident) => {
-      -    3          pub fn $name() -> [-u16-] {
-      +    3          pub fn $name() -> {+u32+} {
+      -    3          pub fn $name() -> «u16» {
+      +    3          pub fn $name() -> «u32» {
            4              4
            5          }
 === command semilla verify

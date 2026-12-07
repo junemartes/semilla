@@ -63,8 +63,8 @@ step "Rename `f` to `g` in the file with a dash name, and change the text file."
 step "Rename `f` to `g` in the file with a dash name, and change the text file."
   [1] rename fn f => g
       src/--help.rs:1 fn f -> src/--help.rs:1 fn g
-      -    1  fn [-f-]() {}
-      +    1  fn {+g+}() {}
+      -    1  fn «f»() {}
+      +    1  fn «g»() {}
 [2] "-x.txt" changed
     -x.txt
     -    1  one

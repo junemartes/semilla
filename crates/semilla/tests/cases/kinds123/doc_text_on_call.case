@@ -65,8 +65,8 @@ step "Call `level` with 2 in the doc example on the macro call."
 step "Call `level` with 2 in the doc example on the macro call."
   [1] text "level(1)" => "level(2)"
       src/lib.rs:12 doc `/// let _ = depot::level(1);` -> src/lib.rs:12 doc `/// let _ = depot::level(2);`
-      -   12  /// let _ = depot::[-level(1)-];
-      +   12  /// let _ = depot::{+level(2)+};
+      -   12  /// let _ = depot::«level(1)»;
+      +   12  /// let _ = depot::«level(2)»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

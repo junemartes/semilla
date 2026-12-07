@@ -42,8 +42,8 @@ step "Parse the text as u64."
 step "Parse the text as u64."
   [1] replace { u32 } => { u64 }
       src/lib.rs:2 -> 2 fn read
-      -    2  s.parse::<[-u32-]>().ok().map(u64::from)
-      +    2  s.parse::<{+u64+}>().ok().map(u64::from)
+      -    2  s.parse::<«u32»>().ok().map(u64::from)
+      +    2  s.parse::<«u64»>().ok().map(u64::from)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

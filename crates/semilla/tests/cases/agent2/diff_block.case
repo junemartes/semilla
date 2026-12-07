@@ -135,8 +135,8 @@ step "The drop of the guard writes 1 in place of 0."
 step "The drop of the guard writes 1 in place of 0."
   [1] replace { self.0[index] = 0; } => { self.0[index] = 1; }
       src/lib.rs:41 -> 41 fn guard > impl Drop for G<'_> > fn drop
-      -   41  self.0[index] = 0;
-      +   41  self.0[index] = 1;
+      -   41  self.0[index] = «0»;
+      +   41  self.0[index] = «1»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -45,8 +45,8 @@ step "Make the table a Windows table."
 step "Make the table a Windows table."
   [1] replace { #[cfg(unix)] } => { #[cfg(windows)] }
       src/lib.rs:2 attr `#[cfg(unix) …` -> src/lib.rs:2 attr `#[cfg(windows) …`
-      -    2  #[cfg(unix)]
-      +    2  #[cfg(windows)]
+      -    2  #[cfg(«unix»)]
+      +    2  #[cfg(«windows»)]
       ! a `cfg` condition changes: #[cfg(unix)] -> #[cfg(windows)] on src/lib.rs item `#[cfg(windows) …`
 === command semilla verify
 exit: 0

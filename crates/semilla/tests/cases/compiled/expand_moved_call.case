@@ -61,17 +61,18 @@ flags: none
 
 contents:
 step "Change the input of the second call, and explain the value."
-  [1] add comment "// The place of each call is in its value." before { pub fn one … }  (shows -0 +1)
+  [1] add comment "// The place of each call is in its value." before { pub fn one … }  (changed -0 +1)
   [2] replace { 2 } => { 3 }  (changed -1 +1)
 
 step "Change the input of the second call, and explain the value."
   [1] add comment "// The place of each call is in its value." before { pub fn one … }
+      src/lib.rs:5
       +    5  // The place of each call is in its value.
   in fn two
     [2] replace { 2 } => { 3 }
         src/lib.rs:10 -> 12 fn two
-        -   10  here!([-2-])
-        +   12  here!({+3+})
+        -   10  here!(«2»)
+        +   12  here!(«3»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -84,7 +85,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Change the input of the second call, and explain the value."
-    [1] add comment "// The place of each call is in its value." before { pub fn one … }  (shows -0 +1)
+    [1] add comment "// The place of each call is in its value." before { pub fn one … }  (changed -0 +1)
     [2] replace { 2 } => { 3 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

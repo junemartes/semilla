@@ -81,15 +81,14 @@ flags: none
 
 contents:
 step "Add the bench extra, and write the base as 1 + 0."
-  [1] replace { 1 } => { 1 + 0 }  (changed -1 +1)
+  [1] replace { 1 } => { 1 + 0 }  (changed -0 +1)
   [2] add file "benches/extra.rs"  (new 6)
 
 step "Add the bench extra, and write the base as 1 + 0."
   in macro base
     [1] replace { 1 } => { 1 + 0 }
         src/lib.rs:1 -> 1 macro base
-        -    1  macro_rules! base { () => { [-1-] } }
-        +    1  macro_rules! base { () => { {+1 + 0+} } }
+        +    1  macro_rules! base { () => { 1 «+ 0» } }
 [2] add file "benches/extra.rs"
     outline:
       macro ck  1-1
@@ -114,7 +113,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Add the bench extra, and write the base as 1 + 0."
-    [1] replace { 1 } => { 1 + 0 }  (changed -1 +1)
+    [1] replace { 1 } => { 1 + 0 }  (changed -0 +1)
     [2] add file "benches/extra.rs"  (new 6)
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

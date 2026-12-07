@@ -64,21 +64,20 @@ flags: none
 contents:
 step "Use other forms of the same code."
   [1] replace { items.len() } => { Vec::len(items) }  (changed -1 +1)
-  [2] replace { a.wrapping_mul(2).wrapping_add(b) } => { let twice = a.wrapping_mul(2) …  (changed -1 +2)
+  [2] replace { a.wrapping_mul(2).wrapping_add(b) } => { let twice = a.wrapping_mul(2) …  (changed -0 +2)
   [3] wrap { items.first() } => { { … } }  (new 2, moved 1)
 
 step "Use other forms of the same code."
   [1] replace { items.len() } => { Vec::len(items) }
       src/lib.rs:2 -> 2 fn size
-      -    2  items.len()
-      +    2  Vec::len(items)
+      -    2  «items.»len()
+      +    2  «Vec::»len(«items»)
   in fn total
     [2] replace { a.wrapping_mul(2).wrapping_add(b) } => { let twice = a.wrapping_mul(2);
         twice.wrapping_add(b) }
         src/lib.rs:6 -> 6-7 fn total
-        -    6  a.wrapping_mul(2).wrapping_add(b)
-        +    6  let twice = a.wrapping_mul(2);
-        +    7  twice.wrapping_add(b)
+        +    6  «let twice =» a.wrapping_mul(2)«;»
+        +    7  «twice».wrapping_add(b)
         note: pasted code: statement 2 (intent line 4): the new side writes 11 of its 16 tokens again from its old side (68 %); the longest run (6 tokens, old line 6, new src/lib.rs:6) is `a.wrapping_mul(2)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
   [3] wrap { items.first() } => { { … } }
       + src/lib.rs:11-13 fn first
@@ -98,7 +97,7 @@ step 0  "the change"
   contents:
   step "Use other forms of the same code."
     [1] replace { items.len() } => { Vec::len(items) }  (changed -1 +1)
-    [2] replace { a.wrapping_mul(2).wrapping_add(b) } => { let twice = a.wrapping_mul(2) …  (changed -1 +2)
+    [2] replace { a.wrapping_mul(2).wrapping_add(b) } => { let twice = a.wrapping_mul(2) …  (changed -0 +2)
     [3] wrap { items.first() } => { { … } }  (new 2, moved 1)
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

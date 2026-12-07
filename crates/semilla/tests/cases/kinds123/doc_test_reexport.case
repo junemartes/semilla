@@ -59,8 +59,8 @@ step "Call `level` with 2 in the doc example of the re-export."
 step "Call `level` with 2 in the doc example of the re-export."
   [1] text "level(1)" => "level(2)"
       src/lib.rs:10 doc `/// let _ = depot::level(1);` -> src/lib.rs:10 doc `/// let _ = depot::level(2);`
-      -   10  /// let _ = depot::[-level(1)-];
-      +   10  /// let _ = depot::{+level(2)+};
+      -   10  /// let _ = depot::«level(1)»;
+      +   10  /// let _ = depot::«level(2)»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

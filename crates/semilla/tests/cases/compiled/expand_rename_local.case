@@ -43,8 +43,8 @@ step "Rename the local value to amount."
   in macro twice
     [1] rename value => amount
         src/lib.rs:1 -> 1 macro twice
-        -    1  macro_rules! twice { ($n:expr) => {{ let [-value-] = $n; [-value-] + [-value-] }} }
-        +    1  macro_rules! twice { ($n:expr) => {{ let {+amount+} = $n; {+amount+} + {+amount+} }} }
+        -    1  macro_rules! twice { ($n:expr) => {{ let «value» = $n; «value» + «value» }} }
+        +    1  macro_rules! twice { ($n:expr) => {{ let «amount» = $n; «amount» + «amount» }} }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -59,8 +59,8 @@ step "Say in the doc that the level is of a tank."
 step "Say in the doc that the level is of a tank."
   [1] text "Gives the level." => "Gives the level of a tank."
       src/lib.rs:7 doc `/// Gives the level.` -> src/lib.rs:7 doc `/// Gives the level of a tank.`
-      -    7  /// [-Gives the level.-]
-      +    7  /// {+Gives the level of a tank.+}
+      -    7  /// «Gives the level.»
+      +    7  /// «Gives the level of a tank.»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

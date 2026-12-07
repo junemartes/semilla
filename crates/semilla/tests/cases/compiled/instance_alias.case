@@ -68,8 +68,8 @@ step "Make the billed item fuel."
 step "Make the billed item fuel."
   [1] replace { pub type Item = Food; } => { pub type Item = Fuel; }
       src/lib.rs:13 -> 13 type Item
-      -   13  pub type Item = Food;
-      +   13  pub type Item = Fuel;
+      -   13  pub type Item = «Food»;
+      +   13  pub type Item = «Fuel»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

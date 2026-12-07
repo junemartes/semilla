@@ -56,17 +56,17 @@ flags: none
 
 contents:
 step "Raise the tax part to 20 percent."
-  [1] replace { x / 10 } => { x / 5 }  (changed -1 +1)
+  [1] replace { x / 10 } => { x / 5 }  (changed -2 +1)
 
 step "Raise the tax part to 20 percent."
   [1] replace { x / 10 } => { x / 5 }
       src/lib.rs:3-8 -> 3-8 fn parts
            5      x, // base
-           6      // The tax is 10 percent.
-      -    7      [-x / 10-], // ten
-      +    7      {+x / 5+}, // ten
+      -old 6      // The tax is 10 percent.
+       new 6      // The tax is 10 percent.
+      -    7      x / «10», // ten
+      +    7      x / «5», // ten
            8  ]
-      -    6  // The tax is 10 percent.
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -79,7 +79,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Raise the tax part to 20 percent."
-    [1] replace { x / 10 } => { x / 5 }  (changed -1 +1)
+    [1] replace { x / 10 } => { x / 5 }  (changed -2 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

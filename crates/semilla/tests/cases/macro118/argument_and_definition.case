@@ -65,14 +65,14 @@ step "The first arm adds 20 and the first call passes 5."
         src/lib.rs:1-8 -> 1-8 macro pick
              1  macro_rules! pick {
              2      ($a:expr) => {
-        -    3          $a + 10
-        +    3          $a + 20
+        -    3          $a + «10»
+        +    3          $a + «20»
              4      };
              5      ($a:expr, $b:expr) => {
   [2] replace { pick!(1) } => { pick!(5) }
       src/lib.rs:11 -> 11 fn arms
-      -   11  [-pick!(1)-] + pick!(2) + pick!(3, 4)
-      +   11  {+pick!(5)+} + pick!(2) + pick!(3, 4)
+      -   11  pick!(«1») + pick!(2) + pick!(3, 4)
+      +   11  pick!(«5») + pick!(2) + pick!(3, 4)
 === command semilla expand --macros --step 0
 exit: 0
 Macro calls with a difference of expanded code: 3 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)

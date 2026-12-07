@@ -49,20 +49,21 @@ flags: none
 contents:
 step "The field level gets the name depth and the type u64."
   [1] rename level => depth  (changed -2 +2)
-  [2] rewrite { u32 } => { u64 }  (shows -1 +1)
+  [2] rewrite { u32 } => { u64 }  (changed -1 +1)
 
 step "The field level gets the name depth and the type u64."
   [1] rename level => depth
       src/lib.rs:2 -> 2 struct Gauge
-      -    2 [1][2]  pub [-level-]: u32,
-      +    2 [1][2]  pub {+depth+}: u64,
+      -    2 [1][2]  pub «level»: u32,
+      +    2 [1][2]  pub «depth»: u64,
       src/lib.rs:6 -> 6 fn total
-      -    6  g.[-level-] as u64 + 1
-      +    6  g.{+depth+} as u64 + 1
+      -    6  g.«level» as u64 + 1
+      +    6  g.«depth» as u64 + 1
   in struct Gauge
     [2] rewrite { u32 } => { u64 }
-        -    2 [1][2]  pub level: [-u32-],
-        +    2 [1][2]  pub depth: {+u64+},
+        src/lib.rs:2 -> 2
+        -    2 [1][2]  pub level: «u32»,
+        +    2 [1][2]  pub depth: «u64»,
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -76,7 +77,7 @@ step 0  "the change"
   contents:
   step "The field level gets the name depth and the type u64."
     [1] rename level => depth  (changed -2 +2)
-    [2] rewrite { u32 } => { u64 }  (shows -1 +1)
+    [2] rewrite { u32 } => { u64 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

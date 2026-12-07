@@ -68,22 +68,21 @@ flags: none
 
 contents:
 step "Give the square root of Big through the trait Roots."
-  [1] replace { impl $keep1 } => { impl Roots for $keep1 }  (changed -1 +2)
+  [1] replace { impl $keep1 } => { impl Roots for $keep1 }  (changed -0 +1)
   [2] remove { pub }  (changed -1 +0)
 
 step "Give the square root of Big through the trait Roots."
   [1] replace { impl $keep1 } => { impl Roots for $keep1 }
       src/big.rs:9-17 impl Big -> src/big.rs:9-17 impl Roots for Big
-      -    9  [-impl-] Big {
-      +    9  {+impl Roots for+} Big {
+      +    9  impl «Roots for» Big {
           10      fn sqrt(&self) -> u64 {
           11          let mut r = 0;
           12          while (r + 1) * (r + 1) <= self.v {
   in fn sqrt
     [2] remove { pub }
         src/big.rs:10-16 impl Big > fn sqrt -> src/big.rs:10-16 impl Roots for Big > fn sqrt
-        -   10  [-pub-] fn sqrt(&self) -> u64 {
-            10  fn sqrt(&self) -> u64 {
+        -old 10  «pub» fn sqrt(&self) -> u64 {
+         new 10  fn sqrt(&self) -> u64 {
             11      let mut r = 0;
             12      while (r + 1) * (r + 1) <= self.v {
 === command semilla verify
@@ -98,7 +97,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Give the square root of Big through the trait Roots."
-    [1] replace { impl $keep1 } => { impl Roots for $keep1 }  (changed -1 +2)
+    [1] replace { impl $keep1 } => { impl Roots for $keep1 }  (changed -0 +1)
     [2] remove { pub }  (changed -1 +0)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

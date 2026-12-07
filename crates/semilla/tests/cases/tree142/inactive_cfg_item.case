@@ -56,8 +56,8 @@ step "Make the slow path slower."
 step "Make the slow path slower."
   [1] replace { a * 2 } => { a * 4 }
       src/lib.rs:7 -> 7 fn slow
-      -    7  a * 2
-      +    7  a * 4
+      -    7  a * «2»
+      +    7  a * «4»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

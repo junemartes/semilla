@@ -61,19 +61,19 @@ flags: none
 
 contents:
 step "Give a line a width."
-  [1] add { , u32 } after { u32 }  (changed -1 +1)
-  [2] add { _ } after { n }  (changed -1 +1)
+  [1] add { , u32 } after { u32 }  (changed -0 +1)
+  [2] add { _ } after { n }  (changed -0 +1)
 
 step "Give a line a width."
   in enum Shape
     [1] add { , u32 } after { u32 }
         src/lib.rs:3 -> 3 enum Shape
-        +    3  Line(u32{+, u32+}),
+        +    3  Line(u32«, u32»),
   in fn len
-    in arm  Shape::Line(n) 
+    in arm Shape::Line(n)
       [2] add { _ } after { n }
           src/lib.rs:9 -> 9 fn len
-          +    9  Shape::Line(n{+, _+}) => *n,
+          +    9  Shape::Line(n«, _») => *n,
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -86,8 +86,8 @@ step 0  "the change"
   flags: none
   contents:
   step "Give a line a width."
-    [1] add { , u32 } after { u32 }  (changed -1 +1)
-    [2] add { _ } after { n }  (changed -1 +1)
+    [1] add { , u32 } after { u32 }  (changed -0 +1)
+    [2] add { _ } after { n }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

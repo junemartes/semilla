@@ -109,12 +109,12 @@ step "Move the module `store::cart` to the crate module `inner`."
     [1] move { mod cart; } to file "src/lib.rs" after { mod store; } {
         [2] rename cart => inner
             src/store.rs:1 mod cart -> src/lib.rs:2 mod inner
-            -    1  mod [-cart-];
-            +    2  mod {+inner+};
+            -    1  mod «cart»;
+            +    2  mod «inner»;
     [3] replace { self::cart } => { crate::inner }
         src/store.rs:3 item `use self::cart: …` -> src/store.rs:1 item `use crate::inner: …`
-        -    3  use [-self::cart-]::{first, line, total};
-        +    1  use {+crate::inner+}::{first, line, total};
+        -    3  use «self»::«cart»::{first, line, total};
+        +    1  use «crate»::«inner»::{first, line, total};
   [4] file "src/store/cart.rs" => "src/inner.rs" { }
 === command semilla verify
 exit: 0

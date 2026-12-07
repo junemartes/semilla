@@ -46,8 +46,8 @@ step "Raise the limit to 20."
 step "Raise the limit to 20."
   [1] replace { 10 } => { 20 }
       src/lib.rs:4 -> 4 fn cap
-      -    4  if LIMITED { x.min([-10-]) } else { x }
-      +    4  if LIMITED { x.min({+20+}) } else { x }
+      -    4  if LIMITED { x.min(«10») } else { x }
+      +    4  if LIMITED { x.min(«20») } else { x }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

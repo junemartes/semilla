@@ -72,16 +72,16 @@ step "The macro adds 2."
       src/lib.rs:1-5 -> 1-5 macro guard
            1  macro_rules! guard {
            2      ($v:expr) => {
-      -    3          $v [-+ 1-]
-      +    3          $v {++ 2+}
+      -    3          $v + «1»
+      +    3          $v + «2»
            4      };
            5  }
 
 step "Other multiplies by 3."
   [2] replace { v * 2 } => { v * 3 }
       src/lib.rs:12 -> 12 fn other
-      -   12  v * 2
-      +   12  v * 3
+      -   12  v * «2»
+      +   12  v * «3»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

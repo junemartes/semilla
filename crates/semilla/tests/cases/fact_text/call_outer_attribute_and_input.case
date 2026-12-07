@@ -57,15 +57,15 @@ step "The table is for windows, and A is two."
 step "The table is for windows, and A is two."
   [1] replace { unix } => { windows }
       src/lib.rs:5 attr `#[cfg(unix) …` -> src/lib.rs:5 attr `#[cfg(windows) …`
-      -    5  #[cfg([-unix-])]
-      +    5  #[cfg({+windows+})]
+      -    5  #[cfg(«unix»)]
+      +    5  #[cfg(«windows»)]
       ! a `cfg` condition changes: #[cfg(unix)] -> #[cfg(windows)] on src/lib.rs item `#[cfg(windows) …`
   [2] replace { A = 1 } => { A = 2 }
       src/lib.rs:5-8 item `#[cfg(unix) …` -> src/lib.rs:5-8 item `#[cfg(windows) …`
            5  #[cfg(windows)]
            6  table!(
-      -    7      [-A = 1-],
-      +    7      {+A = 2+},
+      -    7      A = «1»,
+      +    7      A = «2»,
            8  );
 === command semilla verify
 exit: 0

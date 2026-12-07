@@ -40,12 +40,12 @@ flags: none
 
 contents:
 step "Put the field b before the field a."
-  [1] move { pub b: u32 } to before { pub a: u8 }  (moved 1)
+  [1] move { pub b: u32 } to before { pub a: u8 }  (changed -0 +1, moved 1)
 
 step "Put the field b before the field a."
   [1] move { pub b: u32 } to before { pub a: u8 }
       moved src/lib.rs:3 struct P -> src/lib.rs:2 struct P
-      +    2  pub b: u32{+,+}
+      +    2  pub b: u32«,»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -58,7 +58,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Put the field b before the field a."
-    [1] move { pub b: u32 } to before { pub a: u8 }  (moved 1)
+    [1] move { pub b: u32 } to before { pub a: u8 }  (changed -0 +1, moved 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

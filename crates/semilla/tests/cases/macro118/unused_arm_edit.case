@@ -55,7 +55,7 @@ flags: none
 
 contents:
 step "The second arm adds 0."
-  [1] replace { $$a * $$b } => { $a * $b + 0 }  (changed -1 +1)
+  [1] replace { $$a * $$b } => { $a * $b + 0 }  (changed -0 +1)
 
 step "The second arm adds 0."
   in macro pick
@@ -63,8 +63,7 @@ step "The second arm adds 0."
         src/lib.rs:1-8 -> 1-8 macro pick
              4      };
              5      ($a:expr, $b:expr) => {
-        -    6          $a * $b
-        +    6          $a * $b + 0
+        +    6          $a * $b «+ 0»
              7      };
              8  }
 === command semilla expand --macros --step 0
@@ -85,7 +84,7 @@ step 0  "the change"
   flags: none
   contents:
   step "The second arm adds 0."
-    [1] replace { $$a * $$b } => { $a * $b + 0 }  (changed -1 +1)
+    [1] replace { $$a * $$b } => { $a * $b + 0 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

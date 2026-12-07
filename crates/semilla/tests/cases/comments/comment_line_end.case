@@ -69,12 +69,12 @@ step "Raise the tax to 20 percent and multiply the parts."
   in fn price
     [1] replace { x / 10 } => { x / 5 }
         src/lib.rs:2 -> 2 fn price
-        -    2  let tax = [-x / 10-]; // ten percent
-        +    2  let tax = {+x / 5+}; // ten percent
+        -    2  let tax = x / «10»; // ten percent
+        +    2  let tax = x / «5»; // ten percent
     [2] replace { add } => { mul }
         src/lib.rs:3-6 -> 3-6 fn price
-        -    3  let sum = [-add-]( // the first line
-        +    3  let sum = {+mul+}( // the first line
+        -    3  let sum = «add»( // the first line
+        +    3  let sum = «mul»( // the first line
              4      x, // a middle line
              5      y,
 === command semilla verify

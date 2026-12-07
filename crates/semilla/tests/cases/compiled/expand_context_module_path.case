@@ -55,8 +55,8 @@ step "Rename the module north to south."
 step "Rename the module north to south."
   [1] rename north => south
       src/lib.rs:5-9 mod north -> src/lib.rs:5-9 mod south
-      -    5  pub mod [-north-] {
-      +    5  pub mod {+south+} {
+      -    5  pub mod «north» {
+      +    5  pub mod «south» {
            6      pub fn label() -> (u32, &'static str) {
            7          tag!(1)
 === command semilla verify

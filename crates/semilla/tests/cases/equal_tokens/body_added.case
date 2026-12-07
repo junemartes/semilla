@@ -44,15 +44,14 @@ flags: none
 
 contents:
 step "The gross price gets a default body."
-  [1] add { { let tax = 2; self.net() + tax } }  (changed -1 +4)
+  [1] add { { let tax = 2; self.net() + tax } }  (changed -0 +4)
 
 step "The gross price gets a default body."
   in fn gross
     [1] add { { let tax = 2; self.net() + tax } }
         src/lib.rs:3 -> 3-6 trait Price > fn gross
-        -    3  fn gross(&self) -> u32[-;-]
-        +    3  fn gross(&self) -> u32 {+{+}
-        +    4      let tax = 2;
+        +    3  fn gross(&self) -> u32 «{»
+        +    4      «let tax = 2»;
         +    5      self.net() + tax
         +    6  }
 === command semilla verify
@@ -67,7 +66,7 @@ step 0  "the change"
   flags: none
   contents:
   step "The gross price gets a default body."
-    [1] add { { let tax = 2; self.net() + tax } }  (changed -1 +4)
+    [1] add { { let tax = 2; self.net() + tax } }  (changed -0 +4)
   remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

@@ -52,8 +52,8 @@ step "Compute the part in a move closure before the write of b."
       +    2  let part = move |x: u32| x.wrapping_mul(3) ^ b;
   [2] replace { a.wrapping_mul(3) ^ b } => { part(a) }
       src/lib.rs:3 -> 4 fn total
-      -    3  let s = [-a.wrapping_mul(3) ^ b-];
-      +    4  let s = {+part(a)+};
+      -    3  let s = a«.wrapping_mul(3») «^ b»;
+      +    4  let s = «part(»a);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

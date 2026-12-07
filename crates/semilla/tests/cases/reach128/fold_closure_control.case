@@ -103,18 +103,18 @@ step "The fn side adds 2. The callers name their local second."
 step "The fn side adds 2. The callers name their local second."
   [1] replace { x.wrapping_add(1) } => { x.wrapping_add(2) }
       src/lib.rs:8 -> 8 fn side
-      -    8  x.wrapping_add(1)
-      +    8  x.wrapping_add(2)
+      -    8  x.wrapping_add(«1»)
+      +    8  x.wrapping_add(«2»)
   [2] rename first => second
       src/lib.rs:26 -> 26 fn report
-      -   26  let [-first-] = items;
-      +   26  let {+second+} = items;
+      -   26  let «first» = items;
+      +   26  let «second» = items;
       src/lib.rs:27 -> 27 fn report
-      -   27  total([-first-])
-      +   27  total({+second+})
+      -   27  total(«first»)
+      +   27  total(«second»)
       src/lib.rs:31 -> 31 fn plain
-      -   31  let [-first-] = side(x);
-      +   31  let {+second+} = side(x);
+      -   31  let «first» = side(x);
+      +   31  let «second» = side(x);
       src/lib.rs:32 -> 32 fn plain
       -   32  first
       +   32  second

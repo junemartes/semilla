@@ -71,7 +71,7 @@ flags: none
 contents:
 step "Remove the lower limit of the price and raise the fee part."
   [1] remove { use core::cmp::max; }  (changed -1 +0)
-  [2] replace { max(min(x, 100), 1) } => { min(x, 100) }  (changed -1 +1)
+  [2] replace { max(min(x, 100), 1) } => { min(x, 100) }  (changed -1 +0)
   [3] replace { x / 10 } => { x / 5 }  (changed -1 +1)
 
 step "Remove the lower limit of the price and raise the fee part."
@@ -80,18 +80,18 @@ step "Remove the lower limit of the price and raise the fee part."
            2  pub fn price(x: u32) -> u32 {
            3      // The limit of the price.
            4      use core::cmp::min;
-      -    6      use core::cmp::max;
+      -old 6      use core::cmp::max;
            5      min(x, 100) + x / 10
-           6  }
+       new 6  }
   [2] replace { max(min(x, 100), 1) } => { min(x, 100) }
       src/lib.rs:7 -> 5 fn price
-      -    7  [-max(min(x, 100), 1)-] + x / 10
-      +    5  {+min(x, 100)+} + x / 10
+      -    7  «max(»min(x, 100)«, 1)» + x / 10
+           5  min(x, 100) + x / 10
   in fn part
     [3] replace { x / 10 } => { x / 5 }
         src/lib.rs:13 -> 11 fn fee > fn part
-        -   13  x / 10
-        +   11  x / 5
+        -   13  x / «10»
+        +   11  x / «5»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -105,7 +105,7 @@ step 0  "the change"
   contents:
   step "Remove the lower limit of the price and raise the fee part."
     [1] remove { use core::cmp::max; }  (changed -1 +0)
-    [2] replace { max(min(x, 100), 1) } => { min(x, 100) }  (changed -1 +1)
+    [2] replace { max(min(x, 100), 1) } => { min(x, 100) }  (changed -1 +0)
     [3] replace { x / 10 } => { x / 5 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

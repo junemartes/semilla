@@ -66,14 +66,14 @@ flags: none
 
 contents:
 step "The method a takes the tool by value."
-  [1] replace { &self } => { self }  (changed -1 +1)
+  [1] replace { &self } => { self }  (changed -1 +0)
 
 step "The method a takes the tool by value."
   in fn a
     [1] replace { &self } => { self }
         src/lib.rs:7 -> 7 impl Tool > fn a
-        -    7  pub fn a([-&self-]) -> u32 {
-        +    7  pub fn a({+self+}) -> u32 {
+        -old 7  pub fn a(«&»self) -> u32 {
+         new 7  pub fn a(self) -> u32 {
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -86,7 +86,7 @@ step 0  "the change"
   flags: none
   contents:
   step "The method a takes the tool by value."
-    [1] replace { &self } => { self }  (changed -1 +1)
+    [1] replace { &self } => { self }  (changed -1 +0)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

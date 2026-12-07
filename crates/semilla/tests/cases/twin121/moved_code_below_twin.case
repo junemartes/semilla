@@ -68,13 +68,13 @@ flags: none
 
 contents:
 step "Give the first part of the word a name."
-  [1] move { x.wrapping_mul(3).wrapping_add(7) } => { helper(x) } to fn helper after { …  (new 2, changed -1 +2)
+  [1] move { x.wrapping_mul(3).wrapping_add(7) } => { helper(x) } to fn helper after { …  (new 2, changed -0 +1)
 
 step "Give the first part of the word a name."
   [1] move { x.wrapping_mul(3).wrapping_add(7) } => { helper(x) }
       to fn helper after { pub fn fwd(x: u32) -> u32 { let y = x.wrapping_mul(3) … } }
       src/lib.rs:12 -> 12 mod word > fn fwd
-      +   12  let y = {+helper(x)+};
+      +   12  let y = «helper(x)»;
       + src/lib.rs:16-18 mod word > fn helper
       +   16  pub fn helper(x: u32) -> u32 {
              … changed on the way, from src/lib.rs:12 mod word > fn fwd …
@@ -94,7 +94,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Give the first part of the word a name."
-    [1] move { x.wrapping_mul(3).wrapping_add(7) } => { helper(x) } to fn helper after { …  (new 2, changed -1 +2)
+    [1] move { x.wrapping_mul(3).wrapping_add(7) } => { helper(x) } to fn helper after { …  (new 2, changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

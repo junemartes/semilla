@@ -115,13 +115,13 @@ step "Change the factor of the price and the tax."
   in fn price
     [1] replace { 2 } => { 3 }
         src/lib.rs:32 -> 32 fn price
-        -   32  n * [-2-]
-        +   32  n * {+3+}
+        -   32  n * «2»
+        +   32  n * «3»
   in fn tax
     [2] replace { 1 } => { 2 }
         src/lib.rs:37 -> 37 fn tax
-        -   37  n + [-1-]
-        +   37  n + {+2+}
+        -   37  n + «1»
+        +   37  n + «2»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

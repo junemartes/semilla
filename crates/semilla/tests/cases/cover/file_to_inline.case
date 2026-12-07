@@ -76,8 +76,8 @@ step "The module list moves from its file into an inline module."
 step "The module list moves from its file into an inline module."
   [1] file "src/list.rs" => mod list { }
       src/lib.rs:3 -> 3-18 mod list
-      -    3  pub mod list[-;-]
-      +    3  pub mod list {+{+}
+      -    3  pub mod list«;»
+      +    3  pub mod list «{»
       +   18  }
       moved src/list.rs:1 doc `//! Tools for lists.` -> src/lib.rs:4 mod list
            4  //! Tools for lists.

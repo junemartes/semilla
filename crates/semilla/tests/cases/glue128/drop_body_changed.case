@@ -61,8 +61,8 @@ step "The drop of Noisy prints a new word."
 step "The drop of Noisy prints a new word."
   [1] replace { "one" } => { "two" }
       src/lib.rs:7 -> 7 impl Drop for Noisy > fn drop
-      -    7  println!([-"one"-]);
-      +    7  println!({+"two"+});
+      -    7  println!(«"one"»);
+      +    7  println!(«"two"»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

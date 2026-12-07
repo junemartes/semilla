@@ -58,18 +58,19 @@ flags: none
 contents:
 step "Check other values."
   [1] replace { 22 } => { 25 }  (changed -1 +1)
-  [2] replace { 23 } => { 7 }  (shows -1 +1)
+  [2] replace { 23 } => { 7 }  (changed -1 +1)
 
 step "Check other values."
   in fn adds
     [1] replace { 22 } => { 25 }
         src/lib.rs:9 -> 9 mod tests > fn adds
-        -    9 [1][2]  assert_eq!(super::add(1, [-22-]), 23);
-        +    9 [1][2]  assert_eq!(super::add(1, {+25+}), 7);
+        -    9 [1][2]  assert_eq!(super::add(1, «22»), 23);
+        +    9 [1][2]  assert_eq!(super::add(1, «25»), 7);
   in fn adds
     [2] replace { 23 } => { 7 }
-        -    9 [1][2]  assert_eq!(super::add(1, 22), [-23-]);
-        +    9 [1][2]  assert_eq!(super::add(1, 25), {+7+});
+        src/lib.rs:9 -> 9
+        -    9 [1][2]  assert_eq!(super::add(1, 22), «23»);
+        +    9 [1][2]  assert_eq!(super::add(1, 25), «7»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -83,7 +84,7 @@ step 0  "the change"
   contents:
   step "Check other values."
     [1] replace { 22 } => { 25 }  (changed -1 +1)
-    [2] replace { 23 } => { 7 }  (shows -1 +1)
+    [2] replace { 23 } => { 7 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

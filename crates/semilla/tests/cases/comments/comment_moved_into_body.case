@@ -46,16 +46,16 @@ flags: none
 contents:
 step "Raise the tax to 20 percent; the note goes into the body."
   [1] move comment "The tax is 10 percent." to before { x + x / 10 }  (no own lines)
-  [2] replace { x / 10 } => { x / 5 }  (changed -2 +2)
+  [2] replace { x / 10 } => { x / 5 }  (changed -1 +1)
 
 step "Raise the tax to 20 percent; the note goes into the body."
   [1] move comment "The tax is 10 percent." to before { x + x / 10 }
   [2] replace { x / 10 } => { x / 5 }
       src/lib.rs:1-4 -> 1-4 fn price
            1  pub fn price(x: u32) -> u32 {
-      -    3      x + [-x / 10-]
+      -    3      x + x / «10»
            2      // The tax is 10 percent.
-      +    3      x + {+x / 5+}
+      +    3      x + x / «5»
            4  }
 === command semilla verify
 exit: 0
@@ -70,7 +70,7 @@ step 0  "the change"
   contents:
   step "Raise the tax to 20 percent; the note goes into the body."
     [1] move comment "The tax is 10 percent." to before { x + x / 10 }  (no own lines)
-    [2] replace { x / 10 } => { x / 5 }  (changed -2 +2)
+    [2] replace { x / 10 } => { x / 5 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no code: no pair of the statement is in Rust code

@@ -57,7 +57,7 @@ step "The dog has a name of its own."
   [1] add fn name  (new 3)
 
 step "The dog has a name of its own."
-  in impl {  Speak for Dog  }
+  in impl { Speak for Dog }
     [1] add fn name
         ! warning (open): the added fn name is 75 % similar to the removed fn name at old src/lib.rs:2
         + src/lib.rs:10-12 impl Speak for Dog > fn name

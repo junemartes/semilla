@@ -81,7 +81,7 @@ step "Take Vec from alloc in store, raise BASE to 2, and give one more in size."
   [1] add { extern crate alloc; }  (new 1)
   [2] replace { pub use std::vec::Vec; } => { pub use alloc::{vec, vec::Vec}; }  (changed -1 +1)
   [3] replace { 1 } => { 2 }  (changed -1 +1)
-  [4] wrap { v.len() } => { … + 1 }  (changed -1 +1)
+  [4] wrap { v.len() } => { … + 1 }  (changed -0 +1)
 
 step "Take Vec from alloc in store, raise BASE to 2, and give one more in size."
   [1] add { extern crate alloc; }
@@ -90,17 +90,17 @@ step "Take Vec from alloc in store, raise BASE to 2, and give one more in size."
   in mod store
     [2] replace { pub use std::vec::Vec; } => { pub use alloc::{vec, vec::Vec}; }
         src/lib.rs:2 -> 4 mod store
-        -    2  pub use std::vec::Vec;
-        +    4  pub use alloc::{vec, vec::Vec};
+        -    2  pub use «std»::vec::Vec;
+        +    4  pub use «alloc»::«{»vec«, vec»::Vec«}»;
     in const BASE
       [3] replace { 1 } => { 2 }
           src/lib.rs:4 -> 6 mod store > const BASE
-          -    4  pub const BASE: u32 = [-1-];
-          +    6  pub const BASE: u32 = {+2+};
+          -    4  pub const BASE: u32 = «1»;
+          +    6  pub const BASE: u32 = «2»;
     in fn size
       [4] wrap { v.len() } => { … + 1 }
           src/lib.rs:7 -> 9 mod store > fn size
-          +    9  v.len() {++ 1+}
+          +    9  v.len() «+ 1»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -116,7 +116,7 @@ step 0  "the change"
     [1] add { extern crate alloc; }  (new 1)
     [2] replace { pub use std::vec::Vec; } => { pub use alloc::{vec, vec::Vec}; }  (changed -1 +1)
     [3] replace { 1 } => { 2 }  (changed -1 +1)
-    [4] wrap { v.len() } => { … + 1 }  (changed -1 +1)
+    [4] wrap { v.len() } => { … + 1 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

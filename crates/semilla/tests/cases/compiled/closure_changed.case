@@ -49,8 +49,8 @@ step "Grow each value by the sum of the triples."
       +    2  let k: u32 = v.iter().map(|x| x.wrapping_mul(3)).sum();
   [2] replace { x.wrapping_add(1) } => { if *x > k { 0 } else { x.wrapping_add(k) } }
       src/lib.rs:2 -> 3 fn grow
-      -    2  v.iter().map(|x| [-x.wrapping_add(1)-]).sum()
-      +    3  v.iter().map(|x| {+if *x > k { 0 } else { x.wrapping_add(k) }+}).sum()
+      -    2  v.iter().map(|x| x.wrapping_add(«1»)).sum()
+      +    3  v.iter().map(|x| «if *»x «> k { 0 } else { x».wrapping_add(«k») «}»).sum()
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -70,13 +70,13 @@ flags: none
 
 contents:
 step "Busy is the first mode."
-  [1] move { Busy } to before { Idle }  (moved 1)
+  [1] move { Busy } to before { Idle }  (changed -1 +1, moved 1)
 
 step "Busy is the first mode."
   [1] move { Busy } to before { Idle }
       moved src/lib.rs:1 enum Mode -> src/lib.rs:1 enum Mode
-      +    1  pub enum Mode { Busy{+,+} Idle, Done }
-      -    1  pub enum Mode { Idle, Busy[-,-] Done }
+      -    1  pub enum Mode { Idle, Busy«,» Done }
+      +    1  pub enum Mode { Busy«,» Idle, Done }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -89,7 +89,7 @@ step 0  "the change"
   flags: none
   contents:
   step "Busy is the first mode."
-    [1] move { Busy } to before { Idle }  (moved 1)
+    [1] move { Busy } to before { Idle }  (changed -1 +1, moved 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
