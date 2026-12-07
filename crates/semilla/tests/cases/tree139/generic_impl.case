@@ -85,7 +85,7 @@ step "Give three copies."
         src/lib.rs:9 -> 9 impl Holder<T> > fn twice
         -    9  (self.0, self.0)
         +    9  (self.0, self.0, self.0)
-        note: pasted code: statement 2 (intent line 4): the new side writes 8 of its 13 tokens again from its old side (61 %); the longest run (8 tokens, old line 9, new src/lib.rs:9) is `self.0, self.0)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
+        note: pasted code: statement 2 (intent line 4): the new side writes 8 of its 13 tokens again from its old side (61 %); the longest run (8 tokens, old line 9, new src/lib.rs:9) is `self.0, self.0)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

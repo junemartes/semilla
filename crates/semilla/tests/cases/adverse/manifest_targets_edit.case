@@ -87,7 +87,7 @@ step "Change the values in the check target and in the tool target."
         checks/list_checks.rs:3 -> 3 fn first
         -    3  assert_eq!(depot::list::first(&[1]), 1);
         +    3  assert_eq!(depot::list::first(&[2]), 2);
-        note: pasted code: statement 1 (intent line 2): the new side writes 16 of its 20 tokens again from its old side (80 %); the longest run (13 tokens, old line 3, new checks/list_checks.rs:3) is `assert_eq!(depot::list::first(& …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
+        note: pasted code: statement 1 (intent line 2): the new side writes 16 of its 20 tokens again from its old side (80 %); the longest run (13 tokens, old line 3, new checks/list_checks.rs:3) is `assert_eq!(depot::list::first(& …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
   file "cmd/tool.rs"
     [2] replace { let n = 1; } => { let n = 2; }
         cmd/tool.rs:2 -> 2 fn main

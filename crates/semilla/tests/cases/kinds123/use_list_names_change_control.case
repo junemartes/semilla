@@ -65,7 +65,7 @@ step "Import only `min`, and call `max` by its full path."
       src/lib.rs:8 -> 8 fn top
       -    8  max(n, 4)
       +    8  core::cmp::max(n, 4)
-      note: pasted code: statement 2 (intent line 5): the new side writes 6 of its 12 tokens again from its old side (50 %); the longest run (6 tokens, old line 8, new src/lib.rs:8) is `max(n, 4)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
+      note: pasted code: statement 2 (intent line 5): the new side writes 6 of its 12 tokens again from its old side (50 %); the longest run (6 tokens, old line 8, new src/lib.rs:8) is `max(n, 4)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

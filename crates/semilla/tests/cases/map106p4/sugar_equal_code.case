@@ -79,7 +79,7 @@ step "Use other forms of the same code."
         -    6  a.wrapping_mul(2).wrapping_add(b)
         +    6  let twice = a.wrapping_mul(2);
         +    7  twice.wrapping_add(b)
-        note: pasted code: statement 2 (intent line 4): the new side writes 11 of its 16 tokens again from its old side (68 %); the longest run (6 tokens, old line 6, new src/lib.rs:6) is `a.wrapping_mul(2)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
+        note: pasted code: statement 2 (intent line 4): the new side writes 11 of its 16 tokens again from its old side (68 %); the longest run (6 tokens, old line 6, new src/lib.rs:6) is `a.wrapping_mul(2)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
   [3] wrap { items.first() } => { { … } }
       + src/lib.rs:11-13 fn first
       +   11  {

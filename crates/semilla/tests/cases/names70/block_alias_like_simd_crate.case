@@ -232,7 +232,7 @@ step "Add a first block to the bits and read the first block."
         -   32  self.data.len() * SimdBlock::USIZE_COUNT
         +   41  let count = self.data.len();
         +   42  count * SimdBlock::USIZE_COUNT
-        note: pasted code: statement 5 (intent line 9): the new side writes 12 of its 17 tokens again from its old side (70 %); the longest run (7 tokens, old line 32, new src/lib.rs:41) is `self.data.len()`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
+        note: pasted code: statement 5 (intent line 9): the new side writes 12 of its 17 tokens again from its old side (70 %); the longest run (7 tokens, old line 32, new src/lib.rs:41) is `self.data.len()`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

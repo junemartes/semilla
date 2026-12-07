@@ -88,7 +88,7 @@ step "Add one to the line of the call, and explain the value."
       depot/src/lib.rs:5 -> 5 fn here
       -    5  let line = Span::call_site().line() as u32;
       +    5  let line = Span::call_site().line() as u32 + 1;
-      note: pasted code: statement 1 (intent line 2): the new side writes 12 of its 14 tokens again from its old side (85 %); the longest run (12 tokens, old line 5, new depot/src/lib.rs:5) is `Span::call_site().line() as u32`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
+      note: pasted code: statement 1 (intent line 2): the new side writes 12 of its 14 tokens again from its old side (85 %); the longest run (12 tokens, old line 5, new depot/src/lib.rs:5) is `Span::call_site().line() as u32`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
   [2] add comment "// The line of the call is in its value." before { pub fn one … }
 === command semilla verify
 exit: 0

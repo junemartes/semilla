@@ -45,7 +45,7 @@ step "Sort the names of the import, and raise the limit."
 
 step "Sort the names of the import, and raise the limit."
   [1] rewrite { core::option::Option::{$a, $b} } => { core::option::Option::{$b, $a} }
-      note: pasted code: statement 1 (intent line 2): the new side writes 10 of its 12 tokens again from its old side (83 %); the longest run (10 tokens, old line 2, new src/lib.rs:2) is `core::option::Option::{`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
+      note: pasted code: statement 1 (intent line 2): the new side writes 10 of its 12 tokens again from its old side (83 %); the longest run (10 tokens, old line 2, new src/lib.rs:2) is `core::option::Option::{`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; `refine` writes the better form when the check accepts it
   [2] replace { n > 1 } => { n > 2 }
       src/lib.rs:3 -> 3 fn pick
       -    3  if n > 1 { Some(n) } else { None }
