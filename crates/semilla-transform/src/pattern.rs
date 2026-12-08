@@ -43,6 +43,7 @@ type Walked = Vec<(Elem, (usize, usize))>;
 /// A parsed pattern.
 #[derive(Clone, Debug)]
 pub(crate) struct Pattern {
+    pub(crate) conditions: Vec<crate::conditions::Condition>,
     pub(crate) elems: Vec<Elem>,
     /// The plain comments of the pattern, with their spaces cut to one.
     pub(crate) comments: Vec<String>,
@@ -109,7 +110,12 @@ impl Pattern {
         let comments = src.tokens.comments.iter().map(|comment| Pattern::normal(&comment.text)).collect();
         let top = src.tokens.toks.len().checked_sub(1).filter(|last| src.tokens.toks[*last].text == ";");
         let stmt = top.is_some_and(|last| Pattern::depth(&src, last) == 0);
-        Ok(Pattern { elems, comments, stmt })
+        Ok(Pattern {
+            elems,
+            comments,
+            stmt,
+            conditions: Vec::new(),
+        })
     }
 
     /// The text of a statement side that the parser reads back as `code`: `$$` for each `$`
@@ -409,7 +415,9 @@ impl<'a> Matcher<'a> {
             }
             Elem::Hole(name, kind) => self.bind(k, at, binds, (name, self.src.hole_ends(at, *kind, self.limit))),
             Elem::Run(name) if name.starts_with(MARK) => self.bind(k, at, binds, (name, vec![at])),
-            Elem::Run(name) if self.free[k + 1] => self.bind_run(k, at, binds, name),
+            Elem::Run(name) if self.free[k + 1] && !self.pattern.conditions.iter().any(|condition| condition.name == *name) => {
+                self.bind_run(k, at, binds, name)
+            }
             Elem::Run(name) => self.bind(k, at, binds, (name, self.run_ends_of(k, at, name))),
         }
     }
@@ -443,7 +451,8 @@ impl<'a> Matcher<'a> {
                 hi: end,
                 again,
             });
-            let found = self.go(k + 1, end, binds);
+            let allowed = self.pattern.conditions.iter().all(|condition| condition.allows(name, self.src, at, end));
+            let found = allowed.then(|| self.go(k + 1, end, binds)).flatten();
             if found.is_none() {
                 binds.pop();
             }

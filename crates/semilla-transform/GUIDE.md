@@ -148,3 +148,52 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 ## How to read `check`
 - `statement 6 … add: FALSE: the node of new line 40 is at a wrong place: …`; "no effect at": a site is gone. "fits N sites": add tokens or narrow the scope. "DIFFERS": the result is not the new tree.
   "the run is split at new line N": a new node lies inside the moved run there; move each part.
+
+## Conditions and shared bindings
+
+A `where` clause selects sites by the token text of a named hole in OLD. It follows NEW,
+comes before `except` and inner statements, and works on `replace` and `rewrite`:
+
+```text
+rewrite { super::$name } => { $name } where $name in { Names, Made }
+replace { $receiver.go(1) } => { $receiver.go(2) } where $receiver == { self.cache }
+rewrite { $receiver.go(1) } => { $receiver.go(2) } where $receiver != { self.cache }
+rewrite { $receiver.go(1) } => { $receiver.go(2) } where $receiver not in { a, b }
+```
+
+Join conditions with `and`. A value is literal Rust tokens, with no hole. Equality and
+inequality take one value in braces. Membership takes comma-separated values; a comma
+inside brackets belongs to its value (`where $range in { (a, b), (b, c) }`). Spaces and
+plain comments do not count in a value. A condition on a run `$..args` names it as `$args`.
+Every condition must name a hole in OLD. An empty set and a pattern with no selected site
+are errors. A `replace` still needs exactly one selected site. A `rewrite` still changes
+every selected site in its scope. The rest of the diff still needs statements.
+
+A condition does not turn a hole into changed code. For example,
+`rewrite { $name() } => { checked() } where $name in { read, write }` hides a removal in
+`$name` and is refused. Write the changed names explicitly in separate statements.
+
+A `bind` block shares the values of named holes from exactly one old-tree site:
+
+```text
+bind { let chosen = $key; } {
+    rewrite { cache.get($key) } => { cache.lookup($key) }
+    rewrite { cache.put($key, $value) } => { cache.insert($key, $value) }
+}
+```
+
+Each `$key` in an enclosed search must match the captured token text. Each local match
+keeps its own source range: a binding does not copy the code from the capture site.
+Other holes, such as `$value`, remain local to each statement. A shared hole on NEW must
+also have a local binding on OLD, as before. Bindings do not substitute item names,
+file paths, comments, or strings in the intent.
+
+The capture pattern can have a `where` clause. It must have a named hole and exactly one
+site, even when two sites have the same values. A bind does not narrow the search scope,
+make an edit, or cover any change. Its body must not be empty. Nested bindings can add
+names but cannot redeclare an outer name. The names stop at the end of their block.
+Statement order does not change their values: each capture reads the old tree.
+
+These are syntax bindings. Equal names do not prove equal symbol resolution. There are
+no control-flow, type, or mutation conditions. Use a binding when its relationship helps
+the reader; keep a literal name when the capture adds no useful information.

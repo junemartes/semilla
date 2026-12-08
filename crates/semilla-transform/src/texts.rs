@@ -308,6 +308,7 @@ impl Eval<'_> {
         if let ([_], [(k, (lo, hi))]) = (hits.as_slice(), docs.as_slice()) {
             // The doc lines are tokens of their item: they move as `move { /// … }` moves them.
             let old = Block {
+                conditions: Box::default(),
                 text: format!("{}\n", &self.old_src(&ctx[*k]).tokens.text[*lo..*hi]),
                 line,
             };
@@ -370,6 +371,7 @@ impl Eval<'_> {
         }
         text.push_str(&old[at_byte..hi]);
         let new = Block {
+            conditions: Box::default(),
             text: format!("{text}\n"),
             line,
         };

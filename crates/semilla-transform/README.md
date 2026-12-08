@@ -12,6 +12,7 @@ for the writer.
 ```
 file    := entry*
 entry   := "step" STRING "{" entry* "}"
+         | "bind" CODE conditions? "{" entry* "}"
          | "file" STRING ("," STRING)* "{" entry* "}"
          | "file" STRING "=>" STRING ("{" entry* "}" | "changed")?      (a statement)
          | "folder" STRING "=>" STRING                                 (a statement)
@@ -21,11 +22,13 @@ TARGET  := KIND NAME | "impl" "{" HEADER "}"      KIND := fn struct enum union t
 SCOPED  := TARGET ("in" (TARGET | "file" STRING))*   (an `in TARGET {` on a later line than the name of `remove`, `replace`, `doc`, a copy, or an extract starts an entry)
 stmt    := "add" TARGET | "add" CODE place? inner? | "add" "comment" STRING place | "add" "file" STRING ("{" entry* "}")?
          | "remove" SCOPED | "remove" CODE | "remove" "file" STRING | "file" STRING "changed"
-         | "replace" SCOPED | "replace" CODE "=>" CODE inner? | "rewrite" CODE "=>" CODE except? inner?
+         | "replace" SCOPED | "replace" CODE "=>" CODE conditions? inner? | "rewrite" CODE "=>" CODE conditions? except? inner?
          | "move" CODE "to" ("file" STRING)? place inner? | "copy" SCOPED "to" NAME ("in" TARGET)* inner?
          | "move" (CODE | SCOPED) "to" SCOPED inner? | "move" CODE "to" "$" NAME inner? | "move" CODE "=>" CODE "to" SCOPED place? inner?
          | "inline" SCOPED "into" CODE inner? | "inline" "let" NAME | "doc" SCOPED | "wrap" CODE "=>" CODE inner?
          | "rename" NAME "=>" NAME | "comment" STRING "=>" STRING | "text" STRING "=>" STRING
+conditions := "where" condition ("and" condition)*
+condition := "$" NAME (("==" | "!=") CODE | ("in" | "not in") "{" VALUE ("," VALUE)* "}")
 except  := "except" "in" TARGET ("," "in" TARGET)*
 place   := "after" CODE | "before" CODE | "at" "start" | "at" "end"
 inner   := "{" entry* "}"
@@ -3151,3 +3154,29 @@ The decision of the user: `refine` always ends, in a time that the writer can pl
   does not accept it.
 - The command `convert --seconds N` keeps its bound of time for the converter, and the count
   of the run bounds it too.
+
+## Conditions on holes and shared bindings
+
+`replace` and `rewrite` accept `where $name == { VALUE }`, `!= { VALUE }`,
+`in { VALUE, VALUE }`, and `not in { VALUE, VALUE }`, joined by `and`. The clause is after
+NEW and before `except` and inner statements. A value is a literal token sequence; nested
+commas are part of a value. Conditions refer to named holes of OLD and compare token text.
+The matcher tests the condition before it accepts a binding, so a failed candidate does
+not hide a later valid candidate. A constrained run does not use a tail failure cached
+for a different start. The smallest-site and overlap rules still apply.
+
+`bind { PATTERN } [where …] { ENTRIES }` finds exactly one old-tree site in the current
+scope. Its named holes constrain the same names in the enclosed searches. Each local hole
+keeps its own token origins. The block keeps the outer search scope; it has no edits and
+covers no changed token. The result still has to equal the new tree. A binding is lexical,
+including in deferred file entries, and a nested block cannot shadow a shared name.
+Missing or ambiguous captures fail the block and the file. The review prints the capture
+and its conditions above the enclosed statements.
+
+The file prefilter reads the capture pattern and the patterns inside its body. In
+particular, an unchanged file can supply the capture or hold a site that a rewrite must
+change. Leaving such a file out would make an incomplete intent appear complete.
+
+See the [writer guide](GUIDE.md#conditions-and-shared-bindings) for examples and limits.
+The [real-intent evaluation](tests/dogfood/CONDITIONS.md) separates gains from the new forms
+from simplifications that the existing `rewrite` already expresses.

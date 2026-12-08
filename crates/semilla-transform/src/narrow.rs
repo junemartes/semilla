@@ -26,8 +26,8 @@ const NAME_WORDS: [&str; 6] = ["static", "macro", "variant", "field", "let", "re
 
 /// The words before a pattern on the tree: a site, an anchor, or an impl header. A NEW side
 /// after `=>` and a list of inner statements are no key: an inner statement has its own.
-const PATTERN_WORDS: [&str; 11] = [
-    "add", "remove", "replace", "rewrite", "move", "copy", "wrap", "into", "after", "before", "impl",
+const PATTERN_WORDS: [&str; 12] = [
+    "bind", "add", "remove", "replace", "rewrite", "move", "copy", "wrap", "into", "after", "before", "impl",
 ];
 
 /// One key: the names and the literal texts that a file must hold.
@@ -53,7 +53,7 @@ impl Narrow<'_> {
     /// The two trees with only the files that the check reads.
     pub(crate) fn files(&self) -> (Files, Files) {
         let src = Source::parse(self.text);
-        let keys = Narrow::keys(&src.tokens);
+        let keys = Narrow::keys(&src);
         let paths: BTreeSet<String> = src.tokens.toks.iter().filter_map(|tok| Narrow::string(&tok.text)).collect();
         let read = |path: &String| {
             let (old, new) = (self.old.texts.get(path), self.new.texts.get(path));
@@ -69,10 +69,12 @@ impl Narrow<'_> {
     /// The keys of the tokens of an intent file. The statements in a `file "P" { … }` entry
     /// (also `add file` and a new path) apply only in the files that it names, and inner
     /// statements apply inside the site of their statement or scope, so they give no key.
-    fn keys(tokens: &Tokens) -> BTreeSet<Key> {
+    fn keys(src: &Source) -> BTreeSet<Key> {
+        let tokens = &src.tokens;
+        let bindings = crate::conditions::Clause::binding_bodies(src);
         let toks = &tokens.toks;
         let scoped: Vec<(usize, usize)> = (0..toks.len())
-            .filter(|i| toks[*i].text == "{" && (Narrow::after_paths(tokens, *i) || Narrow::inner_list(tokens, *i)))
+            .filter(|i| toks[*i].text == "{" && (Narrow::after_paths(tokens, *i) || (Narrow::inner_list(tokens, *i) && !bindings.contains(i))))
             .map(|i| (i, tokens.tree_end[i]))
             .collect();
         let targets = Narrow::targets(tokens);

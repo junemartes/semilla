@@ -89,6 +89,7 @@ pub(crate) type Done = (Vec<Edit>, Vec<SiteLine>);
 
 /// The evaluation of an intent file.
 pub(crate) struct Eval<'a> {
+    pub(crate) shared: Vec<crate::conditions::Condition>,
     pub(crate) trees: &'a Trees,
     pub(crate) results: Vec<StmtResult>,
     pub(crate) edits: Vec<Edit>,
@@ -113,7 +114,7 @@ pub(crate) struct Eval<'a> {
     pub(crate) made: Vec<Place>,
     /// The `file` entries that name only new files: they run after each other entry, so the
     /// places that moves make are known.
-    deferred: Vec<(Vec<String>, usize, Vec<Entry>)>,
+    deferred: Vec<crate::bindings::Deferred>,
     /// The statement and the path of each `add file "PATH"` with no body whose file other
     /// statements also fill: it adds the rest of the file after each other statement (see
     /// `addfile`).
@@ -157,6 +158,7 @@ pub(crate) struct Gone {
 impl<'a> Eval<'a> {
     pub(crate) fn new(trees: &'a Trees) -> Eval<'a> {
         Eval {
+            shared: Vec::new(),
             trees,
             results: Vec::new(),
             edits: Vec::new(),
@@ -248,6 +250,7 @@ impl<'a> Eval<'a> {
 
     fn entry(&mut self, entry: &Entry, ctx: &[Place]) {
         match entry {
+            Entry::Bind { pattern, line, body, .. } => self.binding(pattern, *line, body, ctx),
             Entry::Files { paths, line, body, .. } => self.files(paths, *line, body),
             Entry::In { scope, line, body } => match self.narrow(&scope.within, ctx).and_then(|places| self.find_in(scope, &places)) {
                 Ok(places) => self.entries(body, &places),
@@ -266,7 +269,11 @@ impl<'a> Eval<'a> {
         let paths: Vec<String> = paths.iter().map(|path| self.trees.old_path(path).to_string()).collect();
         let paths = paths.as_slice();
         if paths.iter().all(|path| self.trees.added.contains(path)) {
-            self.deferred.push((paths.to_vec(), line, body.to_vec()));
+            self.deferred.push(crate::bindings::Deferred {
+                paths: paths.to_vec(),
+                body: body.to_vec(),
+                shared: self.shared.clone(),
+            });
             return;
         }
         let missing: Vec<&String> = paths.iter().filter(|path| self.file_place(path).is_none()).collect();
@@ -288,10 +295,8 @@ impl<'a> Eval<'a> {
     /// then the whole new files. A statement there names a moved node by its new place, and
     /// its anchors fit the moved text.
     pub(crate) fn run_deferred(&mut self) {
-        for (paths, _, body) in std::mem::take(&mut self.deferred) {
-            let made = self.made.iter().filter(|place| paths.contains(&place.new_file)).cloned();
-            let places: Vec<Place> = made.chain(paths.iter().filter_map(|path| self.file_place(path))).collect();
-            self.entries(&body, &places);
+        for entry in std::mem::take(&mut self.deferred) {
+            entry.run(self);
         }
     }
 
@@ -313,7 +318,7 @@ impl<'a> Eval<'a> {
 
     fn fail_entry(&mut self, entry: &Entry, message: &str) {
         match entry {
-            Entry::In { body, .. } | Entry::Step { body, .. } | Entry::Files { body, .. } => self.fail_all(body, message),
+            Entry::Bind { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } | Entry::Files { body, .. } => self.fail_all(body, message),
             Entry::Stmt(stmt) => self.record(stmt, Outcome::Fail(message.to_string())),
             Entry::Error { line, message } => self.errors.push(format!("intent line {line}: {message}")),
         }

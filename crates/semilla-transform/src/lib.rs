@@ -4,10 +4,13 @@
 
 mod addfile;
 mod addsite;
+mod bindings;
 mod carried;
 mod chain;
 mod check;
 mod coarse;
+mod conditionparse;
+mod conditions;
 mod convert;
 mod depth;
 mod docs;
@@ -305,3 +308,6 @@ mod tests_part49h;
 pub use keptforms::NOTE_TRIALS;
 pub use notes::{Note, NoteRule};
 pub use refinerun::{RefineRun, Refined};
+
+#[cfg(test)]
+mod tests_conditions;

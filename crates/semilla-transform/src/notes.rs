@@ -228,7 +228,7 @@ impl<'a> Notes<'a> {
                 let rust = paths.iter().any(|path| crate::check::FileDiff::is_rust(path));
                 (body.as_slice(), Within { rust, ..within })
             }
-            Entry::In { body, .. } => (body.as_slice(), within),
+            Entry::Bind { body, .. } | Entry::In { body, .. } => (body.as_slice(), within),
             Entry::Stmt(stmt) => {
                 let stated = Stated {
                     stmt,
