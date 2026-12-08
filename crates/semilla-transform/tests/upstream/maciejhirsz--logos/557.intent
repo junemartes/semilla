@@ -1,0 +1,9 @@
+step "Render Lexer as a non-exhaustive debug struct with source and extras fields and verify the formatted output." {
+    file "src/lexer.rs" {
+        replace { fmt.debug_map().entry(&"source", &self.source).entry(&"extras", &self.extras).finish() } => { fmt.debug_struct("Lexer").field("source", &self.source).field("extras", &self.extras).finish_non_exhaustive() }
+    }
+    file "tests/tests/simple.rs" {
+        replace { #[derive(Default)] } => { #[derive(Default, Debug)] }
+        add fn debug
+    }
+}

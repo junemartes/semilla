@@ -1,0 +1,6 @@
+step "Put the editor and its tempfile dependency behind a default-enabled Cargo feature" {
+    file "Cargo.toml" changed "[dependencies]\nconsole = \"0.14.1\"\nlazy_static = \"1\"\ntempfile = \"3\"\n" => "[features]\ndefault = [\"editor\"]\neditor = [\"tempfile\"]\n\n[dependencies]\nconsole = \"0.14.1\"\nlazy_static = \"1\"\ntempfile = { version = \"3\", optional = true }\n"
+    file "src/lib.rs" {
+        add { #[cfg(feature = "editor")] }
+    }
+}

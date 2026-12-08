@@ -2,9 +2,8 @@
 //!
 //! The test runs the list `tests/dogfood/list.tsv` with the runner of the library
 //! ([`SetList::run`]), the same runner as the command `spike-transform set`. Each row must pass:
-//! the check accepts the file, each pair that is not kept names a statement, the three origin
-//! properties hold, and the full map is full. The test prints the result line of each row, with no digest of the
-//! review texts (`view=off`). See `tests/dogfood/README.md`.
+//! the check accepts the file with no open warnings and all six review properties hold. The test
+//! prints the result line of each row, with no digest of the review texts (`view=off`). See `tests/dogfood/README.md`.
 //!
 //! - `SEMILLA_DOGFOOD_GIT_DIR`: the git folder. Else the `.git` folder of the workspace root.
 //! - `SEMILLA_DOGFOOD=required`: a missing commit is a failure. Else each row with no commits
@@ -34,7 +33,7 @@ fn each_pull_request_of_the_set_is_accepted_on_its_two_trees() {
         split: None,
         view: false,
         timeout: LIMIT,
-        warnings: semilla_transform::Warnings::Allow,
+        warnings: semilla_transform::Warnings::Deny,
         measure: false,
     };
     // The lines go to the standard error stream, also when the test passes: the test harness
@@ -50,7 +49,7 @@ fn each_pull_request_of_the_set_is_accepted_on_its_two_trees() {
     });
     std::panic::set_hook(hook);
     assert!(!results.is_empty(), "the list has no row to check");
-    let failures: Vec<&str> = results
+    let failures: Vec<_> = results
         .iter()
         .filter(|result| !result.passed)
         .map(|result| result.reason.as_str())

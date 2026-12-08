@@ -1,0 +1,15 @@
+step "Find the upper UTF-8 byte boundary by counting characters from the low endpoint, and test a span containing a multibyte identifier." {
+    file "src/fallback.rs" {
+        replace {         let hi = (span.hi - self.span.lo) as usize;
+                self.source_text[lo..hi].to_owned() } => {         let trunc_lo = &self.source_text[lo..];
+                let char_len = (span.hi - span.lo) as usize;
+                let source_text = match trunc_lo.char_indices().nth(char_len) {
+                    Some((offset, _ch)) => &trunc_lo[..offset],
+                    None => trunc_lo,
+                };
+                source_text.to_owned() }
+    }
+    file "tests/test.rs" {
+        add fn source_text
+    }
+}

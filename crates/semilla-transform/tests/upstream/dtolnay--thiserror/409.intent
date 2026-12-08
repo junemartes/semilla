@@ -1,0 +1,8 @@
+step "Gate tests that require std so that the test suite also builds without that feature" {
+    file "tests/test_expr.rs" {
+        add { #[cfg(feature = "std")] }
+    }
+    file "tests/test_path.rs" {
+        add { #![cfg(feature = "std")] }
+    }
+}

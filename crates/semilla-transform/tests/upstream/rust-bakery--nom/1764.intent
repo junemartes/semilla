@@ -1,0 +1,3 @@
+step "Give the whitespace-wrapper recipe a callable parser result and explicit input, output and error types so the example compiles." {
+    file "doc/nom_recipes.md" changed "fn ws<'a, F, O, E: ParseError<&'a str>>(inner: F) -> impl Parser<&'a str>\n  where\n  F: Parser<&'a str>,\n{\n  delimited(\n    multispace0,\n    inner,\n    multispace0\n  )\n" => "pub fn ws<'a, O, E: ParseError<&'a str>, F>(\n    inner: F,\n) -> impl FnMut(&'a str) -> IResult<&'a str, O, E>\nwhere\n    F: Parser<&'a str, O, E>,\n{\n    delimited(multispace0, inner, multispace0)\n"
+}

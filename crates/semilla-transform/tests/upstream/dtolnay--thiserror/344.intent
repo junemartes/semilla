@@ -1,0 +1,5 @@
+step "Distinguish a named argument assignment from equality in the fallback parser for incomplete format arguments." {
+    file "impl/src/fmt.rs" {
+        replace { input.peek3(Token![=]) } => { input.peek3(Token![=]) && !input.peek3(Token![==]) }
+    }
+}

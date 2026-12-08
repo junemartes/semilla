@@ -70,6 +70,29 @@ jobs:
       - name: Build
         run: cargo build --workspace --locked
 
+      - name: Validate the upstream PR catalog
+        run: python3 scripts/upstream-cases.py --check-list
+
+      - name: Review the intent of this pull request
+        if: github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SEMILLA_TRANSFORM_BIN: ${{ github.workspace }}/target/debug/spike-transform
+        run: scripts/dogfood-review.sh HEAD^1 HEAD "crates/semilla-transform/tests/dogfood/$PR_NUMBER.intent"
+
+      - name: Check that merged PR intents join the dogfood set
+        if: github.event_name == 'pull_request'
+        run: |
+          folder=crates/semilla-transform/tests/dogfood
+          git ls-tree --name-only "HEAD^1:$folder" > "$RUNNER_TEMP/base-intents"
+          awk -F '\t' '
+            FILENAME == ARGV[1] { if ($1 ~ /^[0-9]+$/ && $5 == $1 ".intent") registered[$5] = 1; next }
+            /^[0-9]+\.intent$/ && !($0 in registered) {
+              print "Register merged intent " $0 " with scripts/dogfood-add.sh"; missing = 1
+            }
+            END { exit missing }
+          ' "$folder/list.tsv" "$RUNNER_TEMP/base-intents"
+
       # SEMILLA_MIR_DRIVER is not set: the tests use the driver that the build made.
       # SEMILLA_DOGFOOD=required: the dogfood set fails when the history is not there.
       - name: Test

@@ -1,0 +1,5 @@
+step "Expose mutable access to Bytes, cloning the data first when the current backing storage cannot be mutated." {
+    file "src/bytes.rs" {
+        add fn to_mut
+    }
+}

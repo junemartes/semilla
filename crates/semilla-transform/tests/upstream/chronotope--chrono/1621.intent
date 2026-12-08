@@ -1,0 +1,6 @@
+step "Apply formatter width, alignment and fill when displaying a weekday." {
+    file "src/weekday.rs" {
+        in fn fmt { replace { write_str } => { pad } }
+        add fn test_formatting_alignment
+    }
+}

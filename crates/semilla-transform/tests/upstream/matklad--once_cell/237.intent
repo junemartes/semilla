@@ -1,0 +1,9 @@
+step "Allow OnceCell to derive Send from its fields by removing the unused waiter marker and the manual unsafe implementation." {
+    file "src/imp_std.rs" {
+        remove { marker::PhantomData }
+        remove { _marker: PhantomData<*mut Waiter>, }
+        remove impl { Send for OnceCell<T> }
+        in fn new { remove { _marker: PhantomData, } }
+        in fn with_value { remove { _marker: PhantomData, } }
+    }
+}

@@ -1,0 +1,8 @@
+step "Inline the private raw identifier constructor into the public constructor and call it directly from the parser." {
+    file "src/lib.rs" {
+        inline fn _new_raw into { Ident::_new_raw(string, span) }
+    }
+    file "src/parse.rs" {
+        replace { crate::Ident::_new_raw } => { crate::Ident::new_raw }
+    }
+}

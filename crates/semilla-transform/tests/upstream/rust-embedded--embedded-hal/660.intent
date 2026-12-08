@@ -1,0 +1,10 @@
+step "Write every byte through the nonblocking serial writer and propagate a failed write as a formatting error." {
+    file "embedded-hal-nb/src/serial.rs" {
+        in fn write_str { replace { let _ = s
+            .bytes()
+            .map(|c| nb::block!(self.write(Word::from(c))))
+            .next_back(); } => { for c in s.bytes() {
+            nb::block!(self.write(Word::from(c))).map_err(|_| core::fmt::Error)?;
+        } } }
+    }
+}

@@ -1,0 +1,9 @@
+step "Seal AsDisplay to references to Display values and the supported path types." {
+    file "src/display.rs" {
+        replace { pub trait AsDisplay<'a> } => { pub trait AsDisplay<'a>: Sealed }
+        add trait Sealed
+        add impl { Sealed for &T }
+        add impl { Sealed for Path }
+        add impl { Sealed for PathBuf }
+    }
+}

@@ -1,0 +1,5 @@
+step "Allow callers to clone a structured logging Value" {
+    file "src/kv/value.rs" {
+        add { #[derive(Clone)] }
+    }
+}

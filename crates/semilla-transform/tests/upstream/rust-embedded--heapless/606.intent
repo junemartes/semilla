@@ -1,0 +1,6 @@
+step "Apply C layout to the pool's internal UnionNode representation and record the fix in the changelog." {
+    file "CHANGELOG.md" changed "- Fixed clippy lints.\n\n" => "- Fixed clippy lints.\n- Fixed the memory layout of the internal `UnionNode<T>` type, fixing possible Undefined Behaviour.\n\n"
+    file "src/pool/treiber.rs" {
+        add { #[repr(C)] }
+    }
+}

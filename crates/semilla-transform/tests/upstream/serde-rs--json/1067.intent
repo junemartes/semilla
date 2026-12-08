@@ -1,0 +1,5 @@
+step "Expose the original number text when arbitrary precision is enabled." {
+    file "src/number.rs" {
+        add fn as_str in impl { Number }
+    }
+}

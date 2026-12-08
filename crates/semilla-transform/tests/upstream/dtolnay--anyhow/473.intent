@@ -1,0 +1,5 @@
+step "Exercise ensure’s fallback message when the operands’ Debug formatter emits only a newline." {
+    file "tests/test_ensure.rs" {
+        in fn test_whitespace { add struct Newline add impl { Debug for Newline } add { let test = || Ok(ensure!(Newline != Newline)); assert_err(test, "Condition failed: `Newline != Newline`"); } }
+    }
+}

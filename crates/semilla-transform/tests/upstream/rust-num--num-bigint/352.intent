@@ -1,0 +1,8 @@
+step "Infer digit types from explicitly typed bit masks and omit the redundant conversion when pushing a digit." {
+    file "src/bigint/bits.rs", "src/biguint.rs" {
+        rewrite { let bit_mask = (1 as BigDigit) << $shift; } => { let bit_mask: BigDigit = 1 << $shift; }
+    }
+    file "src/biguint/convert.rs" {
+        in fn from_inexact_bitwise_digits_le { replace { d as BigDigit } => { d } }
+    }
+}

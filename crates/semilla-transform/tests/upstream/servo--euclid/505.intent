@@ -1,0 +1,7 @@
+step "Implement Arbitrary manually for Angle so the feature builds without std and check optional features in CI." {
+    file ".github/workflows/main.yml" changed
+    file "src/angle.rs" {
+        remove { #[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))] }
+        add impl { arbitrary::Arbitrary<'a> for Angle<T> }
+    }
+}

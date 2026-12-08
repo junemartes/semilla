@@ -68,6 +68,40 @@ impl View<'_> {
             .collect()
     }
 
+    /// Lines entirely inside a carried run. The enclosing diff still prints a boundary line
+    /// when the code before or after the run on that line also changes.
+    pub(crate) fn whole_child_lines(&self, children: &[usize]) -> BTreeSet<(bool, String, usize)> {
+        let pairs = self.review.pairs;
+        let whole = |(old, run): (bool, &[At])| {
+            let (file, first) = run.first()?;
+            let (_, last) = run.last()?;
+            let (elements, source) = if old {
+                (&pairs.old_els[file], &pairs.map.old[file])
+            } else {
+                (&pairs.new_els[file], &pairs.map.new[file])
+            };
+            let start = elements.list[*first].start;
+            let end = elements.list[*last].end;
+            let text = &source.tokens.text;
+            let before = text[..start].rsplit('\n').next().unwrap_or_default();
+            let after = text[end..].split('\n').next().unwrap_or_default();
+            let first = source.tokens.line(start) + usize::from(!before.trim().is_empty());
+            let past = source.tokens.line(end.saturating_sub(1)) + usize::from(after.trim().is_empty());
+            let file = file.clone();
+            Some((first..past).map(move |line| (old, file.clone(), line)))
+        };
+        children
+            .iter()
+            .flat_map(|child| {
+                let record = &pairs.records[*child];
+                [(true, record.old.as_slice()), (false, record.new.as_slice())]
+                    .into_iter()
+                    .filter_map(whole)
+                    .flatten()
+            })
+            .collect()
+    }
+
     /// Prints each unit of `children` that the view did not print yet, as a moved unit. A unit
     /// of a different statement that carries it with no line of the text diff prints under that
     /// statement at its new place: the pair says in one line for each such statement where the

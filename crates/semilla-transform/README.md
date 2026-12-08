@@ -5,7 +5,7 @@ the one check "the transformations, applied to the old tree, give the new tree"?
 
 The agent gives the mapping of the two trees. All the rest is deterministic. The intent file
 is a certificate: the tool needs no search, no compile, and no name record. See `GUIDE.md`
-for the writer.
+for the writer. The [upstream PR corpus](tests/upstream/README.md) contains worked examples and replay instructions.
 
 ## The grammar
 
@@ -20,7 +20,8 @@ entry   := "step" STRING "{" entry* "}"
 TARGET  := KIND NAME | "impl" "{" HEADER "}"      KIND := fn struct enum union trait mod const static type macro
 SCOPED  := TARGET ("in" (TARGET | "file" STRING))*   (an `in TARGET {` on a later line than the name of `remove`, `replace`, `doc`, a copy, or an extract starts an entry)
 stmt    := "add" TARGET | "add" CODE place? inner? | "add" "comment" STRING place | "add" "file" STRING ("{" entry* "}")?
-         | "remove" SCOPED | "remove" CODE | "remove" "file" STRING | "file" STRING "changed"
+         | "remove" SCOPED | "remove" CODE | "remove" "file" STRING
+         | "file" STRING "changed" (STRING "=>" STRING | "key" STRING)?
          | "replace" SCOPED | "replace" CODE "=>" CODE inner? | "rewrite" CODE "=>" CODE except? inner?
          | "move" CODE "to" ("file" STRING)? place inner? | "copy" SCOPED "to" NAME ("in" TARGET)* inner?
          | "move" (CODE | SCOPED) "to" SCOPED inner? | "move" CODE "to" "$" NAME inner? | "move" CODE "=>" CODE "to" SCOPED place? inner?
@@ -35,6 +36,13 @@ CODE    := "{" Rust tokens with balanced brackets; `…` is the run `$..` "}"
 The file is lexed by the Rust lexer of `ra_ap_syntax`. An error in the file is an entry of its
 own with its line. A `//` comment inside `CODE` runs to the line end; when it takes a `}`, the
 error names the comment line.
+
+A `replace` can receive moved code in a named hole of its new side. For example,
+`replace { take($x) } => { both($x, $y) } { file "src/a.rs" { in fn old { move { default() } to $y } } }`
+keeps the original argument and imports the fallback from the old helper. Each moved
+hole has one source and one destination. The replacement and its inner moves describe
+one site. A named copy into a new impl is placed inside the statement that adds the impl
+or its file.
 
 ## The file is a mapping
 
@@ -115,6 +123,9 @@ equal by name, with the scope text to write, and "only plain comments differ" wi
   file of the new tree (it gets an empty old text), and the source can be a removed file.
 - **A copy** is an insertion of the old item's text with the new name, as a hole that holds
   only the edits of the copy's own inner statements: an edit of the old item stays there.
+  A named item can go to an existing or new file. For example, `copy fn parse in file
+  "src/a.rs" to parse in file "src/b.rs"` keeps the source function and records it as
+  the origin of the new one.
 - **Inner statements of a false statement** are still checked and reported, with a note that
   they are not applied; inner statements that cannot run are "not checked".
 - **The attributes of an item** are list elements of the item; the docs above an attribute
@@ -296,8 +307,8 @@ The relations between two places:
 
 Not built:
 
-- No parse of a file that is not Rust: `file "Cargo.toml" changed` names it, nothing more.
-- A copy into a different file, and a copy of a new item (`copy` reads an old item).
+- For a non-Rust file, `file "Cargo.toml" changed` names the whole change. The form `file "Cargo.toml" changed "old" => "new"` checks that one unique literal substitution reproduces the complete new contents. For one TOML value, `file "Cargo.toml" changed key "package.edition"` names its dotted path and checks the surrounding bytes.
+- A copy of a new item (`copy` reads an old item).
 - A rule "the more specific statement wins": `except` names the scopes instead, so the order
   of the statements still has no effect.
 - `rename` is by text in its scope, not by name resolution.
@@ -310,7 +321,7 @@ Not built:
 - A finer form is shown for the runs of one list, for doc lines, and for a swap; a head change
   of a replaced item, or equal elements in different lists or depths, need the author.
 - A run of methods of an impl as one `move`/`remove`, a split of an impl between files, an
-  impl named by its header for `copy`/`move`, a copy into a different file, a rewrite that
+  impl named by its header for `copy`/`move`, a rewrite that
   applies inside each copy, and the forms of section C other than `doc` are not built.
 
 ## Part 5b
@@ -2241,8 +2252,8 @@ of a written side.
    3 written tokens: no note.
 4. **Possibly moved**: a run of tokens that statement A removes and a different statement B
    writes, cut to the largest expression, statement, or item inside it, with at least 7 tokens,
-   when it is no common code: the run occurs at most 2 times in the files of each side that the
-   check reads. A window of the run that more than 2 removed places hold is common too. The
+   when it is no common code: the run occurs at most 2 times on each side of the changed Rust
+   files. A window of the run that more than 2 removed places hold is common too. The
    elements of the note "possibly moved" of part 21 (a whole element) are notes of this rule
    too. One note for each pair of statements, on B; it names `move`, or an `add` with a hole and
    an inner `move`.

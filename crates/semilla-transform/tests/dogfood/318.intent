@@ -21,7 +21,7 @@ step "The text diff gets the split `TextDiff::matched_by` with an extra equality
 }
 step "Above the align limit, the line diff of the view uses the split of the text diff, so that a small change of a large text file prints a small diff." {
     file "crates/semilla-transform/src/viewlines.rs" {
-        add { use std::collections::BTreeMap; }
+        add { use std::collections::BTreeMap; } unlike { use std : : collections : }: "This module needs BTreeMap for its own implementation. Importing the standard collection has no unique source in another module."
         add { use crate::textdiff::TextDiff; }
         in fn ops_by {
             // `ids` of the trimmed lines, `lines` of the two sides, then the split with the equality of the view.

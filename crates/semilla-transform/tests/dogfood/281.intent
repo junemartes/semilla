@@ -11,7 +11,7 @@ step "The oracle builds the records in the folders at the place, and gives the p
             remove { let build_dir = base.join(&name); }
             remove { let target = root.join("target").join(&name); }
             remove { std::fs::create_dir_all(root.join("target"))?; }
-            add { let place = crate::place::Place::take(…)?; }
+            add { let place = crate::place::Place::take(&self.repo.cache_dir(), &name, &$build, &$target)?; } { move { base.join(&name) } to $build move { root.join("target").join(&name) } to $target }
             add { let (build_dir, target) = (place.build(), place.target()); }
             add { place.end()?; }
         }

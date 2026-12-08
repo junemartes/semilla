@@ -1,0 +1,3 @@
+step "Allow Cargo’s unused-dependencies lint crate-wide because the manifest cannot express when stable_deref_trait is needed." {
+    file "Cargo.toml" changed "rustdoc-args = [\"--cfg\", \"docsrs\"]\n" => "rustdoc-args = [\"--cfg\", \"docsrs\"]\n\n[lints.cargo]\n# stable_deref_trait is dependended on but not always used\n# The cfg under which it is used cannot be encoded accurately in Cargo.toml.\nunused_dependencies = \"allow\"\n"
+}

@@ -1,0 +1,13 @@
+step "Remove the identity implementations of Round, Floor and Ceil for integer coordinates." {
+    file "src/num.rs" {
+        remove macro num_int
+        remove { num_int!(i16);
+num_int!(u16);
+num_int!(i32);
+num_int!(u32);
+num_int!(i64);
+num_int!(u64);
+num_int!(isize);
+num_int!(usize); }
+    }
+}

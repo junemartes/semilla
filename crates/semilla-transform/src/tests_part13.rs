@@ -173,3 +173,13 @@ fn a_function_that_an_add_makes_is_added_also_when_a_move_fills_it() {
         .and_then(|map| map.new.iter().find(|(node, _)| node.kind == NodeKind::Fn && node.lines.0 == 9).cloned());
     assert!(!matches!(origin, Some((_, Origin::Extracted { .. }))), "{origin:?}\n{}", verdict.report());
 }
+
+#[test]
+fn two_nested_bodies_that_lose_their_owners_have_only_one_image() {
+    let map = Map::of(
+        "fn compare() {\n    let read = |x| x.and_then(|unit| unit.macros.as_deref());\n}\n",
+        "fn compare() {}\nfn of(unit: Unit) {\n    wrap(unit.macros.as_deref())\n}\n",
+        "in fn compare { remove { let read = … ; } }\nadd fn of\nin fn compare { move { unit.macros.as_deref() } to fn of }\n",
+    );
+    map.pair(NodeKind::Body, ("unit.macros.as_deref()", "{\n    wrap("));
+}

@@ -1,0 +1,8 @@
+step "Size a wide bar against the width of the line containing its placeholder when the message spans multiple lines." {
+    file "src/style.rs" {
+        in impl { WideElement<'_> } { in fn expand { replace { (measure_text_width(&cur.replace('\x00', ""))) } => { (match cur.lines().find(|line| line.contains('\x00')) {
+                Some(line) => measure_text_width(&line.replace('\x00', "")),
+                None => measure_text_width(&cur),
+            }) } } }
+    }
+}

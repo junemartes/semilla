@@ -1,0 +1,6 @@
+step "Treat the JOM Makefiles generator as an NMake generator when selecting MSVC build arguments." {
+    file "src/lib.rs" {
+        in impl { Config } { in fn build { replace { generator.as_ref().unwrap() == "NMake Makefiles" } => { generator.as_ref().unwrap() == "NMake Makefiles"
+                        || generator.as_ref().unwrap() == "NMake Makefiles JOM" } } }
+    }
+}

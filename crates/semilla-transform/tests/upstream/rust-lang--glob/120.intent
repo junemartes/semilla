@@ -1,0 +1,5 @@
+step "Allow the legacy Error::description call in GlobError while preserving the existing error API." {
+    file "src/lib.rs" {
+        in impl { Error for GlobError } { add { #[allow(deprecated)] } }
+    }
+}

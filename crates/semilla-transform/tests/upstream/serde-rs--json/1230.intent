@@ -1,0 +1,5 @@
+step "Use the serializer’s map length hint to reserve entries, defaulting to zero." {
+    file "src/value/ser.rs" {
+        in fn serialize_map in impl { serde::Serializer for Serializer } { rename local _len => len replace { Map::new() } => { Map::with_capacity(len.unwrap_or(0)) } }
+    }
+}

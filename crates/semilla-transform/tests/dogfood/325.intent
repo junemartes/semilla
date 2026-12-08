@@ -13,6 +13,14 @@ step "The flow report keeps the places of each line of the full diff of a body, 
             replace { let details = self.details(result); } => { let (details, at) = self.rows(&result.outcomes).into_iter().unzip(); }
             add { at } before { chart: first.chart.clone() }
         }
+        in fn details {
+            move { known.elements.iter().flat_map(|element| element.details.iter().map(|line| format!("  {line}"))) } to fn rows {
+                replace { |element| element.details.iter().map(|line| format!("  {line}")) } => { move |element| {
+                    let places: Vec<ChangePlace> = element.places.iter().map(place).collect();
+                    element.details.iter().map(move |line| (format!("  {line}"), places.clone()))
+                } }
+            }
+        }
         remove fn details
         move { let in_configs = … ; } to fn rows
         add fn rows   // one function gives each detail line with the places of its element, so the two lists stay in line; none for a result line
@@ -36,6 +44,22 @@ step "A new module gives each graph change of a body to the statements that chan
         add { pub left: Vec<String> }   // the lines that no printed statement shows
         remove { let coded: … ; }
         add { let shown: … let mut rows = Rows { coded: $c, … }; } before { let statements = self.statements … ; } { move { self.pairs.iter().flat_map(|pair| pair.statements.iter().copied()).collect() } to $c }   // `shown`: the printed statements; `places`: the lines of each body; `shares`: the lines of each body, given out one time
+        in fn judgment {
+            move { let more = details.iter().filter(|detail| !difference.line.starts_with(detail.as_str()));
+                std::iter::once(format!("`{}` ({}): {}", difference.shown(), difference.place, difference.line))
+                    .chain(more.map(|detail| format!("    {detail}")))
+                    .collect::<Vec<String>>().join("\n") } to fn block in impl { TreeDifference } in file "crates/semilla-core/src/treegraph.rs" {
+                comment "The first detail line repeats the head" => ""
+                rewrite { difference } => { self }
+                replace { details.iter() } => { lines.into_iter() }
+            }
+            move { |difference| difference.class == CauseClass::Direct && difference.statements.contains(&number) } to fn statement in impl { Rows<'_> } in file "crates/semilla-core/src/treegraph.rs" {
+                replace { |difference| difference.class == CauseClass::Direct && $predicate } => { |(difference, _)| $predicate }
+            }
+            move { equal.iter().filter(|(statements, _)| statements.contains(&number)).map(|(_, line)| line.clone()).collect() } to fn statement in impl { Rows<'_> } in file "crates/semilla-core/src/treegraph.rs" {
+                replace { equal } => { list }
+            }
+        }
         in let statements { replace { StatementJudgment {
     number,
     code: coded.contains(&number),
@@ -65,7 +89,7 @@ step "A new module gives each graph change of a body to the statements that chan
 } } => { rows.statement(number) } }
         add { let left = … ; } after { let statements = self.statements … ; }
         add { left } after { notes: notes.iter().filter(|(statements, _)| statements.is_empty()) … }
-        add { out.extend(self.left …); }
+        add { out.extend(self.left …); } unlike { | line | format ! ( … ) }: "The judgment tail indents its own notes. The old graph formatter used the same two-space prefix for element details."
         add { pub(crate) } before { fn shown … }
         add fn a_graph_change_of_a_statement_that_the_judgment_does_not_print_shows_after_the_map_check
     }

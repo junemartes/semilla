@@ -1,0 +1,5 @@
+step "Handle splitting at either end of a Bytes buffer before the general bounds assertion." {
+    file "src/bytes.rs" {
+        in fn split_off { move { assert!(…); } to before { let mut ret = self.clone(); } }
+    }
+}

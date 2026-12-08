@@ -1,0 +1,8 @@
+step "Run panic-recovery tests only on targets configured to unwind" {
+    file "src/map.rs" {
+        add { #[cfg(panic = "unwind")] }
+    }
+    file "src/raw.rs" {
+        add { #[cfg(panic = "unwind")] }
+    }
+}

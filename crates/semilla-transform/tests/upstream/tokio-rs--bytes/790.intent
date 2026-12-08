@@ -1,0 +1,5 @@
+step "Exclude the threaded freeze example from wasm doctests." {
+    file "src/bytes_mut.rs" {
+        doc fn freeze
+    }
+}

@@ -1,0 +1,32 @@
+step "Support backward iteration and reverse folds over FilterMapOk while forwarding input errors, and exercise the specialization in tests and benchmarks." {
+    file "benches/specializations.rs" {
+        replace { {
+        {
+            let v = black_box((0_u32..1024)
+                .map(|x| if x % 2 == 1 { Err(x) } else { Ok(x) })
+                .collect_vec());
+        }
+        v.iter().copied().filter_map_ok(|x| if x % 3 == 0 { Some(x + 1) } else { None })
+    } } => { {
+        DoubleEndedIterator
+        {
+            let v = black_box((0_u32..1024)
+                .map(|x| if x % 2 == 1 { Err(x) } else { Ok(x) })
+                .collect_vec());
+        }
+        v.iter().copied().filter_map_ok(|x| if x % 3 == 0 { Some(x + 1) } else { None })
+    } }
+    }
+    file "src/adaptors/mod.rs" {
+        add impl { DoubleEndedIterator for FilterMapOk<I, F> }
+    }
+    file "tests/specializations.rs" {
+        replace { {
+        test_specializations(&v.into_iter().filter_map_ok(|i| if i < 20 { Some(i * 2) } else { None }));
+    } } => { {
+        let it = v.into_iter().filter_map_ok(|i| if i < 20 { Some(i * 2) } else { None });
+        test_specializations(&it);
+        test_double_ended_specializations(&it);
+    } }
+    }
+}

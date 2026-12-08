@@ -1,0 +1,5 @@
+step "Serialize signed and unsigned 128-bit map keys as decimal strings." {
+    file "src/value/ser.rs" {
+        in impl { serde::Serializer for MapKeySerializer } { add fn serialize_i128 add fn serialize_u128 }
+    }
+}

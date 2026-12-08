@@ -1,0 +1,5 @@
+step "Derive Hash for keyboard keys so they can be used as hash table keys." {
+    file "src/kb.rs" {
+        replace { (Clone, PartialEq, Eq, Debug) } => { (Clone, PartialEq, Eq, Debug, Hash) }
+    }
+}

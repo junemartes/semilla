@@ -1,0 +1,5 @@
+step "Make exactly_one discoverable in rustdoc by searching for single." {
+    file "src/lib.rs" {
+        in fn exactly_one { add { #[doc(alias("single"))] } }
+    }
+}

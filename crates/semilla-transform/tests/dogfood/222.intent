@@ -6,8 +6,8 @@ step "One rule for the same code at a new place: an equal definition under two s
         doc const SMALL
         // The class of a node moves from `Pairs::stands` into its own function `Stand::of`.
         add impl { Stand }
-        remove { let node = el.node.as_ref()?; }
-        move { if node.kind() == semilla_syntax::rs::SyntaxKind::USE { … } … .map(|_| Stand::Stmt) } => { el.node.as_ref().and_then(Stand::of) } to fn of in impl { Stand } {
+        replace { let node = $node?; } => { $node.and_then(Stand::of) }
+        move { if node.kind() == semilla_syntax::rs::SyntaxKind::USE { … } … .map(|_| Stand::Stmt) } => { } to fn of in impl { Stand } {
             rewrite { semilla_syntax::rs::SyntaxKind::$k } => { SyntaxKind::$k }
             add { use semilla_syntax::rs::SyntaxKind; } before { if node.kind() == semilla_syntax::rs::SyntaxKind::USE { … } }
         }
@@ -42,7 +42,7 @@ step "The measure lists each note with its two places." {
         add { pub(crate) notes: Vec<String> }
         add { measure.notes = … ; }
         // The two places of a pair of a note and the text of its new element.
-        add fn note
+        add fn note unlike { self . map . new [ … ] }: "The review looks up the new source to print a note. The old matcher consulted the same map to score a candidate."
         in fn text in impl { Measure } {
             add { let list = … ; } before { format!("{} small elements are removed and added with equal tokens under two statements (a note); say `move` where the code moved, or a statement inside an old element that stays and changes\n", self.small) }
             text "stays and changes\\n" => "stays and changes\\n{list}"
@@ -85,32 +85,7 @@ step "An `add` whose sites are all inside an item that a different statement add
         add fn stated_by_parent
         move { let Some((new, scope)) = self.src(place, Side::New) else { return false }; … .any(|item| { … }) } => { self.new_item_of(place, found).is_some() } to fn new_item_of in impl { Eval<'_> } {
             replace { let Some((new, scope)) = self.src(place, Side::New) else { return false }; } => { let (new, scope) = self.src(place, Side::New)?; }
-            replace { ItemScope::all(new)
-            .into_iter()
-            .filter(|item| inside(&item.node) && scope.holds(item.range(new)))
-            .any(|item| {
-                let name = ScopeName {
-                    kind: item.kind.to_string(),
-                    name: item.name.clone(),
-                    within: Vec::new(),
-                    pick: crate::renames::Pick::Any,
-                };
-                let made = (name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name));
-                self.trees.made_items.contains(&made) && Eval::items(old, &place.old, &name).is_empty()
-            }) } => { ItemScope::all(new)
-            .into_iter()
-            .filter(|item| inside(&item.node) && scope.holds(item.range(new)))
-            .find(|item| {
-                let name = ScopeName {
-                    kind: item.kind.to_string(),
-                    name: item.name.clone(),
-                    within: Vec::new(),
-                    pick: crate::renames::Pick::Any,
-                };
-                let made = (name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name));
-                self.trees.made_items.contains(&made) && Eval::items(old, &place.old, &name).is_empty()
-            })
-            .map(|item| match item.kind {
+            replace { $items.any($predicate) } => { $items.find($predicate).map(|item| match item.kind {
                 "impl" => format!("impl {{ {} }}", item.name.trim()),
                 kind => format!("{kind} {}", item.name.trim()),
             }) }
@@ -128,7 +103,7 @@ step "The tests follow the new rule, with a helper that prints the measure and a
     file "crates/semilla-transform/src/tests_map.rs" {
         add fn measured
     }
-    add file "crates/semilla-transform/src/tests_part21.rs"
+    add file "crates/semilla-transform/src/tests_part21.rs" unlike fn tree: "This fixture builds trees for the quality-note tests. The older fixture builds inputs for a different test module."
     file "crates/semilla-transform/src/tests_part14.rs" {
         rename fn equal_code_under_two_statements_counts_tokens_of_rust => a_type_alias_under_two_statements_is_a_definition_at_each_size
         in fn equal_code_under_two_statements_counts_tokens_of_rust {

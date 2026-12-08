@@ -1,0 +1,5 @@
+step "Finish skipping the value when there is no enclosing frame, removing the unreachable scratch-stack lookup." {
+    file "src/de.rs" {
+        replace { None => match self.scratch.pop() { Some(frame) => (true, frame), None => return Ok(()), }, } => { None => return Ok(()), }
+    }
+}

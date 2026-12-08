@@ -1,0 +1,5 @@
+step "Pass CMake the absolute build directory so Windows generators can locate it independently of the working directory." {
+    file "src/lib.rs" {
+        in impl { Config } { in fn build { replace { (".") } => { (&build) } } }
+    }
+}

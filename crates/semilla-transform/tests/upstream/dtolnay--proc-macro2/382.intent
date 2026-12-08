@@ -1,0 +1,6 @@
+step "Implement RefUnwindSafe for RcVec when its elements satisfy that bound on older Rust releases" {
+    file "src/rcvec.rs" {
+        add { use std::panic::RefUnwindSafe; }
+        add { impl<T> RefUnwindSafe for RcVec<T> where T: RefUnwindSafe {} }
+    }
+}

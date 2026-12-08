@@ -1,0 +1,8 @@
+step "Try each parser in a mutable slice as an alt branch, combining recoverable errors, and test successful alternatives." {
+    file "src/branch/mod.rs" {
+        add impl { Parser<Input> for Choice<&mut [A]> }
+    }
+    file "src/branch/tests.rs" {
+        add fn alt_dynamic_array
+    }
+}

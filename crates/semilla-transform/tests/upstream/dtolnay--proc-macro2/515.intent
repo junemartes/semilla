@@ -1,0 +1,5 @@
+step "Repeat the existing cap-lints argument after the emit option in the span probe command." {
+    file "build.rs" {
+        replace { .arg("--emit=dep-info,metadata") } => { .arg("--emit=dep-info,metadata").arg("--cap-lints=allow") }
+    }
+}

@@ -6,11 +6,10 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-/// The properties of a result line, as `yes` or `no`.
-const PROPERTIES: [&str; 6] = ["named", "origins", "nodes", "lines", "view-statements", "map-full"];
+use crate::set::PROPERTIES;
 
 /// The counts of the answers of a result line.
-const ANSWERS: [&str; 4] = ["statements", "false", "coarse", "refused"];
+const ANSWERS: [&str; 5] = ["statements", "false", "coarse", "refused", "warnings"];
 
 /// A row is slower when its new time is more than this factor times its base time ...
 const SLOWER_FACTOR: f64 = 2.0;

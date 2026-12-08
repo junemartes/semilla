@@ -44,7 +44,8 @@ step "New code of a run next to a hole ends at the image of the hole: marks arou
         }
         doc fn kept_holes
         in fn kept_holes {
-            add { let bind = … let mark = crate::pattern::MARK; }
+            add { let bind = |name: String| $moved.find(|bind| bind.name == name);
+                let mark = crate::pattern::MARK; } { move { again.binds.iter() } to $moved }
             replace { Vec<(usize, &crate::pattern::Bind)> } => { Vec<Bind> }
             replace { again.binds.iter().find(|bind| bind.name == format!("{KEEP}{k}")).map(|bind| (k, bind)) } => { match (bind(format!("{KEEP}{k}")), bind(format!("{mark}{k}a")), bind(format!("{mark}{k}b"))) {
                 (Some(run), _, _) => Some(run.clone()),

@@ -339,8 +339,8 @@ impl Notes<'_> {
 
     /// Rule 4: a run of at least `MOVED_RUN` tokens that statement A removes and a different
     /// statement B writes, cut to the largest expression, statement, or item inside it, when the
-    /// run is no common code: it occurs at most `COMMON` times in the files of each side that
-    /// the check reads. The elements that the measure lists as "possibly moved" are notes of
+    /// run occurs at most `COMMON` times on each side of the changed files. The elements
+    /// that the measure lists as "possibly moved" are notes of
     /// this rule too. One note for each pair of statements, on B.
     pub(crate) fn possibly_moved(&self) -> Vec<Moved> {
         let olds: Vec<(usize, Side)> = (self.effects.removed.iter())
@@ -377,9 +377,12 @@ impl Notes<'_> {
                 best
             },
         );
+        let map = &self.pairs.map;
+        let changed = |path: &String| map.old.get(path).map(|src| &src.tokens.text) != map.new.get(path).map(|src| &src.tokens.text);
+        let sources = [&map.old, &map.new].map(|side| side.iter().filter(|(path, _)| changed(path)).map(|(_, src)| src).collect::<Vec<_>>());
         let kept = longest
             .into_iter()
-            .filter(|(_, (_, new, echo))| self.rare(&new.window(echo.new, echo.len)));
+            .filter(|(_, (_, new, echo))| Self::rare(&sources, &new.window(echo.new, echo.len)));
         let mut moves: BTreeMap<(usize, usize), Moved> = kept
             .map(|(pair, (k, new, echo))| (pair, self.moved(pair, (&olds[k].1, new), echo)))
             .collect();
@@ -451,17 +454,15 @@ impl Notes<'_> {
         found.collect()
     }
 
-    /// True when the run occurs at most `COMMON` times in the files of each side.
-    fn rare(&self, run: &[&str]) -> bool {
-        let count = |sources: &BTreeMap<String, Source>| -> usize {
-            let toks = sources.values().map(|src| &src.tokens.toks);
-            toks.map(|toks| {
-                toks.windows(run.len())
-                    .filter(|window| window.iter().zip(run).all(|(tok, text)| tok.text == *text))
-                    .count()
-            })
-            .sum()
-        };
-        count(&self.pairs.map.old) <= COMMON && count(&self.pairs.map.new) <= COMMON
+    /// Unchanged files that an intent selects for name lookup do not change the rarity of
+    /// a run in the diff.
+    fn rare(sources: &[Vec<&Source>; 2], run: &[&str]) -> bool {
+        sources.iter().all(|side| {
+            side.iter()
+                .flat_map(|src| src.tokens.toks.windows(run.len()))
+                .filter(|window| window.iter().zip(run).all(|(tok, text)| tok.text == *text))
+                .nth(COMMON)
+                .is_none()
+        })
     }
 }

@@ -1,0 +1,8 @@
+step "Simplify Error display matching by borrowing its variants through match ergonomics." {
+    file "src/kv/error.rs" {
+        in impl { fmt::Display for Error } { in fn fmt { replace { &Boxed(ref err) } => { Boxed(err) } } }
+        in impl { fmt::Display for Error } { in fn fmt { replace { &Value(ref err) } => { Value(err) } } }
+        in impl { fmt::Display for Error } { in fn fmt { replace { &Msg(ref msg) } => { Msg(msg) } } }
+        in impl { fmt::Display for Error } { in fn fmt { replace { &Fmt } => { Fmt } } }
+    }
+}

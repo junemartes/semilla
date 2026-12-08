@@ -7,6 +7,7 @@ step "A parsed source keeps the named items and the nodes of each token range, b
         // `items`: each named item; `nodes_of`: the nodes of a token range; `node_of`: the first one of a kind.
         add { pub(crate) fn items … pub(crate) fn node_of }
     }
+    file "crates/semilla-transform/src/relocate.rs" { in fn renamed_twin { move { node.kind() == kind } to fn node_of in file "crates/semilla-transform/src/source.rs" } }
 }
 
 step "ItemScope::all returns the items table of the source, so each caller iterates the slice and clones an item that it keeps." {
@@ -74,7 +75,7 @@ step "Each search of the whole tree for the node of a token range reads the tabl
 
 step "A statement with a unit of equal elements gets finer forms with $keepN holes, which the trials check; the answer prints the accepted form." {
     // The new module: the forms of a statement with equal elements.
-    add file "crates/semilla-transform/src/equalforms.rs"
+    add file "crates/semilla-transform/src/equalforms.rs" unlike { src . tok_range ( & semilla_syntax … ) }: "The new scope query measures AST ancestors around an edit. The removed comparison used a token range to find a renamed item."
     file "crates/semilla-transform/src/lib.rs" {
         add { mod equalforms; }
     }
@@ -113,8 +114,7 @@ step "A statement with a unit of equal elements gets finer forms with $keepN hol
                     => { .filter(|coarse| tried.sites.contains_key(&coarse.stmt)).filter(|coarse| !coarse.equal.is_empty() || !tried.strict.contains(&coarse.stmt)) }
                 in let forms { remove { : BTreeMap<usize, (Vec<String>, usize)> } }
                 move { &self.text[span.0..span.1] } => { text } to let text before { let around = … ; }
-                // `let others` goes into the new else block; the format gives no target there (see the notes).
-                remove { let others = … ; }
+                move { let others = tried.sites.get(stmt).is_some_and(|count| *count > list.len()); } to fn forms_of in impl { Checker<'_> } in file "crates/semilla-transform/src/slots.rs"
                 wrap { Finer::statement_forms(…) } => { if tried.strict.contains(stmt) { Finer::equal_forms(pairs, list, (text, around)) } else { let others = tried.sites.get(stmt).is_some_and(|count| *count > list.len()); … } }
                 add { (forms, files) } after { let forms: … ; }
             }

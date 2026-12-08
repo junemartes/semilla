@@ -1,0 +1,14 @@
+step "Fail dbghelp initialization on an unsuccessful Windows lock wait and use the two-argument wait binding." {
+    file "bindings.txt" changed "Windows.Win32.System.Threading.WaitForSingleObjectEx" => "Windows.Win32.System.Threading.WaitForSingleObject"
+    file "src/dbghelp.rs" {
+        in fn init { remove { let r = WaitForSingleObjectEx(lock, INFINITE, FALSE); } }
+        in fn init { remove { debug_assert_eq!(r, 0); } }
+        in fn init { add { if WaitForSingleObject(lock, INFINITE) != 0 {
+            return Err(());
+        } } }
+    }
+    file "src/windows_sys.rs" {
+        replace { WaitForSingleObjectEx } => { WaitForSingleObject }
+        replace { (hhandle : HANDLE, dwmilliseconds : u32, balertable : BOOL) } => { (hhandle : HANDLE, dwmilliseconds : u32) }
+    }
+}

@@ -1,0 +1,12 @@
+step "Stop disabling debug data before requesting line tables, and run the line-tables-only test as a passing case on the latest macOS runner." {
+    file ".github/workflows/main.yml" changed
+    file "crates/line-tables-only/build.rs" {
+        in fn main { replace { cc::Build::new()
+        .opt_level(0)
+        .debug(false)
+        .flag } => { cc::Build::new()
+        .opt_level(0)
+        // Don't use -gline-tables-only: it breaks on platforms that don't use clang (Linux with gcc, etc.)
+        .flag } }
+    }
+}

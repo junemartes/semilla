@@ -1,0 +1,3 @@
+step "Link the Honggfuzz CI build with lld to avoid the gold linker's nostart-stop-gc failure." {
+    file ".github/workflows/ci.yml" changed "        working-directory: fuzz\n\n" => "        working-directory: fuzz\n        env:\n          RUSTFLAGS: -Clink-arg=-fuse-ld=lld ${{env.RUSTFLAGS}}  # https://github.com/rust-fuzz/honggfuzz-rs/issues/97\n\n"
+}

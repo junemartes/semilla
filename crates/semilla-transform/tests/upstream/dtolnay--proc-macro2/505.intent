@@ -1,0 +1,5 @@
+step "Tolerate a still-nonempty probe directory during cleanup, as can happen on NFS." {
+    file "build.rs" {
+        replace { err.kind() != ErrorKind::NotFound } => { err.kind() != ErrorKind::NotFound && err.kind() != ErrorKind::DirectoryNotEmpty }
+    }
+}

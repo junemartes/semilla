@@ -1,0 +1,5 @@
+step "Fold the underlying PadUsing iterator first, then generate filler only for the unconsumed positions up to the requested length." {
+    file "src/pad_tail.rs" {
+        add fn fold
+    }
+}

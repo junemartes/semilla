@@ -1,0 +1,12 @@
+step "Expose Euclid and CheckedEuclid and probe the compiler for primitive Euclidean division" {
+    file "build.rs" {
+        in fn main { add { ac.emit_expression_cfg("1u32.div_euclid(1u32)", "has_div_euclid"); } }
+    }
+    file "src/lib.rs" {
+        add { pub use ops::euclid::{CheckedEuclid, Euclid}; }
+    }
+    add file "src/ops/euclid.rs"
+    file "src/ops/mod.rs" {
+        add mod euclid
+    }
+}

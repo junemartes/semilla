@@ -1,0 +1,7 @@
+step "Expose the calendar month's length through Datelike, including leap-year February." {
+    file "src/traits.rs" {
+        replace { {IsoWeek, Weekday} } => { {IsoWeek, Month, Weekday} }
+        add fn num_days_in_month
+        add fn test_num_days_in_month
+    }
+}

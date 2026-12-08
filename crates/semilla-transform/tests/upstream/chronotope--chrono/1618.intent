@@ -1,0 +1,5 @@
+step "Derive equality, hashing and copy semantics for NaiveWeek." {
+    file "src/naive/mod.rs" {
+        replace { (Debug) } => { (Clone, Copy, Debug, Eq, Hash, PartialEq) }
+    }
+}

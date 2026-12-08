@@ -1,0 +1,5 @@
+step "Check over a range of capacities, lengths and offsets that advancing BytesMut reduces its remaining capacity." {
+    file "tests/test_bytes.rs" {
+        add fn advance_bytes_mut_remaining_capacity
+    }
+}

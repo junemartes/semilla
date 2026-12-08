@@ -1,0 +1,5 @@
+step "Read the source grammar before creating output directories or removing the old generated file, leaving the output alone when the input is missing." {
+    file "lalrpop/src/build/mod.rs" {
+        move { let file_text = Rc::new(FileText::from_path(lalrpop_file.to_path_buf())?); } to before { if let Some(parent) = rs_file.parent() { … } }
+    }
+}

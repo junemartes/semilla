@@ -1,0 +1,5 @@
+step "Derive Debug for Paths so callers can inspect a glob iterator" {
+    file "src/lib.rs" {
+        add { #[derive(Debug)] }
+    }
+}

@@ -1,0 +1,7 @@
+step "Implement formatting, equality and hashing on RigidTransform3D without constraining its phantom unit types." {
+    file "src/rigid.rs" {
+        add { use core::{fmt, hash}; }
+        remove { #[derive(Debug, PartialEq, Eq, Hash)] }
+        add { impl<T: fmt::Debug, Src, Dst> fmt::Debug for RigidTransform3D<T, Src, Dst> … impl<T: hash::Hash, Src, Dst> hash::Hash for RigidTransform3D<T, Src, Dst> }
+    }
+}

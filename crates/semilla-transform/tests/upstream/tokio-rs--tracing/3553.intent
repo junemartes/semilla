@@ -1,0 +1,6 @@
+step "Pair optional span filenames and line numbers using Option::zip when formatting a span trace for display or debugging." {
+    file "tracing-error/src/backtrace.rs" {
+        replace { metadata.file().and_then(|file| metadata.line().map(|line| (file, line))) } => { metadata.file().zip(metadata.line()) }
+        replace { self.metadata.file().and_then(|file| self.metadata.line().map(|line| (file, line))) } => { self.metadata.file().zip(self.metadata.line()) }
+    }
+}

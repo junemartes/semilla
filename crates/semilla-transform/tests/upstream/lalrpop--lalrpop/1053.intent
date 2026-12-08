@@ -1,0 +1,7 @@
+step "Exercise a user-defined floating-point parse error to verify a grammar can still use an error type without Hash." {
+    file "lalrpop-test/src/lib.rs" {
+        add { lalrpop_mod_test!(non_hash_user_error); }
+        add fn testing_non_hashable_error
+    }
+    add file "lalrpop-test/src/non_hash_user_error.lalrpop"
+}

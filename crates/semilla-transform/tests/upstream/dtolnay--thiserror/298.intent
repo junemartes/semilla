@@ -1,0 +1,6 @@
+step "Declare the error_generic_member_access and thiserror_nightly_testing configuration names to Cargo's cfg checker." {
+    file "build.rs" {
+        in fn main { add { println!("cargo:rustc-check-cfg=cfg(error_generic_member_access)"); } }
+        in fn main { add { println!("cargo:rustc-check-cfg=cfg(thiserror_nightly_testing)"); } }
+    }
+}

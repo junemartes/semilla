@@ -1,0 +1,5 @@
+step "Load deque buffers through the consume-ordering API in all three stealing paths." {
+    file "crossbeam-deque/src/deque.rs" {
+        rewrite { let buffer = self.inner.buffer.load(Ordering::Acquire, guard); } => { let buffer = self.inner.buffer.load_consume(guard); }
+    }
+}

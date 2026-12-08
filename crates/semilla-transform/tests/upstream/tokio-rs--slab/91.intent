@@ -1,0 +1,3 @@
+step "Test the optional-feature powerset without dev-dependencies so they cannot enable features during a build." {
+    file ".github/workflows/ci.yml" changed "      - run: cargo hack build --feature-powerset --optional-deps\n" => "      - run: cargo hack build --feature-powerset --optional-deps --no-dev-deps\n"
+}

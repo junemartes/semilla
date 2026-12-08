@@ -1,0 +1,13 @@
+step "Let the positional min/max key functions consume each iterator item and pass the supplied callback directly to map." {
+    file "src/lib.rs" {
+        in fn position_max_by_key { replace { mut key: F } => { key: F } }
+        in fn position_max_by_key { replace { (&Self::Item) } => { (Self::Item) } }
+        in fn position_max_by_key { replace { (|item| key(&item)) } => { (key) } }
+        in fn position_min_by_key { replace { mut key: F } => { key: F } }
+        in fn position_min_by_key { replace { (&Self::Item) } => { (Self::Item) } }
+        in fn position_min_by_key { replace { (|item| key(&item)) } => { (key) } }
+        in fn position_minmax_by_key { replace { mut key: F } => { key: F } }
+        in fn position_minmax_by_key { replace { (&Self::Item) } => { (Self::Item) } }
+        in fn position_minmax_by_key { replace { (|item| key(&item)) } => { (key) } }
+    }
+}

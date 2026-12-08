@@ -1,0 +1,5 @@
+step "Exercise rendezvous semantics in the one-shot channel stress test by using a zero-capacity channel." {
+    file "crossbeam-channel/tests/zero.rs" {
+        in fn stress_oneshot { replace { bounded(1) } => { bounded(0) } }
+    }
+}

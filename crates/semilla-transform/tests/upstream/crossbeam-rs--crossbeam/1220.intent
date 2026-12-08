@@ -1,0 +1,5 @@
+step "Exercise map insertion by collecting an owned key range and reinserting its entries to cover a leak regression." {
+    file "crossbeam-skiplist/tests/map.rs" {
+        add fn issue_1178
+    }
+}

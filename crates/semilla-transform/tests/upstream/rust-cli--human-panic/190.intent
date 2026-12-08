@@ -1,0 +1,11 @@
+step "Include the CPU architecture and long OS version in panic reports using sysinfo, falling back to unknown when the version is unavailable." {
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed "os_info = \"3.6.0\"\nbacktrace = \"0.3.69\"\n" => "backtrace = \"0.3.69\"\nsysinfo = { version = \"0.34.2\", default-features = false, features = [\"system\"] }\n"
+    file "src/report.rs" {
+        in impl { Report } { in fn new { remove { let operating_system = os_info::get().to_string(); } } }
+        in impl { Report } { in fn new { add { let cpu_arch = sysinfo::System::cpu_arch(); } } }
+        in impl { Report } { in fn new { add { let operating_system =
+            sysinfo::System::long_os_version().unwrap_or_else(|| "unknown".to_owned()); } } }
+        in impl { Report } { in fn new { add { let operating_system = format!("{operating_system} [{cpu_arch}]"); } } }
+    }
+}

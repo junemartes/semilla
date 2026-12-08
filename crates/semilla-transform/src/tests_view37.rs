@@ -156,3 +156,30 @@ fn a_moved_run_names_the_old_lines_of_its_comment_and_its_code() {
     let view = lib.view("step \"s\" {\n    wrap { a(); b(); } => { if c { … } }\n}\n", ViewFold::Removed);
     assert!(view.contains("… 4 lines, moved from src/lib.rs:2-5 …"), "{view}");
 }
+
+#[test]
+fn moving_part_of_a_condition_keeps_the_old_line_in_the_review() {
+    let source = "fn check(src: &Source, hi: usize, active: bool) -> bool {\n";
+    let predicate = "|(end, kind)| *end == hi && *kind == Kind::Public";
+    let old = format!("{source}    let head = src.nodes().iter().any({predicate}) && active;\n    head\n}}\n");
+    let new = format!("{source}    let head = src.visible(hi) && active;\n    head\n}}\n");
+    let helper = format!(
+        "impl Source {{\n    fn count(&self) -> usize {{ 0 }}\n    fn visible(&self, hi: usize) -> bool {{\n        self.nodes().iter().any({predicate})\n    }}\n}}\n"
+    );
+    let lib = Lib::trees(
+        &[("a.rs", &old), ("b.rs", "impl Source {\n    fn count(&self) -> usize { 0 }\n}\n")],
+        &[("a.rs", &new), ("b.rs", &helper)],
+    );
+    let intent = format!(
+        "file \"b.rs\" {{ add fn visible }}\nfile \"a.rs\" {{ in fn check {{\nreplace {{ src.nodes().iter().any({predicate}) }} => {{ src.visible(hi) }}\nmove {{ {predicate} }} to fn visible in file \"b.rs\"\n}} }}\n"
+    );
+    let view = lib.view(&intent, ViewFold::Removed);
+    assert!(view.contains("let head = src.nodes().iter().any("), "{view}");
+}
+
+#[test]
+fn a_guard_between_two_lines_of_an_extraction_prints_under_its_wrap() {
+    let view = Lib::of("fn f() {\n    groups.entry(i).or_default().push(item);\n}\n", "fn f() {\n    let items = groups.entry(i).or_default();\n    if !items.contains(&item) {\n        items.push(item);\n    }\n}\n").view("in fn f {\nmove { groups.entry(i).or_default() } => { items } to let items\nwrap { groups.entry(i).or_default().push(item); } => { if !items.contains(&item) { … } }\n}\n", ViewFold::Removed);
+    let (_, wrap) = view.split_once("[2] wrap").expect("the guard statement");
+    assert!(wrap.contains("+    3  if !items.contains(&item) {"), "{view}");
+}

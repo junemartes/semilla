@@ -1,0 +1,5 @@
+step "Give Arc's Inner allocation C field layout" {
+    file "src/sync/arc.rs" {
+        add { #[repr(C)] }
+    }
+}

@@ -1,0 +1,5 @@
+step "Reset prompt_height when clearing the terminal renderer so subsequent clears use current line counts." {
+    file "src/theme.rs" {
+        in fn clear { add { self.prompt_height = 0; } }
+    }
+}

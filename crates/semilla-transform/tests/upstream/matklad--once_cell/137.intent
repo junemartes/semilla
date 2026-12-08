@@ -1,0 +1,9 @@
+step "Gate the race module and its tests on an explicit feature, enabled by alloc, so users can compile without its atomic requirements." {
+    file "Cargo.toml" changed "alloc = []\n" => "alloc = [\"race\"]\n# Enables `once_cell::race` module.\nrace = []\n"
+    file "src/lib.rs" {
+        add { #[cfg(feature = "race")] }
+    }
+    file "tests/it.rs" {
+        replace { (feature = "unstable") } => { (all(feature = "unstable", feature = "race")) }
+    }
+}

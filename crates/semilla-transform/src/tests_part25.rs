@@ -335,3 +335,19 @@ fn an_add_in_an_extracted_function_and_a_moved_run_share_one_gap() {
         Box::leak(format!("{extract}move {{ let x = 1; let w = 3; }} to before {{ let y = 2; }} {{ replace {{ 3 }} => {{ 4 }} }}").into_boxed_str());
     crate::tests::Case { old, new: changed, intent }.equal();
 }
+
+#[test]
+fn each_removed_member_of_a_group_names_its_own_statements() {
+    let trees = Trees::lib(
+        "fn a() {\n    x();\n}\nfn b() {\n    emit(y());\n}\n",
+        "fn a() {\n    xx();\n    let z = y();\n}\n",
+    );
+    let verdict = trees.verdict("replace { fn a() { $s; } fn b() { emit($e); } } => { fn a() { $s; let z = $e; } }\nin fn a { rename x => xx }\n");
+    let map = verdict.node_map().expect("a node map");
+    let (_, fate) = map
+        .old
+        .iter()
+        .find(|(node, _)| node.kind == crate::NodeKind::Fn && node.lines.0 == 4)
+        .expect("the second function");
+    assert_eq!(*fate, crate::Fate::Removed(vec![1]));
+}

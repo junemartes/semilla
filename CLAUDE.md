@@ -28,6 +28,13 @@ The CI runs the tests and the same style checks on each pull request and on each
 a merge. The `style-new` job fails when the change adds a style finding. The `style` job is
 red until the style pass is complete; after that, a pull request that fails it is not ready.
 
+## Pull request intents
+
+For each PR, the author writes its numbered intent after editing the code, reads the generated
+review, and revises the intent until the strict check and all review properties pass. Recheck
+each new head and register the final merged trees in the dogfood set. Follow the
+[PR review loop](crates/semilla-transform/tests/dogfood/README.md#review-each-pull-request-and-keep-its-final-intent).
+
 ## Version control
 
 This repository uses jj. There is no branch protection on `main`, so CI does not block

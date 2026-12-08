@@ -8,11 +8,8 @@
 #   COMMIT  its merge commit on `main` (the new commit; its first parent is the old commit)
 #   FILE    its accepted tree intent file
 #
-# The script checks that COMMIT is on `main`, copies FILE to NUMBER.intent in the data folder
-# of the set, adds the row `NUMBER<TAB>.<TAB>OLD<TAB>NEW<TAB>NUMBER.intent<TAB>open` to list.tsv
-# (NEW is the full hash of COMMIT, OLD the full hash of its first parent), and runs the test for
-# that row. The git folder is
-# SEMILLA_DOGFOOD_GIT_DIR if it is set, else the `.git` folder of the repository.
+# Strictly replay the merged change before writing the intent and its row to the set.
+# SEMILLA_DOGFOOD_GIT_DIR selects the history, which defaults to the workspace repository.
 set -euo pipefail
 
 if [ $# -ne 3 ]; then
@@ -41,7 +38,9 @@ esac
 [[ "$number" =~ ^[1-9][0-9]*$ ]] || fail "the number must be a decimal number: $number"
 [ -f "$file" ] || fail "no intent file: $file"
 target="$set_dir/$number.intent"
-[ ! -e "$target" ] || fail "the set already has $target"
+if [[ -e "$target" ]] && ! cmp -s -- "$file" "$target"; then
+    fail "the registered path $target already contains a different intent"
+fi
 if cut -f1 "$set_dir/list.tsv" | grep -qx "$number"; then
     fail "list.tsv already has a row for pull request $number"
 fi
@@ -53,10 +52,10 @@ full="$(git rev-parse --verify --quiet "$commit^{commit}")" || fail "the commit 
 git merge-base --is-ancestor "$full" main || fail "the commit $full is not on main"
 parent="$(git rev-parse --verify --quiet "$full^1")" || fail "the commit $full has no parent"
 
-cp "$file" "$target"
+SEMILLA_DOGFOOD_GIT_DIR="$git_dir" "$root/scripts/dogfood-review.sh" "$parent" "$full" "$file"
+
+if [[ ! -e "$target" ]]; then
+    cp -- "$file" "$target"
+fi
 printf '%s\t.\t%s\t%s\t%s\topen\n' "$number" "$parent" "$full" "$number.intent" >> "$set_dir/list.tsv"
 echo "added pull request $number: $full"
-
-cd "$root"
-SEMILLA_DOGFOOD=required SEMILLA_DOGFOOD_GIT_DIR="$git_dir" SEMILLA_DOGFOOD_ONLY="$number" \
-    cargo test --offline -p semilla-transform --test dogfood -- --nocapture

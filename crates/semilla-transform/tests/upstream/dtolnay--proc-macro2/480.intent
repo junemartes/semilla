@@ -1,0 +1,9 @@
+step "Convert compiler lexer failures into the shared error type inside from_str_checked so its caller can propagate either backend’s errors." {
+    file "src/fallback.rs" {
+        add { use crate::imp; }
+        in fn from_str_checked { replace { Result<Self, Self::Err> } => { Result<Self, imp::LexError> } replace { Self::from_str(src) } => { Self::from_str(src).map_err(imp::LexError::Compiler) } }
+    }
+    file "src/wrapper.rs" {
+        replace { Ok(Err(lex)) => Err(LexError::Compiler(lex)), } => { Ok(Err(lex)) => Err(lex), }
+    }
+}

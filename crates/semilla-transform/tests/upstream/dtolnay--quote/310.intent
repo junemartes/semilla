@@ -1,0 +1,21 @@
+step "Raise the CI, manifest, and documented compiler minimum to Rust 1.68 and use let-else in compiler detection and span joining." {
+    file ".github/workflows/ci.yml" changed
+    file "Cargo.toml" changed key "package.rust-version"
+    file "README.md" changed "*Version requirement: Quote supports rustc 1.60 and up.*<br>\n" => "*Version requirement: Quote supports rustc 1.68 and up.*<br>\n"
+    file "build.rs" {
+        in fn main { replace { let minor = match rustc_minor_version() {
+        Some(minor) => minor,
+        None => return,
+    }; } => { let Some(minor) = rustc_minor_version() else {
+        return;
+    }; } }
+    }
+    file "src/spanned.rs" {
+        in fn join_spans { replace { let first = match iter.next() {
+        Some(span) => span,
+        None => return Span::call_site(),
+    }; } => { let Some(first) = iter.next() else {
+        return Span::call_site();
+    }; } }
+    }
+}

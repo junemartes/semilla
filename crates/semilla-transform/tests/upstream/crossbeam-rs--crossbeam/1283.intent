@@ -1,0 +1,6 @@
+step "Restore nightly macOS CI and skip the timing-sensitive fire test on GitHub-hosted macOS runners." {
+    file ".github/workflows/ci.yml" changed "          # - rust: nightly\n          #   os: macos-latest\n" => "          - rust: nightly\n            os: macos-latest\n"
+    file "crossbeam-channel/tests/tick.rs" {
+        add { #[cfg_attr(gha_macos_runner, ignore = "GitHub-hosted macOS runner is slow")] }
+    }
+}

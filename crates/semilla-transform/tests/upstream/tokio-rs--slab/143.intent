@@ -1,0 +1,6 @@
+step "Use the core prelude for every build and explicitly import std when the standard-library feature is enabled." {
+    file "src/lib.rs" {
+        replace { #![cfg_attr(not(feature = "std"), no_std)] } => { #![no_std] }
+        add { #[cfg(feature = "std")] extern crate std; }
+    }
+}

@@ -1,0 +1,5 @@
+step "Document the primitive-integer semantics, bit operations and by-value bounds embodied in PrimInt." {
+    file "src/int.rs" {
+        doc trait PrimInt
+    }
+}

@@ -1,0 +1,5 @@
+step "Compare range draining with Vec across the erasure heuristics, checking both remaining key order and lookup indices." {
+    file "src/map/tests.rs" {
+        add fn drain_range
+    }
+}

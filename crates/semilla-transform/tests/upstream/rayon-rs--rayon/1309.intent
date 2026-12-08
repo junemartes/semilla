@@ -1,0 +1,6 @@
+step "Describe which pool receives tasks spawned through an in-place scope handle and which receives ambient Rayon operations." {
+    file "rayon-core/src/scope/mod.rs" {
+        doc fn in_place_scope
+        doc fn in_place_scope_fifo
+    }
+}

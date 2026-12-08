@@ -1,0 +1,17 @@
+step "Parse quoted editor commands and their arguments with shell-words so executable paths can contain spaces. On a parse error, try the entire setting as the command." {
+    file "Cargo.toml" changed "fuzzy-matcher = { version = \"0.3.7\", optional = true }\n\n" => "fuzzy-matcher = { version = \"0.3.7\", optional = true }\nshell-words = \"1.1.0\"\n\n"
+    file "src/edit.rs" {
+        in impl { Editor } { in fn edit { remove { let mut iterator = s.split(' '); } } }
+        in impl { Editor } { in fn edit { remove { let cmd = iterator.next().unwrap(); } } }
+        in impl { Editor } { in fn edit { remove { let args: Vec<&str> = iterator.collect(); } } }
+        in impl { Editor } { in fn edit { add { let (cmd, args) = match shell_words::split(&s) {
+            Ok(mut parts) => {
+                let cmd = parts.remove(0);
+                (cmd, parts)
+            }
+            Err(_) => {
+                (s, vec![])
+            }
+        }; } } }
+    }
+}

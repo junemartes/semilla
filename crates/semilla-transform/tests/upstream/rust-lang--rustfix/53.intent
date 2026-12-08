@@ -1,0 +1,5 @@
+step "Add a rustfix fixture showing that parenthesizing a cast disambiguates a less-than comparison from generic arguments." {
+    add file "tests/fixtures/lt-generic-comp.fixed.rs"
+    add file "tests/fixtures/lt-generic-comp.json"
+    add file "tests/fixtures/lt-generic-comp.rs"
+}

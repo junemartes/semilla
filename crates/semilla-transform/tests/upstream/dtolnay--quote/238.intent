@@ -1,0 +1,6 @@
+step "Limit the runtime's proc_macro2 re-exports to Delimiter, Span and TokenStream and import the remaining implementation types privately." {
+    file "src/runtime.rs" {
+        add { use proc_macro2::{Group, Ident, Punct, Spacing, TokenTree}; }
+        replace { pub use proc_macro2::*; } => { pub use proc_macro2::{Delimiter, Span, TokenStream}; }
+    }
+}

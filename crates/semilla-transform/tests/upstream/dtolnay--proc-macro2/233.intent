@@ -1,0 +1,6 @@
+step "Expose force and unforce in fallback-only builds, gating their calls into compiler detection instead." {
+    file "src/fallback.rs" {
+        in fn force { move { #[cfg(wrap_proc_macro)] } to before { crate::detection::force_fallback(); } }
+        in fn unforce { move { #[cfg(wrap_proc_macro)] } to before { crate::detection::unforce_fallback(); } }
+    }
+}

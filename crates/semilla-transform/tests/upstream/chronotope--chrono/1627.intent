@@ -1,0 +1,5 @@
+step "Mark the whole-day accessor inline like the other TimeDelta unit conversions." {
+    file "src/time_delta.rs" {
+        in impl { TimeDelta } { add { #[inline] } }
+    }
+}

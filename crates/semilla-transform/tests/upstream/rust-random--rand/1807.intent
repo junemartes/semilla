@@ -1,0 +1,5 @@
+step "Document valid and invalid Bernoulli ratios and exercise the constructor in a runnable example." {
+    file "src/distr/bernoulli.rs" {
+        doc fn from_ratio
+    }
+}

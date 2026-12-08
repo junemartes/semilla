@@ -24,8 +24,7 @@ step "A fit inside a named hole of a different site is a site too, so each site 
         in fn sites in impl { Matcher<'a> } {
             replace { let mut end = lo; } => { let mut kept: Vec<Site> = Vec::new(); }
             // A fit stays when it lies inside a named hole (`named`, `in_hole`) of each kept site that overlaps it.
-            replace { fits.iter()
-                .filter(|fit| !Matcher::holds_other(fit, &fits))
+            replace { $keep1
                 .filter(|fit| {
                     let free = fit.lo >= end;
                     if free {
@@ -34,7 +33,7 @@ step "A fit inside a named hole of a different site is a site too, so each site 
                     free
                 })
                 .cloned()
-                .collect() } => { fits.iter().filter(|fit| !Matcher::holds_other(fit, &fits)).for_each(|fit| {
+                .collect() } => { $keep1.for_each(|fit| {
                 if kept.iter().filter(|site| site.hi > fit.lo).all(|site| site.named_hole_holds(fit)) {
                     kept.push(fit.clone());
                 }
@@ -75,10 +74,10 @@ step "A line of a text after a line break with its marker is the comment line as
             text "The text of `to` with each line break as `gap`: the end of a comment line and the\n/// marker of the next. The text needs no marker; a marker of the same kind that the\n/// text writes after a line break (with its spaces) is the marker of that line, so a line\n/// never gets two markers." => "The text of `to` with each line break as `gap`: the end of a comment line, the indent,\n/// and the marker of the next line with its spaces. A line of `to` after a line break is\n/// the comment line as written: a line that starts with the marker of `gap` keeps its\n/// marker and its spaces as written, after the indent of the line; a line with no marker\n/// gets the marker and the spaces of `gap`. FROM follows the same rule (see `line_hits`)."
             add { let after_break = gap.trim_start_matches('\n'); let indent = … ; } after { let marker = gap.trim(); }
             in let line {
-                replace { match rest.strip_prefix(marker).filter(|_| !marker.is_empty()) {
+                replace { match rest.strip_prefix(marker).filter(|_| $keep1) {
                     Some(text) if text.is_empty() || text.starts_with(' ') => text.strip_prefix(' ').unwrap_or(text).to_string(),
                     _ => piece.to_string(),
-                } } => { if !marker.is_empty() && rest.starts_with(marker) {
+                } } => { if $keep1 && rest.starts_with(marker) {
                     format!("\n{indent}{rest}")
                 } else {
                     format!("{gap}{piece}")
@@ -124,7 +123,7 @@ step "A changed line prints under the first statement that changes a token of it
             // The choice of the first statement of a line moves from the removed `target` into the closure `first`.
             add { let first = |set: &BTreeSet<usize>| $a.copied(); } { move { stmts.iter().min_by_key(|stmt| order.get(*stmt)) } to $a { replace { stmts } => { set } } }
             in let of {
-                replace { of: BTreeMap<SideLine, BTreeSet<usize>> } => { (of, target): (BTreeMap<SideLine, BTreeSet<usize>>, BTreeMap<SideLine, usize>) }
+                replace { of: $keep1 } => { (of, target): ($keep1, BTreeMap<SideLine, usize>) }
                 rewrite { $w.map($f).filter(|(_, stmts)| !stmts.is_empty()).collect() } => { $w.filter_map($f).unzip() }
                 add { let unit_stmts = … ; let printers: BTreeSet<usize> = … ; } after { let held = … ; }
                 // The line prints under the first statement that has a unit that holds it.
@@ -249,25 +248,13 @@ step "The corrections of the review: a site is a node of the tree, also when two
             replace { |$p| other.hi <= fit.hi && $b } => { |$p| { other.hi <= fit.hi && (other.lo, other.hi) != (fit.lo, fit.hi) && $b } }
         }
         in fn bind in impl { Matcher<'a> } {
-            remove { if let Some(old) = binds.iter().find(|bind| bind.name == *name).cloned() {
+            replace { if let Some(old) = $lookup {
                 return self.same(&old, at).and_then(|end| self.go(k + 1, end, binds));
-            } }
-            add { let old = binds.iter().find(|bind| bind.name == *name).cloned();
+            } } => { let old = $lookup;
             let (ends, again) = match old {
                 Some(old) => (self.same(&old, at).into_iter().collect(), true),
                 None => (ends, false),
-            }; } before { ends.into_iter().filter(|end| !self.src.tokens.cuts(*end)).find_map(|end| {
-                binds.push(Bind {
-                    name: name.clone(),
-                    lo: at,
-                    hi: end,
-                });
-                let found = self.go(k + 1, end, binds);
-                if found.is_none() {
-                    binds.pop();
-                }
-                found
-            }) }
+            }; }
             in stmt { binds.push … } { add { again, } after { hi: end, } }
         }
         in fn accepts in impl { Matcher<'a> } {
@@ -280,8 +267,8 @@ step "The corrections of the review: a site is a node of the tree, also when two
     file "crates/semilla-transform/src/edits.rs" {
         in impl { Edit } { add fn first_part }
         in fn render_edit in impl { Compose<'_> } {
-            replace { Part::Old(start, end) | Part::Copy(start, end) => self.render(edits, homes, (*start, *end), Home::Hole(i, k)), } => { Part::Old(start, end) | Part::Copy(start, end) if edit.first_part(k) == k => {
-                self.render(edits, homes, (*start, *end), Home::Hole(i, k))
+            replace { Part::Old(start, end) | Part::Copy(start, end) => $keep1, } => { Part::Old(start, end) | Part::Copy(start, end) if edit.first_part(k) == k => {
+                $keep1
             }
             Part::Old(start, end) | Part::Copy(start, end) => {
                 let first = Home::Hole(i, edit.first_part(k));

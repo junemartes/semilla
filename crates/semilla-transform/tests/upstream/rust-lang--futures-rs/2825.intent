@@ -1,0 +1,7 @@
+step "Expose a future that calls its producer and immediately returns Ready on each poll" {
+    add file "futures-util/src/future/always_ready.rs"
+    file "futures-util/src/future/mod.rs" {
+        add mod always_ready
+        add { pub use self::always_ready::{always_ready, AlwaysReady}; }
+    }
+}

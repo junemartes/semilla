@@ -1,0 +1,6 @@
+step "Rename the floating exponent-field accessor to ex to distinguish it from the exponential function." {
+    file "etc/function-definitions.json" changed
+    file "src/math/generic/fma.rs", "src/math/generic/fmod.rs", "src/math/generic/rint.rs", "src/math/generic/sqrt.rs", "src/math/support/float_traits.rs" {
+        rename fn exp => ex
+    }
+}

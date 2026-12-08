@@ -1,0 +1,9 @@
+step "Implement structural equality and hashing for Tokens, recursing into groups and comparing token contents independently of their spans." {
+    file "src/tokens.rs" {
+        add { use std::hash::{Hash, Hasher}; }
+        add fn tt_eq
+        add impl { PartialEq for Tokens }
+        add fn tt_hash
+        add impl { Hash for Tokens }
+    }
+}

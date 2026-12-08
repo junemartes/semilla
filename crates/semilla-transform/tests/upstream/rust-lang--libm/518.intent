@@ -1,0 +1,32 @@
+step "Print the input to an extensive math test when the invoked function panics, then resume unwinding." {
+    file "crates/libm-test/src/op.rs" {
+        add { use std::panic::{RefUnwindSafe, UnwindSafe}; }
+        replace { type RustFn: Copy; } => { type RustFn: Copy + UnwindSafe; }
+        replace { type RustArgs: Copy
+        + TupleCall<Self::RustFn, Output = Self::RustRet>
+        + TupleCall<Self::CFn, Output = Self::RustRet>; } => { type RustArgs: Copy
+        + TupleCall<Self::RustFn, Output = Self::RustRet>
+        + TupleCall<Self::CFn, Output = Self::RustRet>
+        + RefUnwindSafe; }
+    }
+    file "crates/libm-test/src/test_traits.rs" {
+        replace { use std::fmt; } => { use std::panic::{RefUnwindSafe, UnwindSafe};
+use std::{fmt, panic}; }
+        add fn call_intercept_panics
+    }
+    file "crates/libm-test/tests/compare_built_musl.rs" {
+        in fn musl_runner { replace { input.call(Op::ROUTINE) } => { input.call_intercept_panics(Op::ROUTINE) } }
+    }
+    file "crates/libm-test/tests/multiprecision.rs" {
+        in fn mp_runner { replace { input.call(Op::ROUTINE) } => { input.call_intercept_panics(Op::ROUTINE) } }
+    }
+    file "crates/libm-test/tests/standalone.rs" {
+        in fn standalone_runner { replace { input.call(Op::ROUTINE) } => { input.call_intercept_panics(Op::ROUTINE) } }
+    }
+    file "crates/libm-test/tests/z_extensive/run.rs" {
+        in fn run_single_test { replace { input.call(Op::ROUTINE) } => { input.call_intercept_panics(Op::ROUTINE) } }
+    }
+    file "crates/util/src/main.rs" {
+        replace { "libm" => input.call(libm_fn), } => { "libm" => input.call_intercept_panics(libm_fn), }
+    }
+}

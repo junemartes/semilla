@@ -1,0 +1,22 @@
+step "Collect parallel input into chunk vectors with Rayon 1.9’s collect_vec_list, including its optimized path for indexed inputs." {
+    file "Cargo.toml" changed "rayon = { version = \"1.2\", optional = true }\n" => "rayon = { version = \"1.9.0\", optional = true }\n"
+    file "src/external_trait_impls/rayon/helpers.rs" {
+        in fn collect { replace { iter
+        .into_par_iter()
+        .fold(Vec::new, |mut vec, elem| {
+            vec.push(elem);
+            vec
+        })
+        .map } => { iter.into_par_iter } }
+        in fn collect { replace { (|vec| {
+            let mut list = LinkedList::new();
+            list.push_back(vec);
+            list
+        }) } => { () } }
+        in fn collect { replace { reduce } => { collect_vec_list } }
+        in fn collect { replace { (LinkedList::new, |mut list1, mut list2| {
+            list1.append(&mut list2);
+            list1
+        }) } => { () } }
+    }
+}

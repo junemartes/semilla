@@ -1,0 +1,11 @@
+step "Skip the nightly feature probe when RUSTC_STAGE identifies a compiler bootstrap build." {
+    file "build.rs" {
+        in fn compile_probe { add { if env::var_os("RUSTC_STAGE").is_some() {
+        // We are running inside rustc bootstrap. This is a highly non-standard environment with
+        // issues such as <https://github.com/rust-lang/cargo/issues/11138> and
+        // <https://github.com/rust-lang/rust/issues/114839>. Let's just not use nightly features
+        // here.
+        return None;
+    } } }
+    }
+}

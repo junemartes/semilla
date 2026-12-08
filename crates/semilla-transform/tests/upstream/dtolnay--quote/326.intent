@@ -1,0 +1,11 @@
+step "Forward ToTokens through Arc and update the compiler diagnostic fixture" {
+    file "src/to_tokens.rs" {
+        add { use std::sync::Arc; }
+        add { impl<T: ?Sized + ToTokens> ToTokens for Arc<T> {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        (**self).to_tokens(tokens);
+    }
+} }
+    }
+    file "tests/ui/not-quotable.stderr" changed "            Box<T>\n            CStr\n            CString\n            Cow<'a, T>\n            Option<T>\n            Rc<T>\n" => "            Arc<T>\n            Box<T>\n            CStr\n            CString\n            Cow<'a, T>\n            Option<T>\n"
+}

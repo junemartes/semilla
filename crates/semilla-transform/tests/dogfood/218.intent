@@ -101,7 +101,7 @@ step "A step with no tree intent file is rejected: `no_tree_intent` prints the i
                     return run.reject(self, &end);
                 }
                 run.accept(self, &end)
-                
+
             } => { match self.tree_intent()? { Some(file) => self.tree_step(request, file), None => self.no_tree_intent(request), } }
         }
     }
@@ -109,6 +109,8 @@ step "A step with no tree intent file is rejected: `no_tree_intent` prints the i
         doc fn tree_intent in impl { App }
         // The rejected step: its text names each changed node that no statement maps.
         add fn no_tree_intent
+            unlike { let mut text = String : }: "The missing-intent diagnostic builds its own message. The removed buffer held the step completion report."
+            unlike { Ok ( ( text , false … ) ) }: "The missing-intent check returns its diagnostic and a false flag. The old rejection path restored the session before returning."
     }
 }
 
@@ -205,7 +207,7 @@ step "The build check has one entry again: `build_check_with` goes into `build_c
 step "A tree step checks its list of configurations before the check, and the load of a tree goes into the method `tree_files`." {
     file "crates/semilla/src/onestep_tree.rs" {
         // An error of the command when a feature of the list is in no tree of the step.
-        add fn check_step_list
+        add fn check_step_list unlike { self . repo . clone ( … ) }: "The new oracle holds a repository handle for checking the step list. The old clone supplied an early background task."
         in fn tree_step {
             add { self.check_step_list(&before, &trees.tree, &request.configurations)?; }
         }
@@ -225,24 +227,119 @@ step "The design document gets the section of design 144." {
 
 step "The test files of the typed statements, of the claims, and of the reasons go away as whole files." {
     remove file "crates/semilla/tests/astmap_cli.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn semilla_env: "fn semilla_env already existed in aftertag.rs before this deletion."
     remove file "crates/semilla/tests/guide.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn semilla_env: "fn semilla_env already existed in aftertag.rs before this deletion."
+        unlike fn run: "fn run already existed in aftertag.rs before this deletion."
+        unlike fn write: "fn write already existed in aftertag.rs before this deletion."
+        unlike fn git: "The deleted suite had its own free git helper. The rejection fixture runs git through its Repo method."
     remove file "crates/semilla/tests/intent_cli.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn semilla_env: "fn semilla_env already existed in aftertag.rs before this deletion."
+        unlike fn run: "fn run already existed in aftertag.rs before this deletion."
+        unlike fn git: "fn git already existed in aftertag.rs before this deletion."
+        unlike fn write: "fn write already existed in aftertag.rs before this deletion."
+
+        unlike fn a_change_of_a_file_that_is_not_rust_with_no_intent_file_is_rejected: "The README case checks the missing intent inventory. The older case exercised typed intent diagnostics."
     remove file "crates/semilla/tests/intent_effects.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn semilla_env: "fn semilla_env already existed in aftertag.rs before this deletion."
+        unlike fn run: "fn run already existed in aftertag.rs before this deletion."
+        unlike fn write: "fn write already existed in aftertag.rs before this deletion."
+
+        unlike fn git: "The deleted suite had its own free git helper. The rejection fixture runs git through its Repo method."
     remove file "crates/semilla/tests/intent_scope.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn semilla_env: "fn semilla_env already existed in aftertag.rs before this deletion."
+        unlike fn run: "fn run already existed in aftertag.rs before this deletion."
+        unlike fn write: "fn write already existed in aftertag.rs before this deletion."
+        unlike fn git: "The deleted suite had its own free git helper. The rejection fixture runs git through its Repo method."
     remove file "crates/semilla/tests/large.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn semilla: "fn semilla already existed in pipeline99.rs before this deletion."
+        unlike fn git: "fn git already existed in aftertag.rs before this deletion."
+        unlike fn setup: "fn setup already existed in e2e.rs before this deletion."
     remove file "crates/semilla/tests/live112.rs"
+        unlike fn git: "The deleted suite had its own free git helper. The rejection fixture runs git through its Repo method."
     remove file "crates/semilla/tests/methods105.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn write: "fn write already existed in aftertag.rs before this deletion."
+        unlike fn git: "The deleted suite had its own free git helper. The rejection fixture runs git through its Repo method."
     remove file "crates/semilla/tests/model_runs.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn git: "fn git already existed in configurations.rs before this deletion."
     remove file "crates/semilla/tests/no_solver.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn command: "fn command already existed in configurations.rs before this deletion."
+        unlike fn run_env: "fn run_env already existed in e2e.rs before this deletion."
+        unlike fn write: "fn write already existed in aftertag.rs before this deletion."
+
+        unlike fn git: "The deleted suite had its own free git helper. The rejection fixture runs git through its Repo method."
     remove file "crates/semilla/tests/remaining.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn semilla_env: "fn semilla_env already existed in aftertag.rs before this deletion."
+        unlike fn run: "fn run already existed in aftertag.rs before this deletion."
+        unlike fn write: "fn write already existed in aftertag.rs before this deletion."
+        unlike fn git: "The deleted suite had its own free git helper. The rejection fixture runs git through its Repo method."
     remove file "crates/semilla/tests/remaining107.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn write: "fn write already existed in aftertag.rs before this deletion."
+        unlike fn git: "The deleted suite had its own free git helper. The rejection fixture runs git through its Repo method."
     remove file "crates/semilla/tests/suggest.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn git: "fn git already existed in configurations.rs before this deletion."
+        unlike fn semilla: "fn semilla already existed in pipeline96.rs before this deletion."
+
     remove file "crates/semilla/tests/suggested/mod.rs"
     remove file "crates/semilla/tests/templates.rs"
+        unlike fn workspace_root: "fn workspace_root already existed in aftertag.rs before this deletion."
+        unlike fn semilla: "fn semilla already existed in e2e.rs before this deletion."
+        unlike fn run: "fn run already existed in e2e.rs before this deletion."
+        unlike fn write: "fn write already existed in aftertag.rs before this deletion."
+
+        unlike fn git: "The deleted suite had its own free git helper. The rejection fixture runs git through its Repo method."
 }
 
-step "The new test file tests the rejected step with no tree intent file and the removed options." {
+step "The rejection suite reuses the repository helpers and the MCP exchange to test missing tree intents and removed options." {
+    file "crates/semilla/tests/no_solver.rs" {
+        in fn mcp_results {
+            move { writeln!(stdin, "{message}").unwrap(); stdin.flush().unwrap(); let mut line = String::new(); stdout.read_line(&mut line).unwrap(); serde_json::from_str(&line).unwrap() } to fn ask in file "crates/semilla/tests/reject144.rs" {
+                replace { stdout } => { self.stdout }
+            }
+        }
+    }
+
+    file "crates/semilla/tests/astmap_cli.rs" {
+        move fn write to impl { Repo } in file "crates/semilla/tests/reject144.rs" {
+            replace { repo: &Path } => { &self }
+            replace { repo.join(path) } => { self.path.join(path) }
+        }
+        move fn git to impl { Repo } in file "crates/semilla/tests/reject144.rs" {
+            replace { repo: &Path } => { &self }
+            replace { current_dir(repo) } => { current_dir(&self.path) }
+        }
+        move fn run to impl { Repo } in file "crates/semilla/tests/reject144.rs" {
+            doc fn run
+            replace { repo: &Path } => { &self }
+            replace { -> String } => { -> (String, String) }
+            replace { let output = semilla_env(repo, args); } => { let output: Output = self.command().args(args).output().unwrap(); }
+            replace { assert_eq!(…); stdout } => { assert_eq!(…); (stdout, stderr) }
+        }
+    }
+    file "crates/semilla/tests/templates.rs" {
+        move fn command to impl { Repo } in file "crates/semilla/tests/reject144.rs" {
+            replace { repo: &Path } => { &self }
+            replace { workspace_root() } => { Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap() }
+            rewrite { repo } => { self.path }
+            replace { command.current_dir(repo) } => { command.current_dir(&self.path) }
+        }
+    }
     add file "crates/semilla/tests/reject144.rs"
+        unlike fn the_help_of_two_different_signatures_names_the_two_signatures: "The README case checks the missing intent inventory. The older case exercised typed intent diagnostics."
+        unlike fn a_reference_error_rejects_the_step: "This case supplies a tree intent whose replacement fails. The old case supplied a typed reference error."
+        unlike { let dir = common : : }: "Repo owns a temporary directory for each rejection test. Several suites create their checkout the same way."
 }
 
 step "The tests of the tag after the commit, of the reasons, and of the facts go away from `aftertag.rs`, with the helpers that only they use." {
@@ -262,7 +359,7 @@ step "The tests of the tag after the commit, of the reasons, and of the facts go
         doc fn run
         remove fn fails
         remove fn has_note
-        
+
 replace { /// A new item with a `cfg` attribute: its fact is in the spotlight, on Rust code (R130-18: no
 /// reason confirms it, and it is no open item).
 const HOST: &str = "\n#[cfg(unix)]\npub fn host() -> u32 {\n    1\n}\n"; } => { /// The tree intent file of the edit from `TOTAL_V0` to `TOTAL_V1`.
@@ -291,7 +388,7 @@ const SKIP: &str = "step \"Skip the small items.\" {\n    in fn total { wrap { s
 
 step "Each kept test of `aftertag.rs` writes a tree intent file before its step." {
     file "crates/semilla/tests/aftertag.rs" {
-        
+
         in fn a_commit_with_the_steps_of_the_agent_keeps_the_tag_of_today {
             add { write(repo, ".semilla/intent/step.intent", SKIP); }
         }
@@ -304,10 +401,13 @@ step "Each test of `configurations.rs` writes a tree intent file before its step
         in fn repository {
             add { intent: &str }
             add { std::fs::write(repo.join(".gitignore"), "/target\n/.semilla/\n").unwrap(); }
+                unlike { std : : fs : : }: "This suite initializes its fixture checkout with the same ignore rules used in other test repositories."
             add { std::fs::create_dir_all(repo.join(".semilla/intent")).unwrap(); std::fs::write(repo.join(".semilla/intent/step.intent"), intent).unwrap(); }
+                unlike { std : : fs : : }: "This suite creates the intent directory in its own checkout before writing the step file."
         }
         // `verify` gives the output of `semilla verify` and asserts its exit code 0.
         add fn verify
+            unlike { assert_eq ! ( code , Some … ) }: "This assertion checks the exit status of the command in this test."
         add const BOTH
         add const LIMIT
         rewrite { repository($f, $m, OLD, &new_code()) } => { repository($f, $m, OLD, &new_code(), BOTH) }
@@ -351,6 +451,7 @@ step "Each test of `configurations.rs` writes a tree intent file before its step
             replace { "(`#[cfg(target_os = \"none_such_os\")]` at src/lib.rs:5), so Semilla" } => { "no checked configuration compiles the code (`#[cfg(target_os = \"none_such_os\")]` at src/lib.rs:5)" }
             remove { assert!(stdout.contains("so Semilla did not compare the edit; the form of its edit confirms it") && … ); }
             rewrite { let (_, stdout, _) = $e; } => { let (code, stdout, stderr) = $e; assert_eq!(code, Some(0), "{stdout}\n{stderr}"); let stdout = verify(&repo); }
+                unlike { assert_eq ! ( code , Some … ) }: "This assertion checks the exit status of the command in this test."
             replace { assert!(stdout.contains("at src/lib.rs:5; not on this target), so Semilla"), "{stdout}"); } => { assert!(stdout.contains("`target_os = \"none_such_os\"` (not on this target)"), "{stdout}"); }
         }
         in fn a_stored_step_keeps_its_list_for_each_later_check {
@@ -360,9 +461,11 @@ step "Each test of `configurations.rs` writes a tree intent file before its step
         in fn no_configuration_of_the_list_builds_before_the_step {
             add comment "// The build check finds no new error of the step, so the step is stored. The compiled\n// level of the step has no build: `verify` names the cause and fails." before { let (code, stdout, stderr) = semilla(&repo, &["step", "the change"]); }
             replace { assert_ne!(code, Some(0), "{stdout}\n{stderr}"); let text = format!("{stdout}{stderr}"); } => { assert_eq!(code, Some(0), "{stdout}\n{stderr}"); let (code, stdout, stderr) = semilla(&repo, &["verify"]); assert_eq!(code, Some(1), "{stdout}\n{stderr}"); }
+                unlike { assert_eq ! ( code , Some … ) }: "This assertion checks the exit status of the command in this test."
             rewrite { text.contains($a) } => { stdout.contains($a) }
             replace { "{text}" } => { "{stdout}" }
             add { semilla(&repo, &["undo"]); } before { let (code, stdout, stderr) = semilla(&repo, &["step", "the change", "--features", "fast"]); }
+                unlike { semilla ( & repo , & … ) }: "This test runs the command against its own fixture and checks its output here."
             rewrite { assert_eq!(checked_line(&stdout), $v, "{stdout}"); } => { assert_eq!(checked_line(&verify(&repo)), $v); }
         }
         in fn the_mcp_tools_take_the_list_as_arguments {
@@ -402,6 +505,7 @@ step "Each test of `configurations.rs` writes a tree intent file before its step
         }
         in fn a_dependency_that_only_a_configuration_outside_the_list_uses_names_the_option {
             replace { assert!(code == Some(0) || code == Some(1), "{stdout}\n{stderr}"); } => { assert_eq!(code, Some(0), "{stdout}\n{stderr}"); }
+                unlike { assert_eq ! ( code , Some … ) }: "This assertion checks the exit status of the command in this test."
             move comment "The line of the features that no checked configuration enables names the options." to before { assert!(stdout.contains("note: no compare: no checked configuration uses the dependency `helper`; `--features helper` checks it"), "{stdout}"); }
             remove { let fact = … ; assert!(fact.contains("[manifest · no compare]") && !fact.contains("no code"), "{stdout}"); }
             replace { assert!(stdout.contains("note: no compare: no checked configuration uses the dependency `helper`; `--features helper` checks it"), "{stdout}"); } => { let stdout = verify(&repo); }
@@ -410,6 +514,7 @@ step "Each test of `configurations.rs` writes a tree intent file before its step
         in fn a_dependency_that_a_checked_configuration_uses_keeps_its_result {
             rewrite { let (_, stdout, stderr) = $c; } => { let (code, stdout, stderr) = $c; }
             rewrite { let (_, full, _) = $c; } => { semilla(&repo, &["undo"]); let (code, stdout, stderr) = $c; }
+                unlike { semilla ( & repo , & … ) }: "This test runs the command against its own fixture and checks its output here."
             replace { assert!(!stdout.contains("no checked configuration uses"), "{stdout}\n{stderr}");
                 let fact = stdout
                     .lines()
@@ -418,7 +523,9 @@ step "Each test of `configurations.rs` writes a tree intent file before its step
                 assert!(!fact.contains("no compare]"), "{stdout}"); } => { assert_eq!(code, Some(0), "{stdout}\n{stderr}");
                 let stdout = verify(&repo);
                 assert!(!stdout.contains("`depot/helper`"), "{stdout}"); }
+                    unlike { assert_eq ! ( code , Some … ) }: "This assertion checks the exit status of the command in this test."
             replace { assert!(!full.contains("no checked configuration uses") && !full.contains("checks it)"), "{full}"); } => { assert_eq!(code, Some(0), "{stdout}\n{stderr}"); let full = verify(&repo); assert!(!full.contains("checks it)"), "{full}"); }
+                unlike { assert_eq ! ( code , Some … ) }: "This assertion checks the exit status of the command in this test."
         }
     }
 }
@@ -428,13 +535,16 @@ step "Each test of `one_mode.rs` writes a tree intent file before its step and r
         in fn repository {
             add { intent: &str }
             add { std::fs::write(repo.join(".gitignore"), "/target\n/.semilla/\n").unwrap(); }
+                unlike { std : : fs : : }: "This suite initializes its fixture checkout with the same ignore rules used in other test repositories."
             add { std::fs::create_dir_all(repo.join(".semilla/intent")).unwrap(); std::fs::write(repo.join(".semilla/intent/step.intent"), intent).unwrap(); }
+                unlike { std : : fs : : }: "This suite creates the intent directory in its own checkout before writing the step file."
         }
         add const RAISE
         add const HALVE
         add const REPR
         // `judgment` gives the output of `semilla status --wait --verbose` and asserts its exit code 0.
         add fn judgment
+            unlike { assert_eq ! ( code , Some … ) }: "This assertion checks the exit status of the command in this test."
         rewrite { repository($f, LIMIT, &LIMIT.replace("10", "20")) } => { repository($f, LIMIT, &LIMIT.replace("10", "20"), RAISE) }
         in fn an_empty_value_or_zero_of_a_removed_variable_is_no_error {
             comment "One mode: the step has the build check of the compiled build, and a compare result." => "// One mode: the step has the build check, and the stored step has a compare result."
@@ -453,6 +563,7 @@ step "Each test of `one_mode.rs` writes a tree intent file before its step and r
             add { REPR } after { &capacity("", "#[repr(C)]\n") }
             remove { "--reason", "depot::Bucket=the layout of C" }
             replace { assert!(code.is_some_and(|code| code <= 1), "{stdout}\n{stderr}"); } => { assert_eq!(code, Some(0), "{stdout}\n{stderr}"); let stdout = judgment(&repo, &driver()); }
+                unlike { assert_eq ! ( code , Some … ) }: "This assertion checks the exit status of the command in this test."
         }
     }
 }
@@ -493,9 +604,11 @@ step "Each test of `pipeline96.rs` writes a tree intent file with its edit (`edi
         in fn repository {
             add { intent: &str }
             add { std::fs::write(repo.join(".gitignore"), "/target\n/.semilla/\n").unwrap(); }
+                unlike { std : : fs : : }: "This suite initializes its fixture checkout with the same ignore rules used in other test repositories."
             move { std::fs::write(repo.join("src/lib.rs"), new).unwrap(); } => { edit(&repo, new, intent); } to fn edit after { fn repository … } {
                 replace { new } => { text }
                 add { std::fs::create_dir_all(repo.join(".semilla/intent")).unwrap(); std::fs::write(repo.join(".semilla/intent/step.intent"), intent).unwrap(); } after { std::fs::write(repo.join("src/lib.rs"), new).unwrap(); }
+                    unlike { std : : fs : : }: "This suite creates the intent directory in its own checkout before writing the step file."
             }
         }
         doc fn semilla
@@ -504,6 +617,7 @@ step "Each test of `pipeline96.rs` writes a tree intent file with its edit (`edi
         }
         // `checked_step` runs the step and `status --wait`, and gives the error output of the check.
         add fn checked_step
+            unlike { assert_eq ! ( code , Some … ) }: "This assertion checks the exit status of the command in this test."
         doc fn count
         in fn count {
             // The `let … else` goes into a `filter_map`, so a later timing line of the phase also counts.
@@ -531,6 +645,7 @@ step "Each test of `pipeline96.rs` writes a tree intent file with its edit (`edi
                 let mut reports = Vec::new();
                 files_named(&cache(&repo), "reports", 4, &mut reports);
                 assert!(reports.is_empty(), "{reports:?}"); }
+                    unlike { assert_eq ! ( code , Some … ) }: "This assertion checks the exit status of the command in this test."
         }
         in fn the_compare_of_expanded_code_computes_each_item_range_one_time_and_a_stored_step_runs_no_compare {
             replace { 50 } => { 62 }
@@ -554,7 +669,7 @@ step "Each test of `pipeline96.rs` writes a tree intent file with its edit (`edi
 
 step "The tests of `pipeline99.rs` of the templates and of the typed intent file go away, with the constants that only they use." {
     file "crates/semilla/tests/pipeline99.rs" {
-        
+
 replace { /// `NEW` with one more comment line in a body: the step has no node to map, so no template.
 const COMMENT: &str = "pub fn size(a: u32) -> u32 {\n    a + 2\n}\n\npub fn twice(a: u32) -> u32 {\n    // the double\n    a * 2\n}\n"; } => { /// The tree intent file of the step from `OLD` to `NEW`.
 const ONE_MORE: &str = "step \"Add one more.\" {\n    in fn size { replace { 1 } => { 2 } }\n}\n"; }
@@ -580,9 +695,11 @@ step "Each test of `pipeline99.rs` writes a tree intent file with its edit, and 
         in fn repository {
             add { intent: &str }
             add { std::fs::write(repo.join(".gitignore"), "/target\n/.semilla/\n").unwrap(); }
+                unlike { std : : fs : : }: "This suite initializes its fixture checkout with the same ignore rules used in other test repositories."
             move { std::fs::write(repo.join("src/lib.rs"), new).unwrap(); } => { edit(&repo, new, intent); } to fn edit after { fn repository … } {
                 replace { new } => { text }
                 add { std::fs::create_dir_all(repo.join(".semilla/intent")).unwrap(); std::fs::write(repo.join(".semilla/intent/step.intent"), intent).unwrap(); } after { std::fs::write(repo.join("src/lib.rs"), new).unwrap(); }
+                    unlike { std : : fs : : }: "This suite creates the intent directory in its own checkout before writing the step file."
             }
         }
         in fn environment {
@@ -629,12 +746,14 @@ step "Each test of `store88.rs` writes a tree intent file with its edit, runs th
         doc file "crates/semilla/tests/store88.rs"
         // `intent` writes the tree intent file of the next step.
         add fn intent
+            unlike fn write: "The store test writes its fixed intent path. The retired CLI fixture accepted arbitrary paths."
         doc fn repository
         in fn repository {
             replace { old: &str } => { old: &[(&str, &str)] }
             replace { new: &str } => { new: &[(&str, &str)] }
             add { text: &str } after { new: &str }
             add { std::fs::write(repo.join(".gitignore"), "/target\n/.semilla/\n").unwrap(); }
+                unlike { std : : fs : : }: "This suite initializes its fixture checkout with the same ignore rules used in other test repositories."
             replace { std::fs::write(repo.join("src/lib.rs"), old).unwrap(); } => { write_files(&repo, old); }
             replace { std::fs::write(repo.join("src/lib.rs"), new).unwrap(); } => { write_files(&repo, new); intent(&repo, text); }
         }
@@ -650,6 +769,7 @@ step "Each test of `store88.rs` writes a tree intent file with its edit, runs th
         // `Checked` holds the error outputs of the step and of the check; `checked_step_with` runs the
         // step and `status --wait`, and asserts the exit code 0 of each; `checked_step` turns the timing lines on.
         add { struct Checked … fn checked_step } after { fn step … }
+            unlike { assert_eq ! ( code , Some … ) }: "This assertion checks the exit status of the command in this test."
         doc fn work
         in fn work {
             // The counts are the sum over each line of the new work, not the counts of the first line.
@@ -907,7 +1027,6 @@ step "The tests of the old protocol (claims, reasons, old-step, plan, replay, fa
       remove { let help = run(repo, &["--help"], 0); … assert!(!help.contains("\n  claim ") && !help.contains("\n  anchor "), "{help}"); }
       remove { let out = semilla(repo, &["step", "raise the max", "--claim", …]); … assert!(text.contains("the claim `rename` is gone: Semilla derives each rename and each move as a fact") && …, "{text}"); }
     }
-    remove fn fact_line
     in fn the_messages_name_the_cause_and_a_command_that_can_succeed {
       comment "M4 and M3: a claim that is gone names the cause and the claims that stay." => ""
     }
@@ -1017,7 +1136,7 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       replace { "result: accepted · 1 step · 1 fact: 1 code different · 0 claims" } => { "result: accepted · 1 step · 1 statement" }
       comment "A new commit with no step on the tagged commit." => "// The next step: an accepted change set on the tagged commit."
       add { write(repo, ".semilla/intent/step.intent", AGENT_FLOW_END_TO_END_RENAME); }
-      replace { commit(&["-m", "rename the sum"]) } => { commit(&["-am", "rename the sum"]) }
+      replace { commit(&["-m", $message]) } => { commit(&["-am", $message]) }
       comment "[R106.4-3] An open spotlight no longer rejects a step" => "// The intent file of the step is false: it states a file that the step does not add."
       replace { let out = semilla(repo, &["step", "no overflow checks", "--same", "rename shop_core::cart::none shop_core::cart::none2"]); }
         => { write(repo, ".semilla/intent/step.intent", "step \"A wrong file.\" {\n    add file \"other.md\"\n}\n");
@@ -1092,9 +1211,11 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       add { each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, "add file \"crates/shop-core/build.rs\""); }
       rewrite { run(repo, &["step", $d, "--reason", BUILD_REASON], 0); } => { run(repo, &["step", $d], 0); }
       add { run(repo, &["status", "--wait", "600"], 0); }
+          unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
       replace { assert_eq!(run(repo, &["cache", "--clean"], 0), "removed 1 entry of the build code cache that no stored step uses: 0 B freed\n"); }
         => { assert_eq!(run(repo, &["cache", "--clean"], 0).lines().next(), Some("removed 1 entry of the build code cache that no stored step uses: 0 B freed")); }
       add { let entries_line = out.lines().next().unwrap_or_default(); } before { assert!(out.starts_with("removed 1 entry of the build code cache that no stored step uses: ") && …, "{out}"); }
+          unlike { out . lines ( ) . }: "This test runs the command against its own fixture and checks its output here."
       replace { out.starts_with("removed 1 entry of the build code cache that no stored step uses: ") && out.ends_with(" freed\n") && !out.contains(": 0 B") }
         => { entries_line.starts_with("removed 1 entry of the build code cache that no stored step uses: ") && entries_line.ends_with(" freed") && !entries_line.contains(": 0 B") }
       remove { run(repo, &["undo"], 0); run(repo, &["step", "add a build script", "--reason", BUILD_REASON], 0); assert_eq!(entries(), used); }
@@ -1108,14 +1229,14 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       add { each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, "replace { cart.total(20) } => { cart.total(10) }"); }
       rewrite { run(repo, &["step", $d, "--reason", BUILD_REASON], 0); } => { run(repo, &["step", $d], 0); }
       add { run(repo, &["status", "--wait", "600"], 0); }
+          unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
     }
     in fn the_records_cache_gets_only_the_records_of_the_units_of_the_build {
       replace { "fn main() {\n    println!(\"cargo:rerun-if-changed=build.rs\");\n    let records = std::path::PathBuf::from(std::env::var(\"SEMILLA_MIR_OUT\").unwrap());\n    std::fs::write(records.join(\"planted.txt\"), \"x\").unwrap();\n    std::fs::write(records.join(\"FAKE\"), \"{}\\n\").unwrap();\n}\n" } => { "fn main() {\n    println!(\"cargo:rerun-if-changed=build.rs\");\n    let Ok(records) = std::env::var(\"SEMILLA_MIR_OUT\") else { return };\n    let records = std::path::PathBuf::from(records);\n    std::fs::write(records.join(\"planted.txt\"), \"x\").unwrap();\n    std::fs::write(records.join(\"FAKE\"), \"{}\\n\").unwrap();\n}\n" }   // the build script returns when the variable SEMILLA_MIR_OUT is not set
-      replace { let out = run(repo, &["step", "add a build script", "--reason", BUILD_REASON], 0); }
-        => { each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, "add file \"crates/shop-core/build.rs\"");
-             run(repo, &["step", "add a build script"], 0);
-             let out = run(repo, &["status", "--wait", "600"], 0); }
-      replace { let out = run(repo, &["status", "--wait", "600"], 0); } => { let out = run(repo, &["verify"], 0); }
+      add { each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, "add file \"crates/shop-core/build.rs\"");
+             run(repo, &["step", "add a build script"], 0); } after { write(repo, "crates/shop-core/build.rs", &script); }
+      in stmt { let out = run(repo, &["step", …], 0); } { replace { "step", "add a build script", "--reason", BUILD_REASON } => { "status", "--wait", "600" } }
+      in stmt { let out = run(repo, &["status", …], 0); } { replace { "status", "--wait", "600" } => { "verify" } }
     }
     in fn a_target_with_no_test_harness_has_a_record {
       replace { let out = run(repo, &["step", "rename a local"], 0); }
@@ -1170,6 +1291,7 @@ step "Each kept test writes a tree intent file before its step, and checks the s
           String::from_utf8_lossy(&output.stderr)
       ); } => { assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
       let out = run(repo, &["status", "--verbose", "--wait", "600"], 0); }
+          unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
       replace { assert!(out.contains(&format!("shop_core::values::{name}")), "the step shows `{name}`: {out}"); }
         => { let path = format!("`shop_core::values::{name}`");
              assert!(out.contains(&format!("differs: {path}")) && !out.contains(&format!("equal: {path}")), "no proof for `{name}`: {out}"); }
@@ -1182,6 +1304,7 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       ); } => { assert!(out.contains("result: EQUAL"), "{out}"); }
     }
     add fn no_proof_uses_the_value_of_a_macro_that_the_tree_does_not_decide_intent
+        unlike fn run: "This helper writes a tree intent fixture. The removed helper launched a command."
     in fn a_proof_holds_for_each_build_configuration {
       comment "Batch 5k, A1 (trial 6, D1)" => "// A condition whose value is a constant of the check build is not a constant of each build.\n// No proof folds it: the body has a compiled difference."
       replace { |statement: &str, item: &str, expect: i32| -> String {
@@ -1236,9 +1359,14 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       replace { assert!(out.contains("code different]") && !out.contains(CONFIG_NOTE), "{out}"); } => { assert!(a_proof_holds_for_each_build_configuration_differs(&out, "shop_core::withdraw"), "{out}"); }
     }
     add const A_PROOF_HOLDS_FOR_EACH_BUILD_CONFIGURATION_CFG
-    add fn a_proof_holds_for_each_build_configuration_step   // writes the code and the tree intent file, runs the step, gives the verbose status, and undoes the step
+    in fn a_proof_holds_for_each_build_configuration { in let step { move { write(repo, "crates/shop-core/src/lib.rs", text); } to fn a_proof_holds_for_each_build_configuration_step } }
+    add fn a_proof_holds_for_each_build_configuration_step
+        unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
+        unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."   // writes the code and the tree intent file, runs the step, gives the verbose status, and undoes the step
     add fn a_proof_holds_for_each_build_configuration_differs
+        unlike fn uses: "This predicate checks the compiled judgment for a named body. The old predicate searched for use notes."
     add fn a_proof_holds_for_each_build_configuration_equal
+        unlike fn uses: "This predicate checks the compiled judgment for a named body. The old predicate searched for use notes."
     rewrite { probe: &impl Fn(&str, &str, i32) -> String } => { probe: &impl Fn(&str, &str) -> String }
     in fn cfg_uses_in_a_probe {
       rewrite { probe($a, $b, 0) } => { probe($a, $b) }
@@ -1876,7 +2004,12 @@ step "Each kept test writes a tree intent file before its step, and checks the s
         => { out.contains("`shop_core::members::code`") && out.contains("`shop_core::members::weight`") }
     }
     add fn constants_and_generic_parameters_follow_the_names_intent
-    add fn constants_and_generic_parameters_follow_the_names_line
+        unlike fn run: "This helper writes a tree intent fixture. The removed helper launched a command."
+    move { fn fact_line … } to before { fn a_field_rename_of_a_type_with_a_constant_in_memory_is_proved … } {
+      rename fn fact_line => constants_and_generic_parameters_follow_the_names_line
+      doc fn constants_and_generic_parameters_follow_the_names_line
+      replace { line.trim_start().starts_with('◆') && $keep } => { $keep }
+    }
     in fn constants_and_generic_parameters_follow_the_names {
       replace { let out = run(repo, &["step", "reorder Pair and change P"], 0);
       assert!(!out.contains("code equal") && out.contains("shop_core::members::first"), "{out}"); } => { constants_and_generic_parameters_follow_the_names_intent(
@@ -2001,6 +2134,7 @@ step "Each kept test writes a tree intent file before its step, and checks the s
                 // shows the change of the build script first (design 28).
                 run(repo, &["review", "--md", md.to_str().unwrap()], 0); }
         => { let md = dir.path().join("c1.md"); run(repo, &["review", "--md", md.to_str().unwrap()], 0); }
+            unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
       rewrite { std::fs::read_to_string(md) } => { std::fs::read_to_string(&md) }
       replace { text.contains("Build code changes (1): read these changes first") && text.contains("build script") && text.contains("PWNED") }
         => { text.contains("\\! build code changed in step 0 (crates/shop-core/NOTES.md). The check ran it in the sandbox.") }
@@ -2008,7 +2142,8 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       replace { text.contains("result: **not complete**") && text.contains("build script") && text.contains("PWNED") }
         => { text.contains("result: **not complete**") && text.contains("step 0 not checked: build code changed in step 0 (crates/shop-core/NOTES.md)") }
     }
-    add fn a_target_file_is_rust_code_whatever_its_name_also_for_a_bin   // the case of a binary with the name `LICENSE.txt`, in its own test
+    add fn a_target_file_is_rust_code_whatever_its_name_also_for_a_bin
+        unlike { let dir = setup ( ) }: "This test creates its own checkout before running the command."   // the case of a binary with the name `LICENSE.txt`, in its own test
     move { let app = …; write(repo, "crates/shop-app/Cargo.toml", …); } to fn a_target_file_is_rust_code_whatever_its_name_also_for_a_bin
     move { write(repo, "crates/shop-app/LICENSE.txt", &license.replace("x < 10", "x <= 10")); } to fn a_target_file_is_rust_code_whatever_its_name_also_for_a_bin
     remove fn license_change_is_code
@@ -2176,11 +2311,13 @@ step "Each kept test writes a tree intent file before its step, and checks the s
     replace { const RESULT_4: &str = "result: accepted · 4 steps · 4 facts: 1 code different, 2 code equal (1 with the build code of step 1), 1 no code (1 with a spotlight) · 2 claims: 2 verified (1 with the build code of step 1) · build code changed from step 1\n"; } => { const RESULT_4: &str = "result: accepted · 4 steps · 4 statements · build code changed from step 1\n"; }
     add const PROVED
     add fn each_command_runs_changed_build_code_and_marks_each_proof_intent
+        unlike fn run: "This helper writes a tree intent fixture. The removed helper launched a command."
     doc fn build_code_session
     in fn build_code_session {
       add { let intent = |body: &str| each_command_runs_changed_build_code_and_marks_each_proof_intent(repo, body); }
       replace { let out = run(repo, &["step", "rename a local", "--claim", CLAIM], 0); }
         => { intent("rename s => sum"); let out = run(repo, &["step", "rename a local"], 0); }
+            unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
       replace { let out = run(repo, &["step", "add a build script", "--reason", BUILD_REASON], 0);
           let full = "! build code changed in step 1: crates/shop-core/build.rs. It runs in the sandbox during each check, and it can change each result from step 1 on. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 1).";
           assert!(out.contains(full), "{out}"); } => { intent("add file \"crates/shop-core/build.rs\"");
@@ -2218,33 +2355,21 @@ step "Each kept test writes a tree intent file before its step, and checks the s
       run(repo, &["step", "rename the sum"], 0); }
       remove { assert!(out.contains("3 code equal (1 with the build code of step 1)"), "{out}"); }
       replace { assert!(step_3.contains(&format!("code equal] {MARK_1}\n")), "{out}");
-          let step_5 = out
-              .split_once("step 5  ")
-              .expect("the text of step 5")
-              .1
+          let step_5 = $step_five
               .split("result: ")
               .next()
               .unwrap(); } => { assert!(step_3.contains(&format!("{PROVED} {MARK_1}\n")), "{out}");
-          let step_5 = out
-              .split_once("step 5  ")
-              .expect("the text of step 5")
-              .1
+          let step_5 = $step_five
               .split("result: accepted")
               .next()
               .unwrap(); }
       replace { assert!(step_5.contains("code equal]\n") && !step_5.contains("with the build code"), "{out}"); }
         => { assert!(step_5.contains(&format!("{PROVED}\n")) && !step_5.contains("with the build code"), "{out}"); }
-      replace { let step_5 = out
-              .split_once("step 5  ")
-              .expect("the text of step 5")
-              .1
+      replace { let step_5 = $step_five
               .split("result: ")
               .next()
               .unwrap();
-          assert!(step_5.contains("code equal]\n") && !step_5.contains("not checked"), "{out}"); } => { let step_5 = out
-              .split_once("step 5  ")
-              .expect("the text of step 5")
-              .1
+          assert!(step_5.contains("code equal]\n") && !step_5.contains("not checked"), "{out}"); } => { let step_5 = $step_five
               .split("result: not complete")
               .next()
               .unwrap();
@@ -2361,6 +2486,7 @@ step "The test of build code checks the build code line in each output. The mark
       comment "The Markdown report (short and full) and the HTML report." => ""
       comment "The data of the UI." => ""
       add { let out = run(repo, &["verify"], 0); … assert!(ui.contains(RAN_1) && ui.contains("\"not_complete\":false"), "{ui}"); }
+          unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
       comment "A reviewer with an empty cache folder and no sandbox" => ""
       rewrite { !out.replace("stated, not checked", "").contains("not checked") } => { !out.contains("not checked") }
       move { let fresh = dir.path().join("reviewer-cache"); … for profile in ["debug", "release"] { … } }
@@ -2371,7 +2497,9 @@ step "The test of build code checks the build code line in each output. The mark
         move { no_proof_without_mark("status HEAD", &out, 1); } to fn each_command_runs_changed_build_code_and_marks_each_proof_in_each_output
       }
     }
-    add fn each_command_runs_changed_build_code_and_marks_each_proof_in_each_output before { fn terminal_outputs_have_the_mark … }   // the ignored test of invariant I6: each proof after the build code step has the mark
+    add fn each_command_runs_changed_build_code_and_marks_each_proof_in_each_output before { fn terminal_outputs_have_the_mark … }
+        unlike { let dir = setup ( ) }: "This test creates its own checkout before running the command."
+        unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."   // the ignored test of invariant I6: each proof after the build code step has the mark
     in fn terminal_outputs_have_the_mark {
       remove { assert!(short.contains(RAN_1) && short.contains(RESULT_4), "{short}"); }
       remove { assert!(out.starts_with("session: ready\n") && out.contains(RAN_1) && out.contains(RESULT_4), "{out}"); }
@@ -2393,6 +2521,7 @@ step "The test of build code checks the build code line in each output. The mark
       move { let out = run(repo, &["review", "--md", md.to_str().unwrap()], 0); } to fn each_command_runs_changed_build_code_and_marks_each_proof   // the main test checks the build code line of the review
       move { assert!(out.contains(RAN_1), "{out}"); } to fn each_command_runs_changed_build_code_and_marks_each_proof
       add { run(repo, &["review", "--md", md.to_str().unwrap()], 0); }
+          unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
       remove { assert!(text.contains("2 code equal (1 with the build code of step 1)") && …, "{name}: the counts\n{text}"); }
       replace { assert!(
           md_text.contains("\\! build code changed in step 1 (crates/shop-core/build.rs). The check ran it in the sandbox.")
@@ -2535,7 +2664,7 @@ step "The check of the output lines skips the result line of the check of an int
         doc fn no_forged_line
         in fn no_forged_line {
             add { let intent_check = |line: &str| line.starts_with("result: EQUAL: ") || line.starts_with("result: NOT EQUAL: "); }
-            replace { text.lines().filter(|$l| line.trim_start().starts_with("result:")) } => { text.lines().map(str::trim_start).filter(|$l| line.starts_with("result:") && !intent_check(line)) }
+            replace { text.lines().filter(|$l| line.trim_start().starts_with("result:")) } => { text.lines().map(str::trim_start).filter(|$l| line.starts_with("result:") && !intent_check(line)) } unlike { text . lines ( ) . }: "This check counts result lines to detect forged output. The removed helpers scanned fact lines for sources."
         }
     }
 }
@@ -2603,7 +2732,9 @@ step "The test of a lock file steps the correct lock file with a tree intent fil
 step "The tests of the configuration list read the judgment of each statement, through a helper that steps a probe with its tree intent file." {
     file "crates/semilla/tests/e2e.rs" {
         // The helper writes the library and the intent file, runs a step and `status --verbose`, then `undo`.
-        add fn a_proof_holds_in_each_checked_configuration_judgment
+        in fn a_proof_holds_in_each_checked_configuration { in let step { move { write(repo, "crates/shop-core/src/lib.rs", text); } to fn a_proof_holds_in_each_checked_configuration_judgment } }
+    add fn a_proof_holds_in_each_checked_configuration_judgment
+            unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
         in fn a_proof_holds_in_each_checked_configuration {
             remove { let step = |text: &str, expect: i32| -> String { … }; }
             add comment "// A5, and batch 5u, part A: the bodies are equal in `dev`. The release profile has the\n// `Drop` impl, so the edit moves a drop there. The judgment of the statement names the\n// configurations, and the body is a compiled difference in each output." before { let not_neutral = |out: &str| { … }; }
@@ -2617,6 +2748,7 @@ step "The tests of the configuration list read the judgment of each statement, t
             remove { let md = repo.join(".semilla/note.md"); }
             replace { let out = run(repo, &["review", "--md", md.to_str().unwrap(), "--html", html.to_str().unwrap()], 0);
                 assert!(!out.contains("code equal"), "{out}"); } => { run(repo, &["review", "--html", html.to_str().unwrap()], 0); }
+                    unlike { & [ "review" , "--html" , … ] }: "The build configuration test requests its own HTML review to inspect the compiled judgment."
             remove { let text = std::fs::read_to_string(&md).unwrap(); assert!(not_neutral(&text), "{text}"); }
             replace { text.contains("the compiled code is equal in") && text.contains("different in") && !text.contains("· code equal]") } => { text.contains("(1 body: 0 with equal compiled code, 1 with a compiled difference)") }
             add { ("results", serde_json::json!({"verbose": true, "wait": 600})) } after { ("step", serde_json::json!({"intent": "probe"})) }
@@ -2639,10 +2771,10 @@ step "The tests of the configuration list read the judgment of each statement, t
             replace { // Part C: the list covers `debug_assertions`, so a call of a function with a definition for
                 // each value gives no note. Since fix round 1 of design 46, rule 3c forwards the copy of `b`
                 // into both reads of the overflow check: equal code.
-                let out = step(&base.replace("    chk(a) + 1\n", "    let b = chk(a);\n    b + 1\n"), 0); } => { // Part C: the list covers `debug_assertions`, so a call of a function with a definition for
+                let out = step(&$fixture_edit, 0); } => { // Part C: the list covers `debug_assertions`, so a call of a function with a definition for
                 // each value is a compare in each configuration. Since fix round 1 of design 46, rule 3c
                 // forwards the copy of `b` into both reads of the overflow check: equal code.
-                let honest = base.replace("    chk(a) + 1\n", "    let b = chk(a);\n    b + 1\n");
+                let honest = $fixture_edit;
                 let rewrite = "    in fn via { replace { chk(a) + 1 } => { let b = chk(a); b + 1 } }";
                 let out = a_proof_holds_in_each_checked_configuration_judgment(repo, &honest, rewrite); }
             replace { (out.contains("[move · code equal]") && !out.contains(CONFIG_NOTE), "{out}") } => { (
@@ -2651,6 +2783,7 @@ step "The tests of the configuration list read the judgment of each statement, t
                 "{out}"
             ) }
             replace { write(repo, "crates/shop-core/src/lib.rs", &base.replace("    chk(a) + 1\n", "    let b = chk(a);\n    b + 1\n")); } => { write(repo, "crates/shop-core/src/lib.rs", &honest); the_text_of_the_agent_intent(repo, "The value of the check has a name.", rewrite); }
+                unlike { write ( repo , "crates/shop-core/src/lib.rs" , … ) }: "This case writes its own honest fixture variant to the common shop test path."
         }
         in fn a_configuration_with_a_compile_error_is_named {
             replace { // The feature `fast` has no build with the value true: its condition is not covered, so
@@ -2676,6 +2809,7 @@ step "The tests of the configuration list read the judgment of each statement, t
             replace { $g && out.contains("[semantics · code different]") && out.contains("note: this body uses `cfg!(feature = \"fast\")`, which Semilla did not check (`shop_core::percent`)") } => { $g && out.contains("[1] 1 body: 0 with equal compiled code, 1 with a compiled difference") && out.contains("equivalence (in release): MIR changes") && out.contains("! `cfg` conditions that Semilla did not check: `feature = \"fast\"`") }
             text "the message names the configuration" => "the body check names the configuration"
             replace { let out = run(repo, &["step", "probe"], 1); } => { the_text_of_the_agent_intent(repo, "A function for the release profile.", "    add fn broken"); run(repo, &["step", "probe"], 0); let out = run(repo, &["status", "--wait", "600"], 1); }
+                unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
             replace { out.contains("mismatched types") } => { out.contains("mismatched types") && out.contains("result: rejected") }
             move { run(repo, &["undo"], 0); } to after { assert!(out.contains("the code after the step does not compile in the configuration `release` (it compiles before the step)") … ); }
             replace { let out = run(repo, &["step", "an honest rewrite"], 0);
@@ -2769,6 +2903,7 @@ step "The tests of the conditions read the judgment of each statement, through t
             move { run(repo, &["undo"], 0); } to after { assert!(out.contains(&format!("the code after the step does not compile in the configuration `{narrow}` (it compiles before the step)")) && out.contains("mismatched types"), "{out}"); }
             text "is a compile error.\n" => "is a compile error of the body check.\n"
             replace { let out = run(repo, &["step", "probe"], 1); } => { the_text_of_the_agent_intent(repo, "A function for the build with no std.", "    add fn broken"); run(repo, &["step", "probe"], 0); let out = run(repo, &["status", "--wait", "600"], 1); }
+                unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
             replace { // A step that builds: the header names the smaller builds, and no configuration has a gap.
             write(
                 repo,
@@ -2784,6 +2919,7 @@ step "The tests of the conditions read the judgment of each statement, through t
             comment "Since fix round 1 of design 46, rule 3c forwards the copy of `a`" => ""
             replace { out.contains("[move · code equal]") && !out.contains("no compare") && !out.replace("stated, not checked", "").contains("not checked") } => { out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") && !out.contains("no compare") }
             add { write(repo, "crates/shop-core/src/lib.rs", &honest); the_text_of_the_agent_intent(repo, "The limit has a name.", rewrite); run(repo, &["step", "an honest rewrite"], 0); } after { assert!(out.contains("[move · code equal]") …); }
+                unlike { write ( repo , "crates/shop-core/src/lib.rs" , … ) }: "This case writes its own honest fixture variant to the common shop test path."
         }
     }
 }
@@ -2869,8 +3005,10 @@ step "The tests of the added configurations and of the joint states read the jud
                 // the added configuration shows it.
                 let differs = "MIR changes in dev, features fast, release, features fast; equivalent in dev, release, dev, all features, release, all features, dev, features slow, release, features slow (proved by equal MIR)"; }
             replace { let out = run(repo, &["step", "probe"], 0); assert!(not_neutral(&out) && out.contains(added) && !out.contains("feature-sets"), "{out}"); } => { the_text_of_the_agent_intent(repo, "The cast to the fast type goes.", drop_statement); run(repo, &["step", "probe"], 0); let out = run(repo, &["status", "--verbose", "--wait", "600"], 0); assert!(out.contains(differs) && out.contains(mark) && !out.contains("feature-sets") && !out.contains("spotlight:"), "{out}"); }
+                unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
             replace { assert!(not_neutral(&out) && out.contains(mark), "{out}"); } => { assert!(out.contains(differs) && out.contains(mark), "{out}"); }
             replace { let out = run(repo, &["step", "probe"], 0); assert!(out.contains("code equal]") && !out.contains("code different]") && out.contains(added) && !out.contains(CONFIG_NOTE), "{out}"); } => { the_text_of_the_agent_intent(repo, "The fast value has a name.", honest_statement); run(repo, &["step", "probe"], 0); }
+                unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
             replace { out.contains(mark) && out.contains("code equal]") && !out.contains("code different]") } => { out.contains(mark) && out.contains("[1] 1 body: 1 with equal compiled code, 0 with a compiled difference") }
             replace { write(
                 repo,
@@ -3069,6 +3207,7 @@ step "The test of inactive code steps each edit with its own statement, reads th
             let out = run(repo, &["status", "--verbose", "--wait", "600"], 0);
             let cause = "spotlight: inactive code: no checked configuration compiles the code (`#[cfg(target_pointer_width = \"16\")]` at crates/shop-core/src/lib.rs:9)";
             assert!(out.matches(cause).count() == 11 && !out.contains("--reason"), "{out}"); }
+                unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
             text " [R130-18] The file is Rust text: it takes no reason." => ""
             replace {
                 assert!(
@@ -3101,6 +3240,7 @@ step "The test of inactive code steps each edit with its own statement, reads th
                 assert!(!out.contains("s.reason_for(\"crates/shop-core/src/win.rs\""), "{out}");
                 kind_reasons_cover_the_spotlights(repo, kind_statement);
             } => { assert!(out.contains("spotlight: inactive code: no checked unit reads the file `crates/shop-core/src/win.rs`"), "{out}"); assert!(!out.contains(" with equal compiled code, ") && out.contains(" 0 mismatch(es)"), "{out}"); run(repo, &["undo"], 0); }
+                unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
             comment "One edit with one reason: the step is accepted" => "// One edit: the step is accepted, and `tag` accepts the commit of the step."
             replace { let out = run(
                 repo,
@@ -3131,6 +3271,7 @@ step "The test of inactive code steps each edit with its own statement, reads th
             );
             run(repo, &["step", "a comment and a live edit"], 0);
             let out = run(repo, &["status", "--verbose", "--wait", "600"], 0); }
+                unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
             replace { out.contains("affected bodies: shop_core::nix::join") } => { out.contains("differs: `shop_core::nix::join` (crates/shop-core/src/nix.rs:3)") }
         }
         remove fn kind_reasons_cover_the_spotlights
@@ -3266,6 +3407,7 @@ step "The tests of a doc test fence and of a file mode read the judgment of each
                     && out.contains("map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)"),
                 "{out}"
             ); }
+                unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
             text "gives a fact with the compare result." => "gives a statement with the compare result."
             add { the_text_of_the_agent_intent(repo, "The check is different.", "    in fn one { replace { 1 == 1 } => { 2 == 2 } }"); }
             replace { assert!(
@@ -3278,6 +3420,7 @@ step "The tests of a doc test fence and of a file mode read the judgment of each
                     && out.contains("map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)"),
                 "{out}"
             ); }
+                unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
         }
         add { #[ignore = "a tree step shows no line for the mode change of a file"] }
         in fn a_file_mode_change_has_no_affected_bodies {
@@ -3310,6 +3453,7 @@ step "The tests of a doc test fence and of a file mode read the judgment of each
                     && !out.contains("spotlight"),
                 "{out}"
             ); }
+                unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
             move { let lines: Vec<&str> = out.lines().collect(); let mode_line = …; assert!(!lines[mode_line + 1].contains("affected bodies"), "a mode changes no body\n{out}"); } to after { assert!(out.contains(&format!(…)) …); } {
                 replace { "{file}: changed (mode 100644 → 100755) [file · no code]" } => { "{file}: changed (mode 100644 → 100755)" }
                 text "the mode fact has the category `file`" => "a line for the mode change"
@@ -3345,6 +3489,7 @@ step "The tests of macro calls, of a new test, and of a renamed feature step wit
             add { the_text_of_the_agent_intent(repo, "A test file.", &format!("    add file \"{file}\"")); }
             remove { "--reason", "shop_core (test \"req\")::check=the panic location of the caller" }
             replace { let out = run(repo, &["step", "a new test above"], 0); } => { the_text_of_the_agent_intent(repo, "A new test.", "    add fn test_new"); run(repo, &["step", "a new test above"], 0); let out = run(repo, &["status", "--verbose", "--wait", "600"], 0); let step = &out[out.find("step 1 ").unwrap_or_default()..]; }
+                unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
             replace { assert!(
                 out.contains(
                     "  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop_core (test \"req\")::test_new` [added · code different]"
@@ -3359,6 +3504,7 @@ step "The tests of macro calls, of a new test, and of a renamed feature step wit
             ); }
             text "stays a fact of that test." => "stays a difference of that test."
             replace { let out = run(repo, &["step", "a changed test"], 0); assert!(out.contains("shop_core (test \"req\")::test_two") && entry_count(&out) == 1, "{out}"); } => { the_text_of_the_agent_intent(repo, "A changed test.", "    in fn test_two { replace { 2 } => { 4 } }"); run(repo, &["step", "a changed test"], 0); let out = run(repo, &["status", "--verbose", "--wait", "600"], 0); let step = &out[out.find("step 2 ").unwrap_or_default()..]; assert!(step.contains("differs: `req::test_two`") && step.contains("map check: 1 compiled difference(s): 1 in a statement, "), "{out}"); }
+                unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
             text "is a part of the descriptor: the fact stays." => "is a part of the descriptor: the compiled code changes."
             replace { let out = run(repo, &["step", "a test that must panic"], 0);
             assert!(
@@ -3371,12 +3517,14 @@ step "The tests of macro calls, of a new test, and of a renamed feature step wit
             let out = run(repo, &["status", "--verbose", "--wait", "600"], 0);
             let step = &out[out.find("step 3 ").unwrap_or_default()..];
             assert!(step.contains("differs: `req::test_one`"), "{out}"); }
+                unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
         }
         comment "Batch 7c, part 3.2 (design 37.7)." => ""
         in fn a_feature_that_only_one_side_has_does_not_stop_the_step {
             replace { let (_, out) = shell(repo, "semilla step 'a new name for the feature' --configuration full"); } => { write(repo, ".semilla/intent/step.intent", "step \"Give the feature a new name.\" {\n    text \"old-name\" => \"new-name\"\n    replace { a + 1 } => { a + 2 }\n}\nfile \"crates/shop-core/Cargo.toml\" changed\n"); let out = run(repo, &["step", "a new name for the feature"], 0); }
             move { assert!(out.starts_with("accepted: step 0"), "{out}"); } to after { let (_, out) = shell(repo, "semilla step 'a new name for the feature' --configuration full"); }
             add { let out = run(repo, &["status", "--verbose", "--wait", "600"], 0); } before { assert!(!out.contains("the body check failed") …); }
+                unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
             replace { assert!(out.contains("changed literal `1` → `2` at `shop_core::plain/tail/rhs` [semantics · code different]"), "{out}"); } => { assert!(out.contains("differs: `shop_core::plain` (crates/shop-core/src/lib.rs:8): "), "{out}"); }
             remove { assert!(out.contains("crates/shop-core/Cargo.toml: features.old-name removed ([]) [manifest · no code]"), "{out}"); assert!(out.contains("crates/shop-core/Cargo.toml: features.new-name added ([]) [manifest · no code]"), "{out}"); let keys: Vec<String> = …; assert!(!keys.is_empty() && !out.contains("run again: "), "{out}"); }
             remove { let mut again = "semilla fact".to_string(); for key in &keys { … } let (code, out) = shell(repo, &again); assert!(code == 0 && …, "{out}"); }
@@ -3391,6 +3539,7 @@ step "The tests of the claims of the agent, of the folds, and of the printed rea
         remove fn a_fold_never_hides_an_inner_line
         remove fn each_edit_of_a_body_gets_its_own_compare_result_and_a_category_from_its_syntax
         remove fn claim_line
+
         remove fn same_claims
         remove fn a_claim_on_a_caller_inlines_the_changed_callee_and_the_step_has_no_lines_of_the_walk
         remove fn the_count_of_the_variant_builds_stops_each_variant_with_one_line_for_the_step
@@ -3403,13 +3552,16 @@ step "The test of the control flow steps with a tree intent file from a setup fu
             add { write(repo, ".semilla/intent/step.intent", …); }
             replace { "\nbuild check: passes (the build of the compiled check)\n" } => { "\nbuild check: passes (" }
             add { let out = run(repo, &["status", "--verbose", "--wait", "600"], 0); }
+                unlike { let out = run ( repo … ) }: "This test runs the command against its own fixture and checks its output here."
         }
         doc const FLOW_BASE
         // The intent file of the step of the control flow test.
         add const FLOW_INTENT after { const FLOW_BASE: &str = …; }
         move { let dir = setup(); let repo = &dir.path().join("repo"); write(repo, "crates/shop-core/src/lib.rs", FLOW_BASE); … write(repo, "crates/shop-core/src/lib.rs", &edited); } => { let dir = the_compiled_check_flow_setup(); let repo = &dir.path().join("repo"); } to fn the_compiled_check_flow_setup {
             add { write(repo, ".semilla/intent/step.intent", FLOW_INTENT); … dir }
+                unlike { run ( repo , & [ … ] ) }: "This test runs the command against its own fixture and checks its output here."
         }
+            unlike { let repo = & dir . }: "This test creates its own checkout before running the command."
         text "R60.4-2 R60.4-3 R60.4-4 R61.6-3" => "R60.4-2 R60.4-3 R61.6-3"
         text "R60.4-2 R60.4-4 R61.6-3" => "R60.4-2 R61.6-3"
         in fn the_compiled_check_gives_the_control_flow_of_each_body_with_an_edit_or_a_changed_graph {
@@ -3516,6 +3668,7 @@ step "The test of the control flow steps with a tree intent file from a setup fu
         }
         // The new ignored test keeps the points of design 60 that a tree step does not print.
         add fn the_compiled_check_flow_has_the_points_of_an_indirect_body_and_a_section_of_the_review
+            unlike { let repo = & dir . }: "This test creates its own checkout before running the command."
         move { assert!(verbose.contains("          + branch `guard!(v): v == 5` (crates/shop-core/src/lib.rs:43)\n"), "{verbose}"); } to fn the_compiled_check_flow_has_the_points_of_an_indirect_body_and_a_section_of_the_review {
             replace { "          + branch `guard!(v): v == 5` (crates/shop-core/src/lib.rs:43)\n" } => { "+ branch `guard!(v): v == 5` (crates/shop-core/src/lib.rs:43)\n" }
         }
@@ -3542,7 +3695,7 @@ step "The tests of the causes, the links, the symbol maps, the facts of the agen
         remove fn the_compiled_check_is_the_build_check_and_no_second_build_runs
         remove fn the_plan_route_has_the_build_check
         comment "Batch 9b (design 54): the facts of the agent, the gap list, and the full text." => ""
-        
+
 replace { const FACTS_BASE: &str = "pub struct Cart {\n    pub total: u32,\n    pub count: u32,\n}\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        self.total ^ 7\n    }\n}\npub fn a(c: &Cart) -> u32 {\n    c.total + 1\n}\npub fn b(c: &Cart) -> u32 {\n    c.total + 2\n}\npub fn d(c: &Cart, e: &Cart) -> u32 {\n    b(c) + e.total\n}\npub fn idle(x: u32) -> u32 {\n    x\n}\npub fn tail(x: u32) {\n    drop(x)\n}\npub mod inner {\n    pub fn a(x: u32) -> u32 {\n        x + 1\n    }\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        assert_eq!(super::inner::a(1), 2);\n    }\n}\n"; } => { /// The tree intent file of a false statement for [`MAIN_V1`]: the new tree has the limit 20, not 21.
 const A_STEP_THAT_THE_CHECK_REJECTS_INTENT: &str = "step \"Raise the limit to 21.\" {\n    replace { cart.total(10) } => { cart.total(21) }\n}\n"; }
         remove const LONG_LET
@@ -3576,7 +3729,7 @@ const A_STEP_THAT_THE_CHECK_REJECTS_INTENT: &str = "step \"Raise the limit to 21
         remove fn a_text_over_the_budget_names_a_command_that_prints_the_full_text
         remove fn full_text_commands
         remove fn forty_calls
-        
+
 replace { /// R76.1-1: each line that cuts a text names one command that prints the full text, and the
 /// command works in the state after the output: after a rejected step, after a stored step,
 /// after `semilla tag`, after a tag after the commit (the command names the commit), and after
@@ -3610,7 +3763,7 @@ step "The tests of the build check write a tree intent file before each step, ru
         add const A_STEP_THAT_BUILDS_LIMIT_30
         add const A_STEP_THAT_BUILDS_TEXT_SUM
         add const SHOP_LIB_CORRECT_INTENT
-        
+
         add { write(repo, ".semilla/intent/step.intent", A_STEP_THAT_BUILDS_LIMIT_20); }
         add { write(repo, ".semilla/intent/step.intent", A_STEP_THAT_BUILDS_LIMIT_30); }
         add { write(repo, ".semilla/intent/step.intent", A_STEP_THAT_BUILDS_TEXT_SUM); }
@@ -3700,6 +3853,7 @@ step "The test of the macro expansions steps with tree intent files from a setup
                 add { write(repo, ".semilla/intent/step.intent", "step \"Give price a doc.\" {\n    doc fn price\n}\n"); }
                 add { write(repo, "crates/shop-core/src/lib.rs", &EXPAND_BASE.replace("+ 10", "+ 12") … ); dir } after { run(repo, &["step", "docs"], 0); }
             }
+                unlike { let repo = & dir . }: "This test creates its own checkout before running the command."
             remove { write(repo, "crates/shop-core/src/lib.rs", &EXPAND_BASE.replace("/// The price.\n", "") …); }
             add comment "// The command reads the working tree against the last step: it builds the records." before { let expanded = run(repo, &["expand", "base!"], 0); }
             move { run(repo, &["step", "probe"], 0); } => { a_changed_expansion_probe(repo); } to fn a_changed_expansion_probe {
@@ -3735,6 +3889,7 @@ step "The test of the macro expansions steps with tree intent files from a setup
         }
         // The new ignored test keeps the section of the review that a tree step does not print.
         add fn a_changed_expansion_has_a_section_of_the_review
+            unlike { let repo = & dir . }: "This test creates its own checkout before running the command."
         move { let md = dir.path().join("review-docs.md"); run(repo, &["review", "--md", md.to_str().unwrap()], 0); assert!(!std::fs::read_to_string(&md).unwrap().contains("## Macro expansions")); } to fn a_changed_expansion_has_a_section_of_the_review {
             add comment "// R63.4-2, the negative case: a step with no changed expansion has no section." before { let md = dir.path().join("review-docs.md"); }
         }
@@ -3747,13 +3902,15 @@ step "The test of the full text commands steps with a tree intent file from a se
         // The helper gives the tree intent file of a step that changes the value of `one`.
         add fn a_full_text_command_intent
         // The helper gives the head lines of the steps in a full text.
-        
+
         doc fn a_full_text_command_names_only_a_step_of_the_state
         in fn a_full_text_command_names_only_a_step_of_the_state {
             move { let dir = setup(); let repo = &dir.path().join("repo"); let lib = "crates/shop-core/src/lib.rs"; … write(repo, lib, "pub mod cart;\npub fn one() -> u32 {\n    2\n}\n"); } => { let dir = a_full_text_command_setup(); let repo = &dir.path().join("repo"); } to fn a_full_text_command_setup {
                 add { write(repo, ".semilla/intent/step.intent", &a_full_text_command_intent(1, 2)); … dir }
             }
-            remove { write(repo, lib, "pub mod cart;\npub fn one() -> u32 {\n    3\n}\n"); }
+                unlike { let repo = & dir . }: "This test creates its own checkout before running the command."
+            comment "A rejected step keeps its record until the next step." => ""
+            move { write(repo, lib, "pub mod cart;\npub fn one() -> u32 {\n    3\n}\n"); } to fn a_full_text_command_setup in file "crates/semilla/tests/e2e.rs"
             remove { let env = []; let (code, out) = run_env(repo, &["step", "two"], &env); assert_eq!(code, 0, "{out}"); assert!(full_text_commands(&out).is_empty(), "a short output names no command:\n{out}"); }
             replace { run_env(repo, &["expand", "--step", "3"], &env) } => { run_env(repo, &["expand", "--step", "3"], &[]) }
             replace {
@@ -3792,5 +3949,6 @@ step "The test of the full text commands steps with a tree intent file from a se
         }
         // The new ignored test: after a rejected step, the text of the next step number has the tree intent file.
         add fn a_full_text_command_after_a_rejected_step_has_the_tree_intent_file
+            unlike { let repo = & dir . }: "This test creates its own checkout before running the command."
     }
 }

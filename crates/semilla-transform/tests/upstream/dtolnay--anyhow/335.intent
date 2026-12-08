@@ -1,0 +1,9 @@
+step "Terminate the build script with a diagnostic naming RUSTC or OUT_DIR if Cargo omits a required variable." {
+    file "build.rs" {
+        add { use std::ffi::OsString; }
+        replace { {Command, ExitStatus, Stdio} } => { {self, Command, ExitStatus, Stdio} }
+        in fn compile_probe { replace { let rustc = env::var_os("RUSTC")?; } => { let rustc = cargo_env_var("RUSTC"); } }
+        in fn compile_probe { replace { let out_dir = env::var_os("OUT_DIR")?; } => { let out_dir = cargo_env_var("OUT_DIR"); } }
+        add fn cargo_env_var
+    }
+}

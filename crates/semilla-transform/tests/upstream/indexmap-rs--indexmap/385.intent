@@ -1,0 +1,6 @@
+step "Link the custom-hasher wrapper in the default map and set macro documentation to its standard-library definition." {
+    file "src/macros.rs" {
+        doc macro indexmap_with_default
+        doc macro indexset_with_default
+    }
+}

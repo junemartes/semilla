@@ -1,0 +1,5 @@
+step "Trim backtrace paths in compact Debug output and keep complete paths when full formatting is requested." {
+    file "src/capture.rs" {
+        in impl { fmt::Debug for Backtrace } { in fn fmt { replace { style == PrintFmt::Full } => { style != PrintFmt::Full } } }
+    }
+}

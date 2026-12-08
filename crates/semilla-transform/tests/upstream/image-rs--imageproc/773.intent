@@ -1,0 +1,14 @@
+step "Pass projections by value through the warp API and capture them by value in the coordinate transforms. Update examples, tests, and benchmarks to call the new API." {
+    file "examples/projection.rs" {
+        rewrite { warp($image, &$transform, $..rest) } => { warp($image, $transform, $..rest) }
+    }
+    file "src/geometric_transformations.rs" {
+        rewrite { projection: &Projection } => { projection: Projection }
+        rewrite { |x, y| projection.$map(x, y) } => { move |x, y| projection.$map(x, y) }
+        replace { warp_into(image, &projection, $..rest) } => { warp_into(image, projection, $..rest) }
+        rewrite { warp($image, &$transform, $..rest) } => { warp($image, $transform, $..rest) }
+    }
+    file "tests/regression.rs" {
+        rewrite { warp($image, &$transform, $..rest) } => { warp($image, $transform, $..rest) }
+    }
+}

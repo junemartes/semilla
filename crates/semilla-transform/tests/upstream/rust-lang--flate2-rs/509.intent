@@ -1,0 +1,6 @@
+step "Restore synchronous flushing for both Partial and Sync requests on the Rust backend and release the fix as 1.1.5." {
+    file "Cargo.toml" changed "version = \"1.1.4\"\n" => "version = \"1.1.5\"\n"
+    file "src/ffi/rust.rs" {
+        replace { FlushCompress::Partial => Self::Partial, FlushCompress::Sync => Self::Sync, } => { FlushCompress::Partial | FlushCompress::Sync => Self::Sync, }
+    }
+}

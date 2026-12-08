@@ -1,0 +1,8 @@
+step "Allow proc_macro on wasm32-unknown-unknown when the proc-macro feature is enabled." {
+    file "src/lib.rs" {
+        replace { (all(
+    not(all(target_arch = "wasm32", target_os = "unknown")),
+    feature = "proc-macro"
+)) } => { (feature = "proc-macro") }
+    }
+}

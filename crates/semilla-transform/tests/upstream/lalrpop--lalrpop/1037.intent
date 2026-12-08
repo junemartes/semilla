@@ -1,0 +1,7 @@
+step "Upgrade the generator to rand 0.9 and select a grammar alternative using its renamed random_range method." {
+    file "Cargo.lock" changed
+    file "lalrpop/Cargo.toml" changed "rand = \"0.8\"\nrand_chacha = \"0.3.1\"\n" => "rand = \"0.9\"\nrand_chacha = \"0.9\"\n"
+    file "lalrpop/src/generate.rs" {
+        in impl { Generator<'_, '_> } { in fn nonterminal { replace { gen_range } => { random_range } } }
+    }
+}

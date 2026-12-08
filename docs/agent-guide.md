@@ -5,6 +5,10 @@ You edit the code with your own tools. For each step, you write the tree intent 
 transformations that make the old syntax tree into the new one. Semilla checks the file against
 the two trees, builds the code, and compares the compiled code. The rest is deterministic.
 
+For a pull request to Semilla itself, write its numbered intent after the implementation.
+Read the rendered review, revise the intent, and register it against the merged trees.
+Follow the [PR dogfood workflow](../crates/semilla-transform/tests/dogfood/README.md#review-each-pull-request-and-keep-its-final-intent).
+
 ## The loop
 
 ```sh

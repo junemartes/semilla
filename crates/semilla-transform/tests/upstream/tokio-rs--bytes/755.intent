@@ -1,0 +1,5 @@
+step "Exclude the vector-allocation test crate under Miri because that workload is prohibitively slow to interpret." {
+    file "tests/test_bytes_vec_alloc.rs" {
+        add { #![cfg(not(miri))] }
+    }
+}

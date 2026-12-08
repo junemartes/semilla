@@ -1,0 +1,5 @@
+step "Remove the redundant Iterator import while retaining FromIterator for the supported compiler versions." {
+    file "src/bytes_mut.rs" {
+        replace { use core::iter::{FromIterator, Iterator}; } => { use core::iter::FromIterator; }
+    }
+}

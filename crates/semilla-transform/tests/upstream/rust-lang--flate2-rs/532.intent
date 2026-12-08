@@ -1,0 +1,5 @@
+step "Reuse the ZlibDecoder's decompression state on reset with zlib header handling enabled." {
+    file "src/zlib/bufread.rs" {
+        in fn reset_decoder_data { replace { zlib.data = Decompress::new(true); } => { zlib.data.reset(true); } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Gate the span test's proc_macro-specific code so the tests compile without default features." {
+    file "tests/test.rs" {
+        in fn test_type_inference_for_span { add { #[cfg(feature = "proc-macro")] } }
+    }
+}

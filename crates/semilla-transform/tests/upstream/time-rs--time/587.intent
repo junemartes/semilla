@@ -1,0 +1,5 @@
+step "Request strings explicitly in the generated custom format deserializers for ordinary and optional values." {
+    file "time-macros/src/serde_format_description.rs" {
+        in fn build { rewrite { deserialize_any } => { deserialize_str } }
+    }
+}

@@ -1,0 +1,7 @@
+step "Resolve the MSRV CI matrix entry through the workflow environment and bake Cargo's OUT_DIR into the compile benchmark." {
+    file ".github/workflows/test.yaml" changed
+    file "lalrpop-test/benches/src/compile_benches.rs" {
+        remove { use std::env; }
+        in fn lalrpop_compile { replace { (env::var("OUT_DIR").unwrap()) } => { (env!("OUT_DIR")) } }
+    }
+}

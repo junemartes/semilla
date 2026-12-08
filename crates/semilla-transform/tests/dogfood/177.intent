@@ -104,6 +104,8 @@ step "The transform library gives the pairs of an accepted file as data, and the
         // A new test reads the pairs as data: the statement and the two places of a changed pair.
         add fn the_pairs_are_data_with_the_statement_and_the_two_places
     }
+    file "crates/semilla-transform/src/pairtext.rs" { in fn describe { move { record.stmts.iter() } to fn pair in file "crates/semilla-transform/src/pairlist.rs" } }
+    file "crates/semilla-transform/src/pairtext.rs" { in fn describe { move { self.small.iter().any(|(old, new)| record.old.contains(old) || record.new.contains(new)) } to fn pair in file "crates/semilla-transform/src/pairlist.rs" } }
 }
 
 step "The transform library gives the frame of the review view (the head and the contents, with no code)." {

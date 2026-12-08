@@ -1,0 +1,9 @@
+step "Use core::iter::zip directly in CSR and retire the local wrapper." {
+    file "src/csr.rs" {
+        add { iter::zip, }
+        remove { use crate::util::zip; }
+    }
+    file "src/util.rs" {
+        remove fn zip
+    }
+}

@@ -1,0 +1,5 @@
+step "Pass a character slice to the boolean-literal prefix check for standard libraries without array Pattern support." {
+    file "src/runtime.rs" {
+        in fn is_boolean_literal { replace { (&['t', 'f']) } => { (['t', 'f'].as_slice()) } }
+    }
+}
