@@ -571,6 +571,7 @@ step "Require every review property to pass. Report the first failing node or li
 }
 
 step "Compare runs using the shared list of required properties and report when the warning counts change between two accepted runs." {
+    file "docs/name-lists.md" changed "crates/semilla-transform/src/setcompare.rs` | `const PROPERTIES" => "crates/semilla-transform/src/set.rs` | `const PROPERTIES"
     file "crates/semilla-transform/src/setcompare.rs" {
         remove const PROPERTIES
         add { use crate::set::PROPERTIES; }
