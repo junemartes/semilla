@@ -4,6 +4,11 @@ Question (design section 16.1): is Charon LLBC a good source for the region tree
 
 Short answer: Charon translates all synchronous functions and closures of the three crates without errors. It does not translate `async` bodies. The LLBC structure is correct, but it is not the source structure. **Recommendation: keep the source-level regions for the region tree. Do not add Charon now.** See [Recommendation](#recommendation).
 
+This report records the experiment of 2026-11-08 with the pinned Charon revision below.
+Its coverage, timings, and proposed next steps describe that run. Charon is not a dependency
+of the current product. Semilla now also has compiled flow comparisons in
+`crates/semilla-verify/src/flow.rs` and graph ownership by statement (design section 154).
+
 ## How to run
 
 ```sh
@@ -155,7 +160,7 @@ Code duplication (`Assign` and `Call` statements with the same span and the same
 
 ## Comparison with the source-level flow views
 
-The flow views today come from `crates/semilla-syntax/src/flow.rs`. They use the statement tree of the source.
+At the time of this experiment, the flow views come from `crates/semilla-syntax/src/flow.rs`. They use the statement tree of the source.
 
 ### What Charon gives that the source regions do not
 

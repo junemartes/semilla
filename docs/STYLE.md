@@ -56,9 +56,9 @@ instruction per sentence.
 
 `just style` runs, for the whole workspace:
 
-1. `cargo clippy --all-targets -- -D warnings -W clippy::pedantic -D unreachable_pub`
+1. `cargo clippy --workspace --all-targets --locked -- -D warnings -W clippy::pedantic -D unreachable_pub`
    (R11, R8, and R2 through `too_many_lines` at the threshold in `clippy.toml`)
-2. `cargo fmt --check`, with `max_width = 150` from `rustfmt.toml`
+2. `cargo fmt --all -- --check`, with `max_width = 150` from `rustfmt.toml`
 3. A grep that fails on `debug_assert!`, `.max(1)`, `dyn`, and
    `allow(clippy::too_many_arguments)` in production code (R9, R13, R6, R11)
 

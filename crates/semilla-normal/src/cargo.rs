@@ -754,7 +754,7 @@ impl UnitListener for NoListener {
 }
 
 /// [R96.2-1] The record files of the units of one message of cargo: the names of the files that
-/// the driver wrote for the unit of a `compiler-artifact` message, as [`unit_files`] gives them
+/// the driver wrote for the unit of a `compiler-artifact` message, as the full-output reader gives them
 /// for the full output. Each other line gives no name. Cargo writes the message of a unit when
 /// the compile of the unit ends (the driver ends with the compiler process), so each file of
 /// the list is complete.

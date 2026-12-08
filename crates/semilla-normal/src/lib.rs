@@ -1,21 +1,17 @@
-//! The normal form ladder (design section 8.2): read the records of the MIR driver, and compare
-//! the bodies of two versions of a workspace.
+//! Reads the records of the MIR driver and compares the bodies of two workspace versions.
 //!
-//! The driver (`crates/semilla-mir`) writes one record for each body and level. This crate:
+//! The driver writes one record for each body and level. This crate reads those records or
+//! runs Cargo with the driver to make them. The body comparator tries these levels in order:
 //!
-//! 1. Reads the records (`read_records`), or runs `cargo check` with the driver to make them
-//!    (`run_cargo_check`).
-//! 2. Compares each "before" body with its "after" body (`compare`). It tries the levels in
-//!    order and stops at the first level where the two bodies are equal:
-//!    - **N0:** the canonical MIR text at `-Zmir-opt-level=0` is the same.
-//!    - **N1:** the N0 text is the same after the rename map of the claims, or after each call of
-//!      a local function is replaced by the content hash of that function (see `hash.rs`).
-//!    - **N2:** the same compare on the rustc optimized MIR.
-//!    - **N3:** the same compare on the N2 MIR after bounded inlining.
-//!    - **N4:** equality saturation over the body terms (see `n4.rs`), for loop-free bodies.
+//! - **N0:** equal canonical MIR at `-Zmir-opt-level=0`.
+//! - **N1:** equal N0 text after the supplied rename map, or content hashes of eligible callees.
+//!   A callee is eligible only when its name is absent from the other version after renaming
+//!   and its hash is unique among such callees of its version. Other callees keep their paths.
+//! - **N2:** the same comparison on rustc's optimized MIR.
+//! - **N3:** the same comparison after bounded inlining of the N2 MIR.
 //!
-//! All levels apply the rename map to the "before" side first (design 8.3), except N0, which
-//! compares the raw text.
+//! All levels except N0 apply the rename map to the old side. The first equal level is the
+//! result. If no level is equal, the bodies differ.
 
 pub mod anchors;
 pub mod cargo;
@@ -104,7 +100,7 @@ pub struct BodyRecord {
     /// True if the control flow graph has no cycle.
     #[serde(default)]
     pub loop_free: bool,
-    /// The N4 term (only for a loop-free body).
+    /// The serialized term of a loop-free body. The normal-form ladder does not compare it.
     #[serde(default)]
     pub term: Option<String>,
     /// The source span of the body.
@@ -455,8 +451,8 @@ impl FromIterator<BodyRecord> for Records {
 /// The result of the compare of one body.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BodyStatus {
-    /// The bodies are equal at `level` (`n0` .. `n4`). For N4, `proof` holds the rule chain. For
-    /// N1, it says which substitution made the bodies equal (`rename-map` or `content-hash`).
+    /// The bodies are equal at `level` (`n0` through `n3`). For N1, `proof` names the
+    /// substitution that made the bodies equal (`rename-map` or `content-hash`).
     Equal { level: String, proof: Vec<String> },
     /// No level makes the bodies equal. `cfg_changed` is true if the N0 control flow shapes are
     /// different (a change of the control flow, not only of the logic).

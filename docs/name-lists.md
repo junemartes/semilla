@@ -6,7 +6,10 @@ The kinds of a reason:
 
 - `language`: a fact of the Rust language (keywords, tokens, built-in attributes, the prelude).
 - `tool`: a fact of a tool (cargo, git, rustc, rustdoc, the model of the check, the own data and options of Semilla). An allow list whose missing name gives the safe result is here too.
-- `default mode`: an approximation of the default mode, which has no data of the compiler. The reason names the rule of the compiled mode.
+- `default mode`: the historical registry label for a source approximation. There is no
+  compiler-free step mode now: each step builds both trees. Rows with this label identify
+  remaining source helpers; their reasons name the compiler-backed rule. The label stays
+  part of the registry format checked by `tests/names.rs`.
 
 The decisions of batch 10n for each list of the audit are in design 65.3 and 65.4. Batch 11b (design 70) removed `STD_FACADE`: the trait reference of the compiler identifies an impl (R70.2-1, part d).
 

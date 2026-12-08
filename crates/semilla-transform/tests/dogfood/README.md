@@ -62,16 +62,18 @@ one result line in one fixed format. The command `set` writes a header line befo
 `# list rows=N`, with N the count of the rows of the list (also with `--only` or `--split`).
 
 ```
-ID WORD statements=N false=N coarse=N mixed=N warnings=open:N,confirmed:N,runs:N named=Y origins=Y nodes=Y lines=Y view-statements=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,under:N,context:N,middle:N,none:N view=HEX seconds=S
+ID WORD statements=N false=N coarse=N refused=N warnings=open:N,confirmed:N,runs:N named=Y origins=Y nodes=Y lines=Y view-statements=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,over:N,context:N,middle:N,none:N view=HEX seconds=S
 ```
 
-- `WORD`: `EQUAL`, `COARSE`, `MIXED`, or `NOT-EQUAL` (the word of the result line of
+- `WORD`: `EQUAL`, `COARSE`, `HOLE`, `SIMILAR`, `UNLIKE`, `WARNING`, or `NOT-EQUAL` (the word of the result line of
   `check`); `PANIC` when a part of the row panics; `TIMEOUT` when the row takes more time than
   the limit; `ERROR` when the row cannot be read (no tree, no intent file, a commit that is
   not in the repository when the commits are required); `SKIPPED` for a missing commit that
   is not required. A line with
   `PANIC`, `TIMEOUT`, `ERROR`, or `SKIPPED` has only the time after the word.
-- `statements`, `false`, `coarse`, `mixed`: the counts of the result line of `check`.
+- `statements`, `false`, `coarse`: the counts of the result line of `check`.
+- `refused`: the sum of holes over a change and similar pairs at one place. It is not
+  the count of open warnings or unmatched confirmations.
 - `warnings=`: the open and the confirmed warnings of the similarity of `check`, and the open
   warnings of a run of code that one statement removes and a different one writes again.
 - Each property is `yes` or `no`, and `no` when the check does not accept the file:
@@ -124,6 +126,13 @@ of 300 seconds.
   `required` and checks out the full history.
 - `SEMILLA_DOGFOOD_ONLY=ID`: the test checks only the row with that id.
 
+In a linked worktree, `.git` is a file. Set the directory explicitly before running the
+test or registration script:
+
+```sh
+export SEMILLA_DOGFOOD_GIT_DIR="$(git rev-parse --path-format=absolute --git-common-dir)"
+```
+
 ## The command `set`
 
 ```
@@ -131,8 +140,9 @@ spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [
 ```
 
 `--deny-warnings` makes each open warning of a row an error (the word `WARNING`). `--measure yes`
-adds the field `measure=` with the similarity of each whole item and file by the three measures
-(only kind names and numbers, so a masked row can show it).
+adds `measure=` with the similarity of each whole item and file by the three measures,
+and `same=` for added whole things with a candidate at the same place. These fields contain
+only kind names and numbers, so a masked row can show them.
 
 The command runs the rows of LIST with the same runner, prints the header line and each
 result line, and writes the lines to FILE with `--out`. `--timeout` is the time limit of a row
@@ -170,7 +180,50 @@ masked.
 
 `WRITER.md` is the brief for the writer of the intent file of a row of any set.
 
+## Review each pull request and keep its final intent
+
+1. Open a draft PR to obtain its number. Read the completed diff against the branch point.
+   Write `NNN.intent` in this folder and commit it on the PR. Include its own addition:
+   `add file "crates/semilla-transform/tests/dogfood/NNN.intent"`.
+2. Build the reviewer with
+   `cargo build --release --locked -p semilla-transform --bin spike-transform`.
+   Export the base and head commits into two empty directories with `git archive` and `tar`.
+   Run `spike-transform check --deny-warnings OLD_DIR NEW_DIR NNN.intent`, then
+   `spike-transform review --full OLD_DIR NEW_DIR NNN.intent > REVIEW.txt`.
+3. Read the rendered review against both revisions and the diff. Each sentence must explain
+   its changes. Check the origin of moved or copied code and the condition, return value,
+   and test expectation of each behavior change. Revise the intent and rerun after each
+   edit. Commit the final intent and repeat against that committed head.
+4. Check all six review properties with a temporary one-row set. Put a copy of the intent
+   beside its list. The fields are `NNN`, `.`, the full base hash, the full head hash,
+   `NNN.intent`, and `open`, separated by tabs. Run:
+
+   ```sh
+   spike-transform set LIST --deny-warnings --git-dir "$(git rev-parse --path-format=absolute --git-common-dir)" --out RESULTS
+   ```
+
+   Require `EQUAL`, zero open warnings, and `yes` for `named`, `origins`, `nodes`, `lines`,
+   `view-statements`, and `map-full`. The runner's exit code alone is insufficient: this
+   version requires only three of those properties for its exit status (see "The runner").
+   If an accurate intent exposes a checker defect, keep the example, fix the engine with a
+   regression test, and replay the PR and the existing dogfood set.
+5. After merge, repeat the review and strict set check on the actual merge commit and its
+   first parent. Register those exact hashes with the final intent. For an engine change,
+   compare the old and new set results with `spike-transform compare BASE NEW` and inspect
+   unexpected changes in the affected reviews.
+
 ## How to add a pull request
+
+When the numbered intent is already committed, append its row to `list.tsv` with the full
+merge and first-parent hashes, repo `.`, the existing `NNN.intent`, and split `open`.
+Check that the id is absent before adding it. Run the row's test with
+`SEMILLA_DOGFOOD=required SEMILLA_DOGFOOD_ONLY=NNN cargo test --locked -p semilla-transform --test dogfood`.
+Use `SEMILLA_DOGFOOD_GIT_DIR` in a linked worktree as described below. Commit the list update
+with the next change. Recheck all six properties and strict warnings as above; the unit test
+of this version allows warnings and requires only three properties.
+
+The helper script is for a merge whose numbered intent is not already in this folder. It
+refuses an existing `NNN.intent`, so do not use it to register the intent committed on a PR:
 
 1. Merge the pull request to `main`.
 2. Write its tree intent file on the two trees of the merge commit (see `../../GUIDE.md`, and

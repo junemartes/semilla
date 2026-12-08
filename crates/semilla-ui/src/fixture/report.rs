@@ -5,7 +5,7 @@ use semilla_core::{Category, ClaimStatus, Report, StepReport, Uncovered, View};
 
 use super::{result, texts, verified};
 
-/// Builds the verification report for [`demo_changeset`].
+/// Builds the verification report for [`crate::fixture::demo_changeset`].
 ///
 /// # Panics
 /// Does not panic: each anchor text of the fixture is valid.

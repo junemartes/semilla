@@ -157,7 +157,7 @@ impl Launcher {
 
     /// The main function of the launcher: `semilla-sandbox [PLAN] -- PROGRAM [ARGUMENTS]`. The
     /// function applies the plan to this process and starts the program in it. It returns only
-    /// with an error line and the exit code [`FAILED`].
+    /// with an error line and the launcher failure exit code.
     pub fn main() -> ! {
         let error = Launcher::start(std::env::args_os().skip(1)).unwrap_err();
         eprintln!("{PREFIX}{error}");
