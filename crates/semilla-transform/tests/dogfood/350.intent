@@ -181,7 +181,7 @@ step "Report when an unchanged configuration condition moves to a different owne
             pub(crate) kinds: BTreeMap<(bool, &'a str, usize), Kind>, } => { /// The record of each element: true for the old side.
             records: BTreeMap<(bool, &'a str, usize), &'a Record>, }
         in fn head { move { if old { &self.pairs.map.old[file] } else { &self.pairs.map.new[file] } } => { self.source(old, file) } to fn source in impl { Flags<'a> } }
-        add fn cfg_text
+        add { fn cfg_text … { $..el let attr = …; matches!(…) .then(|| { let src = …; $..render }) } } { in fn of_record { move { let el = &self.els(old, &at.0).list[at.1]; } to $el move { src.tokens.pretty(el.lo, el.hi) } to $render } }
         add fn moved_cfg
         add fn moved_cfgs
         in fn of { replace { let kinds = } => { let records = }
@@ -258,7 +258,7 @@ step "Export a rendered copy without inserting it in its source, and keep edits 
             .collect();
         let text_of = |stmt: usize| self.copy_of(stmt, &copies); } => { if matches!(edit.parts.last(), Some(Part::CopyOut)) {
             return Home::Export;
-        } } }
+        } } unlike { edit . parts . last () }: "Composition reads the terminal marker to isolate an exported copy. The old split_copy call inspected the source range of an already selected copy." }
         in fn home { replace { |(j, other)| self.hole(edit, (j, other), text_of(other.stmt) == text_of(edit.stmt)) } => { |(j, other)| self.hole(edit, (j, other), copies[j] == copies[i]) } }
         in fn home { replace { |(_, other)| $keep1 && text_of(other.stmt) == text_of(edit.stmt) } => { |(j, other)| $keep1 && copies[*j] == copies[i] } }
         in fn outside_copy { remove { &self }
