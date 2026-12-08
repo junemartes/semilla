@@ -77,7 +77,7 @@ step "Check literal data-file substitutions and TOML keys against the complete r
         add { data, } }
         in fn file_op { add { FileOp::Write(path, text) => {
                         self.files.texts.insert(path.clone(), text.clone());
-                    } } }
+                    } } unlike { ( path . clone ( ) … ) }: "Writing the computed file content clones the path and text for insertion. The removed filter copied entries into a temporary file set." }
     }
     file "crates/semilla-transform/src/eval.rs" {
         in struct Trees { add { pub(crate) data: BTreeMap<String, (String, String)>, } }
@@ -86,7 +86,7 @@ step "Check literal data-file substitutions and TOML keys against the complete r
     file "crates/semilla-transform/src/coarse.rs" {
         in fn equal_files { replace { |texts: &BTreeMap<String, String>, old: bool| } => { |files: &Files, old: bool| }
         add { non_utf8: files.non_utf8.clone(), } before { texts: texts.iter() … }
-        replace { texts.iter() } => { files.texts.iter() }
+        replace { texts.iter() } => { files.texts.iter() } unlike { files . texts . iter ( … ) }: "This filter already iterated over the same texts. Accepting Files changes the receiver, independently of removing the duplicate subset builder."
         replace { (keep(&self.old.texts, true), keep(&self.new.texts, false)) } => { (keep(self.old, true), keep(self.new, false)) } }
     }
     file "crates/semilla-transform/src/modes.rs" {
