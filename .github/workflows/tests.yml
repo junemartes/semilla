@@ -153,13 +153,12 @@ jobs:
           key: style-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
 
       # The count of the open findings: the warnings for each lint, and the format differences.
-      # This step does not fail. It shows the progress of the style pass while the check below
-      # is red.
+      # An empty lint list is a valid report. The strict check below enforces every rule.
       - name: Count the open style findings
         run: |
           cargo clippy --color never --workspace --all-targets --locked --message-format=short -- -W clippy::pedantic -W unreachable_pub 2> clippy.log || true
           echo "lint warnings: $(grep -cE '^[^ ]+:[0-9]+:[0-9]+: (warning|error)' clippy.log || true)"
-          grep -E '^[^ ]+:[0-9]+:[0-9]+: (warning|error)' clippy.log | grep -oE '(warning|error): .*' | sed -E 's/`[^`]*`/`…`/g' | sort | uniq -c | sort -rn | head -80
+          sed -nE 's/^[^ ]+:[0-9]+:[0-9]+: ((warning|error): .*)/\1/p' clippy.log | sed -E 's/`[^`]*`/`…`/g' | sort | uniq -c | sort -rn | sed -n '1,80p'
           cargo fmt --all -- --check > fmt.log 2>&1 || true
           echo "files with a format difference: $(grep '^Diff in' fmt.log | sed 's/:[0-9]*:$//' | awk '{print $3}' | sort -u | wc -l)"
           echo "format differences: $(grep -c '^Diff in' fmt.log || true)"
@@ -169,7 +168,7 @@ jobs:
 
   # No new style finding: the open findings of the tree, against the open findings of its
   # parent. For a pull request the tree is the merge with main, and its parent is main. This
-  # job must be green for a merge, also while the job `style` is red.
+  # job and the full `style` job must be green for a merge.
   style-new:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
