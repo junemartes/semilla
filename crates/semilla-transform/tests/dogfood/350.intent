@@ -1,0 +1,1964 @@
+step "Check literal data-file substitutions and TOML keys against the complete revised UTF-8 bytes. Preserve undecodable paths when filtering files and render checked edits at their file paths." {
+    add file "crates/semilla-transform/src/datafile.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add mod datafile
+    }
+    file "crates/semilla-transform/src/intent.rs" {
+        in enum Op { add { FileText { … }, } }
+        in enum Op { add { TomlKey { … }, } }
+        in fn file { replace { let (op, word) = if changed {
+                        (Op::ChangeFile(path.clone()), "file changed".to_string())
+                    } else {
+                        (Op::ModeFile(path.clone()), "file mode".to_string())
+                    }; } => { let (op, word, end) = if changed && self.is(next + 1, "key") {
+                        let (key, end) = self.string(next + 2)?;
+                        (Op::TomlKey { path: path.clone(), key }, "file changed".to_string(), end)
+                    } else if changed && self.string(next + 1).is_ok() {
+                        let (from, after) = self.string(next + 1)?;
+                        let (to, end) = self.string(self.arrow(after)?)?;
+                        (
+                            Op::FileText {
+                                path: path.clone(),
+                                from,
+                                to,
+                            },
+                            "file changed".to_string(),
+                            end,
+                        )
+                    } else if changed {
+                        (Op::ChangeFile(path.clone()), "file changed".to_string(), next + 1)
+                    } else {
+                        (Op::ModeFile(path.clone()), "file mode".to_string(), next + 1)
+                    }; }
+        replace { let span = self.span(i, next + 1); } => { let span = self.span(i, end); }
+        replace { return Ok((
+                        Entry::Stmt(Stmt {
+                            id,
+                            line,
+                            word,
+                            op,
+                            span,
+                            unlike: Vec::new(),
+                        }),
+                        next + 1,
+                    )); } => { return Ok((
+                        Entry::Stmt(Stmt {
+                            id,
+                            line,
+                            word,
+                            op,
+                            span,
+                            unlike: Vec::new(),
+                        }),
+                        end,
+                    )); } }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in struct Files { add { pub(crate) non_utf8: BTreeSet<String>, } }
+        in fn from_texts { add { non_utf8: BTreeSet::new(), } }
+        in fn visit { replace { let text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned(); } => { let bytes = std::fs::read(path)?;
+                let text = String::from_utf8(bytes).unwrap_or_else(|error| {
+                    self.non_utf8.insert(relative.clone());
+                    String::from_utf8_lossy(error.as_bytes()).into_owned()
+                }); } }
+        in fn build { add { let mut statements = Vec::new(); Entry::stmts(entries, &mut statements); }
+        add { let data = statements
+                    .into_iter()
+                    .filter_map(|stmt| {
+                        let (Op::FileText { path, .. } | Op::TomlKey { path, .. }) = &stmt.op else {
+                            return None;
+                        };
+                        if old.non_utf8.contains(path) || new.non_utf8.contains(path) {
+                            return None;
+                        }
+                        Some((path.clone(), (old.texts.get(path)?.clone(), new.texts.get(path)?.clone())))
+                    })
+                    .collect(); }
+        add { data, } }
+        in fn file_op { add { FileOp::Write(path, text) => {
+                        self.files.texts.insert(path.clone(), text.clone());
+                    } } }
+    }
+    file "crates/semilla-transform/src/eval.rs" {
+        in struct Trees { add { pub(crate) data: BTreeMap<String, (String, String)>, } }
+        in enum FileOp { add { Write(String, String), } }
+    }
+    file "crates/semilla-transform/src/coarse.rs" {
+        in fn equal_files { replace { |texts: &BTreeMap<String, String>, old: bool| } => { |files: &Files, old: bool| }
+        add { non_utf8: files.non_utf8.clone(), } before { texts: texts.iter() … }
+        replace { texts.iter() } => { files.texts.iter() }
+        replace { (keep(&self.old.texts, true), keep(&self.new.texts, false)) } => { (keep(self.old, true), keep(self.new, false)) } }
+    }
+    file "crates/semilla-transform/src/modes.rs" {
+        add { files.non_utf8 = self.non_utf8.iter().filter(|path| keep(path)).cloned().collect(); }
+    }
+    file "crates/semilla-transform/src/slots.rs" {
+        in fn finer_verdicts { replace { let part = |files: &Files| Files {
+                    texts: files
+                        .texts
+                        .iter()
+                        .filter(|(path, _)| keep.contains(*path))
+                        .map(|(path, text)| (path.clone(), text.clone()))
+                        .collect(),
+                    modes: files
+                        .modes
+                        .iter()
+                        .filter(|(path, _)| keep.contains(*path))
+                        .map(|(path, mode)| (path.clone(), mode.clone()))
+                        .collect(),
+                }; } => { let part = |files: &Files| files.kept(|path| keep.contains(path)); } }
+    }
+    file "crates/semilla-transform/src/notes.rs" {
+        replace { Op::ChangeFile(_) | Op::ModeFile(_) } => { Op::ChangeFile(_) | Op::FileText { .. } | Op::TomlKey { .. } | Op::ModeFile(_) }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        replace { Op::ChangeFile(path) | Op::ModeFile(path) } => { Op::ChangeFile(path) | Op::FileText { path, .. } | Op::TomlKey { path, .. } | Op::ModeFile(path) }
+    }
+}
+
+step "Resolve documentation against the declaration a plain rename actually changed. Replay with the collected declaration hits and require a unique target in the new scope." {
+    file "crates/semilla-transform/src/renames.rs" {
+        add fn named_item_at
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        replace { use crate::eval::{Eval, FileOp, Outcome as StmtOutcome, StmtResult, Trees}; } => { use crate::eval::{DocRenames, Eval, FileOp, Outcome as StmtOutcome, StmtResult, Trees}; }
+        in fn apply_as { replace { Outcome::evaluate(&trees, entries, Vec::new()) } => { Outcome::evaluate(&trees, entries, Vec::new(), DocRenames::new()) }
+        replace { if gone.is_empty() } => { if gone.is_empty() && first.doc_renames.is_empty() }
+        replace { Outcome::evaluate(&trees, entries, gone) } => { Outcome::evaluate(&trees, entries, gone, first.doc_renames) }
+        add comment "// A doc may precede the plain rename of its declaration. Replay with the actual hits\n        // so lookup observes the same rename regardless of statement order." before { let eval = …; } }
+        in fn evaluate { add { doc_renames: DocRenames }
+        replace { Eval::new(trees) } => { Eval::new(trees, doc_renames) } }
+    }
+    file "crates/semilla-transform/src/eval.rs" {
+        add type DocRenames
+        in struct Eval { add { pub(crate) doc_renames: DocRenames, } }
+        in fn new { add { doc_renames: DocRenames }
+        add { doc_renames, } }
+        in fn items_with_twins { replace { new: if (local && !found) || (as_scope && new.is_empty()) {
+                            by_index(&scope)
+                        } else {
+                            new.get(k).copied()
+                        }, } => { new: if let Some(targets) = self.doc_renames.get(&place.file).and_then(|items| items.get(&(scope.lo, scope.hi))) {
+                            targets.iter().next().filter(|_| targets.len() == 1).and_then(|to| {
+                                let target = ScopeName {
+                                    name: to.clone(),
+                                    ..name.clone()
+                                };
+                                let items = Eval::items(self.new_src(place)?, place.new.as_ref()?, &target);
+                                match items.as_slice() {
+                                    [item] => Some(*item),
+                                    _ => None,
+                                }
+                            })
+                        } else if (local && !found) || (as_scope && new.is_empty()) {
+                            by_index(&scope)
+                        } else {
+                            new.get(k).copied()
+                        }, } }
+    }
+}
+
+step "Bind replacement holes to imported code from their nested moves, and defer final syntax validation until the nested imports and their placement have settled." {
+    add file "crates/semilla-transform/src/pairimports.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add mod pairimports
+    }
+    file "crates/semilla-transform/src/eval.rs" {
+        in fn in_gone { move { self.outer.iter().any(|id| self.carriers.contains(id)) } => { self.inside_carrier() } to fn inside_carrier in impl { Eval<'a> } }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in fn compose { replace { self.complete } => { self.places && self.complete }
+        add comment "// A known import can still contain an empty hole from a previous round. Check the\n        // parse in the same pass that checks placement, after nested imports have settled." before { let new_parses = …; } }
+    }
+}
+
+step "Report when an unchanged configuration condition moves to a different owner. Use token provenance to identify the attribute and paired syntax to distinguish moving a gate from moving its whole owner." {
+    file "crates/semilla-transform/src/viewflags.rs" {
+        text "from an item that stays." => "from an item that stays, or that moves to a different owner."
+        replace { use semilla_syntax::rs::SyntaxKind; } => { use semilla_syntax::rs::{AstNode as _, SyntaxKind, ast}; }
+        add { use crate::trace::{Carry, Prov}; }
+        replace { /// The kind of the record of each element: true for the old side.
+            pub(crate) kinds: BTreeMap<(bool, &'a str, usize), Kind>, } => { /// The record of each element: true for the old side.
+            records: BTreeMap<(bool, &'a str, usize), &'a Record>, }
+        in fn head { move { if old { &self.pairs.map.old[file] } else { &self.pairs.map.new[file] } } => { self.source(old, file) } to fn source in impl { Flags<'a> } }
+        add fn cfg_text
+        add fn moved_cfg
+        add fn moved_cfgs
+        in fn of { replace { let kinds = } => { let records = }
+        replace { Flags { pairs, kinds } } => { Flags { pairs, records } }
+        rewrite { map(|(file, i)| $v) } => { map(move |(file, i)| $v) }
+        rewrite { record.kind } => { record } }
+        in fn unsafe_count { replace { if old { &self.pairs.map.old[file] } else { &self.pairs.map.new[file] } } => { self.source(old, file) } }
+        in fn of_record { remove { let text = |at: &At, old: bool| {
+                    let src = if old { &self.pairs.map.old[&at.0] } else { &self.pairs.map.new[&at.0] };
+                    let el = &self.els(old, &at.0).list[at.1];
+                    let text = src.tokens.pretty(el.lo, el.hi);
+                    (el.kind == SyntaxKind::ATTR && text.trim_start_matches("#[").trim_start_matches("#![").starts_with("cfg")).then_some(text)
+                }; }
+        replace { self.kinds } => { self.records }
+        replace { |kind| *kind != gone && *kind != Kind::Copied } => { |record| record.kind != gone && record.kind != Kind::Copied }
+        rewrite { text($a, $b) } => { self.cfg_text($a, $b) } }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        in fn unit { add { for flag in self.flags.moved_cfgs(record) {
+                    self.flag(stmt, flag, Some(indent));
+                } } }
+    }
+}
+
+step "Show only gap lines owned by the current review statement and keep mixed child lines visible under their own edits." {
+    file "crates/semilla-transform/src/viewunit.rs" {
+        doc fn gap_lines
+        in fn gap_lines { replace { gap.filter_map } => { gap.filter(|line| self.line_stmts.mine(&(false, file.to_string(), *line), self.at_stmt)).filter_map } }
+        replace { self.child_lines(&self.carried_children(record)) } => { self.whole_child_lines(&self.carried_children(record)) }
+    }
+}
+step "Report a newly added container separately from the methods copied inside it." {
+    file "crates/semilla-transform/src/carried.rs" {
+        in fn carried_one { add { // A newly added impl can hold several copied methods. Its own tokens belong to the
+        // add, and the copied tokens inside it belong to the individual methods.
+        let els = &self.new_els[&f.0];
+        let container = &els.list[f.1];
+        if matches!(self.carry(&f), Some(Carry::Copy(_)))
+            && container.kind != self.old_els[&o.0].list[o.1].kind
+            && (container.lo..container.hi)
+                .filter(|i| els.at_tok(*i) == Some(f.1))
+                .all(|i| !matches!(self.map.toks[&f.0].0[i], Prov::Old { .. }))
+        {
+            let children = els.children(Some(f.1));
+            self.records
+                .push(Record::of(Kind::Added, (Vec::new(), vec![f.clone()]), self.made_stmts(&f)));
+            for child in children {
+                let at = (f.0.clone(), child);
+                if self.source_of(&at).is_some() {
+                    self.carried_one(at);
+                }
+            }
+            return;
+        } } }
+    }
+}
+
+step "Export a rendered copy without inserting it in its source, and keep edits inside the correct copy during composition." {
+    file "crates/semilla-transform/src/edits.rs" {
+        in enum Part { add { CopyOut } }
+        in fn first_part { replace { Part::Text(_) | Part::Export(..) | Part::Import(_) => None, } => { Part::Text(_) | Part::Export(..) | Part::Import(_) | Part::CopyOut => None, } }
+        in enum Home { add { Export } }
+        in fn ranges { replace { Part::Text(_) | Part::Import(_) | Part::Copy(..) => None, } => { Part::Text(_) | Part::Import(_) | Part::Copy(..) | Part::CopyOut => None, } }
+        replace fn exports
+        in fn homes { replace { let homes: Vec<Home> = $keep1.map(|i| self.home(edits, i, &mut conflicts)).collect(); } => { let copies: Vec<_> = edits.iter().map(|edit| self.copy_of(edit, edits)).collect();
+        let homes: Vec<Home> = $keep1.map(|i| self.home(edits, &copies, i, &mut conflicts)).collect(); } }
+        in fn homes { replace { text.extend(self.outside_copy(edits, &homes)); } => { text.extend(Self::outside_copy(edits, &homes, &copies)); } }
+        in fn cycles { replace { Home::Top => None, } => { Home::Top | Home::Export => None, } }
+        in fn home { add { copies: &[Option<usize>] } }
+        in fn home { replace { let copies: BTreeSet<usize> = edits
+            .iter()
+            .filter(|other| other.parts.iter().any(|part| matches!(part, Part::Copy(..))))
+            .map(|other| other.stmt)
+            .collect();
+        let text_of = |stmt: usize| self.copy_of(stmt, &copies); } => { if matches!(edit.parts.last(), Some(Part::CopyOut)) {
+            return Home::Export;
+        } } }
+        in fn home { replace { |(j, other)| self.hole(edit, (j, other), text_of(other.stmt) == text_of(edit.stmt)) } => { |(j, other)| self.hole(edit, (j, other), copies[j] == copies[i]) } }
+        in fn home { replace { |(_, other)| $keep1 && text_of(other.stmt) == text_of(edit.stmt) } => { |(j, other)| $keep1 && copies[*j] == copies[i] } }
+        in fn outside_copy { remove { &self }
+add { copies: &[Option<usize>] }
+remove { let copies: BTreeSet<usize> = edits
+            .iter()
+            .filter(|edit| edit.parts.iter().any(|part| matches!(part, Part::Copy(..))))
+            .map(|edit| edit.stmt)
+            .collect(); } }
+        in fn outside_copy { replace { let copy = self.copy_of(edits[i].stmt, &copies)?; } => { let copy = copies[i]?; } }
+        in fn homed_in { replace { Home::Top => false, } => { Home::Top | Home::Export => false, } }
+        replace fn copy_of
+        in fn points { replace { |i| edits[*i].start == edits[*i].end } => { |i| homes[*i] != Home::Export && edits[*i].start == edits[*i].end } }
+        in fn render_edit { replace { Part::Export(..) => (String::new(), Vec::new(), Vec::new()), } => { Part::Export(..) | Part::CopyOut => (String::new(), Vec::new(), Vec::new()), } }
+        in fn changes_only { replace { Part::Text(_) | Part::Export(..) | Part::Import(_) => (0, 0), } => { Part::Text(_) | Part::Export(..) | Part::Import(_) | Part::CopyOut => (0, 0), } }
+    }
+}
+
+step "Register the file named in a copy destination as a target." {
+    file "crates/semilla-transform/src/filemoves.rs" {
+        in fn scan_paths { replace { Op::Copy { within, .. } => (files(within), Vec::new()), } => { Op::Copy { within, .. } => (Vec::new(), files(within)), } }
+    }
+}
+
+step "Resolve owner and body claims separately so the smallest surviving source body wins a contested destination." {
+    file "crates/semilla-transform/src/imagefate.rs" {
+        doc file "crates/semilla-transform/src/imagefate.rs"
+        in fn node_map { replace { let owners = fates.owners(&olds); } => { let owners = fates.resolve(
+            olds.iter()
+                .copied()
+                .filter($nonbody)
+                .map(|found| (found, fates.claim(found))),
+        ); } { file "crates/semilla-transform/src/imagefate.rs" { in fn owners { move { |found| found.node.kind != NodeKind::Body } to $nonbody } } } }
+        in let claimed { replace { Fate::Removed(_) | Fate::Inlined { .. } => None, } => { _ => None, } }
+        in fn node_map { replace { let fates: Vec<(Node, Fate)> = olds
+            .iter()
+            .map(|found| {
+                let fate = owners
+                    .get(&found.node)
+                    .cloned()
+                    .unwrap_or_else(|| fates.body_fate(found, (&owners, &claimed)));
+                (found.node.clone(), fate)
+            })
+.collect(); } => { let bodies = fates.resolve(
+            olds.iter()
+                .copied()
+                .filter(|found| found.node.kind == NodeKind::Body)
+                .map(|found| (found, fates.body_claim(found, (&owners, &claimed)))),
+        );
+        let mut resolved = owners;
+        resolved.extend(bodies);
+        let fates: Vec<_> = olds
+            .into_iter()
+            .map(|found| (found.node.clone(), resolved.remove(&found.node).expect("each old node has a fate")))
+.collect(); } }
+        rename fn owners => resolve
+doc fn owners
+in fn owners { replace { olds: &[&'a Found] } => { claims: impl Iterator<Item = (&'a Found, Claim<'a>)> }
+replace { let claims: Vec<(&Found, Claim<'a>)> = olds
+            .iter()
+            .filter(|found| found.node.kind != NodeKind::Body)
+            .map(|found| (*found, self.claim(found)))
+            .collect(); } => { let claims: Vec<_> = claims.collect(); } }
+        in fn owners { replace { $keep1
+                    .map($keep2 (&image.node, (*rule, $keep3, i))) } => { $keep1.map($keep2 {
+                    let distance = if found.node.kind == NodeKind::Body {
+                        found.toks.1 - found.toks.0
+                    } else {
+                        $keep3
+                    };
+                    (&image.node, (*rule, distance, i))
+                }) } }
+        in fn claim { replace { Some(record) if !record.new.is_empty() => Err(Fate::Removed(record.stmts.iter().copied().filter(|stmt| *stmt != 0).collect())), } => { Some(record) if !record.new.is_empty() => Err(self.removed(found)), } }
+        rename fn body_fate => body_claim
+in fn body_fate { replace { found: &Found } => { found: &'a Found }
+replace { -> Fate } => { -> Claim<'a> } }
+        in fn body_fate { replace { $keep1 => body(node).map_or_else(|| self.removed(found), |body| Fate::Image(body.node.clone())),
+            $keep2 => $keep3,
+            _ => self.free_body(found, claimed).unwrap_or_else(|| self.removed(found)), } => { $keep1 => body(node).map(|image| (image, Rule::Pair)).ok_or_else(|| self.removed(found)),
+            $keep2 => Err($keep3),
+            _ => self
+                .holds(found)
+                .filter(|(image, _)| {
+                    let owner = $parent
+                        .and_then(|parent| $lookup);
+                    owner.is_some_and(|owner| $unclaimed)
+                })
+                .ok_or_else(|| self.removed(found)), } { file "crates/semilla-transform/src/imagefate.rs" { in fn free_body { move { self.new.of_syntax(&image.node.file, &parent, NodeMap::kind_of(parent.kind())?) } to $lookup
+                    move { !claimed.contains(&owner.node) } to $unclaimed
+                    move { image.syntax.parent() } to $parent } } } }
+        remove fn free_body
+    }
+}
+
+step "Inline a let into a shorthand field by preserving the field name and recording the inlined value separately." {
+    file "crates/semilla-transform/src/inlet.rs" {
+        add { use crate::renames::NameUse; }
+        in fn inline_let { replace { .filter(|at| toks[*at].text == name && !matches!(toks[at - 1].text.as_str(), "." | "::")) } => { .filter(|at| toks[*at].text == name && !matches!(toks[at - 1].text.as_str(), "." | "::") && src.name_use(*at) != NameUse::Field) } }
+        in fn inline_let { add { let parts = if matches!(src.name_use(at), NameUse::Shorthand { .. }) {
+            vec![Part::Old(start, end), Part::Text(": ".to_string()), Part::Old(vstart, vend)]
+        } else {
+            $moved
+        }; } { move { vec![Part::Old(vstart, vend)] } to $moved } }
+        in fn inline_let { replace { parts: vec![Part::Old(vstart, vend)], } => { parts, } }
+    }
+}
+
+step "Use the new destination range for a move and split the source parts of an imported copy when filling its slots." {
+    file "crates/semilla-transform/src/into.rs" {
+        in fn move_to_hole { add { let new = &self.trees.new[&file]; } }
+        in fn move_to_hole { add { new: Some(Scope::of_range(new, lo, hi)), } }
+        in fn move_to_hole { replace { site_place.new = self.new_src(&new_place).map(|src| Scope::of_range(src, lo, hi)); } => { site_place.new = new_place.new; } }
+        in fn fill { replace { let copy = $keep1.iter().any$keep2;
+        let filled = if copy { self.split_copy(i, &mine) } else { $keep3 }; } => { let copy = match $keep1.as_slice() {
+            [Part::Import(id)] => self
+                .edits
+                .iter()
+                .position(|edit| edit.stmt == *id && matches!(edit.parts.last(), Some(Part::CopyOut))),
+            parts if parts.iter().any$keep2 => Some(i),
+            _ => None,
+        };
+        let filled = match copy {
+            Some(source) => self.split_copy((i, source), &mine),
+            None => $keep3,
+        }; } unlike { edit . parts . last () }: "The destination lookup checks a candidate export marker. The previous call fetched the copied source range from a different edit." }
+        in fn split_copy { replace { i: usize } => { (insert, source): (usize, usize) }
+replace { let edit = self.edits[i].clone();
+        let (Some(origin), $keep1, Some($keep2)) = (&edit.origin, $keep3, edit.parts.last())
+        else { return false; }; } => { let edit = &self.edits[source];
+        let Some(last) = edit.parts.iter().rposition(|part| matches!(part, Part::Copy(..))) else {
+            return false;
+        };
+        let (Some(origin), $keep1, $keep2) =
+            (&self.edits[insert].origin, $keep3, &edit.parts[last])
+        else { return false; }; } }
+        in fn split_copy { replace { let last = self.edits[i].parts.len() - 1;
+        self.edits[i].parts.splice$keep1; } => { self.edits[source].parts.splice$keep1; } }
+    }
+}
+
+step "Measure moved-code rarity on the changed files so unrelated files selected for lookup cannot alter the warning." {
+    file "crates/semilla-transform/src/noteruns.rs" {
+        doc fn possibly_moved
+        in fn possibly_moved { add { let map = &self.pairs.map;
+        let changed = |path: &String| map.old.get(path).map(|src| &src.tokens.text) != map.new.get(path).map(|src| &src.tokens.text);
+        let sources = [&map.old, &map.new].map(|side| side.iter().filter(|(path, _)| changed(path)).map(|(_, src)| src).collect::<Vec<_>>()); } }
+        in fn possibly_moved { replace { self.rare(&new.window(echo.new, echo.len)) } => { Self::rare(&sources, &new.window(echo.new, echo.len)) } }
+replace fn rare
+    }
+}
+
+step "Bind nested moves to replacement holes and reuse the resulting edit parts and provenance." {
+    file "crates/semilla-transform/src/ops.rs" {
+        in type NewHoles { replace { type NewHoles = (TokenRanges, TokenRanges, (usize, usize), usize); } => { pub(crate) type NewHoles = (TokenRanges, TokenRanges, (usize, usize), usize); } }
+        in fn pair { add { let imports = crate::pairimports::PairImports::from_inner(inner)?;
+        if !imports.is_empty() {
+            let [from] = found.as_slice() else {
+                return Err("a replacement that receives moved code needs exactly one old site".into());
+            };
+            let place = &ctx[from.place];
+            let imported = imports.bind(self, place, &from.site, new)?;
+            let outer = std::mem::replace(&mut self.add_holes, imported.destinations);
+            self.entries(inner, &[self.site_place(place, &from.site)]);
+            self.add_holes = outer;
+            // Each import is already one part of the replacement, at its named hole.
+            self.slots.retain(|slot| !imports.contains(slot.stmt));
+            let (edit, mut holes) = self.pair_edit(id, place, (&from.site, &pattern), (imported.parts, None));
+            let (ranges, runs, site, start) = imported.holes;
+            holes.new = Some((place.new_file.clone(), ranges));
+            holes.new_runs = runs;
+            holes.lead_new = Some((start, site));
+            self.holes.push(holes);
+            return Ok((vec![edit], vec![self.site_line(place, Side::Old, from.site.lo)]));
+        } } }
+        in fn pair { replace { |f| self.pair_edit(id, &ctx[f.place], (&f.site, &pattern), new) } => { |f| {
+                let place = &ctx[f.place];
+                Ok(self.pair_edit(id, place, (&f.site, &pattern), self.new_parts(place, &f.site, new)?))
+            } } }
+        in fn pair_edit { replace { new: &Block } => { (new_parts, new_holes): (Vec<Part>, Option<NewHoles>) }
+replace { Result<(Edit, SiteHoles), String> } => { (Edit, SiteHoles) } }
+        in fn pair_edit { remove { let (new_parts, new_holes) = self.new_parts(place, site, new)?; } }
+        in fn pair_edit { replace { Ok((edit, holes)) } => { (edit, holes) } }
+        in fn hole_bytes { add { pub(crate) } }
+    }
+}
+step "Evaluate literal data-file replacements and individual TOML-key changes." {
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn edits_of { add { Op::FileText { path, from, to } => self.file_text(path, from, to),
+            Op::TomlKey { path, key } => self.toml_key(path, key), } }
+    }
+}
+step "Render an exported copy as empty text on the source side when filling a hole." {
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn new_parts { replace { (Part::Import(_), _) => String::new(), } => { (Part::Import(_) | Part::CopyOut, _) => String::new(), } }
+    }
+}
+step "Record plain renames at the declaration they actually touch so documentation follows its item." {
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn rename { add { // The global spelling of a plain rename can also refer to a local. Only a hit on
+        // the actual declaration supplies a new name for its documentation, in either statement order.
+        if kind.is_none() && self.trees.doc_names.contains(from) && !self.inside_carrier() {
+            for &(k, i) in &hits {
+                let place = &ctx[k];
+                let src = self.old_src(place);
+                let Some(item) = src.named_item_at(i) else { continue };
+                self.doc_renames
+                    .entry(place.file.clone())
+                    .or_default()
+                    .entry(item)
+                    .or_default()
+                    .insert(to.clone());
+            }
+        } } }
+    }
+}
+
+step "Copy named items to another file or a newly added parent and attach nested edits to the copy at its destination." {
+    file "crates/semilla-transform/src/relocate.rs" {
+        in fn copy { replace { let file = [self.file_place(&item.file).ok_or("the old file of the item is not found")?]; } => { let path = name
+            .within
+            .iter()
+            .find(|scope| scope.kind == "file")
+            .map_or(item.file.as_str(), |scope| scope.name.as_str());
+        let file = [self
+            .file_place(self.trees.old_path(path))
+            .ok_or_else(|| format!("no file \"{path}\" in the scope"))?]; } }
+        in fn copy { remove { if place.file != item.file {
+            return Err("a copy to a different file is not built; write `add` with the new name".to_string());
+        } } }
+        in fn copy { replace { let point = self.place_of(place, new_src, (copy.lo, copy.hi))?; } => { let point = match self.place_of(place, new_src, (copy.lo, copy.hi)) {
+            Ok(point) => Some(point),
+            Err(_) if olds.is_empty() && name.within.iter().any(|scope| scope.kind != "file") => None,
+            Err(reason) => return Err(reason),
+        }; } }
+        in fn copy { add { new_file: place.new_file.clone(), } }
+        in fn copy { replace { let parts = $if; } => { let mut parts = $if; }
+replace { if named { $..a } else { $..b } } => { if named || from.name == to { $..a } else { $..b } } }
+        in fn copy { replace { let edit = Eval::insert(place, point, (parts, order, origin), id);
+        Ok((vec![edit], vec![point_line])) } => { let mut edits = Vec::new();
+        if item.file != place.file || point.is_none() {
+            parts.push(Part::CopyOut);
+            edits.push(Edit::whole(&item.file, (start, start), id, parts));
+            parts = vec![Part::Import(id)];
+        }
+        if let Some(point) = point {
+            edits.push(Eval::insert(place, point, (parts, order, origin), id));
+        } else {
+            // The parent has no old place. Its add imports the copied item at the new range.
+            self.slots.push(crate::into::Slot {
+                stmt: id,
+                file: place.new_file.clone(),
+                lo: copy.lo,
+                hi: copy.hi,
+                target: name
+                    .within
+                    .iter()
+                    .rev()
+                    .find(|scope| scope.kind != "file")
+                    .map_or_else(|| name.text(), ScopeName::text),
+                unplaced: None,
+            });
+        }
+        Ok((edits, vec![point_line])) } }
+    }
+}
+
+step "Keep changed boundary lines visible when only part of a line belongs to a carried child." {
+    file "crates/semilla-transform/src/viewcarry.rs" {
+        add fn whole_child_lines
+    }
+}
+step "Require every review property to pass. Report the first failing node or line property and reject open similarity warnings during dogfood replay." {
+    file "crates/semilla-transform/src/set.rs" {
+        doc const PROPERTIES
+        replace { const PROPERTIES: [(&str, bool); 6] } => { pub(crate) const PROPERTIES: [&str; 6] }
+        in const PROPERTIES { rewrite { ($name, true) } => { $name }
+            rewrite { ($name, false) } => { $name } }
+        in fn property_reason {
+            add { "nodes" => verdict.node_map().and_then(…).unwrap_or_else(…), }
+            add { "lines" | "view-statements" => verdict.view_lines().map_or_else(…), }
+        }
+        in fn from_holds { replace { |(name, _)| } => { |name| } }
+        in fn failure {
+            remove { let mut needed = PROPERTIES.iter().zip(&self.0); }
+            replace { needed.find(|((_, needs), (_, holds))| *needs && !holds).map(|(_, (name, _))| *name) } => { self.0.iter().find(|(_, holds)| !holds).map(|(name, _)| *name) }
+        }
+    }
+    file "crates/semilla-transform/src/tests_set.rs" {
+        doc fn a_required_property_that_is_not_yes_fails_the_row
+        rename fn a_required_property_that_is_not_yes_fails_the_row => each_review_property_is_required_to_pass_the_row
+        in fn a_required_property_that_is_not_yes_fails_the_row {
+            remove { assert_eq!(Properties::from_holds([true, false, true, true, true, true]).failure(), Some("origins")); }
+            remove { assert_eq!(Properties::from_holds([false, true, true, true, true, true]).failure(), Some("named")); }
+            remove { assert_eq!(Properties::from_holds([true, true, true, true, true, false]).failure(), Some("map-full")); }
+            remove { assert_eq!(Properties::from_holds([true, true, false, false, false, true]).failure(), None); }
+            add { for (index, name) in $properties.into_iter().enumerate() { … } } {
+                file "crates/semilla-transform/src/setcompare.rs" {
+                    in const PROPERTIES { move { ["named", "origins", "nodes", "lines", "view-statements", "map-full"] } to $properties }
+                }
+            }
+        }
+    }
+    file "crates/semilla-transform/tests/dogfood.rs" {
+        doc file "crates/semilla-transform/tests/dogfood.rs"
+        in fn each_pull_request_of_the_set_is_accepted_on_its_two_trees {
+            replace { semilla_transform::Warnings::Allow } => { semilla_transform::Warnings::Deny }
+            replace { let failures: Vec<&str> } => { let failures: Vec<_> }
+        }
+    }
+}
+
+step "Compare runs using the shared list of required properties and report when the warning counts change between two accepted runs." {
+    file "crates/semilla-transform/src/setcompare.rs" {
+        remove const PROPERTIES
+        add { use crate::set::PROPERTIES; }
+        in const ANSWERS {
+            replace { [&str; 4] } => { [&str; 5] }
+            add { "warnings" } after { "refused" }
+        }
+    }
+    file "crates/semilla-transform/src/tests_set.rs" {
+        add fn comparing_two_accepted_runs_shows_a_change_in_warnings
+    }
+}
+
+step "Exercise exact-file literal and TOML-key edits, including changes to unrelated bytes, ambiguous selectors and invalid UTF-8." {
+    file "crates/semilla-transform/src/tests_part11.rs" {
+        add fn a_literal_change_to_a_manifest_must_explain_the_entire_file
+        add fn a_toml_key_selects_one_value_and_preserves_every_other_byte
+    }
+    file "crates/semilla-transform/src/tests_part20.rs" {
+        add fn literal_replacements_require_lossless_data_on_both_sides
+    }
+}
+
+step "Check that documentation follows its declaration when renamed, in either operation order and in the presence of unrelated names." {
+    file "crates/semilla-transform/src/tests_part17.rs" {
+        add fn docs_follow_a_plain_rename_of_the_declaration_in_either_order
+        add fn docs_follow_only_the_rename_that_hits_their_own_declaration
+    }
+}
+
+step "Check node identity when nested bodies lose their owners and attribute each removed group member to its own statements." {
+    file "crates/semilla-transform/src/tests_part13.rs" {
+        add fn two_nested_bodies_that_lose_their_owners_have_only_one_image
+    }
+    file "crates/semilla-transform/src/tests_part25.rs" {
+        add fn each_removed_member_of_a_group_names_its_own_statements
+    }
+}
+
+step "Keep the original declaration and its origin when a cross-file copy is edited, used in multiple files, or filled by a move." {
+    file "crates/semilla-transform/src/tests_part27.rs" {
+        add fn a_copy_into_another_file_keeps_its_source_and_carries_only_its_inner_edits
+        add fn two_files_can_copy_the_same_source_under_its_original_name
+        add fn a_move_into_a_cross_file_copy_keeps_both_origins
+        add fn a_copy_fills_its_method_in_an_impl_of_a_new_file
+    }
+}
+
+step "Test source and destination provenance through imports into replacements and copied or moved functions, including removed sources, third-file imports, duplicate destinations and holes over changes." {
+    file "crates/semilla-transform/src/tests_part36.rs" {
+        add fn the_target_line_of_a_hole_survives_removal_of_the_source_function
+        add fn a_moved_function_waits_for_the_condition_it_imports_from_a_third_file
+        add fn a_replacement_keeps_its_argument_and_imports_the_old_fallback
+        add fn a_replacement_with_an_import_still_reports_a_run_over_changed_code
+        add fn a_copied_function_can_receive_code_from_a_different_old_function
+    }
+}
+
+step "Retain a warning confirmation when replay also reads an unchanged file, and preserve the original shorthand field name when inlining a local." {
+    file "crates/semilla-transform/src/tests_part47b.rs" {
+        add fn reading_an_unchanged_file_keeps_the_confirmation_for_changed_code
+    }
+    file "crates/semilla-transform/src/tests_part5m.rs" {
+        add fn inlining_a_local_preserves_the_name_of_a_shorthand_field
+    }
+}
+
+step "Check how the review displays relocated cfg attributes, the original line of an extracted condition, and the guard around a wrapped call." {
+    file "crates/semilla-transform/src/tests_review2.rs" {
+        add fn cfg_moves_from_function_to_call
+        add fn cfg_stays_on_relocated_function
+    }
+    file "crates/semilla-transform/src/tests_view37.rs" {
+        add fn moving_part_of_a_condition_keeps_the_old_line_in_the_review
+        add fn a_guard_between_two_lines_of_an_extraction_prints_under_its_wrap
+    }
+}
+step "Check the upstream catalog, strictly review the proposed PR, and detect missing registrations for merged PR intents in CI." {
+    file ".github/workflows/tests.yml" changed
+}
+
+step "Have authors review each completed PR, revise its numbered intent and replay the merged trees before registering the case." {
+    add file "AGENTS.md"
+    file "CLAUDE.md" changed
+    file "crates/semilla-transform/tests/dogfood/README.md" changed
+    file "crates/semilla-transform/tests/dogfood/WRITER.md" changed
+    file "docs/agent-guide.md" changed
+    file "scripts/dogfood-add.sh" changed
+    add file "scripts/dogfood-review.sh"
+}
+
+step "Use the TOML parser to resolve a dotted key to its exact value span." {
+    file "Cargo.lock" changed
+    file "crates/semilla-transform/Cargo.toml" changed
+}
+
+step "Document the literal and TOML key operations and link the worked upstream examples." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
+
+step "Register the previously reviewed PR and retain its numbered intent." {
+    add file "crates/semilla-transform/tests/dogfood/127.intent"
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed
+}
+
+step "Explain the historical PR edits that left open warnings by tracing code that moved or was copied and documenting independent changes." {
+    file "crates/semilla-transform/tests/dogfood/177.intent" changed
+    file "crates/semilla-transform/tests/dogfood/192.intent" changed
+    file "crates/semilla-transform/tests/dogfood/200.intent" changed
+    file "crates/semilla-transform/tests/dogfood/205.intent" changed
+    file "crates/semilla-transform/tests/dogfood/208.intent" changed
+    file "crates/semilla-transform/tests/dogfood/210.intent" changed
+    file "crates/semilla-transform/tests/dogfood/215.intent" changed
+    file "crates/semilla-transform/tests/dogfood/218.intent" changed
+    file "crates/semilla-transform/tests/dogfood/219.intent" changed
+    file "crates/semilla-transform/tests/dogfood/222.intent" changed
+    file "crates/semilla-transform/tests/dogfood/227.intent" changed
+    file "crates/semilla-transform/tests/dogfood/229.intent" changed
+    file "crates/semilla-transform/tests/dogfood/233.intent" changed
+    file "crates/semilla-transform/tests/dogfood/237.intent" changed
+    file "crates/semilla-transform/tests/dogfood/239.intent" changed
+    file "crates/semilla-transform/tests/dogfood/246.intent" changed
+    file "crates/semilla-transform/tests/dogfood/253.intent" changed
+    file "crates/semilla-transform/tests/dogfood/258.intent" changed
+    file "crates/semilla-transform/tests/dogfood/260.intent" changed
+    file "crates/semilla-transform/tests/dogfood/265.intent" changed
+    file "crates/semilla-transform/tests/dogfood/271.intent" changed
+    file "crates/semilla-transform/tests/dogfood/276.intent" changed
+    file "crates/semilla-transform/tests/dogfood/278.intent" changed
+    file "crates/semilla-transform/tests/dogfood/281.intent" changed
+    file "crates/semilla-transform/tests/dogfood/283.intent" changed
+    file "crates/semilla-transform/tests/dogfood/286.intent" changed
+    file "crates/semilla-transform/tests/dogfood/290.intent" changed
+    file "crates/semilla-transform/tests/dogfood/295.intent" changed
+    file "crates/semilla-transform/tests/dogfood/296.intent" changed
+    file "crates/semilla-transform/tests/dogfood/300.intent" changed
+    file "crates/semilla-transform/tests/dogfood/302.intent" changed
+    file "crates/semilla-transform/tests/dogfood/306.intent" changed
+    file "crates/semilla-transform/tests/dogfood/308.intent" changed
+    file "crates/semilla-transform/tests/dogfood/311.intent" changed
+    file "crates/semilla-transform/tests/dogfood/313.intent" changed
+    file "crates/semilla-transform/tests/dogfood/315.intent" changed
+    file "crates/semilla-transform/tests/dogfood/318.intent" changed
+    file "crates/semilla-transform/tests/dogfood/323.intent" changed
+    file "crates/semilla-transform/tests/dogfood/325.intent" changed
+    file "crates/semilla-transform/tests/dogfood/334.intent" changed
+    file "crates/semilla-transform/tests/dogfood/336.intent" changed
+    file "crates/semilla-transform/tests/dogfood/338.intent" changed
+}
+
+step "Fetch and strictly replay the pinned upstream PRs, and keep the downloaded repositories out of version control." {
+    add file "crates/semilla-transform/tests/upstream/.gitignore"
+    add file "crates/semilla-transform/tests/upstream/README.md"
+    add file "crates/semilla-transform/tests/upstream/list.tsv"
+    add file "scripts/upstream-cases.py"
+}
+
+step "Add reviewed cases from BurntSushi/aho-corasick." {
+    // PR 111 — Seal Automaton to built-in implementations and their supported references so required methods can be added compatibly.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--aho-corasick/111.intent"
+    // PR 139 — Compile the AArch64 Teddy vector backend only on little-endian targets with NEON support.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--aho-corasick/139.intent"
+    // PR 165 — Switch the docs.rs build to doc_cfg after the compiler merged doc_auto_cfg into it.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--aho-corasick/165.intent"
+    // PR 182 — Apply checked span arithmetic when offsetting a match and document the overflow panic.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--aho-corasick/182.intent"
+    // PR 21 — Forward a default use_std feature to memchr and disable memchr’s defaults so callers can turn std off.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--aho-corasick/21.intent"
+    // PR 89 — Exercise find and replace-all with generated patterns, inputs and automaton settings in a new cargo-fuzz target.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--aho-corasick/89.intent"
+    // PR 97 — Expose the length in bytes already recorded on a match.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--aho-corasick/97.intent"
+}
+
+step "Add reviewed cases from BurntSushi/byteorder." {
+    // PR 135 — Run cross-compilation CI when CROSS_TARGET is nonempty by fixing the shell test.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--byteorder/135.intent"
+    // PR 175 — Obtain mutable raw pointers when reinterpreting signed integer slices for in-place byte-order conversion.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--byteorder/175.intent"
+    // PR 200 — Convert big- and little-endian float slices with to_bits and from_bits, preserving their bit patterns without pointer casts.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--byteorder/200.intent"
+}
+
+step "Add reviewed cases from BurntSushi/memchr." {
+    // PR 146 — Restore CI coverage for x86-64 without SIMD using the built-in bare-metal target and no-SSE Linux tests.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/146.intent"
+    // PR 16 — Remove the never-incremented reverse-position state and compute every backwards match from the current forward offset.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/16.intent"
+    // PR 180 — Stop depending directly on compiler_builtins when building memchr as part of the standard library.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/180.intent"
+    // PR 201 — Use the copyable byte pair directly when building the fallback packed-pair finder.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/201.intent"
+    // PR 202 — Propagate an absent search position with the question-mark operator.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/202.intent"
+    // PR 205 — Read a needle's first byte through slice::first in Rabin-Karp and reverse two-way search.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/205.intent"
+    // PR 30 — Pass the iterator’s existing haystack reference to the forward and reverse byte searches.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/30.intent"
+    // PR 43 — Use the Rust byte-search fallback on SGX by excluding its target environment from the libc paths.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/43.intent"
+}
+
+step "Add reviewed cases from BurntSushi/walkdir." {
+    // PR 112 — Raise the lower bounds for same-file and docopt and build and test with minimal dependency versions on Travis nightly and AppVeyor.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--walkdir/112.intent"
+    // PR 139 — Mark the directory iterator and its filtered wrapper as fused because both remain exhausted after returning None.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--walkdir/139.intent"
+    // PR 7 — Make the platform-specific dependencies conditional on Windows.
+    add file "crates/semilla-transform/tests/upstream/BurntSushi--walkdir/7.intent"
+}
+
+step "Add reviewed cases from bitflags/bitflags." {
+    // PR 387 — Anchor package exclusions at the crate root so the published archive retains src/tests.
+    add file "crates/semilla-transform/tests/upstream/bitflags--bitflags/387.intent"
+    // PR 398 — Derive Debug for each Flag so a caller can print the FLAGS table
+    add file "crates/semilla-transform/tests/upstream/bitflags--bitflags/398.intent"
+    // PR 446 — Define flag difference using intersection with negated bits and distinguish its truncation behavior from complement.
+    add file "crates/semilla-transform/tests/upstream/bitflags--bitflags/446.intent"
+}
+
+step "Add reviewed cases from chronotope/chrono." {
+    // PR 1618 — Derive equality, hashing and copy semantics for NaiveWeek.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1618.intent"
+    // PR 1621 — Apply formatter width, alignment and fill when displaying a weekday.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1621.intent"
+    // PR 1627 — Mark the whole-day accessor inline like the other TimeDelta unit conversions.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1627.intent"
+    // PR 1673 — Expose the calendar month's length through Datelike, including leap-year February.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1673.intent"
+    // PR 1687 — Compare and hash weeks by their first day so dates in the same week agree.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1687.intent"
+    // PR 1700 — Fuzz DateTime parsing with independently variable input and format strings.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1700.intent"
+    // PR 1702 — Document how JavaScript Date resolves ambiguous and nonexistent local times on wasm.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1702.intent"
+    // PR 1703 — Express leap-second limits in the millisecond and microsecond units accepted by the NaiveDate constructors.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1703.intent"
+    // PR 1721 — Allow DelayedFormat and its formatting helpers to write to unsized writers such as dyn Write.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1721.intent"
+    // PR 1789 — Search Android’s tzdata module first, then the current data directory, then the system zoneinfo location.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1789.intent"
+    // PR 1796 — Saturate local-time transition boundaries when applying offsets near the limits of an i64 timestamp.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1796.intent"
+    // PR 1798 — Clamp minute-precision formatting at 23:59 so rounding cannot emit an invalid offset.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1798.intent"
+    // PR 1810 — Return None when ISO week conversion would require a year outside i32 while crossing a calendar boundary.
+    add file "crates/semilla-transform/tests/upstream/chronotope--chrono/1810.intent"
+}
+
+step "Add reviewed cases from console-rs/console." {
+    // PR 105 — Expect a width of 17 when unicode-width is enabled without ANSI parsing, keeping the other feature cases.
+    add file "crates/semilla-transform/tests/upstream/console-rs--console/105.intent"
+    // PR 113 — Write a terminating newline when Enter completes an interactive read with initial text.
+    add file "crates/semilla-transform/tests/upstream/console-rs--console/113.intent"
+    // PR 156 — Derive Hash for keyboard keys so they can be used as hash table keys.
+    add file "crates/semilla-transform/tests/upstream/console-rs--console/156.intent"
+    // PR 163 — Adapt to windows-sys 0.48 by passing the space byte directly to the ANSI console fill calls and removing the obsolete CHAR import.
+    add file "crates/semilla-transform/tests/upstream/console-rs--console/163.intent"
+    // PR 181 — Read from the configured terminal by delegating read_line to the existing initial-text reader with an empty prefix.
+    add file "crates/semilla-transform/tests/upstream/console-rs--console/181.intent"
+    // PR 182 — Decode a Windows tab character as the dedicated Tab key when reading a single key.
+    add file "crates/semilla-transform/tests/upstream/console-rs--console/182.intent"
+    // PR 186 — Check the configured Unix output descriptor before querying terminal size so a redirected stdout does not mask another terminal.
+    add file "crates/semilla-transform/tests/upstream/console-rs--console/186.intent"
+    // PR 192 — Demonstrate how Term reads keyboard events until Escape is pressed
+    add file "crates/semilla-transform/tests/upstream/console-rs--console/192.intent"
+    // PR 247 — Use the Unix terminal size fields directly since row and column counts already have type u16.
+    add file "crates/semilla-transform/tests/upstream/console-rs--console/247.intent"
+    // PR 254 — Disable Windows terminal color detection whenever NO_COLOR is set.
+    add file "crates/semilla-transform/tests/upstream/console-rs--console/254.intent"
+}
+
+step "Add reviewed cases from console-rs/dialoguer." {
+    // PR 112 — Put the editor and its tempfile dependency behind a default-enabled Cargo feature
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/112.intent"
+    // PR 121 — Validate default values in both input interaction paths and keep prompting when validation reports an error.
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/121.intent"
+    // PR 141 — Map Tab and BackTab to forward and backward navigation in fuzzy, single, multiple, and sort prompts.
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/141.intent"
+    // PR 191 — Reset prompt_height when clearing the terminal renderer so subsequent clears use current line counts.
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/191.intent"
+    // PR 238 — Parse quoted editor commands and their arguments with shell-words so executable paths can contain spaces. On a parse error, try the entire setting as the command.
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/238.intent"
+    // PR 239 — Account for wrapped select rows and their prefix when clearing the prompt, and simplify the editor command fallback.
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/239.intent"
+    // PR 261 — Return NotConnected before reading input when a confirm, text, password, select, multiselect, or sort prompt receives a non-terminal.
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/261.intent"
+    // PR 267 — Open the page containing the initial selection before rendering the selection prompt.
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/267.intent"
+    // PR 300 — Recover the underlying standard I/O error by converting a dialoguer Error
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/300.intent"
+    // PR 336 — Apply the active style to a selected fuzzy match even when match highlighting is disabled.
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/336.intent"
+    // PR 364 — Display the configured completion prompt for both typed and default values in Input::interact_on.
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/364.intent"
+    // PR 78 — Re-export console so downstream users can refer to the same types through dialoguer
+    add file "crates/semilla-transform/tests/upstream/console-rs--dialoguer/78.intent"
+}
+
+step "Add reviewed cases from console-rs/indicatif." {
+    // PR 709 — Use NumberPrefix from the maintained unit-prefix crate for progress formatting and update the dependency.
+    add file "crates/semilla-transform/tests/upstream/console-rs--indicatif/709.intent"
+    // PR 738 — Size a wide bar against the width of the line containing its placeholder when the message spans multiple lines.
+    add file "crates/semilla-transform/tests/upstream/console-rs--indicatif/738.intent"
+    // PR 848 — Validate the count of spinner tick strings independently of the progress-bar characters and test the final tick selection.
+    add file "crates/semilla-transform/tests/upstream/console-rs--indicatif/848.intent"
+}
+
+step "Add reviewed cases from crossbeam-rs/crossbeam." {
+    // PR 1201 — Allow deferred destruction of unsized Pointable values through an epoch guard.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1201.intent"
+    // PR 1216 — Compute the deque capacity required for reserved tasks by rounding the total occupancy up to a power of two.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1216.intent"
+    // PR 1220 — Exercise map insertion by collecting an owned key range and reinserting its entries to cover a leak regression.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1220.intent"
+    // PR 1245 — Document that a queued message can be received even after the requested deadline.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1245.intent"
+    // PR 1250 — Allow a never-ready receiver and its backing channel to be constructed in const contexts.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1250.intent"
+    // PR 1259 — Print Injector as the type name when formatting the injection queue.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1259.intent"
+    // PR 1270 — Give CachePadded a C representation and document that the inner value and its wrapper share an address.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1270.intent"
+    // PR 1280 — Document and test that a queued message is delivered even with an elapsed receive timeout.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1280.intent"
+    // PR 1283 — Restore nightly macOS CI and skip the timing-sensitive fire test on GitHub-hosted macOS runners.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1283.intent"
+    // PR 1285 — Check the portable 16-byte minimum alignment and spacing in the CachePadded example so it also works on m68k.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1285.intent"
+    // PR 1286 — Exercise rendezvous semantics in the one-shot channel stress test by using a zero-capacity channel.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1286.intent"
+    // PR 1289 — Specify and test that a send with an elapsed timeout still succeeds if channel capacity is available.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1289.intent"
+    // PR 1292 — Document that write access to ShardedLock waits for existing readers and writers to release the lock.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1292.intent"
+    // PR 1296 — Once an at-channel message has been consumed, honor the next receive deadline and return a timeout when it expires.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1296.intent"
+    // PR 1327 — Make readiness failures usable as standard errors and exercise their user-visible messages for immediate and timed selection.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1327.intent"
+    // PR 1328 — Load deque buffers through the consume-ordering API in all three stealing paths.
+    add file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1328.intent"
+}
+
+step "Add reviewed cases from dimforge/nalgebra." {
+    // PR 1336 — Forward the point formatter to each coordinate so precision modifiers apply throughout.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1336.intent"
+    // PR 1349 — Compare the squared norm against one using twice the supplied normalization tolerance.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1349.intent"
+    // PR 1350 — Measure null vectors by their norm while preserving the component-wise collinearity test.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1350.intent"
+    // PR 1357 — Enable optional conversions to and from glam 0.25 using the existing conversion modules.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1357.intent"
+    // PR 1371 — Remove redundant imports of the na module and PartialOrd in nalgebra-glm.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1371.intent"
+    // PR 1372 — Choose f64 explicitly for the random two-by-two matrix in the symmetric eigendecomposition test.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1372.intent"
+    // PR 1489 — Relax the ordered Euler angle tolerance from 1e-7 to 1e-6.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1489.intent"
+    // PR 1514 — Document when a failed in-place matrix inversion may leave partially modified entries.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1514.intent"
+    // PR 1532 — Skip rescaling the zero matrix during Schur decomposition so it terminates with finite factors.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1532.intent"
+    // PR 1542 — Compare rotations between positively scaled vectors to the identity with a 1e-7 tolerance in both dimensions.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1542.intent"
+    // PR 1553 — Raise the randomized COO duplicate test from 500,000 to 750,000 samples to improve its chances of observing rare admissible outputs.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1553.intent"
+    // PR 1568 — Assert equal matrix shapes before comparing entries with an absolute tolerance.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1568.intent"
+    // PR 1573 — Use is_multiple_of to express divisibility checks for matrix storage and parity checks in numerical routines.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1573.intent"
+    // PR 1578 — Accept Matrix Market numbers with a leading or trailing decimal point and either case of exponent marker.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1578.intent"
+    // PR 775 — Implement Copy and Clone for isometries from the storage fields' bounds so copying also works without std.
+    add file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/775.intent"
+}
+
+step "Add reviewed cases from dtolnay/anyhow." {
+    // PR 212 — Use relaxed atomic accesses to cache the standalone backtrace-enabled flag.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/212.intent"
+    // PR 249 — Use Cargo’s RUSTC_WRAPPER setting and pass TARGET to the feature probe when supplied.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/249.intent"
+    // PR 252 — Rerun the compile probe when RUSTC_WRAPPER changes so an IDE build cannot leave stale capability results.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/252.intent"
+    // PR 281 — Delegate context error requests to the inner provider, which also supplies the backtrace.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/281.intent"
+    // PR 295 — Hide the transparent representation in generated docs while retaining it for normal builds.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/295.intent"
+    // PR 306 — Keep the format_err macro re-export visible as a re-export in rustdoc
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/306.intent"
+    // PR 320 — Skip the nightly feature probe when RUSTC_STAGE identifies a compiler bootstrap build.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/320.intent"
+    // PR 330 — Rerun the backtrace probe when the RUSTC_BOOTSTRAP environment setting changes.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/330.intent"
+    // PR 335 — Terminate the build script with a diagnostic naming RUSTC or OUT_DIR if Cargo omits a required variable.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/335.intent"
+    // PR 354 — Cap lints in the compiler feature probe so a caller’s denied warnings cannot suppress error_generic_member_access.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/354.intent"
+    // PR 377 — Run the Debug formatting test even on builds without standard backtrace support.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/377.intent"
+    // PR 399 — Name the Ok constructor argument value to match its documentation.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/399.intent"
+    // PR 437 — Mark the generic Ok constructor inline for downstream callers.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/437.intent"
+    // PR 467 — Resolve Err through anyhow’s private exports in equality checks and exercise ensure in a module without the implicit prelude.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/467.intent"
+    // PR 473 — Exercise ensure’s fallback message when the operands’ Debug formatter emits only a newline.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--anyhow/473.intent"
+}
+
+step "Add reviewed cases from dtolnay/proc-macro2." {
+    // PR 233 — Expose force and unforce in fallback-only builds, gating their calls into compiler detection instead.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/233.intent"
+    // PR 382 — Implement RefUnwindSafe for RcVec when its elements satisfy that bound on older Rust releases
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/382.intent"
+    // PR 386 — Let the proc-macro probe proceed on wasm32-unknown-emscripten while preserving the exclusion for other wasm32 targets.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/386.intent"
+    // PR 392 — Restrict string continuations to Rust’s supported whitespace characters in cooked strings and byte strings, and test carriage returns and nonbreaking spaces.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/392.intent"
+    // PR 409 — Find the upper UTF-8 byte boundary by counting characters from the low endpoint, and test a span containing a multibyte identifier.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/409.intent"
+    // PR 420 — Inline the private raw identifier constructor into the public constructor and call it directly from the parser.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/420.intent"
+    // PR 427 — Enforce unsafe_op_in_unsafe_fn and mark the unchecked literal-constructor calls with explicit unsafe blocks.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/427.intent"
+    // PR 428 — Report a missing Cargo-provided compiler path as a build-script error instead of silently skipping version detection.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/428.intent"
+    // PR 432 — Emit dependency information from the compiler probe and include the value of RUSTC_BOOTSTRAP in the cache key.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/432.intent"
+    // PR 435 — Suppress the dead-code lint on the Rc marker field and update the expected diagnostic location.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/435.intent"
+    // PR 456 — On Rust 1.80 and newer, register the crate's custom cfg names and allow the build script's own cfg checks across compiler versions.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/456.intent"
+    // PR 464 — Skip size expectations on targets whose pointers are not 64 bits, alongside existing layout-specific exclusions.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/464.intent"
+    // PR 471 — Reject unsupported punctuation characters in Punct::new while preserving normal construction for Rust punctuation.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/471.intent"
+    // PR 480 — Convert compiler lexer failures into the shared error type inside from_str_checked so its caller can propagate either backend’s errors.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/480.intent"
+    // PR 484 — Build doc-comment string literals with the fallback implementation before assigning their span.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/484.intent"
+    // PR 495 — Link the Honggfuzz CI build with lld to avoid the gold linker's nostart-stop-gc failure.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/495.intent"
+    // PR 505 — Tolerate a still-nonempty probe directory during cleanup, as can happen on NFS.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/505.intent"
+    // PR 515 — Repeat the existing cap-lints argument after the emit option in the span probe command.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/515.intent"
+    // PR 527 — Extend token streams directly from iterators of groups, identifiers, punctuation, or literals.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--proc-macro2/527.intent"
+}
+
+step "Add reviewed cases from dtolnay/quote." {
+    // PR 104 — Validate the first identifier byte with is_ident_start and the remaining bytes with is_ident_continue, rejecting an empty input.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/104.intent"
+    // PR 141 — Forbid unsafe code throughout the quote crate
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/141.intent"
+    // PR 151 — Accept a character as an identifier fragment in format_ident.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/151.intent"
+    // PR 197 — Construct literal tokens from their already-validated spelling and temporarily use the proc-macro2 revision with that constructor.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/197.intent"
+    // PR 199 — Recursively apply a requested span to nested groups and their contents when parsing interpolated tokens.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/199.intent"
+    // PR 200 — Pass a character slice to the boolean-literal prefix check for standard libraries without array Pattern support.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/200.intent"
+    // PR 201 — Use slice indexing in the boolean-prefix check so it also compiles before the array as_slice method was stable.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/201.intent"
+    // PR 203 — Extend the token stream with the whole parsed stream so it crosses the proc-macro bridge once.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/203.intent"
+    // PR 237 — Support delimiter spans by joining their two endpoints and raise the proc-macro2 dependency to the version providing DelimSpan.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/237.intent"
+    // PR 238 — Limit the runtime's proc_macro2 re-exports to Delimiter, Span and TokenStream and import the remaining implementation types privately.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/238.intent"
+    // PR 254 — Allow proc_macro on wasm32-unknown-unknown when the proc-macro feature is enabled.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/254.intent"
+    // PR 281 — Generate the character token conversion with the primitive macro using the character literal constructor.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/281.intent"
+    // PR 305 — Convert generic input to TokenTree at the append boundary and put the actual extension in a non-generic helper.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/305.intent"
+    // PR 306 — Pass the iterator into a nested append helper so the token-writing loop is specialized on the iterator type.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/306.intent"
+    // PR 310 — Raise the CI, manifest, and documented compiler minimum to Rust 1.68 and use let-else in compiler detection and span joining.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/310.intent"
+    // PR 311 — Append a token by extending the stream with a singleton iterator, removing the separate append helper.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/311.intent"
+    // PR 318 — Import owned C strings from alloc and borrowed C strings from core.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/318.intent"
+    // PR 319 — Gate the span test's proc_macro-specific code so the tests compile without default features.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/319.intent"
+    // PR 326 — Forward ToTokens through Arc and update the compiler diagnostic fixture
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/326.intent"
+    // PR 47 — Emit a group without delimiters for the single-space delimiter spelling.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/47.intent"
+    // PR 59 — Implement structural equality and hashing for Tokens, recursing into groups and comparing token contents independently of their spans.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/59.intent"
+    // PR 76 — Exclude the proc-macro import on wasm32-unknown even when the host feature is enabled.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--quote/76.intent"
+}
+
+step "Add reviewed cases from dtolnay/thiserror." {
+    // PR 263 — Restore the compile-fail diagnostic for an error type missing its Display implementation
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/263.intent"
+    // PR 269 — Rerun thiserror's build script when RUSTC_BOOTSTRAP changes so cached feature detection follows the build environment.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/269.intent"
+    // PR 275 — Rerun the build script when its compiler probe source changes.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/275.intent"
+    // PR 279 — Include RUSTC_BOOTSTRAP in the compiler probe dependency information consumed by sccache.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/279.intent"
+    // PR 297 — Map each formatting trait to its explicit Rust identifier instead of deriving its name from Debug output.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/297.intent"
+    // PR 298 — Declare the error_generic_member_access and thiserror_nightly_testing configuration names to Cargo's cfg checker.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/298.intent"
+    // PR 326 — Seal AsDisplay to references to Display values and the supported path types.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/326.intent"
+    // PR 333 — Preserve invisible token groups as complete expressions in error-format arguments.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/333.intent"
+    // PR 334 — Keep underscore-prefixed format variable names now that supported compilers accept them.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/334.intent"
+    // PR 341 — Try parsing each format argument as a full syn expression on a fork and scan that argument when parsing fails.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/341.intent"
+    // PR 344 — Distinguish a named argument assignment from equality in the fallback parser for incomplete format arguments.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/344.intent"
+    // PR 350 — Verify that a raw identifier named source can participate in error formatting without becoming the error source.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/350.intent"
+    // PR 351 — Exercise deriving Error with a user-defined raw Backtrace type that must bypass backtrace detection.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/351.intent"
+    // PR 360 — Use the equality implementation on unraw member names when validating the source and backtrace fields.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/360.intent"
+    // PR 361 — Capture the derive diagnostic for two From variants with the same source type
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/361.intent"
+    // PR 368 — Qualify thiserror’s helper imports from the crate root so names in a derive caller cannot shadow them.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/368.intent"
+    // PR 409 — Gate tests that require std so that the test suite also builds without that feature
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/409.intent"
+    // PR 454 — Suppress redundant-field-name lints in generated From implementations for structs and enums.
+    add file "crates/semilla-transform/tests/upstream/dtolnay--thiserror/454.intent"
+}
+
+step "Add reviewed cases from image-rs/imageproc." {
+    // PR 662 — Expose rectangular cropping and horizontal and vertical flipping in the compose module
+    add file "crates/semilla-transform/tests/upstream/image-rs--imageproc/662.intent"
+    // PR 676 — Set Rust 1.79 as the package's minimum compiler and check that version in CI.
+    add file "crates/semilla-transform/tests/upstream/image-rs--imageproc/676.intent"
+    // PR 680 — Swap the right and bottom samples to put the four compass points in the order FAST-9 expects.
+    add file "crates/semilla-transform/tests/upstream/image-rs--imageproc/680.intent"
+    // PR 695 — Identify whether the coordinate type is too small for the image width or height when extracting contours.
+    add file "crates/semilla-transform/tests/upstream/image-rs--imageproc/695.intent"
+    // PR 773 — Pass projections by value through the warp API and capture them by value in the coordinate transforms. Update examples, tests, and benchmarks to call the new API.
+    add file "crates/semilla-transform/tests/upstream/image-rs--imageproc/773.intent"
+}
+
+step "Add reviewed cases from indexmap-rs/indexmap." {
+    // PR 304 — Consume the occupied raw entry to return a mutable key for the entry’s original lifetime and document the correction for 2.2.1.
+    add file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/304.intent"
+    // PR 347 — Compare range draining with Vec across the erasure heuristics, checking both remaining key order and lookup indices.
+    add file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/347.intent"
+    // PR 385 — Link the custom-hasher wrapper in the default map and set macro documentation to its standard-library definition.
+    add file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/385.intent"
+    // PR 411 — Expose the stored key alongside its mutable value and document return values and complexity across the related lookups.
+    add file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/411.intent"
+    // PR 412 — Permit comparator-based sorted insertion for unordered keys and set elements, including through a vacant map entry.
+    add file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/412.intent"
+    // PR 440 — Construct the default hasher with its const constructor in indexmap_with_default.
+    add file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/440.intent"
+    // PR 441 — Use direct Eq comparisons when the probe and stored key have the same type, including entry lookups.
+    add file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/441.intent"
+}
+
+step "Add reviewed cases from lalrpop/lalrpop." {
+    // PR 1007 — Rename the parser generator local to avoid the gen keyword while preserving retry behavior.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1007.intent"
+    // PR 1037 — Upgrade the generator to rand 0.9 and select a grammar alternative using its renamed random_range method.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1037.intent"
+    // PR 1048 — Make tokenizer errors and error codes Copy and pass the escape error directly.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1048.intent"
+    // PR 1052 — Allow generated parse errors to be hashed alongside their existing equality implementation.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1052.intent"
+    // PR 1053 — Exercise a user-defined floating-point parse error to verify a grammar can still use an error type without Hash.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1053.intent"
+    // PR 1091 — Read the source grammar before creating output directories or removing the old generated file, leaving the output alone when the input is missing.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1091.intent"
+    // PR 1100 — Store the enumerator test's fixed set of grammar productions in an array.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1100.intent"
+    // PR 1112 — Move grammar generation to rand 0.10’s built-in ChaCha20 RNG and seed it deterministically.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1112.intent"
+    // PR 1117 — Choose generated path separators using the machine running the build script, including during cross-compilation.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1117.intent"
+    // PR 1118 — Sort both sets of diagnostic examples by the number of symbols in each example.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1118.intent"
+    // PR 1124 — Pass the expected tokens directly into zip in the tokenizer test.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1124.intent"
+    // PR 1127 — Format file names directly in both whitespace-example I/O failure messages.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1127.intent"
+    // PR 1138 — Write LR production symbols before and after the item position with take and skip on the symbol iterator.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1138.intent"
+    // PR 1146 — Resolve the MSRV CI matrix entry through the workflow environment and bake Cargo's OUT_DIR into the compile benchmark.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1146.intent"
+    // PR 989 — Compare the regenerated grammar directly to its snapshot so a mismatch fails without computing an expensive text comparison.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/989.intent"
+    // PR 993 — Reject unsupported grammar features in TestAll just as in RecursiveAscent.
+    add file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/993.intent"
+}
+
+step "Add reviewed cases from maciejhirsz/logos." {
+    // PR 431 — Hash NodeId using little-endian bytes so graph traversal and generated code agree across host byte orders.
+    add file "crates/semilla-transform/tests/upstream/maciejhirsz--logos/431.intent"
+    // PR 432 — Support fallible skip callbacks by resuming lexing on success and converting errors into lexer errors. Document the return type and test terminated and unterminated comments.
+    add file "crates/semilla-transform/tests/upstream/maciejhirsz--logos/432.intent"
+    // PR 557 — Render Lexer as a non-exhaustive debug struct with source and extras fields and verify the formatted output.
+    add file "crates/semilla-transform/tests/upstream/maciejhirsz--logos/557.intent"
+}
+
+step "Add reviewed cases from matklad/once_cell." {
+    // PR 137 — Gate the race module and its tests on an explicit feature, enabled by alloc, so users can compile without its atomic requirements.
+    add file "crates/semilla-transform/tests/upstream/matklad--once_cell/137.intent"
+    // PR 237 — Allow OnceCell to derive Send from its fields by removing the unused waiter marker and the manual unsafe implementation.
+    add file "crates/semilla-transform/tests/upstream/matklad--once_cell/237.intent"
+    // PR 251 — Replace the atomic polyfill with portable-atomic in the critical-section and race implementations, updating features, the lockfile, and the 1.19 changelog.
+    add file "crates/semilla-transform/tests/upstream/matklad--once_cell/251.intent"
+    // PR 267 — Let the race feature stand alone without requiring compare-and-swap from portable-atomic. Raise the portable-atomic dependency floor and refresh the MSRV lockfile.
+    add file "crates/semilla-transform/tests/upstream/matklad--once_cell/267.intent"
+}
+
+step "Add reviewed cases from pest-parser/pest." {
+    // PR 1023 — Index line endings only through the last queued token and share that index with the flattened iterator.
+    add file "crates/semilla-transform/tests/upstream/pest-parser--pest/1023.intent"
+    // PR 1024 — Construct a pair’s span using the imported type directly and drop the redundant module import.
+    add file "crates/semilla-transform/tests/upstream/pest-parser--pest/1024.intent"
+    // PR 1078 — Skip already-published crate versions so an interrupted multi-crate release can resume.
+    add file "crates/semilla-transform/tests/upstream/pest-parser--pest/1078.intent"
+    // PR 1089 — Route debugger input through argument extraction and print usage when id has no text.
+    add file "crates/semilla-transform/tests/upstream/pest-parser--pest/1089.intent"
+    // PR 1132 — Expose whether the pairs iterator has exhausted its stored pair count.
+    add file "crates/semilla-transform/tests/upstream/pest-parser--pest/1132.intent"
+    // PR 1147 — Require memchr 2.4.0 or later when its optional acceleration is enabled to match the APIs pest calls.
+    add file "crates/semilla-transform/tests/upstream/pest-parser--pest/1147.intent"
+    // PR 1164 — Make the diagnostic rendering test emit color without a terminal, then restore its previous FORCE_COLOR setting.
+    add file "crates/semilla-transform/tests/upstream/pest-parser--pest/1164.intent"
+    // PR 1187 — Upgrade the debugger to rustyline 13 for loongarch64, select its default history, and report failures when recording a history entry.
+    add file "crates/semilla-transform/tests/upstream/pest-parser--pest/1187.intent"
+    // PR 1208 — Remove the CI workflow's unused permission to write through the Actions API.
+    add file "crates/semilla-transform/tests/upstream/pest-parser--pest/1208.intent"
+}
+
+step "Add reviewed cases from petgraph/petgraph." {
+    // PR 1001 — Report zero colors when DSATUR colors an empty graph.
+    add file "crates/semilla-transform/tests/upstream/petgraph--petgraph/1001.intent"
+    // PR 1055 — Enable the hashbrown feature as part of test-utils so dependent feature gates see it.
+    add file "crates/semilla-transform/tests/upstream/petgraph--petgraph/1055.intent"
+    // PR 822 — Enable std, the quickcheck dependency, graphmap and stable_graph together for the quickcheck test feature.
+    add file "crates/semilla-transform/tests/upstream/petgraph--petgraph/822.intent"
+    // PR 825 — Include space for the returned maximal cliques when documenting Bron-Kerbosch's memory usage.
+    add file "crates/semilla-transform/tests/upstream/petgraph--petgraph/825.intent"
+    // PR 849 — Use core::iter::zip directly in CSR and retire the local wrapper.
+    add file "crates/semilla-transform/tests/upstream/petgraph--petgraph/849.intent"
+    // PR 881 — Use the standard enumerate adaptor throughout graph mapping, preserving the distinction between borrowed and consumed nodes and edges.
+    add file "crates/semilla-transform/tests/upstream/petgraph--petgraph/881.intent"
+    // PR 893 — Process SPFA relaxations in FIFO order for negative-cycle detection and adjust benchmark weights.
+    add file "crates/semilla-transform/tests/upstream/petgraph--petgraph/893.intent"
+}
+
+step "Add reviewed cases from rayon-rs/rayon." {
+    // PR 1033 — Use Cargo's sparse registry protocol in CI while retaining the Git protocol for older toolchain jobs.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1033.intent"
+    // PR 1075 — Document how par_bridge pulls individual items on demand without buffering even an unbounded source.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1075.intent"
+    // PR 1084 — Combine the left and right partial products and sums by iterating a two-element array.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1084.intent"
+    // PR 1092 — Extract thread-counter fields without redundant casts and clone the Copy wrapper by dereferencing it.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1092.intent"
+    // PR 1107 — Explain how installing work in another pool can yield to other tasks on the calling worker and affect execution order.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1107.intent"
+    // PR 1112 — Describe detached spawn as enqueuing a task for eventual execution on the Rayon pool.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1112.intent"
+    // PR 1140 — Use relaxed ordering for tour IDs and parallel-bridge split counts, whose updates only need atomicity.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1140.intent"
+    // PR 1150 — Use fetch_min when updating the FAQ’s shared best cost and borrow the atomic directly to prevent a worse result overwriting a better one.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1150.intent"
+    // PR 1260 — Correct the directions of the less-than-or-equal and greater-than-or-equal parallel comparisons.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1260.intent"
+    // PR 1273 — Drop collected elements through a raw slice pointer without first constructing a mutable slice reference.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1273.intent"
+    // PR 1297 — Set the latch with sequential consistency so the swap participates in the same order as the other latch transitions.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1297.intent"
+    // PR 1299 — Initialize both tree-walk frontiers directly with the root node.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1299.intent"
+    // PR 1309 — Describe which pool receives tasks spawned through an in-place scope handle and which receives ambient Rayon operations.
+    add file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1309.intent"
+}
+
+step "Add reviewed cases from rust-bakery/nom." {
+    // PR 1524 — Accept any Parser in fill, including stateful combinators. Register the new fill test using the test attribute previously on issue_1459_clamp_capacity.
+    add file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1524.intent"
+    // PR 1583 — Let bit and byte parsers convert unit errors to unit without recording an error position.
+    add file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1583.intent"
+    // PR 1650 — Make parser errors clonable when their input is clonable.
+    add file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1650.intent"
+    // PR 1662 — Accept any Parser in the whitespace-wrapper recipe so parser implementations can be composed directly.
+    add file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1662.intent"
+    // PR 1683 — Compute the consumed byte count only in the branch that successfully reads the requested bits.
+    add file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1683.intent"
+    // PR 1700 — Pass the borrowed slice or string directly when constructing position errors, removing clones of a double reference.
+    add file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1700.intent"
+    // PR 1709 — Remove the unused minimal-lexical dependency and stop forwarding its std feature.
+    add file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1709.intent"
+    // PR 1754 — Try each parser in a mutable slice as an alt branch, combining recoverable errors, and test successful alternatives.
+    add file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1754.intent"
+    // PR 1762 — Add pointer-sized signed and unsigned integers to nom’s complete and streaming character parsers.
+    add file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1762.intent"
+    // PR 1764 — Give the whitespace-wrapper recipe a callable parser result and explicit input, output and error types so the example compiles.
+    add file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1764.intent"
+}
+
+step "Add reviewed cases from rust-cli/anstyle." {
+    // PR 270 — Install rustfmt on the stable toolchain used for coverage CI.
+    add file "crates/semilla-transform/tests/upstream/rust-cli--anstyle/270.intent"
+    // PR 284 — Allow windows-sys 0.61 alongside 0.60.2 in both anstyle Windows console dependencies.
+    add file "crates/semilla-transform/tests/upstream/rust-cli--anstyle/284.intent"
+}
+
+step "Add reviewed cases from rust-cli/env_logger." {
+    // PR 302 — Carry the configured write style through pipe construction so a piped logger can honor the caller’s color choice.
+    add file "crates/semilla-transform/tests/upstream/rust-cli--env_logger/302.intent"
+    // PR 384 — Derive Clone for env_filter’s Filter and its stored directives so a configured filter can be reused.
+    add file "crates/semilla-transform/tests/upstream/rust-cli--env_logger/384.intent"
+    // PR 407 — Show how to capture an Instant at logger initialization and include elapsed milliseconds in each formatted record.
+    add file "crates/semilla-transform/tests/upstream/rust-cli--env_logger/407.intent"
+}
+
+step "Add reviewed cases from rust-cli/human-panic." {
+    // PR 120 — Enable only TOML display support and update the lockfile to cut unused default dependencies from the build.
+    add file "crates/semilla-transform/tests/upstream/rust-cli--human-panic/120.intent"
+    // PR 190 — Include the CPU architecture and long OS version in panic reports using sysinfo, falling back to unknown when the version is unavailable.
+    add file "crates/semilla-transform/tests/upstream/rust-cli--human-panic/190.intent"
+}
+
+step "Add reviewed cases from rust-embedded/critical-section." {
+    // PR 2 — Enable the standard-library critical-section implementation on wasm targets and bump the crate to 0.2.2.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--critical-section/2.intent"
+}
+
+step "Add reviewed cases from rust-embedded/embedded-hal." {
+    // PR 496 — Use lossless From conversions when widening PWM duty-cycle operands for fraction and percentage calculations.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/496.intent"
+    // PR 499 — Use the in-scope Debug and Error names consistently for SPI errors and standard I/O error conversion.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/499.intent"
+    // PR 563 — Use a single dereference to call inherent pin methods in the migration guide and link the guide and announcement from the crate changelogs.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/563.intent"
+    // PR 568 — Re-export the synchronous digital error traits from embedded-hal-async, use the local ErrorType in Wait, and group the existing I²C exports.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/568.intent"
+    // PR 612 — Offer defmt formatting for CAN types through the optional defmt-03 feature
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/612.intent"
+    // PR 634 — Require Copy on the sealed I2C address mode trait so generic callers can copy addresses.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/634.intent"
+    // PR 645 — Show the atomic support or portable-atomic requirement in AtomicDevice's generated SPI docs
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/645.intent"
+    // PR 659 — The serial string writer now evaluates only the final byte write of a nonempty string because next_back pulls once from the lazy iterator.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/659.intent"
+    // PR 660 — Write every byte through the nonblocking serial writer and propagate a failed write as a formatting error.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/660.intent"
+    // PR 684 — Drop the explicit Debug supertrait because core::error::Error already requires it.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/684.intent"
+    // PR 718 — Convert a SPI device error into Infallible when neither the bus nor the chip-select operation can fail
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/718.intent"
+}
+
+step "Add reviewed cases from rust-embedded/heapless." {
+    // PR 548 — Expose pool::Arc only when pointer atomics are available natively or via portable-atomic and stop denying all warnings in the build script and thread-sanitizer tests.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--heapless/548.intent"
+    // PR 585 — Use captured format arguments in collection diagnostics and tests, and express the retain predicates with is_multiple_of.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--heapless/585.intent"
+    // PR 602 — Derive Default for CapacityError and document the new implementation in the changelog.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--heapless/602.intent"
+    // PR 606 — Apply C layout to the pool's internal UnionNode representation and record the fix in the changelog.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--heapless/606.intent"
+    // PR 616 — Remove the obsolete doc_auto_cfg feature from heapless’s docs.rs build and retain doc_cfg.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--heapless/616.intent"
+    // PR 693 — Publish docs.rs documentation for the embedded-io-v0.7 and zeroize feature APIs.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--heapless/693.intent"
+    // PR 712 — Allow Cargo’s unused-dependencies lint crate-wide because the manifest cannot express when stable_deref_trait is needed.
+    add file "crates/semilla-transform/tests/upstream/rust-embedded--heapless/712.intent"
+}
+
+step "Add reviewed cases from rust-itertools/itertools." {
+    // PR 1000 — Document that into_group_map_by returns a hash map containing the original iterator items grouped by their computed key.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1000.intent"
+    // PR 1027 — Specify the grouped map’s value type and initialize missing value vectors with or_default.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1027.intent"
+    // PR 1043 — Highlight the single-element position alongside first and last in the iterator adaptor and position variants.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1043.intent"
+    // PR 1046 — Count ExactlyOneError items using its buffered count plus the underlying iterator's count and check the result against the input length.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1046.intent"
+    // PR 1049 — Link ExactlyOneError to both cardinality checks that return it.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1049.intent"
+    // PR 1094 — Show that kmerge preserves duplicates by merging three sorted inputs that share values.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1094.intent"
+    // PR 1098 — Read pairs in the batching test with next_array so a trailing incomplete pair produces None.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1098.intent"
+    // PR 1100 — Identify IntoChunks as the storage for lazy chunking under its current public name.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1100.intent"
+    // PR 1107 — Use ControlFlow directly to distinguish early termination from continued folding in fold_while.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1107.intent"
+    // PR 1110 — Require a fused source before TakeWhileInclusive promises permanent exhaustion and exercise both source kinds.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1110.intent"
+    // PR 1116 — Correct the number of array windows over k items to k − N + 1 when the input is long enough.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1116.intent"
+    // PR 1122 — Allow EitherOrBoth to be copied when both of its payload types are Copy.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1122.intent"
+    // PR 1125 — Make exactly_one discoverable in rustdoc by searching for single.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1125.intent"
+    // PR 1136 — Evaluate the key once per input item before locating the minimum, maximum, or both positions.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1136.intent"
+    // PR 1137 — Let the positional min/max key functions consume each iterator item and pass the supplied callback directly to map.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1137.intent"
+    // PR 1138 — Allow ZipEq to inline its next method at the caller.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1138.intent"
+    // PR 1142 — Fold the underlying PadUsing iterator first, then generate filler only for the unconsumed positions up to the requested length.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/1142.intent"
+    // PR 912 — Restrict direct construction of TakeWhileInclusive to the crate.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/912.intent"
+    // PR 931 — Delegate FormatWith's Debug output to its Display implementation
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/931.intent"
+    // PR 932 — Count iterator positions with usize in assert_equal and warn about numeric fallback throughout the library.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/932.intent"
+    // PR 948 — Support backward iteration and reverse folds over FilterOk while forwarding errors, and exercise the specialization in tests and benchmarks.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/948.intent"
+    // PR 950 — Support backward iteration and reverse folds over FilterMapOk while forwarding input errors, and exercise the specialization in tests and benchmarks.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/950.intent"
+    // PR 966 — Make merge_join_by discoverable as comm and use the Unix comparison operation to explain its example.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/966.intent"
+    // PR 971 — Accept unsized lookup values in Itertools::contains so iterators of owned strings can be searched with str.
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/971.intent"
+    // PR 972 — Let rustdoc searches for take_until find take_while_inclusive
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/972.intent"
+    // PR 976 — Report the caller's location when assert_equal fails
+    add file "crates/semilla-transform/tests/upstream/rust-itertools--itertools/976.intent"
+}
+
+step "Add reviewed cases from rust-lang/ar_archive_writer." {
+    // PR 33 — Declare Rust 1.88 as the minimum toolchain and express odd archive-name lengths with is_multiple_of.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--ar_archive_writer/33.intent"
+}
+
+step "Add reviewed cases from rust-lang/backtrace-rs." {
+    // PR 648 — Enable QNX Neutrino backtraces and native library symbol lookup and raise the libc version used in both builds.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/648.intent"
+    // PR 664 — Tie the returned Mach-O context reference explicitly to the lifetime of the mutable map borrow.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/664.intent"
+    // PR 665 — Exclude RTEMS from the libunwind backtrace backend
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/665.intent"
+    // PR 701 — Use a const initializer for the thread-local lock flag to avoid lazy initialization
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/701.intent"
+    // PR 718 — Update the symbolization dependencies together and use ruzstd’s relocated decoder and error types for compressed ELF sections.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/718.intent"
+    // PR 726 — Trim backtrace paths in compact Debug output and keep complete paths when full formatting is requested.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/726.intent"
+    // PR 736 — Identify the XCOFF text section by comparing its first five bytes directly to the ASCII section name.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/736.intent"
+    // PR 739 — Stop disabling debug data before requesting line tables, and run the line-tables-only test as a passing case on the latest macOS runner.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/739.intent"
+    // PR 745 — Convert both backtrace constructor addresses through a raw pointer before casting them to usize.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/745.intent"
+    // PR 750 — Fail dbghelp initialization on an unsuccessful Windows lock wait and use the two-argument wait binding.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/750.intent"
+    // PR 752 — Enable optimize_attribute only for the standard-library build configurations that use the gimli backend
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/752.intent"
+    // PR 787 — Apply no_std only when backtrace is compiled as a standalone crate
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/787.intent"
+    // PR 789 — Select dl_iterate_phdr for native-library discovery on the renamed qnx target used by QNX SDP 8.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/789.intent"
+}
+
+step "Add reviewed cases from rust-lang/cc-rs." {
+    // PR 2055 — Route the child process exit status through cc’s debug output controls.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cc-rs/2055.intent"
+}
+
+step "Add reviewed cases from rust-lang/cfg-if." {
+    // PR 1 — Make cfg-if usable without std and import Option from core in its tests.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cfg-if/1.intent"
+    // PR 16 — Export cfg_if with local_inner_macros so its helper macros resolve in Rust 2018 callers.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cfg-if/16.intent"
+    // PR 84 — Let rustc-std-workspace-core supply compiler-builtins transitively when building cfg-if as part of the standard library.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cfg-if/84.intent"
+}
+
+step "Add reviewed cases from rust-lang/cmake-rs." {
+    // PR 159 — Create missing parent directories when preparing CMake's build directory.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/159.intent"
+    // PR 183 — Treat the JOM Makefiles generator as an NMake generator when selecting MSVC build arguments.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/183.intent"
+    // PR 191 — Send the command about to run to stderr so it appears in the build diagnostics.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/191.intent"
+    // PR 194 — Pass the selected build directory to CMake with -B so an existing source-tree cache cannot redirect generation
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/194.intent"
+    // PR 200 — Pass CMake the absolute build directory so Windows generators can locate it independently of the working directory.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/200.intent"
+    // PR 235 — Read the target triple directly with cc 1.1 and deprecate the obsolete macOS C++ target override.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/235.intent"
+    // PR 262 — Pass the build directory with -B only on CMake 3.13 or later.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/262.intent"
+    // PR 276 — Import kernel32 symbols by their undecorated names on 32-bit x86 Windows
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/276.intent"
+    // PR 30 — Honor CMake profile selection on MSVC by dropping the unconditional Release override.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/30.intent"
+    // PR 48 — Normalize registered dependency names to uppercase with underscores before reading Cargo's DEP variables
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/48.intent"
+    // PR 54 — Print the configuration-skipped message only when CMake actually skips configuration.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/54.intent"
+    // PR 74 — Use the executable selected through CMAKE for both configuration and build invocations.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--cmake-rs/74.intent"
+}
+
+step "Add reviewed cases from rust-lang/flate2-rs." {
+    // PR 423 — Return a decompression error when zlib reports Z_MEM_ERROR and publish the fix in 1.0.32.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--flate2-rs/423.intent"
+    // PR 453 — Require buffered readers in the gzip header parser and its NUL-terminated field reader, matching their callers.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--flate2-rs/453.intent"
+    // PR 456 — Copy the bounded portion of a buffered gzip input with copy_from_slice instead of assigning each byte.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--flate2-rs/456.intent"
+    // PR 465 — Elide the reader's lifetime on the gzip header parser since the borrow is confined to the call.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--flate2-rs/465.intent"
+    // PR 484 — Encode the gzip extra-field length using its little-endian bytes and pass the existing input reference directly to finish.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--flate2-rs/484.intent"
+    // PR 496 — Forward partial flush requests to miniz_oxide's Partial mode and keep Sync requests mapped to Sync.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--flate2-rs/496.intent"
+    // PR 505 — Use the merged doc_cfg feature when docs.rs builds the crate
+    add file "crates/semilla-transform/tests/upstream/rust-lang--flate2-rs/505.intent"
+    // PR 509 — Restore synchronous flushing for both Partial and Sync requests on the Rust backend and release the fix as 1.1.5.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--flate2-rs/509.intent"
+    // PR 514 — Reuse the raw DeflateDecoder's existing decompressor on reset with zlib header handling disabled.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--flate2-rs/514.intent"
+    // PR 532 — Reuse the ZlibDecoder's decompression state on reset with zlib header handling enabled.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--flate2-rs/532.intent"
+}
+
+step "Add reviewed cases from rust-lang/futures-rs." {
+    // PR 2293 — Allow pushing a stream through a shared SelectAll reference and remove the test’s unnecessary mutable binding.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2293.intent"
+    // PR 2422 — Remove the unused cfg-target-has-atomic feature across the futures crates and stop forwarding unused unstable feature flags.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2422.intent"
+    // PR 2825 — Expose a future that calls its producer and immediately returns Ready on each poll
+    add file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2825.intent"
+    // PR 2875 — Expose shared, mutable, and consuming access to the iterator inside stream::Iter
+    add file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2875.intent"
+    // PR 2904 — Use is_some_and to detect nightly and dev compiler versions in the no-std test build script.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2904.intent"
+    // PR 2914 — Use a const initializer for the executor's thread-local flag that tracks executor entry.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2914.intent"
+    // PR 2945 — Remove the deprecated pin_mut macro, its implementation module, and the futures crate’s public re-export.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2945.intent"
+    // PR 2956 — Make futures-util’s mutex constructor available in const contexts and require a slab version with a const constructor.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2956.intent"
+    // PR 2967 — Mark mutex guards as significant to Clippy so it can identify guards that live longer than necessary
+    add file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2967.intent"
+    // PR 2971 — Remove the obsolete BiLockAcquired type from BiLock's locking documentation.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2971.intent"
+    // PR 2983 — Release a waking AtomicWaker with a swap back to WAITING and check the previous state in debug builds.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2983.intent"
+}
+
+step "Add reviewed cases from rust-lang/glob." {
+    // PR 120 — Allow the legacy Error::description call in GlobError while preserving the existing error API.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--glob/120.intent"
+    // PR 128 — Honor the literal-leading-dot option when descending into child paths, and test visible matches alongside hidden files and directories.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--glob/128.intent"
+    // PR 97 — Derive Debug for Paths so callers can inspect a glob iterator
+    add file "crates/semilla-transform/tests/upstream/rust-lang--glob/97.intent"
+}
+
+step "Add reviewed cases from rust-lang/hashbrown." {
+    // PR 623 — Cover get_mut on an empty hash map by asserting that an absent key returns None.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/623.intent"
+    // PR 652 — Collect parallel input into chunk vectors with Rayon 1.9’s collect_vec_list, including its optimized path for indexed inputs.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/652.intent"
+    // PR 662 — Restrict raw table clone specialization to TrivialClone types and enable that nightly feature.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/662.intent"
+    // PR 668 — Delegate HashTable::clone_from to the underlying raw table's clone_from implementation.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/668.intent"
+    // PR 688 — Enable the str_to_string lint and switch string-literal conversions in the map tests to to_owned.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/688.intent"
+    // PR 695 — Run panic-recovery tests only on targets configured to unwind
+    add file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/695.intent"
+    // PR 697 — Warn callers who discard newly constructed maps, sets, or raw hash tables
+    add file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/697.intent"
+    // PR 715 — Apply the DELETED tag mask with an immediate LSX instruction, avoiding a separate vector splat.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/715.intent"
+    // PR 747 — Reference RandomState through its std::hash re-export in the benchmark and hasher test.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/747.intent"
+    // PR 752 — Drop the allocator_api nightly feature gate after its stabilization.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/752.intent"
+    // PR 755 — Enable SSE2 and little-endian NEON group implementations under Miri and run the test script against x86-64, AArch64, and a generic RISC-V target.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/755.intent"
+}
+
+step "Add reviewed cases from rust-lang/libm." {
+    // PR 412 — Use the generic absolute-value implementation for f16 and f128 on wasm32.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/412.intent"
+    // PR 424 — Exercise optimized builds with overflow and debug checks in CI, and verify that the ordinary release build still enables no-panic checking.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/424.intent"
+    // PR 434 — Run the baseline libm tests first, then exclude util and libm-macros from the remaining optimized and intrinsic test builds.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/434.intent"
+    // PR 442 — Let subtraction propagate NaNs in fdim and return positive zero whenever x is at most y.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/442.intent"
+    // PR 452 — Retry downloading the musl source archive up to five times on transient CI failures.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/452.intent"
+    // PR 462 — Accept the biased exponent as u32 in from_parts and remove signed casts from callers.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/462.intent"
+    // PR 484 — Pin the benchmark harness's indicatif dependency to 0.17.9 so its progress style remains Sync.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/484.intent"
+    // PR 487 — Rename the saturated exponent bit pattern to EXP_SAT and distinguish it from the shifted exponent mask in the trait documentation.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/487.intent"
+    // PR 504 — Make oversized u256 right shifts panic under debug assertions and return zero otherwise.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/504.intent"
+    // PR 517 — Rename the floating exponent-field accessor to ex to distinguish it from the exponential function.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/517.intent"
+    // PR 518 — Print the input to an extensive math test when the invoked function panics, then resume unwinding.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/518.intent"
+    // PR 543 — Check the remaining math entry points for panics in assert_no_panic test builds
+    add file "crates/semilla-transform/tests/upstream/rust-lang--libm/543.intent"
+}
+
+step "Add reviewed cases from rust-lang/log." {
+    // PR 579 — Simplify Error display matching by borrowing its variants through match ergonomics.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--log/579.intent"
+    // PR 587 — Tie the Cow returned by Value::to_str to the stored value’s lifetime so it can outlive a temporary borrow of the wrapper.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--log/587.intent"
+    // PR 668 — Allow callers to clone a structured logging Value
+    add file "crates/semilla-transform/tests/upstream/rust-lang--log/668.intent"
+}
+
+step "Add reviewed cases from rust-lang/pkg-config-rs." {
+    // PR 121 — Honor target-specific PKG_CONFIG overrides when selecting the executable.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--pkg-config-rs/121.intent"
+    // PR 163 — Determine whether the target is MSVC in a single expression, treating a missing target value as false.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--pkg-config-rs/163.intent"
+    // PR 191 — Raise the minimum to Rust 1.63 and the edition to 2021 so tests can use a static mutex directly. Drop lazy_static and the special minimum-version lockfile.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--pkg-config-rs/191.intent"
+    // PR 66 — State Rust 1.13 as the minimum compiler version and add it to the CI matrix.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--pkg-config-rs/66.intent"
+    // PR 96 — Keep only the first reported package version when pkg-config returns multiple lines and exercise the behavior with a regression test.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--pkg-config-rs/96.intent"
+}
+
+step "Add reviewed cases from rust-lang/regex." {
+    // PR 1185 — Initialize the UTF-8 iterator with its first scalar range already in the vector.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--regex/1185.intent"
+    // PR 1226 — Let callers attach or clear a prefilter after constructing or deserializing either dense or sparse DFAs.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--regex/1226.intent"
+    // PR 1228 — Expose whether every regex in a set matched for both byte and string haystacks.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--regex/1228.intent"
+    // PR 1232 — Implement the nightly Pattern hook and report that a regex has no borrowed UTF-8 literal representation.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--regex/1232.intent"
+    // PR 1277 — Return the haystack with the original input lifetime so it can outlive a borrow of Input.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--regex/1277.intent"
+    // PR 1394 — Reset captures and scratch buffers before parsing another pattern and verify that capture numbers and names can be reused.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--regex/1394.intent"
+    // PR 1395 — Derive Position ordering from every equality field and verify that a set retains positions with equal offsets and distinct coordinates.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--regex/1395.intent"
+    // PR 1404 — Clear the backtracker’s visited bitset with Vec::clear during reset.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--regex/1404.intent"
+    // PR 1407 — Resume both forward DFA acceleration paths after the current byte and cover a false positive and a missed match.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--regex/1407.intent"
+}
+
+step "Add reviewed cases from rust-lang/rustfix." {
+    // PR 117 — Reset terminal styling after printing a diagnostic so subsequent output does not inherit it.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--rustfix/117.intent"
+    // PR 159 — Expose the rendered diagnostic so Cargo can display the compiler's formatted message
+    add file "crates/semilla-transform/tests/upstream/rust-lang--rustfix/159.intent"
+    // PR 21 — Move rustfix to serde 1.0 and drop the proc_macro feature gate so it builds on stable Rust.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--rustfix/21.intent"
+    // PR 53 — Add a rustfix fixture showing that parenthesizing a cast disambiguates a less-than comparison from generic arguments.
+    add file "crates/semilla-transform/tests/upstream/rust-lang--rustfix/53.intent"
+    // PR 90 — Print fixing messages in cyan so they stand apart from Cargo's green compilation messages
+    add file "crates/semilla-transform/tests/upstream/rust-lang--rustfix/90.intent"
+}
+
+step "Add reviewed cases from rust-ndarray/ndarray." {
+    // PR 1429 — Ensure unique storage before exposing the last element mutably and exercise shared-array accessors.
+    add file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1429.intent"
+    // PR 1480 — Express the element type as an ArrayBase parameter so immutable array views are covariant.
+    add file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1480.intent"
+    // PR 1494 — Enable Accelerate for the BLAS test crate.
+    add file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1494.intent"
+    // PR 1495 — Gate linspace-dependent benchmarks on std and remove the diagnostic print so the remaining benchmarks build without std.
+    add file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1495.intent"
+    // PR 1552 — Permit ArrayRef to cross or be shared across threads when its element type supports Send or Sync.
+    add file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1552.intent"
+    // PR 1561 — Provide shared-ownership array aliases for three through six dimensions and dynamic rank.
+    add file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1561.intent"
+    // PR 1594 — Make the Linspace iterator clonable so callers can retain independent copies of its iteration state.
+    add file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1594.intent"
+    // PR 1611 — Treat arrays with an empty axis as nonoverlapping so mutable views can use zero strides.
+    add file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1611.intent"
+}
+
+step "Add reviewed cases from rust-num/num-bigint." {
+    // PR 200 — Reject zero scalar divisors for both quotient and remainder even when the dividend has no digits.
+    add file "crates/semilla-transform/tests/upstream/rust-num--num-bigint/200.intent"
+    // PR 352 — Infer digit types from explicitly typed bit masks and omit the redundant conversion when pushing a digit.
+    add file "crates/semilla-transform/tests/upstream/rust-num--num-bigint/352.intent"
+}
+
+step "Add reviewed cases from rust-num/num-complex." {
+    // PR 100 — Enable bytemuck's Zeroable and Pod implementations for complex numbers when their scalar components satisfy the matching trait.
+    add file "crates/semilla-transform/tests/upstream/rust-num--num-complex/100.intent"
+    // PR 101 — Construct a unit complex number from its phase using cosine and sine.
+    add file "crates/semilla-transform/tests/upstream/rust-num--num-complex/101.intent"
+    // PR 119 — Deserialize Complex<T> whenever T is deserializable, dropping the arithmetic and cloning bounds, and record the fix in 0.4.5.
+    add file "crates/semilla-transform/tests/upstream/rust-num--num-complex/119.intent"
+    // PR 25 — Take scalar remainders component by component to avoid overflow from squaring the divisor.
+    add file "crates/semilla-transform/tests/upstream/rust-num--num-complex/25.intent"
+}
+
+step "Add reviewed cases from rust-num/num-integer." {
+    // PR 27 — Watch build.rs by its package-relative name so remapped source paths do not change Cargo's rerun input
+    add file "crates/semilla-transform/tests/upstream/rust-num--num-integer/27.intent"
+}
+
+step "Add reviewed cases from rust-num/num-traits." {
+    // PR 108 — Document the primitive-integer semantics, bit operations and by-value bounds embodied in PrimInt.
+    add file "crates/semilla-transform/tests/upstream/rust-num--num-traits/108.intent"
+    // PR 126 — Consume the first Unicode scalar before parsing a sign so invalid multibyte signs return an error.
+    add file "crates/semilla-transform/tests/upstream/rust-num--num-traits/126.intent"
+    // PR 195 — Expose Euclid and CheckedEuclid and probe the compiler for primitive Euclidean division
+    add file "crates/semilla-transform/tests/upstream/rust-num--num-traits/195.intent"
+}
+
+step "Add reviewed cases from rust-random/rand." {
+    // PR 1727 — Use the updated chacha20 crate's ChaChaCore directly for the thread RNG and update its dependency declarations.
+    add file "crates/semilla-transform/tests/upstream/rust-random--rand/1727.intent"
+    // PR 1761 — Document entropy acquisition failure in make_rng and report the caller's location when it panics.
+    add file "crates/semilla-transform/tests/upstream/rust-random--rand/1761.intent"
+    // PR 1807 — Document valid and invalid Bernoulli ratios and exercise the constructor in a runnable example.
+    add file "crates/semilla-transform/tests/upstream/rust-random--rand/1807.intent"
+    // PR 1846 — Return Overflow when updating integer weights would exceed the weight type's range.
+    add file "crates/semilla-transform/tests/upstream/rust-random--rand/1846.intent"
+}
+
+step "Add reviewed cases from rust-random/rand_distr." {
+    // PR 24 — Explain how floating-point rounding affects low bits of very large binomial samples.
+    add file "crates/semilla-transform/tests/upstream/rust-random--rand_distr/24.intent"
+}
+
+step "Add reviewed cases from rustgd/cgmath." {
+    // PR 389 — Replace the serde compiler plugin with serde_derive behind the existing eders feature.
+    add file "crates/semilla-transform/tests/upstream/rustgd--cgmath/389.intent"
+    // PR 400 — Choose an orthogonal rotation axis when constructing a quaternion between antiparallel vectors.
+    add file "crates/semilla-transform/tests/upstream/rustgd--cgmath/400.intent"
+    // PR 410 — Use A::Unitless directly in Euler conversion targets to support save-analysis without changing the types.
+    add file "crates/semilla-transform/tests/upstream/rustgd--cgmath/410.intent"
+    // PR 488 — Update optional rand integration to 0.7 and remove unused macro imports from tests.
+    add file "crates/semilla-transform/tests/upstream/rustgd--cgmath/488.intent"
+    // PR 509 — Allow inverted near and far planes and negative aspect ratios in perspective projections, while rejecting nearly coincident planes and nearly zero aspect ratios.
+    add file "crates/semilla-transform/tests/upstream/rustgd--cgmath/509.intent"
+    // PR 517 — Constrain Rotation3's Scalar associated type to f32 in the axis-angle benchmark.
+    add file "crates/semilla-transform/tests/upstream/rustgd--cgmath/517.intent"
+    // PR 539 — Associate vectors, points, matrices and quaternions with their matching mint types via IntoMint.
+    add file "crates/semilla-transform/tests/upstream/rustgd--cgmath/539.intent"
+    // PR 557 — Include the projection height when deriving the focal length for planar projection.
+    add file "crates/semilla-transform/tests/upstream/rustgd--cgmath/557.intent"
+}
+
+step "Add reviewed cases from serde-rs/json." {
+    // PR 1045 — Allow a borrowed Value to act as its own deserializer and exercise the borrowed map-entry path.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1045.intent"
+    // PR 1067 — Expose the original number text when arbitrary precision is enabled.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1067.intent"
+    // PR 1072 — Deserialize directly from a borrowed RawValue by forwarding Serde visitor methods to a JSON deserializer over its stored text.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1072.intent"
+    // PR 1073 — Allow a borrowed RawValue to serve as its own Serde deserializer.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1073.intent"
+    // PR 1118 — Apply transparent representation to RawValue in documentation builds as well.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1118.intent"
+    // PR 1130 — Declare integer128 and both limb-width cfg names to rustc so its configuration checks recognize them.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1130.intent"
+    // PR 1159 — Restore the recursion budget after visiting an enum before propagating a visitor error.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1159.intent"
+    // PR 1188 — Serialize signed and unsigned 128-bit map keys as decimal strings.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1188.intent"
+    // PR 1203 — Deserialize signed 128-bit values through Number so an out-of-range value reports a Serde error.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1203.intent"
+    // PR 1215 — Convert fixed-size arrays into JSON arrays by converting each element.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1215.intent"
+    // PR 1230 — Use the serializer’s map length hint to reserve entries, defaulting to zero.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1230.intent"
+    // PR 1265 — Default a borrowed JSON value to a reference to the shared null value.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1265.intent"
+    // PR 1268 — Derive Default for CompactFormatter so generic serializers can construct it.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1268.intent"
+    // PR 1305 — Select 64-bit arithmetic for RISC-V 64 even when the target uses 32-bit pointers.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1305.intent"
+    // PR 1355 — Use a float shortcut only when the JSON formatter preserves the stored decimal and cover the rounding case under arbitrary precision.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1355.intent"
+    // PR 1381 — Finish skipping the value when there is no enclosing frame, removing the unreachable scratch-stack lookup.
+    add file "crates/semilla-transform/tests/upstream/serde-rs--json/1381.intent"
+}
+
+step "Add reviewed cases from servo/euclid." {
+    // PR 419 — Forward point formatting to each coordinate so precision and other formatter options apply in Display and Debug.
+    add file "crates/semilla-transform/tests/upstream/servo--euclid/419.intent"
+    // PR 435 — Expose whether all four side offsets are zero and release that addition in 0.20.13.
+    add file "crates/semilla-transform/tests/upstream/servo--euclid/435.intent"
+    // PR 436 — Derive Default for Angle from the default value of its stored radians.
+    add file "crates/semilla-transform/tests/upstream/servo--euclid/436.intent"
+    // PR 449 — Remove the identity implementations of Round, Floor and Ceil for integer coordinates.
+    add file "crates/semilla-transform/tests/upstream/servo--euclid/449.intent"
+    // PR 450 — Round floating coordinates with floor(x + 0.5) so half-integer ties go toward positive infinity.
+    add file "crates/semilla-transform/tests/upstream/servo--euclid/450.intent"
+    // PR 464 — Restore identity rounding traits for integers so generic coordinate code works for integral inputs.
+    add file "crates/semilla-transform/tests/upstream/servo--euclid/464.intent"
+    // PR 486 — Treat empty 2D and 3D boxes as identities for union, delegate rectangle union to its boxes and release 0.22.5.
+    add file "crates/semilla-transform/tests/upstream/servo--euclid/486.intent"
+    // PR 505 — Implement Arbitrary manually for Angle so the feature builds without std and check optional features in CI.
+    add file "crates/semilla-transform/tests/upstream/servo--euclid/505.intent"
+    // PR 510 — Implement formatting, equality and hashing on RigidTransform3D without constraining its phantom unit types.
+    add file "crates/semilla-transform/tests/upstream/servo--euclid/510.intent"
+    // PR 548 — Allow retagging either unit of a Scale while preserving its numeric factor.
+    add file "crates/semilla-transform/tests/upstream/servo--euclid/548.intent"
+}
+
+step "Add reviewed cases from smallvec/smallvec." {
+    // PR 170 — Check that an empty SmallVec can be constructed for an uninhabited element type.
+    add file "crates/semilla-transform/tests/upstream/smallvec--smallvec/170.intent"
+    // PR 829 — Enable rustc warnings for undocumented public items in smallvec.
+    add file "crates/semilla-transform/tests/upstream/smallvec--smallvec/829.intent"
+    // PR 907 — Count the setup element in the insert benchmark so the small case measures inline insertion without spilling.
+    add file "crates/semilla-transform/tests/upstream/smallvec--smallvec/907.intent"
+    // PR 934 — Run the may-dangle borrowing test as the nightly integration target with the nightly feature enabled.
+    add file "crates/semilla-transform/tests/upstream/smallvec--smallvec/934.intent"
+    // PR 950 — Remove an unused maximum length constant on targets with pointer widths other than 64 bits.
+    add file "crates/semilla-transform/tests/upstream/smallvec--smallvec/950.intent"
+    // PR 962 — Format the remaining ExtractIf slice directly in both Debug implementations, using the local slice just computed.
+    add file "crates/semilla-transform/tests/upstream/smallvec--smallvec/962.intent"
+}
+
+step "Add reviewed cases from time-rs/time." {
+    // PR 355 — Link kernel32 with its lowercase library name so builds targeting Windows work on case-sensitive hosts.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/355.intent"
+    // PR 361 — Sum owned or borrowed durations and return the default duration for an empty iterator.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/361.intent"
+    // PR 386 — Check duration arithmetic against the local date-time bounds while preserving the original offset.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/386.intent"
+    // PR 469 — Request string input explicitly during RFC 2822 and RFC 3339 deserialization.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/469.intent"
+    // PR 526 — Derive fractional nanoseconds by subtracting truncated seconds when constructing durations from floating-point values.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/526.intent"
+    // PR 531 — Request string input explicitly when deserializing ISO 8601 date-times.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/531.intent"
+    // PR 587 — Request strings explicitly in the generated custom format deserializers for ordinary and optional values.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/587.intent"
+    // PR 655 — Restore the wasm32 build by bringing the conversion traits into scope and using the target date constructor.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/655.intent"
+    // PR 656 — Assemble Windows FILETIME halves as unsigned values before converting 100-nanosecond intervals to seconds.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/656.intent"
+    // PR 670 — Document the exact inclusive ranges of signed subsecond duration components.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/670.intent"
+    // PR 671 — Collect parsed format items directly because the intermediate Into conversion maps each item to itself.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/671.intent"
+    // PR 700 — Accept alternate date-time separators during RFC 3339 parsing and diagnose a missing separator.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/700.intent"
+    // PR 791 — Restore nesting depth on an unclosed bracket so malformed format descriptions report a parse error.
+    add file "crates/semilla-transform/tests/upstream/time-rs--time/791.intent"
+}
+
+step "Add reviewed cases from tokio-rs/bytes." {
+    // PR 188 — Expose mutable access to Bytes, cloning the data first when the current backing storage cannot be mutated.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/188.intent"
+    // PR 670 — Read the buffer offset through a shared reference so freeze and conversion can take immutable bindings.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/670.intent"
+    // PR 673 — Remove the redundant Iterator import while retaining FromIterator for the supported compiler versions.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/673.intent"
+    // PR 674 — Let put_u8 handle capacity growth while extending BytesMut and test an iterator longer than its lower size hint.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/674.intent"
+    // PR 682 — Assert that reserving space preserves the initialized length in both allocation paths.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/682.intent"
+    // PR 688 — Delegate copy_to_bytes to split_to so it reuses the existing prefix-splitting fast paths.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/688.intent"
+    // PR 689 — Handle the two endpoint cases before the bounds assertion in Bytes::split_to.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/689.intent"
+    // PR 691 — Pass the clone source through black_box in the three Bytes clone benchmarks so the optimizer cannot specialize on its storage.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/691.intent"
+    // PR 693 — Handle splitting at either end of a Bytes buffer before the general bounds assertion.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/693.intent"
+    // PR 694 — Skip set_len when truncate is given the existing length and explain why shrinking is valid.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/694.intent"
+    // PR 698 — Preserve allocation capacity when advancing BytesMut by its entire remaining length by resetting the logical length to zero.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/698.intent"
+    // PR 699 — Recommend clear when a caller discards the buffer returned by BytesMut::split.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/699.intent"
+    // PR 707 — Test the size hints of the bytes owning iterator on empty and nonempty buffers.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/707.intent"
+    // PR 708 — Expose the two slices of a wrapped VecDeque through vectored reads, bounded by the destination size, and enable its shared buffer tests.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/708.intent"
+    // PR 714 — Specify the initialized length and minimum capacity of BytesMut::zeroed and mention possible allocator optimizations.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/714.intent"
+    // PR 717 — Specify how empty chunks correspond to exhausted read and write capacity in the buffer traits.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/717.intent"
+    // PR 728 — Check over a range of capacities, lengths and offsets that advancing BytesMut reduces its remaining capacity.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/728.intent"
+    // PR 745 — Write the accepted prefix of a contiguous input slice directly through BufMut::put_slice.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/745.intent"
+    // PR 754 — Define chunks_vectored’s return as the number of slices written and guarantee at least one nonempty slice for nonempty input with available destination space.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/754.intent"
+    // PR 755 — Exclude the vector-allocation test crate under Miri because that workload is prohibitively slow to interpret.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/755.intent"
+    // PR 784 — Check the panic contracts for a reversed slice range and advancing a mutable buffer beyond capacity.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/784.intent"
+    // PR 790 — Exclude the threaded freeze example from wasm doctests.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/790.intent"
+    // PR 794 — Reserve space for all remaining bytes before copying chunks from a generic buffer into BytesMut.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/794.intent"
+    // PR 795 — Report remaining mutable capacity relative to the maximum allocation size representable by isize.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/795.intent"
+    // PR 808 — Document that reserve and try_reclaim may discard bytes stored past the initialized length.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/808.intent"
+    // PR 860 — Enable inlining of the BytesMut slice-copy fast path for callers using BufMut.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/860.intent"
+    // PR 862 — Assert the maximum width of sign extension in debug builds and test both zero width and an invalid width.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/862.intent"
+    // PR 864 — Exercise excluded start bounds by checking the returned bytes and the panic when incrementing usize::MAX.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/864.intent"
+    // PR 867 — Skip the up-front reservation in BytesMut::put when the current chunk holds all remaining input.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/867.intent"
+    // PR 873 — Document that slice_ref accepts an empty subset even when its address is outside the buffer.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/873.intent"
+}
+
+step "Add reviewed cases from tokio-rs/loom." {
+    // PR 196 — Expose a Cell API backed by Loom's checked UnsafeCell
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--loom/196.intent"
+    // PR 232 — Give Arc's Inner allocation C field layout
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--loom/232.intent"
+    // PR 255 — Format AtomicPtr through its inner pointer without requiring T to implement Debug
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--loom/255.intent"
+    // PR 365 — Adopt the 2021 edition and use TryInto from its prelude
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--loom/365.intent"
+}
+
+step "Add reviewed cases from tokio-rs/slab." {
+    // PR 108 — Show occupied slab entries as a map in alternate Debug output and retain the length and capacity summary for ordinary Debug.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/108.intent"
+    // PR 109 — Identify the consuming iterator as IntoIter in its Debug output.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/109.intent"
+    // PR 114 — Expose the key that the next insertion will use through a shared slab reference.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/114.intent"
+    // PR 128 — Use match ergonomics to borrow occupied values in shared lookup and indexing.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/128.intent"
+    // PR 131 — Document the equal-key panic in get2_mut.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/131.intent"
+    // PR 132 — Return immediately for a full slab and check whether to stop rebuilding the free list only after finding a vacant entry.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/132.intent"
+    // PR 137 — Reuse the destination entry allocation when cloning into a slab, preserving occupied indices and the next free slot.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/137.intent"
+    // PR 143 — Use the core prelude for every build and explicitly import std when the standard-library feature is enabled.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/143.intent"
+    // PR 147 — Elide the named borrow lifetime in the Clone implementation for slab iterators.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/147.intent"
+    // PR 169 — Return None when either key falls outside the slab entries and exercise both argument positions.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/169.intent"
+    // PR 43 — Implement Default by constructing an empty slab with Slab::new.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/43.intent"
+    // PR 78 — Report missing documentation, Debug implementations and unreachable test exports as warnings, allowing downstream warning policy to apply.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/78.intent"
+    // PR 88 — Use the formatter’s debug_struct builder to display the slab’s length and capacity.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/88.intent"
+    // PR 91 — Test the optional-feature powerset without dev-dependencies so they cannot enable features during a build.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/91.intent"
+    // PR 94 — Point each unchecked getter to the matching bounds-checked slab method.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/94.intent"
+    // PR 98 — Require equal occupied counts when comparing slabs in serde tests so zip cannot hide a trailing entry.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--slab/98.intent"
+}
+
+step "Add reviewed cases from tokio-rs/tracing." {
+    // PR 3372 — Derive the journal's default syslog identifier from the basename of argv[0], matching libsystemd
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--tracing/3372.intent"
+    // PR 3487 — Skip span tracking in EnvFilter callbacks when no directive depends on span state
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--tracing/3487.intent"
+    // PR 3553 — Pair optional span filenames and line numbers using Option::zip when formatting a span trace for display or debugging.
+    add file "crates/semilla-transform/tests/upstream/tokio-rs--tracing/3553.intent"
+}
+
+step "Add reviewed cases from wasm-bindgen/wasm-pack." {
+    // PR 1438 — Honor proxy environment variables when downloading crates, checking wasm-pack versions, and finding WebDriver releases
+    add file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/1438.intent"
+}
+
+step "Keep the numbered review of this change for replay after merge." {
+    add file "crates/semilla-transform/tests/dogfood/350.intent"
+}
