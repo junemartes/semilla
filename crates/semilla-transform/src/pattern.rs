@@ -274,7 +274,11 @@ impl<'a> Matcher<'a> {
             near: Near::default(),
             start: 0,
             want: None,
-            free: Matcher::free(&pattern.elems),
+            free: if pattern.conditions.iter().any(|condition| condition.peer.is_some()) {
+                vec![false; pattern.elems.len() + 1]
+            } else {
+                Matcher::free(&pattern.elems)
+            },
             failed: std::collections::HashSet::new(),
             dead: std::collections::HashSet::new(),
             fits: 0,
@@ -397,6 +401,9 @@ impl<'a> Matcher<'a> {
 
     fn fit(&mut self, k: usize, at: usize, binds: &mut Vec<Bind>) -> Option<usize> {
         let Some(elem) = self.elems.get(k) else {
+            if !self.pattern.conditions.iter().all(|condition| condition.peers_match(self.src, binds)) {
+                return None;
+            }
             self.fits += 1;
             return self.accepts(self.start, at);
         };

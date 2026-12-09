@@ -55,9 +55,10 @@ impl Narrow<'_> {
         let src = Source::parse(self.text);
         let keys = Narrow::keys(&src);
         let paths: BTreeSet<String> = src.tokens.toks.iter().filter_map(|tok| Narrow::string(&tok.text)).collect();
+        let bulk = src.tokens.toks.windows(2).any(|pair| pair[0].text == "files" && pair[1].text == "under");
         let read = |path: &String| {
             let (old, new) = (self.old.texts.get(path), self.new.texts.get(path));
-            old != new
+            bulk || old != new
                 || self.old.mode_differs(self.new, path)
                 || paths.contains(path)
                 || (FileDiff::is_rust(path) && old.is_some_and(|text| Narrow::holds_a_key(text, &keys)))

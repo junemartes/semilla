@@ -329,6 +329,11 @@ impl View<'_> {
 
     /// The diff of a file that is not Rust that a statement names.
     pub(crate) fn not_rust(&mut self, stmt: &Stmt, indent: usize) {
+        if let Op::BulkText { selector, .. } = &stmt.op {
+            let paths = selector.paths(self.review.old.texts.keys());
+            paths.iter().for_each(|path| self.data_diff(path, path, indent));
+            return;
+        }
         let (path, to) = match &stmt.op {
             Op::ChangeFile(path)
             | Op::FileText { path, .. }
@@ -339,6 +344,10 @@ impl View<'_> {
             Op::MoveFile { from, to, changed: true, .. } => (from, to),
             _ => return,
         };
+        self.data_diff(path, to, indent);
+    }
+
+    fn data_diff(&mut self, path: &String, to: &String, indent: usize) {
         let rust = self.review.pairs.map.old.contains_key(path) || self.review.pairs.map.new.contains_key(path);
         if rust {
             return;
