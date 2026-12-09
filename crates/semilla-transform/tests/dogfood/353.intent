@@ -151,7 +151,7 @@ step "The guide and corpus compare guarded and shared patterns with local holes,
     add file "crates/semilla-transform/tests/dogfood/binding-audit.tsv"
 }
 
-step "Register the verified merge of PR 350 and keep the intent of PR 353 beside the corpus for replay against both revisions." {
+step "Register the verified merge of PR 352 and keep the intent of PR 353 beside the corpus for replay against both revisions." {
     file "crates/semilla-transform/tests/dogfood/list.tsv" changed
     add file "crates/semilla-transform/tests/dogfood/353.intent"
 }
