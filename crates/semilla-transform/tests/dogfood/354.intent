@@ -1,0 +1,12 @@
+step "Guide agents through writing a tree intent, checking it against both revisions, and reviewing the result in a Rust project." {
+    add file ".agents/skills/semilla-intent/SKILL.md"
+    file "docs/README.md" changed
+}
+
+step "Register the reviewed intent for PR 353 against the merge commit and its first parent." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed
+}
+
+step "Keep the reviewed intent for the skill and its documentation index entry with PR 354." {
+    add file "crates/semilla-transform/tests/dogfood/354.intent"
+}
