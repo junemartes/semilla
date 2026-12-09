@@ -142,3 +142,6 @@ rule out overhead. Use a controlled benchmark for a performance conclusion.
 The cached `set` runner is the same `SetList::run` used by the dogfood integration test.
 It is used for the complete comparison to avoid duplicate temporary source-tree caches
 on a nearly full filesystem. No row is skipped.
+
+The subsequent [audit of all 92 intent files](BINDINGS.md) found a shorter shared
+binding for two moves in row 237 and compared it with unbound alternatives.
