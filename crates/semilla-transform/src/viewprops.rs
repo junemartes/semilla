@@ -30,7 +30,7 @@ use crate::viewcover::SideLine;
 use crate::viewdata::{LineSide, ReviewData, ReviewLine};
 use crate::vieworder::LineOrder;
 
-/// The result of the four properties of the places of the view lines.
+/// The result of the six properties of the places of the view lines.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ViewPlaces {
     /// P1: the lines with a sign under a statement that removes or makes no token of them, with
@@ -74,7 +74,7 @@ pub(crate) struct Shown {
 }
 
 impl ViewPlaces {
-    /// The three properties of the review data `data` of the pairs `pairs`.
+    /// The six properties of the review data `data` of the pairs `pairs`.
     pub(crate) fn of((pairs, context): (&Pairs, &Context), data: &ReviewData) -> ViewPlaces {
         let origins = Origins::of(pairs, context);
         let shown = Shown::of(data);
@@ -139,7 +139,7 @@ impl ViewPlaces {
         src.is_some_and(|src| !src.tokens.line_toks(*line).is_empty())
     }
 
-    /// True when the three properties hold.
+    /// True when all six placement properties hold.
     #[must_use]
     pub fn complete(&self) -> bool {
         self.foreign.is_empty()

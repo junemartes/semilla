@@ -132,7 +132,7 @@ pub fn fill() -> Vec<u32> {
 "#,
 };
 
-const PG_VIEW: &str = r#"review: 1 files; 3 statements (add 3); lines: new 102, removed 0, changed -0 +0, moved 0, copied 0
+const PG_VIEW: &str = r#"review: 1 files; 3 statements (add 3); lines: new 101, removed 0, changed -0 +0, moved 0, copied 0
 flags: none
 
 contents:

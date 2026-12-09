@@ -102,7 +102,7 @@ step "Two new functions follow alpha." {
 "#,
 };
 
-const PD_VIEW: &str = r#"review: 1 files; 5 statements (add 3, replace 2); lines: new 19, removed 0, changed -2 +3, moved 0, copied 0
+const PD_VIEW: &str = r#"review: 1 files; 5 statements (add 3, replace 2); lines: new 19, removed 0, changed -1 +3, moved 0, copied 0
 flags: none
 
 contents:

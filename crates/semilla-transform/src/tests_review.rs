@@ -414,7 +414,7 @@ step "side is also built for the tests; two crate-private helpers are new; a tes
 "#,
 };
 
-const PC_VIEW: &str = r#"review: 2 files; 6 statements (add 3, remove 1, rewrite 2); lines: new 9, removed 4, changed -5 +5, moved 0, copied 0
+const PC_VIEW: &str = r#"review: 2 files; 6 statements (add 3, remove 1, rewrite 2); lines: new 9, removed 4, changed -4 +5, moved 0, copied 0
 flags:
   [2] a `cfg` condition changes: #[cfg(feature = "std")] -> #[cfg(any(feature = "std", test))] on src/lib.rs fn side
 

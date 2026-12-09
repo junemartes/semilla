@@ -441,7 +441,7 @@ impl Verdict<'_> {
         self.view().map(|review| crate::viewcover::Cover { review: &review }.lines())
     }
 
-    /// The three properties of the places of the view lines, when the result equals the new
+    /// The six properties of the places of the view lines, when the result equals the new
     /// tree (see [`ViewPlaces`]).
     #[must_use]
     pub fn view_places(&self) -> Option<crate::ViewPlaces> {

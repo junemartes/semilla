@@ -175,7 +175,7 @@ fn moving_part_of_a_condition_keeps_the_old_line_in_the_review() {
         "file \"b.rs\" {{ add fn visible }}\nfile \"a.rs\" {{ in fn check {{\nreplace {{ src.nodes().iter().any({predicate}) }} => {{ src.visible(hi) }}\nmove {{ {predicate} }} to fn visible in file \"b.rs\"\n}} }}\n"
     );
     let view = lib.view(&intent, ViewFold::Removed);
-    assert!(view.contains("let head = src.nodes().iter().any("), "{view}");
+    assert!(view.contains("-    2  let head = src«.nodes().iter()».«any»("), "{view}");
 }
 
 #[test]
