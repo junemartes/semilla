@@ -1,0 +1,5 @@
+step "Document that a queued message can be received even after the requested deadline." {
+    file "crossbeam-channel/src/channel.rs" {
+        doc fn recv_deadline
+    }
+}

@@ -1,0 +1,9 @@
+step "Express the element type as an ArrayBase parameter so immutable array views are covariant." {
+    file "src/lib.rs" {
+        replace { pub struct ArrayBase<S, D>
+where S: RawData } => { pub struct ArrayBase<S, D, A = <S as RawData>::Elem>
+where S: RawData<Elem = A> }
+        replace { <S::Elem> } => { <A> }
+    }
+    add file "tests/variance.rs"
+}

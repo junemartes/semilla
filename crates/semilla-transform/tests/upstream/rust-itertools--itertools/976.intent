@@ -1,0 +1,5 @@
+step "Report the caller's location when assert_equal fails" {
+    file "src/lib.rs" {
+        add { #[track_caller] }
+    }
+}

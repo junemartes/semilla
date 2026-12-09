@@ -1,0 +1,5 @@
+step "Send the command about to run to stderr so it appears in the build diagnostics." {
+    file "src/lib.rs" {
+        in fn run { replace { println } => { eprintln } }
+    }
+}

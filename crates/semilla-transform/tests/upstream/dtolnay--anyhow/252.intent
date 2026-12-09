@@ -1,0 +1,5 @@
+step "Rerun the compile probe when RUSTC_WRAPPER changes so an IDE build cannot leave stale capability results." {
+    file "build.rs" {
+        in fn compile_probe { add { println!("cargo:rerun-if-env-changed=RUSTC_WRAPPER"); } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Mark mutex guards as significant to Clippy so it can identify guards that live longer than necessary" {
+    file "futures-util/src/lock/mutex.rs" {
+        add { #[clippy::has_significant_drop] }
+    }
+}

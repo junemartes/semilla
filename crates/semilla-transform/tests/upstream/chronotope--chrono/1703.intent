@@ -1,0 +1,7 @@
+step "Express leap-second limits in the millisecond and microsecond units accepted by the NaiveDate constructors." {
+    file "src/naive/date/mod.rs" {
+        doc fn and_hms_milli
+        doc fn and_hms_milli_opt
+        doc fn and_hms_micro
+    }
+}

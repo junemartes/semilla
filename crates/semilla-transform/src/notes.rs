@@ -9,7 +9,9 @@
 //!    warning of the check, see [`crate::warnings`]);
 //! 5. a new name under a `…` that the intent file does not name;
 //! 6. three or more statements of one step with one shape;
-//! 7. a step text that repeats or is short for its size.
+//! 7. a step text that repeats or is short for its size;
+//! 8. a `rename a => b` where the old tree has an item `b` and the new tree still has an item
+//!    `a`: a use of `a` becomes a use of a different item.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -33,6 +35,8 @@ pub enum NoteRule {
     OneShape,
     /// A step text repeats or is short for its size.
     StepText,
+    /// A `rename` to the name of an item of the old tree, while the old name stays defined.
+    NoRename,
 }
 
 /// A quality note of an accepted intent file.
@@ -45,6 +49,12 @@ pub struct Note {
     pub line: usize,
     /// The rule in one sentence, with the better form when the rule has one.
     pub text: String,
+    /// The better forms that the check accepts, each at the byte range of a statement:
+    /// `refine` writes them. Only `refine` makes the trials that give them.
+    pub(crate) forms: Vec<crate::convert::Form>,
+    /// The forms of the note that the check tries together; the note gets them as `forms`
+    /// when the check accepts them all.
+    pub(crate) trial: Vec<crate::convert::Form>,
 }
 
 /// A file and a token (or comment unit) index of one side.
@@ -218,7 +228,7 @@ impl<'a> Notes<'a> {
                 let rust = paths.iter().any(|path| crate::check::FileDiff::is_rust(path));
                 (body.as_slice(), Within { rust, ..within })
             }
-            Entry::In { body, .. } => (body.as_slice(), within),
+            Entry::Bind { body, .. } | Entry::In { body, .. } => (body.as_slice(), within),
             Entry::Stmt(stmt) => {
                 let stated = Stated {
                     stmt,
@@ -251,6 +261,7 @@ impl<'a> Notes<'a> {
             self.hidden_names(),
             self.one_shape(),
             self.step_texts(),
+            self.no_renames(),
         ]
         .into_iter()
         .flatten()
@@ -274,6 +285,8 @@ impl<'a> Notes<'a> {
             statement: Some(stmt),
             line: self.stmts.get(&stmt).map_or(0, |stated| stated.stmt.line),
             text,
+            forms: Vec::new(),
+            trial: Vec::new(),
         }
     }
 
@@ -306,6 +319,8 @@ impl<'a> Notes<'a> {
             !matches!(
                 op,
                 Op::ChangeFile(_)
+                    | Op::FileText { .. }
+                    | Op::TomlKey { .. }
                     | Op::ModeFile(_)
                     | Op::MoveFolder { .. }
                     | Op::MoveFile { .. }
@@ -330,16 +345,31 @@ impl<'a> Notes<'a> {
     }
 }
 
-impl fmt::Display for Note {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = match self.rule {
+impl Note {
+    /// The line of `refine` for a note whose better form it writes.
+    pub(crate) fn refine_line(&self) -> String {
+        format!("refine: the better form of a note ({}, intent line {})", self.rule.name(), self.line)
+    }
+}
+
+impl NoteRule {
+    /// The name of the rule in the text of a note.
+    fn name(self) -> &'static str {
+        match self {
             NoteRule::NoEffect => "no effect",
             NoteRule::MovedComment => "moved comment",
             NoteRule::Pasted => "pasted code",
             NoteRule::HiddenName => "hidden name",
             NoteRule::OneShape => "one shape",
             NoteRule::StepText => "step text",
-        };
+            NoteRule::NoRename => "no rename",
+        }
+    }
+}
+
+impl fmt::Display for Note {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = self.rule.name();
         match self.statement {
             Some(stmt) => write!(f, "note: {name}: statement {stmt} (intent line {}): {}", self.line, self.text),
             None => write!(f, "note: {name}: step at intent line {}: {}", self.line, self.text),

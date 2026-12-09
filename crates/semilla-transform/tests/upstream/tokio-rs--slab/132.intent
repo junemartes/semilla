@@ -1,0 +1,6 @@
+step "Return immediately for a full slab and check whether to stop rebuilding the free list only after finding a vacant entry." {
+    file "src/lib.rs" {
+        in fn recreate_vacant_list { add { if remaining_vacant == 0 { return; } }
+                    move { if remaining_vacant == 0 { break; } } to after { remaining_vacant -= 1; } }
+    }
+}

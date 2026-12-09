@@ -180,8 +180,8 @@ pub fn array_elements(value: &str) -> Option<Vec<String>> {
     Some(elements)
 }
 
-/// The element form of the changed part of two values (R71.1-1; the form of R68.6-3 before
-/// batch 11c): "[2] 3 → 9, [5] 6 → 1 (2 of 8 elements differ)". Each changed element has its
+/// The element form of the changed part of two values:
+/// `[2] 3 → 9, [5] 6 → 1 (2 of 8 elements differ)`. Each changed element has its
 /// text, up to [`CHANGED_MOST`] bytes; past it, the text names the count of the others. `None`
 /// if a value is not an array, the lengths differ, the arrays have fewer than two elements, or
 /// each element differs: then the elements are not the changed part.

@@ -1,0 +1,5 @@
+step "Expose whether the pairs iterator has exhausted its stored pair count." {
+    file "pest/src/iterators/pairs.rs" {
+        add fn is_empty
+    }
+}

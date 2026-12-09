@@ -7,7 +7,8 @@
 //! wins (head, then pair, then hold); for two claims of one rule, the old node at the nesting
 //! depth of the new node wins. So the outer of two nested closures keeps its image when a
 //! statement removes the inner one. Each other claimer has no image: its statements remove it.
-//! A body follows its owner.
+//! A body follows its owner. When several bodies lose their owners and claim the same
+//! destination, the smallest source body keeps that image.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,23 +39,30 @@ impl Pairs {
             records: &records,
         };
         let olds: Vec<&Found> = old.nodes.values().flatten().collect();
-        let owners = fates.owners(&olds);
+        let owners = fates.resolve(
+            olds.iter()
+                .copied()
+                .filter(|found| found.node.kind != NodeKind::Body)
+                .map(|found| (found, fates.claim(found))),
+        );
         let claimed = owners
             .values()
             .filter_map(|fate| match fate {
                 Fate::Image(node) => Some(node),
-                Fate::Removed(_) | Fate::Inlined { .. } => None,
+                _ => None,
             })
             .collect();
-        let fates: Vec<(Node, Fate)> = olds
-            .iter()
-            .map(|found| {
-                let fate = owners
-                    .get(&found.node)
-                    .cloned()
-                    .unwrap_or_else(|| fates.body_fate(found, (&owners, &claimed)));
-                (found.node.clone(), fate)
-            })
+        let bodies = fates.resolve(
+            olds.iter()
+                .copied()
+                .filter(|found| found.node.kind == NodeKind::Body)
+                .map(|found| (found, fates.body_claim(found, (&owners, &claimed)))),
+        );
+        let mut resolved = owners;
+        resolved.extend(bodies);
+        let fates: Vec<_> = olds
+            .into_iter()
+            .map(|found| (found.node.clone(), resolved.remove(&found.node).expect("each old node has a fate")))
             .collect();
         let images: BTreeMap<&Node, &Node> = fates
             .iter()
@@ -190,22 +198,22 @@ struct Fates<'a> {
 }
 
 impl<'a> Fates<'a> {
-    /// The fate of each old node that is no body: the claim of each node, and for each new node
-    /// with more than one claim, the winner by its rule and by the difference of the depths.
-    fn owners(&self, olds: &[&'a Found]) -> BTreeMap<Node, Fate> {
-        let claims: Vec<(&Found, Claim<'a>)> = olds
-            .iter()
-            .filter(|found| found.node.kind != NodeKind::Body)
-            .map(|found| (*found, self.claim(found)))
-            .collect();
+    /// One source wins each destination. Among bodies that lose their owner, the smallest
+    /// body that holds the surviving tokens wins. Other nodes use the depth of the image.
+    fn resolve(&self, claims: impl Iterator<Item = (&'a Found, Claim<'a>)>) -> BTreeMap<Node, Fate> {
+        let claims: Vec<_> = claims.collect();
         let winners = claims
             .iter()
             .enumerate()
             .filter_map(|(i, (found, claim))| {
-                claim
-                    .as_ref()
-                    .ok()
-                    .map(|(image, rule)| (&image.node, (*rule, found.depth.abs_diff(image.depth), i)))
+                claim.as_ref().ok().map(|(image, rule)| {
+                    let distance = if found.node.kind == NodeKind::Body {
+                        found.toks.1 - found.toks.0
+                    } else {
+                        found.depth.abs_diff(image.depth)
+                    };
+                    (&image.node, (*rule, distance, i))
+                })
             })
             .fold(BTreeMap::new(), |mut winners: BTreeMap<&Node, (Rule, usize, usize)>, (image, key)| {
                 winners.entry(image).and_modify(|best| *best = (*best).min(key)).or_insert(key);
@@ -251,7 +259,7 @@ impl<'a> Fates<'a> {
                 };
                 head().or_else(image).ok_or_else(|| self.removed(found))
             }
-            Some(record) if !record.new.is_empty() => Err(Fate::Removed(record.stmts.iter().copied().filter(|stmt| *stmt != 0).collect())),
+            Some(record) if !record.new.is_empty() => Err(self.removed(found)),
             Some(record) => head().ok_or_else(|| Fate::Removed(record.stmts.iter().copied().filter(|stmt| *stmt != 0).collect())),
             None => head().or_else(|| self.holds(found)).ok_or_else(|| self.removed(found)),
         }
@@ -285,7 +293,7 @@ impl<'a> Fates<'a> {
     /// owner has no image, the smallest new body that holds each image of its tokens and whose
     /// owner is no image (the body gets a new owner: a function becomes a closure), else the
     /// statements that remove it.
-    fn body_fate(&self, found: &Found, (owners, claimed): (&BTreeMap<Node, Fate>, &BTreeSet<&Node>)) -> Fate {
+    fn body_claim(&self, found: &'a Found, (owners, claimed): (&BTreeMap<Node, Fate>, &BTreeSet<&Node>)) -> Claim<'a> {
         let owner = found.syntax.parent().and_then(|parent| {
             let kind = NodeMap::kind_of(parent.kind())?;
             owners.get(&self.old.of_syntax(&found.node.file, &parent, kind)?.node)
@@ -296,19 +304,19 @@ impl<'a> Fates<'a> {
             self.new.of_syntax(&node.file, &syntax, NodeKind::Body)
         };
         match owner {
-            Some(Fate::Image(node)) => body(node).map_or_else(|| self.removed(found), |body| Fate::Image(body.node.clone())),
-            Some(fate @ Fate::Inlined { .. }) => fate.clone(),
-            _ => self.free_body(found, claimed).unwrap_or_else(|| self.removed(found)),
+            Some(Fate::Image(node)) => body(node).map(|image| (image, Rule::Pair)).ok_or_else(|| self.removed(found)),
+            Some(fate @ Fate::Inlined { .. }) => Err(fate.clone()),
+            _ => self
+                .holds(found)
+                .filter(|(image, _)| {
+                    let owner = image
+                        .syntax
+                        .parent()
+                        .and_then(|parent| self.new.of_syntax(&image.node.file, &parent, NodeMap::kind_of(parent.kind())?));
+                    owner.is_some_and(|owner| !claimed.contains(&owner.node))
+                })
+                .ok_or_else(|| self.removed(found)),
         }
-    }
-
-    /// The smallest new body that holds each image of the tokens of a body, when its owner is
-    /// the image of no old node.
-    fn free_body(&self, found: &Found, claimed: &BTreeSet<&Node>) -> Option<Fate> {
-        let (image, _) = self.holds(found)?;
-        let parent = image.syntax.parent()?;
-        let owner = self.new.of_syntax(&image.node.file, &parent, NodeMap::kind_of(parent.kind())?)?;
-        (!claimed.contains(&owner.node)).then(|| Fate::Image(image.node.clone()))
     }
 
     /// The new node of the same kind whose head is the image of the head of the node (the first

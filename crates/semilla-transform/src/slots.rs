@@ -162,20 +162,7 @@ impl Checker<'_> {
             .flat_map(|(from, to)| [from.clone(), to.clone()])
             .collect();
         keep.extend(renamed);
-        let part = |files: &Files| Files {
-            texts: files
-                .texts
-                .iter()
-                .filter(|(path, _)| keep.contains(*path))
-                .map(|(path, text)| (path.clone(), text.clone()))
-                .collect(),
-            modes: files
-                .modes
-                .iter()
-                .filter(|(path, _)| keep.contains(*path))
-                .map(|(path, mode)| (path.clone(), mode.clone()))
-                .collect(),
-        };
+        let part = |files: &Files| files.kept(|path| keep.contains(path));
         let (old, new) = (part(self.old), part(self.new));
         let narrow = Checker {
             old: &old,

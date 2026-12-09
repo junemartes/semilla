@@ -1,0 +1,5 @@
+step "Let bit and byte parsers convert unit errors to unit without recording an error position." {
+    file "src/traits.rs" {
+        add impl { ErrorConvert<()> for () }
+    }
+}

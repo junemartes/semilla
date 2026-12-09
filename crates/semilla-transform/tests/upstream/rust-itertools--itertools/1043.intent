@@ -1,0 +1,10 @@
+step "Highlight the single-element position alongside first and last in the iterator adaptor and position variants." {
+    file "src/lib.rs" {
+        doc fn with_position
+    }
+    file "src/with_position.rs" {
+        doc enum Position
+        doc variant First in enum Position
+        doc variant Last in enum Position
+    }
+}

@@ -1,8 +1,7 @@
-//! N4 terms: a loop-free body as one term, by symbolic execution of the control flow graph.
+//! A loop-free body as one term, by symbolic execution of the control flow graph.
 //!
-//! The term is the input of the equality saturation (egglog) in `semilla-normal`. Each term
-//! denotes the full behavior of the body: the return value, and the ordered list of all side
-//! effects. Two equal terms mean two equal behaviors.
+//! The driver serializes the term in the body record. It describes the return value and
+//! ordered side effects. The normal-form comparator does not use this term to prove equality.
 //!
 //! # How the term is built
 //!

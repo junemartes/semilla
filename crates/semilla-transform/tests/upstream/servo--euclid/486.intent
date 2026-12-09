@@ -1,0 +1,45 @@
+step "Treat empty 2D and 3D boxes as identities for union, delegate rectangle union to its boxes and release 0.22.5." {
+    file "Cargo.toml" changed
+    file "src/box2d.rs" {
+        doc fn union
+        in fn union { add { if other.is_empty() {
+            return *self;
+        }
+        if self.is_empty() {
+            return *other;
+        } } }
+    }
+    file "src/box3d.rs" {
+        doc fn union
+        in fn union { add { if other.is_empty() {
+            return *self;
+        }
+        if self.is_empty() {
+            return *other;
+        } } }
+    }
+    file "src/rect.rs" {
+        in fn union { remove { if self.size == Zero::zero() {
+            return *other;
+        }
+        if other.size == Zero::zero() {
+            return *self;
+        } } }
+    }
+}
+step "Remove array into_iter sum assertions whose meaning changes across Rust editions." {
+    file "src/angle.rs" {
+        in fn sum { remove { assert_eq!(angles.into_iter().sum::<A>(), sum); } }
+    }
+    file "src/length.rs" {
+        in fn test_sum { remove { assert_eq!(lengths.into_iter().sum::<L>(), L::new(6.0)); } }
+    }
+    file "src/size.rs" {
+        in fn test_sum { remove { assert_eq!(sizes.into_iter().sum::<Size2D<_>>(), sum); } }
+        in fn test_sum { remove { assert_eq!(sizes.into_iter().sum::<Size3D<_>>(), sum); } }
+    }
+    file "src/vector.rs" {
+        in fn test_sum { remove { assert_eq!(vecs.into_iter().sum::<Vector2DMm<_>>(), sum); } }
+        in fn test_sum { remove { assert_eq!(vecs.into_iter().sum::<Vec3>(), sum); } }
+    }
+}

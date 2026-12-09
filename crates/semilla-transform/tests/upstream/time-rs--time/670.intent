@@ -1,0 +1,7 @@
+step "Document the exact inclusive ranges of signed subsecond duration components." {
+    file "time/src/duration.rs" {
+        doc fn subsec_milliseconds
+        doc fn subsec_microseconds
+        doc fn subsec_nanoseconds
+    }
+}

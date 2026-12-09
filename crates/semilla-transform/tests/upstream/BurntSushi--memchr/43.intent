@@ -1,0 +1,34 @@
+step "Use the Rust byte-search fallback on SGX by excluding its target environment from the libc paths." {
+    file "src/lib.rs" {
+        replace { (
+    feature = "libc",
+    not(target_arch = "wasm32"),
+) } => { (
+    feature = "libc",
+    not(target_arch = "wasm32"),
+    not(target_env = "sgx"),
+) }
+        in fn memchr { replace { (
+            feature = "libc",
+            not(target_arch = "wasm32"),
+            not(target_arch = "windows"),
+        ) } => { (
+            feature = "libc",
+            not(target_arch = "wasm32"),
+            not(target_arch = "windows"),
+            not(target_env = "sgx"),
+        ) } }
+        in fn memrchr { replace { (
+            feature = "libc",
+            target_os = "linux",
+            not(target_arch = "wasm32"),
+            not(target_arch = "windows"),
+        ) } => { (
+            feature = "libc",
+            target_os = "linux",
+            not(target_arch = "wasm32"),
+            not(target_arch = "windows"),
+            not(target_env = "sgx"),
+        ) } }
+    }
+}

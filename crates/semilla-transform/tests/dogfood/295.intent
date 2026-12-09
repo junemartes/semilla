@@ -6,7 +6,7 @@ step "The check of a step with no tree intent file goes: each step pairs its ite
         in use semilla_syntax { remove { EditKind } }
         remove { use crate::{BodyOracle, ExprOracle, StepInput, StepOutcome}; }
         remove { pub const RULE_LIMITED_TIE … pub struct Candidate }
-        remove { pub(crate) fn kind_name … fn convert }
+        remove { pub(crate) fn kind_name … fn convert } unlike fn similarity: "fn similarity already existed in hints.rs before this deletion."
         remove { pub(crate) fn twin_keys … fn impl_items_key }
     }
     file "crates/semilla-verify/src/identity/paths.rs" {
@@ -202,7 +202,7 @@ step "The dead code that the cuts left goes: each helper, field, and import with
         remove fn is_std_macro
     }
     file "crates/semilla-syntax/src/num.rs" {
-        remove fn count_f64
+        remove fn count_f64 unlike fn count_f64: "fn count_f64 already existed in num.rs before this deletion."
         remove fn permille
     }
     file "crates/semilla-syntax/src/rs.rs" {
@@ -348,7 +348,7 @@ step "The unit tests of the removed behavior go, with their helpers and their mo
         remove mod tests83
         remove mod tests99
     }
-    remove file "crates/semilla-verify/src/tests83.rs"
+    remove file "crates/semilla-verify/src/tests83.rs" unlike fn tree: "fn tree already existed in doc.rs before this deletion."
     file "crates/semilla-verify/src/tests68.rs" {
         remove { const U9_OLD … ; }
         remove fn an_impl_is_identified_by_the_trait_reference_of_the_compiler
@@ -448,9 +448,9 @@ step "The fake oracles and the source texts of the removed tests in tests.rs go,
         remove struct Compiled
         remove impl { Compiled<'_> }
         remove struct FactBodies
-        remove impl { BodyOracle for FactBodies }
+        remove impl { BodyOracle for FactBodies } unlike fn compare: "fn compare already existed in lib.rs before this deletion."
         remove struct PanicBodies
-        remove impl { BodyOracle for PanicBodies }
+        remove impl { BodyOracle for PanicBodies } unlike fn compare: "fn compare already existed in lib.rs before this deletion."
         remove struct MirFacts
         remove impl { BodyOracle for MirFacts }
         remove struct CallBodies
@@ -464,7 +464,7 @@ step "The fake oracles and the source texts of the removed tests in tests.rs go,
         remove struct MemberBodies
         remove impl { BodyOracle for MemberBodies }
         remove struct StatusFacts
-        remove impl { BodyOracle for StatusFacts }
+        remove impl { BodyOracle for StatusFacts } unlike fn facts: "fn facts already existed in lib.rs before this deletion."
         remove struct Comparisons
         remove impl { BodyOracle for Comparisons }
         remove struct MacroBodies

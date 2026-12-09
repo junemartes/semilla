@@ -1,0 +1,19 @@
+step "Skip span tracking in EnvFilter callbacks when no directive depends on span state" {
+    file "tracing-subscriber/src/filter/env/mod.rs" {
+        in impl { EnvFilter } { in fn on_new_span { add { if !self.has_dynamics {
+            return;
+        } } } }
+        in impl { EnvFilter } { in fn on_enter { add { if !self.has_dynamics {
+            return;
+        } } } }
+        in impl { EnvFilter } { in fn on_exit { add { if !self.has_dynamics {
+            return;
+        } } } }
+        in impl { EnvFilter } { in fn on_close { add { if !self.has_dynamics {
+            return;
+        } } } }
+        in impl { EnvFilter } { in fn on_record { add { if !self.has_dynamics {
+            return;
+        } } } }
+    }
+}

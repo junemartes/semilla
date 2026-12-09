@@ -481,3 +481,30 @@ step "The generator script has two more rules."
 fn tables_and_a_large_function_show_one_line_each() {
     assert_eq!(PF.folded(), PF_VIEW);
 }
+
+/// Moving a gate onto a call changes its owner even inside the same function.
+#[test]
+fn cfg_moves_from_function_to_call() {
+    let review = View {
+        old: &[("a.rs", "#[cfg(feature = \"probe\")]\npub fn force() {\n    detect();\n}\n")],
+        new: &[("a.rs", "pub fn force() {\n    #[cfg(feature = \"probe\")]\n    detect();\n}\n")],
+        intent: r#"in fn force { move { #[cfg(feature = "probe")] } to before { detect(); } }"#,
+    }
+    .text();
+    assert!(
+        review.contains("a `cfg` condition moves: #[cfg(feature = \"probe\")] from a.rs:2 fn force to a.rs:3 statement"),
+        "{review}"
+    );
+}
+
+/// An attribute that travels with its function guards the same code in the new file.
+#[test]
+fn cfg_stays_on_relocated_function() {
+    let review = View {
+        old: &[("a.rs", "#[cfg(test)]\nfn probe() {}\nfn other() {}\n"), ("b.rs", "fn start() {}\n")],
+        new: &[("a.rs", "fn other() {}\n"), ("b.rs", "fn start() {}\n#[cfg(test)]\nfn probe() {}\n")],
+        intent: r#"file "a.rs" { move { fn probe … } to file "b.rs" }"#,
+    }
+    .text();
+    assert!(review.contains("flags: none"), "{review}");
+}

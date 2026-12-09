@@ -1,0 +1,5 @@
+step "Delegate HashTable::clone_from to the underlying raw table's clone_from implementation." {
+    file "src/table.rs" {
+        add fn clone_from
+    }
+}

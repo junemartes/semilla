@@ -1,0 +1,5 @@
+step "Print Injector as the type name when formatting the injection queue." {
+    file "crossbeam-deque/src/deque.rs" {
+        in impl { fmt::Debug for Injector<T> } { text "Worker { .. }" => "Injector { .. }" }
+    }
+}

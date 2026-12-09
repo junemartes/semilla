@@ -1,0 +1,5 @@
+step "Honor target-specific PKG_CONFIG overrides when selecting the executable." {
+    file "src/lib.rs" {
+        in impl { Config } { in fn command { replace { env_var_os } => { targetted_env_var } } }
+    }
+}

@@ -1,0 +1,6 @@
+step "Remove the obsolete doc_auto_cfg feature from heapless’s docs.rs build and retain doc_cfg." {
+    file "CHANGELOG.md" changed "- The `Q2`, `Q4`, `Q8`, `Q16`, `Q32` and `Q64` aliases for `MpMcQueue` have been removed.\n\n" => "- The `Q2`, `Q4`, `Q8`, `Q16`, `Q32` and `Q64` aliases for `MpMcQueue` have been removed.\n- `doc_auto_cfg` feature which was merged into `doc_cfg`. Presence of the feature led to doc\n  build failures on nightly.\n\n"
+    file "src/lib.rs" {
+        replace { (docsrs, feature(doc_cfg), feature(doc_auto_cfg)) } => { (docsrs, feature(doc_cfg)) }
+    }
+}

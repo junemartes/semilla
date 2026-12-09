@@ -1,0 +1,6 @@
+step "Use NumberPrefix from the maintained unit-prefix crate for progress formatting and update the dependency." {
+    file "Cargo.toml" changed "number_prefix = \"0.4\"\n" => "unit-prefix = \"0.5.1\"\n"
+    file "src/format.rs" {
+        replace { number_prefix } => { unit_prefix }
+    }
+}

@@ -218,6 +218,14 @@ fn the_compare_names_each_change_that_is_worse() {
     assert!(compared.text.contains("rows with another review text: 0;"), "{}", compared.text);
 }
 
+#[test]
+fn comparing_two_accepted_runs_shows_a_change_in_warnings() {
+    let base = "# list rows=1\n42 EQUAL warnings=open:1,confirmed:0,runs:1\n";
+    let new = base.replace("open:1,confirmed:0,runs:1", "open:0,confirmed:1,runs:0");
+    let compared = SetCompare::new(base, &new).compare().expect("two reports");
+    assert!(compared.text.contains("warnings open:1,confirmed:0,runs:1 -> open:0,confirmed:1,runs:0"));
+}
+
 /// Each error of the list format names the line of the file, and the comment lines count.
 #[test]
 fn the_list_format_refuses_a_bad_id_a_second_id_and_a_carriage_return() {
@@ -249,28 +257,17 @@ fn the_list_format_refuses_a_bad_id_a_second_id_and_a_carriage_return() {
     assert_eq!(list.header(), "# list rows=1");
 }
 
-/// A row passes only when the check accepts the file and `named`, `origins`, and `map-full` are
-/// `yes`. The other properties are a measure.
 #[test]
-fn a_required_property_that_is_not_yes_fails_the_row() {
+fn each_review_property_is_required_to_pass_the_row() {
     assert_eq!(Properties::from_holds([true; 7]).failure(), None);
-    assert_eq!(
-        Properties::from_holds([true, false, true, true, true, true, true]).failure(),
-        Some("origins")
-    );
-    assert_eq!(
-        Properties::from_holds([false, true, true, true, true, true, true]).failure(),
-        Some("named")
-    );
-    assert_eq!(
-        Properties::from_holds([true, true, true, true, true, true, false]).failure(),
-        Some("map-full")
-    );
-    assert_eq!(
-        Properties::from_holds([true, true, true, true, true, false, true]).failure(),
-        Some("view-places")
-    );
-    assert_eq!(Properties::from_holds([true, true, false, false, false, true, true]).failure(), None);
+    for (index, name) in ["named", "origins", "nodes", "lines", "view-statements", "view-places", "map-full"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut holds = [true; 7];
+        holds[index] = false;
+        assert_eq!(Properties::from_holds(holds).failure(), Some(name));
+    }
 }
 
 /// The digest of the review is FNV-1a with 64 bits: its value is fixed for a fixed input.

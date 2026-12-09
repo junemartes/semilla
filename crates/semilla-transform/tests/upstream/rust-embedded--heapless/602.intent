@@ -1,0 +1,6 @@
+step "Derive Default for CapacityError and document the new implementation in the changelog." {
+    file "CHANGELOG.md" changed "\n## [v0.9.1] - 2025-08-19\n" => "\n- Implement `Default` for `CapacityError`\n\n## [v0.9.1] - 2025-08-19\n"
+    file "src/lib.rs" {
+        replace { (Debug) } => { (Debug, Default) }
+    }
+}

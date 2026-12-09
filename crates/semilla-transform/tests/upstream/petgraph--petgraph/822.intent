@@ -1,0 +1,3 @@
+step "Enable std, the quickcheck dependency, graphmap and stable_graph together for the quickcheck test feature." {
+    file "Cargo.toml" changed
+}

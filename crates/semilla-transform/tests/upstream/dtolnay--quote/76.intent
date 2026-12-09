@@ -1,0 +1,5 @@
+step "Exclude the proc-macro import on wasm32-unknown even when the host feature is enabled." {
+    file "src/lib.rs" {
+        replace { #[cfg(feature = "proc-macro")] } => { #[cfg(all(not(all(target_arch = "wasm32", target_os = "unknown")), feature = "proc-macro"))] }
+    }
+}

@@ -292,6 +292,7 @@ impl View<'_> {
                 let paths: Vec<String> = paths.iter().map(|path| format!("\"{path}\"")).collect();
                 (format!("{pad}file {}", paths.join(", ")), body)
             }
+            Entry::Bind { head, body, .. } => (format!("{pad}{head}"), body),
             Entry::In { scope, body, .. } => (format!("{pad}in {}", Review::scope_text(scope)), body),
             Entry::Stmt(stmt) => return self.stmt(stmt, depth),
             Entry::Error { .. } => return,
@@ -386,7 +387,7 @@ impl View<'_> {
                 let _ = writeln!(out, "{}step \"{text}\"", "  ".repeat(depth - 1));
                 return self.step_contents(body, depth, out);
             }
-            Entry::Files { body, .. } | Entry::In { body, .. } => (body.as_slice(), depth),
+            Entry::Bind { body, .. } | Entry::Files { body, .. } | Entry::In { body, .. } => (body.as_slice(), depth),
             Entry::Stmt(stmt) => {
                 let counts = self
                     .per

@@ -34,8 +34,8 @@ pub struct Mapping<'a> {
 
 /// The result of a check of an intent file.
 pub struct Verdict<'a> {
-    mapping: Mapping<'a>,
-    checked: Checked,
+    pub(crate) mapping: Mapping<'a>,
+    pub(crate) checked: Checked,
     nodes: OnceCell<Option<NodeMap>>,
     origin_index: OnceCell<OriginIndex>,
     /// The quality notes, and the report with their count in the result line.
@@ -94,7 +94,7 @@ impl<'a> Mapping<'a> {
     #[must_use]
     pub fn check_forms_within(&self, seconds: u64) -> Verdict<'a> {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
-        self.check_as(crate::coarse::Forms::Refine(until))
+        self.check_as(crate::coarse::Forms::Refine(Some(until), usize::MAX))
     }
 
     /// The check of [`Mapping::check_forms`] with no converted form: a later round of `refine`
@@ -104,7 +104,7 @@ impl<'a> Mapping<'a> {
         self.check_as(crate::coarse::Forms::Rounds)
     }
 
-    fn check_as(&self, forms: crate::coarse::Forms) -> Verdict<'a> {
+    pub(crate) fn check_as(&self, forms: crate::coarse::Forms) -> Verdict<'a> {
         let (old, new) = Narrow {
             old: self.old,
             new: self.new,
@@ -232,15 +232,6 @@ impl Verdict<'_> {
             || (head.starts_with("file ") && head.contains(" DIFFERS: "))
             || (head.starts_with("statement ")
                 && (head.contains(": FALSE: ") || REFUSALS.iter().any(|word| block.contains(&format!("\n    {word}: ")))))
-    }
-
-    /// The intent text with each coarse statement that has a finer form that the check
-    /// accepts replaced by that form, at its place, with each other byte kept. `None` when no
-    /// statement has such a form.
-    #[must_use]
-    pub fn refined(&self) -> Option<String> {
-        let edits = &self.checked.refined;
-        (!edits.is_empty()).then(|| crate::refine::Refine { text: self.mapping.text }.apply(edits))
     }
 
     /// The counts of the full map, when the result equals the new tree (see "The full map" in
@@ -429,7 +420,7 @@ impl Verdict<'_> {
     }
 
     /// The review view as data with the folds of `fold`, when the result equals the new tree.
-    /// [`ReviewData::text`] prints it; [`Verdict::review_with`] is that text with each control
+    /// [`crate::ReviewData::text`] prints it; [`Verdict::review_with`] is that text with each control
     /// character other than a line break and a tab as its escape.
     #[must_use]
     pub fn review_data(&self, fold: crate::ViewFold) -> Option<crate::ReviewData> {
@@ -561,7 +552,10 @@ impl Verdict<'_> {
     fn noted(&self) -> &(Vec<Note>, String) {
         self.notes.get_or_init(|| {
             let notes = match &self.checked.pairs {
-                Some(pairs) if self.checked.accepted => Notes::of(pairs, (&self.checked.entries, self.mapping.text)).all(),
+                Some(pairs) if self.checked.accepted => {
+                    let notes = Notes::of(pairs, (&self.checked.entries, self.mapping.text));
+                    notes.with_kept(notes.all(), (&self.checked.kept, false))
+                }
                 _ => Vec::new(),
             };
             let text = &self.checked.text;

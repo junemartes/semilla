@@ -37,7 +37,7 @@ step "The new module `set` holds one list format and one runner for a set of rea
             doc fn run
             in fn run {
                 replace { fn run($keep1) -> Outcome } => { pub(crate) fn run($keep1) -> RowResult }
-                replace { let number = &self.row.number;
+                remove { let number = &self.row.number;
                 let Some(reason) = self.history.missing(&self.row.commit) else {
                     return self
                         .compare()
@@ -47,21 +47,42 @@ step "The new module `set` holds one list format and one runner for a set of rea
                     return Outcome::Failed(format!("pull request {number}: the dogfood set needs the history of `main`: {reason}"));
                 }
                 Check::say(&format!("pull request {number}: skipped: {reason}"));
-                Outcome::Skipped } => { let start = Instant::now();
+                Outcome::Skipped }
+                add { let start = $timer;
                 let outcome = self.trees().and_then(|(old, new)| self.check((&old, &new), Instant::now()));
                 outcome.unwrap_or_else(|(word, reason)| {
                     self.result(
-                        &format!("{word} seconds={:.2}", start.elapsed().as_secs_f64()),
+                        &format!("{word} seconds={:.2}", $seconds),
                         word != "SKIPPED",
                         &reason,
                     )
-                }) }
+                }) } before { let number = &self.row.number; } {
+                    file "crates/semilla-transform/tests/dogfood.rs" { in fn compare { in let start { move { Instant::now() } to $timer } move { start.elapsed().as_secs_f64() } to $seconds } }
+                }
             }
             remove fn compare
             remove fn places
             remove fn say
             add { fn checked … pub(crate) fn finish … }
             add { fn trees … fn result … }
+        }
+        in fn compare {
+            move { let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?; } to fn check in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs" {
+                replace { format!("{path}: {error}") } => { ("ERROR", format!("{}: {error}", path.display())) }
+            }
+            move { let load = |dir: &Path| … ; } to fn check in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs" {
+                wrap { format!("{}: {error}", dir.display()) } => { ("ERROR", …) }
+            }
+            move { let (old, new) = (load(&old_dir)?, load(&new_dir)?); } to fn check in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs" {
+                rewrite { load(&$dir) } => { load($dir) }
+            }
+            move { let first = verdict.answers().into_iter().next().unwrap_or_default(); } to fn verdict in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs"
+            move { let pairs = verdict.pairs().unwrap_or_default(); } to fn property_reason in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs"
+        }
+        in fn places {
+            move { pair.old.first().map(|at| place("old", at)) } to fn property_reason in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs"
+            move { pair.new.first().map(|at| place("new", at)) } to fn property_reason in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs"
+            move { let place = |side: &str, place: &Place| … ; } to fn property_reason in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs"
         }
         move fn unnamed in impl { Check<'_> } to impl { Properties } in file "crates/semilla-transform/src/set.rs" {
             rewrite { PairKind::Kept } => { Kind::Kept }
@@ -108,6 +129,8 @@ step "The new module `set` holds one list format and one runner for a set of rea
         }
         move { use std::process::Command; } to file "crates/semilla-transform/src/set.rs"
     }
+    file "crates/semilla-transform/tests/dogfood.rs" { in fn list { move { !line.trim().is_empty() && !line.starts_with('#') } to fn rows in file "crates/semilla-transform/src/set.rs" } }
+    file "crates/semilla-transform/tests/dogfood.rs" { in fn new { move { std::env::temp_dir() } to fn new in file "crates/semilla-transform/src/set.rs" } }
 }
 
 step "The new module `setcompare` compares two result files of the runner: each row that loses its accept, each property that gets worse, and each slower row." {
@@ -147,17 +170,24 @@ step "The dogfood test runs its list with the runner of the library and removes 
         remove { const SET: &str = …; }
         remove { enum Outcome … }
         remove impl { Outcome }
-        in fn each_pull_request_of_the_set_is_accepted_on_its_two_trees {
-            replace { let history = History::from_env(); } => { let list = SetList::read(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/dogfood/list.tsv"))).unwrap_or_else(|error| panic!("{error}")); }
-            replace { let rows = Row::list(); } => { let options = SetOptions {
-                git_dir: std::env::var_os("SEMILLA_DOGFOOD_GIT_DIR").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.git"), PathBuf::from),
-                required: std::env::var("SEMILLA_DOGFOOD").is_ok_and(|value| value == "required"),
+        add { let options = SetOptions {
+                git_dir: $path,
+                required: $required,
                 cache: None,
-                only: std::env::var("SEMILLA_DOGFOOD_ONLY").ok(),
+                only: $only,
                 split: None,
                 view: false,
                 timeout: SetOptions::DEFAULT_TIMEOUT,
-            }; }
+            }; } after { let history = History::from_env(); } {
+            in fn from_env {
+                move { std::env::var_os("SEMILLA_DOGFOOD_GIT_DIR").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.git"), PathBuf::from) } to $path
+                move { std::env::var("SEMILLA_DOGFOOD").is_ok_and(|value| value == "required") } to $required
+            }
+            in fn list { move { std::env::var("SEMILLA_DOGFOOD_ONLY").ok() } to $only }
+        }
+        in fn each_pull_request_of_the_set_is_accepted_on_its_two_trees {
+            replace { let history = History::from_env(); } => { let list = SetList::read(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/dogfood/list.tsv"))).unwrap_or_else(|error| panic!("{error}")); }
+            remove { let rows = Row::list(); }
             rewrite { rows } => { results }
             move { assert!(!rows.is_empty(), "the list has no row to check"); } to after { let outcomes: Vec<Outcome> = …; }
             replace { let outcomes: Vec<Outcome> = rows.iter().map(|row| Check { row, history: &history }.run()).collect(); } => { // The lines go to the standard error stream, also when the test passes: the test harness
@@ -186,7 +216,7 @@ step "The new module `tests_set` tests the runner and the compare; its fixture d
         doc file "crates/semilla-transform/src/tests_set.rs"
         add { use std::num::NonZeroU64; … use crate::setcompare::SetCompare; }
         // The fixture can `write` a file of its folder.
-        add { struct Fixture … impl Fixture … }
+        add { struct Fixture … impl Fixture … } unlike { std : : fs : : }: "Writing a fixture file creates its parent directory. Scratch setup created the directory for the entire checkout."
         // The tests `the_runner_gives_one_line_for_each_row_and_masks_the_validation_row`, `the_reason_of_a_failure_prints_only_for_an_open_row`, `the_split_option_selects_its_rows`, `a_row_with_a_wrong_field_is_an_error_of_the_list`, `a_row_with_no_commits_is_skipped_or_fails_when_they_are_required`, `a_cache_folder_keeps_each_tree_and_a_later_run_uses_it`, `the_compare_names_each_change_that_is_worse`, `the_list_format_refuses_a_bad_id_a_second_id_and_a_carriage_return`, `a_required_property_that_is_not_yes_fails_the_row`, `the_digest_of_the_review_has_a_fixed_value`, `a_panic_or_a_late_answer_fails_only_its_row`, `the_compare_counts_a_lost_row_and_a_missing_property_as_worse`, `the_compare_refuses_two_ids_and_lists_of_other_sizes`.
         add { #[test] fn the_runner_gives_one_line_for_each_row_and_masks_the_validation_row … fn the_compare_refuses_two_ids_and_lists_of_other_sizes … }
     }

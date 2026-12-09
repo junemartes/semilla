@@ -1,0 +1,6 @@
+step "Implement the nightly Pattern hook and report that a regex has no borrowed UTF-8 literal representation." {
+    file "src/pattern.rs" {
+        replace { use core::str::pattern::{Pattern, SearchStep, Searcher}; } => { use core::str::pattern::{Pattern, SearchStep, Searcher, Utf8Pattern}; }
+        add fn as_utf8_pattern
+    }
+}

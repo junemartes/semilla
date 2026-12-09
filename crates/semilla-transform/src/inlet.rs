@@ -9,6 +9,7 @@ use semilla_syntax::rs::{AstNode, NodeOrToken, ast};
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval};
 use crate::ops::Side;
+use crate::renames::NameUse;
 use crate::scope::Place;
 
 impl Eval<'_> {
@@ -46,7 +47,7 @@ impl Eval<'_> {
         let (_, last) = src.tok_range(&NodeOrToken::Node(block));
         let toks = &src.tokens.toks;
         let uses: Vec<usize> = (hi..last)
-            .filter(|at| toks[*at].text == name && !matches!(toks[at - 1].text.as_str(), "." | "::"))
+            .filter(|at| toks[*at].text == name && !matches!(toks[at - 1].text.as_str(), "." | "::") && src.name_use(*at) != NameUse::Field)
             .collect();
         // A use in code that a different statement removes is no use, when a use stays.
         let live: Vec<usize> = uses
@@ -65,12 +66,17 @@ impl Eval<'_> {
         let (start, end) = src.tokens.bytes(at, at + 1);
         let cut = Eval::cut(place, whole, id);
         let (vstart, vend) = src.tokens.bytes(vlo, vhi);
+        let parts = if matches!(src.name_use(at), NameUse::Shorthand { .. }) {
+            vec![Part::Old(start, end), Part::Text(": ".to_string()), Part::Old(vstart, vend)]
+        } else {
+            vec![Part::Old(vstart, vend)]
+        };
         let put = Edit {
             file: place.file.clone(),
             start,
             end,
             stmt: id,
-            parts: vec![Part::Old(vstart, vend)],
+            parts,
             order: None,
             origin: None,
             claim: None,

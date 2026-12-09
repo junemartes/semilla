@@ -1,0 +1,9 @@
+step "Provide shared-ownership array aliases for three through six dimensions and dynamic rank." {
+    file "src/aliases.rs" {
+        add type ArcArray3
+        add type ArcArray4
+        add type ArcArray5
+        add type ArcArray6
+        add type ArcArrayD
+    }
+}

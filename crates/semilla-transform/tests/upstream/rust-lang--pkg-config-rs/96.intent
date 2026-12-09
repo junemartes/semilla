@@ -1,0 +1,10 @@
+step "Keep only the first reported package version when pkg-config returns multiple lines and exercise the behavior with a regression test." {
+    file "src/lib.rs" {
+        in impl { Library } { in fn parse_modversion { replace { output.trim } => { output.lines().nth(0).unwrap().trim } } }
+        in fn system_library_mac_test { add { let libpng = Config::new()
+            .range_version("1".."99")
+            .probe("libpng16")
+            .unwrap(); } }
+        in fn system_library_mac_test { add { assert!(libpng.version.find('\n').is_none()); } }
+    }
+}

@@ -1,0 +1,6 @@
+step "Exercise deriving Error with a user-defined raw Backtrace type that must bypass backtrace detection." {
+    file "tests/test_backtrace.rs" {
+        add mod not_backtrace
+        add struct NotBacktrace
+    }
+}

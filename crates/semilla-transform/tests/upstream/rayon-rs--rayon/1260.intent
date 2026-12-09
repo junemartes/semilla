@@ -1,0 +1,6 @@
+step "Correct the directions of the less-than-or-equal and greater-than-or-equal parallel comparisons." {
+    file "src/iter/mod.rs" {
+        doc fn le
+        doc fn ge
+    }
+}

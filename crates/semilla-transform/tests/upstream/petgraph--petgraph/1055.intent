@@ -1,0 +1,3 @@
+step "Enable the hashbrown feature as part of test-utils so dependent feature gates see it." {
+    file "crates/core/Cargo.toml" changed "test-utils = [\"dep:foldhash\", \"dep:hashbrown\", \"alloc\"]\n" => "test-utils = [\"dep:foldhash\", \"hashbrown\", \"alloc\"]\n"
+}

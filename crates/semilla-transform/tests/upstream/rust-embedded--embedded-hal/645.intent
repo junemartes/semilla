@@ -1,0 +1,8 @@
+step "Show the atomic support or portable-atomic requirement in AtomicDevice's generated SPI docs" {
+    file "embedded-hal-bus/src/spi/atomic.rs" {
+        add { #[cfg_attr(
+    docsrs,
+    doc(cfg(any(feature = "portable-atomic", target_has_atomic = "8")))
+)] }
+    }
+}

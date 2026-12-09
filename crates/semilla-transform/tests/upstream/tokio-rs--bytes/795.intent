@@ -1,0 +1,6 @@
+step "Report remaining mutable capacity relative to the maximum allocation size representable by isize." {
+    file "src/bytes_mut.rs" {
+        in fn remaining_mut { add comment "// Max allocation size is isize::MAX." before { usize::MAX - self.len() }
+                    replace { usize::MAX } => { isize::MAX as usize } }
+    }
+}

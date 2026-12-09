@@ -59,11 +59,17 @@ step "A macro call pairs with its old call by the origins of its tokens: the key
         }
         remove { type Key = … ; }
         in impl { Side<'a> } {
-            remove fn key
+            rename fn key => name
+            in fn key {
+                doc fn key
+                remove { side: usize, step: &StepDiff<'_> }
+                replace { -> Key } => { -> (String, String) }
+                remove { let Some((file, start, end)) = … ; … (path, pair, kind, name) }
+                replace { let expansion = $lookup; let (kind, name) = expansion.map_or_default($names); } => { $lookup.map_or_default($names) }
+            }
             remove fn source
             // The smallest call of the side whose place holds a byte range.
-            add fn holder
-            add fn name
+            add fn holder unlike { | ( index , _ ) }: "The holder search returns the index of the smallest enclosing call with a source range. The old key and source lookups operated on different inputs." unlike { call . place . as_ref ( … ) }: "The holder search returns the index of the smallest enclosing call with a source range. The old key and source lookups operated on different inputs."
         }
         rename struct StepDiff => CallMap
         doc struct StepDiff
@@ -86,10 +92,25 @@ step "A macro call pairs with its old call by the origins of its tokens: the key
                 replace { Key } => { (String, String) }
                 replace { found.calls.iter().enumerate() } => { found.calls.iter().enumerate().filter(|(_, call)| call.place.is_none()) }
                 replace { found.key(call, side, self) } => { found.name(call) }
-                replace { |group| self.pair_group(sides, group) } => { |[old, new]| { if old.len() == new.len() { return old.into_iter().zip(new).map(|(one, other)| [Some(one), Some(other)]).collect::<Vec<_>>(); } old.into_iter().map(|one| [Some(one), None]).chain(new.into_iter().map(|other| [None, Some(other)])).collect() } }
+                replace { |group| self.pair_group(sides, group) } => { |[old, new]| { if $equal { return $pairs.collect::<Vec<_>>(); } old.into_iter().map(|one| [Some(one), None]).chain(new.into_iter().map(|other| [None, Some(other)])).collect() } } {
+                    file "crates/semilla-verify/src/macros.rs" {
+                        in fn pair_group {
+                            move { old.len() == new.len() } to $equal
+                            move { old.into_iter().zip(new).map(|(one, other)| [Some(one), Some(other)]) } to $pairs
+                        }
+                    }
+                }
         }
         doc fn pair_calls
             in fn pair_calls {
+            add { let placed = |side: usize| -> Vec<usize> {
+                    (0..sides[side].calls.len())
+                        .filter(|index| $call.place.is_some())
+                        .collect()
+                }; } before { let mut groups: … ; } {
+                file "crates/semilla-verify/src/macros.rs" { in fn pair_group { move { sides[side].calls[*index] } to $call } }
+            }
+
                 // Each placed new call with its partner, each old call that no new call takes, then the calls with no place.
                 replace { let mut groups: BTreeMap<Key, [Vec<usize>; 2]> = BTreeMap::new();
                 sides.iter().enumerate().for_each(|(side, found)| {
@@ -99,11 +120,7 @@ step "A macro call pairs with its old call by the origins of its tokens: the key
                         .enumerate()
                         .for_each(|(index, call)| groups.entry(found.key(call, side, self)).or_default()[side].push(index));
                 });
-                groups.into_values().flat_map(|group| self.pair_group(sides, group)).collect() } => { let placed = |side: usize| -> Vec<usize> {
-                    (0..sides[side].calls.len())
-                        .filter(|index| sides[side].calls[*index].place.is_some())
-                        .collect()
-                };
+                groups.into_values().flat_map(|group| self.pair_group(sides, group)).collect() } => {
                 let [old, new] = [placed(0), placed(1)];
                 let partners: Vec<(usize, Option<usize>)> = new.iter().map(|index| (*index, self.partner(sides, *index))).collect();
                 let taken: std::collections::BTreeSet<usize> = partners.iter().filter_map(|(_, partner)| *partner).collect();

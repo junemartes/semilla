@@ -1,0 +1,5 @@
+step "Specify the initialized length and minimum capacity of BytesMut::zeroed and mention possible allocator optimizations." {
+    file "src/bytes_mut.rs" {
+        doc fn zeroed
+    }
+}

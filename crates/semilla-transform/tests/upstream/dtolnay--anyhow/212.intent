@@ -1,0 +1,5 @@
+step "Use relaxed atomic accesses to cache the standalone backtrace-enabled flag." {
+    file "src/backtrace.rs" {
+        rewrite { Ordering::SeqCst } => { Ordering::Relaxed }
+    }
+}

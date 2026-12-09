@@ -50,6 +50,8 @@ pub(crate) struct Moved {
     /// The elements that the measure lists as possibly moved under the same two statements:
     /// each pair of an old and a new element.
     pub(crate) small: Vec<(crate::pairs::At, crate::pairs::At)>,
+    /// The byte range of the run in the old file and in the new file.
+    pub(crate) bytes: ((usize, usize), (usize, usize)),
 }
 
 /// One pair of elements that the measure lists as possibly moved: the writer and the remover,
@@ -74,6 +76,12 @@ struct Echo {
 }
 
 impl<'a> Side<'a> {
+    /// The byte range of the `len` tokens from token `at`.
+    fn bytes(&self, at: usize, len: usize) -> (usize, usize) {
+        let toks = &self.src.tokens.toks;
+        (toks[at].start, toks[at + len - 1].end)
+    }
+
     fn of(src: &'a Source, file: &'a str, indexes: &[usize]) -> Side<'a> {
         let runs = indexes.iter().fold(Vec::new(), |mut runs: Vec<Vec<usize>>, i| {
             match runs.last_mut() {
@@ -331,8 +339,8 @@ impl Notes<'_> {
 
     /// Rule 4: a run of at least `MOVED_RUN` tokens that statement A removes and a different
     /// statement B writes, cut to the largest expression, statement, or item inside it, when the
-    /// run is no common code: it occurs at most `COMMON` times in the files of each side that
-    /// the check reads. The elements that the measure lists as "possibly moved" are notes of
+    /// run occurs at most `COMMON` times on each side of the changed files. The elements
+    /// that the measure lists as "possibly moved" are notes of
     /// this rule too. One note for each pair of statements, on B.
     pub(crate) fn possibly_moved(&self) -> Vec<Moved> {
         let olds: Vec<(usize, Side)> = (self.effects.removed.iter())
@@ -369,9 +377,12 @@ impl Notes<'_> {
                 best
             },
         );
+        let map = &self.pairs.map;
+        let changed = |path: &String| map.old.get(path).map(|src| &src.tokens.text) != map.new.get(path).map(|src| &src.tokens.text);
+        let sources = [&map.old, &map.new].map(|side| side.iter().filter(|(path, _)| changed(path)).map(|(_, src)| src).collect::<Vec<_>>());
         let kept = longest
             .into_iter()
-            .filter(|(_, (_, new, echo))| self.rare(&new.window(echo.new, echo.len)));
+            .filter(|(_, (_, new, echo))| Self::rare(&sources, &new.window(echo.new, echo.len)));
         let mut moves: BTreeMap<(usize, usize), Moved> = kept
             .map(|(pair, (k, new, echo))| (pair, self.moved(pair, (&olds[k].1, new), echo)))
             .collect();
@@ -406,6 +417,7 @@ impl Notes<'_> {
             old: (old.file.to_string(), old.line(echo.old)),
             new: (new.file.to_string(), new.line(echo.new)),
             small: Vec::new(),
+            bytes: (old.bytes(echo.old, echo.len), new.bytes(echo.new, echo.len)),
         }
     }
 
@@ -442,17 +454,15 @@ impl Notes<'_> {
         found.collect()
     }
 
-    /// True when the run occurs at most `COMMON` times in the files of each side.
-    fn rare(&self, run: &[&str]) -> bool {
-        let count = |sources: &BTreeMap<String, Source>| -> usize {
-            let toks = sources.values().map(|src| &src.tokens.toks);
-            toks.map(|toks| {
-                toks.windows(run.len())
-                    .filter(|window| window.iter().zip(run).all(|(tok, text)| tok.text == *text))
-                    .count()
-            })
-            .sum()
-        };
-        count(&self.pairs.map.old) <= COMMON && count(&self.pairs.map.new) <= COMMON
+    /// Unchanged files that an intent selects for name lookup do not change the rarity of
+    /// a run in the diff.
+    fn rare(sources: &[Vec<&Source>; 2], run: &[&str]) -> bool {
+        sources.iter().all(|side| {
+            side.iter()
+                .flat_map(|src| src.tokens.toks.windows(run.len()))
+                .filter(|window| window.iter().zip(run).all(|(tok, text)| tok.text == *text))
+                .nth(COMMON)
+                .is_none()
+        })
     }
 }

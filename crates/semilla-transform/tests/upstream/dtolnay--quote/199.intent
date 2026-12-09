@@ -1,0 +1,6 @@
+step "Recursively apply a requested span to nested groups and their contents when parsing interpolated tokens." {
+    file "src/runtime.rs" {
+        replace { tokens.extend(s.into_iter().map(|mut t| { t.set_span(span); t })); } => { tokens.extend(s.into_iter().map(|t| respan_token_tree(t, span))); }
+        add fn respan_token_tree
+    }
+}

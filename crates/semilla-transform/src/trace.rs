@@ -8,6 +8,9 @@
 
 use std::collections::BTreeMap;
 
+#[path = "trace_comments.rs"]
+mod comments;
+
 use crate::check::FileDiff;
 use crate::files::{Files, Outcome};
 use crate::intent::{Entry, Op};
@@ -211,6 +214,7 @@ impl Build<'_> {
             map.parts.insert((true, path.clone()), map.old_parts(&path));
             map.deleters.insert(path, deleters);
         }
+        self.comment_joins(&mut map);
         map
     }
 

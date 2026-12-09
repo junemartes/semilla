@@ -1,0 +1,5 @@
+step "Convert fixed-size arrays into JSON arrays by converting each element." {
+    file "src/value/from.rs" {
+        add impl { From<[T; N]> for Value }
+    }
+}

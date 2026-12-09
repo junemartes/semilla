@@ -1,0 +1,5 @@
+step "Derive Default for Angle from the default value of its stored radians." {
+    file "src/angle.rs" {
+        replace { (Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Hash) } => { (Copy, Clone, Default, Debug, PartialEq, Eq, PartialOrd, Hash) }
+    }
+}

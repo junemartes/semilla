@@ -268,30 +268,39 @@ impl ReviewStatement {
     /// with no place line has the kind of the block before it.
     #[must_use]
     pub fn shown_lines(&self) -> [usize; 4] {
+        self.count_lines(|_, _, _| true)
+    }
+
+    /// Count signed source lines selected by the caller, including the lines inside folds.
+    pub(crate) fn count_lines<'a>(&'a self, mut include: impl FnMut(char, &'a str, usize) -> bool) -> [usize; 4] {
         let kinds = self.blocks.iter().scan(PlaceKind::Changed, |kind, block| {
             *kind = block.place.as_ref().map_or(*kind, |place| place.kind);
             Some((*kind, block))
         });
         let signs = kinds.flat_map(|(kind, block)| {
             block.lines.iter().flat_map(move |line| {
-                let signs: Vec<char> = match line {
-                    ReviewLine::Code { side, .. } => vec![side.sign()],
-                    ReviewLine::Fold { counted, .. } | ReviewLine::Same { counted, .. } => counted.iter().map(|(sign, ..)| *sign).collect(),
+                let signs: Vec<(char, &str, usize)> = match line {
+                    ReviewLine::Code { side, file, line, .. } => vec![(side.sign(), file, *line)],
+                    ReviewLine::Fold { counted, .. } | ReviewLine::Same { counted, .. } => {
+                        counted.iter().map(|(sign, file, line)| (*sign, file.as_str(), *line)).collect()
+                    }
                     _ => Vec::new(),
                 };
                 signs.into_iter().map(move |sign| (kind, sign))
             })
         });
-        signs.fold([0; 4], |mut sums, (kind, sign)| {
-            match (kind, sign) {
-                (PlaceKind::Added, '+') => sums[0] += 1,
-                (PlaceKind::Removed, '-') => sums[1] += 1,
-                (_, '-') => sums[2] += 1,
-                (_, '+') => sums[3] += 1,
-                _ => {}
-            }
-            sums
-        })
+        signs
+            .filter(|(_, (sign, file, line))| *sign != ' ' && include(*sign, file, *line))
+            .fold([0; 4], |mut sums, (kind, (sign, _, _))| {
+                match (kind, sign) {
+                    (PlaceKind::Added, '+') => sums[0] += 1,
+                    (PlaceKind::Removed, '-') => sums[1] += 1,
+                    (_, '-') => sums[2] += 1,
+                    (_, '+') => sums[3] += 1,
+                    _ => {}
+                }
+                sums
+            })
     }
 
     /// The count of the old and of the new lines in the counts of the head of the statement:

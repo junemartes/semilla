@@ -1,0 +1,3 @@
+step "Make the platform-specific dependencies conditional on Windows." {
+    file "Cargo.toml" changed "[dependencies]\n" => "[target.'cfg(windows)'.dependencies]\n"
+}

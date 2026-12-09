@@ -1,0 +1,5 @@
+step "Use a const initializer for the thread-local lock flag to avoid lazy initialization" {
+    file "src/lib.rs" {
+        replace { (static LOCK_HELD: Cell<bool> = Cell::new(false)) } => { (static LOCK_HELD: Cell<bool> = const { Cell::new(false) }) }
+    }
+}

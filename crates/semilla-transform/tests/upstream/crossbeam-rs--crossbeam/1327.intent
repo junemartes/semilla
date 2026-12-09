@@ -1,0 +1,12 @@
+step "Make readiness failures usable as standard errors and exercise their user-visible messages for immediate and timed selection." {
+    file "crossbeam-channel/src/err.rs" {
+        add impl { fmt::Display for TryReadyError }
+        add impl { error::Error for TryReadyError }
+        add impl { fmt::Display for ReadyTimeoutError }
+        add impl { error::Error for ReadyTimeoutError }
+    }
+    file "crossbeam-channel/tests/ready.rs" {
+        add { error::Error } after { cell::Cell }
+        add fn error_impls
+    }
+}

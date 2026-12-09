@@ -1,0 +1,6 @@
+step "Assert that reserving space preserves the initialized length in both allocation paths." {
+    file "src/bytes_mut.rs" {
+        replace { self.len = v.len() - off; $cap = v.capacity() - off; } => { $cap = v.capacity() - off; debug_assert_eq!(self.len, v.len() - off); }
+        replace { self.len = v.len(); $cap = v.capacity(); } => { $cap = v.capacity(); debug_assert_eq!(self.len, v.len()); }
+    }
+}

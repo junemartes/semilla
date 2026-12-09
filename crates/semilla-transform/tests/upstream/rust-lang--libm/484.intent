@@ -1,0 +1,3 @@
+step "Pin the benchmark harness's indicatif dependency to 0.17.9 so its progress style remains Sync." {
+    file "crates/libm-test/Cargo.toml" changed "indicatif = { version = \"0.17.9\", default-features = false }\n" => "# 0.17.10 made `ProgressStyle` non-`Sync`\nindicatif = { version = \"=0.17.9\", default-features = false }\n"
+}

@@ -169,14 +169,16 @@ impl Eval<'_> {
             ));
         };
         let (place, found) = self.moved_site(old, ctx)?;
+        let new = &self.trees.new[&file];
         let new_place = Place {
             new_file: file.clone(),
+            new: Some(Scope::of_range(new, lo, hi)),
             ..place.clone()
         };
         if !inner.is_empty() {
             let mut site_place = self.site_place(&place, &found.site);
             site_place.new_file.clone_from(&file);
-            site_place.new = self.new_src(&new_place).map(|src| Scope::of_range(src, lo, hi));
+            site_place.new = new_place.new;
             self.entries(inner, &[site_place]);
         }
         let lines = vec![
@@ -537,8 +539,18 @@ impl Eval<'_> {
         if let (Some(wrap), Some(first)) = (self.wraps.iter().find(|wrap| wrap.stmt == stmt), self.edits[i].parts.first_mut()) {
             *first = Part::Text(wrap.before.clone());
         }
-        let copy = self.edits[i].parts.iter().any(|part| matches!(part, Part::Copy(..)));
-        let filled = if copy { self.split_copy(i, &mine) } else { self.split((i, base), &mine) };
+        let copy = match self.edits[i].parts.as_slice() {
+            [Part::Import(id)] => self
+                .edits
+                .iter()
+                .position(|edit| edit.stmt == *id && matches!(edit.parts.last(), Some(Part::CopyOut))),
+            parts if parts.iter().any(|part| matches!(part, Part::Copy(..))) => Some(i),
+            _ => None,
+        };
+        let filled = match copy {
+            Some(source) => self.split_copy((i, source), &mine),
+            None => self.split((i, base), &mine),
+        };
         let holder = self.edits[i].stmt;
         let message = |slot: &&Slot| {
             format!(
@@ -617,9 +629,13 @@ impl Eval<'_> {
     /// Puts the import of each move into the copy of insert `i`: at the place in the old item
     /// where the new tree has the moved node among the copied nodes (after the name, which the
     /// copy writes). False when a place is not found.
-    fn split_copy(&mut self, i: usize, slots: &[&Slot]) -> bool {
-        let edit = self.edits[i].clone();
-        let (Some(origin), Some(Part::Copy(first, _)), Some(Part::Copy(after_name, end))) = (&edit.origin, edit.parts.first(), edit.parts.last())
+    fn split_copy(&mut self, (insert, source): (usize, usize), slots: &[&Slot]) -> bool {
+        let edit = &self.edits[source];
+        let Some(last) = edit.parts.iter().rposition(|part| matches!(part, Part::Copy(..))) else {
+            return false;
+        };
+        let (Some(origin), Some(Part::Copy(first, _)), Part::Copy(after_name, end)) =
+            (&self.edits[insert].origin, edit.parts.first(), &edit.parts[last])
         else {
             return false;
         };
@@ -648,8 +664,7 @@ impl Eval<'_> {
             (parts, *point)
         });
         parts.push(Part::Copy(at, *end));
-        let last = self.edits[i].parts.len() - 1;
-        self.edits[i].parts.splice(last..=last, parts);
+        self.edits[source].parts.splice(last..=last, parts);
         true
     }
 }

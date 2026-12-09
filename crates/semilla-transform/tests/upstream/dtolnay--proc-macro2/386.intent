@@ -1,0 +1,9 @@
+step "Let the proc-macro probe proceed on wasm32-unknown-emscripten while preserving the exclusion for other wasm32 targets." {
+    file "build.rs" {
+        in fn enable_use_proc_macro { replace { if target.contains("wasm32") {
+        return false;
+    } } => { if target.contains("wasm32") && target != "wasm32-unknown-emscripten" {
+        return false;
+    } } }
+    }
+}

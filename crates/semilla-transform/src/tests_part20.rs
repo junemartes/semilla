@@ -429,6 +429,15 @@ impl Drop for Disk {
 }
 
 #[test]
+fn literal_replacements_require_lossless_data_on_both_sides() {
+    let disk = Disk::new("literal-bytes", (&[], &[]));
+    std::fs::write(disk.root.join("old/data"), [0xff, b'A']).unwrap();
+    std::fs::write(disk.root.join("new/data"), [0xfe, b'B']).unwrap();
+    let (text, accepted) = disk.check(r#"file "data" changed "A" => "B""#);
+    assert!(!accepted && text.contains("UTF-8"), "{text}");
+}
+
+#[test]
 fn a_file_whose_mode_changes_needs_a_statement() {
     let disk = Disk::new("mode", (&[Entry::Plain("a.sh", "echo\n")], &[Entry::Executable("a.sh", "echo\n")]));
     let (text, accepted) = disk.check("");

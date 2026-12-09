@@ -1,0 +1,3 @@
+step "Skip already-published crate versions so an interrupted multi-crate release can resume." {
+    file "release.sh" changed "  publish \"${crate}\"\n  wait_until_available \"${crate}\" \"${VERSION}\"\n" => "  ONLINE_DATE=\"$(check_version_online \"${crate}\" \"${VERSION}\")\"\n  if [ -n \"${ONLINE_DATE}\" ]; then\n    echo \"Crate ${crate} is already published\"\n  else\n    publish \"${crate}\"\n    wait_until_available \"${crate}\" \"${VERSION}\"\n  fi\n"
+}

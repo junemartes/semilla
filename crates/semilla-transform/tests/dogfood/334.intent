@@ -54,6 +54,8 @@ step "A separator goes with its list element in the token origins: an old `,` wi
         add { let counted = … ; }
         in let own { add { && counted(*k) } after { *k < new.hi } }
     }
+    file "crates/semilla-transform/src/origins.rs" { in fn image { move { if comment { &units[i] } else { &toks[i] } } to fn image in file "crates/semilla-transform/src/origins.rs" } }
+    file "crates/semilla-transform/src/origins.rs" { in fn of { move { free.kept.iter() } to fn fill_images in file "crates/semilla-transform/src/trace.rs" } }
 }
 
 step "The written tokens of a `replace` and of a `rewrite` come from the match of the pattern: each site records the token ranges of its holes." {
@@ -140,16 +142,12 @@ step "One method `Pattern::side_text` writes a code text as a statement side: `$
     replace { (&old.tokens, x, true) } => { (&old.tokens, x) }
     replace { (&new.tokens, y, false) } => { (&new.tokens, y) }
     replace { (&old.tokens, top.0, true) } => { (&old.tokens, top.0) }
-    replace { (tokens, (el.lo, inside.range.0), true) } => { (tokens, (el.lo, inside.range.0)) }
-    replace { (tokens, (inside.range.1, el.hi), true) } => { (tokens, (inside.range.1, el.hi)) }
-    replace { (tokens, (el.lo, inside.range.0), false) } => { (tokens, (el.lo, inside.range.0)) }
-    replace { (tokens, (inside.range.1, el.hi), false) } => { (tokens, (inside.range.1, el.hi)) }
+    file "crates/semilla-transform/src/inside.rs" {
+        in fn kept_hole { rewrite { Finer::show(tokens, $range, true) } => { Finer::show(tokens, $range) } }
+        in fn around { rewrite { Finer::show(tokens, $range, false) } => { Finer::show(tokens, $range) } }
+    }
     replace { (&pairs.map.old[file].tokens, *old, true) } => { (&pairs.map.old[file].tokens, *old) }
-    replace { (tb, (blo, first), false) } => { (tb, (blo, first)) }
-    replace { (tb, (last, bhi), false) } => { (tb, (last, bhi)) }
-    replace { (tb, (blo, bhi), false) } => { (tb, (blo, bhi)) }
-    replace { (tb, (blo + size, bhi), false) } => { (tb, (blo + size, bhi)) }
-    replace { (tb, (blo, bhi - size), false) } => { (tb, (blo, bhi - size)) }
+    rewrite { (tb, $range, false) } => { (tb, $range) }
     replace { (tokens, (at, *klo), old) } => { (tokens, (at, *klo)) }
     replace { (tokens, (at, hi), old) } => { (tokens, (at, hi)) }
     rewrite { Finer::show(tokens, range(pat.syntax()), true) } => { Finer::show(tokens, range(pat.syntax())) }

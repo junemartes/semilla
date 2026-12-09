@@ -1,0 +1,5 @@
+step "Correct the number of array windows over k items to k − N + 1 when the input is long enough." {
+    file "src/lib.rs" {
+        doc fn array_windows
+    }
+}

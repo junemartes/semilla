@@ -1,0 +1,5 @@
+step "Watch build.rs by its package-relative name so remapped source paths do not change Cargo's rerun input" {
+    file "build.rs" {
+        in fn main { replace { (file!()) } => { ("build.rs") } }
+    }
+}

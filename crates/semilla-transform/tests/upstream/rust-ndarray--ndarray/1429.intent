@@ -1,0 +1,7 @@
+step "Ensure unique storage before exposing the last element mutably and exercise shared-array accessors." {
+    file "src/impl_methods.rs" {
+        in fn last_mut { add { self.ensure_unique(); } }
+        add { use defmac::defmac; }
+        add fn test_first_last
+    }
+}

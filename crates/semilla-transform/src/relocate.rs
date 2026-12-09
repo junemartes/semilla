@@ -296,7 +296,14 @@ impl Eval<'_> {
     pub(crate) fn copy(&mut self, id: usize, (from, name, inner): (&ScopeName, &ScopeName, &[Entry]), ctx: &[Place]) -> Result<Done, String> {
         let item = self.one_item(from, ctx)?;
         let to = name.name.as_str();
-        let file = [self.file_place(&item.file).ok_or("the old file of the item is not found")?];
+        let path = name
+            .within
+            .iter()
+            .find(|scope| scope.kind == "file")
+            .map_or(item.file.as_str(), |scope| scope.name.as_str());
+        let file = [self
+            .file_place(self.trees.old_path(path))
+            .ok_or_else(|| format!("no file \"{path}\" in the scope"))?];
         let ctx = if name.within.is_empty() { ctx } else { &file[..] };
         let (k, copy) = if name.within.is_empty() {
             self.new_item(name, ctx)?
@@ -310,11 +317,12 @@ impl Eval<'_> {
             self.old_scopes(place, name)
         };
         olds.iter().try_for_each(|scope| self.not_in_old(scope, name))?;
-        if place.file != item.file {
-            return Err("a copy to a different file is not built; write `add` with the new name".to_string());
-        }
         let new_src = self.new_src(place).ok_or("the new tree has no such file")?;
-        let point = self.place_of(place, new_src, (copy.lo, copy.hi))?;
+        let point = match self.place_of(place, new_src, (copy.lo, copy.hi)) {
+            Ok(point) => Some(point),
+            Err(_) if olds.is_empty() && name.within.iter().any(|scope| scope.kind != "file") => None,
+            Err(reason) => return Err(reason),
+        };
         let old = self.old_src(&item);
         let name_tok = (item.old.lo..item.old.hi)
             .find(|i| old.tokens.toks[*i].text == from.name.trim())
@@ -327,6 +335,7 @@ impl Eval<'_> {
         let inner_place = Place {
             old: item.old,
             new: Some(Scope { owned: true, ..copy }),
+            new_file: place.new_file.clone(),
             ..item.clone()
         };
         let file = item.file.clone();
@@ -344,13 +353,36 @@ impl Eval<'_> {
                 "an inner statement replaces the name of the copy, so its new side must write the new name `{to}`; or leave the name out of its site"
             ));
         }
-        let parts = if named {
+        let mut parts = if named || from.name == to {
             vec![Part::Copy(start, end)]
         } else {
             vec![Part::Copy(start, name_start), Part::Text(to.to_string()), Part::Copy(name_end, end)]
         };
-        let edit = Eval::insert(place, point, (parts, order, origin), id);
-        Ok((vec![edit], vec![point_line]))
+        let mut edits = Vec::new();
+        if item.file != place.file || point.is_none() {
+            parts.push(Part::CopyOut);
+            edits.push(Edit::whole(&item.file, (start, start), id, parts));
+            parts = vec![Part::Import(id)];
+        }
+        if let Some(point) = point {
+            edits.push(Eval::insert(place, point, (parts, order, origin), id));
+        } else {
+            // The parent has no old place. Its add imports the copied item at the new range.
+            self.slots.push(crate::into::Slot {
+                stmt: id,
+                file: place.new_file.clone(),
+                lo: copy.lo,
+                hi: copy.hi,
+                target: name
+                    .within
+                    .iter()
+                    .rev()
+                    .find(|scope| scope.kind != "file")
+                    .map_or_else(|| name.text(), ScopeName::text),
+                unplaced: None,
+            });
+        }
+        Ok((edits, vec![point_line]))
     }
 
     /// The edits of a copy of old list elements with no name: the copy goes to the anchor

@@ -1,0 +1,5 @@
+step "Expose the rendered diagnostic so Cargo can display the compiler's formatted message" {
+    file "src/diagnostics.rs" {
+        replace { rendered: Option<String> } => { pub rendered: Option<String> }
+    }
+}

@@ -5,8 +5,26 @@ You explain a change from an old tree to a new tree: for each node that changed,
 spike-transform inventory OLD_DIR NEW_DIR [FILE]   # what is not mapped yet
 spike-transform check     OLD_DIR NEW_DIR FILE     # exit 0 only when the mapping is complete and true
 spike-transform result|pairs|notes OLD_DIR NEW_DIR FILE  # the result text; the pairs and the measure; the quality notes (also after `check`): what a reviewer does not see
-spike-transform review    OLD_DIR NEW_DIR FILE     # each statement with its `//` comments and each line it changes (--full: no fold); a new Rust file: its outline, then each line
+spike-transform review    OLD_DIR NEW_DIR FILE     # each statement with its `//` comments and each line it changes (--full: each removed line too; --folded: large new code folds); a new Rust file: its outline, then each line
 ```
+
+Build the binary from the workspace root with
+`cargo build --locked -p semilla-transform --bin spike-transform`. It is in `target/debug/`.
+The commands above check the mapping without compiling the target project. `semilla step`
+uses this library and also builds and compares the compiled code.
+
+```sh
+spike-transform check --deny-warnings OLD_DIR NEW_DIR FILE
+spike-transform refine --trials 40 OLD_DIR NEW_DIR FILE OUT
+```
+
+`check` can prove a finer form for a `COARSE` answer. It does not try the hole converter or
+the better forms of quality notes and similarity warnings. `refine` tries finer forms,
+holes for kept code, shared rewrites, and moves that close warnings. It writes the forms that the check proves to
+OUT, or to FILE when OUT is omitted. Its default bound is 40 applies of the intent file over
+the whole run, not 40 seconds or 40 rounds. A started check finishes even at the bound.
+The final line counts forms written and candidates not tried. Run it again to continue,
+then read the intent and its review. A rejected candidate can be tried again on a later run.
 
 ## Write only what changes
 
@@ -18,7 +36,7 @@ The statements state exactly the diff, and no code that did not change:
 - A `…` of NEW is read from the new tree, with the docs and comments above the site, and takes no inner edit; a named run does: `replace { if c { $..b } } => { if !c { $..b } } add { z(); } after { a(); }`.
 - Comment lines and doc lines under a hole follow the same rule: `replace { x(); … g(1); } => { x(); … g(2); }` is a `HOLE:` when a comment between them changes; write it with its code: `replace { // One.⏎ g(1); } => { // Two.⏎ g(2); }` (⏎ is a line break).
 - An empty side names a whole thing, as `remove` does: `rewrite { g(…); } => { }` removes each site whole.
-- Written text that is equal on the two sides is explicit context, also between two changes: `replace { a(); b(1); c(); } => { a(); b(2); c(); }`.
+- Written text that is equal on the two sides is explicit context, also between two changes: `replace { a(); b(1); c(); } => { a(); b(2); c(); }`. Code that stays but goes to a new place inside the change is a named hole: `replace { let p = $j; } => { let p = match g { … None => ($j, None) }; }`; `refine` writes that form when the check accepts it.
 - A whole new or removed thing is named whole; a `…` in it abbreviates that thing: `add fn f`, `remove { let x = …; }`.
 - A thing that changes in place is a `replace` (or a `rename`), not a removal and an addition: a removed and an added thing in one place that are more than 50 % similar are refused with `SIMILAR:`.
 - An equal definition that one statement removes and a different one adds is a `move` (`COARSE` names it).
@@ -26,6 +44,7 @@ The statements state exactly the diff, and no code that did not change:
   `add fn parse_v2 unlike fn parse: "a new format; parse stays for the old one"` (also `unlike file "P"`, `unlike { first tokens }`).
   A confirmation with no warning of its statement is refused (`UNLIKE:`); an empty reason is an error. `check --deny-warnings` refuses each open warning.
   Put the confirmation at the statement under which the warning prints: the one that writes the code again or adds the thing, not the remover (unless the warning names the removed thing).
+  `refine` writes the `move` of a warning when the check accepts it (a node, a new `let`, code into an `add` with `$moved`).
   The clause ends its statement, after the anchor and after the inner block: `add { … } after { … } { move { … } to $a } unlike { … }: "…"`; before the anchor it is an error.
   Copy the name of a run from the warning: `unlike { assert ! ( v [ 0 … ] ) }: "…"`; a clause whose brackets do not pair is an error at its line, and the statement is checked with no confirmation.
 - `check` prints the `map:` line of a file whose result equals the new tree; an accepted file has `0 holes over a change`.
@@ -44,14 +63,16 @@ step "Why the change is made." {                 // a step holds statements for 
     remove fn old_name   remove variant A   remove field f in struct S   remove { b: u8 }   remove { let s = …; } keep comment   // a removed node with its docs, attributes, `,`; `keep comment`: the plain comment above it stays
     replace fn parse                             // the item is new code: read it in the new tree
     replace { OLD } => { NEW }                   // OLD fits exactly one site
+    replace { take($x) } => { both($x, $fallback) } { file "src/a.rs" { in fn old { move { default() } to $fallback } } }
     rewrite { $a.unwrap() } => { $a? }           // each site where OLD fits
-    rewrite { g(1) } => { g(2) } except in fn c, in let t  // each site, but not in these scopes (an item or a local scope)
+    rewrite { g(1) } => { g(2) } except in fn c, in let t  // each site, but not in these scopes; one edit at many sites is one `rewrite` (the note `one shape` prints it)
     rewrite { h(); } => { }                      // an empty NEW removes each site (an element with its `,`)
     rewrite { fn $f:ident($..p) } => { fn ${f}_impl($..p) }   // a new name made from a hole
     move { OLD } to after { ANCHOR } { inner statements }
     move { pub struct Gauge<T> … } to file "src/b.rs" { inner }   // at the place of its code in the new tree
     move fn g to impl { B } in file "src/b.rs"   wrap { a(); } => { if c { … } }   // a target with scopes; into new code (`move { S } to fn f`: into the block that a wrap or an `add` writes)
     copy fn new to new_with_hasher { inner statements }       // the old item stays; `to x in impl { B } { inner }`: the inner statements change the copy
+    copy fn lines in mod tests in file "src/a.rs" to lines in file "src/b.rs"   // keep the source and trace the new helper back to it
     copy { "a" => f(1) } { replace { "a" } => { "b" } }   copy { let a = …; a.go(); } to before { z(); } { … }   // no name: whole elements; after OLD or at the anchor
     move { let s = 0; for … } => { sum(v) } to fn sum in impl { S } after { fn a … } { inner }  // extract (also `in file "P"`)
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
@@ -70,8 +91,14 @@ step "Why the change is made." {                 // a step holds statements for 
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
 file "src/a.rs" => mod a { … }   mod a => file "src/a.rs" { … }   // a module file becomes `mod a { … }`, and back
 file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b"   // not Rust; each file under a/
+file "Cargo.toml" changed "edition = \"2018\"" => "edition = \"2021\""
+file "Cargo.toml" changed key "dependencies.ureq.features"
 file "run.sh" mode   // the mode changes: the executable bit, a file that becomes a link, a new link target
 ```
+
+For a literal file change, give the old and new text in a UTF-8 data file at the same path. The old text must occur exactly once. Applying the substitution must produce the whole new file. Include surrounding text to distinguish repeated values.
+
+For a change to one existing TOML value, write `changed key "package.edition"`. A dotted TOML key can select a value inside an inline table, such as `dependencies.ureq.features`. The checker reads the two values and substitutes only their source spans. Whitespace, comments, and sibling settings outside the value must stay identical. Use the literal form to add or remove a key.
 
 - A target, and an item of `add`, `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
   after its name: `fn s in impl { D for K } in file "src/b.rs"` (a target scope names the new tree; `add fn c in impl { B }`: the old impl).
@@ -147,3 +174,52 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 ## How to read `check`
 - `statement 6 … add: FALSE: the node of new line 40 is at a wrong place: …`; "no effect at": a site is gone. "fits N sites": add tokens or narrow the scope. "DIFFERS": the result is not the new tree.
   "the run is split at new line N": a new node lies inside the moved run there; move each part.
+
+## Conditions and shared bindings
+
+A `where` clause selects sites by the token text of a named hole in OLD. It follows NEW,
+comes before `except` and inner statements, and works on `replace` and `rewrite`:
+
+```text
+rewrite { super::$name } => { $name } where $name in { Names, Made }
+replace { $receiver.go(1) } => { $receiver.go(2) } where $receiver == { self.cache }
+rewrite { $receiver.go(1) } => { $receiver.go(2) } where $receiver != { self.cache }
+rewrite { $receiver.go(1) } => { $receiver.go(2) } where $receiver not in { a, b }
+```
+
+Join conditions with `and`. A value is literal Rust tokens, with no hole. Equality and
+inequality take one value in braces. Membership takes comma-separated values; a comma
+inside brackets belongs to its value (`where $range in { (a, b), (b, c) }`). Spaces and
+plain comments do not count in a value. A condition on a run `$..args` names it as `$args`.
+Every condition must name a hole in OLD. An empty set and a pattern with no selected site
+are errors. A `replace` still needs exactly one selected site. A `rewrite` still changes
+every selected site in its scope. The rest of the diff still needs statements.
+
+A condition does not turn a hole into changed code. For example,
+`rewrite { $name() } => { checked() } where $name in { read, write }` hides a removal in
+`$name` and is refused. Write the changed names explicitly in separate statements.
+
+A `bind` block shares the values of named holes from exactly one old-tree site:
+
+```text
+bind { let chosen = $key; } {
+    rewrite { cache.get($key) } => { cache.lookup($key) }
+    rewrite { cache.put($key, $value) } => { cache.insert($key, $value) }
+}
+```
+
+Each `$key` in an enclosed search must match the captured token text. Each local match
+keeps its own source range: a binding does not copy the code from the capture site.
+Other holes, such as `$value`, remain local to each statement. A shared hole on NEW must
+also have a local binding on OLD, as before. Bindings do not substitute item names,
+file paths, comments, or strings in the intent.
+
+The capture pattern can have a `where` clause. It must have a named hole and exactly one
+site, even when two sites have the same values. A bind does not narrow the search scope,
+make an edit, or cover any change. Its body must not be empty. Nested bindings can add
+names but cannot redeclare an outer name. The names stop at the end of their block.
+Statement order does not change their values: each capture reads the old tree.
+
+These are syntax bindings. Equal names do not prove equal symbol resolution. There are
+no control-flow, type, or mutation conditions. Use a binding when its relationship helps
+the reader; keep a literal name when the capture adds no useful information.

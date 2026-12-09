@@ -1,0 +1,4 @@
+step "Exercise find and replace-all with generated patterns, inputs and automaton settings in a new cargo-fuzz target." {
+    add file "fuzz/Cargo.toml"
+    add file "fuzz/fuzz_targets/fuzz_find.rs"
+}

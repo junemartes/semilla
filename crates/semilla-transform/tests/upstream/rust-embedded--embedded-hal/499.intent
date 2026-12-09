@@ -1,0 +1,17 @@
+step "Use the in-scope Debug and Error names consistently for SPI errors and standard I/O error conversion." {
+    file "embedded-hal/src/spi.rs" {
+        replace { : core::fmt::Debug } => { : Debug }
+    }
+    file "embedded-io/src/lib.rs" {
+        replace { core::fmt::Debug } => { fmt::Debug }
+        replace { impl crate::Error for std::io::Error {
+    fn kind(&self) -> crate::ErrorKind {
+        self.kind().into()
+    }
+} } => { impl Error for std::io::Error {
+    fn kind(&self) -> ErrorKind {
+        self.kind().into()
+    }
+} }
+    }
+}

@@ -1,0 +1,5 @@
+step "Use the merged doc_cfg feature when docs.rs builds the crate" {
+    file "src/lib.rs" {
+        replace { doc_auto_cfg } => { doc_cfg }
+    }
+}

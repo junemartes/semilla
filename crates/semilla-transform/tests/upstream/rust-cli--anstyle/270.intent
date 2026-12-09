@@ -1,0 +1,3 @@
+step "Install rustfmt on the stable toolchain used for coverage CI." {
+    file ".github/workflows/ci.yml" changed "      with:\n        toolchain: stable\n    - uses: Swatinem/rust-cache@v2\n    - name: Install cargo-tarpaulin\n" => "      with:\n        toolchain: stable\n        components: rustfmt\n    - uses: Swatinem/rust-cache@v2\n    - name: Install cargo-tarpaulin\n"
+}

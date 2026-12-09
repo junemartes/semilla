@@ -1,0 +1,8 @@
+step "Specify how empty chunks correspond to exhausted read and write capacity in the buffer traits." {
+    file "src/buf/buf_impl.rs" {
+        in trait Buf { doc fn chunk }
+    }
+    file "src/buf/buf_mut.rs" {
+        in trait BufMut { doc fn chunk_mut }
+    }
+}

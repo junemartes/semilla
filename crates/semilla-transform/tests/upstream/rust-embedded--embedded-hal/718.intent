@@ -1,0 +1,13 @@
+step "Convert a SPI device error into Infallible when neither the bus nor the chip-select operation can fail" {
+    file "embedded-hal-bus/src/spi/mod.rs" {
+        add { use core::convert::Infallible; }
+        add { impl From<DeviceError<Infallible, Infallible>> for Infallible {
+    fn from(value: DeviceError<Infallible, Infallible>) -> Self {
+        match value {
+            DeviceError::Spi(e) => e,
+            DeviceError::Cs(e) => e,
+        }
+    }
+} }
+    }
+}

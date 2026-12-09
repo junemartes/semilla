@@ -1,0 +1,23 @@
+step "Process SPFA relaxations in FIFO order for negative-cycle detection and adjust benchmark weights." {
+    file "benches/bellman_ford.rs" {
+        in fn bellman_ford_bench { replace { 1.0 } => { 0.5 } }
+    }
+    file "benches/spfa.rs" {
+        in fn spfa_bench { replace { 1.0 } => { 0.5 } }
+    }
+    file "src/algo/johnson.rs" {
+        add { use alloc::collections::VecDeque; }
+        in fn johnson_reweight { replace { let mut queue: Vec<G::NodeId> = Vec::with_capacity(node_bound); } => { let mut queue: VecDeque<G::NodeId> = VecDeque::with_capacity(node_bound); } }
+    }
+    file "src/algo/spfa.rs" {
+        add { use alloc::collections::VecDeque; }
+        in fn spfa { replace { let mut queue: Vec<G::NodeId> = Vec::with_capacity(graph.node_bound()); } => { let mut queue: VecDeque<G::NodeId> = VecDeque::with_capacity(graph.node_bound()); } }
+        in fn spfa { replace { queue.push(source) } => { queue.push_back(source) } }
+        in fn spfa_loop { replace { Vec<G::NodeId> } => { VecDeque<G::NodeId> } }
+        in fn spfa_loop { replace { queue.pop() } => { queue.pop_front() } }
+        in fn spfa_loop { replace { queue.push(j) } => { queue.push_back(j) } }
+    }
+    file "tests/spfa.rs" {
+        add fn spfa_no_neg_cycle
+    }
+}

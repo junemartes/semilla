@@ -2,8 +2,11 @@ step "Each entry of an intent file gets an answer: one walk visits each entry, a
     file "crates/semilla-transform/src/intent.rs" {
         in impl { Entry } {
             // `walk` visits each entry and the entries of its body or inner statements; `stmts` keeps only the statements.
-            move { for entry in entries { entry.stmts_of(out); } } => { Entry::walk(entries, &mut |entry| { if let Entry::Stmt(stmt) = entry { out.push(stmt); } }); } to fn walk in impl { Entry } {
+            move { for entry in entries { entry.stmts_of(out); } } => { } to fn walk in impl { Entry } {
                 add { visit(entry); } before { entry.stmts_of(out); }
+            }
+            add { Entry::walk(entries, &mut |entry| { if let Entry::Stmt(stmt) = entry { $..push } }); } {
+                in fn stmts_of { move { out.push(stmt); } to $push }
             }
             // The match of `stmts_of` goes into the loop of `walk`: it visits the entry, then walks its body or its inner statements.
             inline fn stmts_of into { entry.stmts_of(out); } {

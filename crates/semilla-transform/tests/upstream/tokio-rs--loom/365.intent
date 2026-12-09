@@ -1,0 +1,6 @@
+step "Adopt the 2021 edition and use TryInto from its prelude" {
+    file "Cargo.toml" changed key "package.edition"
+    file "src/rt/execution.rs" {
+        remove { use std::convert::TryInto; }
+    }
+}

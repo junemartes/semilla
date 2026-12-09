@@ -1,0 +1,8 @@
+step "Enable optional conversions to and from glam 0.25 using the existing conversion modules." {
+    file "CHANGELOG.md" changed
+    file "Cargo.toml" changed
+    file "src/third_party/glam/mod.rs" {
+        add mod v025
+    }
+    add file "src/third_party/glam/v025/mod.rs"
+}

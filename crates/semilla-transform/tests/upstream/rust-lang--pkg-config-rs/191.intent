@@ -1,0 +1,12 @@
+step "Raise the minimum to Rust 1.63 and the edition to 2021 so tests can use a static mutex directly. Drop lazy_static and the special minimum-version lockfile." {
+    file ".github/workflows/ci.yml" changed "          - 1.31.0\n          - stable\n          - beta\n          - nightly\n    steps:\n    - uses: actions/checkout@v4\n    - uses: dtolnay/rust-toolchain@master\n      with:\n        toolchain: ${{ matrix.rust }}\n    - name: Use MSRV Cargo.lock\n      run: cp Cargo.lock.msrv Cargo.lock\n      if: matrix.rust == '1.31.0'\n" => "          - 1.63.0\n          - stable\n          - beta\n          - nightly\n    steps:\n    - uses: actions/checkout@v4\n    - uses: dtolnay/rust-toolchain@master\n      with:\n        toolchain: ${{ matrix.rust }}\n"
+    remove file "Cargo.lock.msrv"
+    file "Cargo.toml" changed "rust-version = \"1.31\"\nedition = \"2018\"\n\n[dev-dependencies]\nlazy_static = \"1\"\n" => "rust-version = \"1.63\"\nedition = \"2021\"\n"
+    file "README.md" changed
+    file "tests/test.rs" {
+        remove { use lazy_static::lazy_static; }
+        replace { lazy_static! {
+    static ref LOCK: Mutex<()> = Mutex::new(());
+} } => { static LOCK: Mutex<()> = Mutex::new(()); }
+    }
+}

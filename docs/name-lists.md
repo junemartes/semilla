@@ -6,7 +6,10 @@ The kinds of a reason:
 
 - `language`: a fact of the Rust language (keywords, tokens, built-in attributes, the prelude).
 - `tool`: a fact of a tool (cargo, git, rustc, rustdoc, the model of the check, the own data and options of Semilla). An allow list whose missing name gives the safe result is here too.
-- `default mode`: an approximation of the default mode, which has no data of the compiler. The reason names the rule of the compiled mode.
+- `default mode`: the historical registry label for a source approximation. There is no
+  compiler-free step mode now: each step builds both trees. Rows with this label identify
+  remaining source helpers; their reasons name the compiler-backed rule. The label stays
+  part of the registry format checked by `tests/names.rs`.
 
 The decisions of batch 10n for each list of the audit are in design 65.3 and 65.4. Batch 11b (design 70) removed `STD_FACADE`: the trait reference of the compiler identifies an impl (R70.2-1, part d).
 
@@ -63,7 +66,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/files.rs` | `fn dependency "dependencies"` | tool | the dependency tables of cargo |
 | `crates/semilla-verify/src/files.rs` | `fn is_inert_file "md"` | default mode | the kinds of files that no tool reads to build or to test (docs, texts, images), unless the code reads the file (R65.3-4, a scan of the text); the compiled mode: the files that the compiler reads (R63.9-6, R65.1-2) |
 | `crates/semilla-verify/src/files.rs` | `fn is_set_array "workspace.members"` | tool | the array keys of cargo whose order has no meaning |
-| `crates/semilla-verify/src/lib.rs` | `fn verify_core "no-io"` | tool | the names of the claim operations of Semilla (its own options) |
+| `crates/semilla-verify/src/coreclaims.rs` | `fn properties "no-io"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla-verify/src/linediff.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
 | `crates/semilla-verify/src/opaque.rs` | `const DOC_FEATURES` | tool | the features of the compiler that change only the documentation |
 | `crates/semilla-verify/src/opaque.rs` | `const NUMERIC` | language | the numeric types of the Rust language |
@@ -117,7 +120,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/renames.rs` | `const VALUES` | language | the kinds of a Rust value (`fn`, method, `const`, `static`, `let`) |
 | `crates/semilla-transform/src/source.rs` | `fn end_commas ")"` | language | the close delimiters of Rust, before which a `,` ends a list |
 | `crates/semilla-transform/src/setcompare.rs` | `const ANSWERS` | tool | the keys of the counts of the answers in a result line of a set (its own data: the runner of the same crate writes them) |
-| `crates/semilla-transform/src/setcompare.rs` | `const PROPERTIES` | tool | the keys of the properties in a result line of a set (its own data: the runner of the same crate writes them) |
+| `crates/semilla-transform/src/set.rs` | `const PROPERTIES` | tool | the keys of the properties in a result line of a set (its own data: the runner of the same crate writes them) |
 | `crates/semilla-transform/src/similar.rs` | `const CLASSES` | tool | the names of the three classes of the candidates of the similarity of a whole thing (its own data: the measure of the same crate gives the classes in this order) |
 | `crates/semilla-transform/src/tests_review2.rs` | `const NAMES` | tool | test data: the text of a Rust file in a test of the review view, not a list of the code |
 | `crates/semilla-transform/src/tests_part44c.rs` | `const DOLLARS` | tool | test data: Rust code with a `$` in each token kind that can hold one (a literal, a macro input, a doc comment), not a list of the code |

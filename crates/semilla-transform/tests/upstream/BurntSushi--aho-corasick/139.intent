@@ -1,0 +1,8 @@
+step "Compile the AArch64 Teddy vector backend only on little-endian targets with NEON support." {
+    file "src/packed/teddy/builder.rs" {
+        rewrite { target_arch = "aarch64" } => { all(target_arch = "aarch64", target_feature = "neon", target_endian = "little") }
+    }
+    file "src/packed/vector.rs" {
+        rewrite { #[cfg(target_arch = "aarch64")] } => { #[cfg(all(target_arch = "aarch64", target_feature = "neon", target_endian = "little"))] }
+    }
+}

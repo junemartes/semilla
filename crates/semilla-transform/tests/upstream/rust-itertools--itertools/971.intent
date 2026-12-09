@@ -1,0 +1,5 @@
+step "Accept unsized lookup values in Itertools::contains so iterators of owned strings can be searched with str." {
+    file "src/lib.rs" {
+        in fn contains { replace { : PartialEq } => { : PartialEq + ?Sized } }
+    }
+}

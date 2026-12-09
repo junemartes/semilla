@@ -1,0 +1,5 @@
+step "Check the portable 16-byte minimum alignment and spacing in the CachePadded example so it also works on m68k." {
+    file "crossbeam-utils/src/cache_padded.rs" {
+        doc struct CachePadded
+    }
+}

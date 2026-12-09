@@ -1,0 +1,4 @@
+step "Set Rust 1.79 as the package's minimum compiler and check that version in CI." {
+    file ".github/workflows/check.yml" changed "        msrv: [\"1.70.0\"] # 2021 edition requires 1.56\n" => "        msrv: [\"1.79.0\"] # Don't forget to update the `rust-version` in Cargo.toml as well\n"
+    file "Cargo.toml" changed "rust-version = \"1.70.0\"\n" => "rust-version = \"1.79.0\"\n"
+}

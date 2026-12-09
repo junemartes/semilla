@@ -1,0 +1,5 @@
+step "Set the latch with sequential consistency so the swap participates in the same order as the other latch transitions." {
+    file "rayon-core/src/latch.rs" {
+        replace { (*this).state.swap(SET, Ordering::AcqRel) } => { (*this).state.swap(SET, Ordering::SeqCst) }
+    }
+}

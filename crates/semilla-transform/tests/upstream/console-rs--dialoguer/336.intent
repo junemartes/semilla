@@ -1,0 +1,9 @@
+step "Apply the active style to a selected fuzzy match even when match highlighting is disabled." {
+    file "src/theme/colorful.rs" {
+        in impl { Theme for ColorfulTheme } { in fn format_fuzzy_select_prompt_item { replace { write!(f, "{}", text) } => { if active {
+            write!(f, "{}", self.active_item_style.apply_to(text))
+        } else {
+            write!(f, "{}", text)
+        } } } }
+    }
+}

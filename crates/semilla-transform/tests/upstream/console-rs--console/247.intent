@@ -1,0 +1,5 @@
+step "Use the Unix terminal size fields directly since row and column counts already have type u16." {
+    file "src/unix_term.rs" {
+        in fn terminal_size { replace { (winsize.ws_row as u16, winsize.ws_col as u16) } => { (winsize.ws_row, winsize.ws_col) } }
+    }
+}

@@ -1,0 +1,6 @@
+step "Saturate local-time transition boundaries when applying offsets near the limits of an i64 timestamp." {
+    file "src/offset/local/tz_info/timezone.rs" {
+        in fn find_local_time_type_from_local { rewrite { transition.unix_leap_time + i64::from($offset) } => { transition.unix_leap_time.saturating_add(i64::from($offset)) } }
+        add fn test_find_local_time_type_from_local_overflow
+    }
+}

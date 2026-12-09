@@ -1,0 +1,9 @@
+step "Extract thread-counter fields without redundant casts and clone the Copy wrapper by dereferencing it." {
+    file "rayon-core/src/sleep/counters.rs" {
+        in fn select_thread { replace { ((word >> shift) as usize) } => { (word >> shift) } }
+        in fn select_jec { replace { (word >> JEC_SHIFT) as usize } => { word >> JEC_SHIFT } }
+    }
+    file "src/lib.rs" {
+        in fn clone { replace { Self(self.0) } => { *self } }
+    }
+}

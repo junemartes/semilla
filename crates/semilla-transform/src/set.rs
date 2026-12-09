@@ -140,17 +140,8 @@ struct Counts {
 /// the result line.
 pub(crate) struct Properties([(&'static str, bool); 7]);
 
-/// The names of the properties in the order of the result line, each one with true when a row
-/// passes only if it holds.
-const PROPERTIES: [(&str, bool); 7] = [
-    ("named", true),
-    ("origins", true),
-    ("nodes", false),
-    ("lines", false),
-    ("view-statements", false),
-    ("view-places", true),
-    ("map-full", true),
-];
+/// The required properties in the order of the result line.
+pub(crate) const PROPERTIES: [&str; 7] = ["named", "origins", "nodes", "lines", "view-statements", "view-places", "map-full"];
 
 /// The hash FNV-1a with 64 bits. Its definition is fixed, so a digest stays the same across
 /// Rust releases and machines.
@@ -438,6 +429,16 @@ impl RowCheck<'_> {
                 || "the check gives no origin properties: the file has no node map".to_string(),
                 |origins| format!("an origin property fails: {}", origins.line()),
             ),
+            "nodes" => verdict
+                .node_map()
+                .and_then(|map| map.one_to_one().err())
+                .unwrap_or_else(|| "the check gives no node map".to_string()),
+            "lines" | "view-statements" => verdict
+                .view_lines()
+                .map_or_else(|| "the check gives no view lines".to_string(), |view| view.text()),
+            "view-places" => verdict
+                .view_places()
+                .map_or_else(|| "the check gives no view places".to_string(), |places| places.text()),
             _ => verdict.map_count().map_or_else(
                 || "the check gives no full map".to_string(),
                 |map| format!("the full map is not full: {}", map.line()),
@@ -505,13 +506,12 @@ impl Properties {
     /// The properties with these values, in the order of the result line.
     pub(crate) fn from_holds(holds: [bool; 7]) -> Properties {
         let mut values = holds.into_iter();
-        Properties(PROPERTIES.map(|(name, _)| (name, values.next().unwrap_or_default())))
+        Properties(PROPERTIES.map(|name| (name, values.next().unwrap_or_default())))
     }
 
     /// The first property that a pass needs and that does not hold.
     pub(crate) fn failure(&self) -> Option<&'static str> {
-        let mut needed = PROPERTIES.iter().zip(&self.0);
-        needed.find(|((_, needs), (_, holds))| *needs && !holds).map(|(_, (name, _))| *name)
+        self.0.iter().find(|(_, holds)| !holds).map(|(name, _)| *name)
     }
 
     /// True for a pair that is not kept and that no statement writes, removes, or carries.

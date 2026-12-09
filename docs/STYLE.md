@@ -56,9 +56,9 @@ instruction per sentence.
 
 `just style` runs, for the whole workspace:
 
-1. `cargo clippy --all-targets -- -D warnings -W clippy::pedantic -D unreachable_pub`
+1. `cargo clippy --workspace --all-targets --locked -- -D warnings -W clippy::pedantic -D unreachable_pub`
    (R11, R8, and R2 through `too_many_lines` at the threshold in `clippy.toml`)
-2. `cargo fmt --check`, with `max_width = 150` from `rustfmt.toml`
+2. `cargo fmt --all -- --check`, with `max_width = 150` from `rustfmt.toml`
 3. A grep that fails on `debug_assert!`, `.max(1)`, `dyn`, and
    `allow(clippy::too_many_arguments)` in production code (R9, R13, R6, R11)
 
@@ -73,13 +73,10 @@ A finding whose text changes is new: correct a finding when you change its code.
 
 ## Status
 
-The tree of `main` does not pass the mechanical checks yet. The measure of 2026-11-29:
-4,496 lint warnings and 8,342 format differences. The `style` job of the CI workflow is red
-until the style pass of the full tree is complete; it prints the count of the open findings
-in each run. The `test` job, the `cases` jobs, and the `style-new` job are the check for a
-merge until then.
+The full tree passes the mechanical checks. The `style` job enforces them on each pull
+request and each push to `main`. The `test` job, all four `cases` jobs, `style`, and
+`style-new` must be green before a merge.
 
-Each rule applies to each new change now. Do not add a finding. The `style-new` job of the
-CI workflow checks this: it lists the open findings of the tree and of its parent, and it
-fails when the tree has a finding more times than the parent. When a change adds code to a
-file over the R3 limit, put the new code in a sibling module where the split is clean.
+Each rule applies to each change. The `style-new` job also compares the findings of the
+new tree with its parent and rejects any increase. When a change adds code to a file over
+the R3 limit, put the new code in a sibling module where the split is clean.

@@ -1,0 +1,5 @@
+step "Preserve invisible token groups as complete expressions in error-format arguments." {
+    file "impl/src/attr.rs" {
+        add { if input.peek(token::Group) { let group: TokenTree = input.parse()?; tokens.push(group); begin_expr = false; continue; } }
+    }
+}

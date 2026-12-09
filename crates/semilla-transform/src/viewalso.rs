@@ -101,6 +101,13 @@ impl View<'_> {
     /// of its signed lines.
     fn shown_counts(&mut self) {
         let statements = self.out.data.steps.iter().flat_map(|step| &step.statements);
+        // A shared line appears in each owner's count and once in the review header.
+        let mut seen = BTreeSet::new();
+        let unique = statements
+            .clone()
+            .map(|stmt| stmt.count_lines(|sign, file, line| seen.insert((sign, file, line))));
+        let [new, removed, old, changed_new] = unique.fold([0; 4], |sum, lines| std::array::from_fn(|i| sum[i] + lines[i]));
+        (self.counts.new, self.counts.removed, self.counts.changed) = (new, removed, (old, changed_new));
         let shown = statements.map(|stmt| (stmt.number, stmt.shown_lines()));
         let sums = shown.fold(BTreeMap::new(), |mut sums: BTreeMap<usize, [usize; 4]>, (number, lines)| {
             let sum = sums.entry(number).or_default();

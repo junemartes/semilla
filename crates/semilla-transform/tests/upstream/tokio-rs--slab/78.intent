@@ -1,0 +1,6 @@
+step "Report missing documentation, Debug implementations and unreachable test exports as warnings, allowing downstream warning policy to apply." {
+    file "src/lib.rs" {
+        replace { #![deny(warnings, missing_docs, missing_debug_implementations)] } => { #![warn(missing_docs, missing_debug_implementations)] }
+        replace { #![cfg_attr(test, deny(warnings, unreachable_pub))] } => { #![cfg_attr(test, warn(unreachable_pub))] }
+    }
+}

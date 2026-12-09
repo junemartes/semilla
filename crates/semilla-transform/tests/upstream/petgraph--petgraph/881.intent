@@ -1,0 +1,30 @@
+step "Use the standard enumerate adaptor throughout graph mapping, preserving the distinction between borrowed and consumed nodes and edges." {
+    file "src/graph_impl/mod.rs" {
+        remove { use crate::util::enumerate; }
+        in fn map { replace { enumerate(&self.nodes) } => { self.nodes.iter().enumerate() } }
+        in fn map { replace { enumerate(&self.edges) } => { self.edges.iter().enumerate() } }
+        in fn map_owned { replace { enumerate(self.nodes) } => { self.nodes.into_iter().enumerate() } }
+        in fn map_owned { replace { enumerate(self.edges) } => { self.edges.into_iter().enumerate() } }
+        in fn filter_map { replace { enumerate(&self.nodes) } => { self.nodes.iter().enumerate() } }
+        in fn filter_map { replace { enumerate(&self.edges) } => { self.edges.iter().enumerate() } }
+        in fn filter_map_owned { replace { enumerate(self.nodes) } => { self.nodes.into_iter().enumerate() } }
+        in fn filter_map_owned { replace { enumerate(self.edges) } => { self.edges.into_iter().enumerate() } }
+        in fn link_edges { replace { enumerate(&mut self.edges) } => { self.edges.iter_mut().enumerate() } }
+    }
+    file "src/graph_impl/stable_graph/mod.rs" {
+        remove { use crate::util::enumerate; }
+        in fn node_indices { replace { enumerate(self.raw_nodes()) } => { self.raw_nodes().iter().enumerate() } }
+        in fn edge_indices { replace { enumerate(self.raw_edges()) } => { self.raw_edges().iter().enumerate() } }
+        in fn filter_map { replace { enumerate(self.raw_nodes()) } => { self.raw_nodes().iter().enumerate() } }
+        in fn filter_map { replace { enumerate(self.raw_edges()) } => { self.raw_edges().iter().enumerate() } }
+        in fn filter_map_owned { replace { enumerate(nodes) } => { nodes.into_iter().enumerate() } }
+        in fn filter_map_owned { replace { enumerate(edges) } => { edges.into_iter().enumerate() } }
+        in fn link_edges { replace { enumerate(&mut self.g.edges) } => { self.g.edges.iter_mut().enumerate() } }
+        in fn from { replace { enumerate(graph.g.nodes) } => { graph.g.nodes.into_iter().enumerate() } }
+        in fn node_references { replace { enumerate(self.raw_nodes()) } => { self.raw_nodes().iter().enumerate() } }
+    }
+    file "src/lib.rs" {
+        remove mod util
+    }
+    remove file "src/util.rs"
+}

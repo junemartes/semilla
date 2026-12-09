@@ -44,7 +44,7 @@ impl Review<'_> {
     /// The line of an entry in the intent file.
     fn entry_line(entry: &Entry) -> Option<usize> {
         match entry {
-            Entry::Files { line, .. } | Entry::In { line, .. } | Entry::Error { line, .. } => Some(*line),
+            Entry::Bind { line, .. } | Entry::Files { line, .. } | Entry::In { line, .. } | Entry::Error { line, .. } => Some(*line),
             Entry::Stmt(stmt) => Some(stmt.line),
             Entry::Step { .. } => None,
         }

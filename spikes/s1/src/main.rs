@@ -3,7 +3,7 @@
 //!
 //! Each case in `spikes/s1/cases/<name>/` has a `before.rs`, an `after.rs`, and a `case.toml`.
 //! The harness runs the MIR driver on both files at the driver levels (n0, n2, n3), and compares
-//! the bodies with `semilla_normal::compare`, which tries N0, N1, N2, N3, and N4 in order.
+//! the bodies with `semilla_normal::compare`, which tries N0, N1, N2, and N3 in order.
 //!
 //! - A **neutral** case passes ("proved") if all bodies are equal at some level.
 //! - A **changed** case (a negative control) passes ("ok") only if a body stays different at all
@@ -24,7 +24,7 @@ use semilla_normal::{BodyComparison, BodyRecord, BodyStatus, Levels};
 
 /// The levels of the driver.
 const DRIVER_LEVELS: [&str; 3] = ["n0", "n2", "n3"];
-/// The levels of the ladder, in order.
+/// The output columns, including the historical N4 column.
 const LADDER: [&str; 5] = ["n0", "n1", "n2", "n3", "n4"];
 
 #[derive(serde::Deserialize)]
@@ -154,7 +154,7 @@ fn cell(results: &[BodyComparison], level: &str) -> String {
     }
 }
 
-/// The highest level that the proof needs, with the N4 rules.
+/// The highest level and substitution that the proof needs.
 fn proved_at(results: &[BodyComparison]) -> String {
     let mut highest: Option<(&str, &[String])> = None;
     for result in results {

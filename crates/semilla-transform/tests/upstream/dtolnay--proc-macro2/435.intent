@@ -1,0 +1,9 @@
+step "Suppress the dead-code lint on the Rc marker field and update the expected diagnostic location." {
+    file "src/marker.rs" {
+        replace { (Rc<()>) } => { (
+    #[allow(dead_code)] // https://github.com/rust-lang/rust/issues/119645
+    Rc<()>,
+) }
+    }
+    file "tests/ui/test-not-send.stderr" changed "  | pub(crate) struct ProcMacroAutoTraits(Rc<()>);\n" => "  | pub(crate) struct ProcMacroAutoTraits(\n"
+}

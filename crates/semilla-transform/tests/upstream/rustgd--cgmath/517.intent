@@ -1,0 +1,5 @@
+step "Constrain Rotation3's Scalar associated type to f32 in the axis-angle benchmark." {
+    file "benches/construction.rs" {
+        in fn bench_from_axis_angle { replace { Rotation3<f32> } => { Rotation3<Scalar = f32> } }
+    }
+}

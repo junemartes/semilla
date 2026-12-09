@@ -97,8 +97,8 @@ step "The oracle, the store, and the driver keep no list of the expanded items a
             remove { public: false, owner: String::new() }
             replace { Some((crate::pretty::ty(&value.self_ty).unwrap_or_else(|cause| crate::pretty::not_known(&cause)), &value.items,)) } => { Some(&value.items) }
             replace { Some((value.ident.to_string(), &value.items)) } => { Some(&value.items) }
-            remove { if let Some((owner, list)) = assoc {
-                for inner in list.iter().filter(|inner| inner.span.from_expansion()) {
+            replace { if let Some((owner, list)) = assoc {
+                for inner in list.iter().filter($from_expansion) {
                     let Some((file, line, col)) = place(tcx, inner.span) else { continue };
                     let text = crate::pretty::assoc_item(inner).unwrap_or_else(|cause| crate::pretty::not_known(&cause));
                     out.push((
@@ -116,8 +116,7 @@ step "The oracle, the store, and the driver keep no list of the expanded items a
                         },
                     ));
                 }
-            } }
-            add { let made = assoc.into_iter().flatten().filter(|inner| inner.span.from_expansion());
+            } } => { let made = assoc.into_iter().flatten().filter($from_expansion);
             out.extend(made.filter_map(|inner| {
                 let (file, line, col) = place(tcx, inner.span)?;
                 Some((
@@ -129,7 +128,7 @@ step "The oracle, the store, and the driver keep no list of the expanded items a
                         test: false,
                     },
                 ))
-            })); } after { let assoc = match … ; }
+            })); }
             replace { if let Some((name, inner)) = inner {
                 let path = if module.is_empty() { name } else { format!("{module}::{name}") };
                 walk(tcx, def_id, inner, &path, out);
@@ -208,10 +207,7 @@ step "A fact has no symbol links (`through`), because only the edit list made th
         in fn entry { remove { through: &[&str] } remove { through: through.iter() … .collect() } }
         replace { ("f1", Compare::CodeDifferent, &["depot::Tool::a"]) } => { ("f1", Compare::CodeDifferent) }
         rewrite { entry("f2", Compare::CodeDifferent, &[]) } => { entry("f2", Compare::CodeDifferent) }
-        replace { ("f3", Compare::CodeDifferent, &[]) } => { ("f3", Compare::CodeDifferent) }
-        replace { ("f4", Compare::NoCode, &[]) } => { ("f4", Compare::NoCode) }
-        replace { ("f1", Compare::CodeEqual, &[]) } => { ("f1", Compare::CodeEqual) }
-        replace { ("f3", Compare::NoCode, &[]) } => { ("f3", Compare::NoCode) }
+        rewrite { ($name, $kind, &[]) } => { ($name, $kind) }
         in fn an_indirect_difference_names_the_entries_of_the_items_that_it_uses_and_never_an_entry_with_no_code {
             add { changed: vec![changed(Some("depot::Tool::a"), Some("depot::Tool::a"))] … uses: [["depot::Tool::a".to_string()].into(), ["depot::Tool::a".to_string()].into()] } after { facts: … }
             add { check.changed.clear(); } after { check.facts.remove(0); }
@@ -304,18 +300,10 @@ step "The flow report has no `equivalence:` lines, so the rules that read them (
         remove fn kept_text
         in fn note {
             remove { let line = outcome … ; }
-            comment "[R123-8] A `use` line that gives the same names" => "// The step has no compare of the body that holds a node (no `equivalence:` line). So a\n// `use` line that gives the same names (R123-8) and a node that owns no MIR element have\n// no note."
-            in stmt { if fact.check.starts_with(imports::SAME_NAMES) } {
-                wrap { fact.check.starts_with(imports::SAME_NAMES) } => { … || fact.check.contains(OWN_CODE_WORDS) }
-                replace { return line.map(|line| {
-                    (
-                        Compare::NoCode,
-                        format!(
-                            "no code: the line gives the same names in the two versions, so the compare of `{item}` ({line}) has another cause ({})",
-                            imports::RULE_IMPORT_NAMES
-                        ),
-                    )
-                }) } => { return None }
+            remove { if fact.check.starts_with(imports::SAME_NAMES) { … } }
+            add { if $same || $own { return None; } } {
+                move { fact.check.starts_with(imports::SAME_NAMES) } to $same
+                move { fact.check.contains(OWN_CODE_WORDS) } to $own
             }
             remove { if fact.check.contains(OWN_CODE_WORDS) { … } … if let Some(line) = line.filter(|line| !pair && changes(line)) { … } }
         }
@@ -459,7 +447,7 @@ step "The claim checkers that wait for the edits of the step explain no edit, an
         doc fn check_rename_local
         in fn check_rename_local {
             remove { let before = …; … outcome.after = Some(to.to_string()); }
-            replace { outcome } => { Outcome::new(ClaimStatus::Empty) }
+            replace { outcome } => { Outcome::new(ClaimStatus::Empty) } unlike { Outcome : : new ( ClaimStatus … ) }: "A local rename with valid bindings returns an empty outcome here. The old check returned the default for a different claim."
         }
         remove fn check_across
         doc fn check_rewrite

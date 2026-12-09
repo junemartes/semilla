@@ -1,0 +1,3 @@
+step "Remove the CI workflow's unused permission to write through the Actions API." {
+    file ".github/workflows/ci.yml" changed "  actions: write\n" => ""
+}

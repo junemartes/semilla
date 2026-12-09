@@ -1,15 +1,10 @@
-//! The check of the granularity: a statement that pairs elements that did not change is
-//! coarse, and the file is not accepted.
+//! Checks coarse mappings and gathers hole and similarity answers.
 //!
-//! The rule, from the tokens only: a unit of one statement (the old elements that it removes
-//! and the new elements that it makes under one pair of parents) is coarse when an old element
-//! and a new element of it have equal tokens. A unit of one element with one element of the
-//! same kind is no unit of its own: its children are paired the same way, so a `replace fn x`
-//! whose bodies share a statement is coarse. An item that one statement removes and a
-//! different statement adds with equal tokens is coarse too: it is a move. The message names
-//! the equal elements and shows a finer form, and the tool checks that form on the trees. A
-//! unit of a rule that needs a finer form (`slots.rs`, `inside.rs`) makes its statement coarse
-//! only when the check accepts a finer form in its place; else it is a note.
+//! An equal definition removed by one statement and added by another must be stated as a
+//! move. The checker can prove a finer form for such a coarse answer. Equal text written on
+//! both sides of a replacement is explicit context; it does not itself make the form coarse.
+//! Holes must carry code that stays. The hole converter and the better forms of quality
+//! notes and similarity warnings are tried by refinement, not by an ordinary check.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,6 +48,9 @@ pub(crate) struct Checked {
     pub(crate) converted: Vec<crate::convert::Converted>,
     /// The warnings of the similarity, when the result equals the new tree.
     pub(crate) warnings: Vec<crate::Warning>,
+    /// The trial form of each statement that writes code that stays, with no trial (see
+    /// [`crate::keptforms`]).
+    pub(crate) kept: Vec<crate::keptforms::Kept>,
 }
 
 /// The answers of the granularity rule: the coarse messages and the notes by statement, the
@@ -100,8 +98,9 @@ pub(crate) enum Forms {
     /// The check of [`Forms::Check`] where each open warning refuses the file (as `-D
     /// warnings` of the Rust compiler).
     Deny,
-    /// `refine`: the converted forms, with the trials of the converter until the time.
-    Refine(std::time::Instant),
+    /// `refine`: the converted forms. No trial of the converter starts after the time, when it
+    /// has one, or after the count of applies.
+    Refine(Option<std::time::Instant>, usize),
     /// A later round of `refine`: no converted form.
     Rounds,
 }
@@ -120,6 +119,7 @@ impl Checker<'_> {
         let mut holes = self.hole_answers(&checked, forms);
         checked.map = holes.map;
         checked.converted = std::mem::take(&mut holes.converted);
+        checked.kept = std::mem::take(&mut holes.kept);
         let warned = self.warned(&checked, forms);
         holes.refused.extend(warned.wrong);
         checked.warnings = warned.warnings;
@@ -241,6 +241,7 @@ impl Checker<'_> {
             map: None,
             converted: Vec::new(),
             warnings: Vec::new(),
+            kept: Vec::new(),
         };
         (checked, outcome)
     }
@@ -285,8 +286,10 @@ impl Checker<'_> {
             .chain(self.new.texts.keys())
             .filter(|path| crate::check::FileDiff::of(path, result.get(*path), self.new.texts.get(*path)).is_some())
             .collect();
-        let keep = |texts: &BTreeMap<String, String>, old: bool| Files {
-            texts: texts
+        let keep = |files: &Files, old: bool| Files {
+            non_utf8: files.non_utf8.clone(),
+            texts: files
+                .texts
                 .iter()
                 .filter(|(path, _)| {
                     let to = if old { outcome.renames.get(*path).unwrap_or(path) } else { path };
@@ -296,7 +299,7 @@ impl Checker<'_> {
                 .collect(),
             modes: BTreeMap::new(),
         };
-        (keep(&self.old.texts, true), keep(&self.new.texts, false))
+        (keep(self.old, true), keep(self.new, false))
     }
 
     /// The answers of each true statement with a coarse unit: one message for each unit. A unit

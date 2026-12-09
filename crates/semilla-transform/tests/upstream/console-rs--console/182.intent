@@ -1,0 +1,5 @@
+step "Decode a Windows tab character as the dedicated Tab key when reading a single key." {
+    file "src/windows_term/mod.rs" {
+        in fn read_single_key { wrap { if c == '\x08' { … } else if c == '\x1B' { … } else { … } } => { if c == '\t' { Ok(Key::Tab) } else … } }
+    }
+}

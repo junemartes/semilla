@@ -1,0 +1,15 @@
+step "Consume the first Unicode scalar before parsing a sign so invalid multibyte signs return an error." {
+    file "src/lib.rs" {
+        replace { {
+                    src.chars().nth(0).map(|ch| (ch, &src[1..]))
+                } } => { {
+                    let mut chars = src.chars();
+                    if let Some(ch) = chars.next() {
+                        Some((ch, chars.as_str()))
+                    } else {
+                        None
+                    }
+                } }
+        add fn from_str_radix_multi_byte_fail
+    }
+}

@@ -306,7 +306,7 @@ impl Printer {
     }
 
     /// Prepares the printer for the parts of one body, without a print of the whole body (for
-    /// the N4 terms).
+    /// the loop-free body terms).
     pub(crate) fn for_body(body: &Body) -> Printer {
         Printer {
             ctx: BodyCtx {

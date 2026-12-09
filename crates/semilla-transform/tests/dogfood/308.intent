@@ -36,11 +36,17 @@ step "The print code of the view text moves from the view into the data: the cod
         // The lines come from the data of the block: each kind of line of the data prints.
         replace { let text: String = lines.iter().enumerate().map(|(k, line)| match line { $..arms }).collect(); } => { let lines: String = self.lines.iter().map(|line| match line { $..arms, ReviewLine::See { target, places } => format!("{pad}see [{target}]: {}\n", places.join(", ")), ReviewLine::Flag(flag) => format!("{pad}! {flag}\n"), }).collect(); } {
             replace { Line::Code(sign, spot, text) } => { ReviewLine::Code { side, line, text, marks: list, .. } }
-            replace { let mark = marks.get(k).map_or_else(String::new, |mark| format!(" {mark:<width$}")); } => { let mark = if all.len() < 2 { String::new() } else { format!(" {:<width$}", marks(list)) }; }
+            remove { let mark = marks.get(k).map_or_else(String::new, |mark| format!(" {mark:<width$}")); }
+
             replace { format!("{pad}{sign}{:>5}{mark}  {code}\n", spot.line) } => { format!("{pad}{}{line:>5}{mark}  {code}\n", side.sign()) }
             replace { Line::Note(note) | Line::Fold(note, ..) | Line::Same(note, ..) } => { ReviewLine::Note(text) | ReviewLine::Fold { text, .. } | ReviewLine::Same { text, .. } }
             text "{note}" => "{text}"
         }
+            add { let mark = if $condition { String::new() } else { format!(" {:<width$}", marks(list)) }; } {
+                file "crates/semilla-transform/src/viewstmts.rs" {
+                    in fn marks { move { all.len() < 2 } to $condition }
+                }
+            }
         add { ReviewLine::Gap => … } before { Line::Note(note) | … }
         replace { out.push_str(&text); } => { place + &lines }
     }
@@ -206,7 +212,7 @@ step "A new Rust file in the view starts with an outline of its items and prints
         }
         // Each item at the top of a new Rust file: its kind, its name, its lines, and the
         // first line of its doc text.
-        add fn outline
+        add fn outline unlike { return Vec : : new ( … ) }: "The outline has its own empty-result case. The removed return guarded the old token-marking logic."
     }
     file "crates/semilla-transform/src/viewunit.rs" {
         // Two new nodes of one statement that print as one run also print the lines between them.

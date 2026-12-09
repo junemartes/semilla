@@ -3,7 +3,9 @@ step "An empty NEW takes a whole list element away with one separator, and a `,`
         in fn pair_edit {
             // The new flag `gone` and the range of an element with its `,`.
             add { let gone = elem && …; }
-            add { let ((start, end), _) = if gone { … } else { … }; }
+            add { let ((start, end), _) = if gone { … } else {
+                    ((start, $moved), None)
+                }; } { move { src.tokens.toks[site.hi - 1].end } to $moved }
             replace { end: src.tokens.toks[site.hi - 1].end } => { end }
         }
     }

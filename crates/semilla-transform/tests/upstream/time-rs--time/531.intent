@@ -1,0 +1,5 @@
+step "Request string input explicitly when deserializing ISO 8601 date-times." {
+    file "time/src/serde/iso8601.rs" {
+        in fn deserialize { replace { deserialize_any } => { deserialize_str } }
+    }
+}

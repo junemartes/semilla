@@ -1,0 +1,5 @@
+step "Elide the named borrow lifetime in the Clone implementation for slab iterators." {
+    file "src/lib.rs" {
+        replace { impl<'a, T> Clone for Iter<'a, T> } => { impl<T> Clone for Iter<'_, T> }
+    }
+}

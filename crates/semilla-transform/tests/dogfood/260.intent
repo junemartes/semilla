@@ -47,8 +47,12 @@ step "A token that a pair moved takes to its new element is moved by a statement
         in struct OriginIndex { add { pub(crate) held: BTreeMap<(String, usize), usize> } }
         in fn of in impl { OriginIndex } { add { held: OriginIndex::held_tokens(pairs) } }
         in impl { OriginIndex } { add fn held_tokens }   // the statement of each kept token of a moved pair
-        in impl { Origins<'a> } { add fn carrier }       // a held token has the carrier Moved of its statement
-        in fn origin { replace { Carrier::of(carry) } => { self.carrier(&old, (unit.0, index), carry) } }
+        in fn origin {
+            move { Carrier::of(carry) } => { self.carrier(&old, (unit.0, index), carry) } to fn carrier in impl { Origins<'a> } {
+                wrap { Carrier::of(carry) } => { held.map_or(…, |stmt| Carrier::Moved(*stmt)) }
+                add { let held = …; } before { Carrier::of(carry) }
+            }
+        }
         in fn fate { replace { Carrier::of(carry) } => { self.carrier(file, unit, carry) } }
     }
     file "crates/semilla-transform/src/originprops.rs" {
@@ -77,7 +81,7 @@ step "An answer prints a text as a string of the intent file, and a `move commen
     }
 }
 
-step "New tests check the rules, one test reads the new message, and the guide and the README describe the rules." {
+step "Test and document the origins of moved doc comments and closure bodies, and check that diagnostics identify ambiguous comments and quote source text." {
     file "crates/semilla-transform/src/lib.rs" {
         add { #[cfg(test)] mod tests_part28; }
     }
@@ -90,3 +94,5 @@ step "New tests check the rules, one test reads the new message, and the guide a
     file "crates/semilla-transform/README.md" changed
 }
 add file "crates/semilla-transform/src/tests_part28.rs"
+        unlike struct Lib: "Part 28 constructs its own old and new Files for the origin tests. Several earlier test modules use this fixture shape."
+        unlike impl { Lib }: "This fixture checks origin properties when it returns pairs for the tests in part 28."

@@ -130,3 +130,39 @@ fn the_counts_of_a_head_are_its_lines_with_a_sign() {
     assert!(view.contains("(changed -0 +1)"), "{view}");
     assert!(!under(&view, 1).contains("-    1"), "{view}");
 }
+
+#[test]
+fn the_review_header_counts_only_visible_changes_to_a_moved_struct_literal() {
+    let lib = Lib::of(
+        "fn f(a: A, y: Y) -> Option<E> {
+    Some(E {
+        x: a,
+        y,
+    })
+}",
+        "fn f(a: A, y: Y) -> Option<E> {
+    let e = E {
+        x: a,
+        y,
+    };
+    Some(e)
+}",
+    );
+    let view = checked(&lib, "move { E { … } } => { e } to let e");
+    assert!(
+        view.lines().next().unwrap().contains("new 2, removed 0, changed -0 +1, moved 2"),
+        "{view}"
+    );
+}
+
+#[test]
+fn the_review_header_counts_a_line_shared_by_two_statements_once() {
+    let lib = Lib::of("fn f() { g(1, 2); }", "fn f() { g(3, 4); }");
+    let view = checked(
+        &lib,
+        "replace { 1 } => { 3 }
+replace { 2 } => { 4 }",
+    );
+    assert!(view.lines().next().unwrap().contains("changed -1 +1"), "{view}");
+    assert_eq!(view.matches("(changed -1 +1)").count(), 2, "{view}");
+}

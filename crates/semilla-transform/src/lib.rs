@@ -4,11 +4,15 @@
 
 mod addfile;
 mod addsite;
+mod bindings;
 mod carried;
 mod chain;
 mod check;
 mod coarse;
+mod conditionparse;
+mod conditions;
 mod convert;
+mod datafile;
 mod depth;
 mod docs;
 mod edits;
@@ -31,6 +35,7 @@ mod into;
 mod inventory;
 mod keptcomment;
 mod keptdocs;
+mod keptforms;
 mod letx;
 mod lex;
 mod macrosites;
@@ -38,6 +43,7 @@ mod mapcount;
 mod mapping;
 mod modes;
 mod modfile;
+mod moveforms;
 mod named;
 mod narrow;
 mod neighbors;
@@ -45,6 +51,7 @@ mod nodes;
 mod ops;
 mod originprops;
 mod origins;
+mod pairimports;
 mod pairlines;
 mod pairlist;
 mod pairs;
@@ -52,6 +59,8 @@ mod pairtext;
 mod pattern;
 mod place;
 mod refine;
+mod refineround;
+mod refinerun;
 mod relocate;
 mod renames;
 mod restate;
@@ -301,11 +310,25 @@ mod tests_part48a;
 #[cfg(test)]
 mod tests_part48b;
 #[cfg(test)]
+mod tests_part49a;
+#[cfg(test)]
 mod tests_part49b;
 #[cfg(test)]
 mod tests_part49c;
 #[cfg(test)]
+mod tests_part49d;
+#[cfg(test)]
 mod tests_part49e;
 #[cfg(test)]
 mod tests_part49f;
+#[cfg(test)]
+mod tests_part49h;
+pub use keptforms::NOTE_TRIALS;
 pub use notes::{Note, NoteRule};
+pub use refinerun::{RefineRun, Refined};
+
+#[cfg(test)]
+mod tests_imports;
+
+#[cfg(test)]
+mod tests_conditions;

@@ -1,0 +1,6 @@
+step "Compute the deque capacity required for reserved tasks by rounding the total occupancy up to a power of two." {
+    file "crossbeam-deque/src/deque.rs" {
+        comment "// Keep doubling the capacity as much as is needed." => "// Ensure capacity for reserve_cap + len, rounded up to the next power of 2"
+        replace { let mut new_cap = cap * 2; while new_cap - len < reserve_cap { new_cap *= 2; } } => { let new_cap = (reserve_cap + len).next_power_of_two(); }
+    }
+}

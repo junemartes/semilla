@@ -1,0 +1,4 @@
+step "Restore the compile-fail diagnostic for an error type missing its Display implementation" {
+    add file "tests/ui/missing-display.rs"
+    add file "tests/ui/missing-display.stderr"
+}

@@ -1,0 +1,5 @@
+step "Make the Linspace iterator clonable so callers can retain independent copies of its iteration state." {
+    file "src/linspace.rs" {
+        add { #[derive(Clone)] }
+    }
+}

@@ -1,0 +1,12 @@
+step "Compare and hash weeks by their first day so dates in the same week agree." {
+    file "src/naive/mod.rs" {
+        replace { (Clone, Copy, Debug, Eq, Hash, PartialEq) } => { (Clone, Copy, Debug, Eq) }
+        add impl { PartialEq for NaiveWeek }
+        add { use core::hash::{Hash, Hasher}; }
+        add impl { Hash for NaiveWeek }
+        replace { use crate::{NaiveDate, Weekday}; } => { use crate::{NaiveDate, NaiveWeek, Weekday};
+    use std::hash::{DefaultHasher, Hash, Hasher}; }
+        add fn test_naiveweek_eq
+        add fn test_naiveweek_hash
+    }
+}

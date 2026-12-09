@@ -1,0 +1,8 @@
+step "Append a token by extending the stream with a singleton iterator, removing the separate append helper." {
+    file "src/ext.rs" {
+        add { use core::iter; }
+        in impl { TokenStreamExt for TokenStream } { in fn append { remove { do_append(self, token.into()); } } }
+        in impl { TokenStreamExt for TokenStream } { in fn append { remove fn do_append } }
+        in impl { TokenStreamExt for TokenStream } { in fn append { add { self.extend(iter::once(token.into())); } } }
+    }
+}

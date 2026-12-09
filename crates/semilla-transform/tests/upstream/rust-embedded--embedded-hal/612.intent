@@ -1,0 +1,10 @@
+step "Offer defmt formatting for CAN types through the optional defmt-03 feature" {
+    file "embedded-can/Cargo.toml" changed "nb = \"1\"\n" => "nb = \"1\"\ndefmt = { version = \"0.3\", optional = true }\n\n[features]\ndefmt-03 = [\"dep:defmt\"]\n"
+    file "embedded-can/README.md" changed "\n## Minimum Supported Rust Version (MSRV)\n" => "\n## Optional features\n\n- **`defmt-03`**: Derive `defmt::Format` from `defmt` 0.3 for enums and structs.\n\n## Minimum Supported Rust Version (MSRV)\n"
+    file "embedded-can/src/id.rs" {
+        add { #[cfg_attr(feature = "defmt-03", derive(defmt::Format))] }
+    }
+    file "embedded-can/src/lib.rs" {
+        add { #[cfg_attr(feature = "defmt-03", derive(defmt::Format))] }
+    }
+}

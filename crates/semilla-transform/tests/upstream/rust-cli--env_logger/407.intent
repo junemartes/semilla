@@ -1,0 +1,3 @@
+step "Show how to capture an Instant at logger initialization and include elapsed milliseconds in each formatted record." {
+    add file "examples/millis_since_init.rs"
+}

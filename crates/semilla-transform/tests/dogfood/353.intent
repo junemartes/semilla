@@ -1,0 +1,157 @@
+step "A where clause restricts replace and rewrite to OLD sites whose named hole passes each positive or negative literal or set comparison." {
+    add file "crates/semilla-transform/src/conditions.rs"
+    add file "crates/semilla-transform/src/conditionparse.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod conditionparse; mod conditions; }
+    }
+    file "crates/semilla-transform/src/intent.rs" {
+        in struct Block { add { pub(crate) conditions: Box<[crate::conditions::Condition]> } }
+        in struct Parser { replace { src: Source } => { pub(crate) src: Source } }
+        in fn block { add { conditions: Box::default() } }
+        replace { Block { text: format!("{text}\n"), line: self.line(i), } } => { Block::plain(format!("{text}\n"), self.line(i)) }
+        move fn pair in impl { Parser } to impl { Parser } in file "crates/semilla-transform/src/conditionparse.rs" {
+            add { pub(crate) }
+            replace { (old, next) } => { (mut old, next) }
+            add { let (conditions, next) = crate::conditions::Clause::parse(&self.src, next)?; old.conditions = conditions.into_boxed_slice(); } after { let (new, next) = …; }
+        }
+        in fn line in impl { Parser } { add { pub(crate) } }
+        in fn arrow in impl { Parser } { add { pub(crate) } }
+        in fn block in impl { Parser } { add { pub(crate) } }
+        in fn body in impl { Parser } { add { pub(crate) } }
+        in fn span in impl { Parser } { add { pub(crate) } }
+        in fn inner in impl { Parser } { add { pub(crate) } }
+        in fn except in impl { Parser } { add { pub(crate) } }
+    }
+    file "crates/semilla-transform/src/extract.rs" {
+        add { conditions: Box::default() }
+    }
+    file "crates/semilla-transform/src/texts.rs" {
+        in let old in fn move_comment { add { conditions: Box::default() } }
+        in let new in fn move_comment { add { conditions: Box::default() } }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        add { conditions: Box::default() }
+    }
+}
+
+step "Site search enforces each condition on the captured tokens and explains when every candidate is rejected." {
+    file "crates/semilla-transform/src/pattern.rs" {
+        in struct Pattern { add { pub(crate) conditions: Vec<crate::conditions::Condition> } }
+        in fn parse in impl { Pattern } { add { conditions: Vec::new() } }
+        replace { self.bind_run(k, at, binds, name), } => { { self.bind_run(k, at, binds, name) } }
+        wrap { self.free[k + 1] } => { … && !self.pattern.conditions.iter().any(|condition| condition.name == *name) }
+        add { let allowed = self.pattern.conditions.iter().all(|condition| condition.allows(name, self.src, at, end)); }
+        wrap { self.go(k + 1, end, binds) } => { allowed.then(|| …).flatten() }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        move { let pattern = Pattern::parse(&block.text, holes).map_err(|error| format!("the pattern of line {}: {error}", block.line))?; } => { let pattern = self.conditioned(block, holes)?; } to fn conditioned in impl { Eval<'_> } in file "crates/semilla-transform/src/bindings.rs" {
+            replace { let pattern } => { let mut pattern }
+            add { block.conditions.iter().try_for_each(…)?; let shared = …; pattern.conditions = …; Ok(pattern) } after { let pattern = …; }
+        }
+        in fn search {
+            add { let condition = if pattern.conditions.is_empty() { "" } else { "no site satisfies the hole conditions; " }; }
+            replace { "{error}{}" } => { "{condition}{error}{}" }
+        }
+        in fn longer_paths {
+            replace { Some(longer) } => { Some(mut longer) }
+            add { longer.conditions.clone_from(&pattern.conditions); }
+        }
+    }
+}
+
+step "A bind block captures one old site and passes its token values into each enclosed search, including delayed file edits." {
+    add file "crates/semilla-transform/src/bindings.rs"
+    file "crates/semilla-transform/src/bindings.rs" { add impl { Eval<'_> } add impl { Deferred } }
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod bindings; }
+    }
+    file "crates/semilla-transform/src/intent.rs" {
+        in enum Entry { add { Bind { pattern: Block, head: String, line: usize, body: Vec<Entry>, } } }
+        replace { Stmt(Stmt) } => { Stmt(Box<Stmt>) }
+        rewrite { Entry::Stmt(Stmt { $..fields }) } => { Entry::Stmt(Box::new(Stmt { $..fields })) }
+        in const STARTS { add { "bind" } }
+        add { "bind" => self.binding(i), }
+        in fn walk { wrap { Entry::Files { body, .. } } => { Entry::Bind { body, .. } | … } }
+        in fn scopes_into { wrap { Entry::Files { body, .. } } => { Entry::Bind { body, .. } | … } }
+    }
+    file "crates/semilla-transform/src/eval.rs" {
+        in struct Eval { add { pub(crate) shared: Vec<crate::conditions::Condition> } }
+        replace { Vec<(Vec<String>, usize, Vec<Entry>)> } => { Vec<crate::bindings::Deferred> }
+        add { shared: Vec::new() }
+        add { Entry::Bind { pattern, line, body, .. } => self.binding(pattern, *line, body, ctx), }
+        replace { (paths.to_vec(), line, body.to_vec()) } => { crate::bindings::Deferred { paths: paths.to_vec(), body: body.to_vec(), shared: self.shared.clone(), } }
+        in fn run_deferred {
+            replace { (paths, _, body) } => { entry }
+            move { let made = …; let places: Vec<Place> = …; self.entries(&body, &places); } => { entry.run(self); } to fn run in impl { Deferred } in file "crates/semilla-transform/src/bindings.rs" {
+                rewrite { self } => { eval }
+                rewrite { paths } => { self.paths }
+                replace { &body } => { &self.body }
+                add { let outer = std::mem::replace(&mut eval.shared, self.shared); } before { self.entries(&body, &places); }
+                add { eval.shared = outer; } after { self.entries(&body, &places); }
+            }
+        }
+        in fn fail_entry { wrap { Entry::In { body, .. } } => { Entry::Bind { body, .. } | … } }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in fn scan_one { wrap { Entry::In { body, .. } } => { Entry::Bind { body, .. } | … } }
+    }
+    file "crates/semilla-transform/src/pairimports.rs" {
+        wrap { Entry::Files { body, .. } } => { Entry::Bind { body, .. } | … }
+    }
+    file "crates/semilla-transform/src/narrow.rs" {
+        in const PATTERN_WORDS { replace { 11 } => { 12 } add { "bind" } }
+        replace { &src.tokens } => { &src }
+        in fn keys {
+            replace { tokens: &Tokens } => { src: &Source }
+            add { let tokens = &src.tokens; let bindings = crate::conditions::Clause::binding_bodies(src); }
+            wrap { Narrow::inner_list(tokens, *i) } => { (… && !bindings.contains(i)) }
+        }
+    }
+}
+
+step "The rendered review names the binding scope, and coverage, notes and order checks follow its children." {
+    file "crates/semilla-transform/src/notes.rs" {
+        wrap { Entry::In { body, .. } } => { Entry::Bind { body, .. } | … }
+    }
+    file "crates/semilla-transform/src/pairlist.rs" {
+        add { Entry::Bind { head, body, .. } => { inner.scopes.push(head.clone()); body.as_slice() } }
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        add { Entry::Bind { head, body, .. } => (format!("{pad}{head}"), body), }
+        wrap { Entry::Files { body, .. } } => { Entry::Bind { body, .. } | … }
+    }
+    file "crates/semilla-transform/src/viewtext.rs" {
+        wrap { Entry::Files { line, .. } } => { Entry::Bind { line, .. } | … }
+    }
+    file "crates/semilla-transform/src/tests_order.rs" {
+        add { Entry::Bind { pattern, head, line, body } => Entry::Bind { pattern: pattern.clone(), head: head.clone(), line: *line, body: self.list(body), }, }
+    }
+}
+
+step "Tests exercise rejected and ambiguous captures, local origins, constrained runs, unchanged files, delayed file scopes and escaping the review heading." {
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_conditions; }
+    }
+    add file "crates/semilla-transform/src/tests_conditions.rs"
+}
+
+step "Row 233 shares the declaration name with its assignment. The captured tokens have local origins, so the old reverse-scan similarity warning and its confirmation disappear." {
+    file "crates/semilla-transform/tests/dogfood/233.intent" changed
+}
+
+step "The guide and corpus compare guarded and shared patterns with local holes, including two moves that use the same diagnostic call." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/tests/dogfood/229.intent" changed
+    file "crates/semilla-transform/tests/dogfood/237.intent" changed
+    file "crates/semilla-transform/tests/dogfood/311.intent" changed
+    file "crates/semilla-transform/tests/dogfood/334.intent" changed
+    add file "crates/semilla-transform/tests/dogfood/CONDITIONS.md"
+    add file "crates/semilla-transform/tests/dogfood/BINDINGS.md"
+    add file "crates/semilla-transform/tests/dogfood/binding-audit.tsv"
+}
+
+step "Register the verified merge of PR 352 and keep the intent of PR 353 beside the corpus for replay against both revisions." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed
+    add file "crates/semilla-transform/tests/dogfood/353.intent"
+}

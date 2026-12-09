@@ -1,0 +1,5 @@
+step "Tie the Cow returned by Value::to_str to the stored value’s lifetime so it can outlive a temporary borrow of the wrapper." {
+    file "src/kv/value.rs" {
+        in fn to_str { replace { <str> } => { <'v, str> } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Raise the lower bounds for same-file and docopt and build and test with minimal dependency versions on Travis nightly and AppVeyor." {
+    file ".travis.yml" changed "  - cargo doc\nbranches:\n" => "  - cargo doc\n  - if [ \"$TRAVIS_RUST_VERSION\" = \"nightly\" ]; then\n    cargo +nightly generate-lockfile -Z minimal-versions;\n    cargo build --verbose;\n    cargo test --verbose;\n    fi\nbranches:\n"
+    file "Cargo.toml" changed "same-file = \"1\"\n\n[target.'cfg(windows)'.dependencies.winapi]\nversion = \"0.3\"\nfeatures = [\"std\", \"fileapi\", \"winbase\", \"winnt\"]\n\n[dev-dependencies]\ndocopt = \"1\"\n" => "same-file = \"1.0.1\"\n\n[target.'cfg(windows)'.dependencies.winapi]\nversion = \"0.3\"\nfeatures = [\"std\", \"fileapi\", \"winbase\", \"winnt\"]\n\n[dev-dependencies]\ndocopt = \"1.0.1\"\n"
+    file "appveyor.yml" changed "  - cargo test --verbose\n\n" => "  - cargo test --verbose\n  - cargo generate-lockfile -Z minimal-versions\n  - cargo build --verbose\n  - cargo test --verbose\n\n"
+}

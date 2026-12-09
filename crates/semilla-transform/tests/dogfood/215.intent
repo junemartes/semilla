@@ -34,7 +34,7 @@ step "A module file can become an inline module, and back: the format gets the t
     // modfile.rs: `file "P" => mod NAME { inner }` and `mod NAME => file "P" { inner }`.
     add file "crates/semilla-transform/src/modfile.rs"
     // viewcarry.rs: the moved units of a changed pair whose other side is in a different file.
-    add file "crates/semilla-transform/src/viewcarry.rs"
+    add file "crates/semilla-transform/src/viewcarry.rs" unlike { els . list [ * n … ] }: "The view walks ancestor indices to test containment. The matcher used a parent index to locate the enclosing statement."
     in file "crates/semilla-transform/src/lib.rs" {
         add { mod modfile; }
         add { mod viewcarry; }
@@ -92,7 +92,7 @@ step "A comment that a `comment \"FROM\" => \"\"` removes is not the comment of 
         in fn under_kept_comment {
             doc fn under_kept_comment
             replace { old: &Source } => { (old, edits): (&Source, &BTreeSet<(String, String)>) }
-            add { let lead = &old.tokens.text[point..next]; }
+            add { let lead = $moved; } { move { &old.tokens.text[point..next] } to $moved }
             add { let edited = … ; }
             replace { words(&old.tokens.text[point..next]) } => { words(edited) }
         }
@@ -127,7 +127,7 @@ step "A visibility of the old tree that stays is no site of a `remove` or a `rep
     }
 }
 
-step "New tests of part 19." {
-    add file "crates/semilla-transform/src/tests_part19.rs"
+step "Test that wrapped code keeps its identity, modules move between files and inline blocks, and visibility and comment edits have the right owner." {
+    add file "crates/semilla-transform/src/tests_part19.rs" unlike fn tree: "This module builds its own test tree with the shared fixture pattern used in several test modules."
     in file "crates/semilla-transform/src/lib.rs" { add { #[cfg(test)] mod tests_part19; } }
 }

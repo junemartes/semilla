@@ -14,6 +14,8 @@ impl Notes<'_> {
             statement: None,
             line,
             text,
+            forms: Vec::new(),
+            trial: Vec::new(),
         }
     }
 

@@ -1,0 +1,8 @@
+step "Obtain mutable raw pointers when reinterpreting signed integer slices for in-place byte-order conversion." {
+    file "src/lib.rs" {
+        in fn from_slice_i16 { replace { as_ptr } => { as_mut_ptr } }
+        in fn from_slice_i32 { replace { as_ptr } => { as_mut_ptr } }
+        in fn from_slice_i64 { replace { as_ptr } => { as_mut_ptr } }
+        in fn from_slice_i128 { replace { as_ptr } => { as_mut_ptr } }
+    }
+}

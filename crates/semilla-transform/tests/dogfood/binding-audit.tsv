@@ -1,0 +1,93 @@
+row	first_line	second_line	shared_value_or_site	bound_replay	local_replay	bound_bytes_vs_authored	local_bytes_vs_authored
+167	224	226	app	NOT-EQUAL	HOLE	66	8
+177	92	98	first	EQUAL	EQUAL	92	8
+184	87	88	lo	EQUAL	EQUAL	78	20
+192	87	88	PairPlaces	EQUAL	EQUAL	77	-12
+193	-	-	file operations only	-	-	-	-
+194	-	-	file operations only	-	-	-	-
+195	-	-	file operations only	-	-	-	-
+196	-	-	file operations only	-	-	-	-
+197	-	-	file operations only	-	-	-	-
+199	-	-	file operations only	-	-	-	-
+200	462	463	line	NOT-EQUAL	NOT-EQUAL	70	15
+201	-	-	file operations only	-	-	-	-
+203	48	49	tuple	NOT-EQUAL	NOT-EQUAL	71	6
+205	241	242	CauseClass	EQUAL	EQUAL	56	-15
+207	-	-	file operations only	-	-	-	-
+208	172	174	tokens	HOLE	HOLE	77	2
+210	158	159	differences	EQUAL	EQUAL	53	-8
+213	-	-	file operations only	-	-	-	-
+215	24	25	i	NOT-EQUAL	NOT-EQUAL	87	24
+217	-	-	file operations only	-	-	-	-
+218	1081	1083	"\nresult: accepted · 2 steps"	EQUAL	EQUAL	-2	-96
+219	13	14	pairs	EQUAL	EQUAL	68	8
+221	-	-	file operations only	-	-	-	-
+222	154	157	"replace { shift(g); } => { g.level *= 3; g.level += 4; }\nremove fn shift"	EQUAL	EQUAL	-121	-204
+223	315	316	IntentAction	HOLE	HOLE	52	-15
+226	-	-	file operations only	-	-	-	-
+227	8	9	elems	EQUAL	EQUAL	73	8
+229	274	276	"depot::Old::a"	EQUAL	EQUAL	36	-32
+230	-	-	file operations only	-	-	-	-
+232	57	58	after_commit	EQUAL	EQUAL	45	-15
+233	128	129	other	NOT-EQUAL	NOT-EQUAL	66	8
+236	-	-	file operations only	-	-	-	-
+237	3	9	diagnostic call	EQUAL	NOT-EQUAL	-142	-252
+239	86	90	vec	EQUAL	EQUAL	92	8
+240	16	17	head	NOT-EQUAL	NOT-EQUAL	80	12
+243	-	-	file operations only	-	-	-	-
+244	65	66	borrow	NOT-EQUAL	NOT-EQUAL	98	3
+246	147	148	item	HOLE	HOLE	80	6
+250	181	182	texts	EQUAL	EQUAL	69	8
+252	-	-	file operations only	-	-	-	-
+253	87	88	found	EQUAL	EQUAL	91	8
+255	84	85	copied	NOT-EQUAL	NOT-EQUAL	66	2
+257	-	-	file operations only	-	-	-	-
+258	207	216	found	EQUAL	EQUAL	122	12
+260	56	57	element_pairs_agree	EQUAL	EQUAL	36	-24
+262	-	-	file operations only	-	-	-	-
+263	13	14	is_empty	NOT-EQUAL	NOT-EQUAL	59	-3
+265	33	34	to_string	EQUAL	EQUAL	50	-8
+267	37	38	ItemScope	HOLE	HOLE	93	-6
+269	-	-	file operations only	-	-	-	-
+270	-	-	file operations only	-	-	-	-
+271	91	95	checked	EQUAL	EQUAL	83	0
+273	30	32	NameUse	NOT-EQUAL	NOT-EQUAL	65	0
+275	-	-	file operations only	-	-	-	-
+276	198	199	BTreeMap	EQUAL	EQUAL	69	-4
+278	40	41	one	EQUAL	EQUAL	90	16
+280	-	-	file operations only	-	-	-	-
+281	11	12	name	EQUAL	EQUAL	88	6
+283	73	76	rounds	HOLE	HOLE	76	2
+285	-	-	file operations only	-	-	-	-
+286	116	126	before	EQUAL	EQUAL	154	8
+288	63	64	edit	NOT-EQUAL	NOT-EQUAL	68	9
+290	104	109	ONLY_PLACE	NOT-EQUAL	HOLE	90	-6
+292	55	56	new	EQUAL	EQUAL	85	16
+294	-	-	file operations only	-	-	-	-
+295	189	190	format	EQUAL	EQUAL	132	4
+296	53	54	verdict	EQUAL(lines=no)	EQUAL(lines=no)	54	0
+298	-	-	file operations only	-	-	-	-
+299	53	54	Scope	NOT-EQUAL	NOT-EQUAL	64	6
+300	154	157	problems	EQUAL	EQUAL	61	-4
+302	22	25	self.checked.text	HOLE	NOT-EQUAL	67	-20
+305	-	-	file operations only	-	-	-	-
+306	893	894	thing	EQUAL	EQUAL	67	8
+308	39	40	format	EQUAL	EQUAL	105	4
+310	-	-	file operations only	-	-	-	-
+311	209	210	CodeDifferent	NOT-EQUAL	EQUAL	48	-24
+313	137	139	text_range	NOT-EQUAL	EQUAL	56	-9
+315	165	166	numbers	EQUAL	EQUAL	85	0
+317	-	-	file operations only	-	-	-	-
+318	113	114	"moved"	NOT-EQUAL	HOLE	53	0
+319	24	25	BodyStatus	EQUAL	EQUAL	66	-15
+322	-	-	file operations only	-	-	-	-
+323	248	249	other	EQUAL	EQUAL	78	12
+325	79	80	problem	EQUAL	EQUAL	67	0
+327	-	-	file operations only	-	-	-	-
+328	-	-	file operations only	-	-	-	-
+329	51	52	answers	EQUAL	EQUAL	67	0
+331	-	-	file operations only	-	-	-	-
+332	65	66	old	EQUAL	EQUAL	82	8
+334	201	202	k	EQUAL	EQUAL	81	24
+336	79	80	program	NOT-EQUAL	EQUAL	62	0
+338	90	95	out	EQUAL	EQUAL	109	8

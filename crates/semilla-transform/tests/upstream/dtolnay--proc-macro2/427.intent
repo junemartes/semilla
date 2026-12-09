@@ -1,0 +1,9 @@
+step "Enforce unsafe_op_in_unsafe_fn and mark the unchecked literal-constructor calls with explicit unsafe blocks." {
+    file "src/lib.rs" {
+        add { #![deny(unsafe_op_in_unsafe_fn)] }
+        in impl { Literal } { in fn from_str_unchecked { replace { (imp::Literal::from_str_unchecked(repr)) } => { (unsafe { imp::Literal::from_str_unchecked(repr) }) } } }
+    }
+    file "src/wrapper.rs" {
+        in impl { Literal } { in fn from_str_unchecked { replace { (fallback::Literal::from_str_unchecked(repr)) } => { (unsafe { fallback::Literal::from_str_unchecked(repr) }) } } }
+    }
+}

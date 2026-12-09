@@ -1,0 +1,6 @@
+step "Make merge_join_by discoverable as comm and use the Unix comparison operation to explain its example." {
+    file "src/lib.rs" {
+        doc fn merge_join_by
+        in fn merge_join_by { add { #[doc(alias = "comm")] } }
+    }
+}

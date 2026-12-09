@@ -1,0 +1,5 @@
+step "Expose the length in bytes already recorded on a match." {
+    file "src/lib.rs" {
+        add fn len in impl { Match }
+    }
+}

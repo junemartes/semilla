@@ -1,0 +1,8 @@
+step "Allow a never-ready receiver and its backing channel to be constructed in const contexts." {
+    file "crossbeam-channel/src/channel.rs" {
+        in fn never { add { const } before { fn never } }
+    }
+    file "crossbeam-channel/src/flavors/never.rs" {
+        in fn new { add { const } before { fn new } }
+    }
+}

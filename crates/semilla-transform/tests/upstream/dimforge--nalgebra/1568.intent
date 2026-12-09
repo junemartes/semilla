@@ -1,0 +1,9 @@
+step "Assert equal matrix shapes before comparing entries with an absolute tolerance." {
+    file "src/base/matrix.rs" {
+        in fn abs_diff_eq { add { assert!(self.shape() == other.shape()); } }
+    }
+    file "tests/core/matrix.rs" {
+        add fn abs_diff_eq_basic_test
+        add fn abs_diff_eq_nonmatching_shapes
+    }
+}

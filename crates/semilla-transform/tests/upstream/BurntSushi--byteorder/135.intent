@@ -1,0 +1,3 @@
+step "Run cross-compilation CI when CROSS_TARGET is nonempty by fixing the shell test." {
+    file "ci/script.sh" changed "if [ ! z \"$CROSS_TARGET\" ]; then\n" => "if [ ! -z \"$CROSS_TARGET\" ]; then\n"
+}

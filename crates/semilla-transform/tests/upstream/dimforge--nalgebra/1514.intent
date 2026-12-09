@@ -1,0 +1,5 @@
+step "Document when a failed in-place matrix inversion may leave partially modified entries." {
+    file "src/linalg/inverse.rs" {
+        doc fn try_inverse_mut
+    }
+}

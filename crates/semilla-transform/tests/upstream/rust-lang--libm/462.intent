@@ -1,0 +1,10 @@
+step "Accept the biased exponent as u32 in from_parts and remove signed casts from callers." {
+    file "src/math/generic/sqrt.rs" {
+        in fn sqrt { replace { (F::SIG_BITS + F::EXP_BIAS) as i32 } => { F::SIG_BITS + F::EXP_BIAS } }
+    }
+    file "src/math/support/float_traits.rs" {
+        in fn from_parts { replace { i32 } => { u32 } }
+        in fn from_parts { replace { exponent as u32 & Self::EXP_MAX } => { exponent & Self::EXP_MAX } }
+        rewrite { $ty:ident::EXP_BIAS as i32 } => { $ty::EXP_BIAS }
+    }
+}

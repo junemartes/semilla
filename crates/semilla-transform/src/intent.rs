@@ -15,6 +15,7 @@ use crate::source::Source;
 /// The raw text inside a pair of braces of the intent file, and its first line.
 #[derive(Clone, Debug)]
 pub(crate) struct Block {
+    pub(crate) conditions: Box<[crate::conditions::Condition]>,
     pub(crate) text: String,
     pub(crate) line: usize,
 }
@@ -177,6 +178,17 @@ pub(crate) enum Op {
     },
     /// A file that is not Rust and that changed.
     ChangeFile(String),
+    /// A unique literal replacement explains the entire change to a data file.
+    FileText {
+        path: String,
+        from: String,
+        to: String,
+    },
+    /// One existing TOML value changes at a dotted key path.
+    TomlKey {
+        path: String,
+        key: String,
+    },
     /// A file whose mode changes: `file "P" mode`.
     ModeFile(String),
     /// A module file that becomes an inline module: `file "P" => mod NAME { inner }`.
@@ -260,6 +272,12 @@ pub(crate) struct Unlike {
 /// One entry of an intent file.
 #[derive(Clone, Debug)]
 pub(crate) enum Entry {
+    Bind {
+        pattern: Block,
+        head: String,
+        line: usize,
+        body: Vec<Entry>,
+    },
     /// The statements of `body` apply in each file of `paths`.
     Files {
         paths: Vec<String>,
@@ -277,7 +295,7 @@ pub(crate) enum Entry {
         line: usize,
         body: Vec<Entry>,
     },
-    Stmt(Stmt),
+    Stmt(Box<Stmt>),
     Error {
         line: usize,
         message: String,
@@ -370,7 +388,7 @@ impl Entry {
         for entry in entries {
             visit(entry);
             match entry {
-                Entry::Files { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } => Entry::walk(body, visit),
+                Entry::Bind { body, .. } | Entry::Files { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } => Entry::walk(body, visit),
                 Entry::Stmt(stmt) => Entry::walk(stmt.op.inner(), visit),
                 Entry::Error { .. } => {}
             }
@@ -393,7 +411,7 @@ impl Entry {
                     Entry::scopes_into(body, chain, out);
                     chain.pop();
                 }
-                Entry::Files { body, .. } | Entry::Step { body, .. } => Entry::scopes_into(body, chain, out),
+                Entry::Bind { body, .. } | Entry::Files { body, .. } | Entry::Step { body, .. } => Entry::scopes_into(body, chain, out),
                 Entry::Stmt(stmt) => {
                     out.insert(stmt.id, chain.clone());
                 }
@@ -429,7 +447,8 @@ impl Op {
 }
 
 const STARTS: &[&str] = &[
-    "file", "folder", "in", "step", "replace", "rewrite", "remove", "add", "move", "rename", "comment", "copy", "text", "inline", "doc", "wrap",
+    "bind", "file", "folder", "in", "step", "replace", "rewrite", "remove", "add", "move", "rename", "comment", "copy", "text", "inline", "doc",
+    "wrap",
 ];
 /// The kind of the target of `move { OLD } to $x`: a hole of the NEW of the outer `add`.
 pub(crate) const HOLE_KIND: &str = "$";
@@ -449,7 +468,7 @@ type Parsed<T> = Result<(T, usize), String>;
 
 /// The parser of an intent file.
 pub(crate) struct Parser {
-    src: Source,
+    pub(crate) src: Source,
     next_id: usize,
     /// The errors of the confirmations of the statement that the parser reads: they come
     /// after the statement in its list.
@@ -536,7 +555,7 @@ impl Parser {
         }
     }
 
-    fn line(&self, i: usize) -> usize {
+    pub(crate) fn line(&self, i: usize) -> usize {
         self.src.tokens.toks.get(i).map_or(0, |tok| self.src.tokens.line(tok.start))
     }
 
@@ -586,13 +605,13 @@ impl Parser {
         Ok((name, end))
     }
 
-    fn arrow(&self, i: usize) -> Result<usize, String> {
+    pub(crate) fn arrow(&self, i: usize) -> Result<usize, String> {
         self.word(i, "=")
             .and_then(|next| self.word(next, ">"))
             .map_err(|_| format!("`=>` expected, found {}", self.found(i)))
     }
 
-    fn block(&self, i: usize) -> Parsed<Block> {
+    pub(crate) fn block(&self, i: usize) -> Parsed<Block> {
         let tokens = &self.src.tokens;
         let end = tokens
             .tree_end
@@ -611,7 +630,14 @@ impl Parser {
                 (text, tok.end)
             });
         let text = text + &tokens.text[last..to];
-        Ok((Block { text, line: self.line(i) }, end))
+        Ok((
+            Block {
+                text,
+                line: self.line(i),
+                conditions: Box::default(),
+            },
+            end,
+        ))
     }
 
     /// The error for a missing block. A `//` comment with a `}` in it takes that `}` away, so
@@ -639,7 +665,7 @@ impl Parser {
         }
     }
 
-    fn body(&mut self, i: usize) -> Parsed<Vec<Entry>> {
+    pub(crate) fn body(&mut self, i: usize) -> Parsed<Vec<Entry>> {
         let (_, end) = self.block(i)?;
         Ok((self.list(i + 1, end - 1), end))
     }
@@ -647,6 +673,7 @@ impl Parser {
     fn entry(&mut self, i: usize) -> Parsed<Entry> {
         let word = self.src.tokens.toks[i].text.clone();
         match word.as_str() {
+            "bind" => self.binding(i),
             "file" => self.file(i + 1),
             "folder" => self.stmt(i, word),
             "in" if self.is(i + 1, "file") => self.file(i + 2),
@@ -674,22 +701,37 @@ impl Parser {
             };
             let id = self.next_id;
             self.next_id += 1;
-            let (op, word) = if changed {
-                (Op::ChangeFile(path.clone()), "file changed".to_string())
+            let (op, word, end) = if changed && self.is(next + 1, "key") {
+                let (key, end) = self.string(next + 2)?;
+                (Op::TomlKey { path: path.clone(), key }, "file changed".to_string(), end)
+            } else if changed && self.string(next + 1).is_ok() {
+                let (from, after) = self.string(next + 1)?;
+                let (to, end) = self.string(self.arrow(after)?)?;
+                (
+                    Op::FileText {
+                        path: path.clone(),
+                        from,
+                        to,
+                    },
+                    "file changed".to_string(),
+                    end,
+                )
+            } else if changed {
+                (Op::ChangeFile(path.clone()), "file changed".to_string(), next + 1)
             } else {
-                (Op::ModeFile(path.clone()), "file mode".to_string())
+                (Op::ModeFile(path.clone()), "file mode".to_string(), next + 1)
             };
-            let span = self.span(i, next + 1);
+            let span = self.span(i, end);
             return Ok((
-                Entry::Stmt(Stmt {
+                Entry::Stmt(Box::new(Stmt {
                     id,
                     line,
                     word,
                     op,
                     span,
                     unlike: Vec::new(),
-                }),
-                next + 1,
+                })),
+                end,
             ));
         }
         if let Ok(after) = self.arrow(next) {
@@ -730,14 +772,14 @@ impl Parser {
         let span = self.span(i.saturating_sub(1), end);
         let word = "file move".to_string();
         Ok((
-            Entry::Stmt(Stmt {
+            Entry::Stmt(Box::new(Stmt {
                 id,
                 line,
                 word,
                 op,
                 span,
                 unlike: Vec::new(),
-            }),
+            })),
             end,
         ))
     }
@@ -766,14 +808,14 @@ impl Parser {
         let span = self.span(i.saturating_sub(1), end);
         let word = "module file".to_string();
         Ok((
-            Entry::Stmt(Stmt {
+            Entry::Stmt(Box::new(Stmt {
                 id,
                 line,
                 word,
                 op,
                 span,
                 unlike: Vec::new(),
-            }),
+            })),
             end,
         ))
     }
@@ -943,14 +985,14 @@ impl Parser {
         });
         let span = self.span(i, end);
         Ok((
-            Entry::Stmt(Stmt {
+            Entry::Stmt(Box::new(Stmt {
                 id,
                 line,
                 word,
                 op,
                 span,
                 unlike,
-            }),
+            })),
             end,
         ))
     }
@@ -1008,7 +1050,7 @@ impl Parser {
     }
 
     /// The byte range of the tokens `lo..hi`.
-    fn span(&self, lo: usize, hi: usize) -> (usize, usize) {
+    pub(crate) fn span(&self, lo: usize, hi: usize) -> (usize, usize) {
         self.src.tokens.bytes(lo, hi.min(self.src.tokens.toks.len()))
     }
 
@@ -1027,10 +1069,7 @@ impl Parser {
             "add" if self.is(i, "comment") => {
                 let (text, next) = self.string(i + 1)?;
                 let (at, end) = self.anchor(next)?;
-                let new = Block {
-                    text: format!("{text}\n"),
-                    line: self.line(i),
-                };
+                let new = Block::plain(format!("{text}\n"), self.line(i));
                 Ok((
                     Op::Add {
                         new,
@@ -1117,27 +1156,14 @@ impl Parser {
         }
     }
 
-    fn inner(&mut self, i: usize) -> Parsed<Vec<Entry>> {
+    pub(crate) fn inner(&mut self, i: usize) -> Parsed<Vec<Entry>> {
         if self.is(i, "{") { self.body(i) } else { Ok((Vec::new(), i)) }
-    }
-
-    fn pair(&mut self, i: usize, word: &str) -> Parsed<Op> {
-        let (old, next) = self.block(i)?;
-        let (new, next) = self.block(self.arrow(next)?)?;
-        let (except, next) = self.except(next)?;
-        let (inner, end) = self.inner(next)?;
-        let op = if word == "replace" {
-            Op::Replace { old, new, inner }
-        } else {
-            Op::Rewrite { old, new, inner, except }
-        };
-        Ok((op, end))
     }
 
     /// `except in KIND NAME, in KIND NAME` (the second `in` may be left out): the scopes
     /// where a rewrite does not apply. A scope is an item or a local scope (`let x`,
     /// `stmt { HEAD }`, `arm { PAT }`), so one statement that holds a macro call can be left out.
-    fn except(&self, i: usize) -> Parsed<Vec<ScopeName>> {
+    pub(crate) fn except(&self, i: usize) -> Parsed<Vec<ScopeName>> {
         if self.is(i, "except") {
             self.except_more(self.word(i + 1, "in")?)
         } else {

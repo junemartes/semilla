@@ -39,7 +39,7 @@ This folder holds the list of this repository:
 
 A list of real pull requests of other crates has the same format. The repo of a row is a bare
 clone next to the list that holds the two commits, and the field `upstream` names its source.
-Such a list and its files stay outside the repository.
+The [external PR set](../upstream/README.md) tracks its list and reviewed intents. Its bare clones are a local cache.
 
 ## The trees are a cache
 
@@ -62,23 +62,25 @@ one result line in one fixed format. The command `set` writes a header line befo
 `# list rows=N`, with N the count of the rows of the list (also with `--only` or `--split`).
 
 ```
-ID WORD statements=N false=N coarse=N mixed=N warnings=open:N,confirmed:N,runs:N named=Y origins=Y nodes=Y lines=Y view-statements=Y view-places=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,under:N,context:N,middle:N,none:N view=HEX seconds=S
+ID WORD statements=N false=N coarse=N refused=N warnings=open:N,confirmed:N,runs:N named=Y origins=Y nodes=Y lines=Y view-statements=Y view-places=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,over:N,context:N,middle:N,none:N view=HEX seconds=S
 ```
 
-- `WORD`: `EQUAL`, `COARSE`, `MIXED`, or `NOT-EQUAL` (the word of the result line of
+- `WORD`: `EQUAL`, `COARSE`, `HOLE`, `SIMILAR`, `UNLIKE`, `WARNING`, or `NOT-EQUAL` (the word of the result line of
   `check`); `PANIC` when a part of the row panics; `TIMEOUT` when the row takes more time than
   the limit; `ERROR` when the row cannot be read (no tree, no intent file, a commit that is
   not in the repository when the commits are required); `SKIPPED` for a missing commit that
   is not required. A line with
   `PANIC`, `TIMEOUT`, `ERROR`, or `SKIPPED` has only the time after the word.
-- `statements`, `false`, `coarse`, `mixed`: the counts of the result line of `check`.
+- `statements`, `false`, `coarse`: the counts of the result line of `check`.
+- `refused`: the sum of holes over a change and similar pairs at one place. It is not
+  the count of open warnings or unmatched confirmations.
 - `warnings=`: the open and the confirmed warnings of the similarity of `check`, and the open
   warnings of a run of code that one statement removes and a different one writes again.
 - Each property is `yes` or `no`, and `no` when the check does not accept the file:
   `named` (each pair that is not kept names a statement), `origins` (the three origin
   properties), `nodes` (the image map is one to one), `lines` (the view prints each changed
   line exactly one time), `view-statements` (each statement that changes a line prints a line
-  or a `see` line), `view-places` (the four properties of the places of the view lines: see
+  or a `see` line), `view-places` (the six properties of the places of the view lines: see
   "The places of the view lines" in the README of the crate), `map-full` (the full map has no token with no answer and no mixed hole).
 - `map=`: the totals of the `map:` line of `check`.
 - `view=`: a digest of the review texts of the three folds (`review`, `review --full`,
@@ -90,9 +92,8 @@ ID WORD statements=N false=N coarse=N mixed=N warnings=open:N,confirmed:N,runs:N
 - `seconds=`: the time of the row, from the load of the trees to the last property. The time
   to make a tree in the cache does not count.
 
-A row passes only when the check accepts the file, and `named`, `origins`, `view-places`, and
-`map-full` are `yes`. Each of the four is required. The other properties (`nodes`, `lines`,
-`view-statements`) are a measure. Each required property that is not `yes` gives a reason.
+A row passes when the check accepts the file and all seven review properties are `yes`.
+An open row reports the first failed property and its diagnostic.
 
 The line of a `validation` row is masked: the id is `row-N` (N is the row number), and the
 line has no code, text, name, or file name. The reason of a failure prints only for an `open`
@@ -110,6 +111,9 @@ the late answer, gives the row the word `TIMEOUT`, and then starts the next row.
 cargo test -p semilla-transform --test dogfood
 ```
 
+Every registered intent must replay with zero open similarity warnings and pass all seven
+review properties. The test runs the same strict warning check that authors use on an open PR.
+
 The test runs `list.tsv` with the runner and prints the result line of each row, with
 `view=off`. Each row
 must pass. A failure names the pull request and its reason: the result line of `check` and
@@ -125,6 +129,13 @@ of 300 seconds.
   `required` and checks out the full history.
 - `SEMILLA_DOGFOOD_ONLY=ID`: the test checks only the row with that id.
 
+In a linked worktree, `.git` is a file. Set the directory explicitly before running the
+test or registration script:
+
+```sh
+export SEMILLA_DOGFOOD_GIT_DIR="$(git rev-parse --path-format=absolute --git-common-dir)"
+```
+
 ## The command `set`
 
 ```
@@ -132,8 +143,9 @@ spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [
 ```
 
 `--deny-warnings` makes each open warning of a row an error (the word `WARNING`). `--measure yes`
-adds the field `measure=` with the similarity of each whole item and file by the three measures
-(only kind names and numbers, so a masked row can show it).
+adds `measure=` with the similarity of each whole item and file by the three measures,
+and `same=` for added whole things with a candidate at the same place. These fields contain
+only kind names and numbers, so a masked row can show them.
 
 The command runs the rows of LIST with the same runner, prints the header line and each
 result line, and writes the lines to FILE with `--out`. `--timeout` is the time limit of a row
@@ -171,18 +183,52 @@ masked.
 
 `WRITER.md` is the brief for the writer of the intent file of a row of any set.
 
-## How to add a pull request
+## Review each pull request and keep its final intent
 
-1. Merge the pull request to `main`.
-2. Write its tree intent file on the two trees of the merge commit (see `../../GUIDE.md`, and
-   `WRITER.md` for a writer agent): the old tree is the first parent, the new tree is the
-   merge commit.
-3. Run `scripts/dogfood-add.sh NUMBER COMMIT FILE`. The script checks that COMMIT is on
-   `main`, copies FILE to `NUMBER.intent` here, adds the row to `list.tsv` (the old commit is
-   the first parent of COMMIT, written out), and runs the test
-   for that row. It refuses an output outside the repository, a number that is in the list,
-   and a number that is not a decimal number.
-4. Commit the two files.
+1. Open a draft PR to obtain its number. After the code change, read the diff against the
+   branch point and write `NNN.intent` in this folder. An agent opening the PR owns this
+   step, including the review and revisions below. Commit the intent on the PR. Its own addition
+   takes one statement, `add file "crates/semilla-transform/tests/dogfood/NNN.intent"`.
+   Semilla can check the presence of that file while reading its contents as the intent.
+2. Build the reviewer with `cargo build --release --locked -p semilla-transform --bin spike-transform`.
+   From the PR checkout run
+   `scripts/dogfood-review.sh "$(git merge-base origin/main HEAD)" HEAD crates/semilla-transform/tests/dogfood/NNN.intent /tmp/NNN.review`.
+   CI runs the same check on the prospective merge and its first parent.
+3. Read `/tmp/NNN.review` against the diff. Each step should explain an observable change or
+   the reason for a behavior-preserving refactor. Inspect the origin of moved or copied code
+   and check that a changed condition, return value, or test expectation appears under the step
+   that explains it. Use the commands in [the writer brief](WRITER.md) to inspect a failure.
+4. Revise the intent and rerun after each code or intent edit. The script reads code from the
+   two commits and the intent from the path you pass. You can iterate on intent wording in the
+   working tree. Commit code changes before checking them against `HEAD`, then commit the final
+   intent and check that head once more. Finish when strict replay returns
+   `EQUAL`, all seven review properties say `yes`, and the author has checked the prose and
+   the rendered changes. If an accurate move exposes an engine defect, keep the failing
+   example, fix the engine with a regression test, and replay the PR and the existing set.
+5. After merge, check the actual first parent and merged commit with the same script. Register
+   those exact commits with `scripts/dogfood-add.sh NUMBER MERGE_COMMIT PATH_TO_INTENT`.
+   Commit the list update with the next change. The intent already lives on main, so registration
+   can reuse it. CI checks that the next PR registers each numbered intent already on its base.
+   If merge resolution changed the diff, revise the intent against the merged
+   trees and rerun before registering. The merged hash only exists after merge.
+6. For an engine change, compare the set reports from before and after the change with
+   `spike-transform compare BASE NEW`. Read unexpected changes in warnings and inspect the
+   review of the affected rows. A reduced example belongs in the engine tests, and the full
+   PR stays in the set.
+
+### What to check in the rendered review
+
+- Trace a moved expression from its old caller to its new owner. In PR 258 the code that
+  reads a macro record leaves a nested callback and appears in `Side::of`. The move names both.
+- Read a changed branch as an input and an outcome. Verify the step sentence against the
+  condition, return value, and test expectation. Replay checks structural statements. The
+  author checks that the sentence explains what happens to that input.
+- Read a repeated fragment in both callers before confirming a warning. In PR 338 one
+  empty vector means no forms survived a split. The other means a scope lookup found no
+  labels. If both sites perform the same operation on the same data, trace the move or copy.
+- If an operation gives a different result, keep the old code, new code, intent, and first
+  failed property together. Run the same example on the repaired engine before replaying
+  the historical row.
 
 ## The rule for a change of an intent file
 

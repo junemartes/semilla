@@ -1,0 +1,16 @@
+step "Exercise optimized builds with overflow and debug checks in CI, and verify that the ordinary release build still enables no-panic checking." {
+    file ".github/workflows/main.yml" changed "            --release -- extensive\n" => "            --profile release-checked \\\n            -- extensive\n"
+    file "Cargo.toml" changed "lto = \"fat\"\n" => "lto = \"fat\"\n\n# Release mode with debug assertions\n[profile.release-checked]\ninherits = \"release\"\ndebug-assertions = true\nlto = \"fat\"\noverflow-checks = true\n"
+    file "build.rs" {
+        in fn main { replace { if lvl != "0" {
+            println!("cargo:rustc-cfg=assert_no_panic");
+        } } => { if lvl != "0" && !cfg!(debug_assertions) {
+            println!("cargo:rustc-cfg=assert_no_panic");
+        } else if env::var("ENSURE_NO_PANIC").is_ok() {
+            // Give us a defensive way of ensureing that no-panic is checked  when we
+            // expect it to be.
+            panic!("`assert_no_panic `was not enabled");
+        } } }
+    }
+    file "ci/run.sh" changed "    $cmd --release\n    $cmd --release --features unstable-intrinsics\n    $cmd --release --features unstable-intrinsics --benches\n" => "    $cmd --profile release-checked \n    $cmd --profile release-checked --features unstable-intrinsics\n    $cmd --profile release-checked --features unstable-intrinsics --benches\n\n    ENSURE_NO_PANIC=1 cargo build --target \"$target\" --release\n"
+}

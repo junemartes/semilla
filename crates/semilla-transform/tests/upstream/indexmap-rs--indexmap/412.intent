@@ -1,0 +1,11 @@
+step "Permit comparator-based sorted insertion for unordered keys and set elements, including through a vacant map entry." {
+    file "src/map.rs" {
+        in fn insert_sorted_by { remove { K: Ord, } }
+    }
+    file "src/map/core/entry.rs" {
+        in fn insert_sorted_by { remove { K: Ord, } }
+    }
+    file "src/set.rs" {
+        in fn insert_sorted_by { remove { T: Ord, } }
+    }
+}

@@ -1,0 +1,7 @@
+step "Test the size hints of the bytes owning iterator on empty and nonempty buffers." {
+    file "tests/test_iter.rs" {
+        replace { use bytes::Bytes; } => { use bytes::{buf::IntoIter, Bytes}; }
+        rewrite { buf.iter() } => { IntoIter::new(buf) }
+        in fn empty_iter_len { replace { Bytes::from_static(b"") } => { Bytes::new() } }
+    }
+}

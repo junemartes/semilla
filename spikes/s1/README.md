@@ -19,17 +19,26 @@ Each case in `cases/` has a `before.rs`, an `after.rs`, and a `case.toml`:
 
 ## Levels
 
-The driver (`crates/semilla-mir`) makes three record levels. `semilla_normal::compare` tries five ladder levels in order and stops at the first equal level.
+The driver (`crates/semilla-mir`) makes three record levels. `semilla_normal::compare` tries
+N0 through N3 in order and stops at the first equal level. The harness keeps an `n4` output
+column for the original experiment; the current comparator has no N4 equality-saturation
+pass, so that column adds no proof.
 
 | Level | Input | What makes two bodies equal |
 |---|---|---|
 | `n0` | driver `n0`: `-Zmir-opt-level=0 -Copt-level=0` | The same canonical text (the rules in `crates/semilla-mir/src/normalize.rs`). |
-| `n1` | driver `n0` | The same text after the claimed rename map, or after each call of a local function is replaced by the content hash of the callee (a Merkle tree over the call graph, one hash for each strongly connected component). |
+| `n1` | driver `n0` | The same text after the claimed rename map, or after eligible local callees are replaced by their content hashes (a Merkle tree over the call graph, one hash for each strongly connected component). |
 | `n2` | driver `n2`: `-Zmir-opt-level=2 -Copt-level=2`, overflow checks and debug assertions on | The same text (with the rename map and the content hashes). |
 | `n3` | driver `n3`: `n2`, then bounded inlining of the crate's own functions (`inline.rs`). The driver writes an `n3` record only for a body with an inlined call; for the other bodies, `compare` uses the `n2` record of the same target. | The same text (with the rename map and the content hashes). |
-| `n4` | the term of a loop-free `n2` or `n3` body (`term.rs`) | egglog proves the terms equal with the audited rules in `crates/semilla-normal/src/n4.rs`. |
+| `n4` | Historical output column | No additional compare in the current implementation. The results below record the earlier egglog experiment. |
+
+A callee is eligible for the content-hash form only when its definition has no name in the
+other version after the rename map and its hash is unique among such callees of its version.
+Other callees keep their definition paths. Changing a call from one existing function to
+another is not equal merely because their bodies have equal text.
 
 A table cell is `equal` if all bodies of the case are equal at this level or a lower one.
+The results below record the spike run; they are not a fresh result for the current tree.
 
 ## Results (nightly-2026-10-25)
 

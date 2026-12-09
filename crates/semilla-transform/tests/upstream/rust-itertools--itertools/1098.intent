@@ -1,0 +1,5 @@
+step "Read pairs in the batching test with next_array so a trailing incomplete pair produces None." {
+    file "tests/test_core.rs" {
+        in fn batching { replace { it.next().and_then(|x| it.next().map(|y| (x, y))) } => { it.next_array::<2>().map(|[a, b]| (a, b)) } }
+    }
+}

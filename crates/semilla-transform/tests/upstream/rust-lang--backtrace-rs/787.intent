@@ -1,0 +1,5 @@
+step "Apply no_std only when backtrace is compiled as a standalone crate" {
+    file "src/lib.rs" {
+        replace { no_std } => { cfg_attr(not(backtrace_in_libstd), no_std) }
+    }
+}

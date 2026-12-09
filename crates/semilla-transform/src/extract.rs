@@ -275,6 +275,7 @@ impl Eval<'_> {
     /// above the wrapped code.
     fn wrap_node(&mut self, id: usize, (new, old): (&Block, &[String]), ctx: &[Place]) -> Option<bool> {
         let block = Block {
+            conditions: Box::default(),
             text: new.text.replacen(if new.text.contains('…') { "…" } else { "$.." }, "$..wrapped", 1),
             line: new.line,
         };

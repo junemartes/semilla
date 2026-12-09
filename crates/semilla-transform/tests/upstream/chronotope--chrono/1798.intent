@@ -1,0 +1,10 @@
+step "Clamp minute-precision formatting at 23:59 so rounding cannot emit an invalid offset." {
+    file "src/format/formatting.rs" {
+        in fn format { replace { // Round seconds to the nearest minute.
+                let minutes = (off + 30) / 60; } => { // Round seconds to the nearest minute, but never roll over to 24:00. A
+                // `FixedOffset` may be as large as 23:59:59, and rounding that up would emit
+                // an invalid "+24:00" that no offset parser (including ours) accepts.
+                let minutes = ((off + 30) / 60).min(24 * 60 - 1); } }
+        add fn test_offset_minute_rounding_no_24h_rollover
+    }
+}

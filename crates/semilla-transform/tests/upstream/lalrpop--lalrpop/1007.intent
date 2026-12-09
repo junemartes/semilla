@@ -1,0 +1,5 @@
+step "Rename the parser generator local to avoid the gen keyword while preserving retry behavior." {
+    file "lalrpop/src/generate.rs" {
+        in fn random_parse_tree { rename local gen => generator }
+    }
+}

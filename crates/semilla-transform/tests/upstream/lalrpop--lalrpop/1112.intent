@@ -1,0 +1,13 @@
+step "Move grammar generation to rand 0.10’s built-in ChaCha20 RNG and seed it deterministically." {
+    file "Cargo.lock" changed
+    file "lalrpop/Cargo.toml" changed "rand = \"0.9\"\nrand_chacha = \"0.9\"\n" => "rand = { version = \"0.10\", default-features = false, features = [ \"chacha\" ] }\n"
+    file "lalrpop/src/generate.rs" {
+        add { use rand::rngs::ChaCha20Rng; }
+        in fn random_parse_tree { replace { &mut rand_chacha::ChaCha8Rng } => { &mut ChaCha20Rng } }
+        replace { &'rng mut rand_chacha::ChaCha8Rng } => { &'rng mut ChaCha20Rng }
+    }
+    file "lalrpop/src/lr1/build/test.rs" {
+        add { use rand::rngs::ChaCha20Rng; }
+        in fn random_test { replace { rand_chacha::ChaCha8Rng::seed_from_u64 } => { ChaCha20Rng::seed_from_u64 } }
+    }
+}

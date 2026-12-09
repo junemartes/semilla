@@ -1,0 +1,6 @@
+step "Resume both forward DFA acceleration paths after the current byte and cover a false positive and a missed match." {
+    file "regex-automata/src/meta/stopat.rs" {
+        rewrite { accel::find_fwd(needs, input.haystack(), at) } => { accel::find_fwd(needs, input.haystack(), at + 1) }
+    }
+    file "testdata/regression.toml" changed
+}

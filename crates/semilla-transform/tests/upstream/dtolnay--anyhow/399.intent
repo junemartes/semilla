@@ -1,0 +1,5 @@
+step "Name the Ok constructor argument value to match its documentation." {
+    file "src/lib.rs" {
+        in fn Ok { rename local t => value }
+    }
+}

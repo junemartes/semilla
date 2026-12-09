@@ -1,0 +1,8 @@
+step "Compare the squared norm against one using twice the supplied normalization tolerance." {
+    file "nalgebra-glm/src/gtx/vector_query.rs" {
+        in fn is_normalized {
+            add comment "// sqrt(1 + epsilon_{norm²} = 1 + epsilon_{norm}\n// ==> epsilon_{norm²} = epsilon_{norm}² + 2*epsilon_{norm}\n// For small epsilon, epsilon² is basically zero, so use 2*epsilon." before { abs_diff_eq!(…) }
+            replace { epsilon * epsilon } => { epsilon + epsilon }
+        }
+    }
+}

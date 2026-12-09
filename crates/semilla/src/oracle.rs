@@ -31,6 +31,8 @@ mod instances;
 #[path = "oracle_merge.rs"]
 mod merge;
 
+#[path = "oracle_records.rs"]
+mod records;
 #[path = "oracle_tree.rs"]
 mod tree;
 use checked::with_hint;
@@ -1047,27 +1049,12 @@ impl NormalOracle {
         place.end()?;
         remove_cache(&cache);
         store.create(&cache)?;
-        // The cache gets only the record file of each unit of this build (design 28.8). Each
-        // other file of the records folder stays out, and the result names it. A program of
-        // the build decides the name: each hidden character becomes an escape.
-        for file in &built.records {
-            store.put_file(&cache, file, &records.join(file))?;
-            // [R96.2-1] The index of a unit task is the index of the copy.
-            crate::recstore::index_for_copy(&records.join(file), &cache.join(file));
-            // [R112.2-1] The front end record of the unit goes with its record file. A unit
-            // whose driver wrote no front end record has none: pass A then has no names of the
-            // compiler for the tree.
-            let front = semilla_normal::front_file(file);
-            // [R118-1] The two files of the macro record go with it too, by content.
-            let index = semilla_normal::macros_file(file);
-            let code = index.replace(".macros.json", ".macros.nodes");
-            // [R123-12] The doc test record of a library goes with it too.
-            for name in [front, index, code, semilla_normal::doctests_file(file)] {
-                if records.join(&name).is_file() {
-                    store.put_file(&cache, &name, &records.join(&name))?;
-                }
-            }
+        records::RecordCopy {
+            store,
+            cache: &cache,
+            records: &records,
         }
+        .copy(&built.records)?;
         // [R93.4-1] The pointer list of the folder: the key of each body record of its files.
         if level == "n0" {
             let list: String = built
@@ -1272,7 +1259,7 @@ impl NormalOracle {
     }
 
     /// The records of the two trees of a step in one configuration, from memory or from
-    /// [`BodyCache::levels`] (design 37.20).
+    /// [`NormalOracle::levels`].
     fn sides(&self, step: &Step, features: &Configuration) -> Result<std::sync::Arc<Sides>> {
         // [R96.1-2] A second reader of the record set waits for the read of the first one.
         let waits = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).waits.clone();
@@ -2764,7 +2751,7 @@ impl BodyOracle for NormalOracle {
             });
         }
         // N0 for each configuration, with the rename and move map (N1). Design 35.4: this is the
-        // compare of a fact. The levels N2, N3, and N4 do not run.
+        // compare of a fact. The levels N2 and N3 do not run.
         let mut states = Vec::new();
         for (index, config) in checked.iter().enumerate() {
             states.push(self.compare_n0(step, renames, added, config, index, opaque)?);

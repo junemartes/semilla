@@ -21,11 +21,16 @@
 //! - `origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN` prints the origin of the token of the new
 //!   tree at that place and the fate of the token of the old tree at that place (the column
 //!   counts bytes from 1).
-//! - `refine OLD_DIR NEW_DIR FILE [OUT]` replaces each coarse statement that has a finer form
-//!   that the check accepts by that form, at its place, until no such statement is left, and
-//!   writes the file to OUT (else to FILE). Each other byte of the file stays. It ends with the
-//!   result line of `check` on the written file. A file whose result is not the new tree, or
-//!   that has a false statement, is not written.
+//! - `refine [--trials N] OLD_DIR NEW_DIR FILE [OUT]` writes proved finer forms, converted
+//!   holes, better forms of quality notes, and moves that close similarity warnings. It writes
+//!   to OUT (else to FILE). Each byte outside the rewritten statements stays. It ends
+//!   with the result line of `check` on the written file. A file whose result is not the new
+//!   tree, or that has a false statement, is not written. The run stops after N applies of the
+//!   intent file in all its rounds (default 40; see "The bound of a refine run" in
+//!   `README.md`): the written file is the same on each run, and a second run continues. The
+//!   last line gives the applies, the written forms by kind, and the candidates not tried.
+//!   `check` can prove finer forms for coarse answers; it does not try the converter or
+//!   better forms of quality notes and similarity warnings.
 //! - `notes OLD_DIR NEW_DIR FILE` prints the quality notes of an accepted file: what a reviewer
 //!   of the file does not see (see "Part 39" in `README.md`). `check` prints them after the
 //!   measure, with their count at the end of the result line.
@@ -57,8 +62,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use semilla_transform::{
-    Carrier, Files, Mapping, Measure, Restated, SetCompare, SetList, SetOptions, Similar, Split, Token, TokenFate, TokenOrigin, Verdict, ViewFold,
-    Warnings,
+    Carrier, Files, Mapping, Measure, RefineRun, Restated, SetCompare, SetList, SetOptions, Similar, Split, Token, TokenFate, TokenOrigin, Verdict,
+    ViewFold, Warnings,
 };
 
 /// The command line.
@@ -77,6 +82,9 @@ struct Command {
     keys: Option<String>,
     /// The bound in seconds of the trials of the converter in `refine` and `convert`.
     seconds: u64,
+    /// The bound of one run of `refine`: a count of the applies of the intent file in all its
+    /// rounds.
+    trials: usize,
 }
 
 /// The command `set`: the list, the options of the run, and the result file.
@@ -85,9 +93,6 @@ struct SetCommand {
     options: SetOptions,
     out: Option<PathBuf>,
 }
-
-/// The count of the rounds of `refine`: a form of a round can have a finer form in turn.
-const REFINE_ROUNDS: usize = 8;
 
 /// The two trees, to print a byte of a file as `PATH:LINE:COLUMN`.
 struct Places<'a> {
@@ -98,7 +103,7 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check [--deny-warnings] OLD_DIR NEW_DIR FILE | spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert [--seconds N] OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
+            "usage: spike-transform check [--deny-warnings] OLD_DIR NEW_DIR FILE | spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine [--trials N] OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert [--seconds N] OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
@@ -145,6 +150,11 @@ impl Command {
                 out: Some(PathBuf::from(out)),
                 ..Command::new(name, (old, new), Some(intent))
             }),
+            [name, flag, count, old, new, intent, rest @ ..] if name == "refine" && flag == "--trials" && rest.len() < 2 => Ok(Command {
+                out: rest.first().map(PathBuf::from),
+                trials: count.parse().map_err(|_| format!("`{count}` is no count of trials"))?,
+                ..Command::new(name, (old, new), Some(intent))
+            }),
             [name, flag, seconds, old, new, intent, out] if name == "convert" && flag == "--seconds" => Ok(Command {
                 out: Some(PathBuf::from(out)),
                 seconds: seconds.parse().map_err(|_| format!("`{seconds}` is no count of seconds"))?,
@@ -171,6 +181,7 @@ impl Command {
             fold: ViewFold::default(),
             keys: None,
             seconds: semilla_transform::TRIAL_SECONDS,
+            trials: semilla_transform::NOTE_TRIALS,
         }
     }
 
@@ -214,51 +225,28 @@ impl Command {
         }
     }
 
-    /// `refine`: each round replaces each coarse statement that has an accepted finer form by
-    /// that form; the last round has no such statement. A false statement or a file that
-    /// differs does not stop it: the trials of a form run on the files of its statement. A
-    /// round that adds a false statement, an error, or a file that differs is not kept, and
-    /// the file is then not written. With no form and a file that is not equal, the file is not
-    /// written. The answers of the last round show as `check` shows them.
+    /// `refine`: the run of [`RefineRun`]; it writes the file at its end, or says why not.
+    /// The last line gives the applies of the run, the written forms by kind, and the
+    /// candidates that the bound leaves with no trial.
     fn refine(&self, (old, new): (&Files, &Files), text: String) -> Result<bool, String> {
-        let mut text = text;
-        let mut rounds = 0;
-        let mut before = None;
-        loop {
-            let mapping = Mapping { old, new, text: &text };
-            let verdict = if rounds == 0 {
-                mapping.check_forms_within(self.seconds)
-            } else {
-                mapping.check_rounds()
-            };
-            if rounds == 0 && self.name == "convert" {
-                verdict.converted().iter().for_each(|converted| println!("{}", converted.line()));
-            }
-            let faults = Command::faults(&verdict);
-            let worse = before.is_some_and(|count| faults > count);
-            if worse || (rounds == 0 && !verdict.equal() && verdict.refined().is_none()) {
-                print!("{}", verdict.report());
-                let why = if worse {
-                    format!("a finer form of round {rounds} makes a statement false or a file differ")
-                } else {
-                    "a statement is false, or the result is not the new tree, and no coarse statement has a form that the check accepts; `check` shows why".to_string()
-                };
-                println!("refine: the file is not written: {why}");
-                return Ok(false);
-            }
-            before = Some(faults);
-            if let Some(next) = verdict.refined().filter(|_| rounds < REFINE_ROUNDS) {
-                text = next;
-                rounds += 1;
-                continue;
-            }
-            let out = self.out.as_ref().or(self.intent.as_ref()).ok_or("refine needs a file")?;
-            std::fs::write(out, &text).map_err(|error| format!("{}: {error}", out.display()))?;
-            verdict.answers().iter().for_each(|answer| println!("{answer}"));
-            println!("refine: {rounds} rounds; written to {}", out.display());
-            println!("{}", verdict.result_line());
-            return Ok(verdict.accepted());
+        let until = (self.name == "convert").then(|| std::time::Instant::now() + std::time::Duration::from_secs(self.seconds));
+        let run = RefineRun {
+            old,
+            new,
+            bound: self.trials,
+            until,
         }
+        .run(text);
+        run.lines.iter().for_each(|line| println!("{}", line.trim_end()));
+        if let Some(text) = &run.text {
+            let out = self.out.as_ref().or(self.intent.as_ref()).ok_or("refine needs a file")?;
+            std::fs::write(out, text).map_err(|error| format!("{}: {error}", out.display()))?;
+            run.answers.iter().for_each(|answer| println!("{answer}"));
+            println!("refine: {} rounds; written to {}", run.rounds, out.display());
+            println!("{}", run.result);
+        }
+        println!("{}", run.last_line());
+        Ok(run.text.is_some() && run.accepted)
     }
 
     /// `convert`: `refine` with OUT, with one line for each statement with a hole over a change
@@ -272,13 +260,6 @@ impl Command {
         let after = Mapping { old, new, text: &after }.intent_size();
         println!("convert: size before {before}; after {after}");
         Ok(accepted)
-    }
-
-    /// The count of the answers that are not on a true statement: the false statements, the
-    /// errors of the intent file, and the files that differ.
-    fn faults(verdict: &Verdict) -> usize {
-        let head = |answer: &&String| answer.lines().next().unwrap_or_default().contains(": true at ");
-        verdict.answers().iter().filter(|answer| !head(answer)).count()
     }
 
     /// The check, and the measure of a file whose result equals the new tree.

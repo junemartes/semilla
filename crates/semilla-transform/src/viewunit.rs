@@ -71,6 +71,9 @@ impl View<'_> {
         self.cover(lines_of_unit, stmt);
         let children = self.carried_children(record);
         self.carried_units(&children, stmt, indent);
+        for flag in self.flags.moved_cfgs(record) {
+            self.flag(stmt, flag, Some(indent));
+        }
         if let Some(flag) = self.flags.of_record(record) {
             self.flag(stmt, flag, Some(indent));
         }
@@ -103,11 +106,12 @@ impl View<'_> {
         vec![Line::Same(format!("… the same changed lines as {first} …"), spots)]
     }
 
-    /// The lines between two new nodes of one statement that print as one run: each prints as
-    /// a new line and counts as one.
+    /// Fill the gap between two new nodes with the lines this statement owns. A line with
+    /// another owner prints when the view reaches that statement.
     fn gap_lines(&mut self, file: &str, gap: std::ops::Range<usize>) -> Vec<Line> {
         let texts = self.lines.get(&(false, file.to_string()));
         let lines: Vec<Line> = gap
+            .filter(|line| self.line_stmts.mine(&(false, file.to_string(), *line), self.at_stmt))
             .filter_map(|line| Some(Line::code('+', file, line, texts?.get(line - 1)?.clone())))
             .collect();
         self.counts.new += lines.len();
@@ -214,7 +218,7 @@ impl View<'_> {
     /// The changed lines of a pair, a group, or a changed move or copy.
     pub(crate) fn diff(&mut self, record: &Record) -> Vec<Line> {
         let pairs = self.review.pairs;
-        let carried = self.child_lines(&self.carried_children(record));
+        let carried = self.whole_child_lines(&self.carried_children(record));
         let (old, new) = (self.span(&record.old, true), self.span(&record.new, false));
         let texts = |side: &[(usize, String)]| side.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>();
         let (a, b) = (texts(&old), texts(&new));
@@ -327,7 +331,12 @@ impl View<'_> {
     /// The diff of a file that is not Rust that a statement names.
     pub(crate) fn not_rust(&mut self, stmt: &Stmt, indent: usize) {
         let (path, to) = match &stmt.op {
-            Op::ChangeFile(path) | Op::ModeFile(path) | Op::RemoveFile(path) | Op::AddFile { path, .. } => (path, path),
+            Op::ChangeFile(path)
+            | Op::FileText { path, .. }
+            | Op::TomlKey { path, .. }
+            | Op::ModeFile(path)
+            | Op::RemoveFile(path)
+            | Op::AddFile { path, .. } => (path, path),
             Op::MoveFile { from, to, changed: true, .. } => (from, to),
             _ => return,
         };

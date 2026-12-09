@@ -1,0 +1,16 @@
+step "Enable optimize_attribute only for the standard-library build configurations that use the gimli backend" {
+    file "crates/as-if-std/src/lib.rs" {
+        replace { feature } => { cfg_attr }
+        replace { (optimize_attribute) } => { (
+    // Only used by the gimli backend, see src/symbolize/mod.rs
+    all(
+        backtrace_in_libstd,
+        feature = "backtrace",
+        any(unix, all(windows, target_env = "gnu")),
+        not(target_vendor = "uwp"),
+        not(target_os = "emscripten"),
+    ),
+    feature(optimize_attribute)
+) }
+    }
+}

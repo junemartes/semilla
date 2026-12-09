@@ -36,6 +36,8 @@ pub(crate) struct Trees {
     /// The paths of each file of the old tree and of the new tree.
     pub(crate) old_files: BTreeSet<String>,
     pub(crate) new_files: BTreeSet<String>,
+    /// UTF-8 contents of data files named by literal replacements, on both sides.
+    pub(crate) data: BTreeMap<String, (String, String)>,
     /// The mode of each file of the old tree and of the new tree that is no plain file.
     pub(crate) modes: (BTreeMap<String, crate::modes::Mode>, BTreeMap<String, crate::modes::Mode>),
     /// The statement of each old file that a `file "A" => "B"` or a `folder` statement moves.
@@ -80,6 +82,7 @@ pub(crate) enum FileOp {
     Remove(String),
     /// A changed file that is not Rust: the result has its new bytes.
     Change(String),
+    Write(String, String),
     /// A file whose mode changes: the result has its new mode.
     Mode(String),
 }
@@ -87,8 +90,13 @@ pub(crate) enum FileOp {
 /// The edits and the sites of a true statement.
 pub(crate) type Done = (Vec<Edit>, Vec<SiteLine>);
 
+/// Plain renames that actually hit the declaration of a documented item, by old file and item range.
+pub(crate) type DocRenames = BTreeMap<String, BTreeMap<(usize, usize), BTreeSet<String>>>;
+
 /// The evaluation of an intent file.
 pub(crate) struct Eval<'a> {
+    pub(crate) shared: Vec<crate::conditions::Condition>,
+    pub(crate) doc_renames: DocRenames,
     pub(crate) trees: &'a Trees,
     pub(crate) results: Vec<StmtResult>,
     pub(crate) edits: Vec<Edit>,
@@ -113,7 +121,7 @@ pub(crate) struct Eval<'a> {
     pub(crate) made: Vec<Place>,
     /// The `file` entries that name only new files: they run after each other entry, so the
     /// places that moves make are known.
-    deferred: Vec<(Vec<String>, usize, Vec<Entry>)>,
+    deferred: Vec<crate::bindings::Deferred>,
     /// The statement and the path of each `add file "PATH"` with no body whose file other
     /// statements also fill: it adds the rest of the file after each other statement (see
     /// `addfile`).
@@ -155,8 +163,10 @@ pub(crate) struct Gone {
 }
 
 impl<'a> Eval<'a> {
-    pub(crate) fn new(trees: &'a Trees) -> Eval<'a> {
+    pub(crate) fn new(trees: &'a Trees, doc_renames: DocRenames) -> Eval<'a> {
         Eval {
+            shared: Vec::new(),
+            doc_renames,
             trees,
             results: Vec::new(),
             edits: Vec::new(),
@@ -200,10 +210,15 @@ impl<'a> Eval<'a> {
             .collect()
     }
 
+    /// Inner statements of a copy, move or inline describe the carried code.
+    pub(crate) fn inside_carrier(&self) -> bool {
+        self.outer.iter().any(|id| self.carriers.contains(id))
+    }
+
     /// True if the old bytes `start..end` of `file` lie in code that a `remove` takes away,
     /// and that `remove` is not the statement that runs now or a statement around it.
     pub(crate) fn in_gone(&self, file: &str, (start, end): (usize, usize)) -> bool {
-        let carried = self.outer.iter().any(|id| self.carriers.contains(id));
+        let carried = self.inside_carrier();
         !carried
             && self
                 .gone
@@ -248,6 +263,7 @@ impl<'a> Eval<'a> {
 
     fn entry(&mut self, entry: &Entry, ctx: &[Place]) {
         match entry {
+            Entry::Bind { pattern, line, body, .. } => self.binding(pattern, *line, body, ctx),
             Entry::Files { paths, line, body, .. } => self.files(paths, *line, body),
             Entry::In { scope, line, body } => match self.narrow(&scope.within, ctx).and_then(|places| self.find_in(scope, &places)) {
                 Ok(places) => self.entries(body, &places),
@@ -266,7 +282,11 @@ impl<'a> Eval<'a> {
         let paths: Vec<String> = paths.iter().map(|path| self.trees.old_path(path).to_string()).collect();
         let paths = paths.as_slice();
         if paths.iter().all(|path| self.trees.added.contains(path)) {
-            self.deferred.push((paths.to_vec(), line, body.to_vec()));
+            self.deferred.push(crate::bindings::Deferred {
+                paths: paths.to_vec(),
+                body: body.to_vec(),
+                shared: self.shared.clone(),
+            });
             return;
         }
         let missing: Vec<&String> = paths.iter().filter(|path| self.file_place(path).is_none()).collect();
@@ -288,10 +308,8 @@ impl<'a> Eval<'a> {
     /// then the whole new files. A statement there names a moved node by its new place, and
     /// its anchors fit the moved text.
     pub(crate) fn run_deferred(&mut self) {
-        for (paths, _, body) in std::mem::take(&mut self.deferred) {
-            let made = self.made.iter().filter(|place| paths.contains(&place.new_file)).cloned();
-            let places: Vec<Place> = made.chain(paths.iter().filter_map(|path| self.file_place(path))).collect();
-            self.entries(&body, &places);
+        for entry in std::mem::take(&mut self.deferred) {
+            entry.run(self);
         }
     }
 
@@ -313,7 +331,7 @@ impl<'a> Eval<'a> {
 
     fn fail_entry(&mut self, entry: &Entry, message: &str) {
         match entry {
-            Entry::In { body, .. } | Entry::Step { body, .. } | Entry::Files { body, .. } => self.fail_all(body, message),
+            Entry::Bind { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } | Entry::Files { body, .. } => self.fail_all(body, message),
             Entry::Stmt(stmt) => self.record(stmt, Outcome::Fail(message.to_string())),
             Entry::Error { line, message } => self.errors.push(format!("intent line {line}: {message}")),
         }
@@ -560,7 +578,19 @@ impl<'a> Eval<'a> {
             .map(|(k, scope)| Place {
                 file: place.file.clone(),
                 new_file: place.new_file.clone(),
-                new: if (local && !found) || (as_scope && new.is_empty()) {
+                new: if let Some(targets) = self.doc_renames.get(&place.file).and_then(|items| items.get(&(scope.lo, scope.hi))) {
+                    targets.iter().next().filter(|_| targets.len() == 1).and_then(|to| {
+                        let target = ScopeName {
+                            name: to.clone(),
+                            ..name.clone()
+                        };
+                        let items = Eval::items(self.new_src(place)?, place.new.as_ref()?, &target);
+                        match items.as_slice() {
+                            [item] => Some(*item),
+                            _ => None,
+                        }
+                    })
+                } else if (local && !found) || (as_scope && new.is_empty()) {
                     by_index(&scope)
                 } else {
                     new.get(k).copied()

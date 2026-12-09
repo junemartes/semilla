@@ -1,0 +1,11 @@
+step "Sum owned or borrowed durations and return the default duration for an empty iterator." {
+    file "src/duration.rs" {
+        add { use core::iter::Sum; }
+        add impl { Sum<Duration> for Duration }
+        add impl { Sum<&'a Duration> for Duration }
+    }
+    file "tests/integration/duration.rs" {
+        add fn sum_iter_ref
+        add fn sum_iter
+    }
+}

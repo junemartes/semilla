@@ -1,0 +1,9 @@
+step "Reuse the destination entry allocation when cloning into a slab, preserving occupied indices and the next free slot." {
+    file "src/lib.rs" {
+        in struct Slab { remove { #[derive(Clone)] } }
+        add impl { Clone for Slab<T> }
+    }
+    file "tests/slab.rs" {
+        add fn clone_from
+    }
+}

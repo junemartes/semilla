@@ -1,0 +1,16 @@
+step "Validate default values in both input interaction paths and keep prompting when validation reports an error." {
+    file "src/prompts/input.rs" {
+        in fn interact_text_on { add { if let Some(ref mut validator) = self.validator {
+                        if let Some(err) = validator(&default) {
+                            render.error(&err)?;
+                            continue;
+                        }
+                    } } }
+        in fn interact_on { add { if let Some(ref mut validator) = self.validator {
+                        if let Some(err) = validator(&default) {
+                            render.error(&err)?;
+                            continue;
+                        }
+                    } } }
+    }
+}
