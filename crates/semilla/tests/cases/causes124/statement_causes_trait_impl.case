@@ -112,7 +112,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 2 (a note does not change the result)
-review: 1 files; 8 statements (add 2, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -9 +11, moved 0, copied 0
+review: 1 files; 8 statements (add 2, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -6 +7, moved 0, copied 0
 flags: none
 
 contents:
@@ -215,7 +215,7 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 8 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes
-  review: 1 files; 8 statements (add 2, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -9 +11, moved 0, copied 0
+  review: 1 files; 8 statements (add 2, replace 3, rewrite 1, wrap 2); lines: new 8, removed 0, changed -6 +7, moved 0, copied 0
   flags: none
   contents:
   step "Move the methods of Cart into the new trait Basket, with tax and price."

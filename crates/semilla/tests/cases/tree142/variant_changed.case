@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -0 +2, moved 0, copied 0
 flags: none
 
 contents:
@@ -82,7 +82,7 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -0 +2, moved 0, copied 0
   flags: none
   contents:
   step "Give a line a width."

@@ -132,7 +132,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 1 (a note does not change the result)
-review: 1 files; 11 statements (move 4, remove 3, replace 3, rewrite 1); lines: new 3, removed 12, changed -4 +4, moved 25, copied 0
+review: 1 files; 11 statements (move 4, remove 3, replace 3, rewrite 1); lines: new 1, removed 11, changed -4 +0, moved 25, copied 0
 flags: none
 
 contents:
@@ -216,7 +216,7 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 11 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 11 statements (move 4, remove 3, replace 3, rewrite 1); lines: new 3, removed 12, changed -4 +4, moved 25, copied 0
+  review: 1 files; 11 statements (move 4, remove 3, replace 3, rewrite 1); lines: new 1, removed 11, changed -4 +0, moved 25, copied 0
   flags: none
   contents:
   step "Remove the view type: its methods move to the core, and one sum adds one."

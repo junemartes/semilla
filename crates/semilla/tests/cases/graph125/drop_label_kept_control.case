@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 1 (a note does not change the result)
-review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +1, moved 0, copied 0
+review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +0, moved 0, copied 0
 flags: none
 
 contents:
@@ -67,7 +67,7 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +1, moved 0, copied 0
+  review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +0, moved 0, copied 0
   flags: none
   contents:
   step "Make the strings and filter them in one chain, with no list of names."

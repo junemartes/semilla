@@ -61,7 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (replace 1, wrap 1); lines: new 0, removed 2, changed -1 +2, moved 1, copied 0
+review: 1 files; 2 statements (replace 1, wrap 1); lines: new 0, removed 2, changed -0 +2, moved 1, copied 0
 flags: none
 
 contents:
@@ -97,7 +97,7 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (replace 1, wrap 1); lines: new 0, removed 2, changed -1 +2, moved 1, copied 0
+  review: 1 files; 2 statements (replace 1, wrap 1); lines: new 0, removed 2, changed -0 +2, moved 1, copied 0
   flags: none
   contents:
   step "Put only the pointer write in the unsafe block, with a safety comment."

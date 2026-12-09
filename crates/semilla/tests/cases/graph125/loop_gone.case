@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 2 (a note does not change the result)
-review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -4 +9, moved 0, copied 0
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -3 +9, moved 0, copied 0
 flags: none
 
 contents:
@@ -85,8 +85,8 @@ step "Read the names with next into one buffer, in place of a for loop."
         +    7          None => return Ok(()),
         +    8      }
         -    5  Ok(())
-        +    9      write(out, &buf)?;
-        +   10  }
+        +    9      write(out, &«buf»)?;
+            10  }
         note: pasted code: statement 2 (intent line 4): the statement writes 5 tokens of code that stays on its two sides (`Ok(())`): keep it with a named hole (`$keep1`); run `refine` to try the form
 === command semilla verify
 exit: 0
@@ -96,7 +96,7 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes
-  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -4 +9, moved 0, copied 0
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -3 +9, moved 0, copied 0
   flags: none
   contents:
   step "Read the names with next into one buffer, in place of a for loop."

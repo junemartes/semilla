@@ -117,7 +117,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 1 (a note does not change the result)
-review: 1 files; 5 statements (remove 3, replace 2); lines: new 0, removed 0, changed -5 +5, moved 0, copied 0
+review: 1 files; 5 statements (remove 3, replace 2); lines: new 0, removed 0, changed -5 +2, moved 0, copied 0
 flags: none
 
 contents:
@@ -169,7 +169,7 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 5 statements (remove 3, replace 2); lines: new 0, removed 0, changed -5 +5, moved 0, copied 0
+  review: 1 files; 5 statements (remove 3, replace 2); lines: new 0, removed 0, changed -5 +2, moved 0, copied 0
   flags: none
   contents:
   step "A gauge adds two, the ticks go down by two, and three helpers are private."

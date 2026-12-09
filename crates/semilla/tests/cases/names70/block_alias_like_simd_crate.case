@@ -186,7 +186,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 1 (a note does not change the result)
-review: 1 files; 5 statements (add 2, rename 1, replace 2); lines: new 8, removed 0, changed -4 +5, moved 0, copied 0
+review: 1 files; 5 statements (add 2, rename 1, replace 2); lines: new 8, removed 0, changed -2 +5, moved 0, copied 0
 flags:
   [4] `unsafe` tokens grow from 0 to 1: src/lib.rs impl Bits > fn first_block
 
@@ -228,9 +228,8 @@ step "Add a first block to the bits and read the first block."
     [5] replace { self.data.len() * SimdBlock::USIZE_COUNT } => { let count = self.data.len(); count *
         SimdBlock::USIZE_COUNT }
         src/lib.rs:32 -> 41-42 impl Bits > fn blocks
-        -   32  self.data.len() * SimdBlock::USIZE_COUNT
-        +   41  let count = self.data.len();
-        +   42  count * SimdBlock::USIZE_COUNT
+        +   41  «let count =» self.data.len()«;»
+        +   42  «count» * SimdBlock::USIZE_COUNT
         note: pasted code: statement 5 (intent line 9): the new side writes 12 of its 17 tokens again from its old side (70 %); the longest run (7 tokens, old line 32, new src/lib.rs:41) is `self.data.len()`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; run `refine` to try the form
 === command semilla verify
 exit: 0
@@ -241,7 +240,7 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 5 statements (add 2, rename 1, replace 2); lines: new 8, removed 0, changed -4 +5, moved 0, copied 0
+  review: 1 files; 5 statements (add 2, rename 1, replace 2); lines: new 8, removed 0, changed -2 +5, moved 0, copied 0
   flags:
     [4] `unsafe` tokens grow from 0 to 1: src/lib.rs impl Bits > fn first_block
   contents:
