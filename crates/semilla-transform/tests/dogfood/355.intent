@@ -51,7 +51,8 @@ step "Check a TOML key addition or removal against its full dotted path and the 
     }
 }
 
-step "Select old data files recursively by directory and filename suffix. Verify the same literal substitution in every member before writing results and show every selected diff in the review." {
+step "Select old data files recursively by directory and filename suffix. Record the rejected directory components, verify the substitution before writing any file, and show each selected diff." {
+    file "docs/name-lists.md" changed
     add file "crates/semilla-transform/src/bulk.rs"
     file "crates/semilla-transform/src/lib.rs" {
         add { mod bulk; }
