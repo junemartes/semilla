@@ -70,8 +70,8 @@ step "Take Vec from alloc, add a name to Bag, and add the function one."
       +    1  extern crate alloc;
   [2] replace { use std::vec::Vec; } => { use alloc::{vec, vec::Vec}; }
       src/lib.rs:1 item `use std::vec: …` -> src/lib.rs:2 item `use alloc::{vec …`
-      -    1  use std::vec::Vec;
-      +    2  use alloc::{vec, vec::Vec};
+      -    1  use «std»::vec::Vec;
+      +    2  use «alloc»::«{»vec«, vec»::Vec«}»;
   [3] add { pub name: String }
       + src/lib.rs:6 struct Bag
       +    6  pub name: String,

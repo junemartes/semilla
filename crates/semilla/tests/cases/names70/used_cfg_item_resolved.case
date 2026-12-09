@@ -58,8 +58,8 @@ step "Add the width of the wide module."
   in fn width
     [1] replace { b + 1 } => { b + wide::make() }
         src/lib.rs:9 -> 9 fn width
-        -    9  b + 1
-        +    9  b + wide::make()
+        -    9  b + «1»
+        +    9  b + «wide::make()»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

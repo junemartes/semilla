@@ -84,8 +84,8 @@ step "Say in the doc that the tank is full."
 step "Say in the doc that the tank is full."
   [1] text "A tank." => "A full tank."
       depot/src/lib.rs:3 -> 3 struct Tank
-      -    3  /// A tank.
-      +    3  /// A full tank.
+      -    3  /// «A tank.»
+      +    3  /// «A full tank.»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

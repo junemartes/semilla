@@ -105,8 +105,8 @@ step "The answer is 43."
   file "pm/src/lib.rs"
     [1] replace { "42" } => { "43" }
         pm/src/lib.rs:19 -> 19 fn answer
-        -   19  "42".parse().unwrap()
-        +   19  "43".parse().unwrap()
+        -   19  «"42"».parse().unwrap()
+        +   19  «"43"».parse().unwrap()
 === command semilla expand --macros --step 0
 exit: 0
 Macro calls with a difference of expanded code: 1 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)

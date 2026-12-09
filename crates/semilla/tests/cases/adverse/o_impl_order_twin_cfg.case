@@ -53,13 +53,13 @@ step "Swap the `cfg` conditions of the two twins of `a`."
 step "Swap the `cfg` conditions of the two twins of `a`."
   [1] replace { #[cfg(unix)] } => { #[cfg(windows)] }
       src/lib.rs:3 -> 3 impl T > fn a
-      -    3  #[cfg(unix)]
-      +    3  #[cfg(windows)]
+      -    3  #[cfg(«unix»)]
+      +    3  #[cfg(«windows»)]
       ! a `cfg` condition changes: #[cfg(unix)] -> #[cfg(windows)] on src/lib.rs impl T > fn a
   [2] replace { #[cfg(windows)] } => { #[cfg(unix)] }
       src/lib.rs:5 -> 5 impl T > fn a
-      -    5  #[cfg(windows)]
-      +    5  #[cfg(unix)]
+      -    5  #[cfg(«windows»)]
+      +    5  #[cfg(«unix»)]
       ! a `cfg` condition changes: #[cfg(windows)] -> #[cfg(unix)] on src/lib.rs impl T > fn a
 === command semilla verify
 exit: 0

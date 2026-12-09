@@ -104,21 +104,21 @@ step "Add 2 in side, and call the local value second in report and plain."
   in fn side
     [1] replace { 1 } => { 2 }
         src/lib.rs:8 -> 8 fn side
-        -    8  x.wrapping_add(1)
-        +    8  x.wrapping_add(2)
+        -    8  x.wrapping_add(«1»)
+        +    8  x.wrapping_add(«2»)
   in fn report
     [2] rename first => second
         src/lib.rs:25 -> 25 fn report
-        -   25  let first = items;
-        +   25  let second = items;
+        -   25  let «first» = items;
+        +   25  let «second» = items;
         src/lib.rs:26 -> 26 fn report
-        -   26  total(first)
-        +   26  total(second)
+        -   26  total(«first»)
+        +   26  total(«second»)
   in fn plain
     [3] rename first => second
         src/lib.rs:30 -> 30 fn plain
-        -   30  let first = side(x);
-        +   30  let second = side(x);
+        -   30  let «first» = side(x);
+        +   30  let «second» = side(x);
         src/lib.rs:31 -> 31 fn plain
         -   31  first
         +   31  second

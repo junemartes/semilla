@@ -62,7 +62,7 @@ one result line in one fixed format. The command `set` writes a header line befo
 `# list rows=N`, with N the count of the rows of the list (also with `--only` or `--split`).
 
 ```
-ID WORD statements=N false=N coarse=N refused=N warnings=open:N,confirmed:N,runs:N named=Y origins=Y nodes=Y lines=Y view-statements=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,over:N,context:N,middle:N,none:N view=HEX seconds=S
+ID WORD statements=N false=N coarse=N refused=N warnings=open:N,confirmed:N,runs:N named=Y origins=Y nodes=Y lines=Y view-statements=Y view-places=Y map-full=Y map=kept:N,removed:N,added:N,moved:N,over:N,context:N,middle:N,none:N view=HEX seconds=S
 ```
 
 - `WORD`: `EQUAL`, `COARSE`, `HOLE`, `SIMILAR`, `UNLIKE`, `WARNING`, or `NOT-EQUAL` (the word of the result line of
@@ -80,7 +80,8 @@ ID WORD statements=N false=N coarse=N refused=N warnings=open:N,confirmed:N,runs
   `named` (each pair that is not kept names a statement), `origins` (the three origin
   properties), `nodes` (the image map is one to one), `lines` (the view prints each changed
   line exactly one time), `view-statements` (each statement that changes a line prints a line
-  or a `see` line), `map-full` (the full map has no token with no answer and no mixed hole).
+  or a `see` line), `view-places` (the six properties of the places of the view lines: see
+  "The places of the view lines" in the README of the crate), `map-full` (the full map has no token with no answer and no mixed hole).
 - `map=`: the totals of the `map:` line of `check`.
 - `view=`: a digest of the review texts of the three folds (`review`, `review --full`,
   `review --folded`): two binaries with the same digest print the same review. The digest is
@@ -91,7 +92,7 @@ ID WORD statements=N false=N coarse=N refused=N warnings=open:N,confirmed:N,runs
 - `seconds=`: the time of the row, from the load of the trees to the last property. The time
   to make a tree in the cache does not count.
 
-A row passes when the check accepts the file and all six review properties are `yes`.
+A row passes when the check accepts the file and all seven review properties are `yes`.
 An open row reports the first failed property and its diagnostic.
 
 The line of a `validation` row is masked: the id is `row-N` (N is the row number), and the
@@ -110,7 +111,7 @@ the late answer, gives the row the word `TIMEOUT`, and then starts the next row.
 cargo test -p semilla-transform --test dogfood
 ```
 
-Every registered intent must replay with zero open similarity warnings and pass all six
+Every registered intent must replay with zero open similarity warnings and pass all seven
 review properties. The test runs the same strict warning check that authors use on an open PR.
 
 The test runs `list.tsv` with the runner and prints the result line of each row, with
@@ -201,7 +202,7 @@ masked.
    two commits and the intent from the path you pass. You can iterate on intent wording in the
    working tree. Commit code changes before checking them against `HEAD`, then commit the final
    intent and check that head once more. Finish when strict replay returns
-   `EQUAL`, all six review properties say `yes`, and the author has checked the prose and
+   `EQUAL`, all seven review properties say `yes`, and the author has checked the prose and
    the rendered changes. If an accurate move exposes an engine defect, keep the failing
    example, fix the engine with a regression test, and replay the PR and the existing set.
 5. After merge, check the actual first parent and merged commit with the same script. Register

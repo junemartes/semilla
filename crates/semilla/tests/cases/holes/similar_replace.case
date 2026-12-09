@@ -54,5 +54,5 @@ step "Replace the limit by a higher maximum."
 step "Replace the limit by a higher maximum."
   [1] replace { pub const LIMIT: u32 = 10; } => { pub const MAX: u32 = 20; }
       src/lib.rs:5 const LIMIT -> src/lib.rs:5 const MAX
-      -    5  pub const LIMIT: u32 = 10;
-      +    5  pub const MAX: u32 = 20;
+      -    5  pub const «LIMIT»: u32 = «10»;
+      +    5  pub const «MAX»: u32 = «20»;

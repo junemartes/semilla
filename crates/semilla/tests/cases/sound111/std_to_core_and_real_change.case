@@ -54,13 +54,13 @@ step "Name min by core, and use max in the second body."
 step "Name min by core, and use max in the second body."
   [1] replace { std::cmp::min(a, b) + 1 } => { core::cmp::min(a, b) + 1 }
       src/lib.rs:2 -> 2 fn f
-      -    2  std::cmp::min(a, b) + 1
-      +    2  core::cmp::min(a, b) + 1
+      -    2  «std»::cmp::min(a, b) + 1
+      +    2  «core»::cmp::min(a, b) + 1
       note: pasted code: statement 1 (intent line 2): the new side writes 14 of its 14 tokens again from its old side (100 %); the longest run (14 tokens, old line 2, new src/lib.rs:2) is `core::cmp::min(a, b) …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
   [2] replace { std::cmp::min(a, b) + 2 } => { core::cmp::max(a, b) + 2 }
       src/lib.rs:6 -> 6 fn g
-      -    6  std::cmp::min(a, b) + 2
-      +    6  core::cmp::max(a, b) + 2
+      -    6  «std»::cmp::«min»(a, b) + 2
+      +    6  «core»::cmp::«max»(a, b) + 2
       note: pasted code: statement 2 (intent line 3): the new side writes 14 of its 14 tokens again from its old side (100 %); the longest run (14 tokens, old line 6, new src/lib.rs:6) is `core::cmp::max(a, b) …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes; run `refine` to try the form
 === command semilla verify
 exit: 0

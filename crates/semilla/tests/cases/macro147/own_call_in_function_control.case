@@ -43,8 +43,8 @@ step "The label names parts."
 step "The label names parts."
   [1] replace { "{count} items" } => { "{count} parts" }
       src/lib.rs:2 -> 2 fn label
-      -    2  format!("{count} items")
-      +    2  format!("{count} parts")
+      -    2  format!(«"{count} items"»)
+      +    2  format!(«"{count} parts"»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

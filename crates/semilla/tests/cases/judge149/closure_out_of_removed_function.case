@@ -43,12 +43,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 1 statements (inline 1); lines: new 0, removed 2, changed -2 +1, moved 1, copied 0
+review: 1 files; 1 statements (inline 1); lines: new 0, removed 2, changed -1 +0, moved 1, copied 0
 flags: none
 
 contents:
 step "Inline the helper."
-  [1] inline fn helper into { helper(xs) }  (removed 2, changed -2 +1, moved 1)
+  [1] inline fn helper into { helper(xs) }  (removed 2, changed -1 +0, moved 1)
 
 step "Inline the helper."
   file "src/lib.rs"
@@ -56,12 +56,10 @@ step "Inline the helper."
         - src/lib.rs:1-3 fn helper
         -    1  fn helper(xs: &[u32]) -> u32 {
                … changed on the way, now at src/lib.rs:2 fn total …
-        -    2      xs.iter().map(|x| x * 3).sum::<u32>()
-        +    2      xs.iter().map(|x| x * 3).sum::<u32>() + 1
+             2      xs.iter().map(|x| x * 3).sum::<u32>() + 1
         -    3  }
         moved src/lib.rs:6 fn total -> src/lib.rs:2 fn total
-        -    6  helper(xs) + 1
-             2  xs.iter().map(|x| x * 3).sum::<u32>() + 1
+        -    6  «helper(xs)» + 1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -70,11 +68,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 1 statements (inline 1); lines: new 0, removed 2, changed -2 +1, moved 1, copied 0
+  review: 1 files; 1 statements (inline 1); lines: new 0, removed 2, changed -1 +0, moved 1, copied 0
   flags: none
   contents:
   step "Inline the helper."
-    [1] inline fn helper into { helper(xs) }  (removed 2, changed -2 +1, moved 1)
+    [1] inline fn helper into { helper(xs) }  (removed 2, changed -1 +0, moved 1)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 3 bodies: 1 with equal compiled code, 2 with a compiled difference

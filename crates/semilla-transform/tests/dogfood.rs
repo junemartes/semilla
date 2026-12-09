@@ -2,7 +2,7 @@
 //!
 //! The test runs the list `tests/dogfood/list.tsv` with the runner of the library
 //! ([`SetList::run`]), the same runner as the command `spike-transform set`. Each row must pass:
-//! the check accepts the file with no open warnings and all six review properties hold. The test
+//! the check accepts the file with no open warnings and all seven review properties hold. The test
 //! prints the result line of each row, with no digest of the review texts (`view=off`). See `tests/dogfood/README.md`.
 //!
 //! - `SEMILLA_DOGFOOD_GIT_DIR`: the git folder. Else the `.git` folder of the workspace root.

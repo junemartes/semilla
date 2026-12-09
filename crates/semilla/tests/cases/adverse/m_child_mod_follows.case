@@ -84,8 +84,8 @@ step "Move the list module to `list/mod.rs` and change the child module."
   file "src/list/sub.rs"
     [1] replace { k + 1 } => { k + 2 }
         src/list/sub.rs:3 -> 3 fn value
-        -    3  k + 1
-        +    3  k + 2
+        -    3  k + «1»
+        +    3  k + «2»
 [2] file "src/list.rs" => "src/list/mod.rs" { }
 === command semilla verify
 exit: 0

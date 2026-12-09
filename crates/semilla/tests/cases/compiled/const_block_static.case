@@ -60,8 +60,8 @@ step "Size the table by M."
 step "Size the table by M."
   [1] replace { N as usize } => { M as usize + 1 }
       src/lib.rs:7 -> 7 static T
-      -    7  N as usize
-      +    7  M as usize + 1
+      -    7  «N» as usize
+      +    7  «M» as usize «+ 1»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

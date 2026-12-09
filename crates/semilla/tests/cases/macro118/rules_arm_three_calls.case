@@ -63,8 +63,8 @@ step "The first arm adds 20."
         src/lib.rs:1-8 -> 1-8 macro pick
              1  macro_rules! pick {
              2      ($a:expr) => {
-        -    3          $a + 10
-        +    3          $a + 20
+        -    3          $a + «10»
+        +    3          $a + «20»
              4      };
              5      ($a:expr, $b:expr) => {
 === command semilla expand --macros --step 0

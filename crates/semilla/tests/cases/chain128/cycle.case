@@ -72,21 +72,21 @@ step "Add 2 in s, and call the local value second in r and p."
   in fn s
     [1] replace { 1 } => { 2 }
         src/lib.rs:2 -> 2 fn s
-        -    2  x.wrapping_add(1)
-        +    2  x.wrapping_add(2)
+        -    2  x.wrapping_add(«1»)
+        +    2  x.wrapping_add(«2»)
   [2] rename first => second
       src/lib.rs:6 -> 6 fn r
-      -    6  let first = s(x);
-      +    6  let second = s(x);
+      -    6  let «first» = s(x);
+      +    6  let «second» = s(x);
       src/lib.rs:7 -> 7 fn r
-      -    7  first.wrapping_mul(3)
-      +    7  second.wrapping_mul(3)
+      -    7  «first».wrapping_mul(3)
+      +    7  «second».wrapping_mul(3)
       src/lib.rs:11 -> 11 fn p
-      -   11  let first = x;
-      +   11  let second = x;
+      -   11  let «first» = x;
+      +   11  let «second» = x;
       src/lib.rs:12 -> 12 fn p
-      -   12  if first == 0 { 0 } else { q(first - 1) }
-      +   12  if second == 0 { 0 } else { q(second - 1) }
+      -   12  if «first» == 0 { 0 } else { q(«first» - 1) }
+      +   12  if «second» == 0 { 0 } else { q(«second» - 1) }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

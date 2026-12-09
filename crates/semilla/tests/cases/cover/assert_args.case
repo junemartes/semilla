@@ -65,22 +65,20 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 1 (a note does not change the result)
-review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -2 +3, moved 0, copied 0
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -0 +3, moved 0, copied 0
 flags: none
 
 contents:
 step "Sum copies of the items in a test assertion, and give the assertion a message."
-  [1] replace { v.iter().sum::<u32>(), 6 } => { v.iter().copied().sum::<u32>(), 6, "th …  (changed -2 +3)
+  [1] replace { v.iter().sum::<u32>(), 6 } => { v.iter().copied().sum::<u32>(), 6, "th …  (changed -0 +3)
 
 step "Sum copies of the items in a test assertion, and give the assertion a message."
   in fn check
     [1] replace { v.iter().sum::<u32>(), 6 } => { v.iter().copied().sum::<u32>(), 6, "the sum" }
         src/lib.rs:12-15 -> 12-16 fn check
             12  assert_eq!(
-        -   13      v.iter().sum::<u32>(),
-        -   14      6
-        +   13      v.iter().copied().sum::<u32>(),
-        +   14      6,
+        +   13      v.iter().«copied().»sum::<u32>(),
+        +   14      6«,»
         +   15      "the sum"
             16  );
         note: pasted code: statement 1 (intent line 3): the new side writes 15 of its 22 tokens again from its old side (68 %); the longest run (15 tokens, old line 13, new src/lib.rs:13) is `.copied().sum::<u32>( …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
@@ -92,11 +90,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -2 +3, moved 0, copied 0
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -0 +3, moved 0, copied 0
   flags: none
   contents:
   step "Sum copies of the items in a test assertion, and give the assertion a message."
-    [1] replace { v.iter().sum::<u32>(), 6 } => { v.iter().copied().sum::<u32>(), 6, "th …  (changed -2 +3)
+    [1] replace { v.iter().sum::<u32>(), 6 } => { v.iter().copied().sum::<u32>(), 6, "th …  (changed -0 +3)
   remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

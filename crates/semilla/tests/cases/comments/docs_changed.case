@@ -53,12 +53,12 @@ step "Raise the tax to 20 percent."
 step "Raise the tax to 20 percent."
   [1] text "10 percent" => "20 percent"
       src/lib.rs:1 -> 1 fn price
-      -    1  /// Gives the price with a tax of 10 percent.
-      +    1  /// Gives the price with a tax of 20 percent.
+      -    1  /// Gives the price with a tax of «10 percent».
+      +    1  /// Gives the price with a tax of «20 percent».
   [2] replace { x / 10 } => { x / 5 }
       src/lib.rs:3 -> 3 fn price
-      -    3  x + x / 10
-      +    3  x + x / 5
+      -    3  x + x / «10»
+      +    3  x + x / «5»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

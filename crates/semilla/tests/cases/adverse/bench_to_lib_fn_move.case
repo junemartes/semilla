@@ -105,8 +105,8 @@ step "Move `extra` from the bench to the library and change its constant."
       moved benches/list.rs:6-9 fn extra -> src/list.rs:16-19 fn extra
       [2] replace { 40 } => { 41 }
           benches/list.rs:7 fn extra -> src/list.rs:17 fn extra
-          -    7  let k = n + 40;
-          +   17  let k = n + 41;
+          -    7  let k = n + «40»;
+          +   17  let k = n + «41»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

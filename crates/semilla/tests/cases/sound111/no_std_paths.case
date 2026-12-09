@@ -111,14 +111,14 @@ step "Make the crate no_std and name the items by core and alloc."
       +    6  use alloc::vec::Vec;
   [2] replace { std::ops::BitAnd } => { core::ops::BitAnd }
       src/lib.rs:4-9 impl std::ops::BitAnd for Bits -> src/lib.rs:11-16 impl core::ops::BitAnd for Bits
-      -    4  impl std::ops::BitAnd for Bits {
-      +   11  impl core::ops::BitAnd for Bits {
+      -    4  impl «std»::ops::BitAnd for Bits {
+      +   11  impl «core»::ops::BitAnd for Bits {
           12      type Output = Bits;
           13      fn bitand(self, other: Bits) -> Bits {
   [3] replace { std::mem::size_of::<usize>() } => { core::mem::size_of::<usize>() }
       src/lib.rs:13 -> 20 fn f
-      -   13  core::cmp::min(1, 2) + std::mem::size_of::<usize>()
-      +   20  core::cmp::min(1, 2) + core::mem::size_of::<usize>()
+      -   13  core::cmp::min(1, 2) + «std»::mem::size_of::<usize>()
+      +   20  core::cmp::min(1, 2) + «core»::mem::size_of::<usize>()
       note: pasted code: statement 3 (intent line 4): the new side writes 14 of its 14 tokens again from its old side (100 %); the longest run (14 tokens, old line 13, new src/lib.rs:20) is `core::mem::size_of::<usize> …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0

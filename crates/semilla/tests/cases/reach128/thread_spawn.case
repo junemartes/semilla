@@ -63,18 +63,18 @@ step "The fn side adds 2. The callers name their local second."
 step "The fn side adds 2. The callers name their local second."
   [1] replace { x.wrapping_add(1) } => { x.wrapping_add(2) }
       src/lib.rs:2 -> 2 fn side
-      -    2  x.wrapping_add(1)
-      +    2  x.wrapping_add(2)
+      -    2  x.wrapping_add(«1»)
+      +    2  x.wrapping_add(«2»)
   [2] rename first => second
       src/lib.rs:6 -> 6 fn report
-      -    6  let first = x;
-      +    6  let second = x;
+      -    6  let «first» = x;
+      +    6  let «second» = x;
       src/lib.rs:7 -> 7 fn report
-      -    7  std::thread::spawn(move || side(first)).join().unwrap_or(0)
-      +    7  std::thread::spawn(move || side(second)).join().unwrap_or(0)
+      -    7  std::thread::spawn(move || side(«first»)).join().unwrap_or(0)
+      +    7  std::thread::spawn(move || side(«second»)).join().unwrap_or(0)
       src/lib.rs:11 -> 11 fn plain
-      -   11  let first = side(x);
-      +   11  let second = side(x);
+      -   11  let «first» = side(x);
+      +   11  let «second» = side(x);
       src/lib.rs:12 -> 12 fn plain
       -   12  first
       +   12  second

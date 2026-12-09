@@ -274,16 +274,16 @@ step "parse trims only the start of the text, names the empty input in its error
     in fn parse
       [1] replace { s.trim() } => { s.trim_start() }
           src/lib.rs:2 -> 4 fn parse
-          -    2  let t = s.trim();
-          +    4  let t = s.trim_start();
+          -    2  let t = s.«trim»();
+          +    4  let t = s.«trim_start»();
       [2] replace { "empty" } => { "empty input" }
           src/lib.rs:4 -> 6 fn parse
-          -    4  return Err("empty".to_string());
-          +    6  return Err("empty input".to_string());
+          -    4  return Err(«"empty"».to_string());
+          +    6  return Err(«"empty input"».to_string());
       [3] replace { v + 1 } => { v + 2 }
           src/lib.rs:7 -> 9 fn parse
-          -    7  let w = v + 1;
-          +    9  let w = v + 2;
+          -    7  let w = v + «1»;
+          +    9  let w = v + «2»;
     [4] add { mod util; }
         + src/lib.rs:1 mod util
         +    1  mod util;
@@ -296,8 +296,8 @@ step "helper moves to the new module util, gets a doc line, and multiplies by 4.
           +    1  /// The helper value of `v`.
       [7] replace { b * 3 } => { b * 4 }
           src/lib.rs:14 fn helper -> src/util.rs:5 fn helper
-          -   14  let c = b * 3;
-          +    5  let c = b * 4;
+          -   14  let c = b * «3»;
+          +    5  let c = b * «4»;
 "#;
 
 /// The view of a pair: three statements in one function each show their own line; a move shows the lines that change on the way, one time.
@@ -414,7 +414,7 @@ step "side is also built for the tests; two crate-private helpers are new; a tes
 "#,
 };
 
-const PC_VIEW: &str = r#"review: 2 files; 6 statements (add 3, remove 1, rewrite 2); lines: new 9, removed 4, changed -5 +5, moved 0, copied 0
+const PC_VIEW: &str = r#"review: 2 files; 6 statements (add 3, remove 1, rewrite 2); lines: new 9, removed 4, changed -4 +5, moved 0, copied 0
 flags:
   [2] a `cfg` condition changes: #[cfg(feature = "std")] -> #[cfg(any(feature = "std", test))] on src/lib.rs fn side
 
@@ -422,7 +422,7 @@ contents:
 step "Each `unwrap` gets a message with the name of its function."
   [1] rewrite { $a.unwrap() } => { $a.expect("checked") }  (changed -4 +4)
 step "side is also built for the tests; two crate-private helpers are new; a test goes away."
-  [2] rewrite { #[cfg(feature = "std")] } => { #[cfg(any(feature = "std", test))] }  (changed -1 +1)
+  [2] rewrite { #[cfg(feature = "std")] } => { #[cfg(any(feature = "std", test))] }  (changed -0 +1)
   [3] add fn twice  (new 3)
   [4] remove fn side_one  (removed 4)
   [5] add fn helper  (new 3)
@@ -431,24 +431,23 @@ step "side is also built for the tests; two crate-private helpers are new; a tes
 step "Each `unwrap` gets a message with the name of its function."
   [1] rewrite { $a.unwrap() } => { $a.expect("checked") }
       src/inner.rs:2 -> 2 fn hidden
-      -    2  a.checked_sub(1).unwrap()
-      +    2  a.checked_sub(1).expect("checked")
+      -    2  a.checked_sub(1).«unwrap»()
+      +    2  a.checked_sub(1).«expect»(«"checked"»)
       src/inner.rs:6 -> 6 fn low
-      -    6  a.checked_div(2).unwrap()
-      +    6  a.checked_div(2).expect("checked")
+      -    6  a.checked_div(2).«unwrap»()
+      +    6  a.checked_div(2).«expect»(«"checked"»)
       src/lib.rs:4 -> 4 fn area
-      -    4  w.checked_mul(h).unwrap()
-      +    4  w.checked_mul(h).expect("checked")
+      -    4  w.checked_mul(h).«unwrap»()
+      +    4  w.checked_mul(h).«expect»(«"checked"»)
       src/lib.rs:9 -> 9 fn side
-      -    9  a.checked_add(1).unwrap()
-      +    9  a.checked_add(1).expect("checked")
+      -    9  a.checked_add(1).«unwrap»()
+      +    9  a.checked_add(1).«expect»(«"checked"»)
 
 step "side is also built for the tests; two crate-private helpers are new; a test goes away."
   file "src/lib.rs"
     [2] rewrite { #[cfg(feature = "std")] } => { #[cfg(any(feature = "std", test))] }
         src/lib.rs:7 -> 7 fn side
-        -    7  #[cfg(feature = "std")]
-        +    7  #[cfg(any(feature = "std", test))]
+        +    7  #[cfg(«any(»feature = "std"«, test)»)]
         ! a `cfg` condition changes: #[cfg(feature = "std")] -> #[cfg(any(feature = "std", test))] on src/lib.rs fn side
     [3] add fn twice
         + src/lib.rs:12-14 fn twice

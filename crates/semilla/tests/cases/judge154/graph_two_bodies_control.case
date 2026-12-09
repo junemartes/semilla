@@ -73,12 +73,12 @@ step "Left and right call second."
 step "Left and right call second."
   [1] replace { first(x) } => { second(x) }
       src/lib.rs:10 -> 10 fn left
-      -   10  first(x)
-      +   10  second(x)
+      -   10  «first»(x)
+      +   10  «second»(x)
   [2] replace { first(x + 1) } => { second(x + 1) }
       src/lib.rs:14 -> 14 fn right
-      -   14  first(x + 1)
-      +   14  second(x + 1)
+      -   14  «first»(x + 1)
+      +   14  «second»(x + 1)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

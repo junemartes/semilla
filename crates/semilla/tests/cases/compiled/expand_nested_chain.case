@@ -45,8 +45,8 @@ step "Raise the base fee to 12."
 step "Raise the base fee to 12."
   [1] replace { 10 } => { 12 }
       src/lib.rs:1 -> 1 macro base
-      -    1  macro_rules! base { ($v:expr) => { $v + 10 } }
-      +    1  macro_rules! base { ($v:expr) => { $v + 12 } }
+      -    1  macro_rules! base { ($v:expr) => { $v + «10» } }
+      +    1  macro_rules! base { ($v:expr) => { $v + «12» } }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

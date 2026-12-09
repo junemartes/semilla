@@ -54,6 +54,12 @@ pub(crate) struct Local {
     pub(crate) over: Vec<HoleOverChange>,
     /// The tokens of each site that the local diff does not pair: true for an old token.
     pub(crate) changed: Vec<(bool, At)>,
+    /// The tokens of each site that the local diff pairs: the CONTEXT of the statement, which
+    /// it writes on its two sides with equal text at its place. True for an old token.
+    pub(crate) paired: Vec<(bool, At)>,
+    /// The old and the new token of each place of a site where the local diff changes exactly
+    /// one token to one token.
+    pub(crate) swaps: Vec<(At, At)>,
 }
 
 /// A hole of one side of a site of a statement with two sides that holds code that goes or
@@ -81,7 +87,29 @@ pub struct HoleOverChange {
     pub text: String,
 }
 
+/// The CONTEXT of the statements of an accepted file: the one source of the tokens that a
+/// statement writes on its two sides with equal text at its place (see "The places of the view
+/// lines" in `README.md`). The changed tokens of a statement are the tokens that it removes or
+/// makes minus its context. The view, the properties of the view lines, and the `map:` line
+/// read it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Context {
+    /// The tokens that the local diff of their statement pairs: true for an old token.
+    pub(crate) tokens: BTreeSet<(bool, At)>,
+    /// The old and the new token of each place where the local diff of a statement changes
+    /// exactly one token to one token.
+    pub(crate) swaps: Vec<(At, At)>,
+}
+
 impl StmtTokens<'_> {
+    /// The context of each statement, from the local diffs.
+    pub(crate) fn context(&self) -> Context {
+        let locals = self.locals(&self.sides());
+        let tokens = locals.iter().flat_map(|local| local.paired.iter().cloned()).collect();
+        let swaps = locals.into_iter().flat_map(|local| local.swaps).collect();
+        Context { tokens, swaps }
+    }
+
     /// The local diffs of each statement, in the order of the intent file.
     pub(crate) fn locals(&self, sides: &Sides) -> Vec<Local> {
         let entries = Parser::parse(self.text);
@@ -209,6 +237,8 @@ impl StmtTokens<'_> {
             };
             site.diff();
             local.changed.extend(site.unpaired());
+            local.paired.extend(site.paired());
+            local.swaps.extend(site.swaps());
             site.add_to(&mut local);
         }
         if let Some(kind) = sided {
@@ -438,13 +468,27 @@ impl Site<'_, '_> {
         side.iter().map(|at| self.stmt_tokens.text_of(old, at)).collect()
     }
 
-    /// The local diff: one longest common run, with each one-side run at its place.
+    /// The local diff: the alignment of the trees (see `treealign.rs`) when each side is in one
+    /// file, else one longest common run of the token texts; then each one-side run at its
+    /// place.
     fn diff(&mut self) {
         if self.new.is_empty() || self.old.is_empty() {
             return;
         }
-        self.pairs = Align::pairs(&self.texts(false), &self.texts(true));
+        let common = Align::pairs(&self.texts(false), &self.texts(true));
+        self.pairs = self.tree_pairs(&common).unwrap_or(common);
         (0..=self.pairs.len()).for_each(|k| self.slide(k));
+    }
+
+    /// The pairs of the alignment of the trees, when the tokens of each side are in one file
+    /// and the trees pair as many tokens as one longest common run `common` of the texts.
+    fn tree_pairs(&self, common: &[(usize, usize)]) -> Option<Vec<(usize, usize)>> {
+        let file = |side: &[At]| side.iter().all(|at| at.0 == side[0].0).then(|| side[0].0.clone());
+        let (old_file, new_file) = (file(&self.old)?, file(&self.new)?);
+        let sources = (self.stmt_tokens.source(true, &old_file)?, self.stmt_tokens.source(false, &new_file)?);
+        let toks = |side: &[At]| -> Vec<usize> { side.iter().map(|at| at.1).collect() };
+        let pairs = crate::treealign::TreeAlign::pairs(sources, (&toks(&self.old), &toks(&self.new)))?;
+        (pairs.len() >= common.len()).then_some(pairs)
     }
 
     /// Moves the run of changed tokens of one side in front of the kept pair `k` to its place.
@@ -488,6 +532,24 @@ impl Site<'_, '_> {
             lone.map(|(_, at)| (is_old, at.clone())).collect()
         };
         [side(true, &self.old, &old), side(false, &self.new, &new)].concat()
+    }
+
+    /// The tokens of the two sides that the local diff pairs: true for an old token.
+    fn paired(&self) -> Vec<(bool, At)> {
+        let old = self.pairs.iter().map(|(_, o)| (true, self.old[*o].clone()));
+        old.chain(self.pairs.iter().map(|(n, _)| (false, self.new[*n].clone()))).collect()
+    }
+
+    /// The old and the new token of each run between two kept pairs (or an end) that holds
+    /// exactly one token of each side.
+    fn swaps(&self) -> Vec<(At, At)> {
+        let bound = |k: usize| self.pairs.get(k).copied().unwrap_or((self.new.len(), self.old.len()));
+        let start = |k: usize| k.checked_sub(1).map_or((0, 0), |p| (self.pairs[p].0 + 1, self.pairs[p].1 + 1));
+        (0..=self.pairs.len())
+            .map(|k| (start(k), bound(k)))
+            .filter(|((new, old), (new_end, old_end))| *new_end == new + 1 && *old_end == old + 1)
+            .map(|((new, old), _)| (self.old[old].clone(), self.new[new].clone()))
+            .collect()
     }
 
     fn set(pair: &mut (usize, usize), old: bool, at: usize) {

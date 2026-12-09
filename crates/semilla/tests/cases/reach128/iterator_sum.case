@@ -93,24 +93,24 @@ step "The fn side adds 2. The callers name their local second."
 step "The fn side adds 2. The callers name their local second."
   [1] replace { x.wrapping_add(1) } => { x.wrapping_add(2) }
       src/lib.rs:2 -> 2 fn side
-      -    2  x.wrapping_add(1)
-      +    2  x.wrapping_add(2)
+      -    2  x.wrapping_add(«1»)
+      +    2  x.wrapping_add(«2»)
   [2] rename first => second
       src/lib.rs:16 -> 16 fn report
-      -   16  let first = Counter(start);
-      +   16  let second = Counter(start);
+      -   16  let «first» = Counter(start);
+      +   16  let «second» = Counter(start);
       src/lib.rs:17 -> 17 fn report
-      -   17  first.fold(0, u32::wrapping_add)
-      +   17  second.fold(0, u32::wrapping_add)
+      -   17  «first».fold(0, u32::wrapping_add)
+      +   17  «second».fold(0, u32::wrapping_add)
       src/lib.rs:21 -> 21 fn direct
-      -   21  let mut first = Counter(start);
-      +   21  let mut second = Counter(start);
+      -   21  let mut «first» = Counter(start);
+      +   21  let mut «second» = Counter(start);
       src/lib.rs:22 -> 22 fn direct
-      -   22  first.next()
-      +   22  second.next()
+      -   22  «first».next()
+      +   22  «second».next()
       src/lib.rs:26 -> 26 fn plain
-      -   26  let first = side(x);
-      +   26  let second = side(x);
+      -   26  let «first» = side(x);
+      +   26  let «second» = side(x);
       src/lib.rs:27 -> 27 fn plain
       -   27  first
       +   27  second

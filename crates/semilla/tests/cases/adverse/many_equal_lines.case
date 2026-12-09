@@ -133,8 +133,8 @@ step "Move `f3` before `f2` and change its value."
       moved src/list.rs:30-33 fn f3 -> src/list.rs:25-28 fn f3
       [2] replace { let k = 1; } => { let k = 2; }
           src/list.rs:31 -> 26 fn f3
-          -   31  let k = 1;
-          +   26  let k = 2;
+          -   31  let k = «1»;
+          +   26  let k = «2»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

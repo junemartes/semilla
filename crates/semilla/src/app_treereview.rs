@@ -106,6 +106,7 @@ impl StoredReview<'_, '_> {
             step,
             scopes: statement.scopes.iter().map(|scope| scope.trim().to_string()).collect(),
             head: statement.head.clone(),
+            head_folded: statement.head_folded,
             summary: statement.summary.clone(),
             counts: statement.counts.clone(),
             depth: statement.depth,
@@ -180,6 +181,7 @@ impl StoredReview<'_, '_> {
                 line,
                 text,
                 marks,
+                changed,
             } => ReviewRow {
                 kind: RowKind::Code,
                 text: text.clone(),
@@ -191,6 +193,7 @@ impl StoredReview<'_, '_> {
                 file: file.clone(),
                 line: *line,
                 marks: marks.clone(),
+                changed: changed.clone(),
                 ..ReviewRow::default()
             },
             ReviewLine::Gap => note(RowKind::Gap, "…"),

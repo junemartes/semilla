@@ -89,14 +89,18 @@ step "Move the inline module to its own file."
              … 11 lines, moved to src/list.rs:4-14 …
              … 1 line under [4] …
   [2] move { pub fn first … } to file "src/list.rs"
+      moved src/lib.rs:10-11 mod list > fn first -> src/list.rs:7-8 fn first
+           7  /// The first element.
+           8  pub fn first(v: &[u32]) -> u32 { v[0] }
       see [1]: old src/lib.rs:3-18
   [3] move { pub fn larger … } to file "src/list.rs"
+      moved src/lib.rs:13-17 mod list > fn larger -> src/list.rs:10-14 fn larger
       see [1]: old src/lib.rs:3-18
   [4] replace { pub mod list { //! Tools for lists.
       //! A second line.
       … } } => { pub mod list; }
       - src/lib.rs:3-18 mod list
-      -    3  pub mod list {
+      -    3  pub mod list «{»
       -    4      //! Tools for lists.
       -    5      //! A second line.
            6  
@@ -106,7 +110,7 @@ step "Move the inline module to its own file."
           17      }
       -   18  }
       + src/lib.rs:3 mod list
-      +    3  pub mod list;
+      +    3  pub mod list«;»
   [5] doc file "src/list.rs"
       + src/list.rs:1 doc `//! Tools for lists.`
       +    1  //! Tools for lists.

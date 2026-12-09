@@ -48,8 +48,8 @@ step "Make `B` of the table a Windows constant in place of a Unix constant."
       src/lib.rs:2-6 -> 2-6 item `table!( A = 1 …`
            2  table!(
            3      A = 1,
-      -    4      #[cfg(unix)]
-      +    4      #[cfg(windows)]
+      -    4      #[cfg(«unix»)]
+      +    4      #[cfg(«windows»)]
            5      B = 2,
            6  );
 === command semilla verify

@@ -56,8 +56,8 @@ step "Multiply a large value by 3."
 step "Multiply a large value by 3."
   [1] replace { 2 } => { 3 }
       src/lib.rs:7 -> 7 fn total
-      -    7  if v > 3 { v * 2 } else { v }
-      +    7  if v > 3 { v * 3 } else { v }
+      -    7  if v > 3 { v * «2» } else { v }
+      +    7  if v > 3 { v * «3» } else { v }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -35,18 +35,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "The variant `Other` gets a character."
-  [1] add { sign: char }  (changed -1 +1)
+  [1] add { sign: char }  (changed -0 +1)
 
 step "The variant `Other` gets a character."
   [1] add { sign: char }
       src/lib.rs:4 -> 4 enum Kind
-      -    4  Other { code: u8 },
-      +    4  Other { code: u8, sign: char },
+      +    4  Other { code: u8«, sign: char» },
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -55,11 +54,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
   flags: none
   contents:
   step "The variant `Other` gets a character."
-    [1] add { sign: char }  (changed -1 +1)
+    [1] add { sign: char }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

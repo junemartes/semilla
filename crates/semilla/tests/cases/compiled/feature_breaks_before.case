@@ -69,8 +69,8 @@ step "Remove the feature nightly, and add 1 in place of 2 in price."
   in fn price
     [3] replace { 2 } => { 1 }
         src/lib.rs:4 -> 2 fn price
-        -    4  n + 2
-        +    2  n + 1
+        -    4  n + «2»
+        +    2  n + «1»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

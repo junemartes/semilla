@@ -73,8 +73,8 @@ step "Each pair counts 2."
           src/lib.rs:1-5 -> 1-5 macro pairs
                1  macro_rules! pairs {
                2      ($e:expr) => {
-          -    3          $e.iter().map(|x| (*x, 1)).count()
-          +    3          $e.iter().map(|x| (*x, 2)).count()
+          -    3          $e.iter().map(|x| (*x, «1»)).count()
+          +    3          $e.iter().map(|x| (*x, «2»)).count()
                4      };
                5  }
 === command semilla verify

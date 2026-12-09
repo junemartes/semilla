@@ -50,11 +50,11 @@ step "Rename the shared helper to `assist`."
 step "Rename the shared helper to `assist`."
   [1] rename fn helper => assist
       src/main.rs:2 -> 2 fn main
-      -    2  fn main() { println!("{}", util::helper(1)); }
-      +    2  fn main() { println!("{}", util::assist(1)); }
+      -    2  fn main() { println!("{}", util::«helper»(1)); }
+      +    2  fn main() { println!("{}", util::«assist»(1)); }
       src/util.rs:1-4 fn helper -> src/util.rs:1-4 fn assist
-      -    1  pub fn helper(n: u32) -> u32 {
-      +    1  pub fn assist(n: u32) -> u32 {
+      -    1  pub fn «helper»(n: u32) -> u32 {
+      +    1  pub fn «assist»(n: u32) -> u32 {
            2      let k = n * 2;
            3      k + 1
 === command semilla verify

@@ -56,8 +56,8 @@ step "Change one number of the table."
   [1] replace { 5 } => { 9 }
       src/lib.rs:7-9 -> 7-9 item `table!( 0, 1 …`
            7  table!(
-      -    8      0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
-      +    8      0, 1, 2, 3, 4, 9, 6, 7, 8, 9,
+      -    8      0, 1, 2, 3, 4, «5», 6, 7, 8, 9,
+      +    8      0, 1, 2, 3, 4, «9», 6, 7, 8, 9,
            9  );
 === command semilla verify
 exit: 0

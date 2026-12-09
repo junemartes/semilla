@@ -94,14 +94,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 4 statements (copy 1, replace 3); lines: new 0, removed 0, changed -4 +4, moved 0, copied 14
+review: 1 files; 4 statements (copy 1, replace 3); lines: new 0, removed 0, changed -1 +4, moved 0, copied 14
 flags: none
 
 contents:
 step "The helper adds two."
   [1] replace { x + 1 } => { x + 2 }  (changed -1 +1)
 step "A copy of the bag that reads the last item and counts by the helper."
-  [2] copy mod a to b  (changed -3 +1, copied 14)
+  [2] copy mod a to b  (changed -0 +1, copied 14)
     [3] replace { self.items.first() } => { self.items.last() }  (changed -0 +1)
     [4] replace { self.items.len() } => { crate::helper(self.items.len()) }  (changed -0 +1)
 
@@ -109,29 +109,26 @@ step "The helper adds two."
   in fn helper
     [1] replace { x + 1 } => { x + 2 }
         src/lib.rs:2 -> 2 fn helper
-        -    2  x + 1
-        +    2  x + 2
+        -    2  x + «1»
+        +    2  x + «2»
 
 step "A copy of the bag that reads the last item and counts by the helper."
   [2] copy mod a to b {
       copied src/lib.rs:5-18 mod a -> src/lib.rs:20-33 mod b
-      -    5  pub mod a {
-      +   20  pub mod b {
+      +   20  pub mod «b» {
           21      pub struct Bag<T> {
           22          pub items: Vec<T>,
              …
           25      impl<T: Clone> Bag<T> {
           26          pub fn first(&self) -> Option<T> {
-      -   12              self.items.first().cloned()
           27              self.items.last().cloned()
           28          }
           29          pub fn size(&self) -> usize {
-      -   15              self.items.len()
           30              crate::helper(self.items.len())
           31          }
       [3] replace { self.items.first() } => { self.items.last() }
           src/lib.rs:12 mod a > impl Bag<T> > fn first -> src/lib.rs:27 mod b > impl Bag<T> > fn first
-          +   27  self.items.last().cloned()
+          +   27  «self.items.last()».cloned()
       [4] replace { self.items.len() } => { crate::helper(self.items.len()) }
           src/lib.rs:15 mod a > impl Bag<T> > fn size -> src/lib.rs:30 mod b > impl Bag<T> > fn size
           +   30  crate::helper(self.items.len())
@@ -143,13 +140,13 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 4 statements (copy 1, replace 3); lines: new 0, removed 0, changed -4 +4, moved 0, copied 14
+  review: 1 files; 4 statements (copy 1, replace 3); lines: new 0, removed 0, changed -1 +4, moved 0, copied 14
   flags: none
   contents:
   step "The helper adds two."
     [1] replace { x + 1 } => { x + 2 }  (changed -1 +1)
   step "A copy of the bag that reads the last item and counts by the helper."
-    [2] copy mod a to b  (changed -3 +1, copied 14)
+    [2] copy mod a to b  (changed -0 +1, copied 14)
       [3] replace { self.items.first() } => { self.items.last() }  (changed -0 +1)
       [4] replace { self.items.len() } => { crate::helper(self.items.len()) }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 17 changed line(s) with no statement (an accepted tree intent file states each changed line)

@@ -75,7 +75,7 @@ step "Add the required method id, its impl for Dog, and the impl for Cat."
   [1] add { fn id(&self) -> u32; }
       + src/lib.rs:5 trait Speak > fn id
       +    5  fn id(&self) -> u32;
-  in impl {  Speak for Dog  }
+  in impl { Speak for Dog }
     [2] add fn id
         + src/lib.rs:12-14 impl Speak for Dog > fn id
         +   12  fn id(&self) -> u32 {

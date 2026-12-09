@@ -89,6 +89,9 @@ pub(crate) struct View<'a> {
     pub(crate) per: BTreeMap<usize, Counts>,
     /// The text of each statement on one line, for the contents.
     pub(crate) heads: BTreeMap<usize, String>,
+    /// The folded head of each statement: its text on one line with each block of code as
+    /// `{ … }` (see `viewtext.rs`).
+    pub(crate) folds: BTreeMap<usize, String>,
     /// The statements that show the units of each statement that says "see".
     pub(crate) sees: BTreeMap<usize, BTreeSet<usize>>,
     /// The first place of each statement with its changed lines, by the statement and the
@@ -132,9 +135,10 @@ impl Counts {
         }
     }
 
-    /// The counts that are not zero, else the statements that show its units, else "no own
-    /// lines".
-    fn text(&self, sees: Option<&BTreeSet<usize>>) -> String {
+    /// The counts that are not zero, else the statements that show its units, else the count
+    /// of the lines with a sign that the statement shows and a different statement counts
+    /// (`shows -1 +1`), else "no own lines".
+    fn text(&self, sees: Option<&BTreeSet<usize>>, (old, new): (usize, usize)) -> String {
         let parts = [
             (self.new > 0).then(|| format!("new {}", self.new)),
             (self.removed > 0).then(|| format!("removed {}", self.removed)),
@@ -147,12 +151,23 @@ impl Counts {
         match see {
             _ if !parts.is_empty() => parts.join(", "),
             Some(owners) => format!("see {owners}"),
+            None if old + new > 0 => format!("shows -{old} +{new}"),
             None => "no own lines".to_string(),
         }
     }
 }
 
 impl Review<'_> {
+    /// The context of each statement (see [`crate::holes::Context`]).
+    pub(crate) fn context(&self) -> crate::holes::Context {
+        let stmt_tokens = crate::stmttokens::StmtTokens {
+            pairs: self.pairs,
+            trees: (self.old, self.new),
+            text: self.text,
+        };
+        stmt_tokens.context()
+    }
+
     /// The view with the default folds.
     pub(crate) fn text(&self) -> String {
         self.text_with(ViewFold::default())
@@ -203,6 +218,7 @@ impl Review<'_> {
             anchors: BTreeMap::new(),
             per: BTreeMap::new(),
             heads: BTreeMap::new(),
+            folds: BTreeMap::new(),
             sees: BTreeMap::new(),
             sites: BTreeMap::new(),
             signed: Vec::new(),
@@ -215,6 +231,7 @@ impl Review<'_> {
         };
         self.entries.iter().for_each(|entry| view.top(entry));
         view.see_later();
+        view.places();
         view
     }
 
@@ -239,7 +256,7 @@ impl Review<'_> {
             stmt.counts = view
                 .per
                 .get(&stmt.number)
-                .map_or_else(String::new, |counts| counts.text(view.sees.get(&stmt.number)));
+                .map_or_else(String::new, |counts| counts.text(view.sees.get(&stmt.number), stmt.signed()));
         });
         data
     }
@@ -306,6 +323,7 @@ impl View<'_> {
         // of it) prints with that unit.
         let swept = fresh.iter().filter(|i| self.part(**i, stmt.id, indent)).count() > 0;
         let shown = shown || swept;
+        self.moved_again(stmt.id, indent);
         self.see_lines(&seen, stmt.id, indent);
         if !shown && matches!(stmt.op, Op::Remove { .. } | Op::RemoveItem(_)) {
             self.removed_code(stmt.id, indent);
@@ -374,7 +392,7 @@ impl View<'_> {
                 let counts = self
                     .per
                     .get(&stmt.id)
-                    .map_or_else(String::new, |counts| counts.text(self.sees.get(&stmt.id)));
+                    .map_or_else(String::new, |counts| counts.text(self.sees.get(&stmt.id), self.signed_of(stmt.id)));
                 let head = self.heads.get(&stmt.id).map_or("", String::as_str);
                 let _ = writeln!(out, "{pad}[{}] {head}  ({counts})", stmt.id);
                 (stmt.op.inner(), depth + 1)
@@ -430,7 +448,7 @@ impl View<'_> {
                         "{}[{first}] … [{last}] {} data files changed{folder}  ({})",
                         "  ".repeat(depth),
                         data.len(),
-                        sum.text(None)
+                        sum.text(None, (0, 0))
                     );
                 }
                 Entry::Stmt(stmt) if data.contains(&stmt.id) => {}
@@ -530,7 +548,7 @@ impl View<'_> {
     }
 
     /// Line numbers as runs: `3, 7-9`.
-    fn ranges(numbers: &BTreeSet<usize>) -> String {
+    pub(crate) fn ranges(numbers: &BTreeSet<usize>) -> String {
         let list: Vec<usize> = numbers.iter().copied().collect();
         let runs: Vec<String> = list
             .chunk_by(|a, b| a + 1 == *b)

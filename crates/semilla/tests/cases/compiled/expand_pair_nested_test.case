@@ -93,31 +93,30 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 3 statements (replace 3); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+review: 1 files; 3 statements (replace 3); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
 flags: none
 
 contents:
 step "Bump by 2, and bump in keep in place of pick."
   [1] replace { 1 } => { 2 }  (changed -1 +1)
-  [2] replace { bump!(v) } => { v }  (changed -1 +1)
-  [3] replace { { v } } => { { bump!(v) } }  (changed -1 +1)
+  [2] replace { bump!(v) } => { v }  (changed -1 +0)
+  [3] replace { { v } } => { { bump!(v) } }  (changed -0 +1)
 
 step "Bump by 2, and bump in keep in place of pick."
   in macro bump
     [1] replace { 1 } => { 2 }
         src/lib.rs:1 -> 1 macro bump
-        -    1  macro_rules! bump { ($v:expr) => { $v + 1 } }
-        +    1  macro_rules! bump { ($v:expr) => { $v + 2 } }
+        -    1  macro_rules! bump { ($v:expr) => { $v + «1» } }
+        +    1  macro_rules! bump { ($v:expr) => { $v + «2» } }
   in fn pick
     [2] replace { bump!(v) } => { v }
         src/lib.rs:3 -> 3 fn pick
-        -    3  pub fn pick(v: u32) -> u32 { bump!(v) }
-        +    3  pub fn pick(v: u32) -> u32 { v }
+        -old 3  pub fn pick(v: u32) -> u32 { «bump!(»v«)» }
+         new 3  pub fn pick(v: u32) -> u32 { v }
   in fn keep
     [3] replace { { v } } => { { bump!(v) } }
         src/lib.rs:4 -> 4 fn keep
-        -    4  pub fn keep(v: u32) -> u32 { v }
-        +    4  pub fn keep(v: u32) -> u32 { bump!(v) }
+        +    4  pub fn keep(v: u32) -> u32 { «bump!(»v«)» }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -126,13 +125,13 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 3 statements (replace 3); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+  review: 1 files; 3 statements (replace 3); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
   flags: none
   contents:
   step "Bump by 2, and bump in keep in place of pick."
     [1] replace { 1 } => { 2 }  (changed -1 +1)
-    [2] replace { bump!(v) } => { v }  (changed -1 +1)
-    [3] replace { { v } } => { { bump!(v) } }  (changed -1 +1)
+    [2] replace { bump!(v) } => { v }  (changed -1 +0)
+    [3] replace { { v } } => { { bump!(v) } }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

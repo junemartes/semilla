@@ -43,8 +43,8 @@ step "Apply the value through a closure."
 step "Apply the value through a closure."
   [1] replace { v ^ 1 } => { let f = |x: u32| x ^ 1; f(v) }
       src/lib.rs:2 -> 2-3 fn apply
-      -    2  v ^ 1
-      +    2  let f = |x: u32| x ^ 1;
+      -    2  «v» ^ 1
+      +    2  «let f = |x: u32| x» ^ 1«;»
       +    3  f(v)
 === command semilla verify
 exit: 0

@@ -98,7 +98,7 @@ fn each_changed_line_prints_under_the_statement_that_changes_it() {
         ViewFold::Removed,
     );
     let second = &view[view.rfind("[2] replace").unwrap_or(0)..];
-    assert!(second.contains("-    3  b(1);") && second.contains("+    3  b(2);"), "{view}");
+    assert!(second.contains("-    3  b(«1»);") && second.contains("+    3  b(«2»);"), "{view}");
     assert!(!view.contains("see [1]") && !view.contains("by [1], [2]"), "{view}");
     assert!(view.contains("[2] replace { b(1) } => { b(2) }  (changed -1 +1)"), "{view}");
 }
@@ -113,8 +113,9 @@ fn a_line_of_two_statements_prints_under_the_first_with_a_mark_of_each() {
         "step \"s\" {\n    replace { f } => { g }\n    replace { 2 } => { 3 }\n}\n",
         ViewFold::Removed,
     );
-    assert!(view.contains("+    2 [1][2]  let v = g(1, 3);"), "{view}");
-    assert!(view.contains("see [1]: src/lib.rs:2, old src/lib.rs:2"), "{view}");
+    assert!(view.contains("+    2 [1][2]  let v = «g»(1, 3);"), "{view}");
+    assert!(view.contains("+    2 [1][2]  let v = g(1, «3»);"), "{view}");
+    assert!(!view.contains("see [1]"), "{view}");
 }
 
 #[test]
@@ -126,8 +127,8 @@ fn each_place_of_a_statement_prints_its_lines_and_equal_places_fold() {
         ViewFold::Removed,
     );
     for line in [
-        "+    6  y().expect(\"e\")",
-        "+   14  z().expect(\"e\")",
+        "+    6  y().«expect»(«\"e\"»)",
+        "+   14  z().«expect»(«\"e\"»)",
         "… the same changed lines as src/lib.rs:2 …",
     ] {
         assert!(view.contains(line), "{line}\n{view}");
@@ -174,7 +175,7 @@ fn moving_part_of_a_condition_keeps_the_old_line_in_the_review() {
         "file \"b.rs\" {{ add fn visible }}\nfile \"a.rs\" {{ in fn check {{\nreplace {{ src.nodes().iter().any({predicate}) }} => {{ src.visible(hi) }}\nmove {{ {predicate} }} to fn visible in file \"b.rs\"\n}} }}\n"
     );
     let view = lib.view(&intent, ViewFold::Removed);
-    assert!(view.contains("let head = src.nodes().iter().any("), "{view}");
+    assert!(view.contains("-    2  let head = src«.nodes().iter()».«any»("), "{view}");
 }
 
 #[test]

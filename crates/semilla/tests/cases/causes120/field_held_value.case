@@ -67,12 +67,12 @@ step "The tag is a text, and the step is 2."
 step "The tag is a text, and the step is 2."
   [1] replace { pub tag: u32 } => { pub tag: String }
       src/lib.rs:3 -> 3 struct Bag
-      -    3  pub tag: u32,
-      +    3  pub tag: String,
+      -    3  pub tag: «u32»,
+      +    3  pub tag: «String»,
   [2] replace { 1 } => { 2 }
       src/lib.rs:6 -> 6 const STEP
-      -    6  pub const STEP: u32 = 1;
-      +    6  pub const STEP: u32 = 2;
+      -    6  pub const STEP: u32 = «1»;
+      +    6  pub const STEP: u32 = «2»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

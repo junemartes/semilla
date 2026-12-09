@@ -55,8 +55,8 @@ step "Call `level` with 2 in the module example."
 step "Call `level` with 2 in the module example."
   [1] text "level(1)" => "level(2)"
       src/gauge.rs:4 doc `//! let _ = depot::gauge::level(1);` -> src/gauge.rs:4 doc `//! let _ = depot::gauge::level(2);`
-      -    4  //! let _ = depot::gauge::level(1);
-      +    4  //! let _ = depot::gauge::level(2);
+      -    4  //! let _ = depot::gauge::«level(1)»;
+      +    4  //! let _ = depot::gauge::«level(2)»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

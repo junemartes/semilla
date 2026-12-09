@@ -62,8 +62,8 @@ step "Raise the tax of a cart to 20 percent."
 step "Raise the tax of a cart to 20 percent."
   [1] replace { self.total / 10 } => { self.total / 5 }
       src/lib.rs:6 -> 6 impl Cart > fn price
-      -    6  self.total + self.total / 10
-      +    6  self.total + self.total / 5
+      -    6  self.total + self.total / «10»
+      +    6  self.total + self.total / «5»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

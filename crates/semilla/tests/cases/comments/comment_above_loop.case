@@ -63,8 +63,8 @@ step "Raise the tax to 20 percent."
   [1] replace { price / 10 } => { price / 5 }
       src/lib.rs:6-7 -> 6-7 fn total
            6  // The tax is 10 percent.
-      -    7  sum += price + price / 10;
-      +    7  sum += price + price / 5;
+      -    7  sum += price + price / «10»;
+      +    7  sum += price + price / «5»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

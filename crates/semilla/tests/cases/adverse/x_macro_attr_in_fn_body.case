@@ -54,8 +54,8 @@ step "Make `B` of the table in `f` a Windows constant."
       src/lib.rs:3-7 -> 3-7 fn f
            3  table!(
            4      A = 1,
-      -    5      #[cfg(unix)]
-      +    5      #[cfg(windows)]
+      -    5      #[cfg(«unix»)]
+      +    5      #[cfg(«windows»)]
            6      B = 2,
            7  );
 === command semilla verify

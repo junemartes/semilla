@@ -67,12 +67,12 @@ step "Write the alias Block of bump as usize."
   in fn bump
     [1] replace { n: &mut Block } => { n: &mut usize }
         src/lib.rs:3 -> 3 fn bump
-        -    3  pub fn bump(n: &mut Block) {
-        +    3  pub fn bump(n: &mut usize) {
+        -    3  pub fn bump(n: &mut «Block») {
+        +    3  pub fn bump(n: &mut «usize») {
     [2] replace { 1 as Block } => { 1_usize }
         src/lib.rs:4 -> 4 fn bump
-        -    4  *n = n.wrapping_add(1 as Block);
-        +    4  *n = n.wrapping_add(1_usize);
+        -    4  *n = n.wrapping_add(«1 as Block»);
+        +    4  *n = n.wrapping_add(«1_usize»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

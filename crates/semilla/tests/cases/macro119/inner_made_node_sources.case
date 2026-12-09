@@ -65,16 +65,16 @@ step "The test uses the values 2 and 4, and the message names numbers."
 step "The test uses the values 2 and 4, and the message names numbers."
   [1] replace { let low = 1; } => { let low = 2; }
       src/lib.rs:9 -> 9 mod tests > fn first
-      -    9  let low = 1;
-      +    9  let low = 2;
+      -    9  let low = «1»;
+      +    9  let low = «2»;
   [2] replace { let high = 3; } => { let high = 4; }
       src/lib.rs:10 -> 10 mod tests > fn first
-      -   10  let high = 3;
-      +   10  let high = 4;
+      -   10  let high = «3»;
+      +   10  let high = «4»;
   [3] replace { "the values are {} and {}" } => { "the numbers are {} and {}" }
       src/lib.rs:11 -> 11 mod tests > fn first
-      -   11  assert!(low < high, "the values are {} and {}", low, high);
-      +   11  assert!(low < high, "the numbers are {} and {}", low, high);
+      -   11  assert!(low < high, «"the values are {} and {}"», low, high);
+      +   11  assert!(low < high, «"the numbers are {} and {}"», low, high);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

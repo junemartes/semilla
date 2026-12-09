@@ -56,13 +56,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 2 files; 4 statements (add 3, move 1); lines: new 2, removed 0, changed -1 +1, moved 5, copied 0
+review: 2 files; 4 statements (add 3, move 1); lines: new 2, removed 0, changed -0 +1, moved 5, copied 0
 flags: none
 
 contents:
 step "Move get to a module and ask for a default value too."
   [1] add { mod more; } before { pub struct W<T> … }  (new 1)
-  [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs"  (changed -1 +0, moved 5)
+  [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs"  (moved 5)
     [3] add { + Default } after { T: Copy }  (changed -0 +1)
   [4] add { use super::W; }  (new 1)
 
@@ -72,12 +72,11 @@ step "Move get to a module and ask for a default value too."
       +    1  mod more;
   [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs" {
       moved src/w.rs:5-9 impl W<T> -> src/w/more.rs:3-7 impl W<T>
-      -    5  impl<T: Copy> W<T> {
            3  impl<T: Copy + Default> W<T> {
            4      pub fn get(&self) -> T {
       [3] add { + Default } after { T: Copy }
           src/w.rs:5 impl W<T> -> src/w/more.rs:3 impl W<T>
-          +    3  impl<T: Copy + Default> W<T> {
+          +    3  impl<T: Copy «+ Default»> W<T> {
   file "src/w/more.rs"
     [4] add { use super::W; }
         + src/w/more.rs:1 item `use super::W;`
@@ -90,12 +89,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 2 files; 4 statements (add 3, move 1); lines: new 2, removed 0, changed -1 +1, moved 5, copied 0
+  review: 2 files; 4 statements (add 3, move 1); lines: new 2, removed 0, changed -0 +1, moved 5, copied 0
   flags: none
   contents:
   step "Move get to a module and ask for a default value too."
     [1] add { mod more; } before { pub struct W<T> … }  (new 1)
-    [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs"  (changed -1 +0, moved 5)
+    [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs"  (moved 5)
       [3] add { + Default } after { T: Copy }  (changed -0 +1)
     [4] add { use super::W; }  (new 1)
   remaining diff: 0 hunk(s), 0 of 15 changed line(s) with no statement (an accepted tree intent file states each changed line)

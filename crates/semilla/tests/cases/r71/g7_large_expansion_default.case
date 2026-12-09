@@ -179,8 +179,8 @@ step "Use an or in place of an exclusive or in the macro x12."
         src/lib.rs:61-65 -> 61-65 macro x12
             61  macro_rules! x12 {
             62      ($e:expr) => {
-        -   63          x11!($e) ^ x11!($e)
-        +   63          x11!($e) | x11!($e)
+        -   63          x11!($e) «^» x11!($e)
+        +   63          x11!($e) «|» x11!($e)
             64      };
             65  }
 === command semilla verify

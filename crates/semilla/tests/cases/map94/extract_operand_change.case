@@ -49,17 +49,17 @@ step "Move the sum into a helper function and change the factor to 4."
 step "Move the sum into a helper function and change the factor to 4."
   [1] move { a * 3 + b } => { part(a, b) } to fn part {
       src/lib.rs:2 -> 2 fn total
-      +    2  let s = part(a, b);
+      +    2  let s = «part(a, b)»;
       + src/lib.rs:6-8 fn part
       +    6  fn part(a: u32, b: u32) -> u32 {
              … changed on the way, from src/lib.rs:2 fn total …
       +    8  }
       [2] replace { 3 } => { 4 }
           src/lib.rs:2 -> 2 fn total
-          -    2  let s = a * 3 + b;
-               2  let s = part(a, b);
+          -old 2  let s = a * «3» + b;
+           new 2  let s = part(a, b);
           src/lib.rs:2 fn total -> src/lib.rs:7 fn part
-          +    7  a * 4 + b
+          +    7  a * «4» + b
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

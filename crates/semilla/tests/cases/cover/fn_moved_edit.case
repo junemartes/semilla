@@ -80,21 +80,20 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 9, copied 0
+review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -0 +1, moved 9, copied 0
 flags: none
 
 contents:
 step "Move beta to the end of the file, and keep an equal value as the best."
   [1] move { pub fn beta … } to after { pub fn delta … }  (moved 9)
-    [2] replace { *x > best } => { *x >= best }  (changed -1 +1)
+    [2] replace { *x > best } => { *x >= best }  (changed -0 +1)
 
 step "Move beta to the end of the file, and keep an equal value as the best."
   [1] move { pub fn beta … } to after { pub fn delta … } {
       moved src/lib.rs:9-17 fn beta -> src/lib.rs:19-27 fn beta
       [2] replace { *x > best } => { *x >= best }
           src/lib.rs:12-14 -> 22-24 fn beta
-          -   12  if *x > best {
-          +   22  if *x >= best {
+          +   22  if *x >«=» best {
               23      best = *x;
               24  }
 === command semilla verify
@@ -105,12 +104,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 9, copied 0
+  review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -0 +1, moved 9, copied 0
   flags: none
   contents:
   step "Move beta to the end of the file, and keep an equal value as the best."
     [1] move { pub fn beta … } to after { pub fn delta … }  (moved 9)
-      [2] replace { *x > best } => { *x >= best }  (changed -1 +1)
+      [2] replace { *x > best } => { *x >= best }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 20 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no code: no pair of the statement is in Rust code

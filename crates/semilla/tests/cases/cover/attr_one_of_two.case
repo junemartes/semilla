@@ -48,8 +48,8 @@ step "Change the cfg condition of a function from unix to windows."
 step "Change the cfg condition of a function from unix to windows."
   [1] replace { #[cfg(unix)] } => { #[cfg(windows)] }
       src/lib.rs:4 -> 4 fn limit
-      -    4  #[cfg(unix)]
-      +    4  #[cfg(windows)]
+      -    4  #[cfg(«unix»)]
+      +    4  #[cfg(«windows»)]
       ! a `cfg` condition changes: #[cfg(unix)] -> #[cfg(windows)] on src/lib.rs fn limit
 === command semilla verify
 exit: 0

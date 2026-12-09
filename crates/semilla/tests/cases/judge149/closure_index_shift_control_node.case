@@ -74,13 +74,13 @@ step "Each sum goes into a local before the check."
     in fn total
       [1] rewrite { assert_eq!($..a.sum::<i32>(), $b); } => { let s = $..a.sum::<i32>(); assert_eq!(s, $b); }
           src/lib.rs:6 -> 6-7 fn total
-          -    6  assert_eq!(xs.iter().map(|x| x * 2).sum::<i32>(), 4);
-          +    6  let s = xs.iter().map(|x| x * 2).sum::<i32>();
-          +    7  assert_eq!(s, 4);
+          -    6  «assert_eq!(»xs.iter().map(|x| x * 2).sum::<i32>(), 4);
+          +    6  «let s =» xs.iter().map(|x| x * 2).sum::<i32>()«;»
+          +    7  «assert_eq!(s», 4);
           src/lib.rs:7 -> 8-9 fn total
-          -    7  assert_eq!(xs.iter().map(|x| x * 3).sum::<i32>(), 6);
-          +    8  let s = xs.iter().map(|x| x * 3).sum::<i32>();
-          +    9  assert_eq!(s, 6);
+          -    7  «assert_eq!(»xs.iter().map(|x| x * 3).sum::<i32>(), 6);
+          +    8  «let s =» xs.iter().map(|x| x * 3).sum::<i32>()«;»
+          +    9  «assert_eq!(s», 6);
           note: pasted code: statement 1 (intent line 4): the new side writes 22 of its 40 tokens again from its old side (55 %); the longest run (9 tokens, old line 7, new src/lib.rs:8) is `.sum::<i32>()`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0

@@ -51,16 +51,18 @@ flags: none
 contents:
 step "Check the total of 3."
   [1] replace { 2 } => { 3 }  (changed -1 +1)
-  [2] replace { 4 } => { 6 }  (see [1])
+  [2] replace { 4 } => { 6 }  (changed -1 +1)
 
 step "Check the total of 3."
   in fn check
     [1] replace { 2 } => { 3 }
         src/lib.rs:6 -> 6 fn check
-        -    6 [1][2]  assert_eq!(total(2), 4);
-        +    6 [1][2]  assert_eq!(total(3), 6);
+        -    6 [1][2]  assert_eq!(total(«2»), 4);
+        +    6 [1][2]  assert_eq!(total(«3»), 6);
     [2] replace { 4 } => { 6 }
-        see [1]: src/lib.rs:6, old src/lib.rs:6
+        src/lib.rs:6 -> 6
+        -    6 [1][2]  assert_eq!(total(2), «4»);
+        +    6 [1][2]  assert_eq!(total(3), «6»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -74,7 +76,7 @@ step 0  "the change"
   contents:
   step "Check the total of 3."
     [1] replace { 2 } => { 3 }  (changed -1 +1)
-    [2] replace { 4 } => { 6 }  (see [1])
+    [2] replace { 4 } => { 6 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

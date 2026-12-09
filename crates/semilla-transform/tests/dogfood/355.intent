@@ -91,7 +91,7 @@ step "Select old data files recursively by directory and filename suffix. Record
     }
 }
 
-step "Document the new forms, register the reviewed merge of PR 354 and keep this intent with the change." {
+step "Document the new forms, register the reviewed merge of PR 346 and keep this intent with the change." {
     file "crates/semilla-transform/GUIDE.md" changed
     file "crates/semilla-transform/tests/dogfood/README.md" changed
     file "crates/semilla-transform/tests/dogfood/list.tsv" changed

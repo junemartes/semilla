@@ -67,8 +67,8 @@ step "Sum the list with no helper."
     in fn total
       [1] rename xs => ys
           src/lib.rs:5 -> 5 fn total
-          -    5  pub fn total(xs: &[u32]) -> u32 {
-          +    5  pub fn total(ys: &[u32]) -> u32 {
+          -    5  pub fn total(«xs»: &[u32]) -> u32 {
+          +    5  pub fn total(«ys»: &[u32]) -> u32 {
       [2] move { let n: u32 = ys.iter().map(|x| x + 1).sum(); n } to before { with_list(xs, |ys| { … }) }
           moved src/lib.rs:7 fn total -> src/lib.rs:6 fn total
                6  let n: u32 = ys.iter().map(|x| x + 1).sum();

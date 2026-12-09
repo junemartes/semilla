@@ -68,15 +68,15 @@ step "Move the inline module `inner` to its own file and change the result of `d
              … 1 line under [4] …
       [2] replace { k + 1 } => { k + 2 }
           src/outer.rs:5 mod inner > fn deep -> src/outer/inner.rs:4 fn deep
-          -    5      k + 1
-          +    4  k + 2
+          -    5      k + «1»
+          +    4  k + «2»
   [3] doc file "src/outer/inner.rs"
       + src/outer/inner.rs:1 doc `//! Inner docs.`
       +    1  //! Inner docs.
   [4] replace { pub mod inner { //! Inner docs.
       … } } => { pub mod inner; }
       - src/outer.rs:1-7 mod inner
-      -    1  pub mod inner {
+      -    1  pub mod inner «{»
       -    2      //! Inner docs.
            3      pub fn deep() -> u32 {
            4          let k = 4;
@@ -84,7 +84,7 @@ step "Move the inline module `inner` to its own file and change the result of `d
            6      }
       -    7  }
       + src/outer.rs:1 mod inner
-      +    1  pub mod inner;
+      +    1  pub mod inner«;»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

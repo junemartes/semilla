@@ -68,25 +68,25 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
 flags: none
 
 contents:
 step "Read the total through its method, and double the total by three in b."
-  [1] rewrite { c.total } => { c.total() } except in fn both  (changed -2 +2)
-  [2] replace { 2 } => { 3 }  (see [1])
+  [1] rewrite { c.total } => { c.total() } except in fn both  (changed -0 +2)
+  [2] replace { 2 } => { 3 }  (changed -1 +1)
 
 step "Read the total through its method, and double the total by three in b."
   [1] rewrite { c.total } => { c.total() } except in fn both
       src/lib.rs:6 -> 6 fn a
-      -    6  pub fn a(c: &Cart) -> u32 { c.total + 1 }
-      +    6  pub fn a(c: &Cart) -> u32 { c.total() + 1 }
+      +    6  pub fn a(c: &Cart) -> u32 { c.total«()» + 1 }
       src/lib.rs:7 -> 7 fn b
-      -    7 [1][2]  pub fn b(c: &Cart) -> u32 { c.total * 2 }
-      +    7 [1][2]  pub fn b(c: &Cart) -> u32 { c.total() * 3 }
+      +    7 [1][2]  pub fn b(c: &Cart) -> u32 { c.total«()» * 3 }
   in fn b
     [2] replace { 2 } => { 3 }
-        see [1]: src/lib.rs:7, old src/lib.rs:7
+        src/lib.rs:7 -> 7
+        -    7 [2]     pub fn b(c: &Cart) -> u32 { c.total * «2» }
+        +    7 [1][2]  pub fn b(c: &Cart) -> u32 { c.total() * «3» }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -95,12 +95,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
   flags: none
   contents:
   step "Read the total through its method, and double the total by three in b."
-    [1] rewrite { c.total } => { c.total() } except in fn both  (changed -2 +2)
-    [2] replace { 2 } => { 3 }  (see [1])
+    [1] rewrite { c.total } => { c.total() } except in fn both  (changed -0 +2)
+    [2] replace { 2 } => { 3 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

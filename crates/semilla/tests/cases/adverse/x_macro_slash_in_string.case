@@ -46,8 +46,8 @@ step "Change the second string of the macro input."
       src/lib.rs:2-5 item `s!( "a", "// b" …` -> src/lib.rs:2-5 item `s!( "a", "// c" …`
            2  s!(
            3      "a",
-      -    4      "// b",
-      +    4      "// c",
+      -    4      «"// b"»,
+      +    4      «"// c"»,
            5  );
 === command semilla verify
 exit: 0

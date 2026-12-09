@@ -64,8 +64,8 @@ step "Both calls second."
 step "Both calls second."
   [1] replace { let a = first(x); } => { let a = second(x); }
       src/lib.rs:10 -> 10 fn both
-      -   10  let a = first(x);
-      +   10  let a = second(x);
+      -   10  let a = «first»(x);
+      +   10  let a = «second»(x);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
