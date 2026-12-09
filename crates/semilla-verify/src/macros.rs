@@ -3,7 +3,7 @@
 //! The driver records the expanded code of each macro call (design 117). This module reads the
 //! records of the two versions, pairs the calls by the tree intent file of the step, and gives
 //! each pair of calls whose expansion changes its result from the records of the driver
-//! (R147-3, [`result`]): no node of an expansion is paired.
+//! (R147-3): no node of an expansion is paired.
 //!
 //! [R147-1] The pair of two calls comes from the tree intent file of the step: a call of the new
 //! source pairs with the call of the old source whose tokens it has (the origin of each token from

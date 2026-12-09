@@ -655,7 +655,6 @@ step "Check the upstream catalog, strictly review the proposed PR, and detect mi
 
 step "Have authors review each completed PR, revise its numbered intent and replay the merged trees before registering the case." {
     add file "AGENTS.md"
-    file "CLAUDE.md" changed
     file "crates/semilla-transform/tests/dogfood/README.md" changed
     file "crates/semilla-transform/tests/dogfood/WRITER.md" changed
     file "docs/agent-guide.md" changed
@@ -673,7 +672,7 @@ step "Document the literal and TOML key operations and link the worked upstream 
     file "crates/semilla-transform/README.md" changed
 }
 
-step "Register the previously reviewed PR and retain its numbered intent." {
+step "Register the reviewed historical PR and the documentation PR that merged during review using their exact first-parent and merge revisions." {
     add file "crates/semilla-transform/tests/dogfood/127.intent"
     file "crates/semilla-transform/tests/dogfood/list.tsv" changed
 }

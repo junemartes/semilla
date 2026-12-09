@@ -4,6 +4,8 @@
 //! - [`anchor`]: locations in the entity tree.
 //! - [`ops`]: the rule table of all claim operations.
 //! - [`claim`]: claims, steps, groups, subgroups, and the change set.
+//! - [`treeform`] and [`treereview`]: checked tree intent statements and their review data.
+//! - [`treebodies`]: body pairs derived from a tree intent mapping.
 //! - [`report`]: the verification results.
 //! - [`view`]: the data that the UI shows (change tree, flow graphs, workspace graph).
 

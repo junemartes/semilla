@@ -5,8 +5,26 @@ You explain a change from an old tree to a new tree: for each node that changed,
 spike-transform inventory OLD_DIR NEW_DIR [FILE]   # what is not mapped yet
 spike-transform check     OLD_DIR NEW_DIR FILE     # exit 0 only when the mapping is complete and true
 spike-transform result|pairs|notes OLD_DIR NEW_DIR FILE  # the result text; the pairs and the measure; the quality notes (also after `check`): what a reviewer does not see
-spike-transform review    OLD_DIR NEW_DIR FILE     # each statement with its `//` comments and each line it changes (--full: no fold); a new Rust file: its outline, then each line
+spike-transform review    OLD_DIR NEW_DIR FILE     # each statement with its `//` comments and each line it changes (--full: each removed line too; --folded: large new code folds); a new Rust file: its outline, then each line
 ```
+
+Build the binary from the workspace root with
+`cargo build --locked -p semilla-transform --bin spike-transform`. It is in `target/debug/`.
+The commands above check the mapping without compiling the target project. `semilla step`
+uses this library and also builds and compares the compiled code.
+
+```sh
+spike-transform check --deny-warnings OLD_DIR NEW_DIR FILE
+spike-transform refine --trials 40 OLD_DIR NEW_DIR FILE OUT
+```
+
+`check` can prove a finer form for a `COARSE` answer. It does not try the hole converter or
+the better forms of quality notes and similarity warnings. `refine` tries finer forms,
+holes for kept code, shared rewrites, and moves that close warnings. It writes the forms that the check proves to
+OUT, or to FILE when OUT is omitted. Its default bound is 40 applies of the intent file over
+the whole run, not 40 seconds or 40 rounds. A started check finishes even at the bound.
+The final line counts forms written and candidates not tried. Run it again to continue,
+then read the intent and its review. A rejected candidate can be tried again on a later run.
 
 ## Write only what changes
 

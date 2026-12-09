@@ -30,10 +30,10 @@ red until the style pass is complete; after that, a pull request that fails it i
 
 ## Pull request intents
 
-For each PR, the author writes its numbered intent after editing the code, reads the generated
-review, and revises the intent until the strict check and all review properties pass. Recheck
-each new head and register the final merged trees in the dogfood set. Follow the
-[PR review loop](crates/semilla-transform/tests/dogfood/README.md#review-each-pull-request-and-keep-its-final-intent).
+Write the numbered intent from the completed diff and commit it on the PR. Read the rendered
+review against both revisions. Revise until strict replay and all six review properties pass;
+recheck each update. After merge, register the actual merged trees and the final reviewed
+intent. Follow the [PR review and registration steps](crates/semilla-transform/tests/dogfood/README.md#review-each-pull-request-and-keep-its-final-intent).
 
 ## Version control
 

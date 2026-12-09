@@ -1,15 +1,10 @@
-//! The check of the granularity: a statement that pairs elements that did not change is
-//! coarse, and the file is not accepted.
+//! Checks coarse mappings and gathers hole and similarity answers.
 //!
-//! The rule, from the tokens only: a unit of one statement (the old elements that it removes
-//! and the new elements that it makes under one pair of parents) is coarse when an old element
-//! and a new element of it have equal tokens. A unit of one element with one element of the
-//! same kind is no unit of its own: its children are paired the same way, so a `replace fn x`
-//! whose bodies share a statement is coarse. An item that one statement removes and a
-//! different statement adds with equal tokens is coarse too: it is a move. The message names
-//! the equal elements and shows a finer form, and the tool checks that form on the trees. A
-//! unit of a rule that needs a finer form (`slots.rs`, `inside.rs`) makes its statement coarse
-//! only when the check accepts a finer form in its place; else it is a note.
+//! An equal definition removed by one statement and added by another must be stated as a
+//! move. The checker can prove a finer form for such a coarse answer. Equal text written on
+//! both sides of a replacement is explicit context; it does not itself make the form coarse.
+//! Holes must carry code that stays. The hole converter and the better forms of quality
+//! notes and similarity warnings are tried by refinement, not by an ordinary check.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
