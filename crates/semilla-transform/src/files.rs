@@ -510,7 +510,7 @@ impl Trees {
                 self.empty_olds(paths);
                 self.scan(body);
             }
-            Entry::In { body, .. } | Entry::Step { body, .. } => self.scan(body),
+            Entry::Bind { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } => self.scan(body),
             Entry::Stmt(stmt) => self.scan_stmt(stmt),
             Entry::Error { .. } => {}
         }

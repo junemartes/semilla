@@ -159,14 +159,19 @@ impl Eval<'_> {
     /// The sites of a pattern in each place of a scope. With `Accept::Elem`, a pattern with no
     /// run of whole elements may fit as a node (`fallback`).
     pub(crate) fn search(&self, block: &Block, ctx: &[Place], (side, holes, accept): (Side, Holes, Accept)) -> Result<(Pattern, Vec<Found>), String> {
-        let pattern = Pattern::parse(&block.text, holes).map_err(|error| format!("the pattern of line {}: {error}", block.line))?;
+        let pattern = self.conditioned(block, holes)?;
         if pattern.elems.is_empty() {
             return Err(format!("the pattern of line {} has no token", block.line));
         }
         let (found, near) = self.sites_in(&pattern, ctx, (side, accept));
         if found.is_empty() {
             let error = near.unwrap_or_else(|| format!("the pattern of line {}: the {side:?} tree has no place for it", block.line));
-            return Err(format!("{error}{}", self.longer_paths(&pattern, block, ctx, (side, accept))));
+            let condition = if pattern.conditions.is_empty() {
+                ""
+            } else {
+                "no site satisfies the hole conditions; "
+            };
+            return Err(format!("{condition}{error}{}", self.longer_paths(&pattern, block, ctx, (side, accept))));
         }
         Ok((pattern, found))
     }
@@ -178,12 +183,13 @@ impl Eval<'_> {
     fn longer_paths(&self, pattern: &Pattern, block: &Block, ctx: &[Place], (side, accept): (Side, Accept)) -> String {
         let path =
             matches!(pattern.elems.first(), Some(crate::pattern::Elem::Tok(word)) if word.starts_with(|c: char| c.is_alphabetic() || c == '_'));
-        let Some(longer) = path
+        let Some(mut longer) = path
             .then(|| Pattern::parse(&format!("$..{} :: {}", crate::pattern::LONGER_PATH, block.text), Holes::Strict).ok())
             .flatten()
         else {
             return String::new();
         };
+        longer.conditions.clone_from(&pattern.conditions);
         let (found, _) = self.sites_in(&longer, ctx, (side, accept));
         let shown: Vec<String> = found
             .iter()
@@ -569,6 +575,7 @@ impl Eval<'_> {
         };
         let olds: Vec<&Part> = parts.iter().filter(|part| matches!(part, Part::Old(..))).collect();
         let block = |hole: Option<bool>| Block {
+            conditions: Box::default(),
             text: text(hole),
             line: new.line,
         };

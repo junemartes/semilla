@@ -32,7 +32,7 @@ impl<'a> PairImports<'a> {
 
     fn collect(&mut self, entries: &'a [Entry]) -> Result<(), String> {
         entries.iter().try_for_each(|entry| match entry {
-            Entry::Files { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } => self.collect(body),
+            Entry::Bind { body, .. } | Entry::Files { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } => self.collect(body),
             Entry::Stmt(stmt) => {
                 if let Op::MoveInto { into, .. } = &stmt.op
                     && let [hole] = into.as_slice()

@@ -21,6 +21,12 @@ impl Reversed {
 
     fn entry(&mut self, entry: &Entry) -> Entry {
         match entry {
+            Entry::Bind { pattern, head, line, body } => Entry::Bind {
+                pattern: pattern.clone(),
+                head: head.clone(),
+                line: *line,
+                body: self.list(body),
+            },
             Entry::Files { paths, line, body } => Entry::Files {
                 paths: paths.clone(),
                 line: *line,

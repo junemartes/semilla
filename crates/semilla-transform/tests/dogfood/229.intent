@@ -416,8 +416,7 @@ step "The dead code that the cuts left goes." {
     }
     file "crates/semilla-verify/src/macros/tests.rs" {
         add { use super::compare::{Made, Names}; }
-        rewrite { super::Names } => { Names }
-        rewrite { super::Made } => { Made }
+        rewrite { super::$name } => { $name } where $name in { Names, Made }
         remove { parsed: std::sync::OnceLock::new() }
         remove { let at = read.calls[0].differences[0].at.as_ref().unwrap(); … assert_eq!(format!("{:?}", crates.names[0]), format!("{names:?}")); }
     }

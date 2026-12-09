@@ -98,6 +98,10 @@ impl Frame<'_> {
                 inner.scopes.push(format!("file {}", quoted.join(", ")));
                 body.as_slice()
             }
+            Entry::Bind { head, body, .. } => {
+                inner.scopes.push(head.clone());
+                body.as_slice()
+            }
             Entry::In { scope, body, .. } => {
                 inner.scopes.push(Frame::scope_text(scope));
                 body.as_slice()

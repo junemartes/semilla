@@ -207,10 +207,7 @@ step "A fact has no symbol links (`through`), because only the edit list made th
         in fn entry { remove { through: &[&str] } remove { through: through.iter() … .collect() } }
         replace { ("f1", Compare::CodeDifferent, &["depot::Tool::a"]) } => { ("f1", Compare::CodeDifferent) }
         rewrite { entry("f2", Compare::CodeDifferent, &[]) } => { entry("f2", Compare::CodeDifferent) }
-        replace { ("f3", Compare::CodeDifferent, &[]) } => { ("f3", Compare::CodeDifferent) }
-        replace { ("f4", Compare::NoCode, &[]) } => { ("f4", Compare::NoCode) }
-        replace { ("f1", Compare::CodeEqual, &[]) } => { ("f1", Compare::CodeEqual) }
-        replace { ("f3", Compare::NoCode, &[]) } => { ("f3", Compare::NoCode) }
+        rewrite { ($name, $kind, &[]) } => { ($name, $kind) }
         in fn an_indirect_difference_names_the_entries_of_the_items_that_it_uses_and_never_an_entry_with_no_code {
             add { changed: vec![changed(Some("depot::Tool::a"), Some("depot::Tool::a"))] … uses: [["depot::Tool::a".to_string()].into(), ["depot::Tool::a".to_string()].into()] } after { facts: … }
             add { check.changed.clear(); } after { check.facts.remove(0); }

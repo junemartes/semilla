@@ -4,10 +4,13 @@
 
 mod addfile;
 mod addsite;
+mod bindings;
 mod carried;
 mod chain;
 mod check;
 mod coarse;
+mod conditionparse;
+mod conditions;
 mod convert;
 mod datafile;
 mod depth;
@@ -310,3 +313,6 @@ pub use refinerun::{RefineRun, Refined};
 
 #[cfg(test)]
 mod tests_imports;
+
+#[cfg(test)]
+mod tests_conditions;

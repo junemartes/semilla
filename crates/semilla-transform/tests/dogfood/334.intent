@@ -147,11 +147,7 @@ step "One method `Pattern::side_text` writes a code text as a statement side: `$
         in fn around { rewrite { Finer::show(tokens, $range, false) } => { Finer::show(tokens, $range) } }
     }
     replace { (&pairs.map.old[file].tokens, *old, true) } => { (&pairs.map.old[file].tokens, *old) }
-    replace { (tb, (blo, first), false) } => { (tb, (blo, first)) }
-    replace { (tb, (last, bhi), false) } => { (tb, (last, bhi)) }
-    replace { (tb, (blo, bhi), false) } => { (tb, (blo, bhi)) }
-    replace { (tb, (blo + size, bhi), false) } => { (tb, (blo + size, bhi)) }
-    replace { (tb, (blo, bhi - size), false) } => { (tb, (blo, bhi - size)) }
+    rewrite { (tb, $range, false) } => { (tb, $range) }
     replace { (tokens, (at, *klo), old) } => { (tokens, (at, *klo)) }
     replace { (tokens, (at, hi), old) } => { (tokens, (at, hi)) }
     rewrite { Finer::show(tokens, range(pat.syntax()), true) } => { Finer::show(tokens, range(pat.syntax())) }
