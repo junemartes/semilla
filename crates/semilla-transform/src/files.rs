@@ -464,10 +464,13 @@ impl Trees {
         Entry::stmts(entries, &mut statements);
         let data = statements
             .into_iter()
-            .filter_map(|stmt| {
-                let (Op::FileText { path, .. } | Op::TomlKey { path, .. }) = &stmt.op else {
-                    return None;
-                };
+            .flat_map(|stmt| match &stmt.op {
+                Op::BulkText { selector, .. } => selector.paths(old.texts.keys()),
+                Op::FileText { path, .. } | Op::TomlKey { path, .. } => vec![path.clone()],
+                _ => Vec::new(),
+            })
+            .filter_map(|path| {
+                let path = &path;
                 if old.non_utf8.contains(path) || new.non_utf8.contains(path) {
                     return None;
                 }

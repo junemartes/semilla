@@ -5,6 +5,7 @@
 mod addfile;
 mod addsite;
 mod bindings;
+mod bulk;
 mod carried;
 mod chain;
 mod check;

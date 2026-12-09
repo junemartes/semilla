@@ -248,13 +248,14 @@ tests/dogfood/cases-intent.sh OLD_DIR NEW_DIR > NNN.intent
 Each group gets one step for each kind of edit, with one statement for each file. Such a file
 is honest for these reasons:
 
-- A file that is not Rust code has one form of statement: `file "P" changed`, `add file "P"`,
-  or `remove file "P"`. A writer by hand has no other choice.
+- The generated statements name the individual data files in the original changes.
 - The script stops for a file that is not a case file, so it never writes a statement about
   Rust code.
 - The sentence of a step of changed cases is "N case(s) of the group G get a tree intent file".
   The script checks it: each changed case has `.semilla/intent/step.intent` in its new text
   and not in its old text. A step of removed cases only counts them.
 
-The grammar has no form for many files of one folder, other than `folder "A" => "B"` for a
-move. So each file has its own statement.
+For a new change that makes the same literal substitution in every selected data file, use
+`files under "tests/cases" ending ".case" changed "old" => "new"`. The checker verifies the
+substitution separately in every matching old file, including files in subdirectories.
+Keep individual statements for changes whose substitutions differ.

@@ -178,6 +178,11 @@ pub(crate) enum Op {
     },
     /// A file that is not Rust and that changed.
     ChangeFile(String),
+    BulkText {
+        selector: crate::bulk::Selector,
+        from: String,
+        to: String,
+    },
     /// A unique literal replacement explains the entire change to a data file.
     FileText {
         path: String,
@@ -188,6 +193,7 @@ pub(crate) enum Op {
     TomlKey {
         path: String,
         key: String,
+        action: crate::datafile::KeyAction,
     },
     /// A file whose mode changes: `file "P" mode`.
     ModeFile(String),
@@ -447,8 +453,8 @@ impl Op {
 }
 
 const STARTS: &[&str] = &[
-    "bind", "file", "folder", "in", "step", "replace", "rewrite", "remove", "add", "move", "rename", "comment", "copy", "text", "inline", "doc",
-    "wrap",
+    "files", "bind", "file", "folder", "in", "step", "replace", "rewrite", "remove", "add", "move", "rename", "comment", "copy", "text", "inline",
+    "doc", "wrap",
 ];
 /// The kind of the target of `move { OLD } to $x`: a hole of the NEW of the outer `add`.
 pub(crate) const HOLE_KIND: &str = "$";
@@ -691,19 +697,45 @@ impl Parser {
         }
     }
 
+    fn bulk_text(&self, i: usize) -> Parsed<Op> {
+        let (folder, next) = self.path(self.word(i, "under")?)?;
+        let (suffix, next) = self.string(self.word(next, "ending")?)?;
+        let (from, next) = self.string(self.word(next, "changed")?)?;
+        let (to, end) = self.string(self.arrow(next)?)?;
+        let selector = crate::bulk::Selector::new(folder, suffix)?;
+        Ok((Op::BulkText { selector, from, to }, end))
+    }
+
     fn file(&mut self, i: usize) -> Parsed<Entry> {
         let line = self.line(i);
         let (paths, next) = self.paths(i)?;
-        if self.is(next, "changed") || self.is(next, "mode") {
+        let action = self
+            .src
+            .tokens
+            .toks
+            .get(next)
+            .and_then(|tok| crate::datafile::KeyAction::parse(&tok.text));
+        if action.is_some() || self.is(next, "mode") {
             let changed = self.is(next, "changed");
+            if action.is_some() && !changed && !self.is(next + 1, "key") {
+                return Err("added or removed expects key and a dotted TOML path".to_string());
+            }
             let [path] = paths.as_slice() else {
                 return Err(format!("`file \"PATH\" {}` takes one file", if changed { "changed" } else { "mode" }));
             };
             let id = self.next_id;
             self.next_id += 1;
-            let (op, word, end) = if changed && self.is(next + 1, "key") {
+            let (op, word, end) = if let Some(action) = action.filter(|_| self.is(next + 1, "key")) {
                 let (key, end) = self.string(next + 2)?;
-                (Op::TomlKey { path: path.clone(), key }, "file changed".to_string(), end)
+                (
+                    Op::TomlKey {
+                        path: path.clone(),
+                        key,
+                        action,
+                    },
+                    "file changed".to_string(),
+                    end,
+                )
             } else if changed && self.string(next + 1).is_ok() {
                 let (from, after) = self.string(next + 1)?;
                 let (to, end) = self.string(self.arrow(after)?)?;
@@ -1134,6 +1166,7 @@ impl Parser {
                 let (to, end) = self.string(self.arrow(next)?)?;
                 Ok((Op::Text { from, to }, end))
             }
+            "files" => self.bulk_text(i),
             "folder" => {
                 let (from, next) = self.path(i)?;
                 let (to, end) = self.path(self.arrow(next)?)?;

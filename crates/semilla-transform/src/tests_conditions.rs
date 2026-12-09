@@ -222,3 +222,13 @@ fn a_binding_header_cannot_start_an_output_line() {
     assert!(head.contains("\\n"), "{head}");
     assert!(!head.contains('\n'), "{head}");
 }
+
+#[test]
+fn peer_conditions_compare_the_tokens_of_each_site_in_either_order() {
+    Case {
+        old: "fn f() { old(a.x, a.x); old(a.x, b.x); }",
+        new: "fn f() { same(a.x, a.x); other(a.x, b.x); }",
+        intent: "rewrite { old($a, $b) } => { same($a, $b) } where $b == $a\nrewrite { old($a, $b) } => { other($a, $b) } where $b != $a",
+    }
+    .equal();
+}

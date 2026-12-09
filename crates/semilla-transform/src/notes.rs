@@ -319,6 +319,7 @@ impl<'a> Notes<'a> {
             !matches!(
                 op,
                 Op::ChangeFile(_)
+                    | Op::BulkText { .. }
                     | Op::FileText { .. }
                     | Op::TomlKey { .. }
                     | Op::ModeFile(_)
