@@ -1,5 +1,0 @@
-step "Correct the transition introducing the Send property of the atomic I2C device." {
-    file "embedded-hal-bus/src/i2c/atomic.rs" {
-        text "Aditionally, it is" => "Additionally, it is"
-    }
-}

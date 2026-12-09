@@ -1,0 +1,7 @@
+step "Import the serial test attribute through serial_test and remove the direct dependency on its derive crate." {
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed
+    file "tests/all/main.rs" {
+        replace { serial_test_derive } => { serial_test }
+    }
+}

@@ -1,0 +1,4 @@
+step "Implement reversible migration commands with interchangeable Rust representations and explain how a caller executes or rolls them back." {
+    file "SUMMARY.md" changed "  - [Behavioural](./patterns/behavioural/intro.md)\n    - [Interpreter](./patterns/behavioural/interpreter.md)\n" => "  - [Behavioural](./patterns/behavioural/intro.md)\n    - [Command](./patterns/behavioural/command.md)\n    - [Interpreter](./patterns/behavioural/interpreter.md)\n"
+    add file "patterns/behavioural/command.md"
+}

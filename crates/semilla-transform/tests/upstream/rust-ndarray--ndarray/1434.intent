@@ -1,5 +1,0 @@
-step "Remove the repeated conjunction in the description of copying elements into a new array." {
-    file "src/impl_methods.rs" {
-        text "and and copy" => "and copy"
-    }
-}

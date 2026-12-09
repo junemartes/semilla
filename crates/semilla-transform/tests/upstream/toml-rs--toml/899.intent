@@ -1,5 +1,0 @@
-step "Spell the whitespace token kind correctly in diagnostic text." {
-    file "crates/toml_parse/src/lexer/token.rs" {
-        text "whitedpace" => "whitespace"
-    }
-}

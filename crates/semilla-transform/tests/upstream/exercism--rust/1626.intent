@@ -1,0 +1,11 @@
+step "Add the secret handshake exercise with a Rust starter, worked solution and tests for the encoded commands." {
+    file "config.json" changed "      {\n        \"slug\": \"hexadecimal\",\n" => "      {\n        \"slug\": \"secret-handshake\",\n        \"name\": \"Secret Handshake\",\n        \"uuid\": \"8c044530-9deb-4ff7-a638-98d6c05ebbb8\",\n        \"practices\": [],\n        \"prerequisites\": [],\n        \"difficulty\": 4,\n        \"topics\": []\n      },\n      {\n        \"slug\": \"hexadecimal\",\n"
+    add file "exercises/practice/secret-handshake/.docs/instructions.md"
+    add file "exercises/practice/secret-handshake/.gitignore"
+    add file "exercises/practice/secret-handshake/.meta/config.json"
+    add file "exercises/practice/secret-handshake/.meta/example.rs"
+    add file "exercises/practice/secret-handshake/.meta/tests.toml"
+    add file "exercises/practice/secret-handshake/Cargo.toml"
+    add file "exercises/practice/secret-handshake/src/lib.rs"
+    add file "exercises/practice/secret-handshake/tests/secret-handshake.rs"
+}

@@ -1,0 +1,18 @@
+step "Reorganize the npm-package tutorial around setup, building and testing and expand the template walkthrough to cover browser tests." {
+    file "docs/src/SUMMARY.md" changed
+    file "docs/src/prerequisites/index.md" changed
+    remove file "docs/src/tutorials/npm-browser-packages/building-your-package.md"
+    add file "docs/src/tutorials/npm-browser-packages/building-your-project.md"
+    file "docs/src/tutorials/npm-browser-packages/getting-started.md" changed
+    file "docs/src/tutorials/npm-browser-packages/project-setup/manual-setup.md" => "docs/src/tutorials/npm-browser-packages/getting-started/manual-setup.md" changed
+    remove file "docs/src/tutorials/npm-browser-packages/project-setup/index.md"
+    remove file "docs/src/tutorials/npm-browser-packages/project-setup/using-a-template.md"
+    remove file "docs/src/tutorials/npm-browser-packages/template-deep-dive.md"
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md" changed
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/index.md" changed
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md" changed
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-utils-rs.md" changed
+    add file "docs/src/tutorials/npm-browser-packages/template-deep-dive/tests-web-rs.md"
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md" changed
+    add file "docs/src/tutorials/npm-browser-packages/testing-your-project.md"
+}

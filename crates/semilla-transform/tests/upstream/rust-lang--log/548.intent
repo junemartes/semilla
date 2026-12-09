@@ -1,9 +1,0 @@
-step "Link structured-logger from the lists of logging implementations in the README and crate docs." {
-    file "README.md" changed "    * [`std-logger`](https://docs.rs/std-logger/*/std_logger/)\n* Complex configurable frameworks:\n" => "    * [`std-logger`](https://docs.rs/std-logger/*/std_logger/)\n    * [`structured-logger`](https://docs.rs/structured-logger/latest/structured_logger/)\n* Complex configurable frameworks:\n"
-    file "src/lib.rs" {
-        add { //!     * [structured-logger]
- }
-        add { //! [structured-logger]: https://docs.rs/structured-logger/latest/structured_logger/
- }
-    }
-}

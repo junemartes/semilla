@@ -1,8 +1,0 @@
-step "Use a trie and memoized search over byte offsets to decide whether words can segment the input, accepting the empty string and allowing word reuse." {
-    file "DIRECTORY.md" changed
-    file "src/dynamic_programming/mod.rs" {
-        add { mod word_break; }
-        add { pub use self::word_break::word_break; }
-    }
-    add file "src/dynamic_programming/word_break.rs"
-}

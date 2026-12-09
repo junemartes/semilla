@@ -1,5 +1,0 @@
-step "Resolve PhantomData through core in the lazy_static expansion so the caller does not need std in scope." {
-    file "src/lib.rs" {
-        in macro __lazy_static_internal { replace { _p: std::marker::PhantomData } => { _p: core::marker::PhantomData } }
-    }
-}

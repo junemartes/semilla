@@ -1,5 +1,0 @@
-step "Describe ordered-set positional lookup as returning the key at that index in initialization order." {
-    file "phf/src/ordered_set.rs" {
-        doc fn index
-    }
-}

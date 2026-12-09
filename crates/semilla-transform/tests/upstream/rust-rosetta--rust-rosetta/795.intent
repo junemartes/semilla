@@ -1,0 +1,11 @@
+step "Expand nested brace alternatives in a string into their possible outputs." {
+    file "Cargo.lock" changed "name = \"boolean-values\"\nversion = \"0.1.0\"\n" => "name = \"boolean-values\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"brace-expansion\"\nversion = \"0.1.0\"\n"
+    file "Cargo.toml" changed "\n    # http://rosettacode.org/wiki/Brazilian_numbers\n" => "\n    # http://rosettacode.org/wiki/Brace_expansion\n    \"tasks/brace-expansion\",\n\n    # http://rosettacode.org/wiki/Brazilian_numbers\n"
+    add file "tasks/brace-expansion/Cargo.toml"
+    add file "tasks/brace-expansion/src/branches.rs"
+    add file "tasks/brace-expansion/src/constants.rs"
+    add file "tasks/brace-expansion/src/lib.rs"
+    add file "tasks/brace-expansion/src/main.rs"
+    add file "tasks/brace-expansion/src/token.rs"
+    add file "tasks/brace-expansion/src/utils.rs"
+}

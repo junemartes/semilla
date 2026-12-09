@@ -1,5 +1,0 @@
-step "Point readers to Unit::into_inner for quaternion conversion by value." {
-    file "src/geometry/quaternion.rs" {
-        text "Same as `self.as_ref()`." => "Same as `self.as_ref()`. For conversion by value see [`Unit::into_inner`]."
-    }
-}

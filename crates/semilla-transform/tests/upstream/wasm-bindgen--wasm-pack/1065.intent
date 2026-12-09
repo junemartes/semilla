@@ -1,0 +1,3 @@
+step "Cross-build the Linux ARM64 executable and include it among the release artifacts." {
+    file ".github/workflows/release.yml" changed
+}

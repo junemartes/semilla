@@ -1,5 +1,0 @@
-step "Correct the request builder description to say it constructs an instance of Request." {
-    file "src/request.rs" {
-        text "instance or `Request`" => "instance of `Request`"
-    }
-}

@@ -1,5 +1,0 @@
-step "Correct the mutex test name to describe the mutual exclusion it checks." {
-    file "tests/mutex.rs" {
-        rename fn mutex_enforces_mutal_exclusion => mutex_enforces_mutual_exclusion
-    }
-}

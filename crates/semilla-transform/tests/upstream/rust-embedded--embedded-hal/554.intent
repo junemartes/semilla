@@ -1,0 +1,4 @@
+step "Guide users migrating from embedded-hal 0.2 to 1.0 through the trait, error-handling and bus API changes." {
+    add file "MIGRATING-0.2-1.0.md"
+    file "embedded-hal/README.md" changed
+}

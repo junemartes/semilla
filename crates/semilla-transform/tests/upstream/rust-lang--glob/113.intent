@@ -1,0 +1,4 @@
+step "Move the build and test matrix from Azure Pipelines into a GitHub Actions workflow." {
+    add file ".github/workflows/rust.yml"
+    remove file "azure-pipelines.yml"
+}

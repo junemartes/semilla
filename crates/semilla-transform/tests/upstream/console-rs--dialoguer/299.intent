@@ -1,0 +1,91 @@
+step "Accept iterables of displayable items in select, fuzzy-select, multi-select and sort prompts, preserving checked defaults for multi-select." {
+    file "src/prompts/fuzzy_select.rs" {
+        in impl { FuzzySelect<'_> } { replace { pub fn items<T: ToString>(mut self, items: &[T]) -> Self {
+        for item in items {
+            self.items.push(item.to_string());
+        }
+        self
+    } } => { pub fn items<T, I>(mut self, items: I) -> Self
+    where
+        T: ToString,
+        I: IntoIterator<Item = T>,
+    {
+        self.items
+            .extend(items.into_iter().map(|item| item.to_string()));
+
+        self
+    } } }
+        in mod tests { add fn test_iterator }
+    }
+    file "src/prompts/multi_select.rs" {
+        in impl { MultiSelect<'_> } { replace { pub fn items<T: ToString>(mut self, items: &[T]) -> Self {
+        for item in items {
+            self.items.push(item.to_string());
+            self.defaults.push(false);
+        }
+        self
+    } } => { pub fn items<T, I>(self, items: I) -> Self
+    where
+        T: ToString,
+        I: IntoIterator<Item = T>,
+    {
+        self.items_checked(items.into_iter().map(|item| (item, false)))
+    } } }
+        in impl { MultiSelect<'_> } { replace { pub fn items_checked<T: ToString>(mut self, items: &[(T, bool)]) -> Self {
+        for &(ref item, checked) in items {
+            self.items.push(item.to_string());
+            self.defaults.push(checked);
+        }
+        self
+    } } => { pub fn items_checked<T, I>(mut self, items: I) -> Self
+    where
+        T: ToString,
+        I: IntoIterator<Item = (T, bool)>,
+    {
+        for (item, checked) in items.into_iter() {
+            self.items.push(item.to_string());
+            self.defaults.push(checked);
+        }
+        self
+    } } }
+        in mod tests { add fn test_iterator }
+    }
+    file "src/prompts/select.rs" {
+        in impl { Select<'_> } { replace { pub fn items<T: ToString>(mut self, items: &[T]) -> Self {
+        for item in items {
+            self.items.push(item.to_string());
+        }
+        self
+    } } => { pub fn items<T, I>(mut self, items: I) -> Self
+    where
+        T: ToString,
+        I: IntoIterator<Item = T>,
+    {
+        self.items
+            .extend(items.into_iter().map(|item| item.to_string()));
+
+        self
+    } } }
+        in mod tests { in fn test_string { replace { (&selections[..]) } => { (&selections) } } }
+        in mod tests { in fn test_ref_str { replace { (&selections[..]) } => { (selections) } } }
+        in mod tests { add fn test_iterator }
+    }
+    file "src/prompts/sort.rs" {
+        in impl { Sort<'_> } { replace { pub fn items<T: ToString>(mut self, items: &[T]) -> Self {
+        for item in items {
+            self.items.push(item.to_string());
+        }
+        self
+    } } => { pub fn items<T, I>(mut self, items: I) -> Self
+    where
+        T: ToString,
+        I: IntoIterator<Item = T>,
+    {
+        self.items
+            .extend(items.into_iter().map(|item| item.to_string()));
+
+        self
+    } } }
+        in mod tests { add fn test_iterator }
+    }
+}

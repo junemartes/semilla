@@ -1,0 +1,17 @@
+step "Zip equal-length indexed parallel iterators and reject a length mismatch, with tests for owned, borrowed and range inputs." {
+    file "src/iter/mod.rs" {
+        add mod zip_eq
+        add { pub use self::zip_eq::ZipEq; }
+        in trait IndexedParallelIterator { add fn zip_eq }
+    }
+    file "src/iter/test.rs" {
+        add fn check_zip_eq
+        add fn check_zip_eq_into_par_iter
+        add fn check_zip_eq_into_mut_par_iter
+        add fn check_zip_eq_range
+    }
+    add file "src/iter/zip_eq.rs"
+    file "tests/compile-fail/must_use.rs" {
+        in fn main { add { v.par_iter().zip_eq(&v); } }
+    }
+}

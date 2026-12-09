@@ -1,5 +1,0 @@
-step "Suggest cargo update alongside the target version in the advisory upgrade diagnostic." {
-    file "src/advisories/diags.rs" {
-        text "Solution: Upgrade to {}" => "Solution: Upgrade to {} (try `cargo update`)"
-    }
-}

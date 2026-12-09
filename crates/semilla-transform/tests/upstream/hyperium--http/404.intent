@@ -1,5 +1,0 @@
-step "Remove redundant parentheses from the header map maximum size while keeping the same power-of-two limit." {
-    file "src/header/map.rs" {
-        replace { (1 << 15) } => { 1 << 15 }
-    }
-}

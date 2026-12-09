@@ -1,0 +1,23 @@
+step "Return a solution only if a diagnostic has exactly one replacement, and cover a missing import with competing compiler suggestions." {
+    file "src/lib.rs" {
+        in fn collect_suggestions { replace { if replacements.is_empty() {
+                None
+            } else {
+                Some(Solution {
+                    message: child.message.clone(),
+                    replacements,
+                })
+            } } => { if replacements.len() == 1 {
+                Some(Solution {
+                    message: child.message.clone(),
+                    replacements,
+                })
+            } else {
+                None
+            } } }
+    }
+    add file "tests/edge-cases/skip-multi-option-lints.fixed.rs"
+    add file "tests/edge-cases/skip-multi-option-lints.json"
+    add file "tests/edge-cases/skip-multi-option-lints.rs"
+    add file "tests/edge_cases.rs"
+}

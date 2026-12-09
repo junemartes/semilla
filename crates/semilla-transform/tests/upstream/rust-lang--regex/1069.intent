@@ -1,3 +1,0 @@
-step "Fix the spelling of the fourth quick-start step in both regex and regex-lite." {
-    file "src/lib.rs", "regex-lite/src/lib.rs" { text "Foruth, run it" => "Fourth, run it" }
-}

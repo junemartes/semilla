@@ -1,0 +1,5 @@
+step "Construct an anyhow Error from a boxed dynamic error and document how to convert in both directions for use with the question-mark operator." {
+    file "src/error.rs" {
+        add fn from_boxed
+    }
+}

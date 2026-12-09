@@ -1,0 +1,11 @@
+step "Let StableGraph callers reserve or shrink node and edge storage separately and shrink both together." {
+    file "src/graph_impl/stable_graph/mod.rs" {
+        add fn reserve_nodes
+        add fn reserve_edges
+        add fn reserve_exact_nodes
+        add fn reserve_exact_edges
+        add fn shrink_to_fit_nodes
+        add fn shrink_to_fit_edges
+        add fn shrink_to_fit
+    }
+}

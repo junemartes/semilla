@@ -1,6 +1,0 @@
-step "Declare loom as an expected cfg in Cargo and restore warnings for other unexpected configurations." {
-    file "Cargo.toml" changed "rustdoc-args = [\"--cfg\", \"docsrs\"]\n" => "rustdoc-args = [\"--cfg\", \"docsrs\"]\n\n[lints.rust]\nunexpected_cfgs = { level = \"warn\", check-cfg = [\n  'cfg(loom)',\n] }\n"
-    file "src/lib.rs" {
-        remove { #![allow(unknown_lints, unexpected_cfgs)] }
-    }
-}

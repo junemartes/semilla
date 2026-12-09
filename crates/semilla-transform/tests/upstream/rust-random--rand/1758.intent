@@ -1,5 +1,0 @@
-step "Point the alternative without collect at the second random sampling example." {
-    file "src/lib.rs" {
-        text "the first example can also" => "the second example can also"
-    }
-}

@@ -1,0 +1,3 @@
+step "Propose a minimum publication age for dependencies selected by Cargo's resolver." {
+    add file "text/3923-cargo-min-publish-age.md"
+}

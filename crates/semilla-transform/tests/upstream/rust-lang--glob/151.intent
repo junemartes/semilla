@@ -1,0 +1,4 @@
+step "Compile the library on the minimum supported Rust version while running the test suite on newer compilers." {
+    file ".github/workflows/rust.yml" changed
+    file "Cargo.toml" changed "\n[dev-dependencies]\n# FIXME: Replace it with `tempfile` once we bump up MSRV.\n" => "rust-version = \"1.23.0\"\n\n[dev-dependencies]\n# FIXME: This should be replaced by `tempfile`\n"
+}

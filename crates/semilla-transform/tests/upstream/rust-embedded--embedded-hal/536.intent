@@ -1,7 +1,0 @@
-step "Rename the PWM maximum-duty query to max_duty_cycle in the trait and its forwarding implementation, updating its callers and release notes." {
-    file "embedded-hal/CHANGELOG.md" changed
-    file "embedded-hal/src/pwm.rs" {
-        rename fn get_max_duty_cycle => max_duty_cycle
-        text "self.get_max_duty_cycle()" => "self.max_duty_cycle()"
-    }
-}

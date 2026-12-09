@@ -1,3 +1,0 @@
-step "Disable release-plz's semver check for the log package." {
-    add file "release-plz.toml"
-}

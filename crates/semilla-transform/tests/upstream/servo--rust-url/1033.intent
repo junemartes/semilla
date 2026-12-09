@@ -1,3 +1,0 @@
-step "Disable serde's default features while keeping the optional dependency and its derive support." {
-    file "url/Cargo.toml" changed key "dependencies.serde"
-}

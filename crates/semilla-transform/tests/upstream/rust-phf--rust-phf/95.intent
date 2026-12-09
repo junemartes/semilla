@@ -1,5 +1,0 @@
-step "Construct the macro parsers using only the parse session and token trees under the updated compiler API." {
-    file "phf_macros/src/lib.rs" {
-        rewrite { cx.parse_sess(), cx.cfg().clone(), tts.to_vec() } => { cx.parse_sess(), tts.to_vec() }
-    }
-}

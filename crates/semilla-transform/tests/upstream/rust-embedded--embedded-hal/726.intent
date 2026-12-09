@@ -1,3 +1,0 @@
-step "Drop the unused triagebot assignment configuration." {
-    remove file "triagebot.toml"
-}

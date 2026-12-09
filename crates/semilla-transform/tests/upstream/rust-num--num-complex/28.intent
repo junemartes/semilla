@@ -1,0 +1,18 @@
+step "Implement rand 0.5's Standard distribution for complex values by sampling each coordinate, and exercise the feature in tests and CI." {
+file ".travis.yml" changed
+file "Cargo.toml" changed
+file "ci/rustup.sh" changed
+file "ci/test_full.sh" changed
+add file "src/crand.rs"
+file "src/lib.rs" {
+  add mod crand
+  remove { #[cfg(feature = "rand")]
+impl<T> rand::Rand for Complex<T> where
+    T: rand::Rand + Num + Clone
+{
+    fn rand<R:rand::Rng>(rng: &mut R) -> Self {
+        Self::new(rng.gen::<T>(), rng.gen::<T>())
+    }
+} }
+}
+}

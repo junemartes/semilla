@@ -1,0 +1,9 @@
+step "Inspect the installed CMake version before passing the parallel build option so older installations can still build." {
+    file "src/lib.rs" {
+        in impl { Config } { replace fn build }
+        add struct Version
+        add { impl Version … }
+        add { impl Default for Version … }
+        add mod tests
+    }
+}

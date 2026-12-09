@@ -1,0 +1,15 @@
+step "Let callers reuse the read and buffered gzip decoders by resetting their state for a new input." {
+    file "src/gz/bufread.rs" {
+        add fn reset_decoder_data
+        in impl { GzDecoder<R> } { add fn reset }
+        in mod test { add fn compress_data }
+        in mod test { add fn decode_with_reset }
+        in mod test { add fn decode_with_reset_after_corruption }
+    }
+    file "src/gz/read.rs" {
+        in impl { GzDecoder<R> } { add fn reset }
+        in mod tests { add fn compress_data }
+        in mod tests { add fn decode_with_reset }
+        in mod tests { add fn decode_with_reset_after_corruption }
+    }
+}

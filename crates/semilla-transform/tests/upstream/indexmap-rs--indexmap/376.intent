@@ -1,0 +1,23 @@
+step "Compare ordered map or set slices element by element with ordinary slices and fixed-size arrays in either operand order." {
+    file "src/map/slice.rs" {
+        replace { crate::util::try_simplify_range } => { crate::util::{slice_eq, try_simplify_range} }
+        remove impl { PartialEq for Slice<K, V> }
+        add impl { PartialEq<Slice<K2, V2>> for Slice<K, V> }
+        add impl { PartialEq<[(K2, V2)]> for Slice<K, V> }
+        add impl { PartialEq<Slice<K2, V2>> for [(K, V)] }
+        add impl { PartialEq<[(K2, V2); N]> for Slice<K, V> }
+        add impl { PartialEq<Slice<K2, V2>> for [(K, V); N] }
+    }
+    file "src/set/slice.rs" {
+        replace { crate::util::try_simplify_range } => { crate::util::{slice_eq, try_simplify_range} }
+        remove impl { PartialEq for Slice<T> }
+        add impl { PartialEq<Slice<U>> for Slice<T> }
+        add impl { PartialEq<[U]> for Slice<T> }
+        add impl { PartialEq<Slice<U>> for [T] }
+        add impl { PartialEq<[U; N]> for Slice<T> }
+        add impl { PartialEq<Slice<U>> for [T; N] }
+    }
+    file "src/util.rs" {
+        add fn slice_eq
+    }
+}

@@ -1,0 +1,6 @@
+step "Separate on-page headings from chapter navigation with a border and highlight the current heading by its link color." {
+    file "crates/mdbook-html/front-end/css/chrome.css" changed
+    file "crates/mdbook-html/front-end/css/variables.css" changed
+    file "crates/mdbook-html/front-end/templates/toc.js.hbs" changed
+    file "tests/gui/heading-nav-unusual-levels.goml" changed
+}

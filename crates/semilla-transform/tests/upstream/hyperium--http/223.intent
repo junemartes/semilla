@@ -1,5 +1,0 @@
-step "Document that indexing a HeaderMap panics when the queried header is absent." {
-    file "src/header/map.rs" {
-        doc fn index
-    }
-}

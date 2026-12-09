@@ -1,6 +1,0 @@
-step "Allow conversion from a value into an unlocked RwLock and document how Default constructs the protected value." {
-    file "src/sync/rwlock.rs" {
-        add impl { From<T> for RwLock<T> }
-        doc fn default
-    }
-}

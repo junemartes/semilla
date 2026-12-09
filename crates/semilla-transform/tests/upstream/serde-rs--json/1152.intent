@@ -1,3 +1,0 @@
-step "Require indexmap 2.2.3 so Map can call shift_insert with the minimum dependency version." {
-    file "Cargo.toml" changed key "dependencies.indexmap.version"
-}

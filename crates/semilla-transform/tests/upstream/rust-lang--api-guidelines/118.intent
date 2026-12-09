@@ -1,0 +1,4 @@
+step "Recommend placing trait bounds on the operations that need them rather than unnecessarily restricting which values a data type can hold." {
+    file "src/checklist.md" changed
+    file "src/future-proofing.md" changed
+}

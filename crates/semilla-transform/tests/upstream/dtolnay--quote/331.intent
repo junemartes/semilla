@@ -1,3 +1,0 @@
-step "Fix the verb in the explanation of using syn::Index to interpolate unsuffixed tuple indices." {
-    file "src/lib.rs" { text "appears suffixed" => "appear suffixed" }
-}

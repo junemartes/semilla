@@ -1,5 +1,0 @@
-step "Link the indexing documentation directly to Value’s generic Index implementation." {
-    file "src/value/index.rs" {
-        text "impl-Index%3CI%3E" => "impl-Index%3CI%3E-for-Value"
-    }
-}

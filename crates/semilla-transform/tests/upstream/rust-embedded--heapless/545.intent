@@ -1,5 +1,0 @@
-step "Verify that a string slice retrieves 42 from a LinearMap whose inserted key is an owned heapless string." {
-    file "src/linear_map.rs" {
-        add fn borrow
-    }
-}

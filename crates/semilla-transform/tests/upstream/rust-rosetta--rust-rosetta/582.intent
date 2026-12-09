@@ -1,0 +1,7 @@
+step "Query the Rosetta Code wiki and report one count per returned task by splitting its revision text at language headers. The count includes the segment before the first header." {
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed
+    add file "tasks/rosetta-code/count-examples/Cargo.toml"
+    add file "tasks/rosetta-code/count-examples/src/lib.rs"
+    add file "tasks/rosetta-code/count-examples/src/main.rs"
+}

@@ -1,0 +1,28 @@
+step "Compare Chrono, time and Jiff with runnable recipes for instants, formatting, time zones, durations and calendar spans." {
+    file "Cargo.toml" changed "  \"crates/data_structures/bitfield\",\n  \"crates/development_tools/build_tools/*\",\n" => "  \"crates/data_structures/bitfield\",\n  \"crates/datetime/*\",\n  \"crates/development_tools/build_tools/*\",\n"
+    file "build.rs" {
+        add { "./src/datetime/jiff/" }
+        add { "./src/datetime/time/" }
+    }
+    add file "crates/datetime/jiff/Cargo.toml"
+    add file "crates/datetime/jiff/src/bin/now.rs"
+    add file "crates/datetime/jiff/src/bin/parse_format.rs"
+    add file "crates/datetime/jiff/src/bin/span.rs"
+    add file "crates/datetime/time/Cargo.toml"
+    add file "crates/datetime/time/src/bin/duration.rs"
+    add file "crates/datetime/time/src/bin/now.rs"
+    add file "crates/datetime/time/src/bin/parse_format.rs"
+    file "src/SUMMARY.md" changed "  - [Parsing and Displaying](datetime/parse.md)\n- [Development Tools](development_tools.md)\n" => "  - [Parsing and Displaying](datetime/parse.md)\n  - [Time Zones](datetime/jiff.md)\n  - [Date and Time with time](datetime/time.md)\n- [Development Tools](development_tools.md)\n"
+    file "src/datetime.md" changed
+    file "src/datetime/duration.md" changed "\n{{#include duration/checked.md}}\n" => "\n{{#include duration/choosing.md}}\n\n{{#include duration/checked.md}}\n"
+    add file "src/datetime/duration/choosing.md"
+    add file "src/datetime/jiff.md"
+    add file "src/datetime/jiff/now.md"
+    add file "src/datetime/jiff/parse_format.md"
+    add file "src/datetime/jiff/span.md"
+    add file "src/datetime/time.md"
+    add file "src/datetime/time/duration.md"
+    add file "src/datetime/time/now.md"
+    add file "src/datetime/time/parse_format.md"
+    file "src/links.md" changed
+}

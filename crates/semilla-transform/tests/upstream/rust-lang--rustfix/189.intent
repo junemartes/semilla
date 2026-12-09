@@ -1,3 +1,0 @@
-step "Ignore local VS Code, Eclipse, and JetBrains project files in the repository." {
-    file ".gitignore" changed "tests/crates/**/output.txt\n" => "tests/crates/**/output.txt\n\n# Editor and IDE-specific ignores\n## VSCode\n.vscode\n\n## Eclipse\n.project\n\n## All JetBrains IDE's\n*.iml\n"
-}

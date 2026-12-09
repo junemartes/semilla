@@ -1,5 +1,0 @@
-step "Remove the obsolete issue reference from the macro limitations guide while retaining the other example." {
-    file "phf/src/lib.rs" {
-        doc file "phf/src/lib.rs"
-    }
-}

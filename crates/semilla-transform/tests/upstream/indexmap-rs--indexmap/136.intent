@@ -1,0 +1,16 @@
+step "Look up the stored key alongside its value and remove complete entries with either shifting or swap removal, reusing those methods for sets." {
+    file "src/map.rs" {
+        in impl { IndexMap<K, V, S> } { add fn get_key_value }
+        in impl { IndexMap<K, V, S> } { add fn remove_entry }
+        in impl { IndexMap<K, V, S> } { add fn swap_remove_entry }
+        in impl { IndexMap<K, V, S> } { add fn shift_remove_entry }
+    }
+    file "src/set.rs" {
+        in impl { IndexSet<T, S> } { in fn get { replace { get_full } => { get_key_value } } }
+        in impl { IndexSet<T, S> } { in fn get { replace { (_, x, &()) } => { (x, &()) } } }
+        in impl { IndexSet<T, S> } { in fn swap_take { replace { swap_remove_full } => { swap_remove_entry } } }
+        in impl { IndexSet<T, S> } { in fn swap_take { replace { (_, x, ()) } => { (x, ()) } } }
+        in impl { IndexSet<T, S> } { in fn shift_take { replace { shift_remove_full } => { shift_remove_entry } } }
+        in impl { IndexSet<T, S> } { in fn shift_take { replace { (_, x, ()) } => { (x, ()) } } }
+    }
+}

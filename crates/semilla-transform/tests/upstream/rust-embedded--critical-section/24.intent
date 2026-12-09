@@ -1,0 +1,5 @@
+step "Document when the minimum Rust version can change and reference that policy from the repository documentation." {
+    file ".github/bors.toml" changed "  \"clippy\",\n  \"rustfmt\",\n  \"test\",\n" => "  \"clippy (1.54)\",\n  \"clippy (1.63)\",\n  \"clippy (1.63, std)\",\n  \"rustfmt\",\n  \"test (1.54)\",\n  \"test (1.63)\",\n  \"test (1.63, std)\",\n"
+    file "README.md" changed
+    add file "docs/msrv.md"
+}

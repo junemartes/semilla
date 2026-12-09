@@ -1,0 +1,7 @@
+step "Check how both TOML parsers report the new invalid case for appending through a dotted key." {
+    file "Cargo.lock" changed
+    file "crates/toml/Cargo.toml" changed
+    add file "crates/toml/tests/snapshots/invalid/table/append-with-dotted-keys-08.stderr"
+    file "crates/toml_edit/Cargo.toml" changed
+    add file "crates/toml_edit/tests/snapshots/invalid/table/append-with-dotted-keys-08.stderr"
+}

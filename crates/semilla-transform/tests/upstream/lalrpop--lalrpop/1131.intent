@@ -1,3 +1,0 @@
-step "Use lalrpop-util 0.23.1 in the tutorial's lexer and Unicode dependency example." {
-    file "doc/src/tutorial/001_adding_lalrpop.md" changed "lalrpop-util = { version = \"0.21.0\", features = [\"lexer\", \"unicode\"] }\n" => "lalrpop-util = { version = \"0.23.1\", features = [\"lexer\", \"unicode\"] }\n"
-}

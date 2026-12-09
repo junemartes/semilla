@@ -1,5 +1,0 @@
-step "Let callers set elapsed progress time by moving the start instant back from now, panicking if the subtraction is out of range." {
-    file "src/progress_bar.rs" {
-        add fn set_elapsed
-    }
-}

@@ -1,0 +1,4 @@
+step "Expose the operation behind a custom trait and associated output so callers do not have to repeat a nested callable bound." {
+    file "src/SUMMARY.md" changed "    - [Contain unsafety in small modules](./patterns/structural/unsafe-mods.md)\n  - [Foreign function interface (FFI)](./patterns/ffi/intro.md)\n" => "    - [Contain unsafety in small modules](./patterns/structural/unsafe-mods.md)\n    - [Avoid complex type bounds with custom traits](./patterns/structural/trait-for-bounds.md)\n  - [Foreign function interface (FFI)](./patterns/ffi/intro.md)\n"
+    add file "src/patterns/structural/trait-for-bounds.md"
+}

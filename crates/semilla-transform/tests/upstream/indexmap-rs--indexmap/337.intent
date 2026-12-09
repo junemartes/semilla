@@ -1,0 +1,13 @@
+step "Drain one ordered collection into another, updating duplicate map values in place and appending new entries in source order." {
+    file "src/map.rs" {
+        in impl { IndexMap<K, V, S> } { add fn append }
+    }
+    file "src/set.rs" {
+        in impl { IndexSet<T, S> } { add fn append }
+    }
+}
+step "Release the append methods in 2.4.0 and document the separate ordermap wrapper." {
+    file "Cargo.toml" changed
+    file "README.md" changed
+    file "RELEASES.md" changed
+}

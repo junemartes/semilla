@@ -1,3 +1,0 @@
-step "Check wasm32-wasip1 in CI under its current target name alongside wasm32-unknown-unknown." {
-    file ".github/workflows/main.yml" changed "        target: [wasm32-unknown-unknown, wasm32-wasi]\n" => "        target: [wasm32-unknown-unknown, wasm32-wasip1]\n"
-}

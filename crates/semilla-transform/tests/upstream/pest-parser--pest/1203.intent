@@ -1,3 +1,0 @@
-step "Give CI read access to repository contents and write access to Actions." {
-    file ".github/workflows/ci.yml" changed "\non:\n" => "\npermissions:\n  contents: read\n  actions: write\n\non:\n"
-}

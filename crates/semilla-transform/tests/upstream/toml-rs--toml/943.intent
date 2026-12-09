@@ -1,5 +1,0 @@
-step "Format a Spanned value by forwarding Display to the wrapped value." {
-    file "crates/serde_spanned/src/spanned.rs" {
-        add impl { std::fmt::Display for Spanned<T> }
-    }
-}

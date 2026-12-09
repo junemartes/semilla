@@ -1,0 +1,6 @@
+step "Compare path components before choosing an object name relative to OUT_DIR or CARGO_MANIFEST_DIR so a similarly named sibling directory remains distinct." {
+    file "src/command_helpers.rs" {
+        replace fn objects_from_files
+        in mod source_root_regression_tests { add fn out_dir_and_manifest_dir_do_not_match_a_sibling_with_the_same_string_prefix }
+    }
+}

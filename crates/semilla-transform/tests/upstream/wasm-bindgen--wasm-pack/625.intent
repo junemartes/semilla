@@ -1,0 +1,118 @@
+step "Run Binaryen's wasm-opt by default for release and profiling builds, and allow each Cargo profile to disable it or supply custom optimizer arguments." {
+    file "docs/src/cargo-toml-configuration.md" changed
+    file "src/child.rs" {
+        in fn run { replace { (
+            "failed to execute `{}`: exited with {}",
+            command_name,
+            status
+        ) } => { (
+            "failed to execute `{}`: exited with {}\n  full command: {:?}",
+            command_name,
+            status,
+            command,
+        ) } }
+        in fn run_capture_stdout { replace { (
+            "failed to execute `{}`: exited with {}",
+            command_name,
+            output.status
+        ) } => { (
+            "failed to execute `{}`: exited with {}\n  full command: {:?}",
+            command_name,
+            output.status,
+            command,
+        ) } }
+    }
+    file "src/command/build.rs" {
+        add { use crate::wasm_opt; }
+        in impl { Build } { in fn get_process_steps { replace { [
+            step_build_wasm,
+            step_create_dir,
+            step_copy_readme,
+            step_copy_license,
+            step_install_wasm_bindgen,
+            step_run_wasm_bindgen,
+            step_create_json,
+        ] } => { [
+            step_build_wasm,
+            step_create_dir,
+            step_copy_readme,
+            step_copy_license,
+            step_install_wasm_bindgen,
+            step_run_wasm_bindgen,
+            step_run_wasm_opt,
+            step_create_json,
+        ] } } }
+        in impl { Build } { add fn step_run_wasm_opt }
+    }
+    file "src/lib.rs" {
+        add mod wasm_opt
+    }
+    file "src/manifest/mod.rs" {
+        in struct CargoWasmPackProfile { replace { {
+    #[serde(default, rename = "wasm-bindgen")]
+    wasm_bindgen: CargoWasmPackProfileWasmBindgen,
+} } => { {
+    #[serde(default, rename = "wasm-bindgen")]
+    wasm_bindgen: CargoWasmPackProfileWasmBindgen,
+    #[serde(default, rename = "wasm-opt")]
+    wasm_opt: Option<CargoWasmPackProfileWasmOpt>,
+} } }
+        add enum CargoWasmPackProfileWasmOpt
+        add impl { Default for CargoWasmPackProfileWasmOpt }
+        in impl { CargoWasmPackProfile } { in fn default_dev { replace { {
+            wasm_bindgen: CargoWasmPackProfileWasmBindgen {
+                debug_js_glue: Some(true),
+                demangle_name_section: Some(true),
+                dwarf_debug_info: Some(false),
+            },
+        } } => { {
+            wasm_bindgen: CargoWasmPackProfileWasmBindgen {
+                debug_js_glue: Some(true),
+                demangle_name_section: Some(true),
+                dwarf_debug_info: Some(false),
+            },
+            wasm_opt: None,
+        } } } }
+        in impl { CargoWasmPackProfile } { in fn default_release { replace { {
+            wasm_bindgen: CargoWasmPackProfileWasmBindgen {
+                debug_js_glue: Some(false),
+                demangle_name_section: Some(true),
+                dwarf_debug_info: Some(false),
+            },
+        } } => { {
+            wasm_bindgen: CargoWasmPackProfileWasmBindgen {
+                debug_js_glue: Some(false),
+                demangle_name_section: Some(true),
+                dwarf_debug_info: Some(false),
+            },
+            wasm_opt: Some(CargoWasmPackProfileWasmOpt::Enabled(true)),
+        } } } }
+        in impl { CargoWasmPackProfile } { in fn default_profiling { replace { {
+            wasm_bindgen: CargoWasmPackProfileWasmBindgen {
+                debug_js_glue: Some(false),
+                demangle_name_section: Some(true),
+                dwarf_debug_info: Some(false),
+            },
+        } } => { {
+            wasm_bindgen: CargoWasmPackProfileWasmBindgen {
+                debug_js_glue: Some(false),
+                demangle_name_section: Some(true),
+                dwarf_debug_info: Some(false),
+            },
+            wasm_opt: Some(CargoWasmPackProfileWasmOpt::Enabled(true)),
+        } } } }
+        in impl { CargoWasmPackProfile } { in fn update_with_defaults { add { if self.wasm_opt.is_none() {
+            self.wasm_opt = defaults.wasm_opt.clone();
+        } } } }
+        in impl { CargoWasmPackProfile } { add fn wasm_opt_args }
+    }
+    add file "src/wasm_opt.rs"
+    file "tests/all/main.rs" {
+        add mod wasm_opt
+    }
+    file "tests/all/utils/fixture.rs" {
+        in impl { Fixture } { in fn install_local_wasm_bindgen { add { self.install_wasm_opt(); } } }
+        in impl { Fixture } { add fn install_wasm_opt }
+    }
+    add file "tests/all/wasm_opt.rs"
+}

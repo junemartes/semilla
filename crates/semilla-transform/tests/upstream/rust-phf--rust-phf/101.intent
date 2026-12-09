@@ -1,5 +1,0 @@
-step "Recognize array expressions in the compiler AST when parsing PHF macro keys." {
-    file "phf_macros/src/lib.rs" {
-        replace { ExprKind::Vec } => { ExprKind::Array }
-    }
-}

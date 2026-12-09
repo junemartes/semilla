@@ -1,0 +1,10 @@
+step "Add the Adam optimizer with moving estimates for the first and second moments of the gradient." {
+    file "src/machine_learning/mod.rs" {
+        add { pub use self::optimization::Adam; }
+    }
+    add file "src/machine_learning/optimization/adam.rs"
+    file "src/machine_learning/optimization/mod.rs" {
+        add { mod adam; }
+        add { pub use self::adam::Adam; }
+    }
+}

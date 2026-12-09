@@ -1,0 +1,13 @@
+step "Accept generator-based on_setattr hooks that yield the value to assign and resume after the assignment." {
+    add file "changelog.d/1592.change.md"
+    file "docs/examples.md" changed
+    file "docs/init.md" changed
+    file "src/attr/_compat.py" changed
+    file "src/attr/_make.py" changed
+    file "src/attr/_next_gen.py" changed
+    file "src/attr/setters.py" changed "    Run all *setters* and return the return value of the last one.\n\n" => "    Run all *setters* and return the return value of the last one.\n\n    .. warning::\n       Generator functions are not allowed in ``pipe()``.\n\n"
+    file "src/attrs/__init__.pyi" changed
+    file "tests/test_compat.py" changed
+    file "tests/test_setattr.py" changed
+    file "typing-examples/baseline.py" changed
+}

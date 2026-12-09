@@ -1,0 +1,17 @@
+step "Decode Zstandard response bodies when the zstd extra is installed and reflect codec availability in the advertised encodings." {
+    file "CHANGELOG.md" changed "## Unreleased\n\n" => "## Unreleased\n\n## Added\n\n* Support for `zstd` content decoding using the python `zstandard` package is added. Installable using `httpx[zstd]`. (#3139)\n\n"
+    file "README.md" changed "* `brotli` or `brotlicffi` - Decoding for \"brotli\" compressed responses. *(Optional, with `httpx[brotli]`)*\n\n" => "* `brotli` or `brotlicffi` - Decoding for \"brotli\" compressed responses. *(Optional, with `httpx[brotli]`)*\n* `zstandard` - Decoding for \"zstd\" compressed responses. *(Optional, with `httpx[zstd]`)*\n\n"
+    file "docs/index.md" changed
+    file "docs/quickstart.md" changed
+    file "httpx/_compat.py" changed
+    file "httpx/_decoders.py" changed
+    file "httpx/_models.py" changed
+    file "pyproject.toml" changed "    \"socksio==1.*\",\n]\n" => "    \"socksio==1.*\",\n]\nzstd = [\n  \"zstandard>=0.18.0\",\n]\n"
+    file "requirements.txt" changed "-e .[brotli,cli,http2,socks]\n" => "-e .[brotli,cli,http2,socks,zstd]\n"
+    file "tests/client/test_client.py" changed "        [\"Accept-Encoding\", \"gzip, deflate, br\"],\n" => "        [\"Accept-Encoding\", \"gzip, deflate, br, zstd\"],\n"
+    file "tests/client/test_event_hooks.py" changed
+    file "tests/client/test_headers.py" changed
+    file "tests/test_asgi.py" changed "            [\"accept-encoding\", \"gzip, deflate, br\"],\n" => "            [\"accept-encoding\", \"gzip, deflate, br, zstd\"],\n"
+    file "tests/test_decoders.py" changed
+    file "tests/test_main.py" changed
+}

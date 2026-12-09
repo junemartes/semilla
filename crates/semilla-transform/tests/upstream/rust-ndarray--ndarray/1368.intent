@@ -1,0 +1,4 @@
+step "Combine the PR and merge-queue workflows, run Clippy for both, limit native and cross tests to merge groups and report one aggregate result." {
+    file ".github/workflows/merge-check.yml" => ".github/workflows/ci.yaml" changed
+    remove file ".github/workflows/pr-check.yml"
+}

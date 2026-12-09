@@ -1,5 +1,0 @@
-step "Remove a stray dollar sign from the documented failure condition for repeated parsing." {
-    file "src/multi/mod.rs" {
-        text "one element.$" => "one element."
-    }
-}

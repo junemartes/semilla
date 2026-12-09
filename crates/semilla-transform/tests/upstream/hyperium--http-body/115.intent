@@ -1,5 +1,0 @@
-step "Allow a sized body to become a BodyStream through the BodyExt trait." {
-    file "http-body-util/src/lib.rs" {
-        add fn into_stream
-    }
-}

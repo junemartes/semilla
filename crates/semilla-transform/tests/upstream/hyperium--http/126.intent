@@ -1,5 +1,0 @@
-step "Mark the byte validation helper inline for callers checking HTTP header values." {
-    file "src/header/value.rs" {
-        add { #[inline] } before { fn is_valid … }
-    }
-}

@@ -1,6 +1,0 @@
-step "Import TokenTree from syntax::tokenstream after its move out of syntax::ast." {
-    file "phf_macros/src/lib.rs" {
-        remove { TokenTree }
-        add { use syntax::tokenstream::TokenTree; }
-    }
-}

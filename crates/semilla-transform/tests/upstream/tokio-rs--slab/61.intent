@@ -1,0 +1,10 @@
+step "Recover the key of a slab value from its reference and check that a reference outside the slab is rejected." {
+    file "src/lib.rs" {
+        in impl { Slab<T> } { add fn key_of }
+    }
+    file "tests/slab.rs" {
+        add fn key_of_tagged
+        add fn key_of_layout_optimizable
+        add fn key_of_zst
+    }
+}

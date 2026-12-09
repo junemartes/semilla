@@ -1,8 +1,0 @@
-step "Compute how much rainwater is trapped between the heights in an elevation map." {
-    file "DIRECTORY.md" changed
-    file "src/dynamic_programming/mod.rs" {
-        add { mod trapped_rainwater; }
-        add { pub use self::trapped_rainwater::trapped_rainwater; }
-    }
-    add file "src/dynamic_programming/trapped_rainwater.rs"
-}

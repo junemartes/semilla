@@ -1,0 +1,5 @@
+step "Derive unbiased outcomes from a biased random generator by discarding pairs with equal outcomes." {
+    file "Cargo.toml" changed "    \"tasks/ulam-spiral-for-primes\",\n\n" => "    \"tasks/ulam-spiral-for-primes\",\n    \n    # https://rosettacode.org/wiki/Unbias_a_random_generator\n    \"tasks/unbias-a-random-generator\",\n\n"
+    add file "tasks/unbias-a-random-generator/Cargo.toml"
+    add file "tasks/unbias-a-random-generator/src/main.rs"
+}

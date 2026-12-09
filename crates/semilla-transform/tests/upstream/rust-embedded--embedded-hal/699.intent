@@ -1,6 +1,0 @@
-step "Preserve WriteZero in both directions when converting between embedded and standard I/O errors." {
-    file "embedded-io/src/lib.rs" {
-        add { ErrorKind::WriteZero => std::io::ErrorKind::WriteZero, }
-        add { std::io::ErrorKind::WriteZero => ErrorKind::WriteZero, }
-    }
-}

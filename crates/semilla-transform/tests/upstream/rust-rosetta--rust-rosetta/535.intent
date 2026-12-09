@@ -1,0 +1,4 @@
+step "Demonstrate evolutionary search by mutating candidate strings and selecting offspring closer to the target." {
+    file "Cargo.toml" changed
+    add file "src/evolutionary_algorithm.rs"
+}

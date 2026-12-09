@@ -1,3 +1,0 @@
-step "Make the README's example map mutable so it can accept insertions." {
-    file "README.md" changed "let map: FxHashMap<u32, u32> = FxHashMap::default();\n" => "\nlet mut map: FxHashMap<u32, u32> = FxHashMap::default();\n"
-}

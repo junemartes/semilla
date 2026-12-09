@@ -1,0 +1,6 @@
+step "Check reference hash outputs for different input sizes and update CI to run the new hash tests." {
+    file ".github/workflows/rust.yml" changed "on: [push]\n\njobs:\n  build:\n    runs-on: ${{ matrix.os }}-latest\n    steps:\n    - uses: actions/checkout@v2\n    - uses: rust-lang/simpleinfra/github-actions/simple-ci@master\n" => "on: [push, pull_request]\n\njobs:\n  build:\n    runs-on: ${{ matrix.os }}-latest\n    steps:\n    - uses: actions/checkout@v4\n    - uses: rust-lang/simpleinfra/github-actions/simple-ci@master\n    - name: \"32-bit cross testing\"\n      run: |\n        rustup toolchain install nightly\n        rustup override set nightly\n        rustup component add miri\n        cargo +nightly miri test --target i686-unknown-linux-gnu\n"
+    file "src/lib.rs" {
+        add mod tests
+    }
+}

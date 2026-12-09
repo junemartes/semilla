@@ -1,0 +1,9 @@
+step "Translate anstyle colors and effects into crossterm ContentStyle through the new adapter crate." {
+    file "Cargo.lock" changed
+    add file "crates/crossterm/CHANGELOG.md"
+    add file "crates/crossterm/Cargo.toml"
+    add file "crates/crossterm/LICENSE-APACHE"
+    add file "crates/crossterm/LICENSE-MIT"
+    add file "crates/crossterm/README.md"
+    add file "crates/crossterm/src/lib.rs"
+}

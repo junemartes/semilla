@@ -1,6 +1,0 @@
-step "Rename the snapshot review helper and its callers, and document its review, acceptance and rejection roles." {
-    file "cargo-insta/src/cli.rs" {
-        rename process_snapshots => review_snapshots
-        doc fn process_snapshots
-    }
-}

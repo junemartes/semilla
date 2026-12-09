@@ -1,7 +1,0 @@
-step "Search the subsets of signed integers for one whose sum equals the target." {
-    file "src/backtracking/mod.rs" {
-        add { mod subset_sum; }
-        add { pub use subset_sum::has_subset_with_sum; }
-    }
-    add file "src/backtracking/subset_sum.rs"
-}

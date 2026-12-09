@@ -1,0 +1,15 @@
+step "Expose is_full on BinaryHeap, IndexMap, IndexSet and LinearMap so callers can check remaining capacity uniformly." {
+    file "CHANGELOG.md" changed "- Added `is_full`, `recent_index`, `oldest`, and `oldest_index` to `HistoryBuffer`\n- Added infallible conversions from arrays to `Vec`.\n" => "- Added `is_full`, `recent_index`, `oldest`, and `oldest_index` to `HistoryBuffer`\n- Added `is_full` to `BinaryHeap`\n- Added `is_full` to `IndexMap`\n- Added `is_full` to `IndexSet`\n- Added `is_full` to `LinearMap`\n- Added infallible conversions from arrays to `Vec`.\n"
+    file "src/binary_heap.rs" {
+        add fn is_full
+    }
+    file "src/indexmap.rs" {
+        add fn is_full
+    }
+    file "src/indexset.rs" {
+        add fn is_full
+    }
+    file "src/linear_map.rs" {
+        add fn is_full
+    }
+}

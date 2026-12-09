@@ -1,8 +1,0 @@
-step "Return an ascending copy of the input by removing one winning leaf at a time, retaining duplicates and returning an empty vector for an empty slice." {
-    file "DIRECTORY.md" changed "    * [Tim Sort](https://github.com/TheAlgorithms/Rust/blob/master/src/sorting/tim_sort.rs)\n    * [Tree Sort](https://github.com/TheAlgorithms/Rust/blob/master/src/sorting/tree_sort.rs)\n" => "    * [Tim Sort](https://github.com/TheAlgorithms/Rust/blob/master/src/sorting/tim_sort.rs)\n    * [Tournament Sort](https://github.com/TheAlgorithms/Rust/blob/master/src/sorting/tournament_sort.rs)\n    * [Tree Sort](https://github.com/TheAlgorithms/Rust/blob/master/src/sorting/tree_sort.rs)\n"
-    file "src/sorting/mod.rs" {
-        add { mod tournament_sort; }
-        add { pub use self::tournament_sort::tournament_sort; }
-    }
-    add file "src/sorting/tournament_sort.rs"
-}

@@ -1,0 +1,14 @@
+step "Provide synchronous and asynchronous deque I/O under alloc: reading consumes bytes from the front and writing appends at the back." {
+    file "embedded-io-async/src/impls/mod.rs" {
+        add mod vec_deque
+    }
+    add file "embedded-io-async/src/impls/vec_deque.rs"
+    file "embedded-io/src/impls/mod.rs" {
+        add mod vec_deque
+    }
+    add file "embedded-io/src/impls/vec_deque.rs"
+}
+
+step "Raise the minimum supported compiler for embedded-io-async from Rust 1.75 to 1.81." {
+    file "embedded-io-async/Cargo.toml" changed "rust-version = \"1.75\"\n" => "rust-version = \"1.81\"\n"
+}

@@ -1,0 +1,30 @@
+step "Report whether a map, set or borrowed slice is ordered using its normal keys, a comparison predicate or a derived key." {
+    file "src/map.rs" {
+        in impl { IndexMap<K, V, S> } { add fn is_sorted }
+        in impl { IndexMap<K, V, S> } { add fn is_sorted_by }
+        in impl { IndexMap<K, V, S> } { add fn is_sorted_by_key }
+    }
+    file "src/map/slice.rs" {
+        in impl { Slice<K, V> } { add fn is_sorted }
+        in impl { Slice<K, V> } { add fn is_sorted_by }
+        in impl { Slice<K, V> } { add fn is_sorted_by_key }
+    }
+    file "src/map/tests.rs" {
+        add fn is_sorted
+        add fn is_sorted_trivial
+    }
+    file "src/set.rs" {
+        in impl { IndexSet<T, S> } { add fn is_sorted }
+        in impl { IndexSet<T, S> } { add fn is_sorted_by }
+        in impl { IndexSet<T, S> } { add fn is_sorted_by_key }
+    }
+    file "src/set/slice.rs" {
+        in impl { Slice<T> } { add fn is_sorted }
+        in impl { Slice<T> } { add fn is_sorted_by }
+        in impl { Slice<T> } { add fn is_sorted_by_key }
+    }
+    file "src/set/tests.rs" {
+        add fn is_sorted
+        add fn is_sorted_trivial
+    }
+}

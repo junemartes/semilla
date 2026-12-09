@@ -1,5 +1,0 @@
-step "Preserve existing files in the package output directory instead of recursively deleting it on setup." {
-    file "src/command/utils.rs" {
-        remove { let _ = fs::remove_dir_all(&out_dir); }
-    }
-}

@@ -1,6 +1,0 @@
-step "Correct the spelling in the contract for modifying keys and the consequence of an invalid modification." {
-    file "src/mutable_keys.rs" {
-        text "modifcation" => "modification"
-        text "erronously" => "erroneously"
-    }
-}

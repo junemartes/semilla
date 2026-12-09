@@ -1,0 +1,57 @@
+step "Combine SIMD comparison masks before finding the matching byte when scanning for two or three needles in forward and reverse order." {
+    file "bench/Cargo.lock" changed
+    file "src/x86/avx.rs" {
+        in fn forward_pos2 { remove { let i1 = forward_pos(mask1); } }
+        in fn forward_pos2 { remove { let i2 = forward_pos(mask2); } }
+        in fn forward_pos2 { remove { if i1 < i2 { i1 } else { i2 } } }
+        in fn forward_pos2 { add { forward_pos(mask1 | mask2) } }
+        in fn forward_pos3 { remove { let i1 = forward_pos(mask1); } }
+        in fn forward_pos3 { remove { let i2 = forward_pos(mask2); } }
+        in fn forward_pos3 { remove { let i3 = forward_pos(mask3); } }
+        in fn forward_pos3 { remove { if i1 < i2 && i1 < i3 {
+        i1
+    } else if i2 < i3 {
+        i2
+    } else {
+        i3
+    } } }
+        in fn forward_pos3 { add { forward_pos(mask1 | mask2 | mask3) } }
+        in fn reverse_pos2 { replace { if mask1 == 0 {
+        reverse_pos(mask2)
+    } else if mask2 == 0 {
+        reverse_pos(mask1)
+    } else {
+        let i1 = reverse_pos(mask1);
+        let i2 = reverse_pos(mask2);
+        if i1 > i2 { i1 } else { i2 }
+    } } => { reverse_pos(mask1 | mask2) } }
+        replace fn reverse_pos3
+    }
+    file "src/x86/sse2.rs" {
+        in fn forward_pos2 { remove { let i1 = forward_pos(mask1); } }
+        in fn forward_pos2 { remove { let i2 = forward_pos(mask2); } }
+        in fn forward_pos2 { remove { if i1 < i2 { i1 } else { i2 } } }
+        in fn forward_pos2 { add { forward_pos(mask1 | mask2) } }
+        in fn forward_pos3 { remove { let i1 = forward_pos(mask1); } }
+        in fn forward_pos3 { remove { let i2 = forward_pos(mask2); } }
+        in fn forward_pos3 { remove { let i3 = forward_pos(mask3); } }
+        in fn forward_pos3 { remove { if i1 < i2 && i1 < i3 {
+        i1
+    } else if i2 < i3 {
+        i2
+    } else {
+        i3
+    } } }
+        in fn forward_pos3 { add { forward_pos(mask1 | mask2 | mask3) } }
+        in fn reverse_pos2 { replace { if mask1 == 0 {
+        reverse_pos(mask2)
+    } else if mask2 == 0 {
+        reverse_pos(mask1)
+    } else {
+        let i1 = reverse_pos(mask1);
+        let i2 = reverse_pos(mask2);
+        if i1 > i2 { i1 } else { i2 }
+    } } => { reverse_pos(mask1 | mask2) } }
+        replace fn reverse_pos3
+    }
+}

@@ -1,7 +1,0 @@
-step "Import Term through dialoguer’s re-export in the Select examples so readers do not need a direct console dependency." {
-    file "src/prompts/select.rs" {
-        doc struct Select
-        doc fn interact_on
-        doc fn interact_on_opt
-    }
-}

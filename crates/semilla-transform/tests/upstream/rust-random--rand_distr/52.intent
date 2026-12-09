@@ -1,0 +1,4 @@
+step "Resolve dependencies appropriate to the minimum Rust version in CI instead of tracking a separate minimum-version lockfile." {
+    file ".github/workflows/test.yml" changed "      - name: MSRV\n        if: ${{ matrix.variant == 'MSRV' }}\n        run: cp Cargo.lock.msrv Cargo.lock\n" => "      - name: Not MSRV\n        if: ${{ matrix.variant != 'MSRV' }}\n        run: cargo generate-lockfile --ignore-rust-version\n"
+    remove file "Cargo.lock.msrv"
+}

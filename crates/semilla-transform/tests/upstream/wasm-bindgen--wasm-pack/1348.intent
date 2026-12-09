@@ -1,5 +1,0 @@
-step "List Deno as a supported build target in the command-line option help." {
-    file "src/command/build.rs" {
-        text "web, no-modules]" => "web, no-modules, deno]"
-    }
-}

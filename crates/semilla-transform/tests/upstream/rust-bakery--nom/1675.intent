@@ -1,3 +1,0 @@
-step "Generate links to definitions when docs.rs builds nom's API documentation." {
-    file "Cargo.toml" changed "all-features = true\n\n" => "all-features = true\nrustdoc-args = [\"--generate-link-to-definition\"]\n\n"
-}

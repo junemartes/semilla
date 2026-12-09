@@ -1,3 +1,0 @@
-step "Remove the extra macOS test build that linked binaries without a UUID." {
-    file ".github/workflows/main.yml" changed "      # Test that, on macOS, binaries with no UUID work\n      - run: cargo clean && cargo test\n        if: matrix.os == 'macos-latest'\n        env:\n          RUSTFLAGS: \"-C link-arg=-Wl,-no_uuid\"\n" => ""
-}

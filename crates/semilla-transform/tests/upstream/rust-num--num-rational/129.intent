@@ -1,3 +1,0 @@
-step "Let callers consume a Ratio and take ownership of its raw numerator and denominator." {
-    file "src/lib.rs" { add fn into_raw }
-}

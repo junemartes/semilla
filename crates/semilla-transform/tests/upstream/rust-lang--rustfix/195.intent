@@ -1,0 +1,14 @@
+step "Accept all nonempty replacement lists again so rustfix can apply multipart suggestions, and check the resulting import list in a fixture." {
+    file "src/lib.rs" {
+        in fn collect_suggestions { replace { replacements.len() == 1 } => { replacements.len() >= 1 } }
+    }
+    remove file "tests/edge-cases/skip-multi-option-lints.fixed.rs"
+    remove file "tests/edge-cases/skip-multi-option-lints.json"
+    remove file "tests/edge-cases/skip-multi-option-lints.rs"
+    file "tests/edge_cases.rs" {
+        remove { expect_empty_json_test! {multiple_fix_options_yield_no_suggestions, "skip-multi-option-lints.json"} }
+    }
+    add file "tests/everything/multiple-solutions.fixed.rs"
+    add file "tests/everything/multiple-solutions.json"
+    add file "tests/everything/multiple-solutions.rs"
+}

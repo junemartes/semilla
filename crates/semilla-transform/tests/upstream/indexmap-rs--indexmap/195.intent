@@ -1,0 +1,21 @@
+step "Consume an IndexMap to iterate only its keys or only its values in insertion order." {
+    file "src/lib.rs" {
+        in impl { Bucket<K, V> } { add fn value }
+    }
+    file "src/map.rs" {
+        in impl { IndexMap<K, V, S> } { add fn into_keys }
+        in impl { IndexMap<K, V, S> } { add fn into_values }
+        add struct IntoKeys
+        add impl { Iterator for IntoKeys<K, V> }
+        add impl { DoubleEndedIterator for IntoKeys<K, V> }
+        add impl { ExactSizeIterator for IntoKeys<K, V> }
+        add impl { fmt::Debug for IntoKeys<K, V> }
+        add struct IntoValues
+        add impl { Iterator for IntoValues<K, V> }
+        add impl { DoubleEndedIterator for IntoValues<K, V> }
+        add impl { ExactSizeIterator for IntoValues<K, V> }
+        add impl { fmt::Debug for IntoValues<K, V> }
+        in mod tests { add fn into_keys }
+        in mod tests { add fn into_values }
+    }
+}

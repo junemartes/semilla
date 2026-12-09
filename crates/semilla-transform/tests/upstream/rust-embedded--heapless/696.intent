@@ -1,0 +1,12 @@
+step "Implement Index and IndexMut directly on fixed-capacity vectors so generic code can require those traits as bounds." {
+    file "CHANGELOG.md" changed "- Added `shift_remove`, `shift_remove_entry` and `shift_remove_full` to `IndexMap` and `IndexSet`.\n\n" => "- Added `shift_remove`, `shift_remove_entry` and `shift_remove_full` to `IndexMap` and `IndexSet`.\n- Implemented `Index` and `IndexMut` for `Vec`.\n\n"
+    file "src/vec/mod.rs" {
+        add { impl<T, I, LenT: LenType, S: VecStorage<T> + ?Sized> ops::Index<I> for VecInner<T, LenT, S>
+where
+    I: slice::SliceIndex<[T]>, … }
+        add { impl<T, I, LenT: LenType, S: VecStorage<T> + ?Sized> ops::IndexMut<I> for VecInner<T, LenT, S>
+where
+    I: slice::SliceIndex<[T]>, … }
+        in mod tests { add fn index }
+    }
+}

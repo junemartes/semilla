@@ -1,0 +1,9 @@
+step "Split highly unequal operands before recursive multiplication and benchmark the unbalanced input sizes." {
+    file "benches/bigint.rs" {
+        add fn multiply_4
+        add fn multiply_5
+    }
+    file "src/biguint/multiplication.rs" {
+        replace fn mac3
+    }
+}

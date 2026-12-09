@@ -1,0 +1,6 @@
+step "Handle late interrupts during standalone command teardown so an abort reports its message and exits consistently." {
+    file "CHANGES.md" changed "- Fix `copy.deepcopy()` and `pickle` on a `Parameter`, `Option` or `Command`. {pr}`3805`\n\n" => "- Fix `copy.deepcopy()` and `pickle` on a `Parameter`, `Option` or `Command`. {pr}`3805`\n- A `KeyboardInterrupt` arriving while `Command.main()` reports an abort or an error,\n  or while it exits, no longer escapes as an unhandled traceback. The command still\n  exits with the intended code; only the message may be lost. {issue}`3802`\n\n"
+    file "docs/exceptions.md" changed
+    file "src/click/core.py" changed
+    add file "tests/test_abort_interrupt.py"
+}

@@ -1,0 +1,33 @@
+step "Check COFF member offset arithmetic and return an I/O error when an archive offset exceeds 32 bits. Exercise the boundary without building a 4 GiB archive." {
+    file "src/archive_writer.rs" {
+        add fn next_member_offset
+        add fn archive_too_large
+        in fn write_symbol_map { replace { let mut pos: u32 = members_offset.try_into().unwrap(); } => { let mut pos: u32 = u32::try_from(members_offset).map_err(|_| archive_too_large())?; } }
+        in fn write_symbol_map { replace { (&u32::try_from(members.len()).unwrap().to_le_bytes()) } => { (
+        &u32::try_from(members.len())
+            .map_err(|_| archive_too_large())?
+            .to_le_bytes(),
+    ) } }
+        in fn write_symbol_map { replace { for m in members {
+        w.write_all(&pos.to_le_bytes())?; // member offset
+        pos = pos
+            .checked_add(
+                (m.header.len() + m.data.len() + m.padding.len())
+                    .try_into()
+                    .unwrap(),
+            )
+            .unwrap();
+    } } => { for (i, m) in members.iter().enumerate() {
+        w.write_all(&pos.to_le_bytes())?; // member offset
+        if i + 1 < members.len() {
+            pos = next_member_offset(pos, m.header.len() + m.data.len() + m.padding.len())?;
+        }
+    } } }
+        in fn write_symbol_map { replace { (&u32::try_from(sym_map.map.len()).unwrap().to_le_bytes()) } => { (
+        &u32::try_from(sym_map.map.len())
+            .map_err(|_| archive_too_large())?
+            .to_le_bytes(),
+    ) } }
+        add mod tests
+    }
+}

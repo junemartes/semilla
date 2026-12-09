@@ -1,3 +1,0 @@
-step "Expose the optional defmt dependency through an explicit defmt-03 feature." {
-    file "embedded-io/Cargo.toml" changed "alloc = []" => "alloc = []\ndefmt-03 = [\"dep:defmt-03\"]"
-}

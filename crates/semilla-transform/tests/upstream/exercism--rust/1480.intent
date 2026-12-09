@@ -1,0 +1,7 @@
+step "Teach how Rust methods use receivers, register the concept and provide further reading." {
+    add file "concepts/methods/.meta/config.json"
+    add file "concepts/methods/about.md"
+    add file "concepts/methods/introduction.md"
+    add file "concepts/methods/links.json"
+    file "config.json" changed
+}

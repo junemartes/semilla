@@ -1,0 +1,4 @@
+step "Time repeated concurrent reads of the same lazy vector through once_cell and lazy_static using 32 reader threads for each implementation." {
+    file "Cargo.toml" changed "[dev-dependencies]\ncrossbeam-utils = \"0.6.0\"\n" => "[dev-dependencies]\nlazy_static = \"1.0.0\"\ncrossbeam-utils = \"0.6.0\"\n"
+    add file "examples/bench_vs_lazy_static.rs"
+}

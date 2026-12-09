@@ -1,0 +1,4 @@
+step "Replace Travis with GitHub Actions builds and tests across Windows, Linux and macOS, with a benchmark job and a weekly scheduled run." {
+    add file ".github/workflows/tests.yml"
+    remove file ".travis.yml"
+}

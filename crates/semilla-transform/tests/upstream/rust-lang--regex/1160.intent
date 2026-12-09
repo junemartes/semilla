@@ -1,3 +1,0 @@
-step "Correct the sentence that describes possible future automata alongside the supported Thompson NFA." {
-    file "regex-automata/src/nfa/mod.rs" { text "It possible" => "It's possible" }
-}

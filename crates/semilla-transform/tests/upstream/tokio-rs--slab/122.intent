@@ -1,3 +1,0 @@
-step "Let Clippy read the minimum Rust version from the package manifest." {
-    remove file ".clippy.toml"
-}

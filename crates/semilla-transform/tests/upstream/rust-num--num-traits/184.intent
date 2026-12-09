@@ -1,5 +1,0 @@
-step "Limit the AsPrimitive float-to-integer safety warning to Rust before 1.45 and remove the obsolete float-to-float warning." {
-file "src/cast.rs" {
-  doc trait AsPrimitive
-}
-}

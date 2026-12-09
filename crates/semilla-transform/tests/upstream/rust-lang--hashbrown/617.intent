@@ -1,3 +1,0 @@
-step "Stop enabling the raw-entry API as part of rustc-dep-of-std." {
-    file "Cargo.toml" changed "    \"raw-entry\",\n" => ""
-}

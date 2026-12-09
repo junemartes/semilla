@@ -1,3 +1,0 @@
-step "Test that two FxSeededState instances made with the same seed produce the same initial hasher state." {
-    file "src/seeded_state.rs" { add fn same_seed_produces_same_hasher }
-}

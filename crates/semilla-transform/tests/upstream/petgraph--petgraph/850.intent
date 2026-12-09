@@ -1,0 +1,7 @@
+step "Show how to customize DOT labels and colors and clarify the configuration that suppresses automatic node and edge labels." {
+    file "src/dot/mod.rs" {
+        doc fn with_attr_getters
+        doc variant EdgeNoLabel
+        doc variant NodeNoLabel
+    }
+}

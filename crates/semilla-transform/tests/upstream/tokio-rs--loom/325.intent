@@ -1,7 +1,0 @@
-step "Allow a modeled Arc to lend a reference to its pointee through both AsRef and Borrow even when the pointee is dynamically sized." {
-    file "src/sync/arc.rs" {
-        add { use std::borrow::Borrow; }
-        add impl { AsRef<T> for Arc<T> }
-        add impl { Borrow<T> for Arc<T> }
-    }
-}

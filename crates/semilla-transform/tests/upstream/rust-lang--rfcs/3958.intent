@@ -1,0 +1,3 @@
+step "Specify inline and display TeX math in rustdoc Markdown, its MathML rendering, and warnings for unsupported markup." {
+    add file "text/3958-rustdoc-texmath.md"
+}

@@ -1,3 +1,0 @@
-step "Compile against approx 0.5 for approximate comparisons." {
-    file "Cargo.toml" changed key "dependencies.approx"
-}

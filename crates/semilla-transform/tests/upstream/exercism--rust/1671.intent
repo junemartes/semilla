@@ -1,0 +1,11 @@
+step "Add the Yacht exercise with a starting API, reference solution and tests for the dice-scoring categories." {
+    file "config.json" changed "        \"difficulty\": 1\n      }\n" => "        \"difficulty\": 1\n      },\n      {\n        \"slug\": \"yacht\",\n        \"name\": \"Yacht\",\n        \"uuid\": \"1a0e8e34-f578-4a53-91b0-8a1260446553\",\n        \"practices\": [],\n        \"prerequisites\": [],\n        \"difficulty\": 4\n      }\n"
+    add file "exercises/practice/yacht/.docs/instructions.md"
+    add file "exercises/practice/yacht/.gitignore"
+    add file "exercises/practice/yacht/.meta/config.json"
+    add file "exercises/practice/yacht/.meta/example.rs"
+    add file "exercises/practice/yacht/.meta/tests.toml"
+    add file "exercises/practice/yacht/Cargo.toml"
+    add file "exercises/practice/yacht/src/lib.rs"
+    add file "exercises/practice/yacht/tests/yacht.rs"
+}

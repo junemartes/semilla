@@ -1,0 +1,5 @@
+step "Consolidate contributor and CI commands in a justfile and document how to run them." {
+    file ".github/workflows/ci.yml" changed
+    file "CONTRIBUTING.md" changed
+    add file "justfile"
+}

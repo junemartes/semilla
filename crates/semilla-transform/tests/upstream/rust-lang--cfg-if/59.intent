@@ -1,3 +1,0 @@
-step "Give the main workflow token read-only access to repository contents." {
-    file ".github/workflows/main.yml" changed "\njobs:\n" => "\npermissions:\n  contents: read\n\njobs:\n"
-}

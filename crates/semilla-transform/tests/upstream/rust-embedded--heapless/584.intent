@@ -1,0 +1,15 @@
+step "Support inserting a character or string slice into a fixed-capacity string with capacity and UTF-8-boundary checks." {
+    file "CHANGELOG.md" changed "## [Unreleased]\n\n### Changed\n\n" => "## [Unreleased]\n\n### Added\n\n- Added `String::insert` and `String::insert_str`.\n\n### Changed\n\n"
+    file "src/string/mod.rs" {
+        in impl { StringInner<LenT, S> } { add fn insert }
+        in impl { StringInner<LenT, S> } { add fn insert_str }
+        in mod tests { add fn insert }
+        in mod tests { add fn insert_unicode }
+        in mod tests { add fn insert_at_non_char_boundary_panics }
+        in mod tests { add fn insert_beyond_length_panics }
+        in mod tests { add fn insert_str }
+        in mod tests { add fn insert_str_unicode }
+        in mod tests { add fn insert_str_at_non_char_boundary_panics }
+        in mod tests { add fn insert_str_beyond_length_panics }
+    }
+}

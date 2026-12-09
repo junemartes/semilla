@@ -1,8 +1,0 @@
-step "Stop requesting the obsolete stdarch_loongarch feature on nightly loongarch64 builds." {
-    file "src/lib.rs" {
-        remove { #![cfg_attr(
-    all(feature = "nightly", target_arch = "loongarch64"),
-    feature(stdarch_loongarch)
-)] }
-    }
-}

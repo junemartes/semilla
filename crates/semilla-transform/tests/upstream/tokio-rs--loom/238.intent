@@ -1,3 +1,0 @@
-step "Use tracing-subscriber 0.3 with environment-based filtering for Loom." {
-    file "Cargo.toml" changed key "dependencies.tracing-subscriber"
-}

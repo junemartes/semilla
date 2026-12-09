@@ -1,3 +1,0 @@
-step "Retry downloading the Android NDK archive up to twenty times so transient transfer failures can recover." {
-    file "ci/android-ndk.sh" changed "curl -fO $ANDROID_NDK_URL/$ANDROID_NDK_ARCHIVE\n" => "curl --retry 20 -fO $ANDROID_NDK_URL/$ANDROID_NDK_ARCHIVE\n"
-}

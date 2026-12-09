@@ -1,5 +1,0 @@
-step "Link the input documentation to its default method using the rustdoc method anchor." {
-    file "src/prompts/input.rs" {
-        text "append [`default`]" => "append [`default`](#method.default)"
-    }
-}

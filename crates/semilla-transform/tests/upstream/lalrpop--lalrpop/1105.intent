@@ -1,3 +1,0 @@
-step "Pin the book workflow to mdBook 0.4.52 so subsequent tool releases do not change the build." {
-    file ".github/workflows/book.yml" changed "          mdbook-version: 'latest'\n" => "          mdbook-version: '0.4.52'\n"
-}

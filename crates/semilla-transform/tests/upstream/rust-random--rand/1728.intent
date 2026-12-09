@@ -1,0 +1,16 @@
+step "Move the logging macros into a module and type-check their arguments with logging disabled, so the thread RNG can use its error directly in the warning." {
+    file "src/lib.rs" {
+        remove macro trace
+        remove macro debug
+        remove macro info
+        remove macro warn
+        remove macro error
+        add mod log_macros
+    }
+    add file "src/log_macros.rs"
+    file "src/rngs/thread.rs" {
+        in fn reseed_and_generate { remove { warn!("Reseeding RNG failed: {}", e); } }
+        in fn reseed_and_generate { remove { let _ = e; } }
+        in fn reseed_and_generate { add { warn!("Reseeding RNG failed: {e}"); } }
+    }
+}

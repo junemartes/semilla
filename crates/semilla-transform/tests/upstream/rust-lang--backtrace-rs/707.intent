@@ -1,0 +1,8 @@
+step "Automate publication with release-plz and mark the internal test crates as ineligible for publication." {
+    add file ".github/workflows/publish.yml"
+    file "crates/cpp_smoke_test/Cargo.toml" changed "build = \"build.rs\"\n\n" => "build = \"build.rs\"\npublish = false\n\n"
+    file "crates/debuglink/Cargo.toml" changed "edition = \"2021\"\n\n" => "edition = \"2021\"\npublish = false\n\n"
+    file "crates/line-tables-only/Cargo.toml" changed "edition = \"2021\"\n\n" => "edition = \"2021\"\npublish = false\n\n"
+    file "crates/macos_frames_test/Cargo.toml" changed "edition = \"2021\"\n\n" => "edition = \"2021\"\npublish = false\n\n"
+    file "crates/without_debuginfo/Cargo.toml" changed "edition = \"2021\"\n\n" => "edition = \"2021\"\npublish = false\n\n"
+}

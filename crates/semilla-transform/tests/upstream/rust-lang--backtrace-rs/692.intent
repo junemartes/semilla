@@ -1,3 +1,0 @@
-step "Select the built-in unwind IP accessor on ARM NuttX because the platform lacks the external symbol." {
-    file "src/backtrace/libunwind.rs" { add { not(all(target_os = "nuttx", target_arch = "arm")) } after { not(all(target_os = "vita", target_arch = "arm")) } }
-}

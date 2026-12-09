@@ -1,8 +1,0 @@
-step "Multiply nonnegative decimal strings digit by digit and panic on invalid input including empty strings or multi-digit numbers with leading zeros." {
-    file "DIRECTORY.md" changed
-    file "src/big_integer/mod.rs" {
-        add { mod multiply; }
-        add { pub use self::multiply::multiply; }
-    }
-    add file "src/big_integer/multiply.rs"
-}

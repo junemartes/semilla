@@ -1,5 +1,0 @@
-step "Accept Cargo's -F shorthand for the test runner's list of enabled features." {
-    file "cargo-insta/src/cli.rs" {
-        replace { long, value_name = "FEATURES" } => { short = 'F', long, value_name = "FEATURES" }
-    }
-}

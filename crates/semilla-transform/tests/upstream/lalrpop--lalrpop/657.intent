@@ -1,0 +1,5 @@
+step "Add a worked lexer tutorial that feeds Logos tokens into a LALRPOP grammar and link it in the book navigation." {
+    file "doc/src/SUMMARY.md" changed "  - [Using tokens with references](lexer_tutorial/003_token_references.md)\n- [Advanced setup](advanced_setup.md)\n" => "  - [Using tokens with references](lexer_tutorial/003_token_references.md)\n  - [Using an external library](lexer_tutorial/004_external_lib.md)\n- [Advanced setup](advanced_setup.md)\n"
+    add file "doc/src/lexer_tutorial/004_external_lib.md"
+    file "doc/src/lexer_tutorial/index.md" changed "- [Using tokens with references](003_token_references.md)\n" => "- [Using tokens with references](003_token_references.md)\n- [Using an external library](004_external_lib.md)\n"
+}

@@ -1,0 +1,3 @@
+step "Explain lifetime subtyping through examples and show how variance determines which substitutions a generic type accepts." {
+    file "src/subtyping.md" changed
+}

@@ -1,0 +1,6 @@
+step "Force software floating-point implementations in benchmark builds so the results measure libm's routines." {
+    file ".github/workflows/main.yaml" changed
+    file ".gitignore" changed "**.tar.gz\n" => "**.tar.gz\n\n# Benchmark cache\niai-home\nbaseline-*\n"
+    add file "ci/bench-icount.sh"
+    file "ci/ci-util.py" changed
+}

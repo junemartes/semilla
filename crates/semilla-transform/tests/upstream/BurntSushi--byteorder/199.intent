@@ -1,0 +1,24 @@
+step "Derive the number of bytes needed to encode 64-bit and 128-bit unsigned integers from their leading zero count." {
+    file "src/lib.rs" {
+        in fn pack_size { replace { if n < 1 << 8 {
+        1
+    } else if n < 1 << 16 {
+        2
+    } else if n < 1 << 24 {
+        3
+    } else if n < 1 << 32 {
+        4
+    } else if n < 1 << 40 {
+        5
+    } else if n < 1 << 48 {
+        6
+    } else if n < 1 << 56 {
+        7
+    } else {
+        8
+    } } => { (8 - ((n | 1).leading_zeros() >> 3)) as usize } }
+        replace fn pack_size128
+        in fn write_uint { replace { (n as u64) } => { (n) } }
+        in fn write_uint128 { replace { (n as u128) } => { (n) } }
+    }
+}

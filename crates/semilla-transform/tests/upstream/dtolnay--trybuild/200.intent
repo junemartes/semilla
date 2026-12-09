@@ -1,0 +1,6 @@
+step "Add a fuzz target for normalizing compiler diagnostics and have CI build the fuzzing configuration." {
+    file ".github/workflows/ci.yml" changed "      - run: cargo outdated --workspace --exit-code 1\n" => "      - run: cargo outdated --workspace --exit-code 1\n      - run: cargo outdated --manifest-path fuzz/Cargo.toml --exit-code 1\n\n  fuzz:\n    name: Fuzz\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v3\n      - uses: dtolnay/rust-toolchain@nightly\n      - uses: dtolnay/install@cargo-fuzz\n      - run: cargo fuzz build -O\n"
+    add file "fuzz/.gitignore"
+    add file "fuzz/Cargo.toml"
+    add file "fuzz/fuzz_targets/normalize.rs"
+}

@@ -1,0 +1,5 @@
+step "Stop tracking the benchmark workspace's lockfile and retire the dependency-update configuration for it." {
+    file ".github/dependabot.yml" changed "- package-ecosystem: cargo\n  directory: \"/benches\"\n  versioning-strategy: lockfile-only\n  allow:\n    - dependency-type: \"all\"\n  schedule:\n    interval: weekly\n  groups:\n    all-deps:\n      patterns:\n        - \"*\"\n" => ""
+    file ".gitignore" changed "rand_wasm_bindgen_test*.wasm\n" => "rand_wasm_bindgen_test*.wasm\n/benches/Cargo.lock\n"
+    remove file "benches/Cargo.lock"
+}

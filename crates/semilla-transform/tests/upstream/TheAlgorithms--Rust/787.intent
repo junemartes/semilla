@@ -1,7 +1,0 @@
-step "Generate all reflected Gray codes as fixed-width binary strings and reject a zero bit count." {
-    file "src/bit_manipulation/mod.rs" {
-        add { mod n_bits_gray_code; }
-        add { pub use n_bits_gray_code::generate_gray_code; }
-    }
-    add file "src/bit_manipulation/n_bits_gray_code.rs"
-}

@@ -1,5 +1,0 @@
-step "Allow the loom configuration on compilers that warn about unexpected cfgs and tolerate older compilers that do not know that lint." {
-    file "src/lib.rs" {
-        add { #![allow(unknown_lints, unexpected_cfgs)] }
-    }
-}

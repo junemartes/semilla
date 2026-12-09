@@ -1,0 +1,12 @@
+step "Separate the contribution guide into shorter pages and update navigation and references to their new locations." {
+    file "README.md" changed "[writing new docs]: src/contributing.md#contributing-to-rustc-dev-guide\n" => "[writing new docs]: src/contributing-to-guide.md\n"
+    file "src/SUMMARY.md" changed "- [Contribution procedures](./contributing.md)\n- [About the compiler team](./compiler-team.md)\n" => "- [Contribution procedures](./contributing.md)\n- [Writing rustc-dev-guide documentation](./contributing-to-guide.md)\n- [About the compiler team](./compiler-team.md)\n"
+    file "src/about-this-guide.md" changed
+    file "src/building/compiler-documenting.md" changed
+    add file "src/contributing-to-guide.md"
+    file "src/contributing.md" changed
+    file "src/getting-started.md" changed
+    file "src/implementing-new-features.md" changed
+    file "src/llm-guidance/writing.md" changed
+    file "src/tests/perf.md" changed
+}

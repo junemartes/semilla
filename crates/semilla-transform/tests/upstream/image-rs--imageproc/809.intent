@@ -1,0 +1,7 @@
+step "Collect Tarpaulin coverage in the Nix development environment, upload it to Coveralls from CI and document how to generate it locally." {
+    add file ".github/workflows/coverage.yml"
+    file ".gitignore" changed "Cargo.lock\n\n" => "Cargo.lock\nlcov.info\ntarpaulin-report.html\n\n"
+    file "CONTRIBUTING.md" changed "cargo +nightly test\n```\n\n## Reporting issues\n" => "cargo +nightly test\n```\n\nTo generate a local HTML coverage report, run:\n\n```sh\nnix develop --command cargo tarpaulin --engine llvm --all-features --out Html\n```\n\nOpen `tarpaulin-report.html` in a browser to inspect the report.\n\n## Reporting issues\n"
+    file "README.md" changed "[![Dependency status](https://deps.rs/repo/github/image-rs/imageproc/status.svg)](https://deps.rs/repo/github/image-rs/imageproc)\n\n" => "[![Dependency status](https://deps.rs/repo/github/image-rs/imageproc/status.svg)](https://deps.rs/repo/github/image-rs/imageproc)\n[![Coverage Status](https://coveralls.io/repos/github/image-rs/imageproc/badge.svg?branch=main)](https://coveralls.io/github/image-rs/imageproc?branch=main)\n\n"
+    file "flake.nix" changed "              ++ (with pkgs; [\n                git\n" => "              ++ (with pkgs; [\n                cargo-tarpaulin\n                git\n"
+}

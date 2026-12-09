@@ -1,0 +1,11 @@
+step "Add a knapsack exercise that asks for the maximum obtainable value within a weight limit, with a stub, reference implementation and test cases." {
+    file "config.json" changed "      {\n        \"slug\": \"kindergarten-garden\",\n" => "      {\n        \"slug\": \"knapsack\",\n        \"name\": \"Knapsack\",\n        \"uuid\": \"cbccd0c5-eb15-4705-9a4c-0209861f078c\",\n        \"practices\": [],\n        \"prerequisites\": [],\n        \"difficulty\": 4\n      },\n      {\n        \"slug\": \"kindergarten-garden\",\n"
+    add file "exercises/practice/knapsack/.docs/instructions.md"
+    add file "exercises/practice/knapsack/.gitignore"
+    add file "exercises/practice/knapsack/.meta/config.json"
+    add file "exercises/practice/knapsack/.meta/example.rs"
+    add file "exercises/practice/knapsack/.meta/tests.toml"
+    add file "exercises/practice/knapsack/Cargo.toml"
+    add file "exercises/practice/knapsack/src/lib.rs"
+    add file "exercises/practice/knapsack/tests/knapsack.rs"
+}

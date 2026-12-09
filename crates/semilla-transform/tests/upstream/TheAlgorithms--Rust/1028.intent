@@ -1,8 +1,0 @@
-step "Compute peak signal-to-noise ratio in decibels for equal-length byte slices, return infinity for identical nonempty samples, and panic when the lengths differ." {
-    file "DIRECTORY.md" changed "    * [Move to Front](https://github.com/TheAlgorithms/Rust/blob/master/src/compression/move_to_front.rs)\n    * [Run Length Encoding](https://github.com/TheAlgorithms/Rust/blob/master/src/compression/run_length_encoding.rs)\n" => "    * [Move to Front](https://github.com/TheAlgorithms/Rust/blob/master/src/compression/move_to_front.rs)\n    * [Peak Signal-to-Noise Ratio](https://github.com/TheAlgorithms/Rust/blob/master/src/compression/peak_signal_to_noise_ratio.rs)\n    * [Run Length Encoding](https://github.com/TheAlgorithms/Rust/blob/master/src/compression/run_length_encoding.rs)\n"
-    file "src/compression/mod.rs" {
-        add { mod peak_signal_to_noise_ratio; }
-        add { pub use self::peak_signal_to_noise_ratio::peak_signal_to_noise_ratio; }
-    }
-    add file "src/compression/peak_signal_to_noise_ratio.rs"
-}

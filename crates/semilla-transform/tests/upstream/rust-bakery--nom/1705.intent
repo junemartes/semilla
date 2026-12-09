@@ -1,5 +1,0 @@
-step "Remove the extra space in the panic message explaining how to retry an incomplete parse." {
-    file "src/internal.rs" {
-        text "reapply  the parser" => "reapply the parser"
-    }
-}

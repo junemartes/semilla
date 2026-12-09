@@ -1,0 +1,11 @@
+step "Prepare a release PR with structured release metadata and check the generated version and changelog." {
+    add file ".github/release/check-release.sh"
+    add file ".github/release/output-schema.json"
+    add file ".github/release/prompt.md"
+    add file ".github/workflows/release-pr.yml"
+}
+step "Tag a merged release PR, publish the GitHub release and revise the release checklist." {
+    add file ".github/workflows/release-tag.yml"
+    file ".github/workflows/release.yml" changed
+    file "RELEASE_CHECKLIST.md" changed
+}

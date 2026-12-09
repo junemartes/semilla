@@ -1,5 +1,0 @@
-step "Deserialize root configuration keys in kebab case and reject unknown fields." {
-    file "src/cargo-deny/check.rs" {
-        add { #[serde(rename_all = "kebab-case", deny_unknown_fields)] }
-    }
-}

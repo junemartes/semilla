@@ -1,3 +1,0 @@
-step "Run the Clippy workflow on the November 15, 2024 nightly toolchain." {
-    file ".github/workflows/check.yml" changed "        toolchain: [nightly]\n" => "        toolchain: [nightly-2024-11-15]\n"
-}

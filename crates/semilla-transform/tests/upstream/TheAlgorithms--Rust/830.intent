@@ -1,8 +1,0 @@
-step "Convert distances between the supported metric and imperial units through metres, including zero in every unit." {
-    file "DIRECTORY.md" changed "    * [Octal To Decimal](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/octal_to_decimal.rs)\n  * Data Structures\n" => "    * [Octal To Decimal](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/octal_to_decimal.rs)\n    * [Length Conversions](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/length_conversion.rs)\n  * Data Structures\n"
-    add file "src/conversions/length_conversion.rs"
-    file "src/conversions/mod.rs" {
-        add { mod length_conversion; }
-        add { pub use self::length_conversion::length_conversion; }
-    }
-}

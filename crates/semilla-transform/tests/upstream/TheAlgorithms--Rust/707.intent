@@ -1,8 +1,0 @@
-step "Check whether two strings admit a one-to-one mapping between their characters." {
-    file "DIRECTORY.md" changed
-    add file "src/string/isomorphism.rs"
-    file "src/string/mod.rs" {
-        add { mod isomorphism; }
-        add { pub use self::isomorphism::is_isomorphic; }
-    }
-}

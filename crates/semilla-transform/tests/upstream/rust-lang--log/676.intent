@@ -1,0 +1,13 @@
+step "Check the supported feature combinations at the minimum Rust version, replace the integration-test setup and document the resulting compiler requirement." {
+    file ".github/workflows/main.yml" changed
+    file "CHANGELOG.md" changed
+    file "Cargo.toml" changed
+    file "README.md" changed "`1.60.0+`\n" => "`1.61.0+`\n"
+    remove file "tests/Cargo.toml"
+    file "tests/integration.rs" {
+        replace { cfg_attr(lib_build, test) } => { test }
+        replace { main } => { test_integration }
+    }
+    remove file "tests/src/build.rs"
+    remove file "tests/src/lib.rs"
+}

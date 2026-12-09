@@ -1,0 +1,14 @@
+step "Let attrs.Converter pass the instance or field definition to a converter alongside its input value. Expose the wrapper in both package namespaces and type stubs." {
+    add file "changelog.d/1267.change.md"
+    file "docs/api.rst" changed
+    file "docs/init.md" changed
+    file "src/attr/__init__.py" changed
+    file "src/attr/__init__.pyi" changed
+    file "src/attr/_make.py" changed
+    file "src/attrs/__init__.py" changed
+    file "src/attrs/__init__.pyi" changed
+    file "tests/test_annotations.py" changed
+    file "tests/test_converters.py" changed
+    file "tests/test_make.py" changed
+    file "tests/test_mypy.yml" changed
+}

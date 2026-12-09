@@ -1,0 +1,12 @@
+step "Introduce a no_std crate defining interfaces for authenticated encryption and decryption with associated data and add it to the workspace builds." {
+    file ".gitignore" changed "Cargo.lock\n" => "Cargo.lock\n\n"
+    file ".travis.yml" changed
+    file "Cargo.toml" changed "members = [\n    \"block-cipher-trait\",\n" => "members = [\n    \"aead\",\n    \"block-cipher-trait\",\n"
+    add file "aead/Cargo.toml"
+    add file "aead/LICENSE-APACHE"
+    add file "aead/LICENSE-MIT"
+    add file "aead/README.md"
+    add file "aead/rustfmt.toml"
+    add file "aead/src/lib.rs"
+    file "build_std.sh" changed "    cargo build --features std,dev || {\n" => "    cargo build --all-features || {\n"
+}

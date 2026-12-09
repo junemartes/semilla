@@ -1,3 +1,0 @@
-step "Deploy the book with mdBook 0.4.52 to keep the deployment toolchain reproducible." {
-    file ".github/workflows/deploy.yml" changed "          mdbook-version: 'latest'\n" => "          mdbook-version: '0.4.52'\n"
-}

@@ -1,0 +1,3 @@
+step "Document configuration and API changes for the 0.5 migration alongside the first alpha release notes." {
+    file "CHANGELOG.md" changed
+}

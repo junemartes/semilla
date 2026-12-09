@@ -1,8 +1,0 @@
-step "Return a row-major lower triangular Cholesky factor for a square matrix, with an empty result for empty input or dimension zero." {
-    file "DIRECTORY.md" changed
-    add file "src/machine_learning/cholesky.rs"
-    file "src/machine_learning/mod.rs" {
-        add { mod cholesky; }
-        add { pub use self::cholesky::cholesky; }
-    }
-}

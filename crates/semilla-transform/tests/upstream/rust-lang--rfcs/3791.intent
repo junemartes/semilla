@@ -1,0 +1,3 @@
+step "Specify how Rust tools inject crate-level attributes with --crate-attr, including their ordering and how rustdoc applies them to doctests." {
+    add file "text/3791-crate-attr.md"
+}

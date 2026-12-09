@@ -1,0 +1,3 @@
+step "Explain how a Rust executable can run without std by providing its own entry, panic handling and libc calls." {
+    file "src/beneath-std.md" changed
+}

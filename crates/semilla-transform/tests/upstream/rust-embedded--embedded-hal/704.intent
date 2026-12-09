@@ -1,0 +1,20 @@
+step "Handle exact slice reads and full slice writes in a single length-checked operation, and delegate each full Vec write to one write in the synchronous and asynchronous implementations." {
+    file "embedded-io-async/src/impls/slice_mut.rs" {
+        add fn write_all
+    }
+    file "embedded-io-async/src/impls/slice_ref.rs" {
+        add fn read_exact
+    }
+    file "embedded-io-async/src/impls/vec.rs" {
+        add fn write_all
+    }
+    file "embedded-io/src/impls/slice_mut.rs" {
+        add fn write_all
+    }
+    file "embedded-io/src/impls/slice_ref.rs" {
+        add fn read_exact
+    }
+    file "embedded-io/src/impls/vec.rs" {
+        add fn write_all
+    }
+}

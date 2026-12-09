@@ -1,5 +1,0 @@
-step "Link the Span documentation to the Pair::as_span method." {
-    file "pest/src/span.rs" {
-        text "../iterators/struct.Pair.html#method.span" => "./iterators/struct.Pair.html#method.as_span"
-    }
-}

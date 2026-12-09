@@ -1,0 +1,20 @@
+step "Parallelize inclusive integer ranges, reporting an exact length only when the range length can be represented." {
+    file "src/lib.rs" {
+        add mod range_inclusive
+    }
+    add file "src/range_inclusive.rs"
+    file "tests/clones.rs" {
+        add fn clone_range_inclusive
+    }
+    file "tests/debug.rs" {
+        add fn debug_range_inclusive
+    }
+    file "tests/octillion.rs" {
+        add fn octillion_inclusive
+        add fn find_first_octillion_inclusive
+        add fn find_last_octillion_inclusive
+    }
+    file "tests/producer_split_at.rs" {
+        add fn range_inclusive
+    }
+}

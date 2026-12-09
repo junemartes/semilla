@@ -1,0 +1,20 @@
+step "Decode normal and raw string, C-string and byte-string literals through three fallible accessors and test accepted escapes and error cases." {
+    file "src/lib.rs" {
+        add mod num
+        add mod rustc_literal_escaper
+        add { use crate::rustc_literal_escaper::MixedUnit; }
+        add { pub use crate::rustc_literal_escaper::EscapeError; }
+        add fn str_value
+        add fn cstr_value
+        add fn byte_str_value
+        add enum ConversionErrorKind
+        add fn get_raw
+    }
+    add file "src/num.rs"
+    add file "src/rustc_literal_escaper.rs"
+    file "tests/test.rs" {
+        add fn literal_string_value
+        add fn literal_byte_string_value
+        add fn literal_c_string_value
+    }
+}

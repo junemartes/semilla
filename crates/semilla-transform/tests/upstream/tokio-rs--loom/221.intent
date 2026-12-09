@@ -1,5 +1,0 @@
-step "Offer a nonblocking receive that reports Empty when the modeled queue is empty and delegates a pending value to recv." {
-    file "src/sync/mpsc.rs" {
-        add fn try_recv
-    }
-}

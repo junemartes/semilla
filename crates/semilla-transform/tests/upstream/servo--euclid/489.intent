@@ -1,0 +1,4 @@
+step "Replace Travis with a GitHub Actions Linux build and test matrix for compiler versions and crate features, and expose its result to homu." {
+    add file ".github/workflows/main.yml"
+    remove file ".travis.yml"
+}

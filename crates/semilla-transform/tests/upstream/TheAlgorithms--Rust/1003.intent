@@ -1,8 +1,0 @@
-step "Return the magnitude and signed angle in degrees for rectangular coordinates, rounding both to two decimal places." {
-    file "DIRECTORY.md" changed "    * [Order of Magnitude Conversion](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/order_of_magnitude_conversion.rs)\n    * [RGB-CMYK Conversion](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/rgb_cmyk_conversion.rs)\n" => "    * [Order of Magnitude Conversion](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/order_of_magnitude_conversion.rs)\n    * [Rectangular to Polar](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/rectangular_to_polar.rs)\n    * [RGB-CMYK Conversion](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/rgb_cmyk_conversion.rs)\n"
-    file "src/conversions/mod.rs" {
-        add { mod rectangular_to_polar; }
-        add { pub use self::rectangular_to_polar::rectangular_to_polar; }
-    }
-    add file "src/conversions/rectangular_to_polar.rs"
-}

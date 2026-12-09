@@ -1,0 +1,5 @@
+step "Sample outcomes with specified probabilities and display the observed frequencies." {
+    file "Cargo.toml" changed "    \"tasks/prime-decomposition\",\n\n" => "    \"tasks/prime-decomposition\",\n    \n    # https://rosettacode.org/wiki/Probabilistic_choice\n    \"tasks/probabilistic-choice\",\n\n"
+    add file "tasks/probabilistic-choice/Cargo.toml"
+    add file "tasks/probabilistic-choice/src/main.rs"
+}

@@ -1,8 +1,0 @@
-step "Simplify a polyline at the given perpendicular-distance tolerance, retaining its endpoints and returning inputs shorter than three points unchanged." {
-    file "DIRECTORY.md" changed
-    file "src/geometry/mod.rs" {
-        add { mod ramer_douglas_peucker; }
-        add { pub use self::ramer_douglas_peucker::ramer_douglas_peucker; }
-    }
-    add file "src/geometry/ramer_douglas_peucker.rs"
-}

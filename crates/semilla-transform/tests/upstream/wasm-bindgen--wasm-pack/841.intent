@@ -1,5 +1,0 @@
-step "Read the generated _bg.js file when checking builds with and without wasm-bindgen debug output." {
-    file "tests/all/build.rs" {
-        replace { "pkg/whatever.js" } => { "pkg/whatever_bg.js" }
-    }
-}

@@ -1,8 +1,0 @@
-step "Expose a floating-point cube-root check and an integer binary search, with both test functions calling the binary search and expecting false for negative eight." {
-    file "DIRECTORY.md" changed
-    file "src/math/mod.rs" {
-        add { mod perfect_cube; }
-        add { pub use self::perfect_cube::{perfect_cube, perfect_cube_binary_search}; }
-    }
-    add file "src/math/perfect_cube.rs"
-}

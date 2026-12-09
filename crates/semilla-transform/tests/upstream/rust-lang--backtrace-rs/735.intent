@@ -1,0 +1,6 @@
+step "Fetch the Windows process handle once for a backtrace walk and mark the individual unsafe operations explicitly." {
+    file "src/backtrace/win32.rs" {
+        add { #![deny(unsafe_op_in_unsafe_fn)] }
+        replace fn trace
+    }
+}

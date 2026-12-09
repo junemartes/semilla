@@ -1,0 +1,9 @@
+step "Accept a target edition through the prepare-for option and exercise the edition preparation path from the CLI." {
+    file "cargo-fix/src/cli.rs" {
+        replace fn run
+    }
+    add file "cargo-fix/tests/all/edition_upgrade.rs"
+    file "cargo-fix/tests/all/main.rs" {
+        add mod edition_upgrade
+    }
+}

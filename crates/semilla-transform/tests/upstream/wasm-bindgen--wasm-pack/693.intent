@@ -1,5 +1,0 @@
-step "Warn about missing licensing information only when both the manifest license and license-file are absent." {
-    file "src/manifest/mod.rs" {
-        wrap { self.manifest.package.license.is_none() } => { … && self.manifest.package.license_file.is_none() }
-    }
-}

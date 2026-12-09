@@ -1,3 +1,0 @@
-step "Point readers of the nom project list to the GLSL parser's sourcehut repository." {
-    file "README.md" changed "[GLSL](https://github.com/phaazon/glsl),\n" => "[GLSL](https://sr.ht/~hadronized/glsl)\n"
-}

@@ -1,5 +1,0 @@
-step "Attempt to remove stale package.json before building into the output directory, tolerating a missing file." {
-    file "src/command/utils.rs" {
-        add { let _ = fs::remove_file(out_dir.join("package.json")); }
-    }
-}

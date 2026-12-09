@@ -1,8 +1,0 @@
-step "Generate every Catalan number from index zero through the inclusive upper limit so a limit of zero returns just one." {
-    file "DIRECTORY.md" changed "  * Dynamic Programming\n    * [Coin Change](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/coin_change.rs)\n" => "  * Dynamic Programming\n    * [Catalan Numbers](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/catalan_numbers.rs)\n    * [Coin Change](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/coin_change.rs)\n"
-    add file "src/dynamic_programming/catalan_numbers.rs"
-    file "src/dynamic_programming/mod.rs" {
-        add { mod catalan_numbers; }
-        add { pub use self::catalan_numbers::catalan_numbers; }
-    }
-}

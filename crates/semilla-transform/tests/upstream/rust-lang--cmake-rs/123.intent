@@ -1,0 +1,5 @@
+step "Pass NUM_JOBS through CMake's --parallel option and forward the Cargo jobserver flags for generated Makefiles on compatible platforms." {
+    file "src/lib.rs" {
+        in impl { Config } { replace fn build }
+    }
+}

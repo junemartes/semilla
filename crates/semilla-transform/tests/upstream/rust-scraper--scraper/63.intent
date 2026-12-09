@@ -1,0 +1,4 @@
+step "Replace Travis with GitHub Actions jobs that check formatting and Clippy and run the test matrix for pull requests and pushes to master." {
+    add file ".github/workflows/test.yml"
+    remove file ".travis.yml"
+}

@@ -1,5 +1,0 @@
-step "Read the integer bits for all six floating-point getters with receiver-call syntax, preserving their width and endian selection." {
-    file "src/buf/buf_impl.rs" {
-        rewrite { Self::$getter:ident(self) } => { self.$getter() }
-    }
-}

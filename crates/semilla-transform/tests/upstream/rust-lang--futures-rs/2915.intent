@@ -1,0 +1,3 @@
+step "Run the AArch64 Linux CI job on a native Ubuntu ARM runner in place of cross execution." {
+    file ".github/workflows/ci.yml" changed
+}

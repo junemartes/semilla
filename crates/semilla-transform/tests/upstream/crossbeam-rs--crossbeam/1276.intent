@@ -1,6 +1,0 @@
-step "Format Atomic and Shared from their raw address directly so printing a pointer never derives an address from the pointee." {
-    file "crossbeam-epoch/src/atomic.rs" {
-        rewrite { let ptr = if raw.is_null() { raw } else { unsafe { T::as_ptr(raw).cast::<()>() } }; } => { }
-        rewrite { fmt::Pointer::fmt(&ptr, f) } => { fmt::Pointer::fmt(&raw, f) }
-    }
-}

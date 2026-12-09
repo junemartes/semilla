@@ -1,0 +1,4 @@
+step "Use npm trusted publishing in the release workflow and update the release checklist to reflect how publication is authorized." {
+    file ".github/workflows/release.yml" changed
+    file "RELEASE_CHECKLIST.md" changed
+}

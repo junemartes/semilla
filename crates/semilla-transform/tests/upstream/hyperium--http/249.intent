@@ -1,5 +1,0 @@
-step "Display a HeaderName using the formatting of its borrowed string representation." {
-    file "src/header/name.rs" {
-        add impl { fmt::Display for HeaderName }
-    }
-}

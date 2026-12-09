@@ -1,6 +1,0 @@
-step "Parse HTTP methods through FromStr by delegating to the existing fallible conversion." {
-    file "src/method.rs" {
-        add { use std::str::FromStr; }
-        add impl { FromStr for Method }
-    }
-}

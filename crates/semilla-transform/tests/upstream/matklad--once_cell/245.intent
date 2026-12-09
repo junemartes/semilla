@@ -1,3 +1,0 @@
-step "Ask docs.rs to generate links from the API documentation to definitions." {
-    file "Cargo.toml" changed "all-features = true\n" => "all-features = true\nrustdoc-args = [\"--generate-link-to-definition\"]\n"
-}

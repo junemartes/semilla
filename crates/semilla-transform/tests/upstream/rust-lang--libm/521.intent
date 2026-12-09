@@ -1,0 +1,3 @@
+step "Derive tidy's input file list from tracked Git paths so the checks follow the repository's contents." {
+    file "etc/update-api-list.py" changed
+}

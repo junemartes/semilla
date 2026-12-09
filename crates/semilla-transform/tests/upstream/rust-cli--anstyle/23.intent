@@ -1,0 +1,9 @@
+step "Convert syntect highlighting styles into anstyle colors and effects, with both a conversion function and a sealed extension trait." {
+    file "Cargo.lock" changed
+    add file "crates/anstyle-syntect/CHANGELOG.md"
+    add file "crates/anstyle-syntect/Cargo.toml"
+    add file "crates/anstyle-syntect/LICENSE-APACHE"
+    add file "crates/anstyle-syntect/LICENSE-MIT"
+    add file "crates/anstyle-syntect/README.md"
+    add file "crates/anstyle-syntect/src/lib.rs"
+}

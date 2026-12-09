@@ -1,0 +1,16 @@
+step "Provide a total floating-point ordering for f32 and f64, including NaNs and signed zero, with compiler-version coverage." {
+    file ".github/workflows/ci.yaml" changed "          1.53.0, # has_is_subnormal\n          stable,\n" => "          1.53.0, # has_is_subnormal\n          1.62.0, # has_total_cmp\n          stable,\n"
+    file "bors.toml" changed "  \"Test (1.53.0)\",\n  \"Test (stable)\",\n" => "  \"Test (1.53.0)\",\n  \"Test (1.62.0)\",\n  \"Test (stable)\",\n"
+    file "build.rs" {
+        replace fn main
+    }
+    file "ci/rustup.sh" changed "for version in 1.31.0 1.35.0 1.37.0 1.38.0 1.44.0 1.46.0 1.53.0 stable beta nightly; do\n" => "for version in 1.31.0 1.35.0 1.37.0 1.38.0 1.44.0 1.46.0 1.53.0 1.62.0 stable beta nightly; do\n"
+    file "src/float.rs" {
+        add { use core::cmp::Ordering; }
+        add trait TotalOrder
+        add macro totalorder_impl
+        add { totalorder_impl!(f64, i64, u64, 64); }
+        add { totalorder_impl!(f32, i32, u32, 32); }
+        in mod tests { add fn total_cmp }
+    }
+}

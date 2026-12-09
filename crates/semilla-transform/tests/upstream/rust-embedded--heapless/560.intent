@@ -1,7 +1,0 @@
-step "Clear indices into removed entries when truncating an IndexMap, and show that a truncated key becomes unfindable in the documented linear-time operation." {
-    file "CHANGELOG.md" changed
-    file "src/index_map.rs" {
-        doc fn truncate
-        in fn truncate { add { if self.core.indices.len() > self.core.entries.len() { … } } }
-    }
-}

@@ -1,0 +1,10 @@
+step "Highlight precise expression spans in tracebacks when Python supplies PEP 657 position information." {
+    file ".github/workflows/pythonpackage.yml" changed "        include:\n          - { os: ubuntu-latest, python-version: \"3.7\" }\n          - { os: windows-latest, python-version: \"3.7\" }\n          - { os: macos-12, python-version: \"3.7\" }\n" => "        exclude:\n          - { os: windows-latest, python-version: \"3.13\" }\n"
+    file "CHANGELOG.md" changed "and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).\n\n" => "and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).\n\n## Unreleased\n\n### Changed\n\n- Rich will display tracebacks with finely grained error locations on python 3.11+ https://github.com/Textualize/rich/pull/3486\n\n"
+    file "poetry.lock" changed
+    file "pyproject.toml" changed "asv = \"^0.6.4\"\n" => "asv = \"^0.5.1\"\n"
+    file "rich/default_styles.py" changed "    \"traceback.offset\": Style(color=\"bright_red\", bold=True),\n    \"bar.back\": Style(color=\"grey23\"),\n" => "    \"traceback.offset\": Style(color=\"bright_red\", bold=True),\n    \"traceback.error_range\": Style(underline=True, bold=True, dim=False),\n    \"bar.back\": Style(color=\"grey23\"),\n"
+    file "rich/syntax.py" changed
+    file "rich/traceback.py" changed
+    file "tests/test_traceback.py" changed
+}

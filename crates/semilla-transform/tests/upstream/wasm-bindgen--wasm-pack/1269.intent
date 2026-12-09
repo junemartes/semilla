@@ -1,5 +1,0 @@
-step "Select cargo-generate 0.18.2 when constructing its prebuilt download URL." {
-    file "src/install/mod.rs" {
-        replace { "0.17.3" } => { "0.18.2" }
-    }
-}

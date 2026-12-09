@@ -1,0 +1,15 @@
+step "Allow boxed Write trait objects as output streams in anstream and its Windows console backend." {
+    file "crates/anstream/src/stream.rs" {
+        add impl { RawStream for Box<dyn std::io::Write> }
+        add impl { RawStream for &'_ mut Box<dyn std::io::Write> }
+        add impl { IsTerminal for Box<dyn std::io::Write> }
+        add impl { IsTerminal for &'_ mut Box<dyn std::io::Write> }
+        add impl { AsLockedWrite for Box<dyn std::io::Write> }
+        in mod private { add impl { Sealed for Box<dyn std::io::Write> } }
+        in mod private { add impl { Sealed for &'_ mut Box<dyn std::io::Write> } }
+    }
+    file "crates/anstyle-wincon/src/stream.rs" {
+        add impl { WinconStream for Box<dyn std::io::Write> }
+        add impl { WinconStream for &'_ mut Box<dyn std::io::Write> }
+    }
+}

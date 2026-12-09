@@ -1,3 +1,0 @@
-step "Require logos 0.15.1 or later in the 0.15 series for the lexer tutorial." {
-    file "doc/lexer/Cargo.toml" changed key "dependencies.logos"
-}

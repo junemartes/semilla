@@ -1,6 +1,6 @@
 # Upstream pull requests
 
-This corpus contains 1,022 merged pull requests from 77 open-source repositories. Each row links to the original PR, pins the two Git commits, and names the intent that explains the complete diff. Of these PRs, 871 change at least one Rust file. The other 151 cover packaging, build settings, fixtures, and documentation. Semilla's own pull requests are registered in the [dogfood set](../dogfood/README.md).
+This corpus contains 1,022 merged pull requests from 113 open-source repositories. Each row links to the original PR, pins the two Git commits, and names the intent that explains the complete diff. Of these PRs, 810 change at least one Rust file. The other 212 include Python implementations and tests, packaging, build settings, fixtures, and documentation. Semilla's own pull requests are registered in the [dogfood set](../dogfood/README.md).
 
 ## Run the corpus
 
@@ -27,7 +27,7 @@ case_id=console-rs--console-182
 case_cache=$(mktemp -d)
 read -r old new intent < <(awk -v id="$case_id" '$1 == id {print $3, $4, $5}' "$case_dir/list.tsv")
 target/release/spike-transform set "$case_dir/list.tsv" --only "$case_id" --cache "$case_cache" --deny-warnings
-target/release/spike-transform review --folded "$case_cache/$old" "$case_cache/$new" "$case_dir/$intent"
+target/release/spike-transform review --folded "$case_cache/tree-v2/$old" "$case_cache/tree-v2/$new" "$case_dir/$intent"
 ```
 
 ## Admit a case
@@ -49,8 +49,25 @@ All rows use the open split for tuning. Selection favors bounded changes that co
 
 ## Review of the 500-case expansion
 
-The expansion adds 500 open-split PRs from 73 repositories. Of the 500, 384 touch Rust files and 116 change other files. The Rust count includes documentation in Rust source. Each pinned diff was compared with the original GitHub patch, including its added and removed lines. All 500 intents replayed to the target tree. All six review properties passed for every PR. Across 893 statements, the checker reported zero false, coarse, or refused statements and zero similarity warnings. Reading the rendered changes against the two revisions also checks what each step claims about behavior.
+The 500 added PRs come from 111 repositories. The largest contributor supplies 35 PRs (7%). Of the 500, 355 modify multiple files and 323 touch Rust source, including documentation in Rust files. The batch includes library APIs, CLI behavior, tests, CI, packaging, and documentation. It also retains small cases that exercise specific checker rules.
 
+| Changed lines | PRs |
+| ---: | ---: |
+| Under 50 | 100 |
+| 50–99 | 133 |
+| 100–249 | 137 |
+| 250–499 | 88 |
+| 500–749 | 31 |
+| 750–1,000 | 11 |
+| Over 1,000 | 0 |
+
+The median is 113 changed lines and the largest diff is 967. In total, 400 PRs (80%) fall between 50 and 1,000 lines inclusive. Of these, 339 touch multiple files. Excluding common dependency lockfiles still leaves 392 in range. The [per-PR size report](expansion-sizes.tsv) records additions, deletions and file counts. It sums additions and deletions from `git diff -M --numstat` between the registered commits. An edited line counts as one deletion and one addition. Rename detection is enabled, and binary entries contribute no lines. The lockfile column counts files named Cargo.lock, package-lock.json, pnpm-lock.yaml, yarn.lock, poetry.lock, uv.lock, or Pipfile.lock.
+
+Each intent was reviewed against both revisions. Each pinned diff matched its GitHub PR patch. All 2,443 statements replayed with zero false, coarse, or refused statements. Every PR reached its target tree, had zero open warnings, and passed all six review properties. In 188 intents, at least one operation uses the whole-file form `file "…" changed`. The prose explains the effect, but the operation itself provides no symbol-level mapping for that file. Examples from the editorial review follow.
+
+- An embedded I/O change adds a cursor over memory and separately raises the workspace's minimum Rust version. The two steps let a reviewer assess the API and toolchain effects individually. [Embedded HAL intent](rust-embedded--embedded-hal/717.intent)
+- A moving-average example adds a test for a three-sample window, but the constructor rejects every positive window. The intent records the panic in both the example and its test. [Moving-average intent](rust-rosetta--rust-rosetta/584.intent)
+- Pluggy improves the display of hook arguments and formatting errors. Git marks its unchanged archival metadata for commit-hash substitution. This case checks that the review reads the literal tracked bytes. [Pluggy intent](pytest-dev--pluggy/729.intent)
 - The power-of-two implementation returns true for zero, and its test expects that result. The intent records the upstream behavior. A description based on the algorithm's name would miss it. [Power-of-two intent](TheAlgorithms--Rust/970.intent)
 - The pangram and lipogram APIs answer different questions. Their implementations and exports each have a step, so a reviewer can follow either API independently. [Pangram and lipogram intent](TheAlgorithms--Rust/660.intent)
 - Three upstream examples exposed checker defects. Adding a documented status-code entry needs the right neighbor inside a macro. An I²C contract changes in a second documentation block after an inner attribute. Updating pest's README changes one Git entry even though several paths link to it. [HTTP status intent](hyperium--http/725.intent) · [I²C contract intent](rust-embedded--embedded-hal/557.intent) · [Linked README intent](pest-parser--pest/1100.intent)

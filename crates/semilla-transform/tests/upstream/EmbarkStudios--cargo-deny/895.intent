@@ -1,5 +1,0 @@
-step "Accumulate repeated target flags so each requested platform participates in filtering the crate graph." {
-    file "src/cargo-deny/main.rs" {
-        replace { value_name("CFG") } => { value_name("CFG").action(clap::ArgAction::Append) }
-    }
-}

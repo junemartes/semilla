@@ -1,4 +1,0 @@
-step "Use Rust 1.82 for CI and release jobs that build the debugger with litemap 0.8." {
-    file ".github/workflows/ci.yml" changed
-    file ".github/workflows/release.yml" changed "        uses: dtolnay/rust-toolchain@1.81.0 # needed for `litemap v0.7.5` in pest_debugger\n" => "        uses: dtolnay/rust-toolchain@1.82.0 # needed for `litemap v0.8.0` in pest_debugger\n"
-}

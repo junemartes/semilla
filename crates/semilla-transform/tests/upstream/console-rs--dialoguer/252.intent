@@ -1,3 +1,0 @@
-step "Use the package manifest as the source for Clippy’s minimum Rust version." {
-    remove file ".clippy.toml"
-}

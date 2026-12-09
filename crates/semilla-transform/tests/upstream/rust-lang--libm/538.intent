@@ -1,3 +1,0 @@
-step "Cancel superseded workflow runs within the same pull request or Git ref." {
-    file ".github/workflows/main.yaml" changed "\nenv:\n" => "\nconcurrency:\n  # Make sure that new pushes cancel running jobs\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n\nenv:\n"
-}

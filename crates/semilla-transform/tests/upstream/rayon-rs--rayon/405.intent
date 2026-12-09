@@ -1,0 +1,12 @@
+step "Interleave indexed parallel iterators, alternating their elements and emitting the remaining tail when their lengths differ." {
+    add file "src/iter/interleave.rs"
+    file "src/iter/mod.rs" {
+        add mod interleave
+        add { pub use self::interleave::Interleave; }
+        in trait IndexedParallelIterator { add fn interleave }
+    }
+    file "src/iter/test.rs" {
+        add fn check_interleave_eq
+        add fn check_interleave_uneven
+    }
+}

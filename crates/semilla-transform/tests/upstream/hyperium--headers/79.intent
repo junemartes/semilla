@@ -1,5 +1,0 @@
-step "Render the editorial sic marker after Referer literally in rustdoc." {
-    file "src/common/referer.rs" {
-        doc struct Referer
-    }
-}

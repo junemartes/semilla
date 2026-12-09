@@ -1,3 +1,0 @@
-step "Run the ARMv7 GNU/Linux CI job on Ubuntu's ARM runner." {
-    file ".github/workflows/ci.yml" changed "          - os: ubuntu-24.04-arm\n          - os: ubuntu-latest\n            target: armv7-unknown-linux-gnueabihf\n" => "          - os: ubuntu-24.04-arm\n          - os: ubuntu-24.04-arm\n            target: armv7-unknown-linux-gnueabihf\n"
-}

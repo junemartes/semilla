@@ -1,5 +1,0 @@
-step "Run the signed and unsigned 64-bit atomic tests on every target that provides 64-bit atomics." {
-    file "tests/atomic_int.rs" {
-        rewrite { cfg(target_pointer_width = "64") } => { cfg(target_has_atomic = "64") }
-    }
-}

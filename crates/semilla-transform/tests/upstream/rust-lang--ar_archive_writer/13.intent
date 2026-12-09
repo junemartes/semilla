@@ -1,0 +1,14 @@
+step "Use the original object bytes to size thin archive members and extract their symbols, and round-trip thin archives against the reference archiver." {
+    file "src/archive_writer.rs" {
+        replace fn compute_member_data
+    }
+    file "tests/common.rs" {
+        replace fn run_llvm_ar
+        replace fn create_archive_with_llvm_ar
+        replace fn create_archive_with_ar_archive_writer
+        replace fn generate_archive_and_compare
+    }
+    file "tests/round_trip.rs" {
+        replace fn round_trip_and_diff
+    }
+}

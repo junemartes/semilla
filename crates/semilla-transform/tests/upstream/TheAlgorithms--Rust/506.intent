@@ -1,0 +1,7 @@
+step "Store bounded integer keys in a van Emde Boas tree with ordered iteration, membership checks and predecessor and successor lookup." {
+    file "src/data_structures/mod.rs" {
+        add { mod veb_tree; }
+        add { pub use self::veb_tree::VebTree; }
+    }
+    add file "src/data_structures/veb_tree.rs"
+}

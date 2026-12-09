@@ -1,0 +1,7 @@
+step "Compare fixed-size and multi-hash Bloom filters, estimate filter dimensions from the desired false-positive rate and test that inserted values remain detectable." {
+    file "DIRECTORY.md" changed "      * [Count-min Sketch](https://github.com/TheAlgorithms/Rust/blob/master/src/data_structures/probabilistic/count_min_sketch.rs)\n  * Dynamic Programming\n" => "      * [Count-min Sketch](https://github.com/TheAlgorithms/Rust/blob/master/src/data_structures/probabilistic/count_min_sketch.rs)\n      * [Bloom Filter](https://github.com/TheAlgorithms/Rust/blob/master/src/data_structures/probabilistic/bloom_filter.rs)\n  * Dynamic Programming\n"
+    add file "src/data_structures/probabilistic/bloom_filter.rs"
+    file "src/data_structures/probabilistic/mod.rs" {
+        add { pub mod bloom_filter; }
+    }
+}

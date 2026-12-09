@@ -1,6 +1,0 @@
-step "Allow the const and mutable pointer accessors to work with dynamically sized pointees." {
-    file "src/cell/unsafe_cell.rs" {
-        replace { impl<T> ConstPtr<T> } => { impl<T: ?Sized> ConstPtr<T> }
-        replace { impl<T> MutPtr<T> } => { impl<T: ?Sized> MutPtr<T> }
-    }
-}

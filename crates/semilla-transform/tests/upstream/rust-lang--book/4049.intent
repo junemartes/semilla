@@ -1,0 +1,14 @@
+step "Show through a runnable assignment example and ownership diagrams when replacing an owned value drops the previous allocation." {
+    file "dot/trpl04-05.dot" changed
+    file "dot/trpl04-06.dot" changed
+    add file "dot/trpl04-07.dot"
+    add file "listings/ch04-understanding-ownership/no-listing-04b-replacement-drop/Cargo.lock"
+    add file "listings/ch04-understanding-ownership/no-listing-04b-replacement-drop/Cargo.toml"
+    add file "listings/ch04-understanding-ownership/no-listing-04b-replacement-drop/src/main.rs"
+    file "src/ch04-01-what-is-ownership.md" changed
+    file "src/ch04-02-references-and-borrowing.md" changed
+    file "src/ch04-03-slices.md" changed
+    file "src/img/trpl04-05.svg" changed
+    file "src/img/trpl04-06.svg" changed
+    add file "src/img/trpl04-07.svg"
+}

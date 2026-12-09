@@ -1,0 +1,4 @@
+step "Let the player flip a row or column of bits until the board matches its target." {
+    file "Cargo.toml" changed "[[bin]]\n# http://rosettacode.org/wiki/Fork\n" => "[[bin]]\n# http://rosettacode.org/wiki/Flipping_bits_game\nname = \"flipping_bits_game\"\npath = \"src/flipping_bits_game.rs\"\n\n[[bin]]\n# http://rosettacode.org/wiki/Fork\n"
+    add file "src/flipping_bits_game.rs"
+}

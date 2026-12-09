@@ -1,0 +1,10 @@
+step "Parse length-prefixed literals by sharing lexer state with the grammar so the next token consumes exactly the declared number of bytes." {
+    file "Cargo.lock" changed "[[package]]\nname = \"libc\"\n" => "[[package]]\nname = \"lexer-modes\"\nversion = \"0.1.0\"\ndependencies = [\n \"lalrpop\",\n \"lalrpop-util\",\n]\n\n[[package]]\nname = \"libc\"\n"
+    file "Cargo.toml" changed "        \"doc/lexer\",\n        \"lalrpop-test\",\n" => "        \"doc/lexer\",\n        \"doc/lexer-modes\",\n        \"lalrpop-test\",\n"
+    add file "doc/lexer-modes/Cargo.toml"
+    add file "doc/lexer-modes/build.rs"
+    add file "doc/lexer-modes/src/grammar.lalrpop"
+    add file "doc/lexer-modes/src/lexer.rs"
+    add file "doc/lexer-modes/src/lib.rs"
+    add file "doc/lexer-modes/src/main.rs"
+}

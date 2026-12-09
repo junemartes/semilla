@@ -1,6 +1,0 @@
-step "Separate the parse link definition from the preceding paragraph so rustdoc resolves the crate example's link." {
-    file "src/lib.rs" {
-        add { //!
- }
-    }
-}

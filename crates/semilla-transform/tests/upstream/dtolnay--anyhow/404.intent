@@ -1,5 +1,0 @@
-step "Allow the implicit ABI in the cast test so it can keep testing that expression on newer compilers." {
-    file "tests/test_ensure.rs" {
-        in fn test_as { add { #[allow(missing_abi)] } }
-    }
-}

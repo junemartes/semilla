@@ -1,8 +1,0 @@
-step "Prune matching log files when constructing an appender with a limit and document that startup and rotation may retain fewer than that limit." {
-    file "tracing-appender/src/rolling.rs" {
-        add { if let Some(max_files) = max_files { inner.prune_old_logs(max_files); } }
-    }
-    file "tracing-appender/src/rolling/builder.rs" {
-        doc fn max_log_files
-    }
-}

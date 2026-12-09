@@ -1,3 +1,0 @@
-step "Install Rust 1.78 for the CI step that runs cargo-msrv." {
-    file ".github/workflows/ci.yml" changed "          toolchain: 1.73.0 # needed for cargo-msrv due to cargo-platform v0.1.8\n" => "          toolchain: 1.78.0 # needed for cargo-msrv\n"
-}

@@ -1,3 +1,0 @@
-step "Run the Codecov job in the Coverage environment so it can resolve that environment's upload token." {
-    file ".github/workflows/codecov.yml" changed "    runs-on: ubuntu-latest\n    env:\n" => "    runs-on: ubuntu-latest\n    environment: Coverage\n    env:\n"
-}

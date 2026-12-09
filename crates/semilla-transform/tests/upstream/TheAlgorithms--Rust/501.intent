@@ -1,0 +1,7 @@
+step "Implement range updates in a segment tree using lazy propagation." {
+    add file "src/data_structures/lazy_segment_tree.rs"
+    file "src/data_structures/mod.rs" {
+        add { mod lazy_segment_tree; }
+        add { pub use self::lazy_segment_tree::LazySegmentTree; }
+    }
+}

@@ -1,0 +1,18 @@
+step "Offer atomic shared I2C and SPI devices that report bus contention when another execution context already holds the bus." {
+    file "embedded-hal-bus/CHANGELOG.md" changed "No unreleased changes\n" => "### Added\n- Added a new `AtomicDevice` for I2C and SPI to enable bus sharing across multiple contexts.\n"
+    file "embedded-hal-bus/Cargo.toml" changed "defmt-03 = { package = \"defmt\", version = \"0.3\", optional = true }\n\n" => "defmt-03 = { package = \"defmt\", version = \"0.3\", optional = true }\nportable-atomic = {version = \"1\", default-features = false}\n\n"
+    add file "embedded-hal-bus/src/i2c/atomic.rs"
+    file "embedded-hal-bus/src/i2c/mod.rs" {
+        add mod atomic
+        add { pub use atomic::*; }
+    }
+    file "embedded-hal-bus/src/lib.rs" {
+        add mod util
+    }
+    add file "embedded-hal-bus/src/spi/atomic.rs"
+    file "embedded-hal-bus/src/spi/mod.rs" {
+        add mod atomic
+        add { pub use atomic::*; }
+    }
+    add file "embedded-hal-bus/src/util.rs"
+}

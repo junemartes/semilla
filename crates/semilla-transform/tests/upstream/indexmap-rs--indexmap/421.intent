@@ -1,0 +1,8 @@
+step "Offer pop_if on maps and sets so a caller can inspect the last entry and remove it only when the predicate accepts it." {
+    file "src/map.rs" {
+        in impl { IndexMap<K, V, S> } { add fn pop_if }
+    }
+    file "src/set.rs" {
+        in impl { IndexSet<T, S> } { add fn pop_if }
+    }
+}

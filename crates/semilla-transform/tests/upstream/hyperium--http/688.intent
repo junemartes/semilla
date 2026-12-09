@@ -1,5 +1,0 @@
-step "Remove the crate-level rustdoc URL that pinned cross-crate documentation to http 0.2.11." {
-    file "src/lib.rs" {
-        remove { #![doc(html_root_url = "https://docs.rs/http/0.2.11")] }
-    }
-}

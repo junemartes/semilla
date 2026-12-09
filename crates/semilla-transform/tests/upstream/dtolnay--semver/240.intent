@@ -1,0 +1,10 @@
+step "Add an optional test configuration that delegates version matching to npm's node-semver implementation and exercise it in CI." {
+    file ".github/workflows/ci.yml" changed "\n  clippy:\n" => "\n  node:\n    name: Node\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v2\n      - uses: dtolnay/rust-toolchain@stable\n      - run: npm install semver\n      - run: cargo test\n        env:\n          RUSTFLAGS: --cfg test_node_semver\n\n  clippy:\n"
+    add file "tests/node/mod.rs"
+    file "tests/test_version_req.rs" {
+        add mod node
+        remove { use semver::VersionReq; }
+        add { use node::{req, VersionReq}; }
+        add { use semver::VersionReq; }
+    }
+}

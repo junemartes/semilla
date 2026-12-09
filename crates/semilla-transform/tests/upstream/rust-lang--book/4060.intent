@@ -1,0 +1,16 @@
+step "Use the Listing preprocessor for examples in the final chapters so their captions, file names and numbering are rendered consistently." {
+    file "src/ch18-01-what-is-oo.md" changed
+    file "src/ch18-02-trait-objects.md" changed
+    file "src/ch18-03-oo-design-patterns.md" changed
+    file "src/ch19-01-all-the-places-for-patterns.md" changed
+    file "src/ch19-02-refutability.md" changed
+    file "src/ch19-03-pattern-syntax.md" changed
+    file "src/ch20-01-unsafe-rust.md" changed
+    file "src/ch20-03-advanced-traits.md" changed
+    file "src/ch20-04-advanced-types.md" changed
+    file "src/ch20-05-advanced-functions-and-closures.md" changed
+    file "src/ch20-06-macros.md" changed
+    file "src/ch21-01-single-threaded.md" changed
+    file "src/ch21-02-multithreaded.md" changed
+    file "src/ch21-03-graceful-shutdown-and-cleanup.md" changed
+}

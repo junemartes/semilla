@@ -1,0 +1,11 @@
+step "Accept a source-distribution tarball on the command line and use its extracted tree to build a wheel." {
+    add file "docs/changelog/311.feature.rst"
+    file "docs/explanation/how-it-works.rst" changed "build will fail, alerting you to the problem.\n\n" => "build will fail, alerting you to the problem.\n\nIf the positional argument is a ``.tar.gz`` rather than a directory, the default is **wheel-only**: build checks the\narchive, extracts it into a temporary directory, and runs the wheel build against the extracted source. There is no\nsdist step. The archive already is an sdist, and PEP 517 has no hook for turning one sdist into another, so ``--sdist``\nagainst an sdist errors out.\n\n"
+    file "docs/how-to/basic-usage.rst" changed
+    file "docs/reference/cli.rst" changed "independently of each other.\n\n" => "independently of each other.\n\nThe positional ``srcdir`` argument also accepts a ``.tar.gz`` source distribution. Build checks the filename and the\npresence of ``PKG-INFO``, extracts the archive into a temporary directory, and runs the wheel build against the\nextracted source. The default ``--outdir`` is the directory containing the archive. ``--sdist`` errors against an\narchive, since the archive already is an sdist.\n\n"
+    file "docs/tutorial/getting-started.rst" changed
+    file "src/build/__main__.py" changed
+    file "src/build/_compat/tarfile.py" changed
+    add file "tests/test_compat_tarfile.py"
+    file "tests/test_main.py" changed
+}

@@ -1,3 +1,0 @@
-step "Declare Rust 1.65 as nom's minimum supported compiler." {
-    file "Cargo.toml" changed key "package.rust-version"
-}

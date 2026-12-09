@@ -1,3 +1,0 @@
-step "Give the publish workflow an empty default permission set so only permissions explicitly granted to jobs are available." {
-    file ".github/workflows/publish.yml" changed "\njobs:\n" => "\npermissions: {}\n\njobs:\n"
-}

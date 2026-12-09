@@ -1,5 +1,0 @@
-step "Make the flavor selection example’s prompt reflect that the user must choose an option." {
-    file "examples/select.rs" {
-        text "Optionally pick your flavor, hint" => "Pick your flavor, hint"
-    }
-}

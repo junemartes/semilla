@@ -1,0 +1,7 @@
+step "Replace bors checks with merge-queue CI and cache the dependency registry for Git-protocol runs." {
+    file ".github/workflows/ci.yaml" changed
+    file ".github/workflows/master.yaml" changed "      - uses: actions/checkout@v4\n      - uses: dtolnay/rust-toolchain@master\n" => "      - uses: actions/checkout@v4\n      - uses: actions/cache@v4\n        if: startsWith(matrix.rust, '1')\n        with:\n          path: ~/.cargo/registry/index\n          key: cargo-${{ matrix.rust }}-git-index\n      - uses: dtolnay/rust-toolchain@master\n"
+    file ".github/workflows/pr.yaml" changed
+    file "Cargo.toml" changed "exclude = [\"/bors.toml\", \"/ci/*\", \"/.github/*\"]\n" => "exclude = [\"/ci/*\", \"/.github/*\"]\n"
+    remove file "bors.toml"
+}

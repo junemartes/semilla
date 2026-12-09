@@ -1,0 +1,9 @@
+step "Generate IndexMap and IndexSet values through optional arbitrary and quickcheck integrations and enable the feature combinations in CI." {
+    file ".github/workflows/ci.yml" changed
+    file "Cargo.toml" changed
+    file "RELEASES.md" changed
+    add file "src/arbitrary.rs"
+    file "src/lib.rs" {
+        add mod arbitrary
+    }
+}

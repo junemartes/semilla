@@ -1,8 +1,0 @@
-step "Compute modular powers by repeated squaring and route negative exponents through the inverse helper, whose zero coefficient makes coprime negative-power cases return zero for positive moduli greater than one." {
-    file "DIRECTORY.md" changed
-    file "src/math/mod.rs" {
-        add { mod modular_exponential; }
-        add { pub use self::modular_exponential::{mod_inverse, modular_exponential}; }
-    }
-    add file "src/math/modular_exponential.rs"
-}

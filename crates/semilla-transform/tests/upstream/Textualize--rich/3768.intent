@@ -1,0 +1,12 @@
+step "Track nested Live displays on a stack and render them together so starting an inner live display can preserve the outer one." {
+    file "CHANGELOG.md" changed "and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).\n\n" => "and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).\n\n## Unreleased\n\n### Changed\n\n- Live objects (including Progress) may now be nested https://github.com/Textualize/rich/pull/3768\n\n"
+    file "docs/source/live.rst" changed
+    file "docs/source/progress.rst" changed
+    file "poetry.lock" changed
+    file "rich/console.py" changed
+    file "rich/live.py" changed
+    file "tests/test_console.py" changed "def test_no_nested_live() -> None:\n    console = Console()\n    with pytest.raises(errors.LiveError):\n        with console.status(\"foo\"):\n            with console.status(\"bar\"):\n                pass\n\n\n" => ""
+    file "tests/test_live.py" changed "        assert live.renderable == \"\"\n" => "        assert live.get_renderable() == \"\"\n"
+    file "tests/test_markdown.py" changed "    expected = \"inline \\x1b[1;38;2;170;34;255;48;2;248;248;248mimport\\x1b[0m\\x1b[38;2;0;0;0;48;2;248;248;248m \\x1b[0m\\x1b[1;38;2;0;0;255;48;2;248;248;248mthis\\x1b[0m code                                                                             \\n\"\n" => "    expected = \"inline \\x1b[1;38;2;170;34;255;48;2;248;248;248mimport\\x1b[0m\\x1b[38;2;187;187;187;48;2;248;248;248m \\x1b[0m\\x1b[1;38;2;0;0;255;48;2;248;248;248mthis\\x1b[0m code                                                                             \\n\"\n"
+    file "tests/test_syntax.py" changed
+}

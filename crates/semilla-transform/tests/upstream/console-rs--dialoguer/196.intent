@@ -1,5 +1,0 @@
-step "Clear the complete fuzzy-selection render when Escape cancels a menu with clearing enabled." {
-    file "src/prompts/fuzzy_select.rs" {
-        replace { term.clear_last_lines(filtered_list.len()) } => { render.clear() }
-    }
-}

@@ -1,0 +1,3 @@
+step "Publish rustc-hash releases with release-plz using crates.io's trusted publishing credentials." {
+    add file ".github/workflows/publish.yml"
+}

@@ -1,6 +1,0 @@
-step "Let Clippy check the borrowed key/value mapping now that the false-positive exception is unnecessary." {
-    file "src/linear_map.rs" {
-        comment "False positive from clippy" => ""
-        remove { #[allow(clippy::map_identity)] }
-    }
-}

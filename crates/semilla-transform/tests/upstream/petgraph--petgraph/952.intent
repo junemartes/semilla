@@ -1,5 +1,0 @@
-step "Limit pull requests that trigger CI, merge checks and title checks to those targeting master." {
-    file ".github/workflows/ci.yml" changed "    branches: [ '*' ]\n" => "    branches: [ master ]\n"
-    file ".github/workflows/merge-check.yml" changed "    branches: [ '*' ]\n" => "    branches: [ master ]\n"
-    file ".github/workflows/pr-title.yml" changed "    branches: [ '*' ]\n" => "    branches: [ master ]\n"
-}

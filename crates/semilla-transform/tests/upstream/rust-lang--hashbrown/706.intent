@@ -1,3 +1,0 @@
-step "Preserve caller-supplied MIRIFLAGS when enabling strict provenance for the nightly Miri test run." {
-    file "ci/miri.sh" changed "MIRIFLAGS='-Zmiri-strict-provenance' cargo miri test --features nightly\n" => "MIRIFLAGS=\"$MIRIFLAGS -Zmiri-strict-provenance\" cargo miri test --features nightly\n"
-}

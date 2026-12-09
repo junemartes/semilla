@@ -1,5 +1,0 @@
-step "Handle the compiler's renamed byte-string literal variant when parsing keys and update its import." {
-    file "phf_macros/src/lib.rs" {
-        rename LitBinary => LitByteStr
-    }
-}

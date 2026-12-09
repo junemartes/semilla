@@ -1,5 +1,0 @@
-step "Allow a header string-conversion error to be cloned by deriving Clone for ToStrError." {
-    file "src/header/value.rs" {
-        in struct ToStrError { replace { Debug } => { Debug, Clone } }
-    }
-}

@@ -1,0 +1,14 @@
+step "Add a crate for rendering terminal hyperlinks from a supplied URL." {
+    file "Cargo.lock" changed
+    add file "crates/anstyle-hyperlink/CHANGELOG.md"
+    add file "crates/anstyle-hyperlink/Cargo.toml"
+    add file "crates/anstyle-hyperlink/LICENSE-APACHE"
+    add file "crates/anstyle-hyperlink/LICENSE-MIT"
+    add file "crates/anstyle-hyperlink/README.md"
+    add file "crates/anstyle-hyperlink/src/hyperlink.rs"
+    add file "crates/anstyle-hyperlink/src/lib.rs"
+}
+step "Build file and directory URLs from the local hostname and a percent-encoded path." {
+    add file "crates/anstyle-hyperlink/src/file.rs"
+    add file "crates/anstyle-hyperlink/src/hostname.rs"
+}

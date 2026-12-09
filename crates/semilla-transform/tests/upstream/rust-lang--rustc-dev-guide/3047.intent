@@ -1,0 +1,4 @@
+step "Index ABI and platform documentation in a compiler developer resources appendix." {
+    file "src/SUMMARY.md" changed
+    add file "src/appendix/additional-resources.md"
+}

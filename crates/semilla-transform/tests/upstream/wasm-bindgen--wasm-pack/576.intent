@@ -1,0 +1,25 @@
+step "Separate npm library packaging from the webpack application tutorial, move the existing pages under npm-browser-packages and link the new walkthrough from the book." {
+    file "README.md" changed
+    file "docs/public/custom.css" changed
+    file "docs/src/SUMMARY.md" changed
+    add file "docs/src/tutorials/hybrid-applications-with-webpack/getting-started.md"
+    add file "docs/src/tutorials/hybrid-applications-with-webpack/index.md"
+    add file "docs/src/tutorials/hybrid-applications-with-webpack/using-your-library.md"
+    add file "docs/src/tutorials/index.md"
+    add file "docs/src/tutorials/npm-browser-packages/building-your-package.md"
+    file "docs/src/tutorial/getting-started.md" => "docs/src/tutorials/npm-browser-packages/getting-started.md"
+    file "docs/src/tutorial/index.md" => "docs/src/tutorials/npm-browser-packages/index.md" changed
+    file "docs/src/tutorial/packaging-and-publishing.md" => "docs/src/tutorials/npm-browser-packages/packaging-and-publishing.md"
+    file "docs/src/project-setup/index.md" => "docs/src/tutorials/npm-browser-packages/project-setup/index.md"
+    file "docs/src/project-setup/manual-setup.md" => "docs/src/tutorials/npm-browser-packages/project-setup/manual-setup.md"
+    file "docs/src/project-setup/using-a-template.md" => "docs/src/tutorials/npm-browser-packages/project-setup/using-a-template.md"
+    file "docs/src/tutorial/template-deep-dive.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive.md"
+    add file "docs/src/tutorials/npm-browser-packages/template-deep-dive/building-your-project.md"
+    file "docs/src/tutorial/template-deep-dive/cargo-toml.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md" changed
+    file "docs/src/tutorial/template-deep-dive/index.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/index.md"
+    file "docs/src/tutorial/template-deep-dive/src-lib-rs.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md" changed
+    file "docs/src/tutorial/template-deep-dive/src-utils-rs.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-utils-rs.md"
+    file "docs/src/tutorial/template-deep-dive/wee_alloc.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md" changed
+    file "docs/src/tutorial/using-your-library.md" => "docs/src/tutorials/npm-browser-packages/using-your-library.md"
+    add file "docs/src/tutorials/standalone-wasm-binaries/index.md"
+}

@@ -1,0 +1,9 @@
+step "Expose raw-entry builders through the opt-in RawEntryApiV1 trait so callers can supply hashes and key comparisons for occupied or vacant entries." {
+    file "src/map.rs" {
+        add { pub use self::core::raw_entry_v1::{self, RawEntryApiV1}; }
+    }
+    file "src/map/core.rs" {
+        add mod raw_entry_v1
+    }
+    add file "src/map/core/raw_entry_v1.rs"
+}

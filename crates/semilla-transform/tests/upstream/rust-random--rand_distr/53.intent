@@ -1,0 +1,6 @@
+step "Add a fuzz target that constructs distributions from generated parameters and samples successful constructions." {
+    file "CHANGELOG.md" changed
+    add file "fuzz/.gitignore"
+    add file "fuzz/Cargo.toml"
+    add file "fuzz/fuzz_targets/parameter.rs"
+}

@@ -1,5 +1,0 @@
-step "Return None when a Basic credential value is too short to slice past the scheme prefix." {
-    file "src/common/authorization.rs" {
-        replace { &value.as_bytes()["Basic ".len()..] } => { value.as_bytes().get("Basic ".len()..)? }
-    }
-}

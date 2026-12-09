@@ -1,5 +1,0 @@
-step "Document that an empty array has no offset when converted into its raw vector." {
-    file "src/impl_owned_array.rs" {
-        text "(or 0 if the array is empty)" => "(or None if the array is empty)"
-    }
-}

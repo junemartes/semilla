@@ -1,3 +1,0 @@
-step "Add one always-run status job that checks every required CI result and fails when any dependency did not succeed." {
-    file ".github/workflows/main.yml" changed
-}

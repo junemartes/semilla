@@ -1,0 +1,25 @@
+step "Demonstrate SQLite queries and pooling with SQLx and entity persistence with SeaORM in standalone recipe crates." {
+    file "Cargo.toml" changed "exclude = [\"crates/web_leptos\", \"crates/web_leptos_hydrate\", \"crates/wasm_component_guest\", \"crates/wasm_component_host\"]\n" => "exclude = [\"crates/database/sea_orm\", \"crates/database/sqlx\", \"crates/web_leptos\", \"crates/web_leptos_hydrate\", \"crates/wasm_component_guest\", \"crates/wasm_component_host\"]\n"
+    file "build.rs" {
+        add { "./src/database/sqlx/" }
+        add { "./src/database/sea_orm/" }
+    }
+    file "ci/dictionary.txt" changed "SQLite\nStatusCode\n" => "SQLite\nSQLx\nsqlx\nStatusCode\n"
+    add file "crates/database/sea_orm/Cargo.toml"
+    add file "crates/database/sea_orm/src/bin/simple_orm_pattern.rs"
+    add file "crates/database/sqlx/Cargo.toml"
+    add file "crates/database/sqlx/src/bin/query_macros.rs"
+    add file "crates/database/sqlx/src/bin/sqlite_pool.rs"
+    add file "crates/database/sqlx/src/bin/transactions.rs"
+    add file "crates/database/sqlx/src/bin/typed_rows.rs"
+    file "src/SUMMARY.md" changed "  - [Postgres](database/postgres.md)\n- [Date and Time](datetime.md)\n" => "  - [Postgres](database/postgres.md)\n  - [SQLx](database/sqlx.md)\n  - [Sea ORM](database/sea_orm.md)\n- [Date and Time](datetime.md)\n"
+    file "src/database.md" changed
+    add file "src/database/sea_orm.md"
+    add file "src/database/sea_orm/simple_orm_pattern.md"
+    add file "src/database/sqlx.md"
+    add file "src/database/sqlx/postgres_pool_typed_rows.md"
+    add file "src/database/sqlx/query_macros.md"
+    add file "src/database/sqlx/sqlite_pool.md"
+    add file "src/database/sqlx/transactions.md"
+    file "src/links.md" changed
+}

@@ -1,6 +1,0 @@
-step "Check that version requirements with build metadata parse under all seven comparison operators." {
-    file "src/version_req.rs" { in mod test {
-        in use super::VersionReq { add { Op } after { VersionReq } }
-        add fn test_parse_metadata_see_issue_88_see_issue_88
-    } }
-}

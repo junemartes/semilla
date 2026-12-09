@@ -1,0 +1,9 @@
+step "Forward AsLockedWrite through mutable references and boxes, and allow dynamically dispatched writers with Send or Send plus Sync." {
+    file "crates/anstream/src/stream.rs" {
+        add impl { AsLockedWrite for &mut T }
+        add impl { AsLockedWrite for Box<T> }
+        add impl { AsLockedWrite for dyn std::io::Write + Send }
+        add impl { AsLockedWrite for dyn std::io::Write + Send + Sync }
+        add mod tests
+    }
+}

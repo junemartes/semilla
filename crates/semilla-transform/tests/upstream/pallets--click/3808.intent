@@ -1,0 +1,8 @@
+step "Document type inference from defaults and test how set and frozenset defaults behave in option parsing and help output." {
+    file "CHANGES.md" changed "  exits with the intended code; only the message may be lost. {issue}`3802`\n\n" => "  exits with the intended code; only the message may be lost. {issue}`3802`\n- Document which types are inferred from `default`, and what an unrecognized\n  `type` callable does to a command-line value. {issue}`3036` {pr}`3808`\n\n"
+    file "docs/arguments.md" changed "If no type is provided, the type of the default value is used. If no\ndefault value is provided, the type is assumed to be {data}`STRING`.\n" => "If no type is provided, the type of the default value is used if it is\nrecognized, otherwise {data}`STRING` is used. If no default value is\nprovided, the type is assumed to be {data}`STRING`. See\n{ref}`type-inference` for the types that are recognized.\n"
+    file "docs/parameter-types.md" changed
+    file "tests/test_defaults.py" changed "        ({\"key\": False}, \"key\", False),\n    ],\n" => "        ({\"key\": False}, \"key\", False),\n        # Falsy containers are returned as-is too.\n        ({\"key\": set()}, \"key\", set()),\n        ({\"key\": frozenset()}, \"key\", frozenset()),\n        ({\"key\": {}}, \"key\", {}),\n    ],\n"
+    file "tests/test_options.py" changed
+    file "tests/test_types.py" changed
+}

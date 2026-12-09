@@ -1,0 +1,5 @@
+step "Replace examples of Unique with NonNull and ownership markers when explaining destructors and Vec storage." {
+    file "src/destructors.md" changed
+    file "src/phantom-data.md" changed
+    file "src/vec/vec-layout.md" changed
+}

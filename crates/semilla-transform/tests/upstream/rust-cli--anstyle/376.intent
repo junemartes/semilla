@@ -1,3 +1,0 @@
-step "Drop the no-std keyword because the terminal query crate reads environment variables through std." {
-    file "crates/anstyle-query/Cargo.toml" changed key "package.keywords"
-}

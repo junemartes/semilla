@@ -1,3 +1,0 @@
-step "Dry-run publication of both lalrpop-util and lalrpop in CI." {
-    file ".github/workflows/test.yaml" changed "        run: rm Cargo.lock && cargo +nightly build -Zdirect-minimal-versions\n  feature_powerset:\n" => "        run: rm Cargo.lock && cargo +nightly build -Zdirect-minimal-versions\n  publish_dry_run:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Dry run lalrpop-util (cargo publish)\n        run: cargo publish --dry-run -p lalrpop-util\n      - name: Dry run lalrpop (cargo publish)\n        run: cargo publish --dry-run -p lalrpop\n\n  feature_powerset:\n"
-}

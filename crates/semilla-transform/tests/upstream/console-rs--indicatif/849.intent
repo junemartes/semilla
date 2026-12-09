@@ -1,0 +1,8 @@
+step "Count bytes as read_exact consumes them, including bytes read before an error or early EOF, and retry interrupted reads." {
+    file "src/iter.rs" {
+        in impl { io::Read for ProgressBarIter<R> } { remove fn read_exact }
+        in mod test { add fn read_exact_counts_bytes_before_unexpected_eof }
+        in mod test { add fn read_exact_counts_bytes_before_read_error }
+        in mod test { add fn read_exact_retries_interrupted_and_accepts_empty_buffers }
+    }
+}

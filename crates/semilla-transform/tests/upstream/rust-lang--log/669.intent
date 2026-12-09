@@ -1,8 +1,0 @@
-step "List spdlog-rs in the crate documentation and link to its API." {
-    file "src/lib.rs" {
-        add { //!     * [spdlog-rs]
- }
-        add { //! [spdlog-rs]: https://docs.rs/spdlog-rs/*/spdlog/
- }
-    }
-}

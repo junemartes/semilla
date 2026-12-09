@@ -1,0 +1,8 @@
+step "Add an adapter crate for converting anstyle style descriptions to ansi_term for rendering." {
+    add file "crates/ansi-term/CHANGELOG.md"
+    add file "crates/ansi-term/Cargo.toml"
+    add file "crates/ansi-term/LICENSE-APACHE"
+    add file "crates/ansi-term/LICENSE-MIT"
+    add file "crates/ansi-term/README.md"
+    add file "crates/ansi-term/src/lib.rs"
+}

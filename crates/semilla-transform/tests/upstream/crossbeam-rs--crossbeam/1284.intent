@@ -1,9 +1,0 @@
-step "Extend the documented minimum support window for stable Rust releases from six months to one year across all Crossbeam crates." {
-    file "README.md" changed "at least six months" => "at least one year"
-    file "crossbeam-channel/README.md" changed "at least six months" => "at least one year"
-    file "crossbeam-deque/README.md" changed "at least six months" => "at least one year"
-    file "crossbeam-epoch/README.md" changed "at least six months" => "at least one year"
-    file "crossbeam-queue/README.md" changed "at least six months" => "at least one year"
-    file "crossbeam-skiplist/README.md" changed "at least six months" => "at least one year"
-    file "crossbeam-utils/README.md" changed "at least six months" => "at least one year"
-}

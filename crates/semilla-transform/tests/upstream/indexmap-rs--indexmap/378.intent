@@ -1,6 +1,0 @@
-step "Use the term indices consistently when describing the effective positions in a Keys iterator." {
-    file "src/map/iter.rs" {
-        text "effective indexes" => "effective indices"
-        text "indexes will be interpreted" => "indices will be interpreted"
-    }
-}

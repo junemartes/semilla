@@ -1,9 +1,0 @@
-step "List log-to-defmt in both guides for readers who want to route log events to defmt." {
-    file "README.md" changed "    * [`db_logger`](https://docs.rs/db_logger/*/db_logger/)\n* For WebAssembly binaries:\n" => "    * [`db_logger`](https://docs.rs/db_logger/*/db_logger/)\n    * [`log-to-defmt`](https://docs.rs/log-to-defmt/*/log_to_defmt/)\n* For WebAssembly binaries:\n"
-    file "src/lib.rs" {
-        add { //!     * [log-to-defmt]
- }
-        add { //! [log-to-defmt]: https://docs.rs/log-to-defmt/*/log_to_defmt/
- }
-    }
-}

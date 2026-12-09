@@ -1,0 +1,12 @@
+step "Add a randomized treap supporting insertion, removal, lookup and ordered iteration, and link it from the README." {
+    file "README.md" changed "- [x] [Union-find](./src/data_structures/union_find.rs)\n\n" => "- [x] [Union-find](./src/data_structures/union_find.rs)\n- [x] [Treap](./src/data_structures/treap.rs)\n\n"
+    file "src/data_structures/mod.rs" {
+        add { mod treap; }
+        add { pub use self::treap::Treap; }
+    }
+    add file "src/data_structures/treap.rs"
+}
+
+step "Refresh the algorithm directory across categories, including the new treap and previously unlisted algorithms." {
+    file "DIRECTORY.md" changed
+}

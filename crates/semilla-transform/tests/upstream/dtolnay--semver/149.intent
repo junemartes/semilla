@@ -1,5 +1,0 @@
-step "Give rustdoc the docs.rs root URL for links into semver's documentation." {
-    file "src/lib.rs" {
-        add { html_root_url = "https://docs.rs/semver" } after { html_favicon_url = "https://www.rust-lang.org/favicon.ico" }
-    }
-}

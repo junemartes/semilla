@@ -1,3 +1,0 @@
-step "Build the C++ compiler configuration from the user's C++ overrides so independent C settings cannot replace them." {
-    file "src/lib.rs" { in let mut cxx_cfg { replace { self.c_cfg } => { self.cxx_cfg } } }
-}

@@ -1,8 +1,0 @@
-step "Count contiguous subarrays whose sum equals the target, including ones with negative values." {
-    file "DIRECTORY.md" changed "      * [Steinhaus Johnson Trotter](https://github.com/TheAlgorithms/Rust/blob/master/src/general/permutations/steinhaus_johnson_trotter.rs)\n    * [Two Sum](https://github.com/TheAlgorithms/Rust/blob/master/src/general/two_sum.rs)\n" => "      * [Steinhaus Johnson Trotter](https://github.com/TheAlgorithms/Rust/blob/master/src/general/permutations/steinhaus_johnson_trotter.rs)\n    * [Subarray Sum Equals K](https://github.com/TheAlgorithms/Rust/blob/master/src/general/subarray_sum_equals_k.rs)\n    * [Two Sum](https://github.com/TheAlgorithms/Rust/blob/master/src/general/two_sum.rs)\n"
-    file "src/general/mod.rs" {
-        add { mod subarray_sum_equals_k; }
-        add { pub use self::subarray_sum_equals_k::subarray_sum_equals_k; }
-    }
-    add file "src/general/subarray_sum_equals_k.rs"
-}

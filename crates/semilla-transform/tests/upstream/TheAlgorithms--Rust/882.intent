@@ -1,8 +1,0 @@
-step "Count the positive integers coprime to a given integer using Euler's totient function." {
-    file "DIRECTORY.md" changed "    * [Compute Totient](https://github.com/TheAlgorithms/Rust/blob/master/src/number_theory/compute_totient.rs)\n    * [Kth Factor](https://github.com/TheAlgorithms/Rust/blob/master/src/number_theory/kth_factor.rs)\n" => "    * [Compute Totient](https://github.com/TheAlgorithms/Rust/blob/master/src/number_theory/compute_totient.rs)\n    * [Euler Totient](https://github.com/TheAlgorithms/Rust/blob/master/src/number_theory/euler_totient.rs)\n    * [Kth Factor](https://github.com/TheAlgorithms/Rust/blob/master/src/number_theory/kth_factor.rs)\n"
-    add file "src/number_theory/euler_totient.rs"
-    file "src/number_theory/mod.rs" {
-        add { mod euler_totient; }
-        add { pub use self::euler_totient::euler_totient; }
-    }
-}

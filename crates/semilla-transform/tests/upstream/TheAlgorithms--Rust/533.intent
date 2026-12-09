@@ -1,0 +1,7 @@
+step "Traverse a directed adjacency list to return a vertex sequence using every edge exactly once, or None when no Eulerian path exists." {
+    add file "src/graph/eulerian_path.rs"
+    file "src/graph/mod.rs" {
+        add { mod eulerian_path; }
+        add { pub use self::eulerian_path::EulerianPath; }
+    }
+}

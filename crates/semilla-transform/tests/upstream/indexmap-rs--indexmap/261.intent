@@ -1,0 +1,22 @@
+step "Construct empty map and set iterators with Default and test their size and iteration behavior." {
+    file "src/map/iter.rs" {
+        add impl { Default for Iter<'_, K, V> }
+        add impl { Default for IterMut<'_, K, V> }
+        add impl { Default for IntoIter<K, V> }
+        add impl { Default for Keys<'_, K, V> }
+        add impl { Default for IntoKeys<K, V> }
+        add impl { Default for Values<'_, K, V> }
+        add impl { Default for ValuesMut<'_, K, V> }
+        add impl { Default for IntoValues<K, V> }
+    }
+    file "src/map/tests.rs" {
+        add fn iter_default
+    }
+    file "src/set/iter.rs" {
+        add impl { Default for Iter<'_, T> }
+        add impl { Default for IntoIter<T> }
+    }
+    file "src/set/tests.rs" {
+        add fn iter_default
+    }
+}

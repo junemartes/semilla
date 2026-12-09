@@ -1,5 +1,0 @@
-step "List the width-one Kirat Rai canonical equivalences as their own rule in the width specification." {
-    file "src/lib.rs" {
-        doc file "src/lib.rs"
-    }
-}

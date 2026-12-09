@@ -1,5 +1,0 @@
-step "Expose whether an ETag is weak by forwarding to its underlying entity tag." {
-    file "src/common/etag.rs" {
-        add fn is_weak
-    }
-}

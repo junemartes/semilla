@@ -1,0 +1,4 @@
+step "Demonstrate how to parse help-menu text into named parts using a derive example and its grammar file." {
+    add file "derive/examples/help-menu.pest"
+    add file "derive/examples/help-menu.rs"
+}

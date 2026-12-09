@@ -1,5 +1,0 @@
-step "Clone the compiler configuration when constructing both ordered-set and map parsers." {
-    file "phf_macros/src/lib.rs" {
-        rewrite { cx.cfg() } => { cx.cfg().clone() }
-    }
-}

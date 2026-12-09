@@ -1,0 +1,3 @@
+step "Show learners how to inspect values with println! and use dbg! inside a larger Rust expression when diagnosing a failing exercise test." {
+    add file "exercises/shared/.docs/debug.md"
+}

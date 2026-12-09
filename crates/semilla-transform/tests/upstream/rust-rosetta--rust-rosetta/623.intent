@@ -1,0 +1,5 @@
+step "Append timestamped notes from command-line arguments and show the saved notes when called without arguments." {
+    file "Cargo.toml" changed "    \"tasks/system-time\",\n\n" => "    \"tasks/system-time\",\n    \n    # https://rosettacode.org/wiki/Take_notes_on_the_command_line\n    \"tasks/take-notes-on-the-command-line\",\n\n"
+    add file "tasks/take-notes-on-the-command-line/Cargo.toml"
+    add file "tasks/take-notes-on-the-command-line/src/main.rs"
+}

@@ -1,0 +1,13 @@
+step "Move the web scraping and paginated request examples into a shared, testable crate and include its code in the recipes." {
+    add file "crates/web/Cargo.toml"
+    add file "crates/web/README.md"
+    add file "crates/web/src/broken.rs"
+    add file "crates/web/src/lib.rs"
+    add file "crates/web/src/links.rs"
+    add file "crates/web/src/paginated.rs"
+    add file "crates/web/src/wiki.rs"
+    file "src/web/clients/api/paginated.md" changed
+    file "src/web/scraping/broken.md" changed
+    file "src/web/scraping/extract-links.md" changed
+    file "src/web/scraping/unique.md" changed
+}

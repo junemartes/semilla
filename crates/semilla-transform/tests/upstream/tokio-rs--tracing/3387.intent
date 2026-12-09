@@ -1,5 +1,0 @@
-step "Show Visit implementations accepting a borrowed Debug trait object in record_debug." {
-    file "tracing-core/src/field.rs" {
-        text "_value: &fmt::Debug" => "_value: &dyn fmt::Debug"
-    }
-}

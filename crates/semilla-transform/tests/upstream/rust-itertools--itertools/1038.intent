@@ -1,0 +1,70 @@
+step "Expose Debug output for the public grouping, chunking and coalescing adaptors and enable the lint for missing Debug implementations." {
+    file "src/adaptors/coalesce.rs" {
+        add { #[derive(Debug)] }
+    }
+    file "src/groupbylazy.rs" {
+        add { use std::fmt::Debug; }
+        add { impl<K, I, F> Debug for GroupInner<K, I, F>
+where
+    K: Debug,
+    I: Iterator + Debug,
+    I::Item: Debug,
+{
+    debug_fmt_fields!(
+        GroupInner,
+        // key, omitted because functions are almost never Debug
+        iter,
+        current_key,
+        current_elt,
+        done,
+        top_group,
+        oldest_buffered_group,
+        bottom_group,
+        buffer,
+        dropped_group
+    );
+} }
+        add { impl<K, I, F> Debug for ChunkBy<K, I, F>
+where
+    K: Debug,
+    I: Iterator + Debug,
+    I::Item: Debug,
+{
+    debug_fmt_fields!(ChunkBy, inner, index);
+} }
+        add { impl<'a, K, I, F> Debug for Groups<'a, K, I, F>
+where
+    K: Debug,
+    I: Iterator + Debug,
+    I::Item: Debug,
+{
+    debug_fmt_fields!(Groups, parent);
+} }
+        add { impl<'a, K, I, F> Debug for Group<'a, K, I, F>
+where
+    K: Debug,
+    I: Iterator + Debug,
+    I::Item: Debug,
+{
+    debug_fmt_fields!(Group, parent, index, first);
+} }
+        add { impl<I> Debug for IntoChunks<I>
+where
+    I: Iterator + Debug,
+    I::Item: Debug,
+{
+    debug_fmt_fields!(IntoChunks, inner, index);
+} }
+        add { impl<'a, I> Debug for Chunks<'a, I>
+where
+    I: Iterator + Debug,
+    I::Item: Debug,
+{
+    debug_fmt_fields!(Chunks, parent);
+} }
+        add { #[derive(Debug)] }
+    }
+    file "src/lib.rs" {
+        add { #![warn(missing_debug_implementations)] }
+    }
+}

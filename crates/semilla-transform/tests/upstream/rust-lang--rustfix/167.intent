@@ -1,0 +1,9 @@
+step "Interpret compiler highlight positions as character offsets when splitting snippets so identifiers containing multibyte UTF-8 characters are handled correctly." {
+    file "src/lib.rs" {
+        replace fn parse_snippet
+    }
+    add file "tests/edge-cases/utf8_idents.recorded.json"
+    file "tests/edge_cases.rs" {
+        add fn utf8_identifiers_test
+    }
+}

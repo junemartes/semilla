@@ -1,3 +1,0 @@
-step "Document that replacing the tempdir development dependency with tempfile waits for a minimum compiler bump." {
-    file "Cargo.toml" changed "[dev-dependencies]\ntempdir = \"0.3\"\n" => "[dev-dependencies]\n# FIXME: Replace it with `tempfile` once we bump up MSRV.\ntempdir = \"0.3\"\n"
-}

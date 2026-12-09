@@ -1,5 +1,0 @@
-step "Describe the default component parts when constructing a Response." {
-    file "src/response.rs" {
-        text "component ports" => "component parts"
-    }
-}

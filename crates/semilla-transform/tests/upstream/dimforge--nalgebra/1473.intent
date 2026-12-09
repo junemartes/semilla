@@ -1,5 +1,0 @@
-step "Define strides as storage offsets for one row or column of movement." {
-    file "src/base/storage.rs" {
-        text "The spacing between consecutive row elements and consecutive column elements." => "The relative offset in the underlying storage corresponding to a change in position by one row or column respectively."
-    }
-}

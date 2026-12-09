@@ -1,0 +1,8 @@
+step "Reject a non-raw lifetime followed immediately by a reserved prefix separator, and exercise accepted and rejected lifetime forms in the token parser." {
+    file "src/parse.rs" {
+        replace fn punct
+    }
+    file "tests/test.rs" {
+        add fn lifetimes
+    }
+}

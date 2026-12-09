@@ -1,5 +1,0 @@
-step "Write a wildcard .gitignore inside the generated package directory so Git ignores its contents." {
-    file "src/command/utils.rs" {
-        add { fs::write(out_dir.join(".gitignore"), "*")?; }
-    }
-}

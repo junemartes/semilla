@@ -1,8 +1,0 @@
-step "Convert byte-valued RGB components into integer CMYK percentages, with black represented as 100 percent K and zero for the other channels." {
-    file "DIRECTORY.md" changed "    * [Octal To Decimal](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/octal_to_decimal.rs)\n  * Data Structures\n" => "    * [Octal To Decimal](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/octal_to_decimal.rs)\n    * [RGB to CMYK](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/rgb_cmyk_conversion.rs)\n  * Data Structures\n"
-    file "src/conversions/mod.rs" {
-        add { mod rgb_cmyk_conversion; }
-        add { pub use self::rgb_cmyk_conversion::rgb_to_cmyk; }
-    }
-    add file "src/conversions/rgb_cmyk_conversion.rs"
-}

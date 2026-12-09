@@ -1,0 +1,6 @@
+step "Borrow two slab slots mutably, returning None for absent keys and panicking on equal keys, and expose an unchecked form for valid distinct keys." {
+    file "src/lib.rs" {
+        in impl { Slab<T> } { add fn get2_mut }
+        in impl { Slab<T> } { add fn get2_unchecked_mut }
+    }
+}

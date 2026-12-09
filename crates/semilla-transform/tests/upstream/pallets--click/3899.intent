@@ -1,0 +1,3 @@
+step "Exercise style removal across combinations of ANSI attributes and verify that styling can be stripped from an exception message." {
+    file "tests/test_utils/test_style.py" changed
+}

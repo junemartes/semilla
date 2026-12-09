@@ -1,0 +1,22 @@
+step "Sort ordered maps and sets using a derived key, with stable and unstable forms for sequential and parallel sorting." {
+    file "src/map.rs" {
+        in impl { IndexMap<K, V, S> } { add fn sort_by_key }
+        in impl { IndexMap<K, V, S> } { add fn sort_unstable_by_key }
+    }
+    file "src/rayon/map.rs" {
+        in impl { IndexMap<K, V, S> } { add fn par_sort_by_key }
+        in impl { IndexMap<K, V, S> } { add fn par_sort_unstable_by_key }
+    }
+    file "src/rayon/set.rs" {
+        in impl { IndexSet<T, S> } { add fn par_sort_by_key }
+        in impl { IndexSet<T, S> } { add fn par_sort_unstable_by_key }
+    }
+    file "src/set.rs" {
+        in impl { IndexSet<T, S> } { add fn sort_by_key }
+        in impl { IndexSet<T, S> } { add fn sort_unstable_by_key }
+    }
+    file "src/set/tests.rs" {
+        add fn sort_by_key
+        add fn sort_unstable_by_key
+    }
+}

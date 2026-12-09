@@ -1,0 +1,4 @@
+step "Walk through an arithmetic interpreter that translates an infix expression by parsing the terminals of its grammar." {
+    file "SUMMARY.md" changed "  - [Fold](./patterns/fold.md)\n  - [Newtype](./patterns/newtype.md)\n" => "  - [Fold](./patterns/fold.md)\n  - [Interpreter](./patterns/interpreter.md)\n  - [Newtype](./patterns/newtype.md)\n"
+    add file "patterns/interpreter.md"
+}

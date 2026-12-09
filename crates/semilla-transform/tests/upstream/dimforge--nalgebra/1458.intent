@@ -1,5 +1,0 @@
-step "Describe fill_upper_triangle as setting entries in the upper triangle." {
-    file "src/base/edition.rs" {
-        doc fn fill_upper_triangle
-    }
-}

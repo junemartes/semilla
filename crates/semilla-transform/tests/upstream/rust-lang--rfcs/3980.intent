@@ -1,0 +1,3 @@
+step "Specify an extern custom ABI for naked functions whose calling convention Rust cannot express, including declaration restrictions and how assembly can reference them." {
+    add file "text/3980-extern-custom.md"
+}

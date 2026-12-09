@@ -1,0 +1,8 @@
+step "Add a cargo xtask entry point that runs the workspace, lint, documentation and frontend checks and document how to invoke them." {
+    add file ".cargo/config.toml"
+    file "CONTRIBUTING.md" changed
+    file "Cargo.lock" changed "[[package]]\nname = \"zerocopy\"\n" => "[[package]]\nname = \"xtask\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"zerocopy\"\n"
+    add file "crates/xtask/Cargo.toml"
+    add file "crates/xtask/README.md"
+    add file "crates/xtask/src/main.rs"
+}

@@ -1,0 +1,5 @@
+step "Introduce asynchronous reads and writes and show when blocking and CPU-intensive work must yield or leave the executor." {
+    file "src/navigation/index.md" changed
+    file "src/navigation/topics.md" changed
+    file "src/part-guide/io.md" changed
+}

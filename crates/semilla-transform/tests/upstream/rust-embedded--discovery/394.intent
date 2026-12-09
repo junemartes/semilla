@@ -1,0 +1,4 @@
+step "Rewrite the micro:bit troubleshooting appendix for cargo-embed, removing obsolete OpenOCD remedies and updating the GDB setup instructions." {
+    file "src/appendix/1-general-troubleshooting/README.md" changed
+    file "src/appendix/2-how-to-use-gdb/README.md" changed
+}

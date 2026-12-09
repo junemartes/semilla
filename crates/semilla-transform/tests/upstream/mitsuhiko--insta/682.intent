@@ -1,5 +1,0 @@
-step "Correct the crate guide's description of running tests without writing any new snapshots." {
-    file "insta/src/lib.rs" {
-        text "not write and new" => "not write any new"
-    }
-}

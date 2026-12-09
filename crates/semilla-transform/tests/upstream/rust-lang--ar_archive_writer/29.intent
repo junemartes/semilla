@@ -1,3 +1,0 @@
-step "Limit the manifest's package include list to source, tests, license, and README." {
-    file "Cargo.toml" changed "repository = \"https://github.com/rust-lang/ar_archive_writer\"\n\n" => "repository = \"https://github.com/rust-lang/ar_archive_writer\"\ninclude = [\"/src\", \"/LICENSE.txt\", \"/Readme.md\", \"/tests\"]\n\n"
-}

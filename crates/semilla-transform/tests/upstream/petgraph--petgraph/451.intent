@@ -1,0 +1,4 @@
+step "Move the project changelog into a dedicated releases file and document the changes for 0.6." {
+    file "README.rst" changed
+    add file "RELEASES.rst"
+}

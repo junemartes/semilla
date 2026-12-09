@@ -1,8 +1,0 @@
-step "Use frequency-weighted search costs to choose the cheapest root of each key interval and return zero for an empty frequency list." {
-    file "DIRECTORY.md" changed "    * [Minimum Cost Path](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/minimum_cost_path.rs)\n    * [Rod Cutting](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/rod_cutting.rs)\n" => "    * [Minimum Cost Path](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/minimum_cost_path.rs)\n    * [Optimal Binary Seacrh Tree](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/optimal_bst.rs)\n    * [Rod Cutting](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/rod_cutting.rs)\n"
-    file "src/dynamic_programming/mod.rs" {
-        add { mod optimal_bst; }
-        add { pub use self::optimal_bst::optimal_search_tree; }
-    }
-    add file "src/dynamic_programming/optimal_bst.rs"
-}

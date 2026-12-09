@@ -1,0 +1,3 @@
+step "Explain how non_exhaustive and private fields allow published structs and enums to evolve without callers depending on every member." {
+    file "idioms/priv-extend.md" changed
+}

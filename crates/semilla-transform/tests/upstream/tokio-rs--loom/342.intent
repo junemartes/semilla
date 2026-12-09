@@ -1,5 +1,0 @@
-step "Allow a blocked thread to retain its location even when no code reads the field." {
-    file "src/rt/thread.rs" {
-        replace { Blocked(Location) } => { Blocked(#[allow(dead_code)] Location) }
-    }
-}

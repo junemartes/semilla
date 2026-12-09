@@ -1,5 +1,0 @@
-step "Re-export HeaderName next to HeaderMap and HeaderValue at the crate root." {
-    file "src/lib.rs" {
-        replace { HeaderMap, HeaderValue } => { HeaderMap, HeaderName, HeaderValue }
-    }
-}

@@ -1,3 +1,0 @@
-step "Pass only the definition-link flag to rustdoc because docs.rs supplies its own cfg." {
-    file "Cargo.toml" changed key "package.metadata.docs.rs.rustdoc-args"
-}

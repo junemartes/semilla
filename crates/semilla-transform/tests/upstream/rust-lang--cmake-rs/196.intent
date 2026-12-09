@@ -1,3 +1,0 @@
-step "Raise the cc dependency requirement from 1.0.72 to 1.0.83." {
-    file "Cargo.toml" changed key "dependencies.cc"
-}

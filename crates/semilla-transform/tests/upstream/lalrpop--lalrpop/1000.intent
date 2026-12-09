@@ -1,0 +1,5 @@
+step "Demonstrate how to turn custom lexer failures into tokens so parser-level error recovery can continue." {
+    file "doc/src/SUMMARY.md" changed "   - [Using an external library](lexer_tutorial/005_external_lib.md)\n- [Advanced setup](advanced_setup.md)\n" => "   - [Using an external library](lexer_tutorial/005_external_lib.md)\n   - [Error recovery with custom lexer](lexer_tutorial/006_error_recovery_custom_lexer.md)\n- [Advanced setup](advanced_setup.md)\n"
+    add file "doc/src/lexer_tutorial/006_error_recovery_custom_lexer.md"
+    file "doc/src/tutorial/008_error_recovery.md" changed
+}

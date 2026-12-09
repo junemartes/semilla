@@ -1,6 +1,0 @@
-step "Add Arc::pin to allocate a modeled Arc and wrap it with unchecked Pin construction, relying on the allocation’s stable address." {
-    file "src/sync/arc.rs" {
-        add { use std::pin::Pin; }
-        add fn pin
-    }
-}

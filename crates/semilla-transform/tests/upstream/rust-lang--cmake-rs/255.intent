@@ -1,4 +1,0 @@
-step "Select CMake's Visual Studio 18 2026 generator when cc identifies Vs18 and require a cc version that provides it." {
-    file "Cargo.toml" changed key "dependencies.cc"
-    file "src/lib.rs" { add { Ok(VsVers::Vs18) => "Visual Studio 18 2026" } }
-}

@@ -1,3 +1,0 @@
-step "Build and run the CodSpeed benchmark package from the workspace in CI." {
-    file ".github/workflows/codspeed.yml" changed "        working-directory: ./benchmarks\n        run: cargo codspeed build\n\n      - name: Run the benchmarks\n        uses: CodSpeedHQ/action@v2\n        with:\n          working-directory: ./benchmarks\n          run: cargo codspeed run\n" => "        run: cargo codspeed build -p benchmarks\n\n      - name: Run the benchmarks\n        uses: CodSpeedHQ/action@v2\n        with:\n          run: cargo codspeed run -p benchmarks\n"
-}

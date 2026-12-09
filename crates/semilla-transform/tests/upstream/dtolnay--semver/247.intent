@@ -1,0 +1,10 @@
+step "Accept lowercase and uppercase x as wildcard components in version requirements alongside the asterisk spelling." {
+    file "src/parse.rs" {
+        in impl { FromStr for VersionReq } { replace fn from_str }
+        add fn wildcard
+        replace fn comparator
+    }
+    file "tests/test_version_req.rs" {
+        replace fn test_wildcard
+    }
+}

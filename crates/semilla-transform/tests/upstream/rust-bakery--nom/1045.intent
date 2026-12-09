@@ -1,0 +1,5 @@
+step "Provide a parser that fills the caller's buffer by repeatedly parsing one value per slot." {
+    file "src/multi/mod.rs" {
+        add fn fill
+    }
+}

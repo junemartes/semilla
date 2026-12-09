@@ -1,0 +1,14 @@
+step "Insert into a map or set ordered by a caller's comparator or derived key and report the entry's index and whether the insertion replaced an existing value." {
+    file "src/map.rs" {
+        in impl { IndexMap<K, V, S> } { add fn insert_sorted_by }
+        in impl { IndexMap<K, V, S> } { add fn insert_sorted_by_key }
+    }
+    file "src/map/tests.rs" {
+        add fn insert_sorted_by_key
+        add fn insert_sorted_by
+    }
+    file "src/set.rs" {
+        in impl { IndexSet<T, S> } { add fn insert_sorted_by }
+        in impl { IndexSet<T, S> } { add fn insert_sorted_by_key }
+    }
+}

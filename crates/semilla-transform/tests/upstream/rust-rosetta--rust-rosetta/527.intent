@@ -1,0 +1,4 @@
+step "Calculate the mean, variance and standard deviation of samples and display a histogram." {
+    file "Cargo.toml" changed "[[bin]]\n# http://rosettacode.org/wiki/Standard_deviation\n" => "[[bin]]\n# http://rosettacode.org/wiki/Statistics/Basic\nname = \"statistics_basic\"\npath = \"src/statistics_basic.rs\"\n\n[[bin]]\n# http://rosettacode.org/wiki/Standard_deviation\n"
+    add file "src/statistics_basic.rs"
+}

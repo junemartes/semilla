@@ -1,0 +1,7 @@
+step "Construct and enumerate points on finite-field elliptic curves and implement negation, addition and subtraction with tests of the group law." {
+    add file "src/math/elliptic_curve.rs"
+    file "src/math/mod.rs" {
+        add { mod elliptic_curve; }
+        add { pub use self::elliptic_curve::EllipticCurve; }
+    }
+}

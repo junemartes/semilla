@@ -1,0 +1,6 @@
+step "Record Clippy fixes for boolean folds into any and all, and install Clippy from its Git repository for nightly CI." {
+    file ".travis.yml" changed "- if [ $TRAVIS_RUST_VERSION == nightly ]; then cargo install clippy --force ; fi\n" => "- if [ $TRAVIS_RUST_VERSION == nightly ]; then cargo install clippy --git https://github.com/rust-lang-nursery/rust-clippy.git --force; fi\n"
+    add file "tests/fixtures/fold-any.fixed.rs"
+    add file "tests/fixtures/fold-any.json"
+    add file "tests/fixtures/fold-any.rs"
+}

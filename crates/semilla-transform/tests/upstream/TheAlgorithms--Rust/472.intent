@@ -1,0 +1,7 @@
+step "Expose SHA3-224, SHA3-256, SHA3-384 and SHA3-512 over byte slices and compare each digest with known vectors." {
+    file "src/ciphers/mod.rs" {
+        add { mod sha3; }
+        add { pub use self::sha3::{sha3_224, sha3_256, sha3_384, sha3_512}; }
+    }
+    add file "src/ciphers/sha3.rs"
+}

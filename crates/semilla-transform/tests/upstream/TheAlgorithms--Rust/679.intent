@@ -1,8 +1,0 @@
-step "Precompute a sparse table of minima and query a nonempty half-open index range, returning an error for reversed, empty, or out-of-bounds ranges." {
-    file "DIRECTORY.md" changed
-    file "src/data_structures/mod.rs" {
-        add { mod range_minimum_query; }
-        add { pub use self::range_minimum_query::RangeMinimumQuery; }
-    }
-    add file "src/data_structures/range_minimum_query.rs"
-}

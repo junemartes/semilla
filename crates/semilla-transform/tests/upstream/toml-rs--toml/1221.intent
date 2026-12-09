@@ -1,0 +1,15 @@
+step "Update the toml-test dependency and remove the obsolete year-10000 datetime error snapshots from both parsers." {
+    file "Cargo.lock" changed
+    file "crates/toml/Cargo.toml" changed
+    remove file "crates/toml/tests/snapshots/invalid/datetime/y10k.stderr"
+    file "crates/toml_edit/Cargo.toml" changed
+    remove file "crates/toml_edit/tests/snapshots/invalid/datetime/y10k.stderr"
+    remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/inline-table-2-0.stderr"
+    remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/inline-table-3-0.stderr"
+    remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/key-value-pair-1.stderr"
+    remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/keys-2.stderr"
+    remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/string-4-0.stderr"
+    remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/string-7-0.stderr"
+    remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/table-9-0.stderr"
+    remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/table-9-1.stderr"
+}

@@ -1,0 +1,5 @@
+step "Walk readers through the template's lib.rs and utils.rs and bring the Cargo.toml walkthrough in line with the template." {
+    file "docs/src/tutorial/template-deep-dive/cargo-toml.md" changed
+    file "docs/src/tutorial/template-deep-dive/src-lib-rs.md" changed
+    file "docs/src/tutorial/template-deep-dive/src-utils-rs.md" changed
+}

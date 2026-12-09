@@ -1,5 +1,0 @@
-step "Use the macOS product name in the platform note for choosing an ls command." {
-    file "src/main.rs" {
-        text "MacOS, DragonFlyBSD" => "macOS, DragonFlyBSD"
-    }
-}

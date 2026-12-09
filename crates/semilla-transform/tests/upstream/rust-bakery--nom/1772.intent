@@ -1,3 +1,0 @@
-step "Change the recipe's parser return type and trait bounds to use the current Parser associated types." {
-    file "doc/nom_recipes.md" changed ") -> impl FnMut(&'a str) -> IResult<&'a str, O, E>\nwhere\n    F: Parser<&'a str, O, E>,\n" => ") -> impl Parser<&'a str, Output = O, Error = E>\nwhere\n    F: Parser<&'a str, Output = O, Error = E>,\n"
-}

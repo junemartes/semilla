@@ -1,6 +1,0 @@
-step "Expose HTTP and HTTPS as associated Scheme constants backed by their standard protocol variants." {
-    file "src/uri/scheme.rs" {
-        add const HTTP
-        add const HTTPS
-    }
-}

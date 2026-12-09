@@ -1,5 +1,0 @@
-step "Correct the test comment describing the conflict between the result limit and exec." {
-    file "tests/tests.rs" {
-        text "conflic with" => "conflict with"
-    }
-}

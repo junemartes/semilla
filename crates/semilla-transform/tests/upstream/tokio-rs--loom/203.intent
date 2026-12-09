@@ -1,3 +1,0 @@
-step "Move Loom’s generator dependency from the 0.6 series to 0.7." {
-    file "Cargo.toml" changed key "dependencies.generator"
-}

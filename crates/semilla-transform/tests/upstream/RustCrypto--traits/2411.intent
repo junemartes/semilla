@@ -1,0 +1,3 @@
+step "Remove the unused variable-output digest test helper left over from the earlier test reorganization." {
+    remove file "digest/src/dev/variable.rs"
+}

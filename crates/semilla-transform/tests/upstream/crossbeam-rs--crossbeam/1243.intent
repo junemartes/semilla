@@ -1,0 +1,53 @@
+step "Drain values from an exclusively borrowed SegQueue in FIFO order and drop the remaining values if the drain iterator is abandoned." {
+    file "crossbeam-queue/src/seg_queue.rs" {
+        replace { {
+    alloc::Layout,
+    cell::UnsafeCell,
+    fmt,
+    marker::PhantomData,
+    mem::MaybeUninit,
+    panic::{RefUnwindSafe, UnwindSafe},
+    ptr,
+    sync::atomic::{self, AtomicPtr, AtomicUsize, Ordering},
+} } => { {
+    alloc::Layout,
+    cell::UnsafeCell,
+    fmt,
+    marker::PhantomData,
+    mem::MaybeUninit,
+    ops::{RangeFull, RangeTo, RangeToInclusive},
+    panic::{RefUnwindSafe, UnwindSafe},
+    ptr,
+    sync::atomic::{self, AtomicPtr, AtomicUsize, Ordering},
+} }
+        in impl { SegQueue<T> } { add fn drain }
+        add mod sealed
+        add trait DrainRange
+        add impl { DrainRange for RangeFull }
+        add impl { DrainRange for RangeTo<usize> }
+        add impl { DrainRange for RangeToInclusive<usize> }
+        add struct Drain
+        add impl { Iterator for Drain<'_, T> }
+        add impl { ExactSizeIterator for Drain<'_, T> }
+        add impl { Drop for Drain<'_, T> }
+        add impl { fmt::Debug for Drain<'_, T> }
+    }
+    file "crossbeam-queue/tests/seg_queue.rs" {
+        add fn drain_full
+        add fn drain_empty
+        add fn drain_full_drop
+        add fn drain_drops
+        add fn drain_prefix
+        add fn drain_prefix_drop
+        add fn drain_prefix_exact
+        add fn drain_end_exceeds_len
+        add fn drain_empty_range
+        add fn drain_block_boundary
+        add fn drain_prefix_block_boundary
+        add fn drain_then_reuse
+        add fn drain_prefix_then_reuse
+        add fn drain_exact_size
+        add fn drain_inclusive_usize_max
+        add fn drain_mem_forget
+    }
+}

@@ -1,0 +1,3 @@
+step "Separate doc tests from the cross-target test jobs and adjust the CI test invocations." {
+    file ".github/workflows/ci.yml" changed
+}

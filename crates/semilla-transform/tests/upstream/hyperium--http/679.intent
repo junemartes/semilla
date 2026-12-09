@@ -1,5 +1,0 @@
-step "Use the prelude's AsRef when defining HTTP methods by removing the duplicate import." {
-    file "src/method.rs" {
-        remove { use std::convert::AsRef; }
-    }
-}

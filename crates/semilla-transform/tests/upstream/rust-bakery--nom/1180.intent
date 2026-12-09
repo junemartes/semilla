@@ -1,0 +1,5 @@
+step "Document reusable Nom parsers for whitespace, comments, identifiers, strings and integer literals, linking the recipes from both entry guides." {
+    file "doc/home.md" changed "* [How nom's macro combinators work](how_nom_macros_work.md)\n" => "* [How nom's macro combinators work](how_nom_macros_work.md)\n* [Recipes for common nom tasks](nom_recipes.md)\n"
+    file "doc/making_a_new_parser_from_scratch.md" changed
+    add file "doc/nom_recipes.md"
+}

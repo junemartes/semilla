@@ -1,0 +1,3 @@
+step "Run builds and tests across Rust versions in GitHub Actions, with jobs for the minimum supported compiler, benchmarks, documentation, formatting and coverage." {
+    add file ".github/workflows/ci.yml"
+}

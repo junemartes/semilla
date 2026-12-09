@@ -1,0 +1,6 @@
+step "Register a glium example that renders a triangle colored by vertex position, disable its test harness and resolve the graphics dependencies." {
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed
+    file "coverage/Cargo.lock" changed
+    add file "src/opengl.rs"
+}

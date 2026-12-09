@@ -1,0 +1,10 @@
+step "Retain the last requested number of elements of a deque by dropping excess elements from the front." {
+    file "CHANGELOG.md" changed "- Added `resize_with` to `Vec`\n\n" => "- Added `resize_with` to `Vec`\n- Added `retain_back` (aka `truncate_front`) to `Deque`\n\n"
+    file "src/deque.rs" {
+        add fn retain_back
+        add fn retain_back_empty
+        add fn retain_back_contiguous
+        add fn retain_back_non_contiguous
+        add fn retain_back_drop_count
+    }
+}

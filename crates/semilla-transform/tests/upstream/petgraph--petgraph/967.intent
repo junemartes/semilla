@@ -1,3 +1,0 @@
-step "Move the workspace hashbrown requirement from 0.15 to 0.16 with default features disabled." {
-    file "Cargo.toml" changed key "workspace.dependencies.hashbrown.version"
-}

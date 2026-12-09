@@ -1,5 +1,0 @@
-step "Track build.rs by its package-relative name so remapped source paths do not cause repeated builds." {
-file "build.rs" {
-  in fn main { replace { file!() } => { "build.rs" } }
-}
-}

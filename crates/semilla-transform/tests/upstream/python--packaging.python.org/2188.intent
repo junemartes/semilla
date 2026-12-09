@@ -1,0 +1,9 @@
+step "Replace the older setuptools distribution walkthrough with links to maintained instructions and preserve the old page and anchors for existing links." {
+    file "source/guides/creating-command-line-tools.rst" changed
+    file "source/guides/distributing-packages-using-setuptools.rst" changed
+    file "source/guides/dropping-older-python-versions.rst" changed "Proceed as suggested in :ref:`Uploading your Project to PyPI`.\n" => "Proceed as suggested in the :doc:`packaging tutorial </tutorials/packaging-projects>`.\n"
+    file "source/guides/modernize-setup-py-project.rst" changed "* :ref:`distributing-packages`\n" => "* :ref:`pyproject-guide-build-system-table`\n"
+    file "source/guides/section-build-and-publish.rst" changed "   distributing-packages-using-setuptools\n" => ""
+    file "source/overview.rst" changed ":doc:`guides/distributing-packages-using-setuptools`.\n" => ":doc:`tutorials/packaging-projects`.\n"
+    file "source/tutorials/managing-dependencies.rst" changed "the :ref:`tutorial on packaging and distributing packages <distributing-packages>`.\n" => "the :doc:`packaging tutorial <packaging-projects>`.\n"
+}

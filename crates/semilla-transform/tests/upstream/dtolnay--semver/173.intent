@@ -1,4 +1,0 @@
-step "Drop the registry-wide version parsing test and its test-only index and temporary-directory dependencies." {
-    file "Cargo.toml" changed "crates-index = \"0.5.0\"\ntempdir = \"0.3.4\"\n" => ""
-    remove file "tests/regression.rs"
-}

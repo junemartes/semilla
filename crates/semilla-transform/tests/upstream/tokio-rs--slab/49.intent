@@ -1,0 +1,5 @@
+step "Retain the MIT license for slab, remove the Apache license text and update the README's licensing instructions." {
+    file "LICENSE-MIT" => "LICENSE" changed
+    remove file "LICENSE-APACHE"
+    file "README.md" changed
+}

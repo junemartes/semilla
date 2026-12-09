@@ -1,0 +1,3 @@
+step "Update the QEMU tooling and example commands used to run and debug Cortex-M programs." {
+    file "src/start/qemu.md" changed
+}

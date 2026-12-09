@@ -1,0 +1,6 @@
+step "Draw the Barnsley fern by repeatedly selecting weighted affine transformations." {
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed "\n    # http://rosettacode.org/wiki/Benford%27s_law\n" => "\n    # http://rosettacode.org/wiki/Barnsley_fern\n    \"tasks/barnsley-fern\",\n\n    # http://rosettacode.org/wiki/Benford%27s_law\n"
+    add file "tasks/barnsley-fern/Cargo.toml"
+    add file "tasks/barnsley-fern/src/main.rs"
+}

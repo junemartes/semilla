@@ -1,9 +1,0 @@
-step "Require ordinary reading or writing when an implementation advertises buffered asynchronous reads or synchronous I/O readiness." {
-    file "embedded-io-async/src/lib.rs" {
-        replace { trait BufRead: ErrorType } => { trait BufRead: Read }
-    }
-    file "embedded-io/src/lib.rs" {
-        replace { trait ReadReady: ErrorType } => { trait ReadReady: Read }
-        replace { trait WriteReady: ErrorType } => { trait WriteReady: Write }
-    }
-}

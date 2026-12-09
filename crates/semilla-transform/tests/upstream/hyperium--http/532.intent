@@ -1,5 +1,0 @@
-step "Correct the comment explaining the unconditional-panic lint allowance for header values." {
-    file "src/header/value.rs" {
-        text "circumventon" => "circumvention"
-    }
-}

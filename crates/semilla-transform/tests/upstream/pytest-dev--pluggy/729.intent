@@ -1,0 +1,7 @@
+step "Quote ambiguous strings and identify enums and paths in hook traces. Indent multiline values and report errors from formatting a traced object." {
+    add file "changelog/729.feature.rst"
+    file "docs/index.rst" changed
+    file "src/pluggy/_tracing.py" changed
+    file "testing/test_pluginmanager.py" changed "        \"  he_method1 [hook]\\n      arg: \\\\ud800\\n\",\n" => "        \"  he_method1 [hook]\\n      arg: '\\\\ud800'\\n\",\n"
+    file "testing/test_tracer.py" changed
+}

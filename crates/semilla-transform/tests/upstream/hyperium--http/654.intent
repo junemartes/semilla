@@ -1,6 +1,0 @@
-step "Use HTTPS for the HTTP/2 and legal-restrictions RFC links in the status-code documentation." {
-    file "src/status.rs" {
-        text "http://tools.ietf.org/html/rfc7540" => "https://tools.ietf.org/html/rfc7540"
-        text "http://tools.ietf.org/html/rfc7725" => "https://tools.ietf.org/html/rfc7725"
-    }
-}

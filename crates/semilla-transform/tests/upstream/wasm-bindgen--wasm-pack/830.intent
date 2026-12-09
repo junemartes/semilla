@@ -1,0 +1,12 @@
+step "Select the build package by manifest path when multiple packages have the same name, and exercise a project with a same-named dependency." {
+    file "src/manifest/mod.rs" {
+        in impl { CrateData } { in fn new { replace { pkg.name == manifest.package.name } => { {
+                pkg.name == manifest.package.name
+                    && CrateData::is_same_path(&pkg.manifest_path, &manifest_path)
+            } } } }
+        in impl { CrateData } { add fn is_same_path }
+    }
+    file "tests/all/build.rs" {
+        add fn build_crates_with_same_names
+    }
+}

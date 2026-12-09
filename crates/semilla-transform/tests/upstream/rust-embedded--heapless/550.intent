@@ -1,5 +1,0 @@
-step "Flag the Rust 1.83–1.86 compiler workaround for later removal." {
-    file "src/lib.rs" {
-        text "// Workaround a compiler ICE" => "// FIXME: Workaround a compiler ICE"
-    }
-}

@@ -1,3 +1,0 @@
-step "Recommend the compatible 0.2 series in the README dependency example so new major versions are not selected automatically." {
-    file "README.md" changed "glob = \"*\"\n" => "glob = \"0.2\"\n"
-}

@@ -1,8 +1,0 @@
-step "Compute Fletcher-16 over the string's UTF-8 bytes with two sums modulo 255, returning zero for the empty string." {
-    file "DIRECTORY.md" changed "    * [Blake2B](https://github.com/TheAlgorithms/Rust/blob/master/src/hashing/blake2b.rs)\n    * [Hashing Traits](https://github.com/TheAlgorithms/Rust/blob/master/src/hashing/hashing_traits.rs)\n" => "    * [Blake2B](https://github.com/TheAlgorithms/Rust/blob/master/src/hashing/blake2b.rs)\n    * [Fletcher](https://github.com/TheAlgorithms/Rust/blob/master/src/hashing/fletcher.rs)\n    * [Hashing Traits](https://github.com/TheAlgorithms/Rust/blob/master/src/hashing/hashing_traits.rs)\n"
-    add file "src/hashing/fletcher.rs"
-    file "src/hashing/mod.rs" {
-        add { mod fletcher; }
-        add { pub use self::fletcher::fletcher; }
-    }
-}

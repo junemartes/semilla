@@ -1,3 +1,0 @@
-step "Raise the nalgebra requirement from 0.34 to 0.35, retaining the existing std-only feature configuration." {
-    file "Cargo.toml" changed key "dependencies.nalgebra.version"
-}

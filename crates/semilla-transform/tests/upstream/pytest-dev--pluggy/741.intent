@@ -1,0 +1,5 @@
+step "Validate hook implementations before mutating registration state so a validation failure does not leave the ordinary registration path half applied." {
+    add file "changelog/733.bugfix.rst"
+    file "src/pluggy/_manager.py" changed
+    file "testing/test_pluginmanager.py" changed
+}

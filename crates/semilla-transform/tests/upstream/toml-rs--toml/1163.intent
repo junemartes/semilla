@@ -1,0 +1,13 @@
+step "Update the TOML conformance inputs and snapshots in both parsers to cover unclosed arrays at table boundaries." {
+    file "Cargo.lock" changed
+    file "crates/toml/Cargo.toml" changed
+    file "crates/toml/tests/snapshots/invalid/array/no-close-table-01.stderr" changed
+    file "crates/toml/tests/snapshots/invalid/array/no-close-table-02.stderr" changed
+    add file "crates/toml/tests/snapshots/invalid/array/no-close-table-03.stderr"
+    add file "crates/toml/tests/snapshots/invalid/array/no-close-table-04.stderr"
+    file "crates/toml_edit/Cargo.toml" changed
+    file "crates/toml_edit/tests/snapshots/invalid/array/no-close-table-01.stderr" changed
+    file "crates/toml_edit/tests/snapshots/invalid/array/no-close-table-02.stderr" changed
+    add file "crates/toml_edit/tests/snapshots/invalid/array/no-close-table-03.stderr"
+    add file "crates/toml_edit/tests/snapshots/invalid/array/no-close-table-04.stderr"
+}

@@ -1,0 +1,10 @@
+step "Offer overflow-free floor and ceiling averages for integers, and exercise both rounding directions in the tests and benchmarks." {
+    add file "benches/average.rs"
+    add file "src/average.rs"
+    file "src/lib.rs" {
+        add mod average
+        add { pub use average::Average; }
+        add { pub use average::{average_ceil, average_floor}; }
+    }
+    add file "tests/average.rs"
+}

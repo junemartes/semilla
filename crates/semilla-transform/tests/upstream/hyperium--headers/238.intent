@@ -1,5 +1,0 @@
-step "Let callers consume a Host and recover its Authority without formatting and reparsing it." {
-    file "src/common/host.rs" {
-        add impl { From<Host> for Authority }
-    }
-}

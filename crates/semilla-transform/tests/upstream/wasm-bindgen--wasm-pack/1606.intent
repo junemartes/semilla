@@ -1,0 +1,4 @@
+step "Build a precompiled Windows ARM64 release and make the npm installer select that binary on Windows ARM64." {
+    file ".github/workflows/release.yml" changed
+    file "npm/binary.js" changed
+}

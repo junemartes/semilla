@@ -1,0 +1,8 @@
+step "Compare linked-list implementations that maintain a stored length with ones that compute it during traversal." {
+    add file "exercises/practice/simple-linked-list/.approaches/config.json"
+    add file "exercises/practice/simple-linked-list/.approaches/do-not-keep-track-of-length/content.md"
+    add file "exercises/practice/simple-linked-list/.approaches/do-not-keep-track-of-length/snippet.txt"
+    add file "exercises/practice/simple-linked-list/.approaches/introduction.md"
+    add file "exercises/practice/simple-linked-list/.approaches/keep-track-of-length/content.md"
+    add file "exercises/practice/simple-linked-list/.approaches/keep-track-of-length/snippet.txt"
+}

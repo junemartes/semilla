@@ -1,7 +1,0 @@
-step "Remove unary negation for owned and borrowed BigUint because both implementations always panic." {
-    file "src/biguint.rs" {
-        in use core::ops { remove { Neg } }
-        remove { impl Neg for BigUint … }
-        remove { impl<'a> Neg for &'a BigUint … }
-    }
-}

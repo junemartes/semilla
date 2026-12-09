@@ -1,5 +1,0 @@
-step "Re-export Mime so callers can name the media type used by the headers crate." {
-    file "src/lib.rs" {
-        add { pub use mime::Mime; }
-    }
-}

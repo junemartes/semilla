@@ -1,3 +1,0 @@
-step "Use Cargo's hyphenated default-features key for the quote dependency in the manifest." {
-    file "Cargo.toml" changed "quote = { version = \"1.0\", default_features = false }\n" => "quote = { version = \"1.0\", default-features = false }\n"
-}

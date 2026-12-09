@@ -1,8 +1,0 @@
-step "Count assignments that give every person one allowed task and use each task at most once, memoizing by assigned people and next task." {
-    file "DIRECTORY.md" changed "    * [Subset Generation](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/subset_generation.rs)\n    * [Subset Sum](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/subset_sum.rs)\n" => "    * [Subset Generation](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/subset_generation.rs)\n    * [Task Assignment](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/task_assignment.rs)\n    * [Subset Sum](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/subset_sum.rs)\n"
-    file "src/dynamic_programming/mod.rs" {
-        add { mod task_assignment; }
-        add { pub use self::task_assignment::count_task_assignments; }
-    }
-    add file "src/dynamic_programming/task_assignment.rs"
-}

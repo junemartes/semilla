@@ -1,5 +1,0 @@
-step "Require quote_spanned!'s span argument to have the runtime Span type and check the diagnostic for a string argument." {
-    file "src/lib.rs" { in macro quote_spanned { replace { let _span = } => { let _span: $crate::__rt::Span = } } }
-    add file "tests/ui/wrong-type-span.rs"
-    add file "tests/ui/wrong-type-span.stderr"
-}

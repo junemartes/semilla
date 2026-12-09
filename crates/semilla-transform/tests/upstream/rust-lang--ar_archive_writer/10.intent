@@ -1,0 +1,11 @@
+step "Check round trips for object files in several archive formats and compare the emitted archives with llvm-ar." {
+    file ".gitignore" changed "target\nCargo.lock\n" => "/target\n/Cargo.lock\n/.vscode\n"
+    file "Cargo.toml" changed "object = { version = \"0.32.0\", default-features = false, features = [\"std\", \"read\"] }\n" => "object = { version = \"0.32.0\", default-features = false, features = [\"std\", \"read\"] }\n\n[dev-dependencies]\ncargo-binutils = \"0.3.6\"\nobject = { version = \"0.32.0\", default-features = false, features = [\"write\", \"xcoff\"] }\npretty_assertions = \"1.4.0\"\n"
+    add file "rust-toolchain.toml"
+    file "src/archive_writer.rs" {
+        in fn compute_member_data { replace { if *count > 1 {
+                *count = 1;
+            } } => { *count = if *count > 1 { 1 } else { 0 }; } }
+    }
+    add file "tests/round_trip.rs"
+}

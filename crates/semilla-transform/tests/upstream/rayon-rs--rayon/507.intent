@@ -1,0 +1,27 @@
+step "Specialize producer folding so adapted iterators can pass work directly to the consumer's folder." {
+    file "src/iter/cloned.rs" {
+        in impl { Producer for ClonedProducer<P> } { add fn fold_with }
+    }
+    file "src/iter/empty.rs" {
+        in impl { Producer for EmptyProducer<T> } { add fn fold_with }
+    }
+    file "src/iter/inspect.rs" {
+        in impl { Producer for InspectProducer<'f, P, F> } { add fn fold_with }
+    }
+    file "src/iter/intersperse.rs" {
+        in impl { Producer for IntersperseProducer<P> } { add fn fold_with }
+    }
+    file "src/iter/len.rs" {
+        in impl { Producer for MinLenProducer<P> } { add fn fold_with }
+        in impl { Producer for MaxLenProducer<P> } { add fn fold_with }
+    }
+    file "src/iter/map.rs" {
+        in impl { Producer for MapProducer<'f, P, F> } { add fn fold_with }
+    }
+    file "src/iter/map_with.rs" {
+        in impl { Producer for MapWithProducer<'f, P, U, F> } { add fn fold_with }
+    }
+    file "src/iter/update.rs" {
+        in impl { Producer for UpdateProducer<'f, P, F> } { add fn fold_with }
+    }
+}
