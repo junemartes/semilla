@@ -1,0 +1,13 @@
+step "Remove the never-incremented reverse-position state and compute every backwards match from the current forward offset." {
+    file "src/lib.rs" {
+        remove { rposition: usize }
+        in fn new { remove { rposition: 0 } }
+        in fn next_back { replace { if self.rposition > 0 {
+                    //memrchr has been used once already.
+                    self.rposition = self.rposition - index;
+                    Some(self.rposition)
+                } else {
+                    Some(self.position + index+1)
+                } } => { Some(self.position + index + 1) } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Read a needle's first byte through slice::first in Rabin-Karp and reverse two-way search." {
+    file "src/arch/all/rabinkarp.rs", "src/arch/all/twoway.rs" {
+        rewrite { needle.get(0) } => { needle.first() }
+    }
+}

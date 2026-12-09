@@ -1,0 +1,10 @@
+step "Report zero colors when DSATUR colors an empty graph." {
+    file "crates/petgraph/src/algo/coloring.rs" {
+        in fn dsatur_coloring { replace { (colored, max_color + 1) } => { let nb_colors = if colored.is_empty() { 0 } else { max_color + 1 };
+
+    (colored, nb_colors) } }
+    }
+    file "crates/petgraph/tests/coloring.rs" {
+        add fn dsatur_coloring_empty_graph_uses_zero_colors
+    }
+}

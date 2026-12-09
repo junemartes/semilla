@@ -146,13 +146,7 @@ step "Copy each unit and its companion records through one method, preserving ca
         }
     }
 }
-step "Validate generated Rust after nested imports settle, so a moved receiver is not rejected while its hole is still empty." {
-    file "crates/semilla-transform/src/files.rs" {
-        in fn compose in impl { Rounds<'_> } {
-            replace { let new_parses = self.complete && $rest; } => { let new_parses = self.places && self.complete && $rest; }
-            add comment "// An import can hold an empty hole until nested imports settle. Check its parse\n// with placement, after the imported code reaches its final form." before { let new_parses … }
-        }
-    }
+step "Keep reduced regressions for nested imported expressions and joined comments exposed by this refactor." {
     file "crates/semilla-transform/src/lib.rs" { add { #[cfg(test)] mod tests_imports; } }
     add file "crates/semilla-transform/src/tests_imports.rs"
 }
@@ -473,4 +467,8 @@ step "Attribute comment units joined by an extraction to their import without tr
    add { self.comment_joins(&mut map); } after { for path in olds { … } }
   }
  }
+}
+
+step "Register the merged upstream-corpus PR with its actual merge trees so the next change replays its reviewed intent." {
+ file "crates/semilla-transform/tests/dogfood/list.tsv" changed
 }

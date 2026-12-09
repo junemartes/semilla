@@ -56,6 +56,7 @@ impl Files {
                 .map(|(p, t)| (p.clone(), t.clone()))
                 .collect(),
         );
+        files.non_utf8 = self.non_utf8.iter().filter(|path| keep(path)).cloned().collect();
         files.modes = self
             .modes
             .iter()

@@ -1,0 +1,3 @@
+step "Demonstrate how Term reads keyboard events until Escape is pressed" {
+    add file "examples/keyboard.rs"
+}

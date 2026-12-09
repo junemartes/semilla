@@ -1,0 +1,9 @@
+step "Keep underscore-prefixed format variable names now that supported compilers accept them." {
+    file "impl/src/fmt.rs" {
+        in impl { Display<'_> } { in fn expand_shorthand { remove { if formatvar.to_string().starts_with('_') {
+                // Work around leading underscore being rejected by 1.40 and
+                // older compilers. https://github.com/rust-lang/rust/pull/66847
+                formatvar = format_ident!("field_{}", formatvar);
+            } } } }
+    }
+}

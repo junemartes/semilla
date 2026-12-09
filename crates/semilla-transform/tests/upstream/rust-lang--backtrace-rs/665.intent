@@ -1,0 +1,5 @@
+step "Exclude RTEMS from the libunwind backtrace backend" {
+    file "src/backtrace/mod.rs" {
+        replace { (target_os = "emscripten") } => { (any(target_os = "emscripten", target_os = "rtems")) }
+    }
+}

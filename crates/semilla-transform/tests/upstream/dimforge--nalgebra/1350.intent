@@ -1,0 +1,10 @@
+step "Measure null vectors by their norm while preserving the component-wise collinearity test." {
+    file "nalgebra-glm/src/gtx/vector_query.rs" {
+        in fn are_collinear { replace { is_null(&v0.cross(v1), epsilon) } => { abs_diff_eq!(v0.cross(v1), TVec3::<T>::zeros(), epsilon = epsilon) } }
+        in fn is_null { replace { pub fn is_null<T: Number, const D: usize>(v: &TVec<T, D>, epsilon: T) -> bool {
+    abs_diff_eq!(*v, TVec::<T, D>::zeros(), epsilon = epsilon)
+} } => { pub fn is_null<T: RealNumber, const D: usize>(v: &TVec<T, D>, epsilon: T) -> bool {
+    abs_diff_eq!(v.norm_squared(), T::zero(), epsilon = epsilon * epsilon)
+} } }
+    }
+}

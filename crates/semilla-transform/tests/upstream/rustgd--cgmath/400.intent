@@ -1,0 +1,8 @@
+step "Choose an orthogonal rotation axis when constructing a quaternion between antiparallel vectors." {
+    file "src/quaternion.rs" {
+        replace fn between_vectors
+    }
+    file "tests/quaternion.rs" {
+        add mod rotate_between_vectors
+    }
+}

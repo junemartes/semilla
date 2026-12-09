@@ -1,0 +1,3 @@
+step "Anchor package exclusions at the crate root so the published archive retains src/tests." {
+    file "Cargo.toml" changed key "package.exclude"
+}

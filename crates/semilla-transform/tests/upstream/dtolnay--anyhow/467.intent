@@ -1,0 +1,8 @@
+step "Resolve Err through anyhow’s private exports in equality checks and exercise ensure in a module without the implicit prelude." {
+    file "src/ensure.rs" {
+        replace { return Err } => { return $crate::__private::Err }
+    }
+    file "tests/test_macros.rs" {
+        add fn test_ensure_without_prelude
+    }
+}

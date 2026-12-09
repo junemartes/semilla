@@ -1,0 +1,5 @@
+step "Preserve allocation capacity when advancing BytesMut by its entire remaining length by resetting the logical length to zero." {
+    file "src/bytes_mut.rs" {
+        in fn advance { add { if cnt == self.remaining() { … } } }
+    }
+}

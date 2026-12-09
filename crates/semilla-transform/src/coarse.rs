@@ -286,8 +286,10 @@ impl Checker<'_> {
             .chain(self.new.texts.keys())
             .filter(|path| crate::check::FileDiff::of(path, result.get(*path), self.new.texts.get(*path)).is_some())
             .collect();
-        let keep = |texts: &BTreeMap<String, String>, old: bool| Files {
-            texts: texts
+        let keep = |files: &Files, old: bool| Files {
+            non_utf8: files.non_utf8.clone(),
+            texts: files
+                .texts
                 .iter()
                 .filter(|(path, _)| {
                     let to = if old { outcome.renames.get(*path).unwrap_or(path) } else { path };
@@ -297,7 +299,7 @@ impl Checker<'_> {
                 .collect(),
             modes: BTreeMap::new(),
         };
-        (keep(&self.old.texts, true), keep(&self.new.texts, false))
+        (keep(self.old, true), keep(self.new, false))
     }
 
     /// The answers of each true statement with a coarse unit: one message for each unit. A unit

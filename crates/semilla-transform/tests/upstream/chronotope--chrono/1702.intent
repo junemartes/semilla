@@ -1,0 +1,5 @@
+step "Document how JavaScript Date resolves ambiguous and nonexistent local times on wasm." {
+    file "src/offset/mod.rs" {
+        doc type MappedLocalTime
+    }
+}

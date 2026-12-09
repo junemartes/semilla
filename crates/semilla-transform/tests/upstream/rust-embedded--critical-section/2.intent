@@ -1,0 +1,6 @@
+step "Enable the standard-library critical-section implementation on wasm targets and bump the crate to 0.2.2." {
+    file "Cargo.toml" changed "version = \"0.2.1\"\n" => "version = \"0.2.2\"\n"
+    file "src/lib.rs" {
+        replace { (unix, windows) } => { (unix, windows, wasm) }
+    }
+}

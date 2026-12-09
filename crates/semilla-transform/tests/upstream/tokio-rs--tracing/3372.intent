@@ -1,0 +1,8 @@
+step "Derive the journal's default syslog identifier from the basename of argv[0], matching libsystemd" {
+    file "tracing-journald/src/lib.rs" {
+        in impl { Layer } { in fn new { add { use std::path::Path; } } }
+        in impl { Layer } { in fn new { replace { current_exe } => { args_os } } }
+        in impl { Layer } { in fn new { replace { ok } => { next } } }
+        in impl { Layer } { in fn new { replace { p.file_name } => { Path::new(p).file_name } } }
+    }
+}

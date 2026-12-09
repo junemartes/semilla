@@ -1,0 +1,8 @@
+step "Let callers attach or clear a prefilter after constructing or deserializing either dense or sparse DFAs." {
+    file "regex-automata/src/dfa/dense.rs" {
+        add impl { DFA<T> }
+    }
+    file "regex-automata/src/dfa/sparse.rs" {
+        add impl { DFA<T> }
+    }
+}

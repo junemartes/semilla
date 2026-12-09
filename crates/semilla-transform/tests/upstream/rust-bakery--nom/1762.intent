@@ -1,0 +1,10 @@
+step "Add pointer-sized signed and unsigned integers to nom’s complete and streaming character parsers." {
+    file "src/character/complete.rs" {
+        replace { { i8 i16 i32 i64 i128 } } => { { i8 i16 i32 i64 i128 isize } }
+        replace { { u8 u16 u32 u64 u128 } } => { { u8 u16 u32 u64 u128 usize } }
+    }
+    file "src/character/streaming.rs" {
+        replace { { i8 i16 i32 i64 i128 } } => { { i8 i16 i32 i64 i128 isize } }
+        replace { { u8 u16 u32 u64 u128 } } => { { u8 u16 u32 u64 u128 usize } }
+    }
+}

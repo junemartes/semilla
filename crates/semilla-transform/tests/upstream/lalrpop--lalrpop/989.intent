@@ -1,0 +1,14 @@
+step "Compare the regenerated grammar directly to its snapshot so a mismatch fails without computing an expensive text comparison." {
+    file "lalrpop-test/src/lib.rs" {
+        in fn verify_lalrpop_generates_itself { replace { util::compare_str(
+        &actual,
+        &expected,
+        "The snapshot does not match what lalrpop generates now.\n\
+         Use ./update_lrgrammar.sh to generate a new snapshot of the lrgrammar",
+    ); } => { assert!(
+        actual == expected,
+        "The snapshot does not match what lalrpop generates now.\n\
+         Use ./update_lrgrammar.sh to generate a new snapshot of the lrgrammar",
+    ); } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Verify that a raw identifier named source can participate in error formatting without becoming the error source." {
+    file "tests/test_source.rs" {
+        add fn test_not_source
+    }
+}

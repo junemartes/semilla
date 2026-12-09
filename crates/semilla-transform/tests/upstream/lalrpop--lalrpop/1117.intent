@@ -1,0 +1,6 @@
+step "Choose generated path separators using the machine running the build script, including during cross-compilation." {
+    add file "lalrpop-util/build.rs"
+    file "lalrpop-util/src/lib.rs" {
+        rewrite { target_os = "windows" } => { build_os_windows }
+    }
+}

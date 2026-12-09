@@ -52,7 +52,7 @@ step "A new module gives one result for each pair of macro calls from the record
         add impl { MadeItems }
         // plain_code and listed: the plain code of a call, and the entries of the expansion record inside its range.
         add impl { Results<'_, '_> }
-        add impl { Side<'_> }
+        add impl { Side<'_> } unlike { return Vec : : new ( … ) }: "The new list operation has its own empty-result case. The removed return was in token_ranges."
     }
     file "crates/semilla-verify/src/macros/compare.rs" {
         move { pub(super) struct Compare<'s, 'a> … } to file "crates/semilla-verify/src/macros/result.rs" {
@@ -115,8 +115,8 @@ step "A new module gives one result for each pair of macro calls from the record
         replace { direct: self.changed.direct(self.sides, calls) } => { direct }
         add { let definitions = …; … let moves = …; } before { CallResult { … } }
         remove { let differences = …; }
-        remove { let ranges = …; }
-        replace { differences, ranges } => { ranges: [0, 1].map(|side| calls[side].and_then(|call| call.place.clone())) }
+        inline let ranges
+        remove { differences, }
         add { items: MadeItems::new(&listed), … definitions } after { direct: self.changed.direct(self.sides, calls) }
     }
     // numbers_only moves from Difference to Results: it compares the plain code of two calls in the record, not two parsed texts.
@@ -152,7 +152,7 @@ step "A new module gives one result for each pair of macro calls from the record
                     .iter()
                     .zip(&new)
                     .all(|(before, after)| before == after || (number(before) && number(after)))
-        } }
+        } } unlike { old . len ( ) = }: "Here equal token counts are required to compare literal changes. The placeless matcher counted macro calls to pair them."
     }
     file "crates/semilla-verify/src/macros.rs" {
         doc file "crates/semilla-verify/src/macros.rs"
@@ -165,6 +165,7 @@ step "A new module gives one result for each pair of macro calls from the record
         }
         in struct Side { add { list: &'a [Expansion] } }
         // Side::of reads the macro record of a unit and makes its side.
+        in fn compare { move { unit.macros.as_deref() } to fn of in file "crates/semilla-verify/src/macros.rs" }
         add fn of
         in fn new in impl { Side<'a> } {
             add { list: &'a [Expansion] }

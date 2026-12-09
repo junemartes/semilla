@@ -1,0 +1,5 @@
+step "Restrict direct construction of TakeWhileInclusive to the crate." {
+    file "src/take_while_inclusive.rs" {
+        in fn new { replace { pub } => { pub(crate) } }
+    }
+}

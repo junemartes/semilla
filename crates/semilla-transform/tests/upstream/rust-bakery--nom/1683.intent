@@ -1,0 +1,5 @@
+step "Compute the consumed byte count only in the branch that successfully reads the requested bits." {
+    file "src/bits/complete.rs" {
+        move { let cnt = (count + bit_offset).div(8); } to before { let mut acc: O = 0_u8.into(); }
+    }
+}

@@ -1,0 +1,5 @@
+step "Build doc-comment string literals with the fallback implementation before assigning their span." {
+    file "src/parse.rs" {
+        replace { crate::Literal::string(comment) } => { crate::Literal::_new_fallback(Literal::string(comment)) }
+    }
+}

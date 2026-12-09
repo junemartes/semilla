@@ -1,0 +1,9 @@
+step "Expose the two slices of a wrapped VecDeque through vectored reads, bounded by the destination size, and enable its shared buffer tests." {
+    file "src/buf/vec_deque.rs" {
+        add { #[cfg(feature = "std")] use std::io; }
+        add fn chunks_vectored
+    }
+    file "tests/test_buf.rs" {
+        replace { make_input, /* `VecDeque` does not do `chucks_vectored */ false } => { make_input, true }
+    }
+}

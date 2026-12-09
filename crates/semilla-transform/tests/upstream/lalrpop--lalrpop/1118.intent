@@ -1,0 +1,5 @@
+step "Sort both sets of diagnostic examples by the number of symbols in each example." {
+    file "lalrpop/src/lr1/error/mod.rs" {
+        rewrite { $v.sort_by(|e, f| e.symbols.len().cmp(&f.symbols.len())); } => { $v.sort_by_key(|e| e.symbols.len()); }
+    }
+}

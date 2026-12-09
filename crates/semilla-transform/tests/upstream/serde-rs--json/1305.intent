@@ -1,0 +1,5 @@
+step "Select 64-bit arithmetic for RISC-V 64 even when the target uses 32-bit pointers." {
+    file "build.rs" {
+        replace { target_arch == "powerpc64" } => { target_arch == "powerpc64" || target_arch == "riscv64" }
+    }
+}

@@ -1,0 +1,18 @@
+step "Map Tab and BackTab to forward and backward navigation in fuzzy, single, multiple, and sort prompts." {
+    file "src/prompts/fuzzy_select.rs" {
+        in impl { FuzzySelect<'_> } { in fn _interact_on { replace { Key::ArrowUp if filtered_list.len() > 0 } => { Key::ArrowUp | Key::BackTab if filtered_list.len() > 0 } } }
+        in impl { FuzzySelect<'_> } { in fn _interact_on { replace { Key::ArrowDown if filtered_list.len() > 0 } => { Key::ArrowDown | Key::Tab if filtered_list.len() > 0 } } }
+    }
+    file "src/prompts/multi_select.rs" {
+        in impl { MultiSelect<'_> } { in fn _interact_on { replace { Key::ArrowDown | Key::Char('j') } => { Key::ArrowDown | Key::Tab | Key::Char('j') } } }
+        in impl { MultiSelect<'_> } { in fn _interact_on { replace { Key::ArrowUp | Key::Char('k') } => { Key::ArrowUp | Key::BackTab | Key::Char('k') } } }
+    }
+    file "src/prompts/select.rs" {
+        in impl { Select<'_> } { in fn _interact_on { replace { Key::ArrowDown | Key::Char('j') } => { Key::ArrowDown | Key::Tab | Key::Char('j') } } }
+        in impl { Select<'_> } { in fn _interact_on { replace { Key::ArrowUp | Key::Char('k') } => { Key::ArrowUp | Key::BackTab | Key::Char('k') } } }
+    }
+    file "src/prompts/sort.rs" {
+        in impl { Sort<'_> } { in fn _interact_on { replace { Key::ArrowDown | Key::Char('j') } => { Key::ArrowDown | Key::Tab | Key::Char('j') } } }
+        in impl { Sort<'_> } { in fn _interact_on { replace { Key::ArrowUp | Key::Char('k') } => { Key::ArrowUp | Key::BackTab | Key::Char('k') } } }
+    }
+}

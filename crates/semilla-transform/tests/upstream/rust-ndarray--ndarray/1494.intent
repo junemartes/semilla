@@ -1,0 +1,16 @@
+step "Enable Accelerate for the BLAS test crate." {
+    file "Cargo.lock" changed
+    file "crates/blas-tests/Cargo.toml" changed
+}
+step "Implement dynamic-dimensional dot on ArrayRef so owned arrays and views share one implementation." {
+    file "src/linalg/impl_linalg.rs" {
+        replace { ///
+impl<A, S, S2> Dot<ArrayBase<S2, IxDyn>> for ArrayBase<S, IxDyn>
+where
+    S: Data<Elem = A>,
+    S2: Data<Elem = A>,
+    A: LinalgScalar, } => { impl<A> Dot<ArrayRef<A, IxDyn>> for ArrayRef<A, IxDyn>
+where A: LinalgScalar }
+        in fn dot { replace { ArrayBase<S2, IxDyn> } => { ArrayRef<A, IxDyn> } }
+    }
+}

@@ -144,6 +144,40 @@ fn an_inner_move_fills_a_hole_of_the_code_that_an_add_writes() {
 }
 
 #[test]
+fn the_target_line_of_a_hole_survives_removal_of_the_source_function() {
+    let lib = Lib::of("fn old() { take(value()); }\nfn run() {}\n", "fn run() {\n    use_it(value());\n}\n");
+    let text = step("    remove fn old\n    add { use_it($v); } { in fn old { move { value() } to $v } }\n");
+    let report = lib.equal(&text);
+    assert!(report.contains("move: true at \"src/lib.rs\" lines 1, 2"), "{report}");
+}
+
+#[test]
+fn a_moved_function_waits_for_the_condition_it_imports_from_a_third_file() {
+    crate::tests_map::Tree {
+        old: &[
+            ("a.rs", "fn run() { keep(); old(); }"),
+            ("b.rs", "fn start() {}"),
+            ("c.rs", "fn test() { let x = check(1); }"),
+        ],
+        new: &[
+            ("a.rs", ""),
+            ("b.rs", "fn start() {}\nfn run() { keep(); if check(1) { go(); } }"),
+            ("c.rs", "fn test() {}"),
+        ],
+        intent: r#"file "a.rs" {
+            move { fn run() { … } } to file "b.rs" {
+                remove { old(); }
+                add { if $gate { go(); } } after { keep(); } {
+                    file "c.rs" { move { check(1) } to $gate }
+                }
+            }
+        }
+        file "c.rs" { remove { let x = check(1); } }"#,
+    }
+    .equal();
+}
+
+#[test]
 fn a_move_to_a_hole_that_no_outer_add_has_is_false() {
     let lib = Lib::of(ARGS_OLD, ARGS_NEW);
     let report = lib.report(&step(&ARGS.replace("to $y", "to $z")));
@@ -165,4 +199,65 @@ fn a_statement_moves_into_the_block_that_a_wrap_makes() {
     // writes.
     let report = lib.report(&step("    wrap { g(others, around) } => { if c() { h() } else { … } }\n"));
     assert!(report.contains("DIFFERS"), "{report}");
+}
+
+#[test]
+fn a_replacement_keeps_its_argument_and_imports_the_old_fallback() {
+    let old = "fn fallback() { original(2); }\nfn run() { take(value()); }\n";
+    let new = "fn run() { both(value(), original(2)); }\n";
+    let lib = Lib::of(old, new);
+    let intent = step(
+        r#"remove fn fallback
+        replace { take($keep) } => { both($keep, $fallback) } {
+            file "src/lib.rs" { in fn fallback { move { original(2) } to $fallback } }
+        }
+    "#,
+    );
+    lib.equal(&intent);
+    let verdict = lib.verdict(&intent);
+    let origin = |text| verdict.token_origin("src/lib.rs", new.find(text).unwrap()).unwrap().1;
+    assert!(
+        matches!(origin("original"), crate::TokenOrigin::Old { carrier: crate::Carrier::Moved(3), token, .. } if token.bytes.0 == old.find("original").unwrap())
+    );
+    assert!(matches!(origin("value"), crate::TokenOrigin::Old { token, .. } if token.bytes.0 == old.find("value").unwrap()));
+    let other = Lib::of(old, &new.replace("original(2)", "original(3)"));
+    assert!(other.report(&intent).contains("DIFFERS"));
+    let duplicate = intent.replace("both($keep, $fallback)", "both($fallback, $fallback)");
+    let twice = Lib::of(old, "fn run() { both(original(2), original(2)); }");
+    assert!(twice.report(&duplicate).contains("one new occurrence"), "{}", twice.report(&duplicate));
+}
+
+#[test]
+fn a_replacement_with_an_import_still_reports_a_run_over_changed_code() {
+    let lib = Lib::of("fn prior() { from(); } fn run() { take(a()); }", "fn run() { both(b(), from()); }");
+    let intent = step(
+        r#"remove fn prior
+        replace { take(…) } => { both(…, $other) } {
+            file "src/lib.rs" { in fn prior { move { from() } to $other } }
+        }
+    "#,
+    );
+    let report = lib.report(&intent);
+    assert!(report.contains("HOLE:"), "{report}");
+}
+
+#[test]
+fn a_copied_function_can_receive_code_from_a_different_old_function() {
+    let old = "fn seed(x: u8) { take(x); }\nfn other() { fallback(); }";
+    let new = "fn seed(x: u8) { take(x); }\nfn second(x: u8) { both(x, fallback()); }";
+    let lib = Lib::of(old, new);
+    let intent = step(
+        r#"remove fn other
+        copy fn seed to second {
+            replace { take($x) } => { both($x, $y) } {
+                file "src/lib.rs" { in fn other { move { fallback() } to $y } }
+            }
+        }
+    "#,
+    );
+    lib.equal(&intent);
+    let origin = lib.verdict(&intent).token_origin("src/lib.rs", new.rfind("fallback").unwrap()).unwrap().1;
+    assert!(
+        matches!(origin, crate::TokenOrigin::Old { carrier: crate::Carrier::Moved(4), token, .. } if token.bytes.0 == old.find("fallback").unwrap())
+    );
 }

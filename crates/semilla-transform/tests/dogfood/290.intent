@@ -100,11 +100,17 @@ step "R151-2: the verifier gives a body with the fact the class \"only the posit
     file "crates/semilla-verify/src/causes.rs" {
         in fn difference {
             comment "[R128-16] A body with no edit" => ""
-            replace { body.elements.as_ref().is_some_and(|diff| self.moved.only(diff)) } => { let Some(by) = self.only_position(body) }
+            move { body.elements.as_ref().is_some_and(|diff| self.moved.only(diff)) } => { let Some(by) = self.only_position(body) } to fn only_position in impl { Causes<'_> } after { fn difference … } {
+                replace { $input.is_some_and(|diff| $predicate) } => {
+                    let diff = $input?;
+                    if diff.positions.is_some() { return Some(POSITION); }
+                    $predicate.then_some(ONLY_PLACE)
+                }
+            }
             replace { ONLY_PLACE.into() } => { by.into() }
         }
         // The reason of R151-2 or of R128-16 for a body that changes only by its position.
-        add fn only_position after { fn difference … }
+
         in fn placed_entries {
             wrap { found.by == ONLY_PLACE } => { … || found.by == POSITION }
         }
@@ -113,10 +119,8 @@ step "R151-2: the verifier gives a body with the fact the class \"only the posit
         add { pairs: &'a [PairPlaces] }
         add { pub const ONLY_POSITION … ; }
         // The statements above the body whose places have another count of lines in the two trees.
-        add fn position after { fn with_held … }
-        in arm { (true, CauseClass::Build, true) } {
-            replace { (CauseClass::Build, BTreeSet::new(), difference.by.clone()) } => { self.position(difference) }
-        }
+        move { (CauseClass::Build, BTreeSet::new(), difference.by.clone()) } => { self.position(difference) } to fn position after { fn with_held … } { wrap { (CauseClass::Build, BTreeSet::new(), difference.by.clone()) } => { if !difference.by.starts_with(ONLY_POSITION) { return …; } } add { let lines = … ; … (CauseClass::Build, movers, by) } after { (CauseClass::Build, BTreeSet::new(), difference.by.clone()) } }
+
         add { pairs: self.pairs }
     }
 }

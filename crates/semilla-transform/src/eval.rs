@@ -36,6 +36,8 @@ pub(crate) struct Trees {
     /// The paths of each file of the old tree and of the new tree.
     pub(crate) old_files: BTreeSet<String>,
     pub(crate) new_files: BTreeSet<String>,
+    /// UTF-8 contents of data files named by literal replacements, on both sides.
+    pub(crate) data: BTreeMap<String, (String, String)>,
     /// The mode of each file of the old tree and of the new tree that is no plain file.
     pub(crate) modes: (BTreeMap<String, crate::modes::Mode>, BTreeMap<String, crate::modes::Mode>),
     /// The statement of each old file that a `file "A" => "B"` or a `folder` statement moves.
@@ -80,6 +82,7 @@ pub(crate) enum FileOp {
     Remove(String),
     /// A changed file that is not Rust: the result has its new bytes.
     Change(String),
+    Write(String, String),
     /// A file whose mode changes: the result has its new mode.
     Mode(String),
 }
@@ -87,8 +90,12 @@ pub(crate) enum FileOp {
 /// The edits and the sites of a true statement.
 pub(crate) type Done = (Vec<Edit>, Vec<SiteLine>);
 
+/// Plain renames that actually hit the declaration of a documented item, by old file and item range.
+pub(crate) type DocRenames = BTreeMap<String, BTreeMap<(usize, usize), BTreeSet<String>>>;
+
 /// The evaluation of an intent file.
 pub(crate) struct Eval<'a> {
+    pub(crate) doc_renames: DocRenames,
     pub(crate) trees: &'a Trees,
     pub(crate) results: Vec<StmtResult>,
     pub(crate) edits: Vec<Edit>,
@@ -155,8 +162,9 @@ pub(crate) struct Gone {
 }
 
 impl<'a> Eval<'a> {
-    pub(crate) fn new(trees: &'a Trees) -> Eval<'a> {
+    pub(crate) fn new(trees: &'a Trees, doc_renames: DocRenames) -> Eval<'a> {
         Eval {
+            doc_renames,
             trees,
             results: Vec::new(),
             edits: Vec::new(),
@@ -200,10 +208,15 @@ impl<'a> Eval<'a> {
             .collect()
     }
 
+    /// Inner statements of a copy, move or inline describe the carried code.
+    pub(crate) fn inside_carrier(&self) -> bool {
+        self.outer.iter().any(|id| self.carriers.contains(id))
+    }
+
     /// True if the old bytes `start..end` of `file` lie in code that a `remove` takes away,
     /// and that `remove` is not the statement that runs now or a statement around it.
     pub(crate) fn in_gone(&self, file: &str, (start, end): (usize, usize)) -> bool {
-        let carried = self.outer.iter().any(|id| self.carriers.contains(id));
+        let carried = self.inside_carrier();
         !carried
             && self
                 .gone
@@ -560,7 +573,19 @@ impl<'a> Eval<'a> {
             .map(|(k, scope)| Place {
                 file: place.file.clone(),
                 new_file: place.new_file.clone(),
-                new: if (local && !found) || (as_scope && new.is_empty()) {
+                new: if let Some(targets) = self.doc_renames.get(&place.file).and_then(|items| items.get(&(scope.lo, scope.hi))) {
+                    targets.iter().next().filter(|_| targets.len() == 1).and_then(|to| {
+                        let target = ScopeName {
+                            name: to.clone(),
+                            ..name.clone()
+                        };
+                        let items = Eval::items(self.new_src(place)?, place.new.as_ref()?, &target);
+                        match items.as_slice() {
+                            [item] => Some(*item),
+                            _ => None,
+                        }
+                    })
+                } else if (local && !found) || (as_scope && new.is_empty()) {
                     by_index(&scope)
                 } else {
                     new.get(k).copied()

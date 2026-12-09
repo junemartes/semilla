@@ -1,0 +1,6 @@
+step "Allow retagging either unit of a Scale while preserving its numeric factor." {
+    file "src/scale.rs" {
+        add fn with_source
+        add fn with_destination
+    }
+}

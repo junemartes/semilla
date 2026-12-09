@@ -1,0 +1,6 @@
+step "Exercise excluded start bounds by checking the returned bytes and the panic when incrementing usize::MAX." {
+    file "tests/test_bytes.rs" {
+        add fn slice_with_excluded_start
+        add fn slice_excluded_start_overflow
+    }
+}

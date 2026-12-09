@@ -1,0 +1,5 @@
+step "Skip the up-front reservation in BytesMut::put when the current chunk holds all remaining input." {
+    file "src/bytes_mut.rs" {
+        in fn put { wrap { self.reserve(src.remaining()); } => { if src.chunk().len() < src.remaining() { … } } }
+    }
+}

@@ -1,0 +1,3 @@
+step "Retry downloading the musl source archive up to five times on transient CI failures." {
+    file "ci/download-musl.sh" changed "curl -L \"https://musl.libc.org/releases/$fname\" -O\n" => "curl -L \"https://musl.libc.org/releases/$fname\" -O --retry 5\n"
+}

@@ -1,0 +1,8 @@
+step "Specify the grouped map’s value type and initialize missing value vectors with or_default." {
+    file "src/group_map.rs" {
+        in fn into_group_map {
+            replace { HashMap::new } => { HashMap::<K, Vec<V>>::new }
+            replace { or_insert_with(Vec::new) } => { or_default() }
+        }
+    }
+}

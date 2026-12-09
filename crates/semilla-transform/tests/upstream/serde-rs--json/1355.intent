@@ -1,0 +1,8 @@
+step "Use a float shortcut only when the JSON formatter preserves the stored decimal and cover the rounding case under arbitrary precision." {
+    file "src/number.rs" {
+        replace { zmij::Buffer::new().format_finite(f) == self.n || f.to_string() == self.n } => { zmij::Buffer::new().format_finite(f) == self.n }
+    }
+    file "tests/test.rs" {
+        add fn test_number_from_value_precision
+    }
+}

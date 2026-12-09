@@ -1,0 +1,5 @@
+step "Rerun the backtrace probe when the RUSTC_BOOTSTRAP environment setting changes." {
+    file "build.rs" {
+        add { println!("cargo:rerun-if-env-changed=RUSTC_BOOTSTRAP"); }
+    }
+}

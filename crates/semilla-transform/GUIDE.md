@@ -63,6 +63,7 @@ step "Why the change is made." {                 // a step holds statements for 
     remove fn old_name   remove variant A   remove field f in struct S   remove { b: u8 }   remove { let s = …; } keep comment   // a removed node with its docs, attributes, `,`; `keep comment`: the plain comment above it stays
     replace fn parse                             // the item is new code: read it in the new tree
     replace { OLD } => { NEW }                   // OLD fits exactly one site
+    replace { take($x) } => { both($x, $fallback) } { file "src/a.rs" { in fn old { move { default() } to $fallback } } }
     rewrite { $a.unwrap() } => { $a? }           // each site where OLD fits
     rewrite { g(1) } => { g(2) } except in fn c, in let t  // each site, but not in these scopes; one edit at many sites is one `rewrite` (the note `one shape` prints it)
     rewrite { h(); } => { }                      // an empty NEW removes each site (an element with its `,`)
@@ -71,6 +72,7 @@ step "Why the change is made." {                 // a step holds statements for 
     move { pub struct Gauge<T> … } to file "src/b.rs" { inner }   // at the place of its code in the new tree
     move fn g to impl { B } in file "src/b.rs"   wrap { a(); } => { if c { … } }   // a target with scopes; into new code (`move { S } to fn f`: into the block that a wrap or an `add` writes)
     copy fn new to new_with_hasher { inner statements }       // the old item stays; `to x in impl { B } { inner }`: the inner statements change the copy
+    copy fn lines in mod tests in file "src/a.rs" to lines in file "src/b.rs"   // keep the source and trace the new helper back to it
     copy { "a" => f(1) } { replace { "a" } => { "b" } }   copy { let a = …; a.go(); } to before { z(); } { … }   // no name: whole elements; after OLD or at the anchor
     move { let s = 0; for … } => { sum(v) } to fn sum in impl { S } after { fn a … } { inner }  // extract (also `in file "P"`)
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
@@ -89,8 +91,14 @@ step "Why the change is made." {                 // a step holds statements for 
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
 file "src/a.rs" => mod a { … }   mod a => file "src/a.rs" { … }   // a module file becomes `mod a { … }`, and back
 file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b"   // not Rust; each file under a/
+file "Cargo.toml" changed "edition = \"2018\"" => "edition = \"2021\""
+file "Cargo.toml" changed key "dependencies.ureq.features"
 file "run.sh" mode   // the mode changes: the executable bit, a file that becomes a link, a new link target
 ```
+
+For a literal file change, give the old and new text in a UTF-8 data file at the same path. The old text must occur exactly once. Applying the substitution must produce the whole new file. Include surrounding text to distinguish repeated values.
+
+For a change to one existing TOML value, write `changed key "package.edition"`. A dotted TOML key can select a value inside an inline table, such as `dependencies.ureq.features`. The checker reads the two values and substitutes only their source spans. Whitespace, comments, and sibling settings outside the value must stay identical. Use the literal form to add or remove a key.
 
 - A target, and an item of `add`, `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
   after its name: `fn s in impl { D for K } in file "src/b.rs"` (a target scope names the new tree; `add fn c in impl { B }`: the old impl).

@@ -1,0 +1,38 @@
+step "Enable SSE2 and little-endian NEON group implementations under Miri and run the test script against x86-64, AArch64, and a generic RISC-V target." {
+    file "ci/miri.sh" changed "#!/usr/bin/env sh\n\nset -ex\n\nexport CARGO_NET_RETRY=5\nexport CARGO_NET_TIMEOUT=10\n\nrustup toolchain install nightly --component miri\nrustup override set nightly\ncargo miri setup\n\nMIRIFLAGS=\"$MIRIFLAGS -Zmiri-strict-provenance\" cargo miri test --features nightly\n" => "#!/usr/bin/env bash\n\nset -ex\n\nexport CARGO_NET_RETRY=5\nexport CARGO_NET_TIMEOUT=10\n\nrustup toolchain install nightly --component miri\nrustup override set nightly\ncargo miri setup\n\nTARGETS=(\n    # SSE impl\n    --target x86_64-unknown-linux-gnu\n    # NEON impl\n    --target aarch64-unknown-linux-gnu\n    # generic impl\n    --target riscv64a23-unknown-linux-gnu\n)\nMIRIFLAGS=\"$MIRIFLAGS -Zmiri-strict-provenance\" cargo miri test --features nightly \"${TARGETS[@]}\"\n"
+    file "src/control/group/mod.rs" {
+        replace { (
+        target_feature = "sse2",
+        any(target_arch = "x86", target_arch = "x86_64"),
+        not(miri),
+    ) } => { (
+        target_feature = "sse2",
+        any(target_arch = "x86", target_arch = "x86_64"),
+    ) }
+        replace { (
+        target_arch = "aarch64",
+        target_feature = "neon",
+        // NEON intrinsics are currently broken on big-endian targets.
+        // See https://github.com/rust-lang/stdarch/issues/1484.
+        target_endian = "little",
+        not(miri),
+    ) } => { (
+        target_arch = "aarch64",
+        target_feature = "neon",
+        // NEON intrinsics are currently broken on big-endian targets.
+        // See https://github.com/rust-lang/stdarch/issues/1484.
+        target_endian = "little",
+    ) }
+        replace { (
+        feature = "nightly",
+        target_arch = "loongarch64",
+        target_feature = "lsx",
+        not(miri),
+    ) } => { (
+        feature = "nightly",
+        target_arch = "loongarch64",
+        target_feature = "lsx",
+        not(miri), // Miri does not support lsx
+    ) }
+    }
+}

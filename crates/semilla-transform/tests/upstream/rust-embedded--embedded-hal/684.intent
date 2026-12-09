@@ -1,0 +1,5 @@
+step "Drop the explicit Debug supertrait because core::error::Error already requires it." {
+    file "embedded-io/src/lib.rs" {
+        replace { : fmt::Debug + core::error::Error } => { : core::error::Error }
+    }
+}

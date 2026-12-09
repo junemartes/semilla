@@ -1,0 +1,19 @@
+step "Skip the type query for compiler-generated nested statics so building a unit key does not abort on their missing declaration." {
+    file "crates/semilla-mir/src/bodykey.rs" {
+        in fn local_part_now {
+            replace { $..patterns { .. } => $call, } => {
+                // A nested static has no declaration and no type of its own: the compiler makes it
+                // for memory that the value of a static points to. It is a part of that value.
+                $..patterns { nested: false, .. } => { $call; } }
+        }
+    }
+}
+step "Check that a crate whose mutable static refers to mutable memory still produces the body key for the function that reads it." {
+    file "crates/semilla-normal/tests/body_keys.rs" {
+        in fn a_change_of_an_input_gives_a_new_key_and_an_equal_tree_gives_pointers {
+            add { let nested = …; }
+            add { let (with_nested, _) = …; }
+            add { assert!(with_nested.contains_key("keys::first"), "{with_nested:?}"); }
+        }
+    }
+}

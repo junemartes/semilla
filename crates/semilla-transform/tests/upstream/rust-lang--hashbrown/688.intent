@@ -1,0 +1,8 @@
+step "Enable the str_to_string lint and switch string-literal conversions in the map tests to to_owned." {
+    file "Cargo.toml" changed "semicolon_if_nothing_returned = \"warn\"\n\n" => "semicolon_if_nothing_returned = \"warn\"\nstr_to_string = \"warn\"\n\n"
+    file "src/map.rs" {
+        replace { use stdalloc::string::{String, ToString}; } => { use stdalloc::string::String; }
+        in fn test_get_disjoint_mut { replace { to_string } => { to_owned } }
+        in fn test_hashmap_into_iter_bug { replace { to_string } => { to_owned } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Allow DelayedFormat and its formatting helpers to write to unsized writers such as dyn Write." {
+    file "src/format/formatting.rs" {
+        rewrite { w: &mut impl Write } => { w: &mut (impl Write + ?Sized) }
+    }
+}

@@ -1,0 +1,3 @@
+step "Accept Matrix Market numbers with a leading or trailing decimal point and either case of exponent marker." {
+    file "src/io/matrix_market.pest" changed "Value = @{ (\"+\" | \"-\")? ~ NUMBER+ ~ (\".\" ~ NUMBER+)? ~ (\"e\" ~ (\"+\" | \"-\")? ~ NUMBER+)? }\nEntry = { Dimension ~ Dimension ~ Value }" => "Value = @{ (\"+\" | \"-\")? ~ (NUMBER+ ~ (\".\" ~ NUMBER*)? | \".\" ~ NUMBER+) ~ ((\"e\" | \"E\") ~ (\"+\" | \"-\")? ~ NUMBER+)? }\nEntry = { Dimension ~ Dimension ~ Value }\n"
+}

@@ -1,0 +1,5 @@
+step "Let rustdoc searches for take_until find take_while_inclusive" {
+    file "src/lib.rs" {
+        add { #[doc(alias = "take_until")] }
+    }
+}

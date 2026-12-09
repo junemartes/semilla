@@ -1,0 +1,20 @@
+step "Gate linspace-dependent benchmarks on std and remove the diagnostic print so the remaining benchmarks build without std." {
+    file "benches/bench1.rs" {
+        add { #[cfg(feature = "std")] }
+    }
+    file "benches/construct.rs" {
+        add { #[cfg(feature = "std")] }
+    }
+    file "benches/higher-order.rs" {
+        add { #[cfg(feature = "std")] }
+    }
+    file "benches/iter.rs" {
+        add { #[cfg(feature = "std")] }
+    }
+    file "benches/numeric.rs" {
+        add { #[cfg(feature = "std")] }
+    }
+    file "src/linalg/impl_linalg.rs" {
+        in fn blas_too_short_stride { remove { eprintln!("{:?}", m); } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Relax the ordered Euler angle tolerance from 1e-7 to 1e-6." {
+    file "src/geometry/rotation_specialization.rs" {
+        in fn euler_angles_ordered { replace { 1e-7 } => { 1e-6 } }
+    }
+}

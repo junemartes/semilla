@@ -1,0 +1,6 @@
+step "Check the panic contracts for a reversed slice range and advancing a mutable buffer beyond capacity." {
+    file "tests/test_bytes.rs" {
+        add fn slice_start_greater_than_end
+        add fn mut_advance_past_len
+    }
+}

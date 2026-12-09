@@ -1,0 +1,5 @@
+step "Open the page containing the initial selection before rendering the selection prompt." {
+    file "src/prompts/select.rs" {
+        in impl { Select<'_> } { in fn _interact_on { add { paging.update(sel)?; } } }
+    }
+}

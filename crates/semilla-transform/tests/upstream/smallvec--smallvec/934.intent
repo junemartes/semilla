@@ -1,0 +1,4 @@
+step "Run the may-dangle borrowing test as the nightly integration target with the nightly feature enabled." {
+    file "Cargo.toml" changed "name = \"maydangle\"\nrequired-features = [\"may-dangle\"]\n" => "name = \"nightly\"\nrequired-features = [\"nightly\"]\n"
+    file "tests/maydangle.rs" => "tests/nightly.rs"
+}

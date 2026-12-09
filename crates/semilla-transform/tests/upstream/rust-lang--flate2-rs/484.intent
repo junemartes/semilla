@@ -1,0 +1,10 @@
+step "Encode the gzip extra-field length using its little-endian bytes and pass the existing input reference directly to finish." {
+    file "src/gz/bufread.rs" {
+        in fn read { replace { (&buf) } => { (buf) } }
+    }
+    file "src/gz/mod.rs" {
+        in impl { GzBuilder } { in fn into_header { remove { header.push((v.len() >> 0) as u8); } } }
+        in impl { GzBuilder } { in fn into_header { remove { header.push((v.len() >> 8) as u8); } } }
+        in impl { GzBuilder } { in fn into_header { add { header.extend((v.len() as u16).to_le_bytes()); } } }
+    }
+}

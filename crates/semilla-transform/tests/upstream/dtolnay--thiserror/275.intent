@@ -1,0 +1,5 @@
+step "Rerun the build script when its compiler probe source changes." {
+    file "build.rs" {
+        add { println!("cargo:rerun-if-changed=build/probe.rs"); }
+    }
+}

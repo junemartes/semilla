@@ -1,0 +1,16 @@
+step "Re-export the synchronous digital error traits from embedded-hal-async, use the local ErrorType in Wait, and group the existing I²C exports." {
+    file "embedded-hal-async/src/digital.rs" {
+        add { pub use embedded_hal::digital::{Error, ErrorKind, ErrorType}; }
+        replace { : embedded_hal::digital::ErrorType } => { : ErrorType }
+    }
+    file "embedded-hal-async/src/i2c.rs" {
+        remove { pub use embedded_hal::i2c::Operation; }
+        remove { pub use embedded_hal::i2c::{
+    AddressMode, Error, ErrorKind, ErrorType, NoAcknowledgeSource, SevenBitAddress, TenBitAddress,
+}; }
+        add { pub use embedded_hal::i2c::{
+    AddressMode, Error, ErrorKind, ErrorType, NoAcknowledgeSource, Operation, SevenBitAddress,
+    TenBitAddress,
+}; }
+    }
+}

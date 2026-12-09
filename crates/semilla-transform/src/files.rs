@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use crate::check::FileDiff;
 use crate::edits::{Blame, Compose, Composed, Edit, Placed};
-use crate::eval::{Eval, FileOp, Outcome as StmtOutcome, StmtResult, Trees};
+use crate::eval::{DocRenames, Eval, FileOp, Outcome as StmtOutcome, StmtResult, Trees};
 use crate::intent::{Entry, KINDS, Moved, Op, ScopeName, Stmt};
 use crate::scope::ItemScope;
 use crate::shown::Shown as _;
@@ -18,6 +18,8 @@ use crate::source::Source;
 #[derive(Clone, Debug, Default)]
 pub struct Files {
     pub(crate) texts: BTreeMap<String, String>,
+    /// Paths whose decoded text cannot reproduce the original bytes.
+    pub(crate) non_utf8: BTreeSet<String>,
     /// The mode of each file that is no plain file (see `modes.rs`).
     pub(crate) modes: BTreeMap<String, crate::modes::Mode>,
 }
@@ -40,6 +42,7 @@ impl Files {
         Files {
             texts: texts.into_iter().map(|(path, text)| (path.line(), text)).collect(),
             modes: BTreeMap::new(),
+            non_utf8: BTreeSet::new(),
         }
     }
 
@@ -65,7 +68,11 @@ impl Files {
         // A path is in its canonical form: the form of a one-line place of an output, which an
         // intent file writes with the escapes of a string.
         let relative = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/").line();
-        let text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
+        let bytes = std::fs::read(path)?;
+        let text = String::from_utf8(bytes).unwrap_or_else(|error| {
+            self.non_utf8.insert(relative.clone());
+            String::from_utf8_lossy(error.as_bytes()).into_owned()
+        });
         if let Some(mode) = crate::modes::Mode::of(path)? {
             self.modes.insert(relative.clone(), mode);
         }
@@ -111,14 +118,16 @@ impl Outcome {
     /// that the part leaves out are false there.
     pub(crate) fn apply_as(old: &Files, new: &Files, entries: &[Entry], again: Option<bool>) -> Outcome {
         let trees = Trees::build(old, new, entries);
-        let first = Outcome::evaluate(&trees, entries, Vec::new());
+        let first = Outcome::evaluate(&trees, entries, Vec::new(), DocRenames::new());
         let false_stmt = first.results.iter().any(|result| matches!(result.outcome, StmtOutcome::Fail(_)));
         let gone = if again.unwrap_or(false_stmt) { first.removed_code() } else { Vec::new() };
         let again = !gone.is_empty();
-        let eval = if gone.is_empty() {
+        // A doc may precede the plain rename of its declaration. Replay with the actual hits
+        // so lookup observes the same rename regardless of statement order.
+        let eval = if gone.is_empty() && first.doc_renames.is_empty() {
             first
         } else {
-            Outcome::evaluate(&trees, entries, gone)
+            Outcome::evaluate(&trees, entries, gone, first.doc_renames)
         };
         let mut outcome = Outcome {
             files: old.clone(),
@@ -148,8 +157,8 @@ impl Outcome {
     }
 
     /// One evaluation of the entries, where the code `gone` is no site.
-    fn evaluate<'t>(trees: &'t Trees, entries: &[Entry], gone: Vec<crate::eval::Gone>) -> Eval<'t> {
-        let mut eval = Eval::new(trees);
+    fn evaluate<'t>(trees: &'t Trees, entries: &[Entry], gone: Vec<crate::eval::Gone>, doc_renames: DocRenames) -> Eval<'t> {
+        let mut eval = Eval::new(trees, doc_renames);
         eval.gone = gone;
         let top = eval.top();
         eval.entries(entries, &top);
@@ -351,6 +360,9 @@ impl Outcome {
                 self.files.modes.remove(path);
             }
             FileOp::Mode(path) => self.files.take_mode(new, path),
+            FileOp::Write(path, text) => {
+                self.files.texts.insert(path.clone(), text.clone());
+            }
             FileOp::Change(path) => {
                 self.files.texts.insert(path.clone(), new.texts[path].clone());
             }
@@ -420,8 +432,8 @@ impl Rounds<'_> {
     fn compose(&self, path: &str, edits: &[Edit], (fails, imports, placed, blames): &State) -> Composed {
         let old = &self.trees.old[path];
         let new_path = self.trees.renames.get(path).map_or(path, String::as_str);
-        // An import can hold an empty hole until nested imports settle. Check its parse
-        // with placement, after the imported code reaches its final form.
+        // A known import can still contain an empty hole from a previous round. Check the
+        // parse in the same pass that checks placement, after nested imports have settled.
         let new_parses = self.places && self.complete && self.trees.new.get(new_path).is_some_and(|src| src.errors.is_empty());
         Compose {
             old,
@@ -448,7 +460,22 @@ impl Trees {
                 .map(|(path, text)| (path.clone(), Source::parse(text)))
                 .collect()
         };
+        let mut statements = Vec::new();
+        Entry::stmts(entries, &mut statements);
+        let data = statements
+            .into_iter()
+            .filter_map(|stmt| {
+                let (Op::FileText { path, .. } | Op::TomlKey { path, .. }) = &stmt.op else {
+                    return None;
+                };
+                if old.non_utf8.contains(path) || new.non_utf8.contains(path) {
+                    return None;
+                }
+                Some((path.clone(), (old.texts.get(path)?.clone(), new.texts.get(path)?.clone())))
+            })
+            .collect();
         let mut trees = Trees {
+            data,
             old: rust(old),
             new: rust(new),
             renames: BTreeMap::new(),

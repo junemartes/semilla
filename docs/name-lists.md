@@ -120,7 +120,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/renames.rs` | `const VALUES` | language | the kinds of a Rust value (`fn`, method, `const`, `static`, `let`) |
 | `crates/semilla-transform/src/source.rs` | `fn end_commas ")"` | language | the close delimiters of Rust, before which a `,` ends a list |
 | `crates/semilla-transform/src/setcompare.rs` | `const ANSWERS` | tool | the keys of the counts of the answers in a result line of a set (its own data: the runner of the same crate writes them) |
-| `crates/semilla-transform/src/setcompare.rs` | `const PROPERTIES` | tool | the keys of the properties in a result line of a set (its own data: the runner of the same crate writes them) |
+| `crates/semilla-transform/src/set.rs` | `const PROPERTIES` | tool | the keys of the properties in a result line of a set (its own data: the runner of the same crate writes them) |
 | `crates/semilla-transform/src/similar.rs` | `const CLASSES` | tool | the names of the three classes of the candidates of the similarity of a whole thing (its own data: the measure of the same crate gives the classes in this order) |
 | `crates/semilla-transform/src/tests_review2.rs` | `const NAMES` | tool | test data: the text of a Rust file in a test of the review view, not a list of the code |
 | `crates/semilla-transform/src/tests_part44c.rs` | `const DOLLARS` | tool | test data: Rust code with a `$` in each token kind that can hold one (a literal, a macro input, a doc comment), not a list of the code |

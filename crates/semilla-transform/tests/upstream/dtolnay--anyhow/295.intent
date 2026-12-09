@@ -1,0 +1,5 @@
+step "Hide the transparent representation in generated docs while retaining it for normal builds." {
+    file "src/lib.rs" {
+        replace { #[repr(transparent)] } => { #[cfg_attr(not(doc), repr(transparent))] }
+    }
+}

@@ -1,0 +1,8 @@
+step "Use the equality implementation on unraw member names when validating the source and backtrace fields." {
+    file "impl/src/valid.rs" {
+        remove { use crate::unraw::MemberUnraw; }
+        remove fn same_member
+        replace { !same_member(from_field, source_field) } => { from_field.member != source_field.member }
+        replace { !same_member(from_field, backtrace_field) } => { (from_field.member != backtrace_field.member) }
+    }
+}

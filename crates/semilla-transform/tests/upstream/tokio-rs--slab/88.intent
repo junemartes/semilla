@@ -1,0 +1,13 @@
+step "Use the formatter’s debug_struct builder to display the slab’s length and capacity." {
+    file "src/lib.rs" {
+        in fn fmt { replace { write!(
+            fmt,
+            "Slab {{ len: {}, cap: {} }}",
+            self.len,
+            self.capacity()
+        ) } => { fmt.debug_struct("Slab")
+            .field("len", &self.len)
+            .field("cap", &self.capacity())
+            .finish() } }
+    }
+}

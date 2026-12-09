@@ -1,0 +1,5 @@
+step "Include the projection height when deriving the focal length for planar projection." {
+    file "src/projection.rs" {
+        in fn from { replace { let inv_f = Rad::tan(persp.fovy / two); } => { let inv_f = Rad::tan(persp.fovy / two) * two / persp.height; } }
+    }
+}

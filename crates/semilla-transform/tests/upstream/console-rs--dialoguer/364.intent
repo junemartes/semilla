@@ -1,0 +1,9 @@
+step "Display the configured completion prompt for both typed and default values in Input::interact_on." {
+    file "src/prompts/input.rs" {
+        in fn interact_on { replace { (&self.prompt, &default.to_string()) } => { (
+                            self.completion_prompt(),
+                            &default.to_string(),
+                        ) } }
+        in fn interact_on { replace { (&self.prompt, &input) } => { (self.completion_prompt(), &input) } }
+    }
+}

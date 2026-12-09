@@ -1,0 +1,6 @@
+step "Document that reserve and try_reclaim may discard bytes stored past the initialized length." {
+    file "src/bytes_mut.rs" {
+        doc fn reserve
+        doc fn try_reclaim
+    }
+}

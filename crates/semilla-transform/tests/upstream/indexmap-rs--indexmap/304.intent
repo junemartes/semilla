@@ -1,0 +1,9 @@
+step "Consume the occupied raw entry to return a mutable key for the entry’s original lifetime and document the correction for 2.2.1." {
+    file "Cargo.toml" changed "version = \"2.2.0\"\n" => "version = \"2.2.1\"\n"
+    file "RELEASES.md" changed "- 2.2.0\n" => "- 2.2.1\n\n  - Corrected the signature of `RawOccupiedEntryMut::into_key(self) -> &'a mut K`,\n    This a breaking change from 2.2.0, but that version was published for less\n    than a day and has now been yanked.\n\n- 2.2.0\n"
+    file "src/map/core/raw_entry_v1.rs" {
+        in fn into_key { replace { &mut self } => { self } }
+        in fn into_key { replace { &mut K } => { &'a mut K } }
+        in fn into_key { replace { bucket_mut } => { into_bucket } }
+    }
+}

@@ -1,0 +1,3 @@
+step "Forward a default use_std feature to memchr and disable memchr’s defaults so callers can turn std off." {
+    file "Cargo.toml" changed "[dependencies]\nmemchr = \"2\"\n" => "[features]\ndefault = [\"use_std\"]\nuse_std = [\"memchr/use_std\"]\n\n[dependencies]\nmemchr = { version = \"2\", default-features = false }\n"
+}

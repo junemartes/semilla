@@ -1,0 +1,4 @@
+step "Restore CI coverage for x86-64 without SIMD using the built-in bare-metal target and no-SSE Linux tests." {
+    file ".github/workflows/ci.yml" changed
+    remove file "src/tests/x86_64-soft_float.json"
+}

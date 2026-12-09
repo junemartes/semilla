@@ -1,0 +1,5 @@
+step "Require equal occupied counts when comparing slabs in serde tests so zip cannot hide a trailing entry." {
+    file "tests/serde.rs" {
+        in fn eq { add { self.0.len() == other.0.len() && } before { self.0.iter() } }
+    }
+}

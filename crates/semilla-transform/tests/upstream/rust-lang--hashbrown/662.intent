@@ -1,0 +1,8 @@
+step "Restrict raw table clone specialization to TrivialClone types and enable that nightly feature." {
+    file "src/lib.rs" {
+        add { trivial_clone }
+    }
+    file "src/raw/mod.rs" {
+        replace { : Copy } => { : core::clone::TrivialClone }
+    }
+}

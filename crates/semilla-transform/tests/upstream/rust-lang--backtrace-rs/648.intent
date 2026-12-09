@@ -1,0 +1,36 @@
+step "Enable QNX Neutrino backtraces and native library symbol lookup and raise the libc version used in both builds." {
+    file "Cargo.toml" changed "libc = { version = \"0.2.146\", default-features = false }\n" => "libc = { version = \"0.2.156\", default-features = false }\n"
+    file "crates/as-if-std/Cargo.toml" changed "libc = { version = \"0.2.146\", default-features = false }\n" => "libc = { version = \"0.2.156\", default-features = false }\n"
+    file "src/backtrace/mod.rs" {
+        replace { (
+                unix,
+                not(target_os = "emscripten"),
+                not(all(target_os = "ios", target_arch = "arm")),
+                not(all(target_os = "nto", target_env = "nto70")),
+            ) } => { (
+                unix,
+                not(target_os = "emscripten"),
+                not(all(target_os = "ios", target_arch = "arm")),
+            ) }
+    }
+    file "src/symbolize/gimli.rs" {
+        replace { (
+            target_os = "linux",
+            target_os = "fuchsia",
+            target_os = "freebsd",
+            target_os = "hurd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "android",
+        ) } => { (
+            target_os = "linux",
+            target_os = "fuchsia",
+            target_os = "freebsd",
+            target_os = "hurd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "nto",
+            target_os = "android",
+        ) }
+    }
+}

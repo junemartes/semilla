@@ -1,0 +1,21 @@
+step "Update optional rand integration to 0.7 and remove unused macro imports from tests." {
+    file "Cargo.toml" changed
+    file "tests/matrix.rs" {
+        remove { #[macro_use] }
+    }
+    file "tests/point.rs" {
+        remove { #[macro_use] }
+    }
+    file "tests/quaternion.rs" {
+        remove { #[macro_use] }
+    }
+    file "tests/transform.rs" {
+        remove { #[macro_use] }
+    }
+    file "tests/vector.rs" {
+        remove { #[macro_use] }
+    }
+    file "tests/vector4f32.rs" {
+        remove { #[macro_use] }
+    }
+}

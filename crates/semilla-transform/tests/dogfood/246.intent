@@ -80,7 +80,7 @@ step "The image map gives a body with no owner image a free body, and names the 
         }
         in fn origin in impl { Pairs } {
             rewrite { $o.filter(|origin| matches!(origin, Origin::Extracted { .. })) } => { $o }
-            add { let extract = owner.clone().filter(|origin| matches!(origin, Origin::Extracted { .. })); } after { let owner = (found.node.kind == NodeKind::Body) … ; }
+            add { let extract = owner.clone().filter($moved); } after { let owner = (found.node.kind == NodeKind::Body) … ; } { move { |origin| matches!(origin, Origin::Extracted { .. }) } to $moved }
             move { owner.or(copy).or_else(|| Pairs::extracted(found, provs, old)).unwrap_or_else(|| Pairs::added(found, provs, (new, image))) } => { match (origin, owner) { (Origin::Added(stmts), Some(owner)) if stmts.is_empty() && !matches!(owner, Origin::Image(_)) => owner, (origin, _) => origin, } } to let origin {
                 replace { owner } => { extract }
                 replace { (new, image) } => { (new, image, &self.map) }

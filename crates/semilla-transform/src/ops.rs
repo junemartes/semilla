@@ -17,7 +17,7 @@ type TokenRanges = Vec<(usize, usize)>;
 /// The token ranges of each hole of a NEW in the new tree, of its runs `…` in their order, and
 /// of the site that it fits there; the first byte of its new code (with the docs, the
 /// attributes, and the comments above the site).
-type NewHoles = (TokenRanges, TokenRanges, (usize, usize), usize);
+pub(crate) type NewHoles = (TokenRanges, TokenRanges, (usize, usize), usize);
 
 /// The name of a run that stands for a hole of the old side in a probe of the new tree.
 const KEEP: &str = "semilla_keep";
@@ -100,6 +100,8 @@ impl Eval<'_> {
             }
             Op::CopyRun { old, at, inner } => self.copy_run(id, (old, at.as_ref(), inner), ctx),
             Op::Text { from, to } => self.text(id, (from, to), ctx),
+            Op::FileText { path, from, to } => self.file_text(path, from, to),
+            Op::TomlKey { path, key } => self.toml_key(path, key),
             Op::ChangeFile(path) => self.change_file(path),
             Op::ModeFile(path) => self.mode_file(path),
             Op::MoveFile { from, to, changed, inner } => self.move_file((from, to, *changed), inner),
@@ -366,9 +368,32 @@ impl Eval<'_> {
             self.binds.insert(id, texts);
         }
         self.note_macro_sites(id, ctx, &found);
+        let imports = crate::pairimports::PairImports::from_inner(inner)?;
+        if !imports.is_empty() {
+            let [from] = found.as_slice() else {
+                return Err("a replacement that receives moved code needs exactly one old site".into());
+            };
+            let place = &ctx[from.place];
+            let imported = imports.bind(self, place, &from.site, new)?;
+            let outer = std::mem::replace(&mut self.add_holes, imported.destinations);
+            self.entries(inner, &[self.site_place(place, &from.site)]);
+            self.add_holes = outer;
+            // Each import is already one part of the replacement, at its named hole.
+            self.slots.retain(|slot| !imports.contains(slot.stmt));
+            let (edit, mut holes) = self.pair_edit(id, place, (&from.site, &pattern), (imported.parts, None));
+            let (ranges, runs, site, start) = imported.holes;
+            holes.new = Some((place.new_file.clone(), ranges));
+            holes.new_runs = runs;
+            holes.lead_new = Some((start, site));
+            self.holes.push(holes);
+            return Ok((vec![edit], vec![self.site_line(place, Side::Old, from.site.lo)]));
+        }
         let (edits, holes): (Vec<Edit>, Vec<SiteHoles>) = found
             .iter()
-            .map(|f| self.pair_edit(id, &ctx[f.place], (&f.site, &pattern), new))
+            .map(|f| {
+                let place = &ctx[f.place];
+                Ok(self.pair_edit(id, place, (&f.site, &pattern), self.new_parts(place, &f.site, new)?))
+            })
             .collect::<Result<Vec<(Edit, SiteHoles)>, String>>()?
             .into_iter()
             .unzip();
@@ -409,13 +434,18 @@ impl Eval<'_> {
     /// The edit of a `replace` or a `rewrite` site, and the holes of the site. The comments, the
     /// attributes, and the doc comments above the site belong to its node; they stay, up to the
     /// first comment of the pattern when that comment is above the site.
-    fn pair_edit(&self, id: usize, place: &Place, (site, pattern): (&Site, &Pattern), new: &Block) -> Result<(Edit, SiteHoles), String> {
+    fn pair_edit(
+        &self,
+        id: usize,
+        place: &Place,
+        (site, pattern): (&Site, &Pattern),
+        (new_parts, new_holes): (Vec<Part>, Option<NewHoles>),
+    ) -> (Edit, SiteHoles) {
         let src = self.old_src(place);
         let lo = src.snap_start(site.lo, site.hi);
         let elem = src.list_of(lo, src.snap_end(lo, site.hi)).is_some();
         let start = if elem { src.lead_of(lo, site.hi) } else { src.tokens.toks[lo].start };
         let first = src.tokens.toks[site.lo].start;
-        let (new_parts, new_holes) = self.new_parts(place, site, new)?;
         let from_new = new_holes.is_some();
         let cut = pattern.comments.first().map_or(first, |wanted| {
             let above = |comment: &&crate::lex::Comment| comment.start >= start && comment.end <= first && Pattern::normal(&comment.text) == *wanted;
@@ -455,7 +485,7 @@ impl Eval<'_> {
             origin: None,
             claim: None,
         };
-        Ok((edit, holes))
+        (edit, holes)
     }
 
     /// True if the site `lo..hi` is a field of a struct expression or of a struct pattern with
@@ -532,7 +562,7 @@ impl Eval<'_> {
                             format!(" $..{mark}{0}a {1} $..{mark}{0}b ", *k - 1, &src.tokens.text[*start..*end])
                         }
                         (Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end), _) => src.tokens.text[*start..*end].to_string(),
-                        (Part::Import(_), _) => String::new(),
+                        (Part::Import(_) | Part::CopyOut, _) => String::new(),
                     })
                 })
                 .collect()
@@ -623,7 +653,7 @@ impl Eval<'_> {
 
     /// The bytes of a hole: its tokens, and the comments in the gap before it and after it
     /// inside the site.
-    fn hole_bytes(src: &Source, site: &Site, bind: &Bind) -> (usize, usize) {
+    pub(crate) fn hole_bytes(src: &Source, site: &Site, bind: &Bind) -> (usize, usize) {
         let toks = &src.tokens.toks;
         let gap = |i: usize| {
             let (from, to) = (toks[i - 1].end, toks[i].start);
@@ -846,6 +876,21 @@ impl Eval<'_> {
             .filter(|(_, name_use)| kind.is_none_or(|kind| name_use.fits(kind, method)))
             .map(|(hit, _)| *hit)
             .collect();
+        // The global spelling of a plain rename can also refer to a local. Only a hit on
+        // the actual declaration supplies a new name for its documentation, in either statement order.
+        if kind.is_none() && self.trees.doc_names.contains(from) && !self.inside_carrier() {
+            for &(k, i) in &hits {
+                let place = &ctx[k];
+                let src = self.old_src(place);
+                let Some(item) = src.named_item_at(i) else { continue };
+                self.doc_renames
+                    .entry(place.file.clone())
+                    .or_default()
+                    .entry(item)
+                    .or_default()
+                    .insert(to.clone());
+            }
+        }
         if hits.is_empty() {
             let kind = kind.map_or(String::new(), |kind| format!(" that can name a {kind}"));
             return Err(format!("no name `{from}`{kind} in the scope"));

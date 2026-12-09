@@ -263,8 +263,10 @@ step "The readers of an edit go: the check of a step has no edit list, so each r
     in fn check_move_statement {
       remove { context: … }
       remove { let at = claim.at.as_ref().unwrap(); }
-      remove { let Some … ; }
-      replace { match context
+      replace { let Some(to) = to else {
+        return $error;
+    };
+      match context
         .edits
         .iter()
         .position(|edit| edit.kind == EditKind::Moved && edit.before.as_ref() == Some(at) && edit.after.as_ref() == Some(&to))
@@ -273,7 +275,7 @@ step "The readers of an edit go: the check of a step has no edit list, so each r
         None => Outcome::new(ClaimStatus::Empty),
       } } => { match to {
         Some(_) => Outcome::new(ClaimStatus::Empty),
-        None => Outcome::malformed("`to` is not an anchor"),
+        None => $error,
       } }
     }
     in fn check_wrap {
@@ -405,7 +407,7 @@ step "The readers of an edit go: the check of a step has no edit list, so each r
         None => Outcome::malformed("the anchor is not a call"),
       } }
     }
-    remove fn alternatives
+    remove fn alternatives unlike fn alternatives: "fn alternatives already existed in transforms.rs before this deletion."
     remove fn alternatives_added
     remove fn strip_paren
     remove fn normalize_expr
@@ -1374,14 +1376,19 @@ step "The MIR map keeps no edit owner: an element that differs gets the cause of
                     } else {
                       Cause::Nothing
                     };
-                    *out.causes.entry(cause.name()).or_default() += 1;
+                    $count;
                     match (cause, node) {
                       (Cause::Jump | Cause::Glue, _) => out.glue += 1,
-                      (_, Some(node)) => {
-                        out.unowned.insert((side, node));
-                      }
+                      (_, Some(node)) => $unowned
                       (_, None) => out.lost += 1,
-                    } }
+                    } } {
+                    file "crates/semilla-verify/src/mirmap.rs" {
+                        in fn own {
+                            move { *out.causes.entry(cause.name()).or_default() += 1 } to $count
+                            move { { out.unowned.insert((side, node)); } } to $unowned
+                        }
+                    }
+                }
             }
             move comment "A jump with no value has no value of the source: its target" to before { Item { … } } { comment "A jump with no value has no value of the source: its target" => "// A jump with no value has no value of the source: its target follows a change\n// at a different place, and that change has its own elements (fix round 2)." }
             remove fn add_links
@@ -1500,7 +1507,12 @@ step "The owner pass gives no body to an edit: the owner of an edit, the text ed
                 remove { let input = self.input; }
                 remove { let is_macro = …; }
                 remove { let diff_own = …; }
-                replace { let Some((diff, mut own)) = diff_own else { return false }; } => { let own = self.map.own(diff); }
+                remove { let Some((diff, mut own)) = diff_own else { return false }; }
+                add { let own = $value; } before { for (cause, count) in &own.causes { … } } {
+                    file "crates/semilla-verify/src/owners/assign.rs" {
+                        in fn element_owners { in let own { move { self.map.own(diff) } to $value } }
+                    }
+                }
                 remove { self.map.counts.linked += own.linked; }
                 remove { let other_owned = …; }
                 remove { for (edit, symbols) in std::mem::take(&mut own.other_links) { … } }

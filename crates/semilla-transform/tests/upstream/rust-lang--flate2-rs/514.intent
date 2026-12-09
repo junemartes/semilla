@@ -1,0 +1,5 @@
+step "Reuse the raw DeflateDecoder's existing decompressor on reset with zlib header handling disabled." {
+    file "src/deflate/bufread.rs" {
+        in fn reset_decoder_data { replace { zlib.data = Decompress::new(false); } => { zlib.data.reset(false); } }
+    }
+}

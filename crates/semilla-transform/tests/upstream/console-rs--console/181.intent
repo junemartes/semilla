@@ -1,0 +1,13 @@
+step "Read from the configured terminal by delegating read_line to the existing initial-text reader with an empty prefix." {
+    file "src/term.rs" {
+        in impl { Term } { in fn read_line { remove { if !self.is_tty {
+            return Ok("".into());
+        } } } }
+        in impl { Term } { in fn read_line { remove { let mut rv = String::new(); } } }
+        in impl { Term } { in fn read_line { remove { io::stdin().read_line(&mut rv)?; } } }
+        in impl { Term } { in fn read_line { remove { let len = rv.trim_end_matches(&['\r', '\n'][..]).len(); } } }
+        in impl { Term } { in fn read_line { remove { rv.truncate(len); } } }
+        in impl { Term } { in fn read_line { remove { Ok(rv) } } }
+        in impl { Term } { in fn read_line { add { self.read_line_initial_text("") } } }
+    }
+}

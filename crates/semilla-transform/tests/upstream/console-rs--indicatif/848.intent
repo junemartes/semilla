@@ -1,0 +1,6 @@
+step "Validate the count of spinner tick strings independently of the progress-bar characters and test the final tick selection." {
+    file "src/style.rs" {
+        in impl { ProgressStyle } { in fn tick_strings { replace { progress_chars } => { tick_strings } } }
+    }
+    add file "tests/spinner.rs"
+}

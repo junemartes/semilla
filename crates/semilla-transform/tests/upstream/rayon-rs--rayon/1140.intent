@@ -1,0 +1,8 @@
+step "Use relaxed ordering for tour IDs and parallel-bridge split counts, whose updates only need atomicity." {
+    file "rayon-demo/src/tsp/solver.rs" {
+        in fn tour_id { replace { Ordering::SeqCst } => { Ordering::Relaxed } }
+    }
+    file "src/iter/par_bridge.rs" {
+        in fn split { rewrite { Ordering::SeqCst } => { Ordering::Relaxed } }
+    }
+}

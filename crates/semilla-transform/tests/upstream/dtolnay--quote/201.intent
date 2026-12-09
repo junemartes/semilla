@@ -1,0 +1,5 @@
+step "Use slice indexing in the boolean-prefix check so it also compiles before the array as_slice method was stable." {
+    file "src/runtime.rs" {
+        in fn is_boolean_literal { replace { (['t', 'f'].as_slice()) } => { (&['t', 'f'][..]) } }
+    }
+}

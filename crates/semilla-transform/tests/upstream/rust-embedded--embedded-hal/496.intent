@@ -1,0 +1,6 @@
+step "Use lossless From conversions when widening PWM duty-cycle operands for fraction and percentage calculations." {
+    file "embedded-hal/src/pwm.rs" {
+        in fn set_duty_cycle_fraction { replace { num as u32 * self.get_max_duty_cycle() as u32 / denom as u32 } => { u32::from(num) * u32::from(self.get_max_duty_cycle()) / u32::from(denom) } }
+        in fn set_duty_cycle_percent { replace { (percent as u16, 100) } => { (u16::from(percent), 100) } }
+    }
+}

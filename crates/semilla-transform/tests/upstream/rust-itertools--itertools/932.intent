@@ -1,0 +1,6 @@
+step "Count iterator positions with usize in assert_equal and warn about numeric fallback throughout the library." {
+    file "src/lib.rs" {
+        replace { (missing_docs) } => { (missing_docs, clippy::default_numeric_fallback) }
+        in fn assert_equal { replace { let mut i = 0; } => { let mut i: usize = 0; } }
+    }
+}

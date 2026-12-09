@@ -64,6 +64,7 @@ step "A moved and changed pair in the review view drops only the lines that the 
         // The lines that the sharing pairs hold on one side, less the lines of the moved units with a change inside them.
         add fn held_lines
     }
+    file "crates/semilla-transform/src/viewfold.rs" { in fn inner_pair { move { pairs.records.iter().enumerate() } to fn held_lines in file "crates/semilla-transform/src/viewfold.rs" } }
 }
 step "`refine` also runs when a statement is false or a file differs; it stops when a round makes more faults." {
     file "crates/semilla-transform/src/main.rs" {
@@ -82,8 +83,8 @@ step "`refine` also runs when a statement is false or a file differs; it stops w
         add fn faults
     }
 }
-step "New tests of part 34, a changed test of part 33, and the README and the GUIDE describe the change." {
-    add file "crates/semilla-transform/src/tests_part34.rs"
+step "Test and document how added macro arguments are placed, when a closure parameter keeps its identity, and how the review prints each moved match arm once." {
+    add file "crates/semilla-transform/src/tests_part34.rs" unlike struct Lib: "This test module defines its own Lib fixture, following the pattern already used in several test modules." unlike impl { Lib }: "This test module defines its own Lib fixture, following the pattern already used in several test modules."
     file "crates/semilla-transform/src/lib.rs" {
         add { #[cfg(test)] mod tests_part34; } after { mod tests_part33; }
     }

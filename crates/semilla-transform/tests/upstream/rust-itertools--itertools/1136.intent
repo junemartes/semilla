@@ -1,0 +1,13 @@
+step "Evaluate the key once per input item before locating the minimum, maximum, or both positions." {
+    file "src/lib.rs" {
+        in fn position_max_by_key { replace { self.enumerate().max_by(|x, y| Ord::cmp(&key(&x.1), &key(&y.1))).map(|x| x.0) } => { self.map(|item| key(&item)).position_max() } }
+        in fn position_min_by_key { replace { self.enumerate().min_by(|x, y| Ord::cmp(&key(&x.1), &key(&y.1))).map(|x| x.0) } => { self.map(|item| key(&item)).position_min() } }
+        in fn position_minmax_by_key { remove { use crate::MinMaxResult::{MinMax, NoElements, OneElement}; } }
+        in fn position_minmax_by_key { remove { match self.enumerate().minmax_by_key(|e| key(&e.1)) {
+            NoElements => NoElements,
+            OneElement(x) => OneElement(x.0),
+            MinMax(x, y) => MinMax(x.0, y.0),
+        } } }
+        in fn position_minmax_by_key { add { self.map(|item| key(&item)).position_minmax() } }
+    }
+}

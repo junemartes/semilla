@@ -1,0 +1,5 @@
+step "Store the enumerator test's fixed set of grammar productions in an array." {
+    file "lalrpop/src/lr1/trace/trace_graph/test.rs" {
+        in fn enumerator1 { replace { vec![$..items] } => { [$..items] } }
+    }
+}

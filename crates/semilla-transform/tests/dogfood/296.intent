@@ -87,14 +87,14 @@ step "Each changed line prints under the statement that changes it: a new module
     }
     file "crates/semilla-transform/src/viewstmts.rs" {
         doc file "crates/semilla-transform/src/viewstmts.rs"
-        add { use std::collections::{BTreeMap, BTreeSet}; … use crate::viewplan::Plan; }
+        add { use std::collections::{BTreeMap, BTreeSet}; … use crate::viewplan::Plan; } unlike { use crate : : trace : }: "This module imports the provenance type for its own uses."
         // LineStmts: for each changed line its statements (`of`), the statement that prints it
         // (`target`, the first in the order of the view), and the lines that a statement writes.
         add struct LineStmts
         // of: the writers of a line among the statements of its smallest units; line: the
         // writers of one line; holders: the smallest units of a line; marks: `[14][22]` for a
         // block of more than one statement; mine: true when a line prints under a statement.
-        add impl { LineStmts }
+        add impl { LineStmts } unlike { & [ ] [ . . … ] }: "A line without comments supplies an empty comment slice. The former lookup used an empty edit list for an unedited file."
     }
     file "crates/semilla-transform/src/viewunit.rs" {
         in fn span in impl { View<'_> } {
@@ -115,7 +115,7 @@ step "Each changed line prints under the statement that changes it: a new module
             // The plan and the changed lines go into locals: the new LineStmts reads them too.
             replace { plan: Plan::of(self.pairs) } => { plan }
             replace { changed_lines: crate::viewcover::Cover { review: self }.changed_lines() } => { changed_lines }
-            add { let plan = Plan::of(self.pairs); let changed_lines = crate::viewcover::Cover { review: self }.changed_lines(); } before { let mut view = View { … }; }
+            add { let plan = $moved; let changed_lines = crate::viewcover::Cover { review: self }.changed_lines(); } before { let mut view = View { … }; } { move { Plan::of(self.pairs) } to $moved }
             add { let line_stmts = crate::viewstmts::LineStmts::of(self.pairs, &plan, self.entries, &changed_lines); } before { let mut view = View { … }; }
             in let { mut view } { add { placed: Vec::new(), line_stmts } before { at_stmt: None } }
         }
@@ -220,6 +220,10 @@ step "Each changed line prints under the statement that changes it: a new module
         }
     }
     rewrite { lines.is_subset(&self.covered) } => { !self.uncovered(&lines, stmt) }
+    file "crates/semilla-transform/src/review.rs" { in fn written { move { crate::viewcover::Cover { review: self }.changed_lines() } to fn written in file "crates/semilla-transform/src/review.rs" } }
+    file "crates/semilla-transform/src/viewunit.rs" { in fn sites { move { let pad = " ".repeat(indent); } to fn see_lines in file "crates/semilla-transform/src/review.rs" } }
+    file "crates/semilla-transform/src/viewunit.rs" { in fn wrote { move { |a, b| a + 1 == *b } to fn ranges in file "crates/semilla-transform/src/review.rs" } }
+    file "crates/semilla-transform/src/viewunit.rs" { in fn sites { move { self.out.push_str(&lines); } to fn see_lines in file "crates/semilla-transform/src/review.rs" } }
 }
 
 step "Each place of a statement prints its changed lines; a place whose changed lines equal those of an earlier place says so in one note." {
@@ -254,6 +258,7 @@ step "Each place of a statement prints its changed lines; a place whose changed 
         add fn same_site
         remove { pub(crate) fn sites … fn wrote }
     }
+    file "crates/semilla-transform/src/viewunit.rs" { in fn site_row { move { lines.iter().flat_map(Line::signed).map(|(sign, spot)| (sign, spot.clone())) } to fn same_site in file "crates/semilla-transform/src/viewunit.rs" } }
 }
 
 step "The text of a statement prints in full: a long NEW side of a `replace` no longer shows `{ … }`." {
@@ -316,6 +321,7 @@ step "The property of the view lines gets two parts: no new line folds, and each
             add { folded, misplaced } after { twice }
         }
     }
+    file "crates/semilla-transform/src/viewcover.rs" { in fn plain { move { self.missing.first() } to fn plain in file "crates/semilla-transform/src/viewcover.rs" } }
 }
 
 step "Three defects of the view go: no `by [N]` line (the marks name each statement), a blank line with a sign prints only with a changed line of its run, and a `see` names each place one time, old places with `old`." {

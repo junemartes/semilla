@@ -1,0 +1,37 @@
+step "Return NotConnected before reading input when a confirm, text, password, select, multiselect, or sort prompt receives a non-terminal." {
+    file "src/prompts/confirm.rs" {
+        in impl { Confirm<'_> } { in fn _interact_on { add { if !term.is_term() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "not a terminal").into());
+        } } } }
+    }
+    file "src/prompts/input.rs" {
+        replace { {cmp::Ordering, fmt::Debug, iter, str::FromStr} } => { {cmp::Ordering, fmt::Debug, io, iter, str::FromStr} }
+        in fn interact_text_on { add { if !term.is_term() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "not a terminal").into());
+        } } }
+        in fn interact_on { add { if !term.is_term() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "not a terminal").into());
+        } } }
+    }
+    file "src/prompts/multi_select.rs" {
+        in impl { MultiSelect<'_> } { in fn _interact_on { add { if !term.is_term() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "not a terminal").into());
+        } } } }
+    }
+    file "src/prompts/password.rs" {
+        add { use std::io; }
+        in fn interact_on { add { if !term.is_term() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "not a terminal").into());
+        } } }
+    }
+    file "src/prompts/select.rs" {
+        in impl { Select<'_> } { in fn _interact_on { add { if !term.is_term() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "not a terminal").into());
+        } } } }
+    }
+    file "src/prompts/sort.rs" {
+        in impl { Sort<'_> } { in fn _interact_on { add { if !term.is_term() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "not a terminal").into());
+        } } } }
+    }
+}

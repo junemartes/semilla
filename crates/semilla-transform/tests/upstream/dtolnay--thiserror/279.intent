@@ -1,0 +1,5 @@
+step "Include RUSTC_BOOTSTRAP in the compiler probe dependency information consumed by sccache." {
+    file "build/probe.rs" {
+        add { const _: Option<&str> = option_env!("RUSTC_BOOTSTRAP"); }
+    }
+}

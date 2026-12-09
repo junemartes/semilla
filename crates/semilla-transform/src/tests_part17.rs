@@ -58,6 +58,60 @@ fn a_rename_of_a_const_leaves_a_parameter_of_the_name() {
 }
 
 #[test]
+fn docs_follow_a_plain_rename_of_the_declaration_in_either_order() {
+    let old = "trait Float {
+    /// Maximum.
+    const MAX: u32 = 1;
+}
+";
+    let new = old.replace("Maximum.", "Saturated representation.").replace("const MAX", "const SAT");
+    tree(
+        old,
+        &new,
+        "rename MAX => SAT
+doc const MAX",
+    )
+    .equal();
+    tree(
+        old,
+        &new,
+        "doc const MAX
+rename MAX => SAT",
+    )
+    .equal();
+}
+
+#[test]
+fn docs_follow_only_the_rename_that_hits_their_own_declaration() {
+    let old = "mod a {
+    /// First.
+    const VALUE: u8 = 1;
+}
+mod b {
+    /// Second.
+    const VALUE: u8 = 2;
+}
+fn f(VALUE: u8) {}
+";
+    let new = old
+        .replace("First.", "Left.")
+        .replace("Second.", "Right.")
+        .replace("VALUE: u8 = 1", "LEFT: u8 = 1")
+        .replace("VALUE: u8 = 2", "RIGHT: u8 = 2")
+        .replace("f(VALUE:", "f(input:");
+    tree(
+        old,
+        &new,
+        "in mod a { doc const VALUE }
+in mod b { doc const VALUE }
+in fn f { rename VALUE => input }
+in mod b { rename VALUE => RIGHT }
+in mod a { rename VALUE => LEFT }",
+    )
+    .equal();
+}
+
+#[test]
 fn a_type_or_a_module_path_is_never_a_local() {
     let old = "pub type Gauge = u8;\n\npub fn f(g: Gauge) -> u8 {\n    let Gauge: Gauge = g;\n    Gauge\n}\n";
     let new = "pub type Meter = u8;\n\npub fn f(g: Meter) -> u8 {\n    let Gauge: Meter = g;\n    Gauge\n}\n";

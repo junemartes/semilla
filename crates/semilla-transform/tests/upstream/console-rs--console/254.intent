@@ -1,0 +1,7 @@
+step "Disable Windows terminal color detection whenever NO_COLOR is set." {
+    file "src/windows_term/mod.rs" {
+        in fn is_a_color_terminal { add { if env::var("NO_COLOR").is_ok() {
+        return false;
+    } } }
+    }
+}

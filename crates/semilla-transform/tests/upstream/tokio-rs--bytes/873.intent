@@ -1,0 +1,5 @@
+step "Document that slice_ref accepts an empty subset even when its address is outside the buffer." {
+    file "src/bytes.rs" {
+        doc fn slice_ref
+    }
+}

@@ -26,9 +26,12 @@ step "A case with no tree intent file moves to tests/parked, and the parse of a 
     add file "crates/semilla/tests/parked/README.md"
     in file "crates/semilla/tests/cases.rs" {
         doc file "crates/semilla/tests/cases.rs"
-        in impl { Case } {
-            replace { case.old.is_empty() && case.new.is_empty() } => { !case.new.contains_key(TREE_INTENT) }
-            replace { "the case has no file".into() } => { format!("the case has no tree intent file `{TREE_INTENT}` in the new tree") }
+        in fn parse { remove { if case.old.is_empty() && case.new.is_empty() { … } } }
+        add { if !$has { $missing } } before { Ok(case) } {
+            in fn check { move { case.new.contains_key(TREE_INTENT) } to $has }
+            in fn parse { move { return Err("the case has no file".into()); } to $missing {
+                replace { "the case has no file".into() } => { format!("the case has no tree intent file `{TREE_INTENT}` in the new tree") }
+            } }
         }
     }
 }

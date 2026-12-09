@@ -1,0 +1,12 @@
+step "Derive fractional nanoseconds by subtracting truncated seconds when constructing durations from floating-point values." {
+    file "time/src/duration.rs" {
+        in fn seconds_f32 { replace { Self::new_unchecked(seconds as _, ((seconds % 1.) * 1_000_000_000.) as _) } => { let seconds_truncated = seconds as i64;
+        // This only works because we handle the overflow condition above.
+        let nanoseconds = ((seconds - seconds_truncated as f32) * 1_000_000_000.) as i32;
+        Self::new_unchecked(seconds_truncated, nanoseconds) } }
+        in fn seconds_f64 { replace { Self::new_unchecked(seconds as _, ((seconds % 1.) * 1_000_000_000.) as _) } => { let seconds_truncated = seconds as i64;
+        // This only works because we handle the overflow condition above.
+        let nanoseconds = ((seconds - seconds_truncated as f64) * 1_000_000_000.) as i32;
+        Self::new_unchecked(seconds_truncated, nanoseconds) } }
+    }
+}

@@ -1,0 +1,7 @@
+step "Make tokenizer errors and error codes Copy and pass the escape error directly." {
+    file "lalrpop/src/tok/mod.rs" {
+        in struct Error { replace { #[derive(Clone, Debug, PartialEq, Eq)] } => { #[derive(Clone, Copy, Debug, PartialEq, Eq)] } }
+        in enum ErrorCode { replace { #[derive(Clone, Debug, PartialEq, Eq)] } => { #[derive(Clone, Copy, Debug, PartialEq, Eq)] } }
+        replace { err.clone() } => { err }
+    }
+}

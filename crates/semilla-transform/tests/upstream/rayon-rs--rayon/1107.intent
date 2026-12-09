@@ -1,0 +1,5 @@
+step "Explain how installing work in another pool can yield to other tasks on the calling worker and affect execution order." {
+    file "rayon-core/src/thread_pool/mod.rs" {
+        doc fn install
+    }
+}

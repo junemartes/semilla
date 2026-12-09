@@ -1,0 +1,16 @@
+step "Use the generic absolute-value implementation for f16 and f128 on wasm32." {
+    file "src/math/fabsf128.rs" {
+        in fn fabsf128 { remove { select_implementation! {
+        name: fabsf,
+        use_intrinsic: target_arch = "wasm32",
+        args: x,
+    } } }
+    }
+    file "src/math/fabsf16.rs" {
+        in fn fabsf16 { remove { select_implementation! {
+        name: fabsf,
+        use_intrinsic: target_arch = "wasm32",
+        args: x,
+    } } }
+    }
+}

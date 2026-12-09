@@ -1,0 +1,6 @@
+step "Route debugger input through argument extraction and print usage when id has no text." {
+    file "debugger/src/main.rs" {
+        replace { x.starts_with("id ") } => { x.starts_with("id") }
+        replace { let input = &command[3..]; self.context.load_input_direct(input.to_owned()); } => { let input_text = Self::extract_arg(command); if let Some(input_text) = input_text { self.context.load_input_direct(input_text.to_owned()); } else { println!("expected input text, usage: id <input text>"); } }
+    }
+}

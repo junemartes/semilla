@@ -1,0 +1,22 @@
+step "Validate the first identifier byte with is_ident_start and the remaining bytes with is_ident_continue, rejecting an empty input." {
+    file "src/runtime.rs" {
+        in fn is_ident { replace {     if token.bytes().all(|digit| digit >= b'0' && digit <= b'9') {
+                return false;
+            }
+
+            let mut bytes = token.bytes();
+            let first = bytes.next().unwrap();
+            if !is_ident_start(first) {
+                return false;
+            }
+            for ch in bytes {
+                if !is_ident_continue(ch) {
+                    return false;
+                }
+            }
+            true } => {     let mut iter = token.bytes();
+            let first_ok = iter.next().map(is_ident_start).unwrap_or(false);
+
+            first_ok && iter.all(is_ident_continue) } }
+    }
+}

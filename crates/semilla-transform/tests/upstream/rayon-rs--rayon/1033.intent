@@ -1,0 +1,5 @@
+step "Use Cargo's sparse registry protocol in CI while retaining the Git protocol for older toolchain jobs." {
+    file ".github/workflows/ci.yaml" changed "jobs:\n\n  check:\n    name: Check (1.59.0)\n    runs-on: ubuntu-latest\n" => "env:\n  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse\n\njobs:\n\n  check:\n    name: Check (1.59.0)\n    runs-on: ubuntu-latest\n    env:\n      CARGO_REGISTRIES_CRATES_IO_PROTOCOL: git\n"
+    file ".github/workflows/master.yaml" changed "\njobs:\n" => "\nenv:\n  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse\n\njobs:\n"
+    file ".github/workflows/pr.yaml" changed "  RUST_MIN_STACK: 16777216\n\njobs:\n\n  check:\n    name: Check (1.59.0)\n    runs-on: ubuntu-latest\n" => "  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse\n  RUST_MIN_STACK: 16777216\n\njobs:\n\n  check:\n    name: Check (1.59.0)\n    runs-on: ubuntu-latest\n    env:\n      CARGO_REGISTRIES_CRATES_IO_PROTOCOL: git\n"
+}

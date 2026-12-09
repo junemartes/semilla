@@ -1,0 +1,9 @@
+step "Let put_u8 handle capacity growth while extending BytesMut and test an iterator longer than its lower size hint." {
+    file "src/bytes_mut.rs" {
+        in impl { Extend<u8> for BytesMut } { remove { self.reserve(1); }
+                    text "\n// 2. Make `reserve` inline-able" => "" }
+    }
+    file "tests/test_bytes.rs" {
+        add fn extend_past_lower_limit_of_size_hint
+    }
+}

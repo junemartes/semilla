@@ -1,0 +1,8 @@
+step "Return None when either key falls outside the slab entries and exercise both argument positions." {
+    file "src/lib.rs" {
+        in fn get2_mut { add { if key1 >= self.entries.len() || key2 >= self.entries.len() { return None; } } }
+    }
+    file "tests/slab.rs" {
+        add fn get2_mut_out_of_bounds_returns_none
+    }
+}

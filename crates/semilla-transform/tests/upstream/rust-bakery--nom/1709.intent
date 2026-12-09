@@ -1,0 +1,3 @@
+step "Remove the unused minimal-lexical dependency and stop forwarding its std feature." {
+    file "Cargo.toml" changed "std = [\"alloc\", \"memchr/std\", \"minimal-lexical/std\"]\ndefault = [\"std\"]\ndocsrs = []\n\n[dependencies.minimal-lexical]\nversion = \"0.2.0\"\ndefault-features = false\n" => "std = [\"alloc\", \"memchr/std\"]\ndefault = [\"std\"]\ndocsrs = []\n"
+}

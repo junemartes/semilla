@@ -1,0 +1,21 @@
+step "Expect a width of 17 when unicode-width is enabled without ANSI parsing, keeping the other feature cases." {
+    file "src/utils.rs" {
+        in fn test_text_width { replace { (
+        measure_text_width(&s),
+        if cfg!(feature = "ansi-parsing") {
+            3
+        } else {
+            21
+        }
+    ) } => { (
+        measure_text_width(&s),
+        if cfg!(feature = "ansi-parsing") {
+            3
+        } else if cfg!(feature = "unicode-width") {
+            17
+        } else {
+            21
+        }
+    ) } }
+    }
+}

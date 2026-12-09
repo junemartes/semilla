@@ -1,0 +1,29 @@
+step "Check the remaining math entry points for panics in assert_no_panic test builds" {
+    file "src/math/frexpf.rs" {
+        add { #[cfg_attr(all(test, assert_no_panic), no_panic::no_panic)] }
+    }
+    file "src/math/j0.rs" {
+        add { #[cfg_attr(all(test, assert_no_panic), no_panic::no_panic)] }
+    }
+    file "src/math/j0f.rs" {
+        add { #[cfg_attr(all(test, assert_no_panic), no_panic::no_panic)] }
+    }
+    file "src/math/j1.rs" {
+        add { #[cfg_attr(all(test, assert_no_panic), no_panic::no_panic)] }
+    }
+    file "src/math/j1f.rs" {
+        add { #[cfg_attr(all(test, assert_no_panic), no_panic::no_panic)] }
+    }
+    file "src/math/jn.rs" {
+        add { #[cfg_attr(all(test, assert_no_panic), no_panic::no_panic)] }
+    }
+    file "src/math/jnf.rs" {
+        add { #[cfg_attr(all(test, assert_no_panic), no_panic::no_panic)] }
+    }
+    file "src/math/modf.rs" {
+        add { #[cfg_attr(all(test, assert_no_panic), no_panic::no_panic)] }
+    }
+    file "src/math/modff.rs" {
+        add { #[cfg_attr(all(test, assert_no_panic), no_panic::no_panic)] }
+    }
+}

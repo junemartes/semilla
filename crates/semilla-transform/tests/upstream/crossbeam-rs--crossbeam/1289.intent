@@ -1,0 +1,9 @@
+step "Specify and test that a send with an elapsed timeout still succeeds if channel capacity is available." {
+    file "crossbeam-channel/src/channel.rs" {
+        doc fn send_timeout
+        doc fn send_deadline
+    }
+    file "crossbeam-channel/tests/array.rs" {
+        add fn send_timeout_nonfull_expired
+    }
+}

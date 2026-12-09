@@ -1,0 +1,5 @@
+step "Document how par_bridge pulls individual items on demand without buffering even an unbounded source." {
+    file "src/iter/par_bridge.rs" {
+        doc trait ParallelBridge
+    }
+}

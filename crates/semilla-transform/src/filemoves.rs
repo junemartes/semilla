@@ -65,7 +65,7 @@ impl Trees {
             Op::Doc(name) if name.kind == "file" => (vec![name.name.clone()], Vec::new()),
             Op::MoveInto { into, .. } => (Vec::new(), files(into)),
             Op::Extract { item, .. } => (Vec::new(), files(&item.within)),
-            Op::Copy { within, .. } => (files(within), Vec::new()),
+            Op::Copy { within, .. } => (Vec::new(), files(within)),
             _ => (Vec::new(), Vec::new()),
         };
         named.iter().chain(&targets).for_each(|path| self.empty_old(path));
