@@ -1,0 +1,10 @@
+step "Upgrade the debugger to rustyline 13 for loongarch64, select its default history, and report failures when recording a history entry." {
+    file "debugger/Cargo.toml" changed "rustyline = \"10\"\n" => "rustyline = { version = \"13\", default-features = false, features = [\"custom-bindings\", \"with-file-history\"] }\n"
+    file "debugger/src/main.rs" {
+        add { use rustyline::history::DefaultHistory; }
+        in fn main { replace { <CliHelper> } => { <CliHelper, DefaultHistory> } }
+        in fn main { replace { rl.add_history_entry(line.clone()); } => { if let Err(err) = rl.add_history_entry(line.clone()) {
+                    eprintln!("Error adding history entry: {}", err);
+                } } }
+    }
+}

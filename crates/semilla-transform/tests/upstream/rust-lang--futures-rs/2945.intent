@@ -1,0 +1,9 @@
+step "Remove the deprecated pin_mut macro, its implementation module, and the futures crate’s public re-export." {
+    file "futures-util/src/lib.rs" {
+        remove mod macros
+    }
+    remove file "futures-util/src/macros.rs"
+    file "futures/src/lib.rs" {
+        remove { pub use futures_util::pin_mut; }
+    }
+}

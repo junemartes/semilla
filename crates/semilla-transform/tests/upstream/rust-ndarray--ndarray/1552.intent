@@ -1,0 +1,6 @@
+step "Permit ArrayRef to cross or be shared across threads when its element type supports Send or Sync." {
+    file "src/arraytraits.rs" {
+        add impl { Sync for ArrayRef<A, D> }
+        add impl { Send for ArrayRef<A, D> }
+    }
+}

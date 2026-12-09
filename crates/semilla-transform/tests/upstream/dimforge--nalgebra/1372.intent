@@ -1,0 +1,5 @@
+step "Choose f64 explicitly for the random two-by-two matrix in the symmetric eigendecomposition test." {
+    file "src/linalg/symmetric_eigen.rs" {
+        in fn wilkinson_shift_random { replace { Matrix2::new_random } => { Matrix2::<f64>::new_random } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Reset terminal styling after printing a diagnostic so subsequent output does not inherit it." {
+    file "cargo-fix/src/main.rs" {
+        in fn main { add { let _ = stream.reset(); } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Allow ZipEq to inline its next method at the caller." {
+    file "src/zip_eq_impl.rs" {
+        in fn next { add { #[inline] } }
+    }
+}

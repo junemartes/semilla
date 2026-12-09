@@ -1,0 +1,19 @@
+step "Reject unsupported punctuation characters in Punct::new while preserving normal construction for Rust punctuation." {
+    file "src/lib.rs" {
+        in impl { Punct } { in fn new { replace { Punct {
+            ch,
+            spacing,
+            span: Span::call_site(),
+        } } => { if let '!' | '#' | '$' | '%' | '&' | '\'' | '*' | '+' | ',' | '-' | '.' | '/' | ':' | ';'
+        | '<' | '=' | '>' | '?' | '@' | '^' | '|' | '~' = ch
+        {
+            Punct {
+                ch,
+                spacing,
+                span: Span::call_site(),
+            }
+        } else {
+            panic!("unsupported proc macro punctuation character {:?}", ch);
+        } } } }
+    }
+}

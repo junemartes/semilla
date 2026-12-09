@@ -227,3 +227,47 @@ fn each_form_that_an_answer_shows_parses() {
     assert!(text.contains("lies inside the node of new line 8 that statement 2 adds whole"), "{text}");
     forms_parse(&text);
 }
+
+#[test]
+fn a_literal_change_to_a_manifest_must_explain_the_entire_file() {
+    let check = |old, new, intent| crate::tests_map::Tree { old, new, intent };
+    let old = &[("Cargo.toml", "[package]\nversion = \"1\"\n")];
+    let new = &[("Cargo.toml", "[package]\nversion = \"2\"\n")];
+    let intent = r#"file "Cargo.toml" changed "version = \"1\"" => "version = \"2\"""#;
+    check(old, new, intent).equal();
+    check(old, &[("Cargo.toml", "[package]\nversion = \"2\"\nother = true\n")], intent).not_equal("does not explain");
+    check(&[("Cargo.toml", "version = \"1\"\nversion = \"1\"\n")], new, intent).not_equal("must occur once");
+    check(&[("a.txt", "aaa")], &[("a.txt", "Xa")], r#"file "a.txt" changed "aa" => "X""#).not_equal("must occur once");
+}
+
+#[test]
+fn a_toml_key_selects_one_value_and_preserves_every_other_byte() {
+    let old = &[("Cargo.toml", "[package]\nedition = \"2018\" # keep\n[other]\nedition = \"2018\"\n")];
+    let new = &[("Cargo.toml", "[package]\nedition = \"2021\" # keep\n[other]\nedition = \"2018\"\n")];
+    let intent = r#"file "Cargo.toml" changed key "package.edition""#;
+    Tree { old, new, intent }.equal();
+    Tree {
+        old,
+        new,
+        intent: r#"file "Cargo.toml" changed key "other.edition""#,
+    }
+    .not_equal("does not explain");
+    Tree {
+        old,
+        new,
+        intent: r#"file "Cargo.toml" changed key "missing.edition""#,
+    }
+    .not_equal("must contain a value");
+    Tree {
+        old,
+        new: &[("Cargo.toml", "[package]\nedition = \"2021\" # revised\n[other]\nedition = \"2018\"\n")],
+        intent,
+    }
+    .not_equal("does not explain");
+    Tree {
+        old: &[("Cargo.toml", "[dependencies]\nfoo = { features = ['x'], version = '1' }\n")],
+        new: &[("Cargo.toml", "[dependencies]\nfoo = { features = ['x', 'y'], version = '1' }\n")],
+        intent: r#"file "Cargo.toml" changed key "dependencies.foo.features""#,
+    }
+    .equal();
+}

@@ -1,0 +1,3 @@
+step "Run the baseline libm tests first, then exclude util and libm-macros from the remaining optimized and intrinsic test builds." {
+    file "ci/run.sh" changed "    # Test once without intrinsics, once with intrinsics enabled\n    $cmd\n" => "    # Test once without intrinsics\n    $cmd\n\n    # Exclude the macros and utile crates from the rest of the tests to save CI\n    # runtime, they shouldn't have anything feature- or opt-level-dependent.\n    cmd=\"$cmd --exclude util --exclude libm-macros\"\n\n    # Test once with intrinsics enabled\n"
+}

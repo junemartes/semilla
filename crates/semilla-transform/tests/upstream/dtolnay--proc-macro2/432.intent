@@ -1,0 +1,8 @@
+step "Emit dependency information from the compiler probe and include the value of RUSTC_BOOTSTRAP in the cache key." {
+    file "build.rs" {
+        replace { "--emit=metadata" } => { "--emit=dep-info,metadata" }
+    }
+    file "build/probe.rs" {
+        add { const _: Option<&str> = option_env!("RUSTC_BOOTSTRAP"); }
+    }
+}

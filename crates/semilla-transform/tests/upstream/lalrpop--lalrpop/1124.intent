@@ -1,0 +1,5 @@
+step "Pass the expected tokens directly into zip in the tokenizer test." {
+    file "lalrpop/src/tok/test.rs" {
+        in fn gen_test { replace { (expected.into_iter()) } => { (expected) } }
+    }
+}

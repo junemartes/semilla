@@ -87,7 +87,7 @@ step "The stored form of a step holds the review data of the library for each fo
                 assert_eq!(lines.last().map(String::as_str), Some(NOT_CONNECTED));
                 // Negative: the form has no typed statement and no proposal.
                 assert!(!lines.iter().any(|line| line.contains("`s.") || line.contains("proposed by Semilla")));
-            } }
+            } } unlike { | line | ( * line … ) }: "The statement fixture copies its input strings into owned print lines. The removed parser used the conversion to split a review frame."
             rename fn the_view_is_cut_at_each_statement_and_keeps_each_line => the_review_puts_the_judgment_and_the_notes_under_the_print_of_each_statement
             in fn the_view_is_cut_at_each_statement_and_keeps_each_line {
                 replace { let frame = &VIEW[..=VIEW.find("\n\nstep \"One.\"\n  [1] rewrite { 2 } => { 3 }\n      src").unwrap_or(0)];
@@ -137,6 +137,7 @@ step "The stored form of a step holds the review data of the library for each fo
             }
         }
     }
+    file "crates/semilla-core/src/treeform.rs" { in fn review_lines { move { self.frame.lines().map(str::to_string) } to fn head_lines in file "crates/semilla-core/src/treereview.rs" } }
 }
 
 step "The semilla binary fills the stored review from the review data of the library; a fold option puts the stored fold first, so that no second check runs." {
@@ -174,6 +175,7 @@ step "The semilla binary fills the stored review from the review data of the lib
     file "crates/semilla/src/onestep_tree.rs" {
         replace { verdict.review() } => { (crate::app::treereview::StoredReview { verdict: &verdict }).step_view() }
     }
+    file "crates/semilla-core/src/treeform.rs" { in fn under { move { line.get(indent..) } to fn rows in file "crates/semilla/src/app_treereview.rs" } }
 }
 
 step "The stored form holds the quality notes of the intent file, and the review of a step prints their count in its head and each note under its statement." {
@@ -299,7 +301,7 @@ step "The Markdown and the HTML report print the review of each statement from t
             replace { block.before.iter().map(|line| line.trim()).filter(|line| !line.is_empty()) } => { statement.before_lines().iter() }
             rewrite { block.number } => { statement.number }
             replace { block.head() } => { statement.title() }
-            add { if statement.head.len() > 1 { … } if statement.new_file() { … } } after { let _ = writeln!(out, "#### {}\n", …); }
+            add { if statement.head.len() > 1 { … } if statement.new_file() { … } } after { let _ = writeln!(out, "#### {}\n", …); } unlike { out . push ( '\n' ) }: "This newline separates the statement heading or notes in Markdown. The old newline terminated the diff fence."
             replace { let under = block.under(); } => { let lines: Vec<&str> = statement.lines.iter().map(|row| row.print.as_str()).collect(); }
             replace { under.is_empty() } => { lines.is_empty() }
             replace { {
@@ -318,7 +320,7 @@ step "The Markdown and the HTML report print the review of each statement from t
                 };
             } }
             replace { if let Some(judgment) = judgment } => { if let Some(judgment) = self.form.judgment_of(statement.number) }
-            add { self.form.notes_of(Some(statement.number)).for_each(|note| { … }); out.push('\n'); } after { if let Some(judgment) = judgment { … } }
+            add { self.form.notes_of(Some(statement.number)).for_each(|note| { … }); out.push('\n'); } after { if let Some(judgment) = judgment { … } } unlike { out . push ( '\n' ) }: "This newline separates the statement heading or notes in Markdown. The old newline terminated the diff fence."
         }
         add fn write_html
         add fn statement_html
@@ -513,7 +515,7 @@ step "Corrections from the review: the stored review holds each fold in a named 
         add { enum Part<'d> … impl<'d> Cut<'d> }
     }
     // The tests of `app_treereview.rs` go into their own file, with a test of the cut of each kind of statement and a test of a cut with a wrong count.
-    add file "crates/semilla/src/app_treereview_tests.rs"
+    add file "crates/semilla/src/app_treereview_tests.rs" unlike { frame . lines ( ) . }: "The new test counts the rendered lines for its assertion. The old view counted lines to slice the frame." unlike { verdict . review ( ) . }: "The new test requests the library review to compare its output with the CLI."
     file "crates/semilla-ui/src/statements.rs" {
         // `StepNotes` holds the notes of one step with its number, so the page shows them under the heading of the step.
         add { pub struct StepNotes … } after { pub struct StatementView … }

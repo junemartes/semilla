@@ -1,0 +1,5 @@
+step "Drop the allocator_api nightly feature gate after its stabilization." {
+    file "src/lib.rs" {
+        remove { allocator_api }
+    }
+}

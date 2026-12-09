@@ -1,7 +1,7 @@
 //! The background check (phase 2, design section 19).
 //!
 //! - the end of a step and `tag` add a job to the queue, and start a worker.
-//! - The worker runs the full check of each job (the MIR builds, N1 to N4, SMT, indirect
+//! - The worker runs the full check of each job (the MIR builds, N0 through N3, SMT, indirect
 //!   changes), and stores the report. It stops when the queue is empty. One worker runs at a time.
 //! - A report has the hash of its change set. A changed change set makes the old report stale.
 //!

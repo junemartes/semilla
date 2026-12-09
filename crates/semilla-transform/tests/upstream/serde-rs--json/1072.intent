@@ -1,0 +1,5 @@
+step "Deserialize directly from a borrowed RawValue by forwarding Serde visitor methods to a JSON deserializer over its stored text." {
+    file "src/raw.rs" {
+        add impl { Deserializer<'de> for &'de RawValue }
+    }
+}

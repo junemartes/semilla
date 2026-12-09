@@ -1,0 +1,5 @@
+step "Link kernel32 with its lowercase library name so builds targeting Windows work on case-sensitive hosts." {
+    file "src/utc_offset.rs" {
+        in fn local_offset_at { replace { "Kernel32" } => { "kernel32" } }
+    }
+}

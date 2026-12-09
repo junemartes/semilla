@@ -1,0 +1,6 @@
+step "Take scalar remainders component by component to avoid overflow from squaring the divisor." {
+    file "src/lib.rs" {
+        in fn rem { replace { self % Complex::new(other, T::zero()) } => { Complex::new(self.re % other.clone(), self.im % other) } }
+        add fn test_div_rem_gaussian
+    }
+}

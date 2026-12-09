@@ -1,0 +1,5 @@
+step "Show occupied slab entries as a map in alternate Debug output and retain the length and capacity summary for ordinary Debug." {
+    file "src/lib.rs" {
+        in fn fmt { wrap { fmt.debug_struct("Slab").field("len", &self.len).field("cap", &self.capacity()).finish() } => { if fmt.alternate() { fmt.debug_map().entries(self.iter()).finish() } else { … } } }
+    }
+}

@@ -1,0 +1,4 @@
+step "Capture the derive diagnostic for two From variants with the same source type" {
+    add file "tests/ui/same-from-type.rs"
+    add file "tests/ui/same-from-type.stderr"
+}

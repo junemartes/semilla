@@ -1,0 +1,5 @@
+step "Tie the returned Mach-O context reference explicitly to the lifetime of the mutable map borrow." {
+    file "src/symbolize/gimli/macho.rs" {
+        in fn search_object_map { replace { &Context<'b> } => { &'b Context<'b> } }
+    }
+}

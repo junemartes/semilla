@@ -1,0 +1,7 @@
+step "Construct literal tokens from their already-validated spelling and temporarily use the proc-macro2 revision with that constructor." {
+    file "Cargo.toml" changed "targets = [\"x86_64-unknown-linux-gnu\"]\n" => "targets = [\"x86_64-unknown-linux-gnu\"]\n\n# FIXME: Remove once proc-macro2 has published version 1.0.36. Publish is stuck\n# on GitHub Actions being broken today (2021-12-26).\n[patch.crates-io]\nproc-macro2 = { git = \"https://github.com/dtolnay/proc-macro2\" }\n"
+    file "src/runtime.rs" {
+        in fn push_literal { replace { let literal: Literal = repr.parse().expect("invalid literal"); } => { let literal = unsafe { Literal::from_str_unchecked(repr) }; } }
+        in fn push_literal_spanned { replace { let mut literal: Literal = repr.parse().expect("invalid literal"); } => { let mut literal = unsafe { Literal::from_str_unchecked(repr) }; } }
+    }
+}

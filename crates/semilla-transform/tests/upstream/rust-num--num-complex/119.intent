@@ -1,0 +1,7 @@
+step "Deserialize Complex<T> whenever T is deserializable, dropping the arithmetic and cloning bounds, and record the fix in 0.4.5." {
+    file "Cargo.toml" changed "version = \"0.4.4\"\n" => "version = \"0.4.5\"\n"
+    file "RELEASES.md" changed "# Release 0.4.4 (2023-08-13)\n" => "# Release 0.4.5 (2024-02-06)\n\n- [Relaxed `T` bounds on `serde::Deserialize` for `Complex<T>`.][119]\n\n**Contributors**: @cuviper, @WalterSmuts\n\n[119]: https://github.com/rust-num/num-complex/pull/119\n\n# Release 0.4.4 (2023-08-13)\n"
+    file "src/lib.rs" {
+        replace { : serde::Deserialize<'de> + Num + Clone } => { : serde::Deserialize<'de> }
+    }
+}

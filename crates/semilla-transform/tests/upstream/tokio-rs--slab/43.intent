@@ -1,0 +1,5 @@
+step "Implement Default by constructing an empty slab with Slab::new." {
+    file "src/lib.rs" {
+        add impl { Default for Slab<T> }
+    }
+}

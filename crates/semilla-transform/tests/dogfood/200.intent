@@ -145,7 +145,7 @@ step "The verdict gives the statements, the lines of a pair, the image map, and 
             move { let frame = Frame { … }; } => { } to fn frame_of in impl { Verdict<'_> } after { pub fn pairs … } {
                 rewrite { let frame = $e; } => { $e }
             }
-            replace { pairs.list(&frame) } => { pairs.list(&self.frame_of()) }
+            replace { &frame } => { &self.frame_of() }
         }
         add fn statements
         add fn pair_lines
@@ -168,7 +168,7 @@ step "A list element takes its docs and attributes, an attribute run takes no se
         add fn ends_block_arm
         in impl { Source } { doc fn in_comma_list }
         in fn in_comma_list in impl { Source } {
-            add { let list = self.list_of(lo, hi); }
+            add { let list = $moved; } { move { self.list_of(lo, hi) } to $moved }
             add { let arm = || … }
             replace { self.list_of(lo, hi).is_some() } => { list.is_some() }
             add { || arm() } after { lo.checked_sub(1).is_some_and(comma) }
@@ -289,7 +289,12 @@ step "A pair under a different chain of parent items is moved, and a node at a d
         }
         in impl { Pairs } { doc fn wrapped }
         in fn wrapped in impl { Pairs } {
-            rewrite { std::iter::successors($..a).map($..b).find(|d| self.equal(o, d)) } => { let chain: Vec<At> = std::iter::successors($..a).map($..b).collect(); self.depth_image(o, chain, true) }
+            move { |d| self.equal(o, d) } to fn inside_equal in impl { Pairs } in file "crates/semilla-transform/src/carried.rs" {
+                wrap { self.equal(o, d) } => { … && self.source_of(d).as_ref() == Some(o) }
+            }
+        }
+        in fn wrapped in impl { Pairs } {
+            rewrite { $keep1($..a).map($..b).find(|d| self.equal(o, d)) } => { let chain: Vec<At> = $keep1($..a).map($..b).collect(); self.depth_image(o, chain, true) }
         }
         in impl { Pairs } { doc fn unwrapped }
         in fn unwrapped in impl { Pairs } {
@@ -328,8 +333,7 @@ step "An added attribute takes no separator, a visibility goes after the docs an
         }
         in impl { Eval<'_> } { doc fn join }
         in fn join in impl { Eval<'_> } {
-            add { let k = toks[..after].iter().rposition(|tok| tok.end <= point); }
-            replace { toks[..after].iter().rev().find(|tok| tok.end <= point) } => { k.map(|k| &toks[k]) }
+            replace { let before = $prefix.rev().find($check); } => { let k = $prefix.rposition($check); let before = k.map(|k| &toks[k]); }
             add comment "// A match arm needs no `,` after an arm whose body is a block." before { let open = … }
             add { || (own && k.is_some_and(|k| old.ends_block_arm(k))) } after { before.is_none_or(|tok| matches!(tok.text.as_str(), "," | "(" | "[" | "{" | "<" | "|")) }
             add { let end = close && … }
@@ -556,7 +560,11 @@ step "Inside a new or a removed node, a pair that moves and changes shows its ch
         add { old_chains: Vec<Vec<Side<'a>>> }
         in fn of in impl { Plan<'a> } {
             add { && !Plan::own_comments_change(pairs, record) } after { !record.own }
-            replace { Plan::chain(pairs, record) } => { Plan::chain(pairs, record.new.first().map_or_else(|| (true, &record.old[0]), |at| (false, at))) }
+            replace { Plan::chain(pairs, $record) } => { Plan::chain(pairs, $record.new.first().map_or_else(|| $old, |at| (false, at))) } {
+                file "crates/semilla-transform/src/viewplan.rs" {
+                    in fn chain in impl { Plan<'a> } { move { (true, &record.old[0]) } to $old }
+                }
+            }
             add { old_chains: … }
         }
         // True if the plain comments of a pair outside its children differ.

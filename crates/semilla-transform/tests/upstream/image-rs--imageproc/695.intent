@@ -1,0 +1,8 @@
+step "Identify whether the coordinate type is too small for the image width or height when extracting contours." {
+    file "src/contours.rs" {
+        in fn find_contours_with_threshold { replace { (cast(pos3.x).unwrap(), cast(pos3.y).unwrap()) } => { (
+                            cast(pos3.x).expect("Generic Type Parameter T should be bigger than width."),
+                            cast(pos3.y).expect("Generic Type Parameter T should be bigger than height."),
+                        ) } }
+    }
+}

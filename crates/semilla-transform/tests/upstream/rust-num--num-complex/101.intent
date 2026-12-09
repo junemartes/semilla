@@ -1,0 +1,6 @@
+step "Construct a unit complex number from its phase using cosine and sine." {
+    file "src/lib.rs" {
+        add fn cis
+        add fn test_cis
+    }
+}

@@ -1,0 +1,5 @@
+step "Identify the consuming iterator as IntoIter in its Debug output." {
+    file "src/lib.rs" {
+        in impl { fmt::Debug for IntoIter<T> } { text "Iter" => "IntoIter" }
+    }
+}

@@ -17,43 +17,14 @@ step "Move the text of a step with no tree intent file into a new method `no_fil
 
 step "Move the check of a tree intent file into a new method `App::check_tree_file`, so that `expand` can use it." {
     file "crates/semilla/src/onestep_tree.rs" {
-        // The body of `TreeStep::check` moved into the new `App::check_tree_file`, with `app` -> `self`,
-        // `&self.before` -> `before`, `&self.trees.tree` -> `after`, `&self.file.text` -> `&file.text`.
-        // The extract form fails for a new `impl App` block with one item (see the notes), so this
-        // part is stated as a replace and an add.
         in fn check in impl { TreeStep<'_> } {
-            replace { let (old, new) = (app.tree_files(&self.before)?, app.tree_files(&self.trees.tree)?);
-            let mapping = semilla_transform::Mapping {
-                old: &old,
-                new: &new,
-                text: &self.file.text,
-            };
-            let verdict = mapping.check();
-            let answers = verdict.answers();
-            let errors: Vec<String> = answers
-                .iter()
-                .filter_map(|answer| answer.strip_prefix("ERROR "))
-                .map(|error| format!("  {TREE_INTENT}: {error}"))
-                .collect();
-            let mut text = format!("  intent file `{TREE_INTENT}` (a list of transformations of the old syntax tree):\n");
-            put_line(&mut text, &format!("  {}", verdict.result_line()));
-            let measure = verdict.measure().unwrap_or_default();
-            measure.lines().for_each(|line| put_line(&mut text, &format!("  {line}")));
-            answers
-                .iter()
-                .flat_map(|answer| answer.lines())
-                .for_each(|line| put_line(&mut text, &format!("  {line}")));
-            put_line(&mut text, &format!("  {NOT_CONNECTED}"));
-            if let Some(review) = verdict.review() {
-                let _ = write!(text, "\nreview view:\n{review}");
+            move { let (old, new) = …; … Ok(TreeCheck { … }) }
+                => { app.check_tree_file(&self.file, &self.before, &self.trees.tree) }
+                to fn check_tree_file in impl { App } after { impl TreeStep<'_> … } {
+                replace { (app.tree_files(&self.before)?, app.tree_files(&self.trees.tree)?) } => { (self.tree_files(before)?, self.tree_files(after)?) }
+                replace { &self.file.text } => { &file.text }
             }
-            Ok(TreeCheck {
-                accepted: verdict.accepted(),
-                errors,
-                text,
-            }) } => { app.check_tree_file(&self.file, &self.before, &self.trees.tree) }
         }
-        add { impl App { … } } after { impl TreeStep<'_> … }
     }
 }
 

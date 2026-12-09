@@ -1,0 +1,6 @@
+step "Construct a pair’s span using the imported type directly and drop the redundant module import." {
+    file "pest/src/iterators/pair.rs" {
+        replace { use crate::span::{self, Span}; } => { use crate::span::Span; }
+        replace { span::Span::new_internal } => { Span::new_internal }
+    }
+}

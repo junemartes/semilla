@@ -17,7 +17,7 @@ use rustc_public::mir::Body;
 use rustc_public::mir::mono::{Instance, InstanceKind};
 use rustc_public_bridge::IndexedVal;
 
-/// The cause of the extraction step that failed, for the mark "no form: <cause>".
+/// The cause of the extraction step that failed, for the mark `no form: <cause>`.
 pub(crate) fn no_form(cause: &str) -> String {
     format!("no form: {cause}")
 }

@@ -1,0 +1,5 @@
+step "Document the equal-key panic in get2_mut." {
+    file "src/lib.rs" {
+        doc fn get2_mut
+    }
+}

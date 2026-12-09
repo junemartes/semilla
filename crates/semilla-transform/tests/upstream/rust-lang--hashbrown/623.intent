@@ -1,0 +1,5 @@
+step "Cover get_mut on an empty hash map by asserting that an absent key returns None." {
+    file "src/map.rs" {
+        in fn test_find_mut { add { let mut hashmap: HashMap<i32, String> = HashMap::default(); let key = &1; let result = hashmap.get_mut(key); assert!(result.is_none()); } }
+    }
+}

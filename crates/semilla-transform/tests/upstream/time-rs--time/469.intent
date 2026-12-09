@@ -1,0 +1,8 @@
+step "Request string input explicitly during RFC 2822 and RFC 3339 deserialization." {
+    file "src/serde/rfc2822.rs" {
+        in fn deserialize { replace { deserialize_any } => { deserialize_str } }
+    }
+    file "src/serde/rfc3339.rs" {
+        in fn deserialize { replace { deserialize_any } => { deserialize_str } }
+    }
+}

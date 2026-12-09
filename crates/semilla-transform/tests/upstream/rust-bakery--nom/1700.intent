@@ -1,0 +1,6 @@
+step "Pass the borrowed slice or string directly when constructing position errors, removing clones of a double reference." {
+    file "src/traits.rs" {
+        in impl { Input for &'a [u8] } { rewrite { E::from_error_kind(self.clone(), e) } => { E::from_error_kind(self, e) } }
+        in impl { Input for &'a str } { rewrite { E::from_error_kind(self.clone(), e) } => { E::from_error_kind(self, e) } }
+    }
+}

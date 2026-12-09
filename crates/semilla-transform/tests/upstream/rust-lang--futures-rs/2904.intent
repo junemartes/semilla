@@ -1,0 +1,5 @@
+step "Use is_some_and to detect nightly and dev compiler versions in the no-std test build script." {
+    file "futures/tests/no-std/build.rs" {
+        in fn is_nightly { replace { map_or(false, |version| version.contains("nightly") || version.contains("dev")) } => { is_some_and(|version| version.contains("nightly") || version.contains("dev")) } }
+    }
+}

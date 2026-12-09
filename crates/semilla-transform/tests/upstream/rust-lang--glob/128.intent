@@ -1,0 +1,30 @@
+step "Honor the literal-leading-dot option when descending into child paths, and test visible matches alongside hidden files and directories." {
+    file "src/lib.rs" {
+        in fn fill_todo { add { if options.require_literal_leading_dot {
+                        children.retain(|x| !x.file_name().unwrap().to_str().unwrap().starts_with("."));
+                    } } }
+    }
+    file "tests/glob-std.rs" {
+        replace { use glob::glob; } => { use glob::{glob, glob_with}; }
+        in fn main { add fn glob_with_vec }
+        in fn main { add { mk_file("i", true); } }
+        in fn main { add { mk_file("i/qwe", true); } }
+        in fn main { add { mk_file("i/qwe/.aaa", false); } }
+        in fn main { add { mk_file("i/qwe/.bbb", true); } }
+        in fn main { add { mk_file("i/qwe/.bbb/ccc", false); } }
+        in fn main { add { mk_file("i/qwe/.bbb/.ddd", false); } }
+        in fn main { add { mk_file("i/qwe/eee", false); } }
+        in fn main { add { let options = glob::MatchOptions {
+        case_sensitive: false,
+        require_literal_separator: true,
+        require_literal_leading_dot: true,
+    }; } }
+        in fn main { add { assert_eq!(glob_with_vec("i/**/*a*", options), Vec::<PathBuf>::new()); } }
+        in fn main { add { assert_eq!(glob_with_vec("i/**/*c*", options), Vec::<PathBuf>::new()); } }
+        in fn main { add { assert_eq!(glob_with_vec("i/**/*d*", options), Vec::<PathBuf>::new()); } }
+        in fn main { add { assert_eq!(
+        glob_with_vec("i/**/*e*", options),
+        vec!(PathBuf::from("i/qwe"), PathBuf::from("i/qwe/eee"))
+    ); } }
+    }
+}

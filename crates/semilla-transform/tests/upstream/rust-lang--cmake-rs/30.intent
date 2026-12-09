@@ -1,0 +1,13 @@
+step "Honor CMake profile selection on MSVC by dropping the unconditional Release override." {
+    file "src/lib.rs" {
+        in impl { Config } { in fn build { replace { {
+                "bench" | "release" => "Release",
+                // currently we need to always use the same CRT for MSVC
+                _ if msvc => "Release",
+                _ => "Debug",
+            } } => { {
+                "bench" | "release" => "Release",
+                _ => "Debug",
+            } } } }
+    }
+}

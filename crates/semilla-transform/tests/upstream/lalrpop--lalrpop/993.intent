@@ -1,0 +1,5 @@
+step "Reject unsupported grammar features in TestAll just as in RecursiveAscent." {
+    file "lalrpop/src/normalize/prevalidate/mod.rs" {
+        replace { algorithm.codegen == r::LrCodeGeneration::RecursiveAscent } => { matches!(algorithm.codegen, r::LrCodeGeneration::RecursiveAscent | r::LrCodeGeneration::TestAll) }
+    }
+}

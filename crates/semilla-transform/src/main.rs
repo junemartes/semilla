@@ -21,15 +21,16 @@
 //! - `origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN` prints the origin of the token of the new
 //!   tree at that place and the fate of the token of the old tree at that place (the column
 //!   counts bytes from 1).
-//! - `refine [--trials N] OLD_DIR NEW_DIR FILE [OUT]` replaces each coarse statement that has a
-//!   finer form that the check accepts by that form, at its place, until no such statement is
-//!   left, and writes the file to OUT (else to FILE). Each other byte of the file stays. It ends
+//! - `refine [--trials N] OLD_DIR NEW_DIR FILE [OUT]` writes proved finer forms, converted
+//!   holes, better forms of quality notes, and moves that close similarity warnings. It writes
+//!   to OUT (else to FILE). Each byte outside the rewritten statements stays. It ends
 //!   with the result line of `check` on the written file. A file whose result is not the new
 //!   tree, or that has a false statement, is not written. The run stops after N applies of the
 //!   intent file in all its rounds (default 40; see "The bound of a refine run" in
 //!   `README.md`): the written file is the same on each run, and a second run continues. The
 //!   last line gives the applies, the written forms by kind, and the candidates not tried.
-//!   `check` makes no trial.
+//!   `check` can prove finer forms for coarse answers; it does not try the converter or
+//!   better forms of quality notes and similarity warnings.
 //! - `notes OLD_DIR NEW_DIR FILE` prints the quality notes of an accepted file: what a reviewer
 //!   of the file does not see (see "Part 39" in `README.md`). `check` prints them after the
 //!   measure, with their count at the end of the result line.

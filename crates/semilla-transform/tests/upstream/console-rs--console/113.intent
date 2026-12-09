@@ -1,0 +1,8 @@
+step "Write a terminating newline when Enter completes an interactive read with initial text." {
+    file "src/term.rs" {
+        in impl { Term } { in fn read_line_initial_text { replace { Key::Enter => break, } => { Key::Enter => {
+                    self.write_line("")?;
+                    break;
+                } } } }
+    }
+}

@@ -1,0 +1,4 @@
+step "Enable only TOML display support and update the lockfile to cut unused default dependencies from the build." {
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed "toml = \"0.8.1\"\n" => "toml = { version = \"0.8.8\", default-features = false, features = [\"display\"] }\n"
+}

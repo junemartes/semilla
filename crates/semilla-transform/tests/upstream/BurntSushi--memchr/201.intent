@@ -1,0 +1,8 @@
+step "Use the copyable byte pair directly when building the fallback packed-pair finder." {
+    file "src/memmem/searcher.rs" {
+        in impl { Prefilter } { in fn fallback { replace { (
+                needle,
+                pair.clone(),
+            ) } => { (needle, pair) } } }
+    }
+}

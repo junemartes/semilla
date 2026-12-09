@@ -1,0 +1,7 @@
+step "Copy the bounded portion of a buffered gzip input with copy_from_slice instead of assigning each byte." {
+    file "src/gz/bufread.rs" {
+        in fn copy { replace { for (slot, val) in into.iter_mut().zip(from[*pos..*pos + min].iter()) {
+        *slot = *val;
+    } } => { into[..min].copy_from_slice(&from[*pos..*pos + min]); } }
+    }
+}

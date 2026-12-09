@@ -8,6 +8,13 @@ A fact is "hand-made" when rustc (through the driver `semilla-mir-driver`) or ca
 exactly, and Semilla computes it again from the text. The mandatory build check of a step runs
 the compiler in any case. So a fact of the compiler costs no extra build.
 
+This register also keeps earlier audit findings and plans. The row counts and the example
+results belong to those audits. “No row stays hand-made” states the target, not a claim that
+every replacement is complete. Read [the reach by a tree step](#the-reach-by-a-tree-step)
+for the callers, and the later sections of [the design](design.md) for subsequent removals
+and compiler-backed rules. Current steps require a tree intent file; a “default mode” or
+“claims only” row does not describe an optional CLI mode.
+
 ## How to read a row
 
 - **Id**: the class letter and a number. The id stays when the row changes.
@@ -189,8 +196,9 @@ and `codemap.rs` say that they read the element compare of the MIR (design 90) a
 
 ## The reach by a tree step
 
-The check of a step takes a tree intent file (R144-1), so the code of a row is live only when the
-check of a tree step reaches it. Each row that stays, with a function of the row and its caller.
+This table records the reach audit after tree intents became mandatory (R144-1). It lists
+the functions and callers examined in that audit. It is not a complete call graph or a
+proof that each listed helper remains reachable in the current product.
 "Claims only" marks a row that only a claim checker reaches: the claims stay as a library, and no
 tree step has a claim.
 

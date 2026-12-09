@@ -1,0 +1,5 @@
+step "Enable inlining of the BytesMut slice-copy fast path for callers using BufMut." {
+    file "src/bytes_mut.rs" {
+        in fn put_slice { add { #[inline] } }
+    }
+}

@@ -5,6 +5,10 @@ You edit the code with your own tools. For each step, you write the tree intent 
 transformations that make the old syntax tree into the new one. Semilla checks the file against
 the two trees, builds the code, and compares the compiled code. The rest is deterministic.
 
+For a pull request to Semilla itself, write its numbered intent after the implementation.
+Read the rendered review, revise the intent, and register it against the merged trees.
+Follow the [PR dogfood workflow](../crates/semilla-transform/tests/dogfood/README.md#review-each-pull-request-and-keep-its-final-intent).
+
 ## The loop
 
 ```sh
@@ -25,8 +29,10 @@ semilla tag                          # the final check, the result line, the git
   step with no tree intent file is rejected: the output lists each changed node that no
   statement maps. A rejected step stores nothing, and its exit code is 1. The last line of a
   rejection is the command to run again.
-- Write only what changes. A statement that pairs an element with equal tokens is `COARSE`: the
-  check names the finer form. Give each statement a short reason in its `step "…"` text or in a
+- Write only what changes. An equal definition removed by one statement and added by another
+  is `COARSE`: state its move. Equal text written on both sides of a replacement is explicit
+  context; it is not itself a `COARSE` error. A hole must stand for code that stays;
+  `HOLE:` refuses a hole over a change. Give each statement a short reason in its `step "…"` text or in a
   `//` comment.
 - `semilla undo` removes the last stored step. The working tree keeps the changes. The output
   gives the exact `git restore` command for the files.
@@ -49,9 +55,37 @@ build check: passes (0.9 s)
   the file, or a file that differs rejects the step; the output names each one.
 - `review view:` and `contents:` show your statements with the lines that each one edits. A
   quality note (`quality notes: N`) shows under its statement: it does not change the result.
+- Similarity warnings name code that may have moved or been copied. State that relation, or
+  confirm the warning with `unlike THING: "reason"` at its statement. Open warnings do not
+  reject a normal step; the standalone checker can require none with `check --deny-warnings`.
 - The judgment of each statement (`status --wait --verbose`) is by the compiled code: `no code`,
   `N bodies: A with equal compiled code, B with a compiled difference`, and the map check. A
-  compiled difference belongs to the statement with a pair in its body.
+  compiled difference belongs to the statement with a pair in its body. Each graph change
+  prints once, under its first owner; `(with [S])` names other owners. Changes outside the
+  changed lines and changes under no printed statement are shown separately.
+
+## Check and refine an intent before the build
+
+Build `spike-transform` with `cargo build --locked -p semilla-transform --bin spike-transform`.
+Give it directories containing the old and new trees and the intent file:
+
+```sh
+spike-transform check OLD_DIR NEW_DIR step.intent
+spike-transform review OLD_DIR NEW_DIR step.intent
+spike-transform refine --trials 40 OLD_DIR NEW_DIR step.intent refined.intent
+spike-transform check --deny-warnings OLD_DIR NEW_DIR refined.intent
+```
+
+`check` is deterministic. It can prove a finer form for a `COARSE` answer, but it does not
+try the hole converter or the better forms of quality notes and similarity warnings.
+`refine` tries finer forms, holes for kept code, shared rewrites, and moves that close similarity warnings.
+It writes only forms that its check proves. The bound counts applies of the intent file
+across the whole run, not seconds; a check already started can finish past the bound.
+The final line reports forms written and candidates not tried. Run it again to continue,
+and read the resulting intent and review before using it for a step.
+
+The [writer guide](../crates/semilla-transform/GUIDE.md) gives the forms and their limits.
+These commands check the mapping only. `semilla step` also builds and compares the code.
 
 ## The build check
 
@@ -65,7 +99,9 @@ says "no new failure found". `semilla cache --clean` removes the build folder of
 By default, a step checks `dev` with the default features. `--release`, `--features a,b`,
 `--all-features`, `--no-default-features`, and `--configuration NAME` give other
 configurations; `--configuration full` gives the full list. A compare result holds for the
-checked configurations only. See `README.md` for the list in the root manifest.
+checked configurations only. Options on `status`, `verify`, and `review` override the stored
+list for that check. See [the README](../README.md#build-configurations-and-feature-sets)
+for the list in the root manifest.
 
 ## The reviewer commands
 
@@ -75,11 +111,16 @@ checked configurations only. See `README.md` for the list in the root manifest.
 - `semilla review [COMMIT] --md FILE` writes the report for the reviewer. Write the file outside
   the repository. The report, the HTML report (`--html FILE`), and the UI show each statement with
   the lines that it changes (the review view of `semilla step`), its judgment, and its quality
-  notes, in the order of the steps. A new Rust file shows its outline; its lines are folded. With
+  notes, in the order of the steps. A new Rust file shows its outline and each new line. With
   a file, the terminal shows only the summary lines and the path; `semilla review` with no file
   prints the full review, and `--print` prints it also with a file. `--full` prints each removed
   line too; `--folded` folds large new code.
 - `semilla ui` opens the review UI. `semilla verify` checks the session.
+
+For machine-readable session results, use `semilla verify --json`. `semilla verify --final`
+also checks the final group rules. `verify` takes no commit; use `status COMMIT` for a commit.
+`semilla expand FILE:-LINE` selects an old line; `--commit COMMIT --step N` selects a stored
+step of a tagged commit. `--before` and `--after` select one expansion side.
 
 ## The MCP server
 

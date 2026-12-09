@@ -1,0 +1,18 @@
+step "Restrict string continuations to Rust’s supported whitespace characters in cooked strings and byte strings, and test carriage returns and nonbreaking spaces." {
+    file "src/parse.rs" {
+        in fn cooked_string { replace { Some((_, ch)) if ch.is_whitespace() } => { Some((_, ch @ ' ')) | Some((_, ch @ '\t')) | Some((_, ch @ '\n'))
+                            | Some((_, ch @ '\r')) } }
+        in fn cooked_byte_string { replace { Some((_, ch)) if ch.is_whitespace() => last = ch, } => { Some((_, ch @ ' ')) | Some((_, ch @ '\t')) | Some((_, ch @ '\n'))
+                            | Some((_, ch @ '\r')) => {
+                                last = ch;
+                            } } }
+    }
+    file "tests/test.rs" {
+        in fn literal_string { add { "\"\\\r\n    x\"".parse::<TokenStream>().unwrap(); } }
+        in fn literal_string { add { "\"\\\r\n  \rx\"".parse::<TokenStream>().unwrap_err(); } }
+        in fn literal_byte_string { add { "b\"\\\r\n    x\"".parse::<TokenStream>().unwrap(); } }
+        in fn literal_byte_string { add { "b\"\\\r\n  \rx\"".parse::<TokenStream>().unwrap_err(); } }
+        in fn literal_byte_string { add { "b\"\\\r\n  \u{a0}x\"".parse::<TokenStream>().unwrap_err(); } }
+        in fn non_ascii_tokens { remove { check_spans("b\"a\\\n\u{00a0}c\"", &[(1, 0, 2, 3)]); } }
+    }
+}

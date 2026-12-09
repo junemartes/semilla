@@ -1,0 +1,12 @@
+step "Expose pool::Arc only when pointer atomics are available natively or via portable-atomic and stop denying all warnings in the build script and thread-sanitizer tests." {
+    file "CHANGELOG.md" changed "- Fixed bug in `IndexMap::truncate` that left the map in an inconsistent state.\n- Fixed clippy lints.\n" => "- Fixed bug in `IndexMap::truncate` that left the map in an inconsistent state.\n- Fixed compilation on `thumbv6m-none-eabi` without `portable-atomic` feature.\n- Fixed clippy lints.\n"
+    file "build.rs" {
+        remove { #![deny(warnings)] }
+    }
+    file "src/pool.rs" {
+        add { #[cfg(any(feature = "portable-atomic", target_has_atomic = "ptr"))] }
+    }
+    file "tests/tsan.rs" {
+        remove { #![deny(warnings)] }
+    }
+}

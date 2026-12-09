@@ -5,9 +5,28 @@ the one check "the transformations, applied to the old tree, give the new tree"?
 
 The agent gives the mapping of the two trees. All the rest is deterministic. The intent file
 is a certificate: the tool needs no search, no compile, and no name record. See `GUIDE.md`
-for the writer.
+for the writer. The [upstream PR corpus](tests/upstream/README.md) contains worked examples and replay instructions.
+
+## Current use
+
+`semilla-transform` is the library used by `semilla step`. The standalone binary retains
+its name `spike-transform`; it checks the mapping without compiling the target code.
+Build it from the workspace root with:
+
+```sh
+cargo build --locked -p semilla-transform --bin spike-transform
+```
+
+Start with [GUIDE.md](GUIDE.md) for writing an intent and
+[tests/dogfood/README.md](tests/dogfood/README.md) for replaying real changes.
+The numbered parts below preserve the implementation history. Later parts supersede earlier
+limits. The current rules for [holes](#a-hole-is-context),
+[similarity warnings](#the-warnings-of-the-similarity), and
+[bounded refinement](#the-bound-of-a-refine-run) apply together.
 
 ## The grammar
+
+This outline shows the core forms. The additions below and the writer guide complete it.
 
 ```
 file    := entry*
@@ -21,7 +40,8 @@ entry   := "step" STRING "{" entry* "}"
 TARGET  := KIND NAME | "impl" "{" HEADER "}"      KIND := fn struct enum union trait mod const static type macro
 SCOPED  := TARGET ("in" (TARGET | "file" STRING))*   (an `in TARGET {` on a later line than the name of `remove`, `replace`, `doc`, a copy, or an extract starts an entry)
 stmt    := "add" TARGET | "add" CODE place? inner? | "add" "comment" STRING place | "add" "file" STRING ("{" entry* "}")?
-         | "remove" SCOPED | "remove" CODE | "remove" "file" STRING | "file" STRING "changed"
+         | "remove" SCOPED | "remove" CODE | "remove" "file" STRING
+         | "file" STRING "changed" (STRING "=>" STRING | "key" STRING)?
          | "replace" SCOPED | "replace" CODE "=>" CODE conditions? inner? | "rewrite" CODE "=>" CODE conditions? except? inner?
          | "move" CODE "to" ("file" STRING)? place inner? | "copy" SCOPED "to" NAME ("in" TARGET)* inner?
          | "move" (CODE | SCOPED) "to" SCOPED inner? | "move" CODE "to" "$" NAME inner? | "move" CODE "=>" CODE "to" SCOPED place? inner?
@@ -35,9 +55,32 @@ inner   := "{" entry* "}"
 CODE    := "{" Rust tokens with balanced brackets; `…` is the run `$..` "}"
 ```
 
+The grammar also accepts these forms:
+
+- `add SCOPED place?`, `remove field NAME`, `remove variant NAME`, and the corresponding
+  `doc` and kind-qualified `rename` forms. `rename local OLD => NEW` names local bindings.
+- `remove CODE keep comment` keeps the plain comment above the removed code.
+- `copy CODE ("to" place)? inner?` copies whole list elements in one file. Named copies can
+  have target scopes, including `in file "PATH"`.
+- `move comment STRING to place inner?` moves a comment or a run of doc lines.
+- `file "PATH" mode` states a file-mode or symlink change. `doc file "PATH"` states inner docs.
+- `file "PATH" => mod NAME inner?` and `mod NAME => file "PATH" inner?` move between a
+  module file and an inline module.
+- `in let NAME`, `in let { PATTERN }`, `in stmt CODE`, `in arm CODE`, and `in use PATH`
+  (also `in use CODE`) select scopes below an item. `in file "PATH"` selects a file.
+- `unlike THING: "reason"` ends a statement, after its anchor and inner edits. `THING` is
+  an item target, `file "PATH"`, or `CODE`. It confirms a matching similarity warning.
+
 The file is lexed by the Rust lexer of `ra_ap_syntax`. An error in the file is an entry of its
 own with its line. A `//` comment inside `CODE` runs to the line end; when it takes a `}`, the
 error names the comment line.
+
+A `replace` can receive moved code in a named hole of its new side. For example,
+`replace { take($x) } => { both($x, $y) } { file "src/a.rs" { in fn old { move { default() } to $y } } }`
+keeps the original argument and imports the fallback from the old helper. Each moved
+hole has one source and one destination. The replacement and its inner moves describe
+one site. A named copy into a new impl is placed inside the statement that adds the impl
+or its file.
 
 ## The file is a mapping
 
@@ -53,8 +96,10 @@ The size of a file follows the decisions of the author, not the changed lines:
 - A changed node gives its two sides only as far as they differ: holes keep equal parts
   (`replace { fn f($..p) -> u8 { $..b } } => { fn f($..p) -> u16 { $..b } }`), and `…` on the NEW
   side reads the new text from the new tree. `replace fn parse` says "this item is new code".
-- A new file is a statement: `add file "x"` adds all its items; `add file "x" { add fn a … }`
-  adds them one by one, and then each item needs a statement.
+- A new file is a statement: `add file "x"` adds its top-level elements that no other
+  statement puts there. Moves into the file run first. `add file "x" { add fn a … }`
+  adds items one by one, and then each item needs a statement. See
+  [the parts of a new file](#the-parts-of-a-new-file) for the limits.
 - Checks of the names: `add fn x` is false when the old scope has `fn x`; `remove fn x` is false
   when the new scope has `fn x`; an added node is false when the new scope has no more copies of
   an equal node than the old scope.
@@ -118,6 +163,9 @@ equal by name, with the scope text to write, and "only plain comments differ" wi
   file of the new tree (it gets an empty old text), and the source can be a removed file.
 - **A copy** is an insertion of the old item's text with the new name, as a hole that holds
   only the edits of the copy's own inner statements: an edit of the old item stays there.
+  A named item can go to an existing or new file. For example, `copy fn parse in file
+  "src/a.rs" to parse in file "src/b.rs"` keeps the source function and records it as
+  the origin of the new one.
 - **Inner statements of a false statement** are still checked and reported, with a note that
   they are not applied; inner statements that cannot run are "not checked".
 - **The attributes of an item** are list elements of the item; the docs above an attribute
@@ -156,23 +204,16 @@ order), `changed` (`(in parts)` when only its children change), `moved`, `copied
 The output ends with the measure; `check` prints it too. Each changed token lies in a unit
 that is not kept: the measure counts the exceptions (`tokens outside a unit that is not kept`).
 
-**Coarse.** A unit of one statement is coarse when an old element and a new element of it have
-equal tokens (an order-keeping alignment by equal elements is not empty). Through rule 2, a
-`replace fn x` whose old and new bodies share a statement is coarse, and so is a `…` on the
-NEW side over equal code. An item that one statement removes and a different one adds with
-equal tokens is coarse too (it is a move; this covers `remove file` + `add file`), also when
-the new item lies inside an item that a statement adds: the finer form is then `move KIND NAME
-to PARENT` in place of the remove (and with no add when the add makes only that item). A pair of one
-element with one element is never coarse by itself, and a group with no equal element is the
-author's decision. `check` gives the third result `COARSE` (exit 1): the statement is true but
-not granular. The message names the equal elements and a finer form: one statement for each
-run between them, tried bare, in the scope of its item, and with the kept element before the
-run as a hole (`replace { $keep1:stmt b } => { $keep1 let c = b; c }`). The tool checks each
-form on the trees and shows the first that it accepts, else the last with its reason.
+**Coarse.** An equal definition that one statement removes and another adds is `COARSE`
+(exit 1): state the move. The checker can prove a finer form for that answer. Equal text
+written on both sides of a replacement is explicit context and is accepted. A hole must
+hold code that stays; a hole over changed code is `HOLE:`. A whole thing removed and added
+at the same place, or replaced whole by name, is `SIMILAR:` when its similarity exceeds
+50 %. See [the causes of `COARSE`](#the-causes-of-coarse) and
+[the similarity measures](#the-measures) for the current rules.
 
-**Unique alignment.** The measure counts the coarse units whose equal elements give one
-alignment only (each has one equal partner, the pairs keep the order). There the tool could
-derive the finer pairs itself. It does not: the file is the record, so it rejects.
+The earlier rule rejected equal elements inside a replacement. The numbered parts below
+record that rule's development; the current hole rule supersedes it.
 
 **`review OLD NEW FILE`** prints the view that a reviewer reads. The intent file is the
 mapping; the view is made from it, one rule for each part (see the headers of `review.rs`,
@@ -235,6 +276,12 @@ mapping; the view is made from it, one rule for each part (see the headers of `r
   These facts come from the compiled level.
 
 ## What the prototype builds and what it does not
+
+This section records the initial prototype. Its limits and the results in the following
+parts are historical. The current forms are in [GUIDE.md](GUIDE.md); in particular, named
+copies can cross files, bounds can be added with their separator, and macro input elements
+participate in the mapping. The hole and similarity rules later in this reference replace
+the original equal-element granularity rule.
 
 Built: the grammar above, steps above files, named and leading-token forms, the placement
 from the new tree with the proof of the place, moves in a file and between files, copies,
@@ -299,8 +346,8 @@ The relations between two places:
 
 Not built:
 
-- No parse of a file that is not Rust: `file "Cargo.toml" changed` names it, nothing more.
-- A copy into a different file, and a copy of a new item (`copy` reads an old item).
+- For a non-Rust file, `file "Cargo.toml" changed` names the whole change. The form `file "Cargo.toml" changed "old" => "new"` checks that one unique literal substitution reproduces the complete new contents. For one TOML value, `file "Cargo.toml" changed key "package.edition"` names its dotted path and checks the surrounding bytes.
+- A copy of a new item (`copy` reads an old item).
 - A rule "the more specific statement wins": `except` names the scopes instead, so the order
   of the statements still has no effect.
 - `rename` is by text in its scope, not by name resolution.
@@ -313,7 +360,7 @@ Not built:
 - A finer form is shown for the runs of one list, for doc lines, and for a swap; a head change
   of a replaced item, or equal elements in different lists or depths, need the author.
 - A run of methods of an impl as one `move`/`remove`, a split of an impl between files, an
-  impl named by its header for `copy`/`move`, a copy into a different file, a rewrite that
+  impl named by its header for `copy`/`move`, a rewrite that
   applies inside each copy, and the forms of section C other than `doc` are not built.
 
 ## Part 5b
@@ -2244,8 +2291,8 @@ of a written side.
    3 written tokens: no note.
 4. **Possibly moved**: a run of tokens that statement A removes and a different statement B
    writes, cut to the largest expression, statement, or item inside it, with at least 7 tokens,
-   when it is no common code: the run occurs at most 2 times in the files of each side that the
-   check reads. A window of the run that more than 2 removed places hold is common too. The
+   when it is no common code: the run occurs at most 2 times on each side of the changed Rust
+   files. A window of the run that more than 2 removed places hold is common too. The
    elements of the note "possibly moved" of part 21 (a whole element) are notes of this rule
    too. One note for each pair of statements, on B; it names `move`, or an `add` with a hole and
    an inner `move`.
@@ -3056,17 +3103,19 @@ check, and `refine` applies it.
   each token that the statement changes. `refine` writes a proved form: `replace { let parts =
   $keep1; } => { … None => ($keep1, None), … }` for a `replace` that wrote `Eval::join(…)` on
   its two sides.
-- **The check makes no trial of a form.** The check is a fixed function of the two trees and
-  the intent file. A note of the check names the weaker form, its measure, and how the writer
-  states it. A note never says that `refine` writes a form: only a trial knows that. A note
+- **The check makes no trial of a better form of a note.** The check is a fixed function of
+  the two trees and the intent file. It retains the bounded proof of finer forms for
+  `COARSE` answers (`coarse.rs`); the hole converter and the better forms of notes and
+  similarity warnings are tried by `refine`. A note of the check names the weaker form, its
+  measure, and how the writer states it. A note never says that `refine` writes a form: only a trial knows that. A note
   says "run `refine` to try the form" only when its statement has a candidate that `refine`
   tries (the same test that makes the candidates of `refine`, with no apply of the file); a
   statement with a candidate and no note `pasted code` gets one with the count of the kept
   tokens. A note with no candidate does not name `refine`. `refine` makes the
   trials. Its bound is a count of the applies of the intent file in the whole run (see "The
   bound of a refine run"), never a time: two runs of `refine` on one file write the same
-  file. The time of `check` is the time with no trial: the sum of the dogfood rows and the
-  twenty open files is 218.0 s, and 220.9 s for the build before the trial forms. The trials
+  file. The measured time of `check` excludes the trials of the better forms: the sum of the
+  dogfood rows and the twenty open files is 218.0 s, and 220.9 s for the build before the trial forms. The trials
   of `refine` take time: 3,600 s are not enough for the largest dogfood row.
 - A statement with a confirmation `unlike` gets no form: the form can take away the warning
   that the confirmation names, and the check then refuses the file (`UNLIKE:`).
@@ -3134,7 +3183,7 @@ The decision of the user: `refine` always ends, in a time that the writer can pl
   1,300 statements) one apply takes about 6 s, the load and the first check about 10 s, so a
   run ends in less than 300 s.
 - **The order of value** of each round:
-  1. The finer forms of the check: the check proves them, with no trial.
+  1. The finer forms already proved by the check: this stage writes them without another trial.
   2. The better forms of the notes, the form that removes the most written tokens first (the
      tokens of the statement less the tokens of the form). The forms with a named hole for
      code that stays go first, as one group: one trial can prove them all. The forms of a

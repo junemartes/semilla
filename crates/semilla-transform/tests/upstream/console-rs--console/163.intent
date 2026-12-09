@@ -1,0 +1,10 @@
+step "Adapt to windows-sys 0.48 by passing the space byte directly to the ANSI console fill calls and removing the obsolete CHAR import." {
+    file "Cargo.toml" changed "version = \"0.45.0\"\n" => "version = \"0.48.0\"\n"
+    file "src/windows_term/mod.rs" {
+        replace { {CHAR, HANDLE, INVALID_HANDLE_VALUE, MAX_PATH} } => { {HANDLE, INVALID_HANDLE_VALUE, MAX_PATH} }
+        in fn clear_line { replace { (hand, b' ' as CHAR, width as u32, pos, &mut written) } => { (hand, b' ', width as u32, pos, &mut written) } }
+        in fn clear_chars { replace { (hand, b' ' as CHAR, width as u32, pos, &mut written) } => { (hand, b' ', width as u32, pos, &mut written) } }
+        in fn clear_screen { replace { (hand, b' ' as CHAR, cells, pos, &mut written) } => { (hand, b' ', cells, pos, &mut written) } }
+        in fn clear_to_end_of_screen { replace { (hand, b' ' as CHAR, cells, pos, &mut written) } => { (hand, b' ', cells, pos, &mut written) } }
+    }
+}

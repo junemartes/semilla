@@ -1,0 +1,5 @@
+step "Initialize the UTF-8 iterator with its first scalar range already in the vector." {
+    file "regex-syntax/src/utf8.rs" {
+        replace { let mut it = Utf8Sequences { range_stack: vec![] }; it.push(u32::from(start), u32::from(end)); it } => { let range = ScalarRange { start: u32::from(start), end: u32::from(end) }; Utf8Sequences { range_stack: vec![range] } }
+    }
+}

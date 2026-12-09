@@ -1,0 +1,5 @@
+step "Swap the right and bottom samples to put the four compass points in the order FAST-9 expects." {
+    file "src/corners.rs" {
+        in fn is_corner_fast9 { move { image.unsafe_get_pixel(x, y + 3)[0] as i16, } to after { image.unsafe_get_pixel(x + 3, y)[0] as i16, } }
+    }
+}

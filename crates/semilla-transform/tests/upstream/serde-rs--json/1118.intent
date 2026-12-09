@@ -1,0 +1,5 @@
+step "Apply transparent representation to RawValue in documentation builds as well." {
+    file "src/raw.rs" {
+        in struct RawValue { remove { #[cfg_attr(not(doc), repr(transparent))] } add { #[repr(transparent)] } after { #[cfg_attr(docsrs, doc(cfg(feature = "raw_value")))] } }
+    }
+}

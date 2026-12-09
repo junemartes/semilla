@@ -1,0 +1,103 @@
+step "Document the current commands, configuration, review workflow, and repository navigation." {
+    file "README.md" changed
+    file "docs/agent-guide.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+    add file "docs/README.md"
+}
+
+step "Separate the implemented architecture and normalization levels from design proposals and historical experiments." {
+    file "docs/design.md" changed
+    file "docs/hand-made.md" changed
+    file "docs/name-lists.md" changed
+    file "spikes/ra-front/README.md" changed
+    file "spikes/s1/README.md" changed
+    file "spikes/s2/README.md" changed
+    file "spikes/s3/README.md" changed
+}
+
+step "Document the style commands and the required PR intent review, strict replay, six properties, and merge registration." {
+    file "CLAUDE.md" changed
+    file "docs/STYLE.md" changed
+    file "crates/semilla-transform/tests/dogfood/README.md" changed
+    file "crates/semilla-transform/tests/dogfood/WRITER.md" changed
+}
+
+step "Correct API comments to describe the implemented N0 through N3 ladder, tree mappings, and loop-free terms; fix rustdoc links and markup; describe the tag tool side effects." {
+    file "crates/semilla-core/src/budget.rs" {
+        text "The element form of the changed part of two values (R71.1-1; the form of R68.6-3 before\nbatch 11c): \"[2] 3 → 9, [5] 6 → 1 (2 of 8 elements differ)\". Each changed element has its" => "The element form of the changed part of two values:\n/// `[2] 3 → 9, [5] 6 → 1 (2 of 8 elements differ)`. Each changed element has its"
+    }
+    file "crates/semilla-core/src/lib.rs" {
+        doc file "crates/semilla-core/src/lib.rs"
+    }
+    file "crates/semilla-mir/src/main.rs" {
+        text "The N4 term of a loop-free body (see `term.rs`), at the levels n2 and n3 only. At n3, the" => "The serialized term of a loop-free body (see `term.rs`), at the levels n2 and n3 only. At n3, the"
+        text "\"no form: <cause>\" (the check then says \"not decided: Semilla has no form of this body\")," => "`no form: <cause>` (the check then says \"not decided: Semilla has no form of this body\"),"
+    }
+    file "crates/semilla-mir/src/print.rs" {
+        text "the N4 terms)." => "the loop-free body terms)."
+    }
+    file "crates/semilla-mir/src/safe.rs" {
+        text "The cause of the extraction step that failed, for the mark \"no form: <cause>\"." => "The cause of the extraction step that failed, for the mark `no form: <cause>`."
+    }
+    file "crates/semilla-mir/src/term.rs" {
+        doc file "crates/semilla-mir/src/term.rs"
+    }
+    file "crates/semilla-normal/src/cargo.rs" {
+        text "the driver wrote for the unit of a `compiler-artifact` message, as [`unit_files`] gives them" => "the driver wrote for the unit of a `compiler-artifact` message, as the full-output reader gives them"
+    }
+    file "crates/semilla-normal/src/lib.rs" {
+        doc file "crates/semilla-normal/src/lib.rs"
+        text "The N4 term (only for a loop-free body)." => "The serialized term of a loop-free body. The normal-form ladder does not compare it."
+        text "The bodies are equal at `level` (`n0` .. `n4`). For N4, `proof` holds the rule chain. For\nN1, it says which substitution made the bodies equal (`rename-map` or `content-hash`)." => "The bodies are equal at `level` (`n0` through `n3`). For N1, `proof` names the\n    /// substitution that made the bodies equal (`rename-map` or `content-hash`)."
+    }
+    file "crates/semilla-normal/src/sandbox/launch.rs" {
+        text "with an error line and the exit code [`FAILED`]." => "with an error line and the launcher failure exit code."
+    }
+    file "crates/semilla-syntax/src/lib.rs" {
+        doc file "crates/semilla-syntax/src/lib.rs"
+    }
+    file "crates/semilla-syntax/src/load.rs" {
+        text "by relative path, with their mode and content hash. The diff compares them, so that each\nchanged path gives an edit. [`Workspace::load`] reads them from the folder. The app\nreplaces them with the entries of the git tree." => "by relative path, with their mode and content hash. The loader reads them from the\n    /// folder. The app replaces them with the entries of the git tree."
+        text "The Rust files that the loader parsed. The syntax diff decides about their content." => "The Rust files that the loader parsed into source items."
+    }
+    file "crates/semilla-transform/src/coarse.rs" {
+        doc file "crates/semilla-transform/src/coarse.rs"
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        doc file "crates/semilla-transform/src/main.rs"
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        text "[`ReviewData::text`] prints it; [`Verdict::review_with`] is that text with each control" => "[`crate::ReviewData::text`] prints it; [`Verdict::review_with`] is that text with each control"
+    }
+    file "crates/semilla-ui/src/fixture/report.rs" {
+        text "Builds the verification report for [`demo_changeset`]." => "Builds the verification report for [`crate::fixture::demo_changeset`]."
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        doc file "crates/semilla-verify/src/lib.rs"
+        text "Equal at a normal form level (`n0` to `n4`). `proof` holds the rule chain for N4." => "Equal at a normal form level (`n0` through `n3`). `proof` names any substitutions."
+        text "1. a body can be equal at each level (N0 to N4);" => "1. a body can be equal at each level (N0 through N3);"
+    }
+    file "crates/semilla-verify/src/macros.rs" {
+        doc file "crates/semilla-verify/src/macros.rs"
+    }
+    file "crates/semilla/src/background.rs" {
+        doc file "crates/semilla/src/background.rs"
+    }
+    file "crates/semilla/src/mcp.rs" {
+        text "It changes no file and not the session; it writes only the git note." => "It records the tagged commit in the session, writes the git note and snapshot refs, and caches the result."
+    }
+    file "crates/semilla/src/oracle.rs" {
+        text "[`BodyCache::levels`] (design 37.20)." => "[`NormalOracle::levels`]."
+        text "compare of a fact. The levels N2, N3, and N4 do not run." => "compare of a fact. The levels N2 and N3 do not run."
+    }
+    file "spikes/s1/src/main.rs" {
+        doc file "spikes/s1/src/main.rs"
+        text "The levels of the ladder, in order." => "The output columns, including the historical N4 column."
+        text "The highest level that the proof needs, with the N4 rules." => "The highest level and substitution that the proof needs."
+    }
+}
+
+step "Keep the reviewed intent with this documentation change." {
+    add file "crates/semilla-transform/tests/dogfood/351.intent"
+}

@@ -1,0 +1,5 @@
+step "Derive Debug for each Flag so a caller can print the FLAGS table" {
+    file "src/traits.rs" {
+        add { #[derive(Debug)] }
+    }
+}

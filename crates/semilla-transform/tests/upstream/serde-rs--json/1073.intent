@@ -1,0 +1,5 @@
+step "Allow a borrowed RawValue to serve as its own Serde deserializer." {
+    file "src/raw.rs" {
+        add impl { IntoDeserializer<'de, Error> for &'de RawValue }
+    }
+}

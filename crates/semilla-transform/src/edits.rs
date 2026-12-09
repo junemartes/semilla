@@ -30,6 +30,8 @@ pub(crate) enum Part {
     Export(usize, usize),
     /// The text that statement `.0` exports from a different file.
     Import(usize),
+    /// Render this source-side copy into the export table without inserting it in the source.
+    CopyOut,
     /// A byte range of the old text that a copy repeats: it holds only the edits of the inner
     /// statements of its own statement, so the edits of the other statements stay at the
     /// old text.
@@ -59,7 +61,7 @@ impl Edit {
     fn first_part(&self, k: usize) -> usize {
         let range = |part: &Part| match part {
             Part::Old(start, end) | Part::Copy(start, end) => Some((*start, *end)),
-            Part::Text(_) | Part::Export(..) | Part::Import(_) => None,
+            Part::Text(_) | Part::Export(..) | Part::Import(_) | Part::CopyOut => None,
         };
         self.parts.iter().position(|part| range(part) == range(&self.parts[k])).unwrap_or(k)
     }
@@ -81,6 +83,7 @@ impl Edit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Home {
     Top,
+    Export,
     Hole(usize, usize),
     Gone(usize),
 }
@@ -338,7 +341,7 @@ impl Compose<'_> {
                 .iter()
                 .filter_map(|part| match part {
                     Part::Old(start, end) | Part::Export(start, end) => Some((*start, *end)),
-                    Part::Text(_) | Part::Import(_) | Part::Copy(..) => None,
+                    Part::Text(_) | Part::Import(_) | Part::Copy(..) | Part::CopyOut => None,
                 })
                 .collect()
         };
@@ -371,18 +374,23 @@ impl Compose<'_> {
             .enumerate()
             .flat_map(|(i, edit)| edit.parts.iter().enumerate().map(move |(k, part)| (i, k, part)));
         parts
-            .filter_map(|(i, k, part)| match part {
-                Part::Export(start, end) => {
-                    let (text, spans, segs) = self.render(edits, homes, (*start, *end), Home::Hole(i, k));
-                    let placed = spans
-                        .iter()
-                        .filter(|(_, _, _, j)| edits[*j].start == edits[*j].end)
-                        .filter_map(|(a, b, stmt, j)| edits[*j].origin.clone().map(|origin| (*a, *b, *stmt, origin)))
-                        .collect();
-                    let blames = spans.iter().map(|(a, b, stmt, _)| (*a, *b, *stmt)).collect();
-                    Some((edits[i].stmt, (text, segs, placed, blames)))
-                }
-                _ => None,
+            .filter_map(|(i, k, part)| {
+                let (text, spans, segs) = match part {
+                    Part::Export(start, end) => self.render(edits, homes, (*start, *end), Home::Hole(i, k)),
+                    Part::CopyOut => {
+                        let mut out = Rendered::default();
+                        self.render_edit(edits, homes, i, &mut out);
+                        out
+                    }
+                    _ => return None,
+                };
+                let placed = spans
+                    .iter()
+                    .filter(|(_, _, _, j)| edits[*j].start == edits[*j].end)
+                    .filter_map(|(a, b, stmt, j)| edits[*j].origin.clone().map(|origin| (*a, *b, *stmt, origin)))
+                    .collect();
+                let blames = spans.iter().map(|(a, b, stmt, _)| (*a, *b, *stmt)).collect();
+                Some((edits[i].stmt, (text, segs, placed, blames)))
             })
             .collect()
     }
@@ -423,11 +431,12 @@ impl Compose<'_> {
     /// The home of each edit and the statements in a conflict.
     fn homes(&self, edits: &[&Edit]) -> (Vec<Home>, BTreeMap<usize, String>) {
         let mut conflicts: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
-        let homes: Vec<Home> = (0..edits.len()).map(|i| self.home(edits, i, &mut conflicts)).collect();
+        let copies: Vec<_> = edits.iter().map(|edit| self.copy_of(edit, edits)).collect();
+        let homes: Vec<Home> = (0..edits.len()).map(|i| self.home(edits, &copies, i, &mut conflicts)).collect();
         Compose::points(edits, &homes, &mut conflicts);
         Compose::cycles(edits, &homes, &mut conflicts);
         let mut text: BTreeMap<usize, String> = self.twins(edits);
-        text.extend(self.outside_copy(edits, &homes));
+        text.extend(Self::outside_copy(edits, &homes, &copies));
         let more = conflicts
             .into_iter()
             .map(|(stmt, others)| {
@@ -449,7 +458,7 @@ impl Compose<'_> {
     /// the statements of such a ring conflict.
     fn cycles(edits: &[&Edit], homes: &[Home], conflicts: &mut BTreeMap<usize, BTreeSet<usize>>) {
         let next = |i: usize| match homes[i] {
-            Home::Top => None,
+            Home::Top | Home::Export => None,
             Home::Hole(j, _) | Home::Gone(j) => Some(j),
         };
         for i in 0..edits.len() {
@@ -523,17 +532,14 @@ impl Compose<'_> {
     /// of edit `i` do not conflict with it. A range of an edit that is as large as a hole
     /// lies in that hole (the edit of the range has the hole as its home), so it is the
     /// inner of the two: edit `i` goes with the code of that edit, not into the hole.
-    fn home(&self, edits: &[&Edit], i: usize, conflicts: &mut BTreeMap<usize, BTreeSet<usize>>) -> Home {
+    fn home(&self, edits: &[&Edit], copies: &[Option<usize>], i: usize, conflicts: &mut BTreeMap<usize, BTreeSet<usize>>) -> Home {
         let edit = edits[i];
-        let copies: BTreeSet<usize> = edits
-            .iter()
-            .filter(|other| other.parts.iter().any(|part| matches!(part, Part::Copy(..))))
-            .map(|other| other.stmt)
-            .collect();
-        let text_of = |stmt: usize| self.copy_of(stmt, &copies);
+        if matches!(edit.parts.last(), Some(Part::CopyOut)) {
+            return Home::Export;
+        }
         let others = || edits.iter().enumerate().filter(|(_, other)| other.stmt != edit.stmt);
         let holes: Vec<(usize, u8, Home)> = others()
-            .filter_map(|(j, other)| self.hole(edit, (j, other), text_of(other.stmt) == text_of(edit.stmt)))
+            .filter_map(|(j, other)| self.hole(edit, (j, other), copies[j] == copies[i]))
             .chain(Compose::own_hole(edits, i))
             .collect();
         let owners: BTreeSet<usize> = holes
@@ -544,7 +550,7 @@ impl Compose<'_> {
             })
             .collect();
         let ranges: Vec<(usize, u8, Home)> = others()
-            .filter(|(_, other)| !owners.contains(&other.stmt) && !self.inside(other.stmt, edit.stmt) && text_of(other.stmt) == text_of(edit.stmt))
+            .filter(|(j, other)| !owners.contains(&other.stmt) && !self.inside(other.stmt, edit.stmt) && copies[*j] == copies[i])
             .filter_map(|(j, other)| Compose::container(edit, (j, other), conflicts))
             .collect();
         holes.into_iter().chain(ranges).min().map_or(Home::Top, |(_, _, home)| home)
@@ -619,15 +625,10 @@ impl Compose<'_> {
     /// The inner statements of a copy whose edit is not in the text that the copy repeats:
     /// such an edit would change the old item. The copy writes the name token, so an inner
     /// edit over the name has no home in the copy.
-    fn outside_copy(&self, edits: &[&Edit], homes: &[Home]) -> BTreeMap<usize, String> {
-        let copies: BTreeSet<usize> = edits
-            .iter()
-            .filter(|edit| edit.parts.iter().any(|part| matches!(part, Part::Copy(..))))
-            .map(|edit| edit.stmt)
-            .collect();
+    fn outside_copy(edits: &[&Edit], homes: &[Home], copies: &[Option<usize>]) -> BTreeMap<usize, String> {
         (0..edits.len())
             .filter_map(|i| {
-                let copy = self.copy_of(edits[i].stmt, &copies)?;
+                let copy = copies[i]?;
                 (!Compose::homed_in(edits, homes, i, copy)).then(|| {
                     (
                         edits[i].stmt,
@@ -643,20 +644,28 @@ impl Compose<'_> {
     /// True if edit `i` renders inside an edit of statement `stmt`, or goes away with code there.
     fn homed_in(edits: &[&Edit], homes: &[Home], i: usize, stmt: usize) -> bool {
         match homes[i] {
-            Home::Top => false,
+            Home::Top | Home::Export => false,
             Home::Hole(j, _) | Home::Gone(j) => edits[j].stmt == stmt || Compose::homed_in(edits, homes, j, stmt),
         }
     }
 
     /// The nearest outer statement of `stmt` that is a copy: the edits of its inner statements
     /// go to the text of the copy, so they never meet the edits of the old text.
-    fn copy_of(&self, stmt: usize, copies: &BTreeSet<usize>) -> Option<usize> {
-        let parent = *self.parents.get(&stmt)?;
-        if copies.contains(&parent) {
-            Some(parent)
-        } else {
-            self.copy_of(parent, copies)
-        }
+    fn copy_of(&self, edit: &Edit, edits: &[&Edit]) -> Option<usize> {
+        let export = matches!(edit.parts.as_slice(), [Part::Export(..)]);
+        std::iter::successors(self.parents.get(&edit.stmt), |stmt| self.parents.get(stmt))
+            .copied()
+            .find(|stmt| {
+                edits.iter().filter(|other| other.stmt == *stmt).any(|other| {
+                    let mut copied = other.parts.iter().filter_map(|part| match part {
+                        Part::Copy(lo, hi) => Some((*lo, *hi)),
+                        _ => None,
+                    });
+                    // A move into a copy can take its source from another function. Its export
+                    // belongs to the source there. The receiving edit still belongs to the copy.
+                    copied.any(|(lo, hi)| !export || (lo <= edit.start && edit.end <= hi))
+                })
+            })
     }
 
     /// True if statement `inner` is an inner statement of `outer`, at any depth.
@@ -723,7 +732,7 @@ impl Compose<'_> {
     /// one order write the same text (two nodes from the new tree get a message of their own).
     fn points(edits: &[&Edit], homes: &[Home], conflicts: &mut BTreeMap<usize, BTreeSet<usize>>) {
         let points: Vec<(usize, &Edit)> = (0..edits.len())
-            .filter(|i| edits[*i].start == edits[*i].end)
+            .filter(|i| homes[*i] != Home::Export && edits[*i].start == edits[*i].end)
             .map(|i| (i, edits[i]))
             .collect();
         let pairs = points.iter().enumerate().flat_map(|(k, a)| points[k + 1..].iter().map(move |b| (a, b)));
@@ -777,7 +786,7 @@ impl Compose<'_> {
                     let first = Home::Hole(i, edit.first_part(k));
                     self.render(edits, &Compose::changes_only(edits, homes, first), (*start, *end), first)
                 }
-                Part::Export(..) => (String::new(), Vec::new(), Vec::new()),
+                Part::Export(..) | Part::CopyOut => (String::new(), Vec::new(), Vec::new()),
                 Part::Import(stmt) => (
                     self.imports.get(stmt).cloned().unwrap_or_default(),
                     Vec::new(),
@@ -829,7 +838,7 @@ impl Compose<'_> {
         };
         let range = match edits[j].parts[k] {
             Part::Old(start, end) | Part::Copy(start, end) => (start, end),
-            Part::Text(_) | Part::Export(..) | Part::Import(_) => (0, 0),
+            Part::Text(_) | Part::Export(..) | Part::Import(_) | Part::CopyOut => (0, 0),
         };
         let edge = |edit: &Edit| edit.start == edit.end && (edit.start == range.0 || edit.start == range.1);
         homes

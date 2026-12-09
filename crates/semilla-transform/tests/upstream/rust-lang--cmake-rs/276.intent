@@ -1,0 +1,14 @@
+step "Import kernel32 symbols by their undecorated names on 32-bit x86 Windows" {
+    file "src/lib.rs" {
+        in fn fix_build_dir { remove { #[link(name = "kernel32", kind = "raw-dylib")] } }
+        in fn fix_build_dir { add { #[cfg_attr(not(target_arch = "x86"), link(name = "kernel32", kind = "raw-dylib"))] } }
+        in fn fix_build_dir { add { #[cfg_attr(
+        target_arch = "x86",
+        link(
+            name = "kernel32",
+            kind = "raw-dylib",
+            import_name_type = "undecorated"
+        )
+    )] } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Cap lints in the compiler feature probe so a caller’s denied warnings cannot suppress error_generic_member_access." {
+    file "build.rs" {
+        replace { .arg("--emit=dep-info,metadata") } => { .arg("--emit=dep-info,metadata").arg("--cap-lints=allow") }
+    }
+}

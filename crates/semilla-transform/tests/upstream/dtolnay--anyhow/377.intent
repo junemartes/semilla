@@ -1,0 +1,5 @@
+step "Run the Debug formatting test even on builds without standard backtrace support." {
+    file "tests/test_fmt.rs" {
+        remove { #[cfg_attr(not(std_backtrace), ignore)] }
+    }
+}

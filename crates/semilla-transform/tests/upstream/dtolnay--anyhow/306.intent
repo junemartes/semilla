@@ -1,0 +1,5 @@
+step "Keep the format_err macro re-export visible as a re-export in rustdoc" {
+    file "src/lib.rs" {
+        add { #[doc(no_inline)] }
+    }
+}

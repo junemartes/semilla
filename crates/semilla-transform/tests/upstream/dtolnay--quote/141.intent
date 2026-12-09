@@ -1,0 +1,5 @@
+step "Forbid unsafe code throughout the quote crate" {
+    file "src/lib.rs" {
+        add { #![forbid(unsafe_code)] }
+    }
+}

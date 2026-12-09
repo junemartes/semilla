@@ -1,0 +1,6 @@
+step "Make the diagnostic rendering test emit color without a terminal, then restore its previous FORCE_COLOR setting." {
+    file "pest/src/error.rs" {
+        add { let prev_force_color = std::env::var_os("FORCE_COLOR"); std::env::set_var("FORCE_COLOR", "1"); }
+        add { if let Some(prev) = prev_force_color { std::env::set_var("FORCE_COLOR", prev); } else { std::env::remove_var("FORCE_COLOR"); } }
+    }
+}

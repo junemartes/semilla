@@ -1,0 +1,10 @@
+step "Declare Rust 1.88 as the minimum toolchain and express odd archive-name lengths with is_multiple_of." {
+    file "Cargo.toml" changed "edition = \"2024\"\nlicense = \"Apache-2.0 WITH LLVM-exception\"\n" => "edition = \"2024\"\nrust-version = \"1.88.0\"\nlicense = \"Apache-2.0 WITH LLVM-exception\"\n"
+    file "src/archive_writer.rs" {
+        in fn print_big_archive_member_header { replace { if name.len() % 2 != 0 {
+            write!(w, "\0")?;
+        } } => { if !name.len().is_multiple_of(2) {
+            write!(w, "\0")?;
+        } } }
+    }
+}

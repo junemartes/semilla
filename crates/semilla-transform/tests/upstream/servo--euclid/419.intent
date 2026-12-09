@@ -1,0 +1,9 @@
+step "Forward point formatting to each coordinate so precision and other formatter options apply in Display and Debug." {
+    file "src/point.rs" {
+        replace fn fmt in impl { fmt::Debug for Point2D<T, U> }
+        replace fn fmt in impl { fmt::Display for Point2D<T, U> }
+        replace fn fmt in impl { fmt::Debug for Point3D<T, U> }
+        replace fn fmt in impl { fmt::Display for Point3D<T, U> }
+        add fn test_point_debug_formatting
+    }
+}

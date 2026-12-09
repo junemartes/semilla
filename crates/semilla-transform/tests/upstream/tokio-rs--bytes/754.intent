@@ -1,0 +1,5 @@
+step "Define chunks_vectored’s return as the number of slices written and guarantee at least one nonempty slice for nonempty input with available destination space." {
+    file "src/buf/buf_impl.rs" {
+        doc fn chunks_vectored
+    }
+}

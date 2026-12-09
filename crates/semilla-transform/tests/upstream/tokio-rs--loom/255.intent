@@ -1,0 +1,10 @@
+step "Format AtomicPtr through its inner pointer without requiring T to implement Debug" {
+    file "src/sync/atomic/ptr.rs" {
+        remove { #[derive(Debug)] }
+        add { impl<T> std::fmt::Debug for AtomicPtr<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+} }
+    }
+}

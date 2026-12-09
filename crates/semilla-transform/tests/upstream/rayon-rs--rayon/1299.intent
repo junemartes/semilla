@@ -1,0 +1,6 @@
+step "Initialize both tree-walk frontiers directly with the root node." {
+    file "src/iter/walk_tree.rs" {
+        remove { use std::iter::once; }
+        rewrite { once(self.initial_state).collect() } => { vec![self.initial_state] }
+    }
+}

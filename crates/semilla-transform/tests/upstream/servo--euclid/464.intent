@@ -1,0 +1,13 @@
+step "Restore identity rounding traits for integers so generic coordinate code works for integral inputs." {
+    file "src/num.rs" {
+        add macro num_int
+        add { num_int!(i16);
+num_int!(u16);
+num_int!(i32);
+num_int!(u32);
+num_int!(i64);
+num_int!(u64);
+num_int!(isize);
+num_int!(usize); }
+    }
+}

@@ -26,6 +26,7 @@ step "The verdict computes its notes one time, and its report adds the count of 
         // `notes` and `notes_text` give the notes and their block; `noted` computes the notes only for an accepted file and writes "; N quality notes" into the result line
         add { pub fn notes … fn noted }
     }
+    file "crates/semilla-transform/src/mapping.rs" { in fn result_line { move { |line| line.starts_with("result: ") } to fn last_result in file "crates/semilla-transform/src/mapping.rs" } }
 }
 
 step "A step entry of the parser holds its line, so that a note of a step names the line with no second scan of the file text." {

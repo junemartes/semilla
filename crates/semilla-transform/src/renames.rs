@@ -106,6 +106,16 @@ impl NameUse {
 }
 
 impl Source {
+    /// The range of the named item whose declaration contains this name token.
+    pub(crate) fn named_item_at(&self, i: usize) -> Option<(usize, usize)> {
+        let at = TextSize::new(Source::size(self.tokens.toks[i].start));
+        let name = self.root.token_at_offset(at).right_biased()?.parent()?;
+        if name.kind() != SyntaxKind::NAME {
+            return None;
+        }
+        crate::scope::ItemScope::of(self, name.parent()?).map(|item| item.range(self))
+    }
+
     /// The place of name token `i`.
     pub(crate) fn name_use(&self, i: usize) -> NameUse {
         let toks = &self.tokens.toks;

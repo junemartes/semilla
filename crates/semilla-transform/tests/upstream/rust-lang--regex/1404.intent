@@ -1,0 +1,5 @@
+step "Clear the backtracker’s visited bitset with Vec::clear during reset." {
+    file "regex-automata/src/nfa/thompson/backtrack.rs" {
+        replace { self.bitset.truncate(0); } => { self.bitset.clear(); }
+    }
+}

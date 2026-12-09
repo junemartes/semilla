@@ -1,0 +1,5 @@
+step "Use a const initializer for the executor's thread-local flag that tracks executor entry." {
+    file "futures-executor/src/enter.rs" {
+        replace { (static ENTERED: Cell<bool> = Cell::new(false)) } => { (static ENTERED: Cell<bool> = const { Cell::new(false) }) }
+    }
+}

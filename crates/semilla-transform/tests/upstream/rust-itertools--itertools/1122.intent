@@ -1,0 +1,5 @@
+step "Allow EitherOrBoth to be copied when both of its payload types are Copy." {
+    file "src/either_or_both.rs" {
+        add { Copy } after { Clone }
+    }
+}

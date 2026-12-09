@@ -1,0 +1,5 @@
+step "Mark the generic Ok constructor inline for downstream callers." {
+    file "src/lib.rs" {
+        in fn Ok { add { #[inline] } }
+    }
+}

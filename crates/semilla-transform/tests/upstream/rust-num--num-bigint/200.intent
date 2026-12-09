@@ -1,0 +1,21 @@
+step "Reject zero scalar divisors for both quotient and remainder even when the dividend has no digits." {
+    file "src/biguint/division.rs" {
+        in fn div_rem_digit { add { if b == 0 {
+        panic!("attempt to divide by zero")
+    } } }
+        in fn rem_digit { add { if b == 0 {
+        panic!("attempt to divide by zero")
+    } } }
+    }
+    file "tests/bigint_scalar.rs" {
+        replace { {Signed, ToPrimitive, Zero} } => { {One, Signed, ToPrimitive, Zero} }
+        add { use std::panic::catch_unwind; }
+        add fn test_scalar_div_rem_zero
+    }
+    file "tests/biguint_scalar.rs" {
+        replace { use num_traits::{ToPrimitive, Zero}; } => { use num_traits::{One, ToPrimitive, Zero};
+
+use std::panic::catch_unwind; }
+        add fn test_scalar_div_rem_zero
+    }
+}

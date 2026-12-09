@@ -1,0 +1,7 @@
+step "Collect parsed format items directly because the intermediate Into conversion maps each item to itself." {
+    file "time/src/format_description/parse/mod.rs" {
+        in fn parse_owned { replace { format_items
+        .map(|res| res.map(Into::into))
+        .collect } => { format_items.collect } }
+    }
+}

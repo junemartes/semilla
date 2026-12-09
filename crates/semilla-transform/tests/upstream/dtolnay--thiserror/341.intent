@@ -1,0 +1,17 @@
+step "Try parsing each format argument as a full syn expression on a fork and scan that argument when parsing fails." {
+    file "impl/src/fmt.rs" {
+        replace { crate::scan_expr } => { crate::scan_expr::scan_expr }
+        in fn try_explicit_named_args { replace { let scan_expr = if is_syn_full() {
+        |input: ParseStream| input.parse::<Expr>().map(drop)
+    } else {
+        scan_expr::scan_expr
+    }; } => { let syn_full = is_syn_full(); } }
+        in fn try_explicit_named_args { add { if syn_full {
+            let ahead = input.fork();
+            if ahead.parse::<Expr>().is_ok() {
+                input.advance_to(&ahead);
+                continue;
+            }
+        } } }
+    }
+}

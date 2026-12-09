@@ -1,0 +1,5 @@
+step "Print fixing messages in cyan so they stand apart from Cargo's green compilation messages" {
+    file "cargo-fix/src/cli.rs" {
+        in fn log_for_human { replace { Green } => { Cyan } }
+    }
+}

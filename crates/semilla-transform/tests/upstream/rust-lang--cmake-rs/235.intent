@@ -1,0 +1,13 @@
+step "Read the target triple directly with cc 1.1 and deprecate the obsolete macOS C++ target override." {
+    file "Cargo.toml" changed "cc = \"1.0.83\"\n" => "cc = \"1.1.0\"\n"
+    file "src/lib.rs" {
+        in impl { Config } { add { #[deprecated = "no longer does anything, C++ is determined based on `cc::Build`, and the macOS issue has been fixed upstream"] } }
+        in impl { Config } { in fn build { replace { None => {
+                let mut t = getenv_unwrap("TARGET");
+                if t.ends_with("-darwin") && self.uses_cxx11 {
+                    t += "11"
+                }
+                t
+            } } => { None => getenv_unwrap("TARGET"), } } }
+    }
+}

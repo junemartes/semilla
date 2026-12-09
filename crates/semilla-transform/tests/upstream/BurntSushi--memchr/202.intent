@@ -1,0 +1,8 @@
+step "Propagate an absent search position with the question-mark operator." {
+    file "src/memmem/mod.rs" {
+        in fn next { replace { let pos = match self.pos {
+            None => return None,
+            Some(pos) => pos,
+        }; } => { let pos = self.pos?; } }
+    }
+}

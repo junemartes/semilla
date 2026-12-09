@@ -1,0 +1,5 @@
+step "Pass the clone source through black_box in the three Bytes clone benchmarks so the optimizer cannot specialize on its storage." {
+    file "benches/bytes.rs" {
+        rewrite { test::black_box(&bytes.clone()) } => { test::black_box(test::black_box(&bytes).clone()) }
+    }
+}

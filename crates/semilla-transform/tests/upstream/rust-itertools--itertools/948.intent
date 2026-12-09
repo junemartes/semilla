@@ -1,0 +1,32 @@
+step "Support backward iteration and reverse folds over FilterOk while forwarding errors, and exercise the specialization in tests and benchmarks." {
+    file "benches/specializations.rs" {
+        replace { {
+        {
+            let v = black_box((0_u32..1024)
+                .map(|x| if x % 2 == 1 { Err(x) } else { Ok(x) })
+                .collect_vec());
+        }
+        v.iter().copied().filter_ok(|x| x % 3 == 0)
+    } } => { {
+        DoubleEndedIterator
+        {
+            let v = black_box((0_u32..1024)
+                .map(|x| if x % 2 == 1 { Err(x) } else { Ok(x) })
+                .collect_vec());
+        }
+        v.iter().copied().filter_ok(|x| x % 3 == 0)
+    } }
+    }
+    file "src/adaptors/mod.rs" {
+        add impl { DoubleEndedIterator for FilterOk<I, F> }
+    }
+    file "tests/specializations.rs" {
+        replace { {
+        test_specializations(&v.into_iter().filter_ok(|&i| i < 20));
+    } } => { {
+        let it = v.into_iter().filter_ok(|&i| i < 20);
+        test_specializations(&it);
+        test_double_ended_specializations(&it);
+    } }
+    }
+}

@@ -1,0 +1,6 @@
+step "Require buffered readers in the gzip header parser and its NUL-terminated field reader, matching their callers." {
+    file "src/gz/mod.rs" {
+        in impl { GzHeaderParser } { in fn parse { replace { Read } => { BufRead } } }
+        in fn read_to_nul { replace { Read } => { BufRead } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Make parser errors clonable when their input is clonable." {
+    file "src/error.rs" {
+        in struct Error { replace { #[derive(Debug, Eq, PartialEq)] } => { #[derive(Clone, Debug, Eq, PartialEq)] } }
+    }
+}

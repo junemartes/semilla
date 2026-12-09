@@ -1,0 +1,7 @@
+step "Release a waking AtomicWaker with a swap back to WAITING and check the previous state in debug builds." {
+    file "futures-core/src/task/__internal/atomic_waker.rs" {
+        in impl { AtomicWaker } { in fn take { remove { self.state.fetch_and(!WAKING, Release); } } }
+        in impl { AtomicWaker } { in fn take { add { let old_state = self.state.swap(WAITING, Release); } } }
+        in impl { AtomicWaker } { in fn take { add { debug_assert!(old_state == WAKING); } } }
+    }
+}

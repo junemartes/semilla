@@ -1,0 +1,41 @@
+step "Accept alternate date-time separators during RFC 3339 parsing and diagnose a missing separator." {
+    file "tests/parsing.rs" {
+        in fn rfc_3339 { add { // Any separator is allowed by RFC 3339, not just `T`.
+    assert_eq!(
+        OffsetDateTime::parse("2021-01-02 03:04:05Z", &Rfc3339)?,
+        datetime!(2021-01-02 03:04:05 UTC),
+    );
+    assert_eq!(
+        OffsetDateTime::parse("2021-01-02$03:04:05Z", &Rfc3339)?,
+        datetime!(2021-01-02 03:04:05 UTC),
+    ); } }
+        in fn rfc_3339_err { replace { (
+        PrimitiveDateTime::parse("2021-01-01x", &Rfc3339),
+        invalid_literal!()
+    ) } => { (
+        PrimitiveDateTime::parse("2021-01-01", &Rfc3339),
+        invalid_component!("separator")
+    ) } }
+        in fn rfc_3339_err { replace { (
+        OffsetDateTime::parse("2021-01-01x", &Rfc3339),
+        invalid_literal!()
+    ) } => { (
+        OffsetDateTime::parse("2021-01-01", &Rfc3339),
+        invalid_component!("separator")
+    ) } }
+    }
+    file "time/src/parsing/parsable.rs" {
+        rewrite { let input = ascii_char_ignore_case::<b'T'>(input)
+            .ok_or(InvalidLiteral)?
+            .into_inner(); } => { // RFC3339 allows any separator, not just `T`, not just `space`.
+        // cf. Section 5.6: Internet Date/Time Format:
+        //   NOTE: ISO 8601 defines date and time separated by "T".
+        //   Applications using this syntax may choose, for the sake of
+        //   readability, to specify a full-date and full-time separated by
+        //   (say) a space character.
+        // Specifically, rusqlite uses space separators.
+        let input = input
+            .get(1..)
+            .ok_or_else(|| InvalidComponent("separator"))?; }
+    }
+}

@@ -1,0 +1,21 @@
+step "Compare rotations between positively scaled vectors to the identity with a 1e-7 tolerance in both dimensions." {
+    file "tests/geometry/rotation.rs" {
+        replace { {
+            let vv2 = 3.42 * v2;
+            let vv3 = 4.23 * v3;
+
+            prop_assert!(relative_eq!(v2.angle(&vv2), 0.0, epsilon = 1.0e-7));
+            prop_assert!(relative_eq!(v3.angle(&vv3), 0.0, epsilon = 1.0e-7));
+            prop_assert!(relative_eq!(Rotation2::rotation_between(&v2, &vv2), Rotation2::identity()));
+            prop_assert_eq!(Rotation3::rotation_between(&v3, &vv3).unwrap(), Rotation3::identity());
+        } } => { {
+            let vv2 = 3.42 * v2;
+            let vv3 = 4.23 * v3;
+
+            prop_assert!(relative_eq!(v2.angle(&vv2), 0.0, epsilon = 1.0e-7));
+            prop_assert!(relative_eq!(v3.angle(&vv3), 0.0, epsilon = 1.0e-7));
+            prop_assert!(relative_eq!(Rotation2::rotation_between(&v2, &vv2), Rotation2::identity(), epsilon = 1.0e-7));
+            prop_assert!(relative_eq!(Rotation3::rotation_between(&v3, &vv3).unwrap(), Rotation3::identity(), epsilon = 1.0e-7));
+        } }
+    }
+}

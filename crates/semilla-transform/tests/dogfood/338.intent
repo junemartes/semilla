@@ -67,7 +67,7 @@ step "The converter writes a proved form for each statement with a hole over a c
         add { use std::cell::Cell; … use crate::intent::{Entry, Op, Parser, Stmt}; }
         add { use crate::sitepairs::Piece; … const SHOWN: usize = 2; }
         add { pub(crate) type Lines = (String, usize, usize); }
-        add { pub(crate) struct SiteForm … pub(crate) struct SiteCode }
+        add { pub(crate) struct SiteForm … pub(crate) struct SiteCode } unlike { return Vec : : new ( … ) }: "The new scope finder returns no labels for a missing source site. The old split returned no accepted forms for an indivisible group."
     }
     file "crates/semilla-transform/src/holeforms.rs" {
         move { const FORM_ROUNDS: usize = 8; } to file "crates/semilla-transform/src/convert.rs" {
@@ -103,7 +103,13 @@ step "The converter writes a proved form for each statement with a hole over a c
             add { let taken: std::collections::BTreeSet<(usize, usize)> = … ; out.forms.extend(converted.into_iter().filter(|(span, _)| !taken.contains(span))); }
         }
         remove fn accepted_forms
+        in fn accepted_forms { move { let half = forms.len() / 2; } to fn proved_forms in file "crates/semilla-transform/src/convert.rs" }
+        in fn accepted_forms { move { let (a, b) = forms.split_at(half); } to fn proved_forms in file "crates/semilla-transform/src/convert.rs" }
         remove fn accepts
+        in fn accepts { move { checked.refined.is_empty() } to fn proof_trial in file "crates/semilla-transform/src/convert.rs" }
+        in fn accepts { move { Refine { text: self.text } } to fn proof_trial in file "crates/semilla-transform/src/convert.rs" }
+        in fn accepts { move { Refine { text: &text }.apply(&checked.refined) } to fn proof_trial in file "crates/semilla-transform/src/convert.rs" }
+        in fn accepts { move { trials.set(trials.get() + checked.applies); } to fn proof_trial in file "crates/semilla-transform/src/convert.rs" }
     }
     file "crates/semilla-transform/src/coarse.rs" {
         add { pub(crate) converted: Vec<crate::convert::Converted> }
@@ -223,7 +229,7 @@ step "The similarity of a whole thing and the restated form of a similar pair ar
 
 step "The binary gets the commands `holes`, `similar`, `convert`, and `restate`, and `Verdict` gets the methods that they use." {
     file "crates/semilla-transform/src/mapping.rs" {
-        add fn holes_over_change
+        add fn holes_over_change unlike { return Vec : : new ( … ) }: "holes_over_change returns an empty collection on its own early-exit path."
     }
     file "crates/semilla-transform/src/lib.rs" {
         add { mod convert; }
@@ -280,8 +286,8 @@ step "The binary gets the commands `holes`, `similar`, `convert`, and `restate`,
 
 step "New modules hold the converter, the pieces of a site, the similarity, and the restated forms." {
     add file "crates/semilla-transform/src/sitepairs.rs"
-    add file "crates/semilla-transform/src/similar.rs"
-    add file "crates/semilla-transform/src/restate.rs"
+    add file "crates/semilla-transform/src/similar.rs" unlike { return Vec : : new ( … ) }: "texts_of returns an empty collection on its own early-exit path."
+    add file "crates/semilla-transform/src/restate.rs" unlike { return Vec : : new ( … ) }: "find returns an empty collection on its own early-exit path."
 }
 
 step "New tests, Part 45 of the README, and two rows of the name lists document and test the change." {

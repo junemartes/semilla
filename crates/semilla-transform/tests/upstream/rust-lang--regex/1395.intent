@@ -1,0 +1,8 @@
+step "Derive Position ordering from every equality field and verify that a set retains positions with equal offsets and distinct coordinates." {
+    file "regex-syntax/src/ast/mod.rs" {
+        in struct Position { replace { #[derive(Clone, Copy, Eq, PartialEq)] } => { #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)] } }
+        remove impl { Ord for Position }
+        remove impl { PartialOrd for Position }
+        add fn position_ord_is_consistent_with_eq
+    }
+}

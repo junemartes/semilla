@@ -14,6 +14,8 @@ step "The review data of a change set comes from `NetMap`, the composed token or
             replace { semilla_verify::views::final_sources(&finals, &base_ws, &head_ws) } => { net.sources() }
         }
     }
+    file "crates/semilla-verify/src/views.rs" { in fn insert { move { node.children.iter() } to fn walk in file "crates/semilla-verify/src/views/netmap.rs" } }
+    file "crates/semilla-verify/src/views.rs" { in fn summarize { move { node.children.iter() } to fn inner in file "crates/semilla-verify/src/views/netmap.rs" } }
 }
 
 step "The change tree of each change set is the tree of the tree intent files, so the change tree of the syntax diff and its helpers and tests go." {

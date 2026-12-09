@@ -1,0 +1,5 @@
+step "Derive Default for CompactFormatter so generic serializers can construct it." {
+    file "src/ser.rs" {
+        in struct CompactFormatter { replace { #[derive(Clone, Debug)] } => { #[derive(Clone, Debug, Default)] } }
+    }
+}

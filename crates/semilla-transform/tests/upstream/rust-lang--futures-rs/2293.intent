@@ -1,0 +1,6 @@
+step "Allow pushing a stream through a shared SelectAll reference and remove the test’s unnecessary mutable binding." {
+    file "futures-util/src/stream/select_all.rs" {
+        in fn push { replace { &mut self } => { &self } }
+        in fn select_all { replace { let mut set = SelectAll::new(); } => { let set = SelectAll::new(); } }
+    }
+}

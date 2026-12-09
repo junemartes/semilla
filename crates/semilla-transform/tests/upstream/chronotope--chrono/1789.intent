@@ -1,0 +1,12 @@
+step "Search Android’s tzdata module first, then the current data directory, then the system zoneinfo location." {
+    file "src/offset/local/tz_data.rs" {
+        in fn open_android_tz_data_file { replace { [("ANDROID_DATA", "/misc/zoneinfo"), ("ANDROID_ROOT", "/usr/share/zoneinfo")] } => { [
+        // Default root path: /apex/com.android.tzdata
+        ("ANDROID_TZDATA_ROOT", "/etc/tz"),
+        // Default root path: /data
+        ("ANDROID_DATA", "/misc/zoneinfo/current"),
+        // Default root path: /system
+        ("ANDROID_ROOT", "/usr/share/zoneinfo"),
+    ] } }
+    }
+}

@@ -1,0 +1,14 @@
+step "Write LR production symbols before and after the item position with take and skip on the symbol iterator." {
+    file "lalrpop/src/lr1/report/mod.rs" {
+        in fn write_item { replace { for i in 0..item.index {
+            write!(self.out, " {}", item.production.symbols[i])?;
+        } } => { for item_symbol in item.production.symbols.iter().take(item.index) {
+            write!(self.out, " {}", item_symbol)?;
+        } } }
+        in fn write_item { replace { for i in item.index..item.production.symbols.len() {
+            write!(self.out, " {}", item.production.symbols[i])?;
+        } } => { for item_symbol in item.production.symbols.iter().skip(item.index) {
+            write!(self.out, " {}", item_symbol)?;
+        } } }
+    }
+}

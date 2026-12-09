@@ -1,0 +1,5 @@
+step "Route the child process exit status through cc’s debug output controls." {
+    file "src/parallel/command_runner.rs" {
+        in fn try_wait_on_child { replace { println!("{status}"); } => { cargo_output.print_debug(&status); } }
+    }
+}

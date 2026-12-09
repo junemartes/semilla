@@ -1,6 +1,36 @@
-# Semilla design (draft 2)
+# Semilla design
 
-Status: draft, with an MVP implementation (section 18). Date: 2026-11-08.
+This document keeps the design decisions and their implementation history. Later sections
+supersede earlier ones. Section 18 describes the original MVP, not the current product.
+
+## Current implementation and reading order
+
+For current commands, read the [README](../README.md) and [agent guide](agent-guide.md).
+For the intent language, read the [writer guide](../crates/semilla-transform/GUIDE.md).
+The [transform reference](../crates/semilla-transform/README.md) records the later hole,
+similarity warning, review, and refinement rules.
+
+- Every step requires `.semilla/intent/step.intent`, a tree transformation file. The mapping
+  check reads syntax only; the step also builds both trees and judges the mapped bodies from
+  compiler records. See sections 137, 140–144, and 149.
+- Typed intent files, agent facts, and claims are no longer CLI or MCP inputs. The typed
+  intent crates and the syntax diff check path are removed. Older sections about those
+  interfaces describe historical designs, not commands to run. The SMT library remains.
+- `tag [COMMIT]` attaches the checked session to a commit that agrees with its steps.
+  It needs recorded steps. It does not reconstruct an arbitrary commit or accept a range
+  as the replay workflow of the earlier design did. See section 146 for tree agreement.
+- Macro calls pair through the tree mapping. Their results and causes come from compiler
+  records (147–151). A missing record does not justify a claim that a difference has no
+  cause in the source.
+- Reviews use the library's structured review data (152). New code prints in full by
+  default; `--folded` folds large new code and `--full` also prints removed code in full.
+  Graph changes print once under their owning statements (154).
+- The change set composes the maps of its steps. It does not pair its base and head again
+  with a syntax diff.
+
+Sections below retain their dates, examples, and open work as the record of each decision.
+A statement that a part was not built describes that point in the history. Check the later
+sections and the current source before treating it as a present limitation.
 
 ## 1. Goal and scope
 
@@ -10,11 +40,11 @@ The goal, in the words of the user (2026-11-23):
 
 Semilla gives a **semantic diff**: a list of facts about a change of the code, with as much information as possible and as complete as possible. A human then reviews the code fast: the facts say what changed, and the reviewer reads the facts instead of a line diff.
 
-1. Semilla derives the facts from the code before and after a change (sections 48, 49): a rename, a moved item, a changed condition, a new field, a manifest key. Each fact has a category, and a spotlight when the reviewer must read it with care.
+1. The agent states the mapping of the old syntax tree to the new one: a rename, a moved item, a changed condition, or a new field. Semilla checks the mapping and derives each statement’s compiled judgment (sections 137, 140–144).
 2. **The cover rule is the main requirement:** each changed line of the diff is in a fact (55, 56). The reason: the reviewer gets all the information. A changed line with no fact is information that the reviewer does not get, so it is a defect of Semilla.
-3. The agent can add information: the intent of a step, its facts (`same`, `change`), its tags, and the reasons for the facts in the spotlight. Semilla checks each fact of the agent against the edit, so the text that the reviewer reads first is true.
+3. The agent gives the intent of a step and the transformations that explain its edits. Semilla checks the transformations against both trees. The human reviewer checks the prose and the reason for the change.
 4. **The proofs stay:** `code equal`, `same graph`, `equivalent`, and `expansion equal` (35, 60, 61). The reason: the reviewer relies on them and reads less, so they must be true.
-5. Two workflows give the same facts: the agent records **steps while it works** (`semilla step`, then `semilla tag`), or Semilla **tags a commit after the commit** (`semilla tag <rev>`, `semilla tag A..B`, section 62).
+5. The agent records **steps while it works** (`semilla step`), commits the result, and attaches the checked session with `semilla tag [COMMIT]`. The retrospective replay of section 62 is historical.
 6. A reviewer reads the facts in a local UI or a report, with flow graphs and a change tree.
 
 Scope:
@@ -26,7 +56,7 @@ Scope:
 ## 2. Principles
 
 1. **Complete information.** Each changed line of the diff is in a fact (the cover rule). A fact text never says less than its change.
-2. **Semilla derives the facts.** The facts come from the code, not from the agent. The text of the agent (an intent, a fact, a reason, a tag) is more information for the reviewer, and Semilla checks each fact of the agent against the edit.
+2. **Semilla checks the mapping and derives the judgment.** The agent supplies the transformations. Semilla checks them against the syntax trees and derives their compiled results from compiler records. A step title or comment is prose for the reviewer, not a proved claim.
 3. **A proof must be true.** A result that says that the code did not change is a statement that the reviewer relies on. A proof (MIR equality, an SMT result, an exact diff shape) is better than an LLM judgment, and Semilla gives no proof that it did not compute.
 4. **Code of a crate runs in a sandbox.** A build script or a proc macro runs during the check. Such code is not trusted for the safety of the machine and for the correctness of a result, not because the agent is dishonest (27, 28).
 5. **A small trusted core.** Only the verifier computes a fact or a result. The helpers (the UI, the hints) do not change a result.
@@ -36,34 +66,37 @@ History: before 2026-11-23, sections 1 and 2 said "the agent declares, semilla v
 
 ## 3. Architecture
 
-```
-           untrusted                               trusted
-┌──────────────────────────────┐         ┌──────────────────────────┐
-│ agent + its own edit tools   │         │ semilla verify           │
-│ semilla tag tools (MCP, CLI) │ claims  │  - entity trees, 3 views │
-│ hints, subgroup suggestions  │ ──────▶ │  - claim checkers        │
-│ UI, optional LLM intent check│         │  - SMT checks            │
-└──────────────────────────────┘         │  - coverage              │
-                                         └──────────────────────────┘
-                                                   │
-                                     accepted / rejected + reasons
-```
+The agent edits the repository and writes a tree intent file. `semilla-transform` checks
+that mapping against the old and new syntax trees. The build pipeline runs the pinned
+compiler and records bodies, names, expansions, and dependencies. `semilla-verify` uses
+those records and the mapping to judge the statements and account for compiled differences.
+The CLI, MCP server, UI, and reports expose the result.
 
-| Component | Trusted | Purpose |
-|---|---|---|
-| Verifier | yes | Checks the claims and the coverage. |
-| Indexer | yes (shared with the verifier) | Builds the entity trees, the three views, and the workspace graph. |
-| Tag tools | no | Let the agent record steps and claims. |
-| Helpers | no | Hints, subgroup suggestions, the optional LLM intent check. |
-| UI | no | Shows the review. |
+| Component | Purpose |
+|---|---|
+| `semilla-transform` | Parses and checks tree intents; supplies token origins, node pairs, and structured review data. |
+| `semilla-syntax` | Loads source trees and Cargo metadata; supplies syntax nodes and source views. |
+| `semilla-mir` | Records compiler data and normalized MIR. |
+| `semilla-normal` | Runs sandboxed builds and compares bodies at N0 through N3. |
+| `semilla-smt` | Supplies the Z3 checks on MIR. |
+| `semilla-verify` | Judges statements and accounts for direct and indirect compiled differences. |
+| `semilla-core` | Defines the shared data model. |
+| `semilla-ui` | Shows the result and stores review state. |
+| `semilla` | Runs the CLI, MCP tools, session, and build pipeline. |
 
 Local storage:
 
 | Data | Location |
 |---|---|
-| Claims, steps, groups | git notes under `refs/notes/semilla` |
-| Step snapshots | git trees under `refs/semilla/<commit>/step-<n>` |
-| Caches, graph index, review state | `.semilla/` (not in git) |
+| Working session and input intent | `.semilla/session.json` and `.semilla/intent/step.intent` |
+| Tagged change set | git notes under `refs/notes/semilla` |
+| Tagged base and step snapshots | `refs/semilla/<commit>/base` and `refs/semilla/<commit>/step-<n>` |
+| Working-tree index | `.semilla/index.json` |
+| Build records, stored results, and review state | The user cache (`SEMILLA_CACHE_DIR`, then `XDG_CACHE_HOME/semilla`, then `~/.cache/semilla`); review state is `review.json` inside the repository's cache directory. |
+
+Repository files and git notes are input to a check, not trusted results. Reviewer commands
+recheck the mapping and use compiled results from the user cache or compute them again.
+See [What Semilla trusts](../README.md#what-semilla-trusts).
 
 ## 4. The entity tree
 
@@ -135,6 +168,8 @@ Each node has three views. A change is covered only if every view that it touche
 Each expression node also stores its type from the rustc type check.
 
 ## 5. Claims
+
+This section preserves the original claim language. It is not a current CLI or MCP input. Use the [tree intent guide](../crates/semilla-transform/GUIDE.md).
 
 Removed: see section 144.
 
@@ -290,25 +325,23 @@ The UI marks the subgroups that the agent edited. The reviewer can switch to the
 
 ## 7. Agent tools
 
-The agent keeps its own edit tools. Semilla gives it tag tools, through an MCP server and the CLI.
+The agent keeps its own editing tools. The current CLI and MCP tools use a tree intent file.
 
-| Tool | Purpose |
-|---|---|
-| `step_begin(intent)` | Starts a step and saves the tree (`git write-tree`). |
-| `claim(op, args)` | Adds a claim. A typed JSON schema checks the syntax immediately. |
-| `step_end()` | Ends the step and saves the tree. |
-| `anchor(file, line, column)` | Returns the canonical anchor for a location. |
-| `check_step()` | Verifies the current step only. |
-| `tag(commit, claims)` | "Tag after" mode: all steps and claims at one time. |
-| `group_set(group)` | Declares a group: title, kind, why, steps. |
-| `subgroups_suggest(group)` | Returns the engine's subgroup suggestion. |
-| `subgroups_set(group, layout)` | Sends the final subgroup layout. |
+| MCP tool | CLI command | Purpose |
+|---|---|---|
+| `step` | `semilla step "INTENT"` | Checks the tree intent and build, then stores an accepted step. |
+| `undo` | `semilla undo` | Removes the last stored step and keeps the working-tree edits. |
+| `tag` | `semilla tag [COMMIT]` | Checks and attaches the session to its commit. |
+| `results` | `semilla status [COMMIT]` | Shows the result; `wait` and `verbose` request completion and detail. |
+| `verify` | `semilla verify` | Checks the session; `final` requests the final group rules. |
 
-Optional helpers (untrusted): edit tools that also add a claim, for example `rename_and_claim`.
-
-The `check_step()` result contains the change tree, with the uncovered nodes marked. The agent sees the same structure as the reviewer.
+The CLI also provides `intent doc`, `expand`, `review`, `load`, `ui`, `index`, and `cache`.
+MCP has no separate claim, anchor, begin/end, or subgroup-editing tool. See the
+[agent guide](agent-guide.md) for arguments and examples.
 
 ## 8. Verification
+
+The subsections below record the original proof design and its later amendments. The current normal-form comparator stops at N3; N4/egglog is historical. Tree-step verification is described in sections 137–154.
 
 ### 8.1 Inputs and checks before verification
 
@@ -1063,18 +1096,20 @@ POST /api/review/:claim_or_group
 
 | Need | Tool |
 |---|---|
-| MIR access | `rustc_driver` / `rustc_public` (pinned nightly), behind one internal "MIR adapter" |
-| Structured MIR | Charon (LLBC) |
-| Syntax view | rust-analyzer syntax crates (`ra_ap_syntax`, pinned) |
-| SMT | Z3 or cvc5, through SMT-LIB text |
-| Format | `rustfmt` |
-| Public API | `cargo-semver-checks`, rustdoc JSON |
-| Equivalence (N4) | `egglog` |
-| Equivalence, later | Kani, `cargo-fuzz` |
-| Agent tools | an MCP server |
-| Local UI | `axum`, Cytoscape.js + ELK, Mermaid |
+| Compiler and MIR records | `rustc_driver` and compiler APIs from the pinned nightly |
+| Syntax | `ra_ap_syntax` 0.0.360, pinned in the workspace crates |
+| SMT | Z3 through SMT-LIB text |
+| Formatting | `rustfmt` from the pinned toolchain |
+| Names, public API, doc tests | Compiler records, Cargo metadata, and rustdoc records |
+| Normal-form comparison | N0 through N3 in `semilla-normal` |
+| Storage | `libmdbx`, under the user cache |
+| Agent tools | CLI and MCP over stdio |
+| Local UI | `axum`, Cytoscape.js, ELK, and Mermaid |
 
-The analyzer runs as a separate driver binary, like Clippy or Miri. The user's crate keeps its own toolchain for normal builds.
+Charon and the full rust-analyzer front end remain separate experiments under `spikes/`.
+The current workspace has no egglog/N4 pass or cvc5 backend. Earlier sections and spike
+results describe those proposals or experiments. The check uses the pinned nightly;
+it does not change the checked project's normal development toolchain.
 
 ## 13. Decisions
 
@@ -1184,6 +1219,8 @@ sem has no compiled-code proofs, no MIR classes, and no crate flow explorer. No 
 
 ## 18. Implementation status (MVP)
 
+This is the original MVP snapshot. Its milestone counts, command list, and N4 results are historical; they are not the current implementation status.
+
 All milestones M0 to M6 have an implementation. `cargo test --workspace` runs the tests; `crates/semilla/tests/e2e.rs` runs the real binary on a two-crate git repository.
 
 | Milestone | Status | Notes |
@@ -1273,6 +1310,8 @@ Implemented:
 Not implemented yet: the per-file syntax cache, the crate hash keys for records (cargo's fingerprints decide the reuse now), and the `post-commit` hook of `semilla init`.
 
 ## 20. The replay: claims after the work
+
+This replay interface is removed. Current `tag` requires a checked session with recorded steps; see section 7.
 
 Removed: see section 144.
 
@@ -4149,6 +4188,8 @@ Rule index: no rule: the subsection has open points only.
 
 ## 49. The syntax tree model: the compiled compare becomes an optional check
 
+This optional compiled mode is superseded by section 83. Every current step builds both trees.
+
 Status: a decision of the user (2026-11-21) and the measure on stored results. The code change is batch 9a and later.
 
 ### 49.1 The decision
@@ -6843,6 +6884,8 @@ The other places that joined the records of two targets, or that chose by the or
 **Two folders.** The same binaries in two folders give the same output on the fixture. On `winnow`, 10b4 gives 18 different lines; 10b5 gives one: the list `reached through` of one group of reached bodies (and the seconds of the budget). A run again in one folder gives the same output, so a part of the walk still depends on the folders. Open question: its cause.
 
 ## 62. Batch 10t: a tag after the commit
+
+This retrospective tagging and range workflow is historical. Current `tag [COMMIT]` attaches the recorded session; it does not reconstruct arbitrary commits.
 
 Removed: see section 144.
 

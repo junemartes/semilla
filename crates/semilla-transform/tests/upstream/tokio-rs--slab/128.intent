@@ -1,0 +1,5 @@
+step "Use match ergonomics to borrow occupied values in shared lookup and indexing." {
+    file "src/lib.rs" {
+        rewrite { Some(&Entry::Occupied(ref $v)) } => { Some(Entry::Occupied($v)) }
+    }
+}

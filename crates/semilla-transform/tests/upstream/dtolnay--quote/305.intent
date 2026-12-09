@@ -1,0 +1,6 @@
+step "Convert generic input to TokenTree at the append boundary and put the actual extension in a non-generic helper." {
+    file "src/ext.rs" {
+        remove { use core::iter; }
+        in fn append { replace { self.extend(iter::once(token.into())); } => { fn append_inner(stream: &mut TokenStream, tree: TokenTree) { stream.extend(Some(tree)); } append_inner(self, token.into()); } }
+    }
+}

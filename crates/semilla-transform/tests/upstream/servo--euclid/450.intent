@@ -1,0 +1,15 @@
+step "Round floating coordinates with floor(x + 0.5) so half-integer ties go toward positive infinity." {
+    file "src/box2d.rs" {
+        in fn test_round { replace { 26.0 } => { 25.0 } }
+    }
+    file "src/box3d.rs" {
+        in fn test_round { replace { 26.0 } => { 25.0 } }
+    }
+    file "src/num.rs" {
+        replace { {
+                num_traits::Float::round(self)
+            } } => { {
+                (self + 0.5).floor()
+            } }
+    }
+}

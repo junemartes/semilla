@@ -1,0 +1,26 @@
+step "Check duration arithmetic against the local date-time bounds while preserving the original offset." {
+    file "src/offset_date_time.rs" {
+        in fn checked_add { replace { let utc_datetime = const_try_opt!(self.utc_datetime.checked_add(duration)); Some(utc_datetime.assume_utc().to_offset(self.offset)) } => { let offset_datetime = self.utc_datetime.utc_to_offset(self.offset); Some(const_try_opt!(offset_datetime.checked_add(duration)).assume_offset(self.offset)) } }
+        in fn checked_sub { replace { let utc_datetime = const_try_opt!(self.utc_datetime.checked_sub(duration)); Some(utc_datetime.assume_utc().to_offset(self.offset)) } => { let offset_datetime = self.utc_datetime.utc_to_offset(self.offset); Some(const_try_opt!(offset_datetime.checked_sub(duration)).assume_offset(self.offset)) } }
+    }
+    file "tests/integration/offset_date_time.rs" {
+        in fn checked_add_duration { add { // Adding 0 duration at MIN/MAX values with non-zero offset
+    assert_eq!(
+        datetime!(+999_999 - 12 - 31 23:59:59.999_999_999 -10:00).checked_add(Duration::ZERO),
+        Some(datetime!(+999_999 - 12 - 31 23:59:59.999_999_999 -10:00))
+    );
+    assert_eq!(
+        datetime!(-999_999 - 01 - 01 0:00 +10:00).checked_add(Duration::ZERO),
+        Some(datetime!(-999_999 - 01 - 01 0:00 +10:00))
+    ); } }
+        in fn checked_sub_duration { add { // Subtracting 0 duration at MIN/MAX values with non-zero offset
+    assert_eq!(
+        datetime!(+999_999 - 12 - 31 23:59:59.999_999_999 -10:00).checked_sub(Duration::ZERO),
+        Some(datetime!(+999_999 - 12 - 31 23:59:59.999_999_999 -10:00))
+    );
+    assert_eq!(
+        datetime!(-999_999 - 01 - 01 0:00 +10:00).checked_sub(Duration::ZERO),
+        Some(datetime!(-999_999 - 01 - 01 0:00 +10:00))
+    ); } }
+    }
+}

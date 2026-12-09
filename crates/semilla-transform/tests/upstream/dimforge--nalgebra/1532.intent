@@ -1,0 +1,16 @@
+step "Skip rescaling the zero matrix during Schur decomposition so it terminates with finite factors." {
+    file "CHANGELOG.md" changed
+    file "src/linalg/schur.rs" {
+        add { use num_traits::identities::Zero; }
+        in fn do_decompose { replace { m.unscale_mut(amax_m.clone()); } => { // if amax_m == 0 (i.e. the matrix is the zero matrix),
+        // then the unscale_mut call will turn the entire matrix into NaNs
+        // see https://github.com/dimforge/nalgebra/issues/1291
+        if !amax_m.is_zero() {
+            m.unscale_mut(amax_m.clone());
+        } } }
+    }
+    file "tests/linalg/schur.rs" {
+        replace { {DMatrix, Matrix3, Matrix4} } => { {DMatrix, Matrix3, Matrix4, Schur} }
+        add fn schur_zero
+    }
+}

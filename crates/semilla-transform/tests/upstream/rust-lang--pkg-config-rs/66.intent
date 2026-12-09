@@ -1,0 +1,4 @@
+step "State Rust 1.13 as the minimum compiler version and add it to the CI matrix." {
+    file ".travis.yml" changed "rust:\n  - stable\n" => "rust:\n  - 1.13.0\n  - stable\n"
+    file "README.md" changed
+}

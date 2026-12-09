@@ -1,0 +1,6 @@
+step "Format the remaining ExtractIf slice directly in both Debug implementations, using the local slice just computed." {
+    file "src/iterators/extractif.rs" {
+        replace { field(&unvisited()) } => { field(&unvisited) }
+        replace { self.unvisited() } => { unvisited }
+    }
+}

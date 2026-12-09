@@ -1,0 +1,9 @@
+step "Accept any Parser in fill, including stateful combinators. Register the new fill test using the test attribute previously on issue_1459_clamp_capacity." {
+    file "src/multi/mod.rs" {
+        in fn fill { replace { f: F } => { mut f: F } replace { Fn(I) -> IResult<I, O, E> } => { Parser<I, O, E> } replace { f(input_) } => { f.parse(input_) } }
+    }
+    file "tests/issues.rs" {
+        add fn issue_x_looser_fill_bounds
+        in fn issue_1459_clamp_capacity { remove { #[test] } }
+    }
+}

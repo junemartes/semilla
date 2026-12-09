@@ -1,0 +1,5 @@
+step "Show that kmerge preserves duplicates by merging three sorted inputs that share values." {
+    file "src/lib.rs" {
+        doc fn kmerge
+    }
+}

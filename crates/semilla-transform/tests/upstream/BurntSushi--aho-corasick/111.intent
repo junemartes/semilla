@@ -1,0 +1,14 @@
+step "Seal Automaton to built-in implementations and their supported references so required methods can be added compatibly." {
+    file "src/ahocorasick.rs" {
+        add impl { crate::automaton::private::Sealed for Arc<dyn AcAutomaton> }
+    }
+    file "src/automaton.rs" {
+        add mod private
+        add impl { private::Sealed for crate::nfa::noncontiguous::NFA }
+        add impl { private::Sealed for crate::nfa::contiguous::NFA }
+        add impl { private::Sealed for crate::dfa::DFA }
+        add impl { private::Sealed for &'a T }
+        doc trait Automaton
+        replace { pub unsafe trait Automaton } => { pub unsafe trait Automaton: private::Sealed }
+    }
+}

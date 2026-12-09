@@ -1,0 +1,8 @@
+step "Remove redundant imports of the na module and PartialOrd in nalgebra-glm." {
+    file "nalgebra-glm/src/ext/quaternion_common.rs" {
+        replace { use na::{self, Unit}; } => { use na::Unit; }
+    }
+    file "nalgebra-glm/src/traits.rs" {
+        remove { use core::cmp::PartialOrd; }
+    }
+}

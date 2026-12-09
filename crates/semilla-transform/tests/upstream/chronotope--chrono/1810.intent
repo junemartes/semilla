@@ -1,0 +1,34 @@
+step "Return None when ISO week conversion would require a year outside i32 while crossing a calendar boundary." {
+    file "src/naive/date/mod.rs" {
+        in fn from_isoywd_opt { replace { let prevflags = YearFlags::from_year(year - 1);
+            (year - 1, weekord + prevflags.ndays() - delta, prevflags) } => { // `year - 1` would overflow for `year == i32::MIN`; such a year is
+            // well out of range for `NaiveDate`, so return `None` as documented.
+            let year = match year.checked_sub(1) {
+                Some(year) => year,
+                None => return None,
+            };
+            let prevflags = YearFlags::from_year(year);
+            (year, weekord + prevflags.ndays() - delta, prevflags) } }
+        in fn from_isoywd_opt { replace { else {
+                // ordinal > ndays, next year
+                let nextflags = YearFlags::from_year(year + 1);
+                (year + 1, ordinal - ndays, nextflags)
+            } } => { else {
+                // ordinal > ndays, next year
+                // `year + 1` would overflow for `year == i32::MAX`; such a year is
+                // well out of range for `NaiveDate`, so return `None` as documented.
+                let year = match year.checked_add(1) {
+                    Some(year) => year,
+                    None => return None,
+                };
+                let nextflags = YearFlags::from_year(year);
+                (year, ordinal - ndays, nextflags)
+            } } }
+    }
+    file "src/naive/date/tests.rs" {
+        in fn test_date_from_isoywd { add { // Extreme years are out of range for `NaiveDate` and must return `None`, not
+    // panic (the internal `year - 1` / `year + 1` step used to overflow here).
+    assert_eq!(from_isoywd(i32::MIN, 1, Weekday::Mon), None);
+    assert_eq!(from_isoywd(i32::MAX, 1, Weekday::Mon), None); } }
+    }
+}

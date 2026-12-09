@@ -1,0 +1,5 @@
+step "Recommend clear when a caller discards the buffer returned by BytesMut::split." {
+    file "src/bytes_mut.rs" {
+        in fn split { text "BytesMut::advance(len())" => "BytesMut::clear" }
+    }
+}

@@ -1,0 +1,5 @@
+step "Pass the selected build directory to CMake with -B so an existing source-tree cache cannot redirect generation" {
+    file "src/lib.rs" {
+        in impl { Config } { in fn build { add { cmd.arg("-B").arg(&build_dir); } } }
+    }
+}

@@ -178,6 +178,17 @@ pub(crate) enum Op {
     },
     /// A file that is not Rust and that changed.
     ChangeFile(String),
+    /// A unique literal replacement explains the entire change to a data file.
+    FileText {
+        path: String,
+        from: String,
+        to: String,
+    },
+    /// One existing TOML value changes at a dotted key path.
+    TomlKey {
+        path: String,
+        key: String,
+    },
     /// A file whose mode changes: `file "P" mode`.
     ModeFile(String),
     /// A module file that becomes an inline module: `file "P" => mod NAME { inner }`.
@@ -690,12 +701,27 @@ impl Parser {
             };
             let id = self.next_id;
             self.next_id += 1;
-            let (op, word) = if changed {
-                (Op::ChangeFile(path.clone()), "file changed".to_string())
+            let (op, word, end) = if changed && self.is(next + 1, "key") {
+                let (key, end) = self.string(next + 2)?;
+                (Op::TomlKey { path: path.clone(), key }, "file changed".to_string(), end)
+            } else if changed && self.string(next + 1).is_ok() {
+                let (from, after) = self.string(next + 1)?;
+                let (to, end) = self.string(self.arrow(after)?)?;
+                (
+                    Op::FileText {
+                        path: path.clone(),
+                        from,
+                        to,
+                    },
+                    "file changed".to_string(),
+                    end,
+                )
+            } else if changed {
+                (Op::ChangeFile(path.clone()), "file changed".to_string(), next + 1)
             } else {
-                (Op::ModeFile(path.clone()), "file mode".to_string())
+                (Op::ModeFile(path.clone()), "file mode".to_string(), next + 1)
             };
-            let span = self.span(i, next + 1);
+            let span = self.span(i, end);
             return Ok((
                 Entry::Stmt(Box::new(Stmt {
                     id,
@@ -705,7 +731,7 @@ impl Parser {
                     span,
                     unlike: Vec::new(),
                 })),
-                next + 1,
+                end,
             ));
         }
         if let Ok(after) = self.arrow(next) {

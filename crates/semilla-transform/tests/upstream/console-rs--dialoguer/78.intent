@@ -1,0 +1,5 @@
+step "Re-export console so downstream users can refer to the same types through dialoguer" {
+    file "src/lib.rs" {
+        add { pub use console; }
+    }
+}

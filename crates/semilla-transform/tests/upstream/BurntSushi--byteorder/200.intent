@@ -1,0 +1,6 @@
+step "Convert big- and little-endian float slices with to_bits and from_bits, preserving their bit patterns without pointer casts." {
+    file "src/lib.rs" {
+        rewrite { unsafe { let int = *(n as *const $float as *const u32); *n = *(&int.$endian() as *const u32 as *const $float); } } => { *n = $float::from_bits(n.to_bits().$endian()); }
+        rewrite { unsafe { let int = *(n as *const $float as *const u64); *n = *(&int.$endian() as *const u64 as *const $float); } } => { *n = $float::from_bits(n.to_bits().$endian()); }
+    }
+}

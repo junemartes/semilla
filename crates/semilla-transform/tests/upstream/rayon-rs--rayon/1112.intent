@@ -1,0 +1,5 @@
+step "Describe detached spawn as enqueuing a task for eventual execution on the Rayon pool." {
+    file "rayon-core/src/spawn/mod.rs" {
+        doc fn spawn
+    }
+}

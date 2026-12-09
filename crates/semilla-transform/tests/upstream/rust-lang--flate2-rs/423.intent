@@ -1,0 +1,9 @@
+step "Return a decompression error when zlib reports Z_MEM_ERROR and publish the fix in 1.0.32." {
+    file "Cargo.toml" changed "version = \"1.0.31\"\n" => "version = \"1.0.32\"\n"
+    file "src/ffi/c.rs" {
+        in impl { InflateBackend for Inflate } { in fn decompress { replace { MZ_DATA_ERROR | MZ_STREAM_ERROR => mem::decompress_failed(self.inner.msg()), } => { MZ_DATA_ERROR | MZ_STREAM_ERROR | MZ_MEM_ERROR => {
+                    mem::decompress_failed(self.inner.msg())
+                } } } }
+        add { pub use libz::Z_MEM_ERROR as MZ_MEM_ERROR; }
+    }
+}

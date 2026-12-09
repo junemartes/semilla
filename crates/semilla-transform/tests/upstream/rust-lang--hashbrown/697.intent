@@ -1,0 +1,11 @@
+step "Warn callers who discard newly constructed maps, sets, or raw hash tables" {
+    file "src/map.rs" {
+        add { #[must_use] }
+    }
+    file "src/set.rs" {
+        add { #[must_use] }
+    }
+    file "src/table.rs" {
+        add { #[must_use] }
+    }
+}

@@ -1,0 +1,8 @@
+step "Require a fused source before TakeWhileInclusive promises permanent exhaustion and exercise both source kinds." {
+    file "src/take_while_inclusive.rs" {
+        in impl { FusedIterator for TakeWhileInclusive<I, F> } { replace { I: Iterator } => { I: FusedIterator } }
+    }
+    file "tests/quick.rs" {
+        add { fn fused_take_while_inclusive(a: Iter<i16>) -> bool { … } }
+    }
+}
