@@ -470,7 +470,7 @@ step "Attribute comment units joined by an extraction to their import without tr
  file "crates/semilla-transform/src/trace.rs" {
   add { #[path = "trace_comments.rs"] mod comments; }
   in fn map in impl { Build<'_> } {
-   add { self.comment_joins(&mut map); } before { map }
+   add { self.comment_joins(&mut map); } after { for path in olds { … } }
   }
  }
 }

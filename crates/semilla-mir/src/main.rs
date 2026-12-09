@@ -188,7 +188,7 @@ struct BodyRecord {
     callees: Vec<String>,
     /// True if the control flow graph has no cycle.
     loop_free: bool,
-    /// The N4 term of a loop-free body (see `term.rs`), at the levels n2 and n3 only. At n3, the
+    /// The serialized term of a loop-free body (see `term.rs`), at the levels n2 and n3 only. At n3, the
     /// term can come from a body with only the loop-free callees inlined. The first
     /// line lists the build rules that changed the term.
     term: Option<String>,
@@ -1021,7 +1021,7 @@ fn forms_off() -> bool {
 /// Adds the data of the equivalence check to the record of a body (design 61, parts B and C):
 /// the form, the forms of the callees, the constant values, the instances, and the `dyn`
 /// conversions. Each extraction step runs in a guard. A failed step gives the form the mark
-/// "no form: <cause>" (the check then says "not decided: Semilla has no form of this body"),
+/// `no form: <cause>` (the check then says "not decided: Semilla has no form of this body"),
 /// and the other data of the step stays empty. The steps ask the compiler only for data that
 /// exists for the item (`safe.rs`), so a step never stops the build.
 fn add_forms(found: &mut BodyRecord, item: CrateItem, body: &Body) {

@@ -21,9 +21,9 @@ impl Build<'_> {
                     })
             })
             .collect();
-        joins.into_iter().for_each(|(file, (lo, hi), stmt)| {
-            let new = self.outcome.renames.get(&file).cloned().unwrap_or(file);
-            map.free.entry(new).or_default().joined.push((lo, hi, stmt));
-        });
+        joins
+            .into_iter()
+            .map(|(file, range, stmt)| (self.outcome.renames.get(&file).cloned().unwrap_or(file), range, stmt))
+            .for_each(|(new, (lo, hi), stmt)| map.free.entry(new).or_default().joined.push((lo, hi, stmt)));
     }
 }

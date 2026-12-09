@@ -72,7 +72,7 @@ impl IdentityInputs<'_> {
         let claimed_types = self.claimed_types();
         let mut derived: Vec<(String, String)> = Vec::new();
         // The rules for each body:
-        // 1. a body can be equal at each level (N0 to N4);
+        // 1. a body can be equal at each level (N0 through N3);
         // 2. a derived body of a type that a claim names (or owns a renamed member of) can differ;
         // 3. every other body that differs rejects the step.
         let bad: Vec<&str> = bodies

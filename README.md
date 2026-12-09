@@ -7,12 +7,13 @@ Semilla gives a **semantic diff** of a Rust change, with as much information as 
 - Code of a crate (a build script, a proc macro) runs in a sandbox: such code is not trusted for the safety of the machine.
 - The agent works in steps: `semilla step` for each step, then `semilla tag` after the commit.
 
+The [documentation index](docs/README.md) lists the guides, references, and experiments.
 The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The first language is Rust. Semilla is local: it does not push and does not use a remote service.
 
 ## Build
 
 ```sh
-cargo build                 # the workspace uses the pinned nightly in rust-toolchain.toml
+cargo build --workspace --locked # the workspace uses the pinned nightly in rust-toolchain.toml
 scripts/fetch-z3.sh         # optional: installs Z3 in .semilla/tools/ of this workspace for the SMT checks
 ```
 
@@ -22,6 +23,8 @@ The binaries are in `target/debug/`:
 
 - `semilla`: the command line, the MCP server, and the review UI.
 - `semilla-mir-driver`: the rustc driver that gives the MIR normal forms. `semilla` finds it next to its own binary, or through `SEMILLA_MIR_DRIVER`.
+- `spike-transform`: the tree intent checker and review tools. It checks two directories without
+  a build. See the [writer guide](crates/semilla-transform/GUIDE.md).
 - `semilla-sandbox`: the launcher of each build. It applies the sandbox to itself and then starts `cargo` (design 108). `semilla` finds it next to its own binary.
 
 Semilla finds the solver in this order: `SEMILLA_Z3`, a `z3` next to the Semilla binary or in the `tools` folder of the user cache, a `z3` on `PATH`, and the `.semilla/tools/z3` of this workspace. It does not use a `z3` in the repository that it checks.
@@ -99,7 +102,8 @@ By default, a step checks one build configuration: `dev` with the default featur
 - `--configuration NAME` (it can repeat): a configuration by the name that each output prints (`dev`, `release, all features`, `dev, features a,b`).
 - `--configuration full`: the full list of design 8.12: the profiles `dev` and `release`, each with the default features, no default features, all features, and each set of `feature-sets`.
 
-A stored step keeps its list, and each later check of the step uses it. The root manifest can give the default list of the repository, and the feature sets of the full list:
+A stored step keeps its list. Later checks use it unless build-configuration options
+override the list for that check; the stored list stays unchanged. The root manifest can give the default list of the repository, and the feature sets of the full list:
 
 ```toml
 [workspace.metadata.semilla]   # or [package.metadata.semilla]
@@ -135,10 +139,10 @@ semilla review HEAD --md review.md     # a short Markdown report: the result, ea
 semilla review HEAD --md review.md --full   # also each removed line, the change tree, the public API changes, all flow views, and all sources
 semilla review HEAD --md review.md --folded # the short form of the review of each statement: large new code, long doc texts, and tables fold
 semilla review HEAD --html review.html # a self-contained HTML report (works offline), with the same review of each statement
-semilla load HEAD && semilla show      # the change tree in the terminal
+semilla load HEAD && semilla ui        # load the commit, then open its review UI
 ```
 
-The UI shows first each statement of each step with a tree intent file, with the lines of the review view of the library under it (each field of a line comes from the data of the library), the outline of a new file (its lines folded), its judgment, and its quality notes; then the change set by group and subgroup, the change tree, flow views (Mermaid), the workspace map (Cytoscape), and search. The change tree is one diff from the base to the head of the change set; a node shows the steps that changed it. The review state is in the cache folder of the user (`review.json`), and it follows the claims, not the lines.
+The UI shows first each statement of each step with a tree intent file, with the lines of the review view of the library under it (each field of a line comes from the data of the library), the outline of a new Rust file followed by its lines, its judgment, and its quality notes; then the change set by group and subgroup, the change tree, flow views (Mermaid), the workspace map (Cytoscape), and search. The change tree is one diff from the base to the head of the change set; a node shows the steps that changed it. The review state is in the cache folder of the user (`review.json`), and it follows the claims, not the lines.
 
 ## What Semilla trusts
 
@@ -157,7 +161,14 @@ A result for a reviewer has a commit: it is each output of `review <commit>`, `s
 - **With no full sandbox.** A reviewer command runs changed build code only if the sandbox has its three limits. If a limit is missing (an old kernel, a different operating system, `SEMILLA_NO_SANDBOX`), the reviewer command does not run changed build code: one line says why, and the result is that of `--no-build-code`. The option `--build-code-no-sandbox` runs it anyway. A variable does not have this effect, because the agent can control the environment. An agent command continues to run and prints the line "the build ran with no sandbox: …".
 
 - **Git objects are data.** Each check reads the files of a git tree as raw blobs. No git command runs a hook or a program that the repository configuration names, with one exception: `semilla step` makes the tree of a step with `git add`, and `git add` runs a `clean` filter of the repository, the same as the `git commit` of the agent. So the tree of a step is the tree that the commit gets. No reviewer command (`status <commit>`, `review <commit>`, `load <commit>`) runs a filter. A git note and a step ref are claims: Semilla computes each fact and each compare result again.
-- **The text of the agent is data.** An intent, a group title, a statement, a path, an identifier, and a literal can have each character. Each output shows a control character, a bidirectional control, and a zero-width character as an escape (`\n`, `\u{1b}`, `\u{202e}`), so this text cannot start an output line or hide one. Text in quote marks is the text of the agent. Semilla does not check it. Each other label of a reviewer output (the group kind, the class, the counts) comes from the facts, not from the note. An identifier with a character outside ASCII shows its escape form and is in the spotlight. A literal with a character outside ASCII (a string, a raw string, a byte string, a char) shows its escape form after it: `` `"μs"` (`"\u{3bc}s"`) `` (design 30.2, batch 5w). A fact that changes a literal is in the spotlight and needs a reason if the new literal has a character outside ASCII that the old literal does not have. The text names each such character with its escape form. A new literal in new code gets a note with the form, and it needs no reason.
+- **The text of the agent is data.** Intent prose, paths, identifiers, literals, and source
+  code can contain control characters. One-line output escapes line breaks and hidden controls;
+  code blocks preserve their line breaks and tabs and escape the other controls. The tree review
+  also escapes bidirectional controls. This prevents those characters from injecting terminal
+  commands or changing the direction of displayed text. Ordinary non-ASCII text can remain
+  visible. Semilla checks the transformations against the trees; the reviewer checks the
+  meaning of step titles, comments, and reasons. A quoted reason is not a proved assertion.
+
 - **The tools are outside the repository folder.** These are `git`, `cargo`, the pinned toolchain, the MIR driver, and the solver. If a tool is in the repository folder, the result has a warning line.
 - **The cache is outside the repository folder.** The MIR records, the stored results, and the review state are in `$SEMILLA_CACHE_DIR`, or `$XDG_CACHE_HOME/semilla`, or `~/.cache/semilla`. If Semilla cannot write the folder, it works with no cache and prints one note.
 - **`--fresh` reads no cache.** It computes each record again in a temporary folder. Use it when the agent could write outside the repository folder.
@@ -169,7 +180,7 @@ A result for a reviewer has a commit: it is each output of `review <commit>`, `s
 - **A folder that a build can write serves one build code state** (design 28.8 to 28.10). Two builds share a target folder only if they run the same build code. The records cache gets only the record file of each unit of the build; the output names each other file. No process of a build continues after the build.
 - **If a limit is missing**, each result has a line that names each missing limit: "the build ran with no sandbox: the write limit, the read limit, and the network limit are missing (…). A build script or a proc macro of this change set can change the result". A record of such a build is never read by a command with the full sandbox.
 - **The limits of the sandbox that stay.** Build code can write the record of its own build unit: such code is build code of the base, or its results have the mark. A build can test if a path of the machine exists, and it can read the size and the times of that path: Landlock has no rule for this. A build cannot read the content of such a file, and it cannot list a folder. So build code can give a different result when an untracked file exists. The code that does this test is build code: the base line or the mark names it, and the reviewer reads it. A build can send a signal to a process of the user. A build can measure time, so a covert channel through time stays. A build reads each file of the cargo registry and of the toolchain; Semilla trusts their content. An old folder set stays on the disk: Semilla removes none.
-- **Limits.** Semilla trusts the kernel, the toolchain, the cargo home folder, and the cache folder. For a `derive` in a `cfg_attr`, Semilla trusts that a name of its allow list (the built-in derives, `Serialize`, `Deserialize`) is the built-in derive or the derive of `serde`, if the workspace does not define a derive macro with that name and no import of the module gives the name a different meaning (a `use`, a glob `use` of a crate outside the workspace, a `#[macro_use] extern crate`). A test reads the members of each known trait and the output of each such `derive` from the compiler. A base commit of the branch is a trusted base, so its build code is not checked (design 28). Semilla does not check that a git object agrees with its hash (`git fsck` does). The session file `.semilla/session.json` is a claim of the agent: `tag` and `status <commit>` check each step again. A compare result holds for the checked configurations, and the outputs name them. It does not hold for a different target, for a feature set that is not in the list, or for a `cfg` condition that the outputs list as not checked: the notes for these conditions are a best-effort layer and are not complete (design 35.5). Semilla trusts that each type of the standard library is equal in each build of one toolchain and one target. The named platform aliases (`c_long`) are not trusted. A type of a different crate outside the workspace is not trusted: a changed body that uses such a type gets a note (design 35.5).
+- **Limits.** Semilla trusts the kernel, the toolchain, the cargo home folder, and the cache folder. For a `derive` in a `cfg_attr`, Semilla trusts that a name of its allow list of built-in derives is the built-in derive, if the workspace does not define a derive macro with that name and no import of the module gives the name a different meaning (a `use`, a glob `use` of a crate outside the workspace, a `#[macro_use] extern crate`). A test reads the members of each known trait and the output of each such `derive` from the compiler. Third-party derives, including `Serialize` and `Deserialize`, are not trusted by name. A base commit of the branch is a trusted base, so its build code is not checked (design 28). Semilla does not check that a git object agrees with its hash (`git fsck` does). The session file `.semilla/session.json` is a claim of the agent: `tag` and `status <commit>` check each step again. A compare result holds for the checked configurations, and the outputs name them. It does not hold for a different target, for a feature set that is not in the list, or for a `cfg` condition that the outputs list as not checked: the notes for these conditions are a best-effort layer and are not complete (design 35.5). Semilla trusts that each type of the standard library is equal in each build of one toolchain and one target. The named platform aliases (`c_long`) are not trusted. A type of a different crate outside the workspace is not trusted: a changed body that uses such a type gets a note (design 35.5).
 
 ## What the verifier checks
 
@@ -217,9 +228,9 @@ Semilla adds the cover rule (each changed line is in a statement), proofs from t
 | Crate | Purpose |
 |---|---|
 | `semilla-core` | The data model: anchors, steps, groups, reports, view types |
-| `semilla-syntax` | The lossless parse (`ra_ap_syntax`), the entity tree from the source, anchors, the syntax diff, flow views, the workspace graph |
-| `semilla-mir` | The rustc driver: canonical MIR at each level, N3 inlining, N4 terms |
-| `semilla-normal` | Runs the driver on a workspace, and compares bodies (N0 to N4, with `egglog` for N4) |
+| `semilla-syntax` | The lossless parse (`ra_ap_syntax`), the entity tree from the source, anchors, source positions, flow views, the workspace graph |
+| `semilla-mir` | The rustc driver: canonical MIR at each level, N3 inlining, loop-free body terms |
+| `semilla-normal` | Runs the driver on a workspace, and compares bodies (N0 to N3) |
 | `semilla-smt` | The equivalence of two versions of a body on the MIR, with Z3 |
 | `semilla-transform` | The tree intent file: its parse, its check against the two syntax trees, and its guide |
 | `semilla-verify` | The verifier (the trusted core) and the views |
@@ -231,10 +242,25 @@ Semilla adds the cover rule (each changed line is in a statement), proofs from t
 ## Tests
 
 ```sh
-cargo test --workspace
+just z3
+just test                         # cargo test --workspace --locked
 ```
 
-The end-to-end test (`crates/semilla/tests/e2e.rs`) runs the real binary on a temporary git repository with a two-crate workspace. It covers the agent flow, the storage, the MCP server, and the UI server. The test of a large step (`crates/semilla/tests/large.rs`) makes its own crate of 12 modules. It checks one step of 578 changed lines and 14 steps with one more small change (design 37.10).
+The end-to-end tests in `crates/semilla/tests/e2e.rs` run the real binary on temporary git
+repositories. The case runner in `crates/semilla/tests/cases.rs` runs cases with tree intent
+files; [parked cases](crates/semilla/tests/parked/README.md) are not run. The transform unit
+tests check the intent language, token origins, and review properties. The
+[dogfood set](crates/semilla-transform/tests/dogfood/README.md) replays reviewed pull requests
+against their recorded commits. It needs the git history; in a linked worktree, set
+`SEMILLA_DOGFOOD_GIT_DIR` to the absolute git common directory:
+
+```sh
+export SEMILLA_DOGFOOD_GIT_DIR="$(git rev-parse --path-format=absolute --git-common-dir)"
+SEMILLA_DOGFOOD=required cargo test -p semilla-transform --test dogfood --locked
+```
+
+CI runs the workspace tests and four shards of the case set. See [CLAUDE.md](CLAUDE.md)
+for the required test and style checks before a pull request.
 
 ## License
 

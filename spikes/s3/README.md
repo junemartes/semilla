@@ -2,7 +2,13 @@
 
 Question: how long does a semilla check take on a real crate, and where does the time go?
 
-## How to run
+This is a historical benchmark. `run.sh` uses the removed commands `step begin`,
+`step end`, `claim`, and `check`; it does not run with the current CLI. The measurements
+below describe that version. For a current measurement, follow the
+[agent loop](../../docs/agent-guide.md#the-loop) with a tree intent file and set
+`SEMILLA_TIMING=1` on `semilla step` and `semilla status --wait`.
+
+## Historical run
 
 ```sh
 cargo build --release -p semilla -p semilla-mir

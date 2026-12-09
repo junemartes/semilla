@@ -420,7 +420,7 @@ impl Verdict<'_> {
     }
 
     /// The review view as data with the folds of `fold`, when the result equals the new tree.
-    /// [`ReviewData::text`] prints it; [`Verdict::review_with`] is that text with each control
+    /// [`crate::ReviewData::text`] prints it; [`Verdict::review_with`] is that text with each control
     /// character other than a line break and a tab as its escape.
     #[must_use]
     pub fn review_data(&self, fold: crate::ViewFold) -> Option<crate::ReviewData> {
