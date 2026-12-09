@@ -44,8 +44,8 @@ step "The price adds two."
 step "The price adds two."
   [1] replace { x + 1 } => { x + 2 }
       src/lib.rs:2 -> 2 fn price
-      -    2  x + 1
-      +    2  x + 2
+      -    2  x + «1»
+      +    2  x + «2»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

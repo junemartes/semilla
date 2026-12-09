@@ -45,19 +45,21 @@ flags: none
 contents:
 step "Name the total and include 100."
   [1] rename t => total  (changed -2 +2)
-  [2] replace { t > 100 } => { total >= 100 }  (see [1])
+  [2] replace { t > 100 } => { total >= 100 }  (changed -1 +1)
 
 step "Name the total and include 100."
   in fn quote
     [1] rename t => total
         src/lib.rs:2 -> 2 fn quote
-        -    2  let t = n * p;
-        +    2  let total = n * p;
+        -    2  let «t» = n * p;
+        +    2  let «total» = n * p;
         src/lib.rs:3 -> 3 fn quote
-        -    3 [1][2]  if t > 100 { t - 5 } else { t }
-        +    3 [1][2]  if total >= 100 { total - 5 } else { total }
+        -    3 [1][2]  if t > 100 { «t» - 5 } else { «t» }
+        +    3 [1][2]  if total >= 100 { «total» - 5 } else { «total» }
   [2] replace { t > 100 } => { total >= 100 }
-      see [1]: src/lib.rs:3, old src/lib.rs:3
+      src/lib.rs:3 -> 3
+      -    3 [1][2]  if «t» > 100 { t - 5 } else { t }
+      +    3 [1][2]  if «total» >«=» 100 { total - 5 } else { total }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -71,7 +73,7 @@ step 0  "the change"
   contents:
   step "Name the total and include 100."
     [1] rename t => total  (changed -2 +2)
-    [2] replace { t > 100 } => { total >= 100 }  (see [1])
+    [2] replace { t > 100 } => { total >= 100 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

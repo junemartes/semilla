@@ -57,7 +57,7 @@ step "The dog uses the default name."
   [1] remove fn name  (removed 3)
 
 step "The dog uses the default name."
-  in impl {  Speak for Dog  }
+  in impl { Speak for Dog }
     [1] remove fn name
         ! warning (open): the removed fn name is 75 % similar to the added fn name at new src/lib.rs:2
         - src/lib.rs:10-12 impl Speak for Dog > fn name

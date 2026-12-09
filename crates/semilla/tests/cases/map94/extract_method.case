@@ -52,30 +52,29 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (inline 1, move 1); lines: new 2, removed 0, changed -2 +2, moved 0, copied 0
+review: 1 files; 2 statements (inline 1, move 1); lines: new 2, removed 0, changed -2 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "Move the sum of the items into a new method."
-  [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { …  (new 2, changed -1 +2)
-  [2] inline let sum  (changed -1 +0)
+  [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { …  (new 2, changed -0 +1)
+  [2] inline let sum  (changed -2 +0)
 
 step "Move the sum of the items into a new method."
   [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { Cart } after { pub
       fn total … }
       src/lib.rs:9 -> 8 impl Cart > fn total
-      +    8  self.subtotal() + self.fee
+      +    8  «self.subtotal()» + self.fee
       + src/lib.rs:11-13 impl Cart > fn subtotal
-      +   11 [1]     fn subtotal(&self) -> u32 {
+      +   11  fn subtotal(&self) -> u32 {
              … changed on the way, from src/lib.rs:8 impl Cart > fn total …
-      -    8 [1][2]      let sum: u32 = self.items.iter().sum();
-      +   12             self.items.iter().sum()
-      +   13 [1]     }
+          12      self.items.iter().sum()
+      +   13  }
   [2] inline let sum
       src/lib.rs:9 -> 8 impl Cart > fn total
-      -    9  sum + self.fee
-           8  self.subtotal() + self.fee
-      see [1]: old src/lib.rs:8
+      -old 8  «let sum: u32 =» self.items.iter().sum()«;»
+      -    9  «sum» + self.fee
+       new 8  self.subtotal() + self.fee
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -84,12 +83,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (inline 1, move 1); lines: new 2, removed 0, changed -2 +2, moved 0, copied 0
+  review: 1 files; 2 statements (inline 1, move 1); lines: new 2, removed 0, changed -2 +1, moved 0, copied 0
   flags: none
   contents:
   step "Move the sum of the items into a new method."
-    [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { …  (new 2, changed -1 +2)
-    [2] inline let sum  (changed -1 +0)
+    [1] move { self.items.iter().sum() } => { self.subtotal() } to fn subtotal in impl { …  (new 2, changed -0 +1)
+    [2] inline let sum  (changed -2 +0)
   remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

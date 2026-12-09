@@ -66,20 +66,20 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (file move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+review: 1 files; 2 statements (file move 1, replace 1); lines: new 0, removed 0, changed -1 +0, moved 0, copied 0
 flags: none
 
 contents:
 step "Move the list module to `list/mod.rs` and make it private."
-  [1] replace { pub mod list; } => { mod list; }  (changed -1 +1)
+  [1] replace { pub mod list; } => { mod list; }  (changed -1 +0)
   [2] file "src/list.rs" => "src/list/mod.rs" { }  (no own lines)
 
 step "Move the list module to `list/mod.rs` and make it private."
   file "src/lib.rs"
     [1] replace { pub mod list; } => { mod list; }
         src/lib.rs:3 -> 3 mod list
-        -    3  pub mod list;
-        +    3  mod list;
+        -old 3  «pub» mod list;
+         new 3  mod list;
 [2] file "src/list.rs" => "src/list/mod.rs" { }
 === command semilla verify
 exit: 0
@@ -89,11 +89,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (file move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  review: 1 files; 2 statements (file move 1, replace 1); lines: new 0, removed 0, changed -1 +0, moved 0, copied 0
   flags: none
   contents:
   step "Move the list module to `list/mod.rs` and make it private."
-    [1] replace { pub mod list; } => { mod list; }  (changed -1 +1)
+    [1] replace { pub mod list; } => { mod list; }  (changed -1 +0)
     [2] file "src/list.rs" => "src/list/mod.rs" { }  (no own lines)
   remaining diff: 0 hunk(s), 0 of 30 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

@@ -65,17 +65,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 1, copied 0
+review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -1 +1, moved 1, copied 0
 flags: none
 
 contents:
 step "The right part is the first field."
-  [1] move { pub right: u8 } to before { pub left: u32 }  (moved 1)
+  [1] move { pub right: u8 } to before { pub left: u32 }  (changed -1 +1, moved 1)
 
 step "The right part is the first field."
   [1] move { pub right: u8 } to before { pub left: u32 }
       moved src/lib.rs:2 struct Pair -> src/lib.rs:2 struct Pair
-           2  pub struct Pair { pub right: u8, pub left: u32 }
+      -    2  pub struct Pair { pub left: u32«,» pub right: u8 }
+      +    2  pub struct Pair { pub right: u8«,» pub left: u32 }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -84,11 +85,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 1, copied 0
+  review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -1 +1, moved 1, copied 0
   flags: none
   contents:
   step "The right part is the first field."
-    [1] move { pub right: u8 } to before { pub left: u32 }  (moved 1)
+    [1] move { pub right: u8 } to before { pub left: u32 }  (changed -1 +1, moved 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

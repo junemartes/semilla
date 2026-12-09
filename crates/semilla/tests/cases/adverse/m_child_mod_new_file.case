@@ -88,8 +88,8 @@ step "Move the list module to `list/mod.rs`, move its child to `sub/mod.rs`, and
 [2] file "src/list/sub.rs" => "src/list/sub/mod.rs" {
     [3] replace { k + 1 } => { k + 2 }
         src/list/sub.rs:3 fn value -> src/list/sub/mod.rs:3 fn value
-        -    3  k + 1
-        +    3  k + 2
+        -    3  k + «1»
+        +    3  k + «2»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

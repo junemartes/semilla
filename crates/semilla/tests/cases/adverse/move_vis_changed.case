@@ -61,13 +61,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 2 files; 2 statements (file move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+review: 2 files; 2 statements (file move 1, replace 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "Move the list module to `list/mod.rs` and make `larger` visible only in the crate."
   [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
-    [2] replace { pub } => { pub(crate) }  (changed -1 +1)
+    [2] replace { pub } => { pub(crate) }  (changed -0 +1)
 
 step "Move the list module to `list/mod.rs` and make `larger` visible only in the crate."
 [1] file "src/list.rs" => "src/list/mod.rs" {
@@ -75,8 +75,7 @@ step "Move the list module to `list/mod.rs` and make `larger` visible only in th
       [2] replace { pub } => { pub(crate) }
           src/list.rs:10-14 fn larger -> src/list/mod.rs:10-14 fn larger
               10  /// The larger one.
-          -   11  pub fn larger(a: u32, b: u32) -> u32 {
-          +   11  pub(crate) fn larger(a: u32, b: u32) -> u32 {
+          +   11  pub«(crate)» fn larger(a: u32, b: u32) -> u32 {
               12      let m = max(a, b);
               13      m
 === command semilla verify
@@ -87,12 +86,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 2 files; 2 statements (file move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  review: 2 files; 2 statements (file move 1, replace 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
   flags: none
   contents:
   step "Move the list module to `list/mod.rs` and make `larger` visible only in the crate."
     [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
-      [2] replace { pub } => { pub(crate) }  (changed -1 +1)
+      [2] replace { pub } => { pub(crate) }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 28 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference

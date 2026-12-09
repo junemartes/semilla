@@ -58,16 +58,16 @@ step "Put the part in a variable, and use 6 for t."
 step "Put the part in a variable, and use 6 for t."
   [1] replace { 5 } => { 6 }
       src/lib.rs:6 -> 6 fn total
-      -    6  let t = a ^ 5;
-      +    6  let t = a ^ 6;
+      -    6  let t = a ^ «5»;
+      +    6  let t = a ^ «6»;
   [2] add { let s = a.wrapping_mul(3) ^ b; } after { let t = a ^ 5; }
       ! warning (open): the code `a.wrapping_mul(3) ^ b` at src/lib.rs:7 is 100 % similar to the code that statement 3 removes at old src/lib.rs:7
       + src/lib.rs:7 fn total
       +    7  let s = a.wrapping_mul(3) ^ b;
   [3] replace { a.wrapping_mul(3) ^ b } => { s }
       src/lib.rs:7 -> 8 fn total
-      -    7  keep(a.wrapping_mul(3) ^ b) ^ t
-      +    8  keep(s) ^ t
+      -    7  keep(«a.wrapping_mul(3) ^ b») ^ t
+      +    8  keep(«s») ^ t
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

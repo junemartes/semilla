@@ -98,8 +98,8 @@ step "Move the test module of the library to an integration test target."
   [1] file "src/checks.rs" => "tests/checks.rs" {
       [2] replace { use crate::list::$keep1; } => { use depot::list::$keep1; }
           src/checks.rs:1 item `use crate::list: …` -> tests/checks.rs:1 item `use depot::list: …`
-          -    1  use crate::list::first;
-          +    1  use depot::list::first;
+          -    1  use «crate»::list::first;
+          +    1  use «depot»::list::first;
   file "src/lib.rs"
     [3] remove { #[cfg(test)] mod checks; }
         - src/lib.rs:6-7 mod checks

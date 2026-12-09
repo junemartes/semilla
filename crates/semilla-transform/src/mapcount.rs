@@ -127,7 +127,7 @@ impl Sides {
     pub(crate) fn map_count(&self, locals: &[Local]) -> MapCount {
         let mut count = self.count;
         for local in locals {
-            let paired = local.in_holes + local.context + local.middle;
+            let paired = local.paired.len() / 2;
             count.kept += local.in_holes;
             count.added -= paired;
             count.removed -= paired;

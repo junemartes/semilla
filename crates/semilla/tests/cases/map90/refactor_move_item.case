@@ -66,8 +66,8 @@ step "Move twice from the module a to the module b."
            6  }
   [2] rewrite { a::twice } => { b::twice }
       src/lib.rs:10 -> 10 fn four
-      -   10  a::twice(a::twice(x))
-      +   10  b::twice(b::twice(x))
+      -   10  «a»::twice(«a»::twice(x))
+      +   10  «b»::twice(«b»::twice(x))
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

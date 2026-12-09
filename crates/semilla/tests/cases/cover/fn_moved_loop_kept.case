@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 5 statements (add 1, comment 1, move 1, replace 2); lines: new 3, removed 0, changed -5 +2, moved 2, copied 0
+review: 1 files; 5 statements (add 1, comment 1, move 1, replace 2); lines: new 3, removed 0, changed -4 +2, moved 2, copied 0
 flags: none
 
 contents:
@@ -82,7 +82,7 @@ step "Move probe before its helpers, set a first file, and find the file with co
   [1] move { pub fn helper … pub struct Found … } to after { pub fn probe … }  (moved 2)
   [2] add { if result.file.is_none() { result.file = Some(0); } } after { let mut resu …  (new 3)
   [3] comment "an old comment" => ""  (changed -1 +0)
-  [4] replace { [1, 2, 3] } => { [1, 2, 3, 4] }  (changed -1 +1)
+  [4] replace { [1, 2, 3] } => { [1, 2, 3, 4] }  (changed -0 +1)
   [5] replace { for name in names.iter() { if dir == *name { $..b } } } => { if names. …  (changed -3 +1)
 
 step "Move probe before its helpers, set a first file, and find the file with contains over four names."
@@ -99,21 +99,20 @@ step "Move probe before its helpers, set a first file, and find the file with co
         +    8  }
     [3] comment "an old comment" => ""
         src/lib.rs:11-12 -> 11 fn probe
-        -   11  // an old comment
-            11  let names = [1, 2, 3, 4];
+        -old 11  // an old comment
+         new 11  let names = [1, 2, 3, 4];
     [4] replace { [1, 2, 3] } => { [1, 2, 3, 4] }
         src/lib.rs:11-12 -> 11 fn probe
-        -   12  let names = [1, 2, 3];
-        +   11  let names = [1, 2, 3, 4];
+        +   11  let names = [1, 2, 3«, 4»];
     [5] replace { for name in names.iter() { if dir == *name { $..b } } } => { if names.contains(&dir) {
         $..b } }
         src/lib.rs:13-17 -> 12-14 fn probe
-        -   13  for name in names.iter() {
-        -   14      if dir == *name {
-        +   12  if names.contains(&dir) {
-            13      result.file = Some(dir);
-        -   16      }
-            14  }
+        -old 13  «for name in» names.«iter»() {
+        -old 14      if dir == *name {
+        -   17  }
+        +   12  «if» names.«contains»(«&dir») {
+         new 13      result.file = Some(dir);
+         new 14  }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -122,14 +121,14 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 5 statements (add 1, comment 1, move 1, replace 2); lines: new 3, removed 0, changed -5 +2, moved 2, copied 0
+  review: 1 files; 5 statements (add 1, comment 1, move 1, replace 2); lines: new 3, removed 0, changed -4 +2, moved 2, copied 0
   flags: none
   contents:
   step "Move probe before its helpers, set a first file, and find the file with contains over four names."
     [1] move { pub fn helper … pub struct Found … } to after { pub fn probe … }  (moved 2)
     [2] add { if result.file.is_none() { result.file = Some(0); } } after { let mut resu …  (new 3)
     [3] comment "an old comment" => ""  (changed -1 +0)
-    [4] replace { [1, 2, 3] } => { [1, 2, 3, 4] }  (changed -1 +1)
+    [4] replace { [1, 2, 3] } => { [1, 2, 3, 4] }  (changed -0 +1)
     [5] replace { for name in names.iter() { if dir == *name { $..b } } } => { if names. …  (changed -3 +1)
   remaining diff: 0 hunk(s), 0 of 22 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

@@ -63,13 +63,13 @@ step "Base the two constants on M."
 step "Base the two constants on M."
   [1] replace { pub const A: u32 = N as u32; } => { pub const A: u32 = (M + 1) as u32; }
       src/lib.rs:6 -> 6 impl S > const A
-      -    6  pub const A: u32 = N as u32;
-      +    6  pub const A: u32 = (M + 1) as u32;
+      -    6  pub const A: u32 = «N» as u32;
+      +    6  pub const A: u32 = «(M + 1)» as u32;
       note: pasted code: statement 1 (intent line 2): the new side writes 9 of its 14 tokens again from its old side (64 %); the longest run (6 tokens, old line 6, new src/lib.rs:6) is `pub const A: u32 =`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
   [2] replace { pub const B: u32 = N as u32; } => { pub const B: u32 = M as u32; }
       src/lib.rs:7 -> 7 impl S > const B
-      -    7  pub const B: u32 = N as u32;
-      +    7  pub const B: u32 = M as u32;
+      -    7  pub const B: u32 = «N» as u32;
+      +    7  pub const B: u32 = «M» as u32;
       note: pasted code: statement 2 (intent line 3): the new side writes 10 of its 10 tokens again from its old side (100 %); the longest run (10 tokens, old line 7, new src/lib.rs:7) is `pub const B: u32 = M as u32;`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0

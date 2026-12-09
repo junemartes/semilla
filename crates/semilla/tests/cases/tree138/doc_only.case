@@ -45,8 +45,8 @@ step "Say the unit."
 step "Say the unit."
   [1] text "two prices." => "two prices, in cents."
       src/lib.rs:1 -> 1 fn total
-      -    1  /// The sum of two prices.
-      +    1  /// The sum of two prices, in cents.
+      -    1  /// The sum of «two prices.»
+      +    1  /// The sum of «two prices, in cents.»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

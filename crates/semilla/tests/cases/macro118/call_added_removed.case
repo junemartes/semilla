@@ -53,23 +53,22 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "Move the doubling from `one` to `two`."
-  [1] replace { twice!(1) } => { 1 }  (changed -1 +1)
-  [2] replace { 7 } => { twice!(7) }  (changed -1 +1)
+  [1] replace { twice!(1) } => { 1 }  (changed -1 +0)
+  [2] replace { 7 } => { twice!(7) }  (changed -0 +1)
 
 step "Move the doubling from `one` to `two`."
   [1] replace { twice!(1) } => { 1 }
       src/lib.rs:8 -> 8 fn one
-      -    8  twice!(1)
-      +    8  1
+      -old 8  «twice!(»1«)»
+       new 8  1
   [2] replace { 7 } => { twice!(7) }
       src/lib.rs:12 -> 12 fn two
-      -   12  7
-      +   12  twice!(7)
+      +   12  «twice!(»7«)»
 === command semilla expand --macros --step 0
 exit: 0
 Macro calls with a difference of expanded code: 2 (design 147: one result for each pair of calls from the records of the driver; no node of an expansion is paired)
@@ -97,12 +96,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
   flags: none
   contents:
   step "Move the doubling from `one` to `two`."
-    [1] replace { twice!(1) } => { 1 }  (changed -1 +1)
-    [2] replace { 7 } => { twice!(7) }  (changed -1 +1)
+    [1] replace { twice!(1) } => { 1 }  (changed -1 +0)
+    [2] replace { 7 } => { twice!(7) }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

@@ -60,13 +60,13 @@ step "The fn total gets the name sum."
 step "The fn total gets the name sum."
   [1] rename total => sum
       src/lib.rs:5-7 fn total -> src/lib.rs:5-7 fn sum
-      -    5  pub fn total(g: &Gauge) -> u32 {
-      +    5  pub fn sum(g: &Gauge) -> u32 {
+      -    5  pub fn «total»(g: &Gauge) -> u32 {
+      +    5  pub fn «sum»(g: &Gauge) -> u32 {
            6      g.level + 1
            7  }
       src/lib.rs:10 -> 10 fn start
-      -   10  total(&Gauge { level: 3 })
-      +   10  sum(&Gauge { level: 3 })
+      -   10  «total»(&Gauge { level: 3 })
+      +   10  «sum»(&Gauge { level: 3 })
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

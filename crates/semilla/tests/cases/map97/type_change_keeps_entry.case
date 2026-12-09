@@ -47,23 +47,22 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
 flags: none
 
 contents:
 step "Give the variant Other a text, and compute the length from the bounds."
-  [1] replace { Other } => { Other(&'static str) }  (changed -1 +1)
+  [1] replace { Other } => { Other(&'static str) }  (changed -0 +1)
   [2] replace { input.len() } => { bounds.len() }  (changed -1 +1)
 
 step "Give the variant Other a text, and compute the length from the bounds."
   [1] replace { Other } => { Other(&'static str) }
       src/lib.rs:2 -> 2 enum Kind
-      -    2  Other,
-      +    2  Other(&'static str),
+      +    2  Other«(&'static str)»,
   [2] replace { input.len() } => { bounds.len() }
       src/lib.rs:9 -> 9 fn err
-      -    9  Error(Kind::Group { group: 4, len: input.len() - 3 })
-      +    9  Error(Kind::Group { group: 4, len: bounds.len() - 3 })
+      -    9  Error(Kind::Group { group: 4, len: «input».len() - 3 })
+      +    9  Error(Kind::Group { group: 4, len: «bounds».len() - 3 })
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -72,11 +71,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
   flags: none
   contents:
   step "Give the variant Other a text, and compute the length from the bounds."
-    [1] replace { Other } => { Other(&'static str) }  (changed -1 +1)
+    [1] replace { Other } => { Other(&'static str) }  (changed -0 +1)
     [2] replace { input.len() } => { bounds.len() }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

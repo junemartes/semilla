@@ -76,13 +76,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 3 statements (add 1, replace 1, rewrite 1); lines: new 5, removed 0, changed -4 +4, moved 0, copied 0
+review: 1 files; 3 statements (add 1, replace 1, rewrite 1); lines: new 5, removed 0, changed -3 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "The methods of Tool are the trait Ops."
   [1] add trait Ops  (new 5)
-  [2] replace { impl $keep1 } => { impl Ops for $keep1 }  (changed -1 +4)
+  [2] replace { impl $keep1 } => { impl Ops for $keep1 }  (changed -0 +1)
   [3] rewrite { pub } => { }  (changed -3 +0)
 
 step "The methods of Tool are the trait Ops."
@@ -95,33 +95,32 @@ step "The methods of Tool are the trait Ops."
       +    9  }
   [2] replace { impl $keep1 } => { impl Ops for $keep1 }
       src/lib.rs:5-17 impl Tool -> src/lib.rs:11-23 impl Ops for Tool
-      -    5  impl Tool {
-      +   11  impl Ops for Tool {
-      +   12      fn a(&self) -> u32 {
+      +   11  impl «Ops for» Tool {
+          12      fn a(&self) -> u32 {
           13          self.n
           14      }
           15  
-      +   16      fn b(&self) -> u32 {
+          16      fn b(&self) -> u32 {
           17          self.n + 1
           18      }
           19  
-      +   20      fn c(&self) -> u32 {
+          20      fn c(&self) -> u32 {
           21          self.n + 2
           22      }
-  in impl {  Tool  }
+  in impl { Tool }
     [3] rewrite { pub } => { }
         src/lib.rs:6-8 impl Tool > fn a -> src/lib.rs:12-14 impl Ops for Tool > fn a
-        -    6  pub fn a(&self) -> u32 {
+        -    6  «pub» fn a(&self) -> u32 {
             12  fn a(&self) -> u32 {
             13      self.n
             14  }
         src/lib.rs:10-12 impl Tool > fn b -> src/lib.rs:16-18 impl Ops for Tool > fn b
-        -   10  pub fn b(&self) -> u32 {
+        -   10  «pub» fn b(&self) -> u32 {
             16  fn b(&self) -> u32 {
             17      self.n + 1
             18  }
         src/lib.rs:14-16 impl Tool > fn c -> src/lib.rs:20-22 impl Ops for Tool > fn c
-        -   14  pub fn c(&self) -> u32 {
+        -   14  «pub» fn c(&self) -> u32 {
             20  fn c(&self) -> u32 {
             21      self.n + 2
             22  }
@@ -133,12 +132,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 3 statements (add 1, replace 1, rewrite 1); lines: new 5, removed 0, changed -4 +4, moved 0, copied 0
+  review: 1 files; 3 statements (add 1, replace 1, rewrite 1); lines: new 5, removed 0, changed -3 +1, moved 0, copied 0
   flags: none
   contents:
   step "The methods of Tool are the trait Ops."
     [1] add trait Ops  (new 5)
-    [2] replace { impl $keep1 } => { impl Ops for $keep1 }  (changed -1 +4)
+    [2] replace { impl $keep1 } => { impl Ops for $keep1 }  (changed -0 +1)
     [3] rewrite { pub } => { }  (changed -3 +0)
   remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

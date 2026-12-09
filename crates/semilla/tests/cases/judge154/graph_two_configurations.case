@@ -52,12 +52,12 @@ step "Use plain operators."
 step "Use plain operators."
   [1] replace { x.wrapping_add(1) } => { x + 1 }
       src/lib.rs:2 -> 2 fn next
-      -    2  let a = x.wrapping_add(1);
-      +    2  let a = x + 1;
+      -    2  let a = x«.wrapping_add(»1«)»;
+      +    2  let a = x «+» 1;
   [2] replace { a.wrapping_mul(3) } => { a * 3 }
       src/lib.rs:3 -> 3 fn next
-      -    3  let b = a.wrapping_mul(3);
-      +    3  let b = a * 3;
+      -    3  let b = a«.wrapping_mul(»3«)»;
+      +    3  let b = a «*» 3;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

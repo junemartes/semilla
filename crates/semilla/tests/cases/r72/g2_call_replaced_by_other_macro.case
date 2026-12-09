@@ -50,8 +50,8 @@ step "Make an empty label and return three numbers."
 step "Make an empty label and return three numbers."
   [1] replace { format!("n = {}", n) } => { String::new() }
       src/lib.rs:2 -> 2 fn make
-      -    2  let label = format!("n = {}", n);
-      +    2  let label = String::new();
+      -    2  let label = «format!»(«"n = {}", n»);
+      +    2  let label = «String::new»();
   [2] replace { Vec::new() } => { vec![n, n + 1, n + 2] }
       src/lib.rs:4 -> 4 fn make
       -    4  Vec::new()

@@ -64,8 +64,8 @@ step "Give a box a cost, and raise the cost of a line."
       +    7  Shape::Box => cost_of(9),
   [2] replace { cost_of(2) } => { cost_of(3) }
       src/lib.rs:8 -> 9 fn cost
-      -    8  Shape::Line => cost_of(2),
-      +    9  Shape::Line => cost_of(3),
+      -    8  Shape::Line => cost_of(«2»),
+      +    9  Shape::Line => cost_of(«3»),
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

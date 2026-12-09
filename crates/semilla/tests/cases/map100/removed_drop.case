@@ -49,8 +49,8 @@ step "Remove the names."
       -    2  let names: Vec<String> = Vec::new();
   [2] replace { names.len() } => { 1 }
       src/lib.rs:3 -> 2 fn count
-      -    3  n + names.len()
-      +    2  n + 1
+      -    3  n + «names.len()»
+      +    2  n + «1»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

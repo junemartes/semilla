@@ -162,12 +162,12 @@ step "Replace the check call by a const assertion, and add the impls of Draw for
   [3] add impl { Draw<Small> for Third }  (new 22)
 
 step "Replace the check call by a const assertion, and add the impls of Draw for Other and Third."
-  in impl {  Draw<Small> for Source  }
+  in impl { Draw<Small> for Source }
     [1] replace { check(seed); } => { const { assert!(true); } }
         src/lib.rs:14 -> 14-16 impl Draw<Small> for Source > fn sample
-        -   14  check(seed);
+        -   14  «check»(«seed»);
         +   14  const {
-        +   15      assert!(true);
+        +   15      «assert!»(«true»);
         +   16  }
   [2] add impl { Draw<Small> for Other }
       + src/lib.rs:32-53 impl Draw<Small> for Other

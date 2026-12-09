@@ -62,14 +62,14 @@ step "The fee takes a wider type, and the test a larger input."
   in fn fee
     [1] rewrite { u32 } => { u64 }
         src/lib.rs:1-3 -> 1-3 fn fee
-        -    1  pub fn fee(x: u32) -> u32 {
-        +    1  pub fn fee(x: u64) -> u64 {
+        -    1  pub fn fee(x: «u32») -> «u32» {
+        +    1  pub fn fee(x: «u64») -> «u64» {
              2      x / 10
              3  }
   [2] replace { assert_eq!(super::fee(100), 10); } => { assert_eq!(super::fee(200), 20); }
       src/lib.rs:9 -> 9 mod tests > fn t
-      -    9  assert_eq!(super::fee(100), 10);
-      +    9  assert_eq!(super::fee(200), 20);
+      -    9  assert_eq!(super::fee(«100»), «10»);
+      +    9  assert_eq!(super::fee(«200»), «20»);
       note: pasted code: statement 2 (intent line 3): the new side writes 8 of its 14 tokens again from its old side (57 %); the longest run (8 tokens, old line 9, new src/lib.rs:9) is `assert_eq!(super::fee(`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0

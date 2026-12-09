@@ -46,8 +46,8 @@ step "The name of one is single."
   in fn name
     [1] replace { "one" } => { "single" }
         src/lib.rs:2 -> 4 fn name
-        -    2  match n { 0 => "zero", 1 => "one", _ => "many" }
-        +    4      1 => "single",
+        -    2  match n { 0 => "zero", 1 => «"one"», _ => "many" }
+        +    4      1 => «"single"»,
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

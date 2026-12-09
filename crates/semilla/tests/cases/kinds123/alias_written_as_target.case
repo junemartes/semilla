@@ -55,14 +55,14 @@ step "Write the alias `Block` as its target `usize`."
 step "Write the alias `Block` as its target `usize`."
   [1] rewrite { Block } => { usize } except in type Block
       src/lib.rs:2 -> 2 type Item
-      -    2  pub type Item = (usize, Block);
-      +    2  pub type Item = (usize, usize);
+      -    2  pub type Item = (usize, «Block»);
+      +    2  pub type Item = (usize, «usize»);
       src/lib.rs:5 -> 5 struct Slot
-      -    5  pub size: Block,
-      +    5  pub size: usize,
+      -    5  pub size: «Block»,
+      +    5  pub size: «usize»,
       src/lib.rs:8 -> 8 fn first
-      -    8  pub fn first(n: Block) -> usize {
-      +    8  pub fn first(n: usize) -> usize {
+      -    8  pub fn first(n: «Block») -> usize {
+      +    8  pub fn first(n: «usize») -> usize {
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

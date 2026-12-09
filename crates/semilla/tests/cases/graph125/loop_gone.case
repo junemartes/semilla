@@ -56,12 +56,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 2 (a note does not change the result)
-review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -4 +9, moved 0, copied 0
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -3 +9, moved 0, copied 0
 flags: none
 
 contents:
 step "Read the names with next into one buffer, in place of a for loop."
-  [1] replace { names: Box<dyn Iterator<Item = String>> } => { mut names: Box<dyn Iter …  (changed -1 +1)
+  [1] replace { names: Box<dyn Iterator<Item = String>> } => { mut names: Box<dyn Iter …  (changed -0 +1)
   [2] replace { for name in names { write(out, &name)?; } Ok(()) } => { let mut buf =  …  (changed -3 +8)
 
 step "Read the names with next into one buffer, in place of a for loop."
@@ -69,25 +69,24 @@ step "Read the names with next into one buffer, in place of a for loop."
     [1] replace { names: Box<dyn Iterator<Item = String>> } => { mut names: Box<dyn Iterator<Item = String>>
         }
         src/lib.rs:1 -> 1 fn emit
-        -    1  pub fn emit(names: Box<dyn Iterator<Item = String>>, out: &mut Vec<String>) -> Result<(), String> {
-        +    1  pub fn emit(mut names: Box<dyn Iterator<Item = String>>, out: &mut Vec<String>) -> Result<(), String> {
+        +    1  pub fn emit(«mut» names: Box<dyn Iterator<Item = String>>, out: &mut Vec<String>) -> Result<(), String> {
         note: pasted code: statement 1 (intent line 3): the new side writes 12 of its 13 tokens again from its old side (92 %); the longest run (12 tokens, old line 1, new src/lib.rs:1) is `names: Box<dyn Iterator<Item = String>>`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
     [2] replace { for name in names { write(out, &name)?; } Ok(()) } => { let mut buf = String::new(); loop
         { buf.clear(); match names.next() { Some(name) => buf.push_str(&name), None => return Ok(()), }
         write(out, &buf)?; } }
         src/lib.rs:2-5 -> 2-10 fn emit
-        -    2  for name in names {
-        -    3      write(out, &name)?;
+        -    2  «for name in» names {
+        -    3      write(out, &«name»)?;
         +    2  let mut buf = String::new();
         +    3  loop {
         +    4      buf.clear();
-        +    5      match names.next() {
+        +    5      «match» names«.next()» {
         +    6          Some(name) => buf.push_str(&name),
         +    7          None => return Ok(()),
-             8      }
+        +    8      }
         -    5  Ok(())
-        +    9      write(out, &buf)?;
-        +   10  }
+        +    9      write(out, &«buf»)?;
+            10  }
         note: pasted code: statement 2 (intent line 4): the statement writes 5 tokens of code that stays on its two sides (`Ok(())`): keep it with a named hole (`$keep1`); run `refine` to try the form
 === command semilla verify
 exit: 0
@@ -97,11 +96,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes
-  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -4 +9, moved 0, copied 0
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -3 +9, moved 0, copied 0
   flags: none
   contents:
   step "Read the names with next into one buffer, in place of a for loop."
-    [1] replace { names: Box<dyn Iterator<Item = String>> } => { mut names: Box<dyn Iter …  (changed -1 +1)
+    [1] replace { names: Box<dyn Iterator<Item = String>> } => { mut names: Box<dyn Iter …  (changed -0 +1)
     [2] replace { for name in names { write(out, &name)?; } Ok(()) } => { let mut buf =  …  (changed -3 +8)
   remaining diff: 0 hunk(s), 0 of 13 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

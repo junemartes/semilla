@@ -75,8 +75,8 @@ step "The field level of Gauge holds an Option<i32>."
 step "The field level of Gauge holds an Option<i32>."
   [1] replace { level: Option<i16> } => { level: Option<i32> }
       src/lib.rs:2 -> 2 struct Gauge
-      -    2  level: Option<i16>,
-      +    2  level: Option<i32>,
+      -    2  level: Option<«i16»>,
+      +    2  level: Option<«i32»>,
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

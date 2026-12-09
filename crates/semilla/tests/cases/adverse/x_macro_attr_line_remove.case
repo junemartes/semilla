@@ -47,8 +47,8 @@ step "Make `B` of the table a constant on each platform."
       src/lib.rs:2-6 -> 2-5 item `table!( A = 1 …`
            2  table!(
            3      A = 1,
-      -    4      #[cfg(unix)]
-           4      B = 2,
+      -old 4      #[cfg(unix)]
+       new 4      B = 2,
            5  );
 === command semilla verify
 exit: 0

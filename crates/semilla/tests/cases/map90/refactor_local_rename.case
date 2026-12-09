@@ -46,11 +46,11 @@ step "Rename the local sum to both."
 step "Rename the local sum to both."
   [1] rename sum => both
       src/lib.rs:2 -> 2 fn total
-      -    2  let sum = a + b;
-      +    2  let both = a + b;
+      -    2  let «sum» = a + b;
+      +    2  let «both» = a + b;
       src/lib.rs:3 -> 3 fn total
-      -    3  sum * 2
-      +    3  both * 2
+      -    3  «sum» * 2
+      +    3  «both» * 2
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

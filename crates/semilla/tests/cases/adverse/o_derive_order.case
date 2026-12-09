@@ -45,8 +45,8 @@ step "Put the `repr` attribute of `E` first and swap the two derives."
            1  #[repr(u8)]
   [2] move { Clone } to after { Debug }
       src/lib.rs:1 -> 2 enum E
-      -    1  #[derive(Clone, Debug)]
-      +    2  #[derive(Debug, Clone)]
+      -    1  #[derive(Clone«,» Debug)]
+      +    2  #[derive(Debug«,» Clone)]
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

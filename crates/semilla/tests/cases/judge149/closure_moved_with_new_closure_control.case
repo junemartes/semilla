@@ -72,16 +72,16 @@ step "Count builds two lists."
     in fn total
       [2] replace { v.len() } => { count(xs) }
           src/lib.rs:3 -> 2 fn total
-          -    3  v.len()
-          +    2  count(xs)
+          -    3  «v.len»()
+          +    2  «count»(«xs»)
     in fn count
       [3] add { let w: Vec<u32> = xs.iter().map(|x| x * 2).collect(); } before { xs.len() }
           + src/lib.rs:7 fn count
           +    7  let w: Vec<u32> = xs.iter().map(|x| x * 2).collect();
       [4] replace { xs.len() } => { v.len() + w.len() }
           src/lib.rs:7 -> 8 fn count
-          -    7  xs.len()
-          +    8  v.len() + w.len()
+          -    7  «xs».len()
+          +    8  «v.len() + w».len()
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

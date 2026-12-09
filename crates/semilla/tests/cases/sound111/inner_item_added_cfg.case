@@ -55,8 +55,8 @@ step "Rotate by 20 on 64 bits and by 12 on other targets."
       +    5  const ROTATE: u32 = 12;
   [2] replace { 16 } => { ROTATE }
       src/lib.rs:2 -> 6 fn mix
-      -    2  x.rotate_left(16) ^ 7
-      +    6  x.rotate_left(ROTATE) ^ 7
+      -    2  x.rotate_left(«16») ^ 7
+      +    6  x.rotate_left(«ROTATE») ^ 7
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

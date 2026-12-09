@@ -114,36 +114,36 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 1 (a note does not change the result)
-review: 1 files; 3 statements (remove 3); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+review: 1 files; 3 statements (remove 3); lines: new 0, removed 0, changed -3 +0, moved 0, copied 0
 flags: none
 
 contents:
 step "Three helpers are private."
-  [1] remove { pub(crate) }  (changed -1 +1)
-  [2] remove { pub(crate) }  (changed -1 +1)
-  [3] remove { pub(crate) }  (changed -1 +1)
+  [1] remove { pub(crate) }  (changed -1 +0)
+  [2] remove { pub(crate) }  (changed -1 +0)
+  [3] remove { pub(crate) }  (changed -1 +0)
 
 step "Three helpers are private."
   in fn total
     [1] remove { pub(crate) }
         src/lib.rs:23-25 -> 23-25 fn total
-        -   23  pub(crate) fn total(x: u32) -> u64 {
-        +   23  fn total(x: u32) -> u64 {
+        -old 23  «pub(crate)» fn total(x: u32) -> u64 {
+         new 23  fn total(x: u32) -> u64 {
             24      u64::from(x) * 2
             25  }
         note: one shape: statement 1 (intent line 2): 3 statements of this step (intent lines 2, 3, 4) have one shape: `remove { pub(crate) }`; the sites: old src/lib.rs:23, old src/lib.rs:27, old src/lib.rs:35
   in fn count
     [2] remove { pub(crate) }
         src/lib.rs:27-33 -> 27-33 fn count
-        -   27  pub(crate) fn count(n: u32) -> u32 {
-        +   27  fn count(n: u32) -> u32 {
+        -old 27  «pub(crate)» fn count(n: u32) -> u32 {
+         new 27  fn count(n: u32) -> u32 {
             28      let mut s = 0;
             29      for i in 0..n {
   in fn direct
     [3] remove { pub(crate) }
         src/lib.rs:35-37 -> 35-37 fn direct
-        -   35  pub(crate) fn direct(x: u32) -> u64 {
-        +   35  fn direct(x: u32) -> u64 {
+        -old 35  «pub(crate)» fn direct(x: u32) -> u64 {
+         new 35  fn direct(x: u32) -> u64 {
             36      Gauge::from(x).level
             37  }
 === command semilla verify
@@ -154,13 +154,13 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 3 statements (remove 3); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+  review: 1 files; 3 statements (remove 3); lines: new 0, removed 0, changed -3 +0, moved 0, copied 0
   flags: none
   contents:
   step "Three helpers are private."
-    [1] remove { pub(crate) }  (changed -1 +1)
-    [2] remove { pub(crate) }  (changed -1 +1)
-    [3] remove { pub(crate) }  (changed -1 +1)
+    [1] remove { pub(crate) }  (changed -1 +0)
+    [2] remove { pub(crate) }  (changed -1 +0)
+    [3] remove { pub(crate) }  (changed -1 +0)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference

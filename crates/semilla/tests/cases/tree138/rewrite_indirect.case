@@ -69,18 +69,18 @@ step "Use 32 bits for the sizes."
 step "Use 32 bits for the sizes."
   [1] rewrite { u16 } => { u32 }
       src/lib.rs:1-3 -> 1-3 fn size
-      -    1  pub fn size() -> u16 {
-      +    1  pub fn size() -> u32 {
+      -    1  pub fn size() -> «u16» {
+      +    1  pub fn size() -> «u32» {
            2      4
            3  }
       src/lib.rs:5-7 -> 5-7 fn width
-      -    5  pub fn width() -> u16 {
-      +    5  pub fn width() -> u32 {
+      -    5  pub fn width() -> «u16» {
+      +    5  pub fn width() -> «u32» {
            6      8
            7  }
       src/lib.rs:10 -> 10 fn depth
-      -   10  let d: u16 = 2;
-      +   10  let d: u32 = 2;
+      -   10  let d: «u16» = 2;
+      +   10  let d: «u32» = 2;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

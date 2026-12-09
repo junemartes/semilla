@@ -73,8 +73,8 @@ step "Change the result of `value` in the file with a Unicode name, and the note
 step "Change the result of `value` in the file with a Unicode name, and the notes."
   [1] replace { k + 1 } => { k + 2 }
       src/módulo.rs:3 -> 3 fn value
-      -    3  k + 1
-      +    3  k + 2
+      -    3  k + «1»
+      +    3  k + «2»
 [2] "docs/ñandú.md" changed
     docs/ñandú.md
          1  one

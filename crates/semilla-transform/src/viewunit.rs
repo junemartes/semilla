@@ -250,6 +250,7 @@ impl View<'_> {
             .into_iter()
             .filter(|line| !matches!(line, Line::Code(sign, spot, text) if carried_in(*sign, spot, text) || kept(*sign, spot)))
             .collect();
+        let hunks = self.across(record, hunks);
         let hunks = self.mine(hunks);
         let hunks = Line::no_lone_blanks(&self.once(hunks));
         self.counts.changed.0 += hunks.iter().filter(|line| line.is_change('-')).count();

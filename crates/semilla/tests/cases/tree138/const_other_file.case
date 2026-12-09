@@ -45,8 +45,8 @@ step "Raise the rate."
 step "Raise the rate."
   [1] replace { pub const RATE: u32 = 5; } => { pub const RATE: u32 = 6; }
       src/rates.rs:1 -> 1 const RATE
-      -    1  pub const RATE: u32 = 5;
-      +    1  pub const RATE: u32 = 6;
+      -    1  pub const RATE: u32 = «5»;
+      +    1  pub const RATE: u32 = «6»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

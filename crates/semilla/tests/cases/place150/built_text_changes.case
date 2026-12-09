@@ -50,8 +50,8 @@ step "The build script writes a rate of 12."
 step "The build script writes a rate of 12."
   [1] replace { "10" } => { "12" }
       build.rs:3 -> 3 fn main
-      -    3  std::fs::write(format!("{out}/rate.txt"), "10").unwrap();
-      +    3  std::fs::write(format!("{out}/rate.txt"), "12").unwrap();
+      -    3  std::fs::write(format!("{out}/rate.txt"), «"10"»).unwrap();
+      +    3  std::fs::write(format!("{out}/rate.txt"), «"12"»).unwrap();
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

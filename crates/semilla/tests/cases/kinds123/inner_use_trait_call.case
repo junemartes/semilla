@@ -85,8 +85,8 @@ step "Call the method of the trait `Second`."
 step "Call the method of the trait `Second`."
   [1] replace { use crate::seq::First; } => { use crate::seq::Second; }
       src/lib.rs:23 -> 23 fn f
-      -   23  use crate::seq::First;
-      +   23  use crate::seq::Second;
+      -   23  use crate::seq::«First»;
+      +   23  use crate::seq::«Second»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

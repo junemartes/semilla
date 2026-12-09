@@ -91,6 +91,8 @@ step "Move pick to a new trait Pick as a default method that gives 7; the caller
                … kept inside: 1 moved with it (param `&self`), 1 line …
         +    8  }
     [3] move fn pick in impl { Slice for [u32] } to trait Pick {
+        moved src/lib.rs:6 mod seq > impl Slice for [u32] > fn pick -> src/lib.rs:5 mod seq > trait Pick > fn pick
+             5  fn pick(&self) -> u32 {
         see [2]: src/lib.rs:5, 7
         [4] replace { self[0] } => { 7 }
             src/lib.rs:7 mod seq > impl Slice for [u32] > fn pick -> src/lib.rs:6 mod seq > trait Pick > fn pick
@@ -101,8 +103,8 @@ step "Move pick to a new trait Pick as a default method that gives 7; the caller
         +    9  impl Pick for [u32] {}
   [6] replace { crate::seq::Slice } => { crate::seq::Pick }
       src/lib.rs:12 use-leaf `Slice` -> src/lib.rs:12 use-leaf `Pick`
-      -   12  use crate::seq::Slice;
-      +   12  use crate::seq::Pick;
+      -   12  use crate::seq::«Slice»;
+      +   12  use crate::seq::«Pick»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -33,21 +33,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (wrap 2); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+review: 1 files; 2 statements (wrap 2); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "Keep only the values above 1, and double only the values above 5."
-  [1] wrap { v.iter() } => { ….filter(|x| **x > 1) }  (changed -1 +1)
-  [2] wrap { x * 2 } => { if *x > 5 { … } else { 0 } }  (see [1])
+  [1] wrap { v.iter() } => { ….filter(|x| **x > 1) }  (changed -0 +1)
+  [2] wrap { x * 2 } => { if *x > 5 { … } else { 0 } }  (changed -0 +1)
 
 step "Keep only the values above 1, and double only the values above 5."
   [1] wrap { v.iter() } => { ….filter(|x| **x > 1) }
       src/lib.rs:2 -> 2 fn total
-      -    2         v.iter().map(|x| x * 2).sum()
-      +    2 [1][2]  v.iter().filter(|x| **x > 1).map(|x| if *x > 5 { x * 2 } else { 0 }).sum()
+      +    2 [1][2]  v.iter()«.filter(|x| **x > 1)».map(|x| if *x > 5 { x * 2 } else { 0 }).sum()
   [2] wrap { x * 2 } => { if *x > 5 { … } else { 0 } }
-      see [1]: src/lib.rs:2
+      moved src/lib.rs:2 fn total -> src/lib.rs:2 fn total
+      +    2 [1][2]  v.iter().filter(|x| **x > 1).map(|x| «if *x > 5 {» x * 2 «} else { 0 }»).sum()
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -56,12 +56,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (wrap 2); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  review: 1 files; 2 statements (wrap 2); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
   flags: none
   contents:
   step "Keep only the values above 1, and double only the values above 5."
-    [1] wrap { v.iter() } => { ….filter(|x| **x > 1) }  (changed -1 +1)
-    [2] wrap { x * 2 } => { if *x > 5 { … } else { 0 } }  (see [1])
+    [1] wrap { v.iter() } => { ….filter(|x| **x > 1) }  (changed -0 +1)
+    [2] wrap { x * 2 } => { if *x > 5 { … } else { 0 } }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 3 bodies: 0 with equal compiled code, 3 with a compiled difference

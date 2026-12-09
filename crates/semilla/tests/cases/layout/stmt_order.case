@@ -70,7 +70,7 @@ flags: none
 
 contents:
 step "The total adds the values before the length."
-  [1] move { for x in v { n += x; } } to before { let s = "a b"; }  (moved 1)
+  [1] move { for x in v { n += x; } } to before { let s = "a  b"; }  (moved 1)
 
 step "The total adds the values before the length."
   [1] move { for x in v { n += x; } } to before { let s = "a  b"; }
@@ -88,7 +88,7 @@ step 0  "the change"
   flags: none
   contents:
   step "The total adds the values before the length."
-    [1] move { for x in v { n += x; } } to before { let s = "a b"; }  (moved 1)
+    [1] move { for x in v { n += x; } } to before { let s = "a  b"; }  (moved 1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

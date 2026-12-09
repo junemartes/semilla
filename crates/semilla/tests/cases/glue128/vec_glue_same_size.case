@@ -51,8 +51,8 @@ step "The name of an item is bytes."
 step "The name of an item is bytes."
   [1] replace { pub name: String } => { pub name: Vec<u8> }
       src/lib.rs:3 -> 3 struct Item
-      -    3  pub name: String,
-      +    3  pub name: Vec<u8>,
+      -    3  pub name: «String»,
+      +    3  pub name: «Vec<u8>»,
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

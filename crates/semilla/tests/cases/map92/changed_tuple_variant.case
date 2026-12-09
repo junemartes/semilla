@@ -59,8 +59,8 @@ step "Use 16 bits for the value of a dot."
 step "Use 16 bits for the value of a dot."
   [1] replace { Dot(u8) } => { Dot(u16) }
       src/lib.rs:2 -> 2 enum Shape
-      -    2  Dot(u8),
-      +    2  Dot(u16),
+      -    2  Dot(«u8»),
+      +    2  Dot(«u16»),
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

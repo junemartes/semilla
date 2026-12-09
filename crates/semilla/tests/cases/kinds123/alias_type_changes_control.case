@@ -46,29 +46,28 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -4 +4, moved 0, copied 0
+review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -3 +4, moved 0, copied 0
 flags: none
 
 contents:
 step "Write the alias `Block` as `u32` in three places, and widen the value of `first`."
   [1] rewrite { Block } => { u32 } except in type Block  (changed -3 +3)
-  [2] replace { n + 1 } => { n as usize + 1 }  (changed -1 +1)
+  [2] replace { n + 1 } => { n as usize + 1 }  (changed -0 +1)
 
 step "Write the alias `Block` as `u32` in three places, and widen the value of `first`."
   [1] rewrite { Block } => { u32 } except in type Block
       src/lib.rs:2 -> 2 type Item
-      -    2  pub type Item = (usize, Block);
-      +    2  pub type Item = (usize, u32);
+      -    2  pub type Item = (usize, «Block»);
+      +    2  pub type Item = (usize, «u32»);
       src/lib.rs:5 -> 5 struct Slot
-      -    5  pub size: Block,
-      +    5  pub size: u32,
+      -    5  pub size: «Block»,
+      +    5  pub size: «u32»,
       src/lib.rs:8 -> 8 fn first
-      -    8  pub fn first(n: Block) -> usize {
-      +    8  pub fn first(n: u32) -> usize {
+      -    8  pub fn first(n: «Block») -> usize {
+      +    8  pub fn first(n: «u32») -> usize {
   [2] replace { n + 1 } => { n as usize + 1 }
       src/lib.rs:9 -> 9 fn first
-      -    9  n + 1
-      +    9  n as usize + 1
+      +    9  n «as usize» + 1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -77,12 +76,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -4 +4, moved 0, copied 0
+  review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -3 +4, moved 0, copied 0
   flags: none
   contents:
   step "Write the alias `Block` as `u32` in three places, and widen the value of `first`."
     [1] rewrite { Block } => { u32 } except in type Block  (changed -3 +3)
-    [2] replace { n + 1 } => { n as usize + 1 }  (changed -1 +1)
+    [2] replace { n + 1 } => { n as usize + 1 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

@@ -48,8 +48,8 @@ step "The build script gives a rate of 12."
 step "The build script gives a rate of 12."
   [1] replace { "cargo:rustc-env=RATE=10" } => { "cargo:rustc-env=RATE=12" }
       build.rs:2 -> 2 fn main
-      -    2  println!("cargo:rustc-env=RATE=10");
-      +    2  println!("cargo:rustc-env=RATE=12");
+      -    2  println!(«"cargo:rustc-env=RATE=10"»);
+      +    2  println!(«"cargo:rustc-env=RATE=12"»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

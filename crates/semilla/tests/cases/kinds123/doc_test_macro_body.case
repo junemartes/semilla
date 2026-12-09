@@ -63,8 +63,8 @@ step "Call `level` with 2 in the doc example of the macro."
       src/lib.rs:1-12 -> 1-12 macro gauge
            4  ///
            5  /// ```
-      -    6  /// assert_eq!(depot::level(1), 2);
-      +    6  /// assert_eq!(depot::level(2), 3);
+      -    6  /// assert_eq!(depot::«level(1), 2)»;
+      +    6  /// assert_eq!(depot::«level(2), 3)»;
            7  /// ```
            8  pub fn level(n: u32) -> u32 {
 === command semilla verify

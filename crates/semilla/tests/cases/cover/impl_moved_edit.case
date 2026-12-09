@@ -110,13 +110,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 17, copied 0
+review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -0 +1, moved 17, copied 0
 flags: none
 
 contents:
 step "Move the type Tool to the end of the file, and grow by one more."
   [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … }  (moved 17)
-    [2] replace { self.n += by; } => { self.n += by + 1; }  (changed -1 +1)
+    [2] replace { self.n += by; } => { self.n += by + 1; }  (changed -0 +1)
 
 step "Move the type Tool to the end of the file, and grow by one more."
   [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … } {
@@ -125,8 +125,7 @@ step "Move the type Tool to the end of the file, and grow by one more."
       moved src/lib.rs:3-18 impl Tool -> src/lib.rs:27-42 impl Tool
       [2] replace { self.n += by; } => { self.n += by + 1; }
           src/lib.rs:14 -> 38 impl Tool > fn grow
-          -   14  self.n += by;
-          +   38  self.n += by + 1;
+          +   38  self.n += by «+ 1»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -135,12 +134,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 17, copied 0
+  review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -0 +1, moved 17, copied 0
   flags: none
   contents:
   step "Move the type Tool to the end of the file, and grow by one more."
     [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … }  (moved 17)
-      [2] replace { self.n += by; } => { self.n += by + 1; }  (changed -1 +1)
+      [2] replace { self.n += by; } => { self.n += by + 1; }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 38 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

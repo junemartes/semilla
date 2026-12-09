@@ -69,8 +69,8 @@ step "The test calls b in place of a."
 step "The test calls b in place of a."
   [1] replace { super::a() } => { super::b() }
       src/lib.rs:13 -> 13 mod tests > fn t
-      -   13  super::a();
-      +   13  super::b();
+      -   13  super::«a»();
+      +   13  super::«b»();
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

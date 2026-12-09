@@ -46,14 +46,14 @@ step "The field a gets the name left."
 step "The field a gets the name left."
   [1] rename a => left
       src/lib.rs:1 -> 1 struct Pair
-      -    1  pub struct Pair { pub a: u64, pub b: u64 }
-      +    1  pub struct Pair { pub left: u64, pub b: u64 }
+      -    1  pub struct Pair { pub «a»: u64, pub b: u64 }
+      +    1  pub struct Pair { pub «left»: u64, pub b: u64 }
       src/lib.rs:2 -> 2 const P
-      -    2  pub const P: Pair = Pair { a: 1, b: 2 };
-      +    2  pub const P: Pair = Pair { left: 1, b: 2 };
+      -    2  pub const P: Pair = Pair { «a»: 1, b: 2 };
+      +    2  pub const P: Pair = Pair { «left»: 1, b: 2 };
       src/lib.rs:4 -> 4 fn first
-      -    4  pub fn first() -> u64 { origin().a }
-      +    4  pub fn first() -> u64 { origin().left }
+      -    4  pub fn first() -> u64 { origin().«a» }
+      +    4  pub fn first() -> u64 { origin().«left» }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

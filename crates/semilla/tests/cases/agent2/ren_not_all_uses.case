@@ -136,13 +136,13 @@ step "Rename limit to cap, and add wrap(3) in place of the second call."
 step "Rename limit to cap, and add wrap(3) in place of the second call."
   [1] rename fn limit => cap
       src/lib.rs:25 fn limit -> src/lib.rs:25 fn cap
-      -   25  pub fn limit() -> u32 { 10 }
-      +   25  pub fn cap() -> u32 { 10 }
+      -   25  pub fn «limit»() -> u32 { 10 }
+      +   25  pub fn «cap»() -> u32 { 10 }
   in fn uses_limit
     [2] replace { limit() + limit() } => { cap() + wrap(3) }
         src/lib.rs:26 -> 26 fn uses_limit
-        -   26  pub fn uses_limit() -> u32 { limit() + limit() }
-        +   26  pub fn uses_limit() -> u32 { cap() + wrap(3) }
+        -   26  pub fn uses_limit() -> u32 { «limit»() + «limit»() }
+        +   26  pub fn uses_limit() -> u32 { «cap»() + «wrap»(«3») }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

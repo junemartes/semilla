@@ -44,8 +44,8 @@ step "Name min by its path in core."
 step "Name min by its path in core."
   [1] replace { std::cmp::min } => { core::cmp::min }
       src/lib.rs:2 -> 2 fn f
-      -    2  std::cmp::min(a, b) + 1
-      +    2  core::cmp::min(a, b) + 1
+      -    2  «std»::cmp::min(a, b) + 1
+      +    2  «core»::cmp::min(a, b) + 1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

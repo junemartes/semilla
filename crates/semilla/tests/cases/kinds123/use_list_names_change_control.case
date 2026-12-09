@@ -47,24 +47,23 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 1 (a note does not change the result)
-review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "Import only `min`, and call `max` by its full path."
-  [1] remove { max }  (changed -1 +1)
-  [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }  (changed -1 +1)
+  [1] remove { max }  (changed -1 +0)
+  [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }  (changed -0 +1)
 
 step "Import only `min`, and call `max` by its full path."
-  in use  core::cmp::{max, min} 
+  in use core::cmp::{max, min}
     [1] remove { max }
         src/lib.rs:1 -> 1 item `use core::cmp: …`
-        -    1  use core::cmp::{max, min};
-        +    1  use core::cmp::min;
+        -old 1  use core::cmp::«{max,» min«}»;
+         new 1  use core::cmp::min;
   [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }
       src/lib.rs:8 -> 8 fn top
-      -    8  max(n, 4)
-      +    8  core::cmp::max(n, 4)
+      +    8  «core::cmp::»max(n, 4)
       note: pasted code: statement 2 (intent line 5): the new side writes 6 of its 12 tokens again from its old side (50 %); the longest run (6 tokens, old line 8, new src/lib.rs:8) is `max(n, 4)`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
@@ -74,12 +73,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
   flags: none
   contents:
   step "Import only `min`, and call `max` by its full path."
-    [1] remove { max }  (changed -1 +1)
-    [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }  (changed -1 +1)
+    [1] remove { max }  (changed -1 +0)
+    [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one

@@ -163,8 +163,8 @@ fn a_see_line_names_the_lines_of_its_statement() {
     let text = step("        add impl { T }\n        move { let a = 1; … b } => { T::g() } to fn g in impl { T }\n");
     lib.pairs(&text);
     let view = lib.verdict(&text).review().expect("an accepted file has a view");
-    assert!(view.contains("see [1]: src/lib.rs:9-11\n"), "{view}");
-    assert!(!view.contains("see [1]: src/lib.rs:3-13"), "{view}");
+    assert!(view.contains("moved src/lib.rs:4 fn f -> src/lib.rs:9 impl T > fn g\n"), "{view}");
+    assert!(!view.contains("see [1]"), "{view}");
 }
 
 /// The view of a change of one Rust file and of data files, each data file in a step of its own

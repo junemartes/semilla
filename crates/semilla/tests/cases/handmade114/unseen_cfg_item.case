@@ -57,8 +57,8 @@ step "The extra function takes a wider type."
     [1] rewrite { u32 } => { u64 }
         src/lib.rs:5-8 -> 5-8 fn extra
              5  #[cfg(feature = "extra")]
-        -    6  pub fn extra(x: u32) -> u32 {
-        +    6  pub fn extra(x: u64) -> u64 {
+        -    6  pub fn extra(x: «u32») -> «u32» {
+        +    6  pub fn extra(x: «u64») -> «u64» {
              7      x + 1
              8  }
 === command semilla verify

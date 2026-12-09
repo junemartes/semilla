@@ -58,8 +58,8 @@ step "The scale moves to `b`, with a factor of 9."
       moved src/lib.rs:2-5 mod a > fn scale -> src/lib.rs:4-7 mod b > fn scale
       [2] replace { 7 } => { 9 }
           src/lib.rs:3 mod a > fn scale -> src/lib.rs:5 mod b > fn scale
-          -    3  let y = x.wrapping_mul(7);
-          +    5  let y = x.wrapping_mul(9);
+          -    3  let y = x.wrapping_mul(«7»);
+          +    5  let y = x.wrapping_mul(«9»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

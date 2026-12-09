@@ -61,16 +61,16 @@ step "Put the part in a variable, and use 4 for K."
   in const K
     [1] replace { 3 } => { 4 }
         src/lib.rs:1 -> 1 const K
-        -    1  const K: u32 = 3;
-        +    1  const K: u32 = 4;
+        -    1  const K: u32 = «3»;
+        +    1  const K: u32 = «4»;
   [2] add { let s = a.wrapping_mul(K) ^ b; } before { keep(a.wrapping_mul(K) ^ b) }
       ! warning (open): the code `a.wrapping_mul(K) ^ b` at src/lib.rs:8 is 100 % similar to the code that statement 3 removes at old src/lib.rs:8
       + src/lib.rs:8 fn total
       +    8  let s = a.wrapping_mul(K) ^ b;
   [3] replace { a.wrapping_mul(K) ^ b } => { s }
       src/lib.rs:8 -> 9 fn total
-      -    8  keep(a.wrapping_mul(K) ^ b)
-      +    9  keep(s)
+      -    8  keep(«a.wrapping_mul(K) ^ b»)
+      +    9  keep(«s»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

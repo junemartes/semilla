@@ -46,19 +46,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (inline 2); lines: new 0, removed 4, changed -2 +2, moved 2, copied 0
+review: 1 files; 2 statements (inline 2); lines: new 0, removed 4, changed -2 +0, moved 2, copied 0
 flags: none
 
 contents:
 step "The parts go back into the total."
-  [1] inline fn part_a into { part_a(a, b) }  (removed 2, changed -1 +1, moved 1)
-  [2] inline fn part_b into { part_b(s, b) }  (removed 2, changed -1 +1, moved 1)
+  [1] inline fn part_a into { part_a(a, b) }  (removed 2, changed -1 +0, moved 1)
+  [2] inline fn part_b into { part_b(s, b) }  (removed 2, changed -1 +0, moved 1)
 
 step "The parts go back into the total."
   [1] inline fn part_a into { part_a(a, b) }
       src/lib.rs:2 -> 2 fn total
-      -    2  let s = part_a(a, b);
-      +    2  let s = a.wrapping_mul(3).wrapping_add(b);
+      -old 2  let s = «part_a(a, b)»;
+       new 2  let s = a.wrapping_mul(3).wrapping_add(b);
       - src/lib.rs:7-9 fn part_a
       -    7  fn part_a(a: u32, b: u32) -> u32 {
              … 1 line, moved to src/lib.rs:2-2 …
@@ -69,8 +69,8 @@ step "The parts go back into the total."
              … 1 line, moved to src/lib.rs:3-3 …
       -   13  }
       src/lib.rs:3 -> 3 fn total
-      -    3  let t = part_b(s, b);
-      +    3  let t = s.rotate_left(5) ^ b;
+      -old 3  let t = «part_b(s, b)»;
+       new 3  let t = s.rotate_left(5) ^ b;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -79,12 +79,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (inline 2); lines: new 0, removed 4, changed -2 +2, moved 2, copied 0
+  review: 1 files; 2 statements (inline 2); lines: new 0, removed 4, changed -2 +0, moved 2, copied 0
   flags: none
   contents:
   step "The parts go back into the total."
-    [1] inline fn part_a into { part_a(a, b) }  (removed 2, changed -1 +1, moved 1)
-    [2] inline fn part_b into { part_b(s, b) }  (removed 2, changed -1 +1, moved 1)
+    [1] inline fn part_a into { part_a(a, b) }  (removed 2, changed -1 +0, moved 1)
+    [2] inline fn part_b into { part_b(s, b) }  (removed 2, changed -1 +0, moved 1)
   remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

@@ -60,8 +60,8 @@ step "The test `adds` expects the word two."
 step "The test `adds` expects the word two."
   [1] replace { "one" } => { "two" }
       src/lib.rs:8 -> 8 mod tests > fn adds
-      -    8  #[should_panic(expected = "one")]
-      +    8  #[should_panic(expected = "two")]
+      -    8  #[should_panic(expected = «"one"»)]
+      +    8  #[should_panic(expected = «"two"»)]
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

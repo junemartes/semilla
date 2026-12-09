@@ -46,8 +46,8 @@ step "Raise the limit."
 step "Raise the limit."
   [1] replace { 9 } => { 10 }
       src/lib.rs:1 -> 1 const LIMIT
-      -    1  pub const LIMIT: u32 = 9;
-      +    1  pub const LIMIT: u32 = 10;
+      -    1  pub const LIMIT: u32 = «9»;
+      +    1  pub const LIMIT: u32 = «10»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
