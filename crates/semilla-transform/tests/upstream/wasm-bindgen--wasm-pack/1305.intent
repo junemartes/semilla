@@ -1,0 +1,5 @@
+step "Restore the top-level version flag by enabling Clap's version metadata for the command." {
+    file "src/lib.rs" {
+        add { #[command(version)] }
+    }
+}

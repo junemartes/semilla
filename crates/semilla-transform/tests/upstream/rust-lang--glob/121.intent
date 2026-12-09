@@ -1,0 +1,8 @@
+step "Document that MatchOptions::new enables case sensitivity while Default disables it and flag their divergence for a future major release." {
+    file "src/lib.rs" {
+        in impl { MatchOptions } {
+            doc fn new
+            add comment "// FIXME: Consider unity the behavior with `default()` in a next major release." before { pub fn new }
+        }
+    }
+}

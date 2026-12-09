@@ -1,0 +1,5 @@
+step "Save a parsed value to input history before validation so the user can recall and correct a rejected entry." {
+    file "src/prompts/input.rs" {
+        in fn interact_text_on { in arm { Ok(value) } { move { #[cfg(feature = "history")] if let Some(history) = &mut self.history { … } } to before { if let Some(ref mut validator) = self.validator { … } } } }
+    }
+}

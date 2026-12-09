@@ -1,0 +1,5 @@
+step "Reserve entry storage for the usable slots when constructing a HeaderMap with a requested capacity." {
+    file "src/header/map.rs" {
+        replace { entries: Vec::with_capacity(raw_cap) } => { entries: Vec::with_capacity(usable_capacity(raw_cap)) }
+    }
+}

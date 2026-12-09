@@ -1,0 +1,3 @@
+step "Wrap the three child parsers in a call to tuple in the example for parsing abXYZ!." {
+    file "doc/choosing_a_combinator.md" changed "| [tuple](https://docs.rs/nom/latest/nom/sequence/fn.tuple.html) | `((tag(\"ab\"), tag(\"XY\"), take(1)))` | `\"abXYZ!\"` | `Ok((\"!\", (\"ab\", \"XY\", \"Z\")))` | Chains parsers and assemble the sub results in a tuple. You can use as many child parsers as you can put elements in a tuple|\n" => "| [tuple](https://docs.rs/nom/latest/nom/sequence/fn.tuple.html) | `tuple((tag(\"ab\"), tag(\"XY\"), take(1)))` | `\"abXYZ!\"` | `Ok((\"!\", (\"ab\", \"XY\", \"Z\")))` | Chains parsers and assemble the sub results in a tuple. You can use as many child parsers as you can put elements in a tuple|\n"
+}

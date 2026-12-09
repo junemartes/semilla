@@ -1,0 +1,5 @@
+step "Point users of Display-based snapshots to assert_snapshot in the crate's macro guide." {
+    file "insta/src/lib.rs" {
+        doc file "insta/src/lib.rs"
+    }
+}

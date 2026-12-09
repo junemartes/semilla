@@ -1,0 +1,8 @@
+step "List logforth among the logger implementations in the crate documentation." {
+    file "src/lib.rs" {
+        add { //!     * [logforth]
+ }
+        add { //! [logforth]: https://docs.rs/logforth/*/logforth/
+ }
+    }
+}

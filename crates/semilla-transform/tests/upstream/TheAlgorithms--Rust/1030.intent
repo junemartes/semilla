@@ -1,0 +1,8 @@
+step "Return a 20-byte SHA-1 digest and check it against known vectors including one million copies of the byte for a." {
+    file "DIRECTORY.md" changed "    * [Salsa](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/salsa.rs)\n    * [SHA-2](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/sha2.rs)\n" => "    * [Salsa](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/salsa.rs)\n    * [SHA-1](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/sha1.rs)\n    * [SHA-2](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/sha2.rs)\n"
+    file "src/ciphers/mod.rs" {
+        add { mod sha1; }
+        add { pub use self::sha1::sha1; }
+    }
+    add file "src/ciphers/sha1.rs"
+}

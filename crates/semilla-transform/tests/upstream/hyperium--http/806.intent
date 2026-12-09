@@ -1,0 +1,5 @@
+step "Accumulate the FNV hash with XOR assignment while retaining the conversion of each byte to u64." {
+    file "src/header/map.rs" {
+        replace { hash = hash ^ (b as u64); } => { hash ^= b as u64; }
+    }
+}

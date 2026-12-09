@@ -1,0 +1,3 @@
+step "Remove the repeated verb in AllowStdIo's description of adapting standard readers and writers to asynchronous interfaces." {
+    file "futures-util/src/io/allow_std.rs" { doc struct AllowStdIo }
+}

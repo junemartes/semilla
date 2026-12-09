@@ -1,0 +1,5 @@
+step "Include the snippets directory in the npm package file list when it exists in the output directory." {
+    file "src/manifest/mod.rs" {
+        add { if out_dir.join("snippets").is_dir() { files.push("snippets".to_owned()); } }
+    }
+}

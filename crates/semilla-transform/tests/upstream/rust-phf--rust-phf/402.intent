@@ -1,0 +1,7 @@
+step "Reset the generator's displacement and mapping buffers in place with their respective fill values." {
+    file "phf_generator/src/lib.rs" {
+        replace { self.disps.iter_mut().for_each(|d| *d = (0, 0)) } => { self.disps.fill((0, 0)) }
+        replace { self.map.iter_mut().for_each(|m| *m = None) } => { self.map.fill(None) }
+        replace { self.try_map.iter_mut().for_each(|m| *m = 0) } => { self.try_map.fill(0) }
+    }
+}

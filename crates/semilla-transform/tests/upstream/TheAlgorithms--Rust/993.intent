@@ -1,0 +1,8 @@
+step "Choose the most frequent label among the k nearest samples by Euclidean distance and return None when k is zero or exceeds the training set size." {
+    file "DIRECTORY.md" changed "    * [K-Means](https://github.com/TheAlgorithms/Rust/blob/master/src/machine_learning/k_means.rs)\n    * [Linear Regression](https://github.com/TheAlgorithms/Rust/blob/master/src/machine_learning/linear_regression.rs)\n" => "    * [K-Means](https://github.com/TheAlgorithms/Rust/blob/master/src/machine_learning/k_means.rs)\n    * [K-Nearest Neighbors](https://github.com/TheAlgorithms/Rust/blob/master/src/machine_learning/k_nearest_neighbors.rs)\n    * [Linear Regression](https://github.com/TheAlgorithms/Rust/blob/master/src/machine_learning/linear_regression.rs)\n"
+    add file "src/machine_learning/k_nearest_neighbors.rs"
+    file "src/machine_learning/mod.rs" {
+        add { mod k_nearest_neighbors; }
+        add { pub use self::k_nearest_neighbors::k_nearest_neighbors; }
+    }
+}

@@ -1,0 +1,5 @@
+step "Remove the unused inner label from the HeaderMap extension loop." {
+    file "src/header/map.rs" {
+        remove { 'inner: }
+    }
+}

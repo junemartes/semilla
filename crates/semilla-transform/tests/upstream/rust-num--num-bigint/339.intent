@@ -1,0 +1,8 @@
+step "Document that a signed GCD can be zero and remove the strict positivity claim for unsigned GCD." {
+file "src/bigint.rs" {
+  doc fn gcd
+}
+file "src/biguint.rs" {
+  doc fn gcd
+}
+}

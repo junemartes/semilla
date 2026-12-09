@@ -1,0 +1,5 @@
+step "Require embedded I/O error types to implement the standard core Error trait as well as Debug." {
+    file "embedded-io/src/lib.rs" {
+        replace { trait Error: fmt::Debug } => { trait Error: fmt::Debug + core::error::Error }
+    }
+}

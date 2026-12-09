@@ -1,0 +1,3 @@
+step "Activate regex-automata through the lexer feature without exposing an implicit dependency feature." {
+    file "lalrpop-util/Cargo.toml" changed key "features.lexer"
+}

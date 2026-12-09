@@ -1,0 +1,8 @@
+step "Expose mutable access through uniquely borrowed Mutex and RwLock values, wrapping the inner mutable reference in Ok and panicking on an underlying poison error." {
+    file "src/sync/mutex.rs" {
+        add fn get_mut
+    }
+    file "src/sync/rwlock.rs" {
+        add fn get_mut
+    }
+}

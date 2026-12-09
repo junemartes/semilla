@@ -1,0 +1,8 @@
+step "Return the narrowest inclusive range covering all sorted lists, keeping the first equally narrow range and returning None for absent or empty lists." {
+    file "DIRECTORY.md" changed "    * [Minimum Coin Change](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/minimum_coin_changes.rs)\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\n" => "    * [Minimum Coin Change](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/minimum_coin_changes.rs)\n    * [Smallest Range](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/smallest_range.rs)\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\n"
+    file "src/greedy/mod.rs" {
+        add { mod smallest_range; }
+        add { pub use self::smallest_range::smallest_range; }
+    }
+    add file "src/greedy/smallest_range.rs"
+}

@@ -1,0 +1,5 @@
+step "Explain that callers must allow for future ParseError variants when matching the non-exhaustive enum." {
+    file "url/src/parser.rs" {
+        text "discouraged with an unused variant." => "forbidden."
+    }
+}

@@ -1,0 +1,5 @@
+step "Correct the operator module description of constructing graphs from existing graphs." {
+    file "src/operator.rs" {
+        text "from existings ones" => "from existing ones"
+    }
+}

@@ -1,0 +1,5 @@
+step "Expose the current progress bar tab width by reading its state." {
+    file "src/progress_bar.rs" {
+        add fn tab_width
+    }
+}

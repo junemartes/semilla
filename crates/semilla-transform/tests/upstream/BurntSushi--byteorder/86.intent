@@ -1,0 +1,10 @@
+step "Label the signed integer examples in the signed 16-, 32-, and 64-bit little-endian readers and writers with their actual types." {
+    file "src/lib.rs" {
+        doc fn read_i16
+        doc fn read_i32
+        doc fn read_i64
+        doc fn write_i16
+        doc fn write_i32
+        doc fn write_i64
+    }
+}

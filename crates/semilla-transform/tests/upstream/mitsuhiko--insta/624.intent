@@ -1,0 +1,5 @@
+step "Test that an inline snapshot with an explicit debug expression matches the expected string." {
+    file "insta/tests/test_inline.rs" {
+        add fn test_inline_debug_expr
+    }
+}

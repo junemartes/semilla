@@ -1,0 +1,5 @@
+step "Point duty-cycle callers at max_duty_cycle to look up the largest allowed value." {
+    file "embedded-hal/src/pwm.rs" {
+        in trait SetDutyCycle { doc fn set_duty_cycle }
+    }
+}

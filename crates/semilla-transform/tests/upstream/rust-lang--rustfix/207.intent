@@ -1,0 +1,5 @@
+step "Expose DiagnosticSpan::is_primary so downstream tools can distinguish the diagnostic's primary span." {
+    file "src/diagnostics.rs" {
+        replace { is_primary: bool } => { pub is_primary: bool }
+    }
+}

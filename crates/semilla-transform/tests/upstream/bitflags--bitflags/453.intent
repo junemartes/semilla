@@ -1,0 +1,5 @@
+step "Show that bitflags_match checks exact flag equality in arm order, including when both A and B are set and the only named arm is A." {
+    file "src/lib.rs" {
+        doc macro bitflags_match
+    }
+}

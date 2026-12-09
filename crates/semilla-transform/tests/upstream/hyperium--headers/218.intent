@@ -1,0 +1,5 @@
+step "Remove the repeated word in the Warning header description." {
+    file "src/disabled/warning.rs" {
+        text "can be be used" => "can be used"
+    }
+}

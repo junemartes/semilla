@@ -103,6 +103,24 @@ fn a_parse_error_in_code_moved_from_a_different_file_blames_its_statement() {
 }
 
 #[test]
+fn a_documented_macro_entry_needs_its_docs_and_position() {
+    let old = "codes! {\n    /// A.\n    (1, A);\n    /// B.\n    (3, B);\n}\nfn after() {}\n";
+    let new = "codes! {\n    /// A.\n    (1, A);\n    /// C.\n    (2, C);\n    /// B.\n    (3, B);\n}\nfn after() {}\n";
+    Case {
+        old,
+        new,
+        intent: "add { (2, C); }",
+    }
+    .not_equal("give it with");
+    Case {
+        old,
+        new,
+        intent: "add { /// C.\n (2, C); } before { /// B.\n (3, B); }",
+    }
+    .equal();
+}
+
+#[test]
 fn an_added_node_under_the_end_comment_of_the_element_before_takes_no_copy_of_it() {
     let old = "fn f() {\n    a(); // C\n    b();\n}\n";
     let new = "fn f() {\n    a();\n    // C\n    x();\n    b();\n}\n";

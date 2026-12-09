@@ -1,0 +1,5 @@
+step "Clarify that the current Buf chunk can be shorter than the total bytes remaining when storage is segmented." {
+    file "src/buf/buf_impl.rs" {
+        in trait Buf { doc fn chunk }
+    }
+}

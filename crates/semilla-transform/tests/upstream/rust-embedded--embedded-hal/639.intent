@@ -1,0 +1,3 @@
+step "State the Rust 1.81 minimum supported by embedded-can in its installation documentation." {
+    file "embedded-can/README.md" changed "stable Rust 1.60" => "stable Rust 1.81"
+}

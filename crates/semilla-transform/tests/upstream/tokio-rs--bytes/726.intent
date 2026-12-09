@@ -1,0 +1,5 @@
+step "Advance an entire BytesMut through the ordinary advance path so consuming the last bytes no longer resets the buffer for capacity reuse." {
+    file "src/bytes_mut.rs" {
+        remove { if cnt == self.remaining() { … } }
+    }
+}

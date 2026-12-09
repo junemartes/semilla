@@ -1,0 +1,5 @@
+step "Make the a key clear every checked item if all are selected and check all items otherwise." {
+    file "src/prompts/multi_select.rs" {
+        add { Key::Char('a') => { … } }
+    }
+}

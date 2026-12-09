@@ -1,0 +1,3 @@
+step "Compile the C++ smoke-test crate using Rust's 2021 edition." {
+    file "crates/cpp_smoke_test/Cargo.toml" changed "authors = [\"Nick Fitzgerald <fitzgen@gmail.com>\"]\nbuild = \"build.rs\"\n" => "authors = [\"Nick Fitzgerald <fitzgen@gmail.com>\"]\nedition = \"2021\"\nbuild = \"build.rs\"\n"
+}

@@ -1,0 +1,5 @@
+step "Skip the debug assertion that checks integer casts when building compiler-builtins so the cast does not require the assertion's support code." {
+    file "src/math/support/int_traits.rs" {
+        in macro cast_into { add { #[cfg(not(feature = "compiler-builtins"))] } before { debug_assert!(<$$into>::try_from(self).is_ok(), "failed cast from {self}"); } }
+    }
+}

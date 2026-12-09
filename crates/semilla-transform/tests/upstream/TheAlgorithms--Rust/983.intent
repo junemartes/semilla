@@ -1,0 +1,8 @@
+step "Count differing bits between two u64 values or mismatched paired characters between strings, requiring equal byte lengths for the string operation." {
+    file "DIRECTORY.md" changed "    * [Counting Bits](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/counting_bits.rs)\n    * [Highest Set Bit](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/highest_set_bit.rs)\n" => "    * [Counting Bits](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/counting_bits.rs)\n    * [Hamming Distance](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/hamming_distance.rs)\n    * [Highest Set Bit](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/highest_set_bit.rs)\n"
+    add file "src/bit_manipulation/hamming_distance.rs"
+    file "src/bit_manipulation/mod.rs" {
+        add { mod hamming_distance; }
+        add { pub use self::hamming_distance::{hamming_distance, hamming_distance_str}; }
+    }
+}

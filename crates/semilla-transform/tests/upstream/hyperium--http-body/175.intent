@@ -1,0 +1,5 @@
+step "Enable doc_cfg on docs.rs builds of the body utilities." {
+    file "http-body-util/src/lib.rs" {
+        replace { doc_auto_cfg } => { doc_cfg }
+    }
+}

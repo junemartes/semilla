@@ -1,0 +1,11 @@
+step "Identify which progress template keys use each duration, byte, count or rate formatter and link to template configuration." {
+    file "src/format.rs" {
+        doc struct FormattedDuration
+        doc struct HumanDuration
+        doc struct HumanBytes
+        doc struct DecimalBytes
+        doc struct BinaryBytes
+        doc struct HumanCount
+        doc struct HumanFloatCount
+    }
+}

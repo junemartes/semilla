@@ -1,0 +1,5 @@
+step "Warn callers that the internals module can break compatibility between minor releases." {
+    file "insta/src/lib.rs" {
+        doc mod internals
+    }
+}

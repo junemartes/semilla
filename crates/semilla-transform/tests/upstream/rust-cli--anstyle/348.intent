@@ -1,0 +1,6 @@
+step "Recognize Konsole progress support when its numeric version is at least 260400, leaving absent or invalid versions to the other checks." {
+    file "crates/anstyle-progress/src/query.rs" {
+        add { let konsole = …; }
+        add { if konsole { … } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Skip the adaptive header-map hashing test under Miri because its brute-force search is slow." {
+    file "src/header/map.rs" {
+        add { #[cfg_attr(miri, ignore = "brute-force collision search is too slow under Miri")] }
+    }
+}

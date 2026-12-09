@@ -1,0 +1,3 @@
+step "Switch the Miri job from raw-pointer tagging to strict provenance checking." {
+    file ".github/workflows/ci.yml" changed "      MIRIFLAGS: -Zmiri-tag-raw-pointers\n" => "      MIRIFLAGS: -Zmiri-strict-provenance\n"
+}

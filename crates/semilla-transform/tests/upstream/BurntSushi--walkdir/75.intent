@@ -1,0 +1,6 @@
+step "Explain that filtering hidden entries avoids descending into hidden directories in the Unix traversal example." {
+    file "src/lib.rs" {
+        text "# Example: skip hidden files and directories efficiently on unix" => "# Example: skip hidden files and directories on unix"
+        text "and directories efficiently:" => "and directories efficiently (i.e. without recursing into hidden directories):"
+    }
+}

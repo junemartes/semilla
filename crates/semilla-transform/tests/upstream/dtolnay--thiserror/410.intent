@@ -1,0 +1,12 @@
+step "Run tests without default features in CI and gate the tests that require std." {
+    file ".github/workflows/ci.yml" changed "        if: matrix.rust != '1.70.0'\n      - uses: actions/upload-artifact@v4\n" => "        if: matrix.rust != '1.70.0'\n      - run: cargo test --no-default-features\n      - uses: actions/upload-artifact@v4\n"
+    file "tests/test_backtrace.rs" {
+        add { #![cfg(feature = "std")] }
+    }
+    file "tests/test_expr.rs" {
+        add { #[cfg(feature = "std")] }
+    }
+    file "tests/test_option.rs" {
+        add { #![cfg(feature = "std")] }
+    }
+}

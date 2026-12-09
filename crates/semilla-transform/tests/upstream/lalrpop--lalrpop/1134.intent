@@ -1,0 +1,4 @@
+step "Move lalrpop to itertools 0.15 and record the resolved version in the workspace lockfile." {
+    file "Cargo.lock" changed
+    file "lalrpop/Cargo.toml" changed key "dependencies.itertools.version"
+}

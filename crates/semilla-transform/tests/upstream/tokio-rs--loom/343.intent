@@ -1,0 +1,3 @@
+step "Keep tracing’s std support while disabling default features so Loom does not pull in the attribute macros." {
+    file "Cargo.toml" changed key "dependencies.tracing"
+}

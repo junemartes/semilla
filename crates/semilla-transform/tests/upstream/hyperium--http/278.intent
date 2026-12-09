@@ -1,0 +1,6 @@
+step "Re-export the mutable header entry and value iterator types so consumers can name both." {
+    file "src/header/mod.rs" {
+        add { IterMut }
+        add { ValuesMut }
+    }
+}

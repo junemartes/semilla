@@ -1,0 +1,3 @@
+step "Add an example that reads rustc JSON suggestions and a source file, applies the suggestions, and prints the fixed source." {
+    add file "examples/fix-json.rs"
+}

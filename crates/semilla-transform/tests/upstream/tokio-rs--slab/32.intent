@@ -1,0 +1,3 @@
+step "List slab under memory management so readers can discover it by category." {
+    file "Cargo.toml" changed "keywords = [\"slab\", \"allocator\"]" => "keywords = [\"slab\", \"allocator\"]\ncategories = [\"memory-management\"]"
+}

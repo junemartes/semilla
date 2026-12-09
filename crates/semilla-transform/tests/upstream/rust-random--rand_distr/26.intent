@@ -1,0 +1,3 @@
+step "Pin the distribution tests to spfunc 0.1.0 to keep their existing dependency setup." {
+    file "distr_test/Cargo.toml" changed key "dev-dependencies.spfunc"
+}

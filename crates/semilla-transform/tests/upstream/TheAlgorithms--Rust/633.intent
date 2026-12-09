@@ -1,0 +1,8 @@
+step "Expose the interquartile range as the difference between the medians of the upper and lower halves of sorted samples, excluding the middle element for odd lengths." {
+    file "DIRECTORY.md" changed
+    add file "src/math/interquartile_range.rs"
+    file "src/math/mod.rs" {
+        add { mod interquartile_range; }
+        add { pub use self::interquartile_range::interquartile_range; }
+    }
+}

@@ -1,0 +1,8 @@
+step "Link the deallocator to both Loom allocation functions and the mock thread handle to the standard unpark method." {
+    file "src/alloc.rs" {
+        doc fn dealloc
+    }
+    file "src/thread.rs" {
+        doc fn unpark
+    }
+}

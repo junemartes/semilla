@@ -1,0 +1,5 @@
+step "Let callers copy, clone, compare and hash the log destination." {
+    file "src/lib.rs" {
+        replace { #[derive(Debug)] pub enum Target } => { #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)] pub enum Target }
+    }
+}

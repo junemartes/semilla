@@ -1,0 +1,3 @@
+step "Use syn 3 in the parser generator." {
+    file "generator/Cargo.toml" changed key "dependencies.syn"
+}

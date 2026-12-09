@@ -1,0 +1,5 @@
+step "Return the masked hash directly from the slot calculation." {
+    file "src/header/map.rs" {
+        replace { (hash.0 & mask) } => { hash.0 & mask }
+    }
+}

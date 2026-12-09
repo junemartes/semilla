@@ -1,0 +1,8 @@
+step "Classify a point with Gaussian naive Bayes using class priors and per-feature means and variances, returning None for empty or dimensionally inconsistent input." {
+    file "DIRECTORY.md" changed "    * [Logistic Regression](https://github.com/TheAlgorithms/Rust/blob/master/src/machine_learning/logistic_regression.rs)\n    * Loss Function\n" => "    * [Logistic Regression](https://github.com/TheAlgorithms/Rust/blob/master/src/machine_learning/logistic_regression.rs)\n    * [Naive Bayes](https://github.com/TheAlgorithms/Rust/blob/master/src/machine_learning/naive_bayes.rs)\n    * Loss Function\n"
+    file "src/machine_learning/mod.rs" {
+        add { mod naive_bayes; }
+        add { pub use self::naive_bayes::naive_bayes; }
+    }
+    add file "src/machine_learning/naive_bayes.rs"
+}

@@ -1,0 +1,5 @@
+step "Link the span-event configuration type to the SubscriberBuilder method that accepts it." {
+    file "tracing-subscriber/src/fmt/format/mod.rs" {
+        doc struct FmtSpan
+    }
+}

@@ -1,0 +1,5 @@
+step "Mark the six formatting-style logging macros so Clippy recognizes and checks their format arguments." {
+    file "src/macros.rs" {
+        add { #[clippy::format_args] }
+    }
+}

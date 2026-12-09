@@ -1,0 +1,5 @@
+step "Remove the obsolete promise to rename the URI authority accessor in the next release." {
+    file "src/uri/mod.rs" {
+        doc fn authority
+    }
+}

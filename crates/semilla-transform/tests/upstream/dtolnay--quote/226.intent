@@ -1,0 +1,6 @@
+step "Resolve format! through quote's own runtime re-export so a caller's macro of the same name cannot intercept identifier formatting." {
+    file "src/format.rs" {
+        replace { $$crate::__private::mk_ident(&format!($..args), $$span) } => { $$crate::__private::mk_ident(&$$crate::__private::format!($..args), $$span,) }
+    }
+    file "src/runtime.rs" { add { pub use std::format; } }
+}

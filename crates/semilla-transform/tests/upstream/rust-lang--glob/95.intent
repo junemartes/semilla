@@ -1,0 +1,3 @@
+step "Enable triagebot's assignment commands for the glob repository." {
+    add file "triagebot.toml"
+}

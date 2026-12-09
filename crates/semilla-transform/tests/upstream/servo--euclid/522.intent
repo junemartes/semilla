@@ -1,0 +1,3 @@
+step "Trigger the CI workflow on pushes to main after the default branch rename." {
+    file ".github/workflows/main.yml" changed "    branches: [master]\n" => "    branches: [main]\n"
+}

@@ -1,0 +1,8 @@
+step "Encode bytes as uppercase hexadecimal and reject odd-length input, lowercase letters, and nonhex characters when decoding." {
+    file "DIRECTORY.md" changed "    * [Baconian Cipher](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/baconian_cipher.rs)\n    * [Base64](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/base64.rs)\n" => "    * [Baconian Cipher](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/baconian_cipher.rs)\n    * [Base16](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/base16.rs)\n    * [Base64](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/base64.rs)\n"
+    add file "src/ciphers/base16.rs"
+    file "src/ciphers/mod.rs" {
+        add { mod base16; }
+        add { pub use self::base16::{base16_decode, base16_encode}; }
+    }
+}

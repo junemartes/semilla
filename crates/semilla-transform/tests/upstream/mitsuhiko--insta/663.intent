@@ -1,0 +1,5 @@
+step "Include hidden files when recording the functional tests' current workspace tree." {
+    file "cargo-insta/tests/functional/main.rs" {
+        replace { WalkBuilder::new(workspace_dir) } => { WalkBuilder::new(workspace_dir).hidden(false) }
+    }
+}

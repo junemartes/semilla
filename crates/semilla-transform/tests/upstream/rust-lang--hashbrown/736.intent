@@ -1,0 +1,6 @@
+step "Advance the probe stride and position with wrapping arithmetic before applying the bucket mask so overflow checks do not panic." {
+    file "src/raw.rs" { in fn move_next {
+        replace { self.stride += Group::WIDTH; } => { self.stride = self.stride.wrapping_add(Group::WIDTH); }
+        replace { self.pos += self.stride; self.pos &= bucket_mask; } => { self.pos = self.pos.wrapping_add(self.stride) & bucket_mask; }
+    } }
+}

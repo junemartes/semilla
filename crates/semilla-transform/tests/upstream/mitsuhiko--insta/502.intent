@@ -1,0 +1,5 @@
+step "Use the primitive i64 directly in the vendored YAML parser by removing the obsolete module import." {
+    file "insta/src/content/yaml/vendored/yaml.rs" {
+        remove { use std::i64; }
+    }
+}

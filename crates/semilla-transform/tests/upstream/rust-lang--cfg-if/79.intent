@@ -1,0 +1,4 @@
+step "Allow the intentionally unknown cfg names in the library tests and the cross-crate macro test." {
+    file "src/lib.rs" { add { #![cfg_attr(test, allow(unexpected_cfgs))] } }
+    file "tests/xcrate.rs" { add { #![allow(unexpected_cfgs)] } }
+}

@@ -1,0 +1,5 @@
+step "Identify unit_z as the unit vector along the z axis." {
+    file "src/vector.rs" {
+        doc fn unit_z in impl { Vector3<S> }
+    }
+}

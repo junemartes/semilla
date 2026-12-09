@@ -1,0 +1,4 @@
+step "Check out the repository with version 4 of the checkout action in both check and WebAssembly workflows." {
+    file ".github/workflows/check.yml" changed "        uses: actions/checkout@v3\n" => "        uses: actions/checkout@v4\n"
+    file ".github/workflows/wasm.yml" changed "      - uses: actions/checkout@v3\n" => "      - uses: actions/checkout@v4\n"
+}

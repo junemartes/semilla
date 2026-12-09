@@ -1,0 +1,6 @@
+step "Implement LowerBounded for BigUint with zero as the minimum representable value." {
+    file "src/biguint.rs" {
+        add { use num_traits::bounds::LowerBounded; }
+        add impl { LowerBounded for BigUint }
+    }
+}

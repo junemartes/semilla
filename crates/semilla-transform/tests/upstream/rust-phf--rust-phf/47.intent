@@ -1,0 +1,5 @@
+step "Print generator statistics when the stats feature is enabled and reading PHF_STATS succeeds." {
+    file "phf_macros/src/util.rs" {
+        replace { env::var("PHF_STATS").is_some() } => { env::var("PHF_STATS").is_ok() }
+    }
+}

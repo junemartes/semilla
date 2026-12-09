@@ -1,0 +1,7 @@
+step "Encrypt or decrypt ASCII letters with a repeating decimal key, preserving case and skipping other characters without advancing the key, and reject empty or nondigit keys." {
+    add file "src/ciphers/gronsfeld.rs"
+    file "src/ciphers/mod.rs" {
+        add { mod gronsfeld; }
+        add { pub use self::gronsfeld::{gronsfeld_decrypt, gronsfeld_encrypt}; }
+    }
+}

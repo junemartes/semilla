@@ -1,0 +1,6 @@
+step "Mark the Zero and One identity laws as plain text so rustdoc does not treat them as Rust examples." {
+file "src/identities.rs" {
+  doc trait Zero
+  doc trait One
+}
+}

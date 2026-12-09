@@ -1,0 +1,4 @@
+step "Pin logos and its derive and codegen crates to 0.14.2 for the lexer tutorial and update its dependency record." {
+    file "Cargo.lock" changed " \"logos\",\n]\n" => " \"logos\",\n \"logos-codegen\",\n \"logos-derive\",\n]\n"
+    file "doc/lexer/Cargo.toml" changed "logos = \"0.14.0\"\n" => "logos = \"=0.14.2\"\nlogos-derive = \"=0.14.2\"\nlogos-codegen = \"=0.14.2\"\n"
+}

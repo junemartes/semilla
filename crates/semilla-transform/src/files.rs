@@ -53,27 +53,33 @@ impl Files {
     }
 
     fn walk(&mut self, root: &Path, dir: &Path) -> std::io::Result<()> {
-        std::fs::read_dir(dir)?.try_for_each(|entry| self.visit(root, &entry?.path()))
+        std::fs::read_dir(dir)?.try_for_each(|entry| self.visit(root, &entry?))
     }
 
-    fn visit(&mut self, root: &Path, path: &Path) -> std::io::Result<()> {
+    fn visit(&mut self, root: &Path, entry: &std::fs::DirEntry) -> std::io::Result<()> {
+        let path = entry.path();
         let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-        if path.is_dir() {
+        if entry.file_type()?.is_dir() {
             return if matches!(name, ".git" | "target") {
                 Ok(())
             } else {
-                self.walk(root, path)
+                self.walk(root, &path)
             };
         }
         // A path is in its canonical form: the form of a one-line place of an output, which an
         // intent file writes with the escapes of a string.
-        let relative = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/").line();
-        let bytes = std::fs::read(path)?;
+        let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/").line();
+        let mode = crate::modes::Mode::of(&path)?;
+        let bytes = if matches!(mode, Some(crate::modes::Mode::Link(_))) {
+            Vec::new()
+        } else {
+            std::fs::read(&path)?
+        };
         let text = String::from_utf8(bytes).unwrap_or_else(|error| {
             self.non_utf8.insert(relative.clone());
             String::from_utf8_lossy(error.as_bytes()).into_owned()
         });
-        if let Some(mode) = crate::modes::Mode::of(path)? {
+        if let Some(mode) = mode {
             self.modes.insert(relative.clone(), mode);
         }
         self.texts.insert(relative, text);

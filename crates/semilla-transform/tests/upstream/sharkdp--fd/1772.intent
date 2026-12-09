@@ -1,0 +1,5 @@
+step "Make the borrowed output lifetime explicit in both platform implementations of osstr_to_bytes." {
+    file "src/filesystem.rs" {
+        rewrite { -> Cow<[u8]> } => { -> Cow<'_, [u8]> }
+    }
+}

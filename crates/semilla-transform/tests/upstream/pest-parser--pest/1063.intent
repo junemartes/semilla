@@ -1,0 +1,3 @@
+step "Build the release debugger with Rust 1.74 to satisfy its clap dependency." {
+    file ".github/workflows/release.yml" changed "        uses: dtolnay/rust-toolchain@1.70.0 # needed for pest_debugger (clap_builder v4.4.1 requires it)\n" => "        uses: dtolnay/rust-toolchain@1.74.0 # needed for pest_debugger (clap requires it)\n"
+}

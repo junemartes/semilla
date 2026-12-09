@@ -1,0 +1,7 @@
+step "Mark Identifier as safe to send and share across threads and check the resulting Send and Sync bounds on public semver types." {
+    file "src/identifier.rs" {
+        add { unsafe impl Send for Identifier {} }
+        add { unsafe impl Sync for Identifier {} }
+    }
+    add file "tests/test_autotrait.rs"
+}

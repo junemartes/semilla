@@ -1,0 +1,3 @@
+step "Skip the long b07_vienna_test in the Miri job." {
+    file ".github/workflows/ci.yml" changed
+}

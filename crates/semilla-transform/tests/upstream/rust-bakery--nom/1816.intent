@@ -1,0 +1,3 @@
+step "Add nom-language/LICENSE as a symbolic link to the repository license." {
+    add file "nom-language/LICENSE"
+}

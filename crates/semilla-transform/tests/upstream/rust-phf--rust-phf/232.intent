@@ -1,0 +1,5 @@
+step "Emit the core path for transmute when formatting uncased string constants so generated code works without std." {
+    file "phf_shared/src/lib.rs" {
+        text "::std::mem::transmute" => "::core::mem::transmute"
+    }
+}

@@ -1,0 +1,5 @@
+step "Stop scanning the buffer list for remaining bytes as soon as any component has data." {
+    file "http-body-util/src/util.rs" {
+        add fn has_remaining
+    }
+}

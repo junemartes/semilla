@@ -1,0 +1,4 @@
+step "Configure subtree synchronization at library/hashbrown and record the initial Rust repository revision." {
+    add file "josh-sync.toml"
+    add file "rust-version"
+}

@@ -1,0 +1,5 @@
+step "Show callers how to count bytes written by write_fmt into a mutable slice by subtracting its remaining length." {
+    file "embedded-io/src/lib.rs" {
+        in trait Write { doc fn write_fmt }
+    }
+}

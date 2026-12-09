@@ -1,0 +1,5 @@
+step "Trim leading carriage returns and newlines from snapshot contents with a character pattern." {
+    file "insta/src/snapshot.rs" {
+        replace { |x| x == '\r' || x == '\n' } => { ['\r', '\n'] }
+    }
+}

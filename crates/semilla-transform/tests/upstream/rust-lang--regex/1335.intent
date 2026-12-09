@@ -1,0 +1,3 @@
+step "Match nested TOML test data in Cargo's include list so the workspace packages ship those fixtures." {
+    file "Cargo.toml" changed "  \"testdata/**.toml\",\n" => "  \"testdata/**/*.toml\",\n"
+}

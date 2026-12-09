@@ -1,0 +1,3 @@
+step "Run push and pull-request CI for the renamed main branch." {
+    file ".github/workflows/ci.yml" changed "    branches: [ master ]\n  pull_request:\n    branches: [ master ]\n" => "    branches: [ main ]\n  pull_request:\n    branches: [ main ]\n"
+}

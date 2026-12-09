@@ -1,0 +1,5 @@
+step "Skip local and Git packages when checking for yanked registry releases with matching names and versions." {
+    file "src/advisories.rs" {
+        add { if package.source.as_ref().map_or(true, |s| !s.is_registry()) { continue; } }
+    }
+}

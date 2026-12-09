@@ -1,0 +1,3 @@
+step "Add Cargo search keywords for semantic version comparison and classify semver under development tools and parsing." {
+    file "Cargo.toml" changed "readme = \"README.md\"\n\n" => "readme = \"README.md\"\nkeywords = [\"version\", \"semantic\", \"compare\"]\ncategories = [\"development-tools\", \"parsing\"]\n\n"
+}

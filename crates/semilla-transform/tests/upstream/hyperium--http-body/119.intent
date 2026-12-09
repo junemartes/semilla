@@ -1,0 +1,5 @@
+step "Use the primitive u64 for size bounds by dropping the deprecated standard-library module import." {
+    file "http-body/src/size_hint.rs" {
+        remove { use std::u64; }
+    }
+}

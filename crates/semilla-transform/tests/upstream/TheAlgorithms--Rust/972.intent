@@ -1,0 +1,8 @@
+step "Count trailing zero bits in nonzero u64 values by either method and return zero for zero in both implementations." {
+    file "DIRECTORY.md" changed "    * [Swap Odd and Even Bits](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/swap_odd_even_bits.rs)\n    * [Two's Complement](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/twos_complement.rs)\n" => "    * [Swap Odd and Even Bits](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/swap_odd_even_bits.rs)\n    * [Trailing Zeros](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/binary_count_trailing_zeros.rs)\n    * [Two's Complement](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/twos_complement.rs)\n"
+    add file "src/bit_manipulation/binary_count_trailing_zeros.rs"
+    file "src/bit_manipulation/mod.rs" {
+        add { mod binary_count_trailing_zeros; }
+        add { pub use self::binary_count_trailing_zeros::binary_count_trailing_zeros; }
+    }
+}

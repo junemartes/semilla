@@ -1217,8 +1217,8 @@ Worse, or lost:
   `rewrite { use std::collections::{$m, BTreeSet}; } => { use std::collections::$m; }` gives
   `moved … use-leaf BTreeMap -> … BTreeMap by 1`, and a `replace` the same.
 - **The mode of a file** (`modes.rs`). A file is a plain file, an executable file, or a link
-  with its target. The loader reads the mode from the folder on disk (the executable bit; a
-  link that is no folder, with its target; a link to a folder is read as a folder). The result
+  with its target. The loader reads the executable bit and the target of each symbolic link.
+  The target path belongs to the link mode, so changing a linked file changes only its own entry. The result
   tree has the mode of each old file; `file "P" mode` gives P the mode of the new tree and is
   false when the mode does not change; `add file` takes a new file with its mode; `remove file`
   and a file move take the mode with the file. A file whose mode differs in the result and in

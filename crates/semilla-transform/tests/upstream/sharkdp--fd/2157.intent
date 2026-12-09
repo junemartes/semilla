@@ -1,0 +1,5 @@
+step "End the list of ignore-file sources with a period in the no-ignore help text." {
+    file "src/cli.rs" {
+        text "or the global ignore file," => "or the global ignore file."
+    }
+}

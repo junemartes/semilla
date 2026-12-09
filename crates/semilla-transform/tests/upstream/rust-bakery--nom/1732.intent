@@ -1,0 +1,5 @@
+step "Fix the possessive spelling in the default error type’s documentation." {
+    file "src/error.rs" {
+        text "the error' location" => "the error's location"
+    }
+}

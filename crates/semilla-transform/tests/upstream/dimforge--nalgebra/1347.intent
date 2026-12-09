@@ -1,0 +1,5 @@
+step "Describe the component comparison as less than or equal to match the operation." {
+    file "nalgebra-glm/src/vector_relational.rs" {
+        doc fn less_than_equal
+    }
+}

@@ -1,0 +1,5 @@
+step "Document average constant-time complexity for looking up a key's index." {
+    file "src/map.rs" {
+        doc fn get_index_of
+    }
+}

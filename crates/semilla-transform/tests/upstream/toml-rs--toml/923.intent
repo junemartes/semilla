@@ -1,0 +1,5 @@
+step "Cap debug indentation depth at twenty to prevent deep parser traces from exceeding the output padding." {
+    file "crates/toml_parse/src/debug.rs" {
+        replace { DEBUG_DEPTH.depth() } => { DEBUG_DEPTH.depth().min(20) }
+    }
+}

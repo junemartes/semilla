@@ -1,0 +1,7 @@
+step "Attach the README to a test item using include_str! so rustdoc runs its examples without doc-comment or its nightly gate." {
+    file "Cargo.toml" changed "doc-comment = \"0.3.1\"\n" => ""
+    file "src/lib.rs" {
+        replace { cfg(feature = "nightly") } => { doc = include_str!("../README.md") }
+        replace { doc_comment::doctest!("../README.md"); } => { pub struct ReadmeDoctests; }
+    }
+}

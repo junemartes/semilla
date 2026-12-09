@@ -1,0 +1,3 @@
+step "Give the fuzzing workflow read access to repository contents and packages." {
+    file ".github/workflows/cifuzz.yml" changed "on: [pull_request]\njobs:\n" => "on: [pull_request]\npermissions:\n  contents: read\n  packages: read\njobs:\n"
+}

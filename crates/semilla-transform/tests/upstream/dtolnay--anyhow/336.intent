@@ -1,0 +1,5 @@
+step "Drop the build script's crate-wide exemption for the option_if_let_else Clippy lint." {
+    file "build.rs" {
+        remove { #![allow(clippy::option_if_let_else)] }
+    }
+}

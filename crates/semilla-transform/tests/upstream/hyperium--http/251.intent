@@ -1,0 +1,5 @@
+step "Correct the spelling of arbitrary in the documentation for consuming a header map." {
+    file "src/header/map.rs" {
+        text "arbitary order" => "arbitrary order"
+    }
+}

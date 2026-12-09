@@ -1,0 +1,5 @@
+step "Allow the tracing-core spin mutex to be constructed in a const context." {
+    file "tracing-core/src/sync.rs" {
+        replace { pub(crate) fn new(data: T) } => { pub(crate) const fn new(data: T) }
+    }
+}

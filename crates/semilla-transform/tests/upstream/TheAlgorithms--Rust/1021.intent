@@ -1,0 +1,8 @@
+step "Yield one average per price, starting at the first price, averaging pairs through the window boundary, then applying exponential smoothing, and reject a zero window." {
+    file "DIRECTORY.md" changed "    * [Equated Monthly Installments](https://github.com/TheAlgorithms/Rust/blob/master/src/financial/equated_monthly_installments.rs)\n    * [Finance Ratios](https://github.com/TheAlgorithms/Rust/blob/master/src/financial/finance_ratios.rs)\n" => "    * [Equated Monthly Installments](https://github.com/TheAlgorithms/Rust/blob/master/src/financial/equated_monthly_installments.rs)\n    * [Exponential Moving Average](https://github.com/TheAlgorithms/Rust/blob/master/src/financial/exponential_moving_average.rs)\n    * [Finance Ratios](https://github.com/TheAlgorithms/Rust/blob/master/src/financial/finance_ratios.rs)\n"
+    add file "src/financial/exponential_moving_average.rs"
+    file "src/financial/mod.rs" {
+        add { mod exponential_moving_average; }
+        add { pub use self::exponential_moving_average::exponential_moving_average; }
+    }
+}

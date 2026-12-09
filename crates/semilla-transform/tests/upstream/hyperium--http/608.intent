@@ -1,0 +1,5 @@
+step "Discard the copied danger flag with an ignored binding in both header insertion paths." {
+    file "src/header/map.rs" {
+        rewrite { drop(danger); } => { let _ = danger; }
+    }
+}

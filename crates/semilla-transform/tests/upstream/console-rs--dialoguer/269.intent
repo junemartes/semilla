@@ -1,0 +1,5 @@
+step "Count Unicode scalar values in the remaining text when restoring the cursor after editing multibyte input." {
+    file "src/prompts/input.rs" {
+        rewrite { tail.len() } => { tail.chars().count() }
+    }
+}

@@ -1,0 +1,3 @@
+step "Limit the extern crate installation instruction to Rust 1.30 and earlier or users of the 2015 edition." {
+    file "README.md" changed "And add this to your crate root:\n\n" => "If you're using Rust 1.30 or earlier, or edition 2015, add this to your crate root:\n"
+}

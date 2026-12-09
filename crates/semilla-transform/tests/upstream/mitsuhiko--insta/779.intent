@@ -1,0 +1,5 @@
+step "Make the borrowed selector lifetime explicit in the redaction iterator's item type." {
+    file "insta/src/settings.rs" {
+        in fn iter_redactions { replace { &Selector } => { &Selector<'_> } }
+    }
+}

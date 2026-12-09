@@ -1,0 +1,6 @@
+step "Expose integer addition, subtraction, and multiplication traits that return a wrapped result and an overflow flag." {
+    file "src/ops/mod.rs" {
+        add mod overflowing
+    }
+    add file "src/ops/overflowing.rs"
+}

@@ -1,0 +1,5 @@
+step "Make Ratio::default() return zero for clonable integer types." {
+    file "src/lib.rs" {
+        add impl { Default for Ratio<T> }
+    }
+}

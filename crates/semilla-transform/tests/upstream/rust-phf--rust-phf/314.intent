@@ -1,0 +1,5 @@
+step "Allow borrowed fixed-size byte arrays to serve as PHF lookup keys while retaining their array length." {
+    file "phf_shared/src/lib.rs" {
+        add impl { PhfBorrow<[u8; N]> for &'a [u8; N] }
+    }
+}

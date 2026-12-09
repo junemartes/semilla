@@ -1,0 +1,5 @@
+step "Build the expected progress-test line directly from the repeated dashes, retaining the width calculation." {
+    file "tests/render.rs" {
+        replace { format!("{}", $a) } => { $a.to_string() }
+    }
+}

@@ -1,0 +1,3 @@
+step "Let the README logo render at its natural height." {
+    file "README.md" changed "<p align=\"center\"><img src=\"design/logo.png\" alt=\"once_cell\" height=\"300px\"></p>\n" => "<p align=\"center\"><img src=\"design/logo.png\" alt=\"once_cell\"></p>\n"
+}

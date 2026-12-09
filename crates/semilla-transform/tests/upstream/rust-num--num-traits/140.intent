@@ -1,0 +1,5 @@
+step "Give autocfg the relative build script path so Cargo can find the watched file under path remapping." {
+file "build.rs" {
+  in fn main { replace { file!() } => { "build.rs" } }
+}
+}

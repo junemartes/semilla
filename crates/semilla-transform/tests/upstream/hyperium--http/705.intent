@@ -1,0 +1,5 @@
+step "Clarify that inserting an extension of a previously stored type replaces and returns the old value." {
+    file "src/extensions.rs" {
+        doc fn insert
+    }
+}

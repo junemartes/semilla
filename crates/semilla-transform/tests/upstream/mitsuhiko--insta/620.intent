@@ -1,0 +1,5 @@
+step "Tie the YAML emitter's returned lifetime to the supplied mutable writer." {
+    file "insta/src/content/yaml/vendored/emitter.rs" {
+        in fn new { replace { -> YamlEmitter } => { -> YamlEmitter<'a> } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Fix the spelling of reference in the description of the final cell value returned by try_insert." {
+    file "src/lib.rs" {
+        text "a referce to the final cell value" => "a reference to the final cell value"
+    }
+}

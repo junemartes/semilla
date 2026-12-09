@@ -1,0 +1,4 @@
+step "Mark 1.16.0 as a final release in both the manifest and changelog." {
+    file "CHANGELOG.md" changed "## 1.16.0-pre.1\n" => "## 1.16.0\n"
+    file "Cargo.toml" changed key "package.version"
+}

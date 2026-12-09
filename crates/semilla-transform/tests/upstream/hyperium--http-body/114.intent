@@ -1,0 +1,5 @@
+step "Take buffered trailers from a collected body, leaving None when there are no trailers to take." {
+    file "http-body-util/src/collected.rs" {
+        add fn take_trailers
+    }
+}

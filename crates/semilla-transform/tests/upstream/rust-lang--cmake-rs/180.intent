@@ -1,0 +1,3 @@
+step "Translate Cargo's x86 architecture into CMake's X86 processor name for 32-bit Windows targets." {
+    file "src/lib.rs" { replace { ("windows", "i686") } => { ("windows", "x86") } }
+}

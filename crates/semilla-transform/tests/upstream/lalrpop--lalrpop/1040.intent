@@ -1,0 +1,3 @@
+step "Show both edits as diffs so the tutorial ties the lexer’s Error variant to the error terminal in the grammar’s extern block." {
+    file "doc/src/lexer_tutorial/006_error_recovery_custom_lexer.md" changed "```rust\npub enum Token {\n    //...\n\n    // Dont forget the comma\n+   Error\n}\n" => "```diff\npub enum Token {\n    //...\n\n    // Dont forget the comma\n+   Error\n}\n```\n\nAlso update the extern block in `grammar.lalrpop`.\n\n```diff\nextern {\n      type Location = usize;\n      type Error = LexicalError;\n\n      enum Token {\n+         \"error\" => Token::Error,\n"
+}

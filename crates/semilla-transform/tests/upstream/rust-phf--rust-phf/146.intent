@@ -1,0 +1,5 @@
+step "Measure missing-key lookups using a HashMap in the HashMap benchmark." {
+    file "phf_macros/benches/bench.rs" {
+        in fn bench_hashmap_none { replace { BTreeMap::new() } => { HashMap::new() } }
+    }
+}

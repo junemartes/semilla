@@ -1,0 +1,8 @@
+step "Use a table of attainable sums for nonnegative integers and targets, treating the empty subset as a match for zero." {
+    file "DIRECTORY.md" changed "    * [Subset Generation](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/subset_generation.rs)\n    * [Trapped Rainwater](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/trapped_rainwater.rs)\n" => "    * [Subset Generation](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/subset_generation.rs)\n    * [Subset Sum](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/subset_sum.rs)\n    * [Trapped Rainwater](https://github.com/TheAlgorithms/Rust/blob/master/src/dynamic_programming/trapped_rainwater.rs)\n"
+    file "src/dynamic_programming/mod.rs" {
+        add { mod subset_sum; }
+        add { pub use self::subset_sum::is_sum_subset; }
+    }
+    add file "src/dynamic_programming/subset_sum.rs"
+}

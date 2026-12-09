@@ -1,0 +1,5 @@
+step "Remove the crate-level rustdoc URL that points users of later major versions to indexmap 1.x." {
+    file "src/lib.rs" {
+        remove { #![doc(html_root_url = "https://docs.rs/indexmap/1/")] }
+    }
+}

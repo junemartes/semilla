@@ -1,0 +1,5 @@
+step "Use the compiler's LocalInternedString type in the import and in the parsed string-key representation." {
+    file "phf_macros/src/util.rs" {
+        rename InternedString => LocalInternedString
+    }
+}

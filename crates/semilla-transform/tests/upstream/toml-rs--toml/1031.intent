@@ -1,0 +1,6 @@
+step "Expose the table's source span publicly and document its dependence on a source Document." {
+    file "crates/toml_edit/src/table.rs" {
+        doc fn span
+        in fn span { replace { pub(crate) } => { pub } }
+    }
+}

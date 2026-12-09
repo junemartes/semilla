@@ -1,0 +1,5 @@
+step "Describe the default component parts of a newly built Request." {
+    file "src/request.rs" {
+        text "component ports" => "component parts"
+    }
+}

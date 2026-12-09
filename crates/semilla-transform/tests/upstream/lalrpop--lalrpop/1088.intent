@@ -1,0 +1,3 @@
+step "Document the Debug, Clone and Default bounds on a custom lexer's location and what its default value represents." {
+    file "doc/src/lexer_tutorial/003_writing_custom_lexer.md" changed "string. Each token is accompanied by two of them, marking the start and end\n" => "string; it must implement `Debug`, `Clone`, and `Default`, where its `Default`\nvalue represents the initial parsing location.\nEach token is accompanied by two of them, marking the start and end\n"
+}

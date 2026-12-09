@@ -1,0 +1,14 @@
+step "Compare only specified components for less-than constraints so a bound such as <1.0 excludes 1.0.0 prereleases, and test the boundary cases." {
+    file "src/eval.rs" {
+        in fn matches_impl { replace { Op::Less => !matches_exact(cmp, ver) && !matches_greater(cmp, ver), } => { Op::Less => matches_less(cmp, ver), } }
+        in fn matches_impl { replace { Op::LessEq => !matches_greater(cmp, ver), } => { Op::LessEq => matches_exact(cmp, ver) || matches_less(cmp, ver), } }
+        add fn matches_less
+    }
+    file "tests/test_version_req.rs" {
+        in fn test_less_than { add { let ref r = req(">1.0.0-alpha, <1.0.0"); } }
+        in fn test_less_than { add { assert_match_all(r, &["1.0.0-beta"]); } }
+        in fn test_less_than { add { let ref r = req(">1.0.0-alpha, <1.0"); } }
+        in fn test_less_than { add { assert_match_none(r, &["1.0.0-beta"]); } }
+        in fn test_less_than { add { let ref r = req(">1.0.0-alpha, <1"); } }
+    }
+}

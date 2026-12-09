@@ -1,0 +1,5 @@
+step "Describe the prelude as bringing multiple traits into scope." {
+    file "src/lib.rs" {
+        text "the main trait all at once" => "the main traits all at once"
+    }
+}

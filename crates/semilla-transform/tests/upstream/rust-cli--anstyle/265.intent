@@ -1,0 +1,5 @@
+step "Map bright blue to crossterm’s Blue so that converting the color preserves its hue." {
+    file "crates/anstyle-crossterm/src/lib.rs" {
+        replace { anstyle::AnsiColor::BrightBlue => crossterm::style::Color::Black } => { anstyle::AnsiColor::BrightBlue => crossterm::style::Color::Blue }
+    }
+}

@@ -1,0 +1,3 @@
+step "Recommend nom 8 and document Rust 1.65 as its minimum compiler in the installation instructions." {
+    file "README.md" changed
+}

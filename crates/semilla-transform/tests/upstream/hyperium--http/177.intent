@@ -1,0 +1,6 @@
+step "Set the OPTIONS method in Request::options and assert the resulting method in the example." {
+    file "src/request.rs" {
+        doc fn options
+        in fn options { replace { Method::DELETE } => { Method::OPTIONS } }
+    }
+}

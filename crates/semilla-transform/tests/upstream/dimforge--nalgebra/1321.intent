@@ -1,0 +1,3 @@
+step "Enable the standard-library features of the numeric and approximation dependencies when nalgebra's std feature is active." {
+    file "Cargo.toml" changed key "features.std"
+}

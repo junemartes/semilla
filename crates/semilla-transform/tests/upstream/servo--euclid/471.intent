@@ -1,0 +1,5 @@
+step "Direct Rect users who need two endpoints to Box2D." {
+    file "src/rect.rs" {
+        text "See [`Rect`] for a rectangle represented by two endpoints." => "See [`Box2D`] for a rectangle represented by two endpoints."
+    }
+}

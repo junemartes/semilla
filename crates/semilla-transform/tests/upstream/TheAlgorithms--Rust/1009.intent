@@ -1,0 +1,8 @@
+step "Encrypt or decrypt uppercase Trifid messages in groups of the requested size and return an error for an alphabet of the wrong length or a message symbol outside it." {
+    file "DIRECTORY.md" changed "    * [Transposition](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/transposition.rs)\n    * [Vernam](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/vernam.rs)\n" => "    * [Transposition](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/transposition.rs)\n    * [Trifid](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/trifid.rs)\n    * [Vernam](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/vernam.rs)\n"
+    file "src/ciphers/mod.rs" {
+        add { mod trifid; }
+        add { pub use self::trifid::{trifid_decrypt, trifid_encrypt}; }
+    }
+    add file "src/ciphers/trifid.rs"
+}

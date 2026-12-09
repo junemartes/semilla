@@ -1,0 +1,5 @@
+step "Saturate the chunk-relative offset and request the next chunk when no character is available for a forward grapheme boundary." {
+    file "src/grapheme.rs" {
+        in fn next_boundary { replace { self.offset - chunk_start } => { self.offset.saturating_sub(chunk_start) } replace { iter.next().unwrap() } => { match iter.next() { Some(ch) => ch, None => return Err(GraphemeIncomplete::NextChunk), } } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Explain with Rust’s dyn compatibility terminology why ParallelIterator cannot be used as a trait object." {
+    file "src/iter/mod.rs" {
+        doc file "src/iter/mod.rs"
+    }
+}

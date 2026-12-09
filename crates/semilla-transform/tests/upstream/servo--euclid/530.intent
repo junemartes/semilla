@@ -1,0 +1,3 @@
+step "Stop enabling arbitrary's derive macros when the optional dependency is selected." {
+    file "Cargo.toml" changed key "dependencies.arbitrary"
+}

@@ -1,0 +1,8 @@
+step "Schedule jobs in descending profit order in the latest free slot before each deadline and return their names in slot order with the total profit." {
+    file "DIRECTORY.md" changed "  * Greedy\n    * [Minimum Coin Change](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/minimum_coin_changes.rs)\n" => "  * Greedy\n    * [Job Sequencing](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/job_sequencing.rs)\n    * [Minimum Coin Change](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/minimum_coin_changes.rs)\n"
+    add file "src/greedy/job_sequencing.rs"
+    file "src/greedy/mod.rs" {
+        add { mod job_sequencing; }
+        add { pub use self::job_sequencing::{schedule_jobs, Job, ScheduleResult}; }
+    }
+}

@@ -1,0 +1,9 @@
+step "Point readers of both the README and the crate documentation to the ftail logger." {
+    file "README.md" changed "    * [`clang_log`](https://docs.rs/clang_log/latest/clang_log)\n* Complex configurable frameworks:\n" => "    * [`clang_log`](https://docs.rs/clang_log/latest/clang_log)\n    * [`ftail`](https://docs.rs/ftail/latest/ftail/)\n* Complex configurable frameworks:\n"
+    file "src/lib.rs" {
+        add { //!     * [ftail]
+ }
+        add { //! [ftail]: https://docs.rs/ftail/latest/ftail
+ }
+    }
+}

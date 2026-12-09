@@ -1,0 +1,8 @@
+step "Convert between eight temperature scales through Kelvin, including historical scales, and check round trips and same-scale inputs." {
+    file "DIRECTORY.md" changed "    * [Time Units](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/time_units.rs)\n  * Data Structures\n" => "    * [Time Units](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/time_units.rs)\n    * [Temperature](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/temperature.rs)\n  * Data Structures\n"
+    file "src/conversions/mod.rs" {
+        add { mod temperature; }
+        add { pub use self::temperature::{convert_temperature, TemperatureUnit}; }
+    }
+    add file "src/conversions/temperature.rs"
+}

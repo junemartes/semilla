@@ -1,0 +1,8 @@
+step "Specify that both synchronous and asynchronous I2C controllers NACK the last byte before each stop or repeated start following a read." {
+    file "embedded-hal-async/src/i2c.rs" {
+        in trait I2c { doc fn transaction }
+    }
+    file "embedded-hal/src/i2c.rs" {
+        in trait I2c { doc fn transaction }
+    }
+}

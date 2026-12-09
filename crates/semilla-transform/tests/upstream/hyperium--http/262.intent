@@ -1,0 +1,6 @@
+step "Reject empty HTTP methods and cover both byte and string parsing in the regression test." {
+    file "src/method.rs" {
+        add { 0 => { Err(InvalidMethod::new()) } }
+        add fn test_invalid_method
+    }
+}

@@ -1,0 +1,7 @@
+step "Expose the shared allocation’s data pointer through Arc::as_ptr and reuse it when consuming the Arc into a raw pointer." {
+    file "src/sync/arc.rs" {
+        add fn as_ptr
+        in fn into_raw { replace { &*this as *const _ } => { Self::as_ptr(&this) }
+        replace { ptr as *const T } => { ptr } }
+    }
+}

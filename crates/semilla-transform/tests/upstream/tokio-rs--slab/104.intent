@@ -1,0 +1,3 @@
+step "Exclude top-level dotfiles from the published slab package." {
+    file "Cargo.toml" changed "categories = [\"memory-management\", \"data-structures\", \"no-std\"]" => "categories = [\"memory-management\", \"data-structures\", \"no-std\"]\nexclude = [\"/.*\"]"
+}

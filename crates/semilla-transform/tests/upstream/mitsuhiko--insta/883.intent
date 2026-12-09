@@ -1,0 +1,5 @@
+step "Run the glob integration tests only when both glob expansion and JSON serialization are enabled." {
+    file "insta/tests/test_glob.rs" {
+        replace { feature = "glob" } => { all(feature = "glob", feature = "json") }
+    }
+}

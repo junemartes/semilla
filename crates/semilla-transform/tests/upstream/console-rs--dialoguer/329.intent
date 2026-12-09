@@ -1,0 +1,3 @@
+step "Build dialoguer against the 0.16 series of console." {
+    file "Cargo.toml" changed key "dependencies.console"
+}

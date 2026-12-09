@@ -1,0 +1,5 @@
+step "Describe regex and glob matching, ignore rules, hidden directories, and case sensitivity in fd's CLI overview." {
+    file "src/cli.rs" {
+        text "A program to find entries in your filesystem" => "A program to find entries in your filesystem with regex and glob based matching. By default, fd respects gitignore rules, ignores hidden directories, and is case insensitive."
+    }
+}

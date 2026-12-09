@@ -1,0 +1,11 @@
+step "Compute mean binary negative log likelihood over paired target and predicted probabilities, rejecting empty or unequal-length arrays and values outside the unit interval." {
+    file "DIRECTORY.md" changed "      * [Mean Squared Error Loss](https://github.com/TheAlgorithms/Rust/blob/master/src/machine_learning/loss_function/mean_squared_error_loss.rs)\n    * Optimization\n" => "      * [Mean Squared Error Loss](https://github.com/TheAlgorithms/Rust/blob/master/src/machine_learning/loss_function/mean_squared_error_loss.rs)\n      * [Negative Log Likelihood Loss](https://github.com/TheAlgorithms/Rust/blob/master/src/machine_learning/loss_function/negative_log_likelihood.rs)\n    * Optimization\n"
+    file "src/machine_learning/loss_function/mod.rs" {
+        add { mod negative_log_likelihood; }
+        add { pub use self::negative_log_likelihood::neg_log_likelihood; }
+    }
+    add file "src/machine_learning/loss_function/negative_log_likelihood.rs"
+    file "src/machine_learning/mod.rs" {
+        add { pub use self::loss_function::neg_log_likelihood; }
+    }
+}

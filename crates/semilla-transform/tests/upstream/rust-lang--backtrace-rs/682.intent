@@ -1,0 +1,21 @@
+step "Select libunwind on RTEMS and exclude ARM RTEMS from the generic unwind declaration alongside other ARM-specific targets." {
+    file "src/backtrace/libunwind.rs" {
+        replace { (
+            not(all(target_os = "android", target_arch = "arm")),
+            not(all(target_os = "freebsd", target_arch = "arm")),
+            not(all(target_os = "linux", target_arch = "arm")),
+            not(all(target_os = "horizon", target_arch = "arm")),
+            not(all(target_os = "vita", target_arch = "arm")),
+        ) } => { (
+            not(all(target_os = "android", target_arch = "arm")),
+            not(all(target_os = "freebsd", target_arch = "arm")),
+            not(all(target_os = "linux", target_arch = "arm")),
+            not(all(target_os = "horizon", target_arch = "arm")),
+            not(all(target_os = "rtems", target_arch = "arm")),
+            not(all(target_os = "vita", target_arch = "arm")),
+        ) }
+    }
+    file "src/backtrace/mod.rs" {
+        replace { (any(target_os = "emscripten", target_os = "rtems")) } => { (target_os = "emscripten") }
+    }
+}

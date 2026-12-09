@@ -1,0 +1,5 @@
+step "Use core to produce the repeated input for the Punycode length-boundary test so it builds without std." {
+    file "idna/src/punycode.rs" {
+        replace { std::iter::repeat } => { core::iter::repeat }
+    }
+}

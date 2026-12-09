@@ -1,0 +1,6 @@
+step "Mark encoded Authorization values sensitive before extending the header collection." {
+    file "src/common/authorization.rs" {
+        replace { let value = self.0.encode(); } => { let mut value = self.0.encode(); }
+        add { value.set_sensitive(true); }
+    }
+}

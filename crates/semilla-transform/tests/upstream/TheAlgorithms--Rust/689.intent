@@ -1,0 +1,8 @@
+step "Build the shortest palindrome by extending the input at the front using prefix matching." {
+    file "DIRECTORY.md" changed
+    file "src/string/mod.rs" {
+        add { mod shortest_palindrome; }
+        add { pub use self::shortest_palindrome::shortest_palindrome; }
+    }
+    add file "src/string/shortest_palindrome.rs"
+}

@@ -1,0 +1,5 @@
+step "Document the 64-thread cap on the default parallelism selected from available CPU cores." {
+    file "src/cli.rs" {
+        text "of available CPU cores)" => "of available CPU cores, up to a maximum of 64)"
+    }
+}

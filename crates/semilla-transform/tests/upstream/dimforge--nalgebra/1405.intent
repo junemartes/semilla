@@ -1,0 +1,5 @@
+step "Correct the article in the description of array-based matrix storage." {
+    file "src/base/array_storage.rs" {
+        text "A array-based" => "An array-based"
+    }
+}

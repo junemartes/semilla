@@ -1,0 +1,17 @@
+step "Gate the random benchmarks on rand, seed each with 32 deterministic bytes, and compile all benchmarks in nightly CI." {
+file "benches/bigint.rs" {
+  add { #![cfg(feature = "rand")] }
+  in fn get_rng { replace { let seed: &[_] = &[1, 2, 3, 4]; } => { let mut seed = [0; 32];
+    for i in 1..32 {
+        seed[usize::from(i)] = i;
+    } } }
+}
+file "benches/gcd.rs" {
+  add { #![cfg(feature = "rand")] }
+  in fn get_rng { replace { let seed: &[_] = &[1, 2, 3, 4]; } => { let mut seed = [0; 32];
+    for i in 1..32 {
+        seed[usize::from(i)] = i;
+    } } }
+}
+file "ci/test_full.sh" changed
+}

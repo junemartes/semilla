@@ -1,0 +1,8 @@
+step "Encode characters from the first 256 code points by their current move-to-front positions, skipping other characters, and decode positions using the same initial table." {
+    file "DIRECTORY.md" changed "    * [Run Length Encoding](https://github.com/TheAlgorithms/Rust/blob/master/src/compression/run_length_encoding.rs)\n  * Conversions\n" => "    * [Run Length Encoding](https://github.com/TheAlgorithms/Rust/blob/master/src/compression/run_length_encoding.rs)\n    * [Move-To-Front Encoding](https://github.com/TheAlgorithms/Rust/blob/master/src/compression/move_to_front.rs)\n  * Conversions\n"
+    file "src/compression/mod.rs" {
+        add { mod move_to_front; }
+        add { pub use self::move_to_front::{move_to_front_decode, move_to_front_encode}; }
+    }
+    add file "src/compression/move_to_front.rs"
+}

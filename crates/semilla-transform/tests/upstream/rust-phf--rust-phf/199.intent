@@ -1,0 +1,5 @@
+step "Generate constant formatting support for owned String keys when the std feature is enabled." {
+    file "phf_shared/src/lib.rs" {
+        add { delegate_debug!(String); }
+    }
+}

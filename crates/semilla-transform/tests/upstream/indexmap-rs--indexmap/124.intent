@@ -1,0 +1,5 @@
+step "Tell Cargo to rerun the build script on changes to the relative path build.rs." {
+    file "build.rs" {
+        replace { file!() } => { "build.rs" }
+    }
+}

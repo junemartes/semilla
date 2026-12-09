@@ -1,0 +1,5 @@
+step "Import occupied and vacant hash-map entries from the standard library's renamed hash_map module." {
+    file "phf_mac/src/lib.rs" {
+        replace { std::collections::hashmap } => { std::collections::hash_map }
+    }
+}

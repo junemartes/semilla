@@ -1,0 +1,3 @@
+step "Generate both versions of the rustdoc output for semver comparison with the February 20, 2025 nightly." {
+    file "semvercheck.sh" changed
+}

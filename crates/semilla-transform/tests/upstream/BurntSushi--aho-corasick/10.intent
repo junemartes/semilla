@@ -1,0 +1,3 @@
+step "Exclude the Sherlock Holmes benchmark text from the published crate archive." {
+    file "Cargo.toml" changed "license = \"Unlicense/MIT\"\n\n" => "license = \"Unlicense/MIT\"\nexclude = [\"benches/sherlock.txt\"]\n\n"
+}

@@ -1,0 +1,5 @@
+step "Resolve Ok through the macro’s own core path so serde deserialization is independent of names imported by callers." {
+    file "src/external.rs" {
+        replace { Ok(flags.0) } => { $crate::__private::core::result::Result::Ok(flags.0) }
+    }
+}

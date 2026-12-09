@@ -1,0 +1,5 @@
+step "Change the example for strides (1, 5) from row-major to column-major storage. Its second stride still assumes a leading dimension of five, which the stated column count alone does not establish." {
+    file "src/base/storage.rs" {
+        text "for a row-major matrix with 5 columns" => "for a column-major matrix with 5 columns"
+    }
+}

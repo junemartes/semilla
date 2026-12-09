@@ -1,0 +1,9 @@
+step "Expose HTTP 103 Early Hints in the status-code table with its reason phrase and RFC reference." {
+    file "src/status.rs" {
+        add { /// 103 Early Hints
+            /// [[RFC8297, Section 2](https://datatracker.ietf.org/doc/html/rfc8297#section-2)]
+            (103, EARLY_HINTS, "Early Hints"); } after { /// 102 Processing
+            /// [[RFC2518, Section 10.1](https://datatracker.ietf.org/doc/html/rfc2518#section-10.1)]
+            (102, PROCESSING, "Processing"); }
+    }
+}

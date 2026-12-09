@@ -1,0 +1,5 @@
+step "Stop enabling the doc_auto_cfg compiler feature in docs.rs builds." {
+    file "src/lib.rs" {
+        remove { #![cfg_attr(docsrs, feature(doc_auto_cfg))] }
+    }
+}

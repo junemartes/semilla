@@ -1,0 +1,5 @@
+step "Clarify that login adds an npm registry account in the command help." {
+    file "src/command/mod.rs" {
+        text "Add a registry user account" => "Add an npm registry user account"
+    }
+}

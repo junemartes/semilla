@@ -1,0 +1,3 @@
+step "Exclude files under tests/fuzz from the published regex package." {
+    file "Cargo.toml" changed "exclude = [\"/fuzz/*\", \"/record/*\", \"/scripts/*\", \"/.github/*\"]\n" => "exclude = [\"/fuzz/*\", \"/record/*\", \"/scripts/*\", \"tests/fuzz/*\", \"/.github/*\"]\n"
+}

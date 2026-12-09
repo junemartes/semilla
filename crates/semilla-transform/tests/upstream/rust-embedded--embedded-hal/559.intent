@@ -1,0 +1,5 @@
+step "Document that SPI chip-select setup and hold delays belong in the device implementation and that a transaction delay operation cannot replace them." {
+    file "embedded-hal/src/spi.rs" {
+        doc file "embedded-hal/src/spi.rs"
+    }
+}

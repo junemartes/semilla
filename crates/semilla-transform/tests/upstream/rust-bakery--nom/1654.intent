@@ -1,0 +1,3 @@
+step "Link the Nominomicon from the README so users can find the parser-writing guide." {
+    file "README.md" changed "- [Reference documentation](https://docs.rs/nom)\n- [Various design documents and tutorials](https://github.com/rust-bakery/nom/tree/main/doc)\n" => "- [Reference documentation](https://docs.rs/nom)\n- [The Nominomicon: A Guide To Using Nom](https://tfpk.github.io/nominomicon/)\n- [Various design documents and tutorials](https://github.com/rust-bakery/nom/tree/main/doc)\n"
+}

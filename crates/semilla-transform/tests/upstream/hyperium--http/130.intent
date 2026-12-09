@@ -1,0 +1,5 @@
+step "Mark URI Authority equality as an equivalence relation by implementing Eq." {
+    file "src/uri.rs" {
+        add impl { Eq for Authority }
+    }
+}

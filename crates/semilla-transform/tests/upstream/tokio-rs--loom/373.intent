@@ -1,0 +1,7 @@
+step "Document that one thread may wait on a Notify at a time and that a second simultaneous waiter panics." {
+    file "src/sync/notify.rs" {
+        doc struct Notify
+        doc fn wait
+        doc fn notify
+    }
+}

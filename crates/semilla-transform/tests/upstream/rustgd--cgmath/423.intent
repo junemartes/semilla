@@ -1,0 +1,3 @@
+step "Move the glium development dependency from 0.16 to 0.17." {
+    file "Cargo.toml" changed key "dev-dependencies.glium"
+}

@@ -1,0 +1,6 @@
+step "Reject a field whose index equals the set length even when its callsite matches, and test that both in-range fields still belong." {
+    file "tracing-core/src/field.rs" {
+        in fn contains { replace { field.i <= self.len() } => { field.i < self.len() } }
+        add fn field_set_does_not_contain_fields_of_a_larger_field_set
+    }
+}

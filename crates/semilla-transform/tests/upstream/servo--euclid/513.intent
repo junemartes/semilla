@@ -1,0 +1,3 @@
+step "Declare Rust 1.56 as the minimum toolchain in euclid's package metadata." {
+    file "Cargo.toml" changed "edition = \"2021\"\ndescription = \"Geometry primitives\"\n" => "edition = \"2021\"\nrust-version = \"1.56.0\"\ndescription = \"Geometry primitives\"\n"
+}

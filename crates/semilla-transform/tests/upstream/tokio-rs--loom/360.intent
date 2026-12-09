@@ -1,0 +1,5 @@
+step "Repair the link from the mock unreachable hint to the standard function’s safety requirements." {
+    file "src/hint.rs" {
+        doc fn unreachable_unchecked
+    }
+}

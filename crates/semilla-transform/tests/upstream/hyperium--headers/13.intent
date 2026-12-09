@@ -1,0 +1,5 @@
+step "Return a cloned origin when Access-Control-Allow-Origin names one, and None for a wildcard." {
+    file "headers-ext/src/common/access_control_allow_origin.rs" {
+        add fn origin
+    }
+}

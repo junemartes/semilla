@@ -1,0 +1,6 @@
+step "Recognize a Connection option regardless of ASCII case and demonstrate mixed-case Keep-Alive in the example." {
+    file "headers-ext/src/common/connection.rs" {
+        doc fn contains
+        replace { opt == s } => { opt.eq_ignore_ascii_case(s) }
+    }
+}

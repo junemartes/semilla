@@ -1,0 +1,6 @@
+step "List Brotli among the content codings and construct its header from the static br value." {
+    file "src/common/content_encoding.rs" {
+        doc struct ContentEncoding
+        add fn brotli
+    }
+}

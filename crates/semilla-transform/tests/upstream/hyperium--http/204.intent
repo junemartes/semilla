@@ -1,0 +1,5 @@
+step "Remove Clone from ToStrError so its future representation can include non-clonable data." {
+    file "src/header/value.rs" {
+        in struct ToStrError { replace { Debug, Clone } => { Debug } }
+    }
+}

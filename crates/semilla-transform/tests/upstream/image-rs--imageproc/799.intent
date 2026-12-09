@@ -1,0 +1,5 @@
+step "Expose the row-major homogeneous projection matrix as nine f32 values." {
+    file "src/geometric_transformations.rs" {
+        add fn matrix
+    }
+}

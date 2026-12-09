@@ -1,0 +1,8 @@
+step "Search from the start in four directions, treating arrival at the bottom-right cell as success even when it is blocked, and return a path mask, None, or an input error." {
+    file "DIRECTORY.md" changed "    * [Permutations](https://github.com/TheAlgorithms/Rust/blob/master/src/backtracking/permutations.rs)\n    * [Sudoku](https://github.com/TheAlgorithms/Rust/blob/master/src/backtracking/sudoku.rs)\n" => "    * [Permutations](https://github.com/TheAlgorithms/Rust/blob/master/src/backtracking/permutations.rs)\n    * [Rat in Maze](https://github.com/TheAlgorithms/Rust/blob/master/src/backtracking/rat_in_maze.rs)\n    * [Sudoku](https://github.com/TheAlgorithms/Rust/blob/master/src/backtracking/sudoku.rs)\n"
+    file "src/backtracking/mod.rs" {
+        add { mod rat_in_maze; }
+        add { pub use rat_in_maze::find_path_in_maze; }
+    }
+    add file "src/backtracking/rat_in_maze.rs"
+}

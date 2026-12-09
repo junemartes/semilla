@@ -1,0 +1,5 @@
+step "Allow the unused Placeholder struct in the display helper so nightly builds stay quiet." {
+    file "src/display.rs" {
+        add { #[allow(dead_code)] }
+    }
+}

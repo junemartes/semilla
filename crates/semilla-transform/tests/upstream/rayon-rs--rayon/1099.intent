@@ -1,0 +1,5 @@
+step "Correct the NaN comparison test name so it identifies the late NaN case." {
+    file "src/iter/test.rs" {
+        rename fn check_partial_cmp_late_nane_to_seq => check_partial_cmp_late_nan_to_seq
+    }
+}

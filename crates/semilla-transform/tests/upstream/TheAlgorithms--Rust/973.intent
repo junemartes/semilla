@@ -1,0 +1,8 @@
+step "Use XOR to find the unpaired number in a slice and reject an empty input." {
+    file "DIRECTORY.md" changed "    * [Two's Complement](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/twos_complement.rs)\n  * Ciphers\n" => "    * [Two's Complement](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/twos_complement.rs)\n    * [Unique Number](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/find_unique_number.rs)\n  * Ciphers\n"
+    add file "src/bit_manipulation/find_unique_number.rs"
+    file "src/bit_manipulation/mod.rs" {
+        add { mod find_unique_number; }
+        add { pub use self::find_unique_number::find_unique_number; }
+    }
+}

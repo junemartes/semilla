@@ -1,0 +1,7 @@
+step "Allow unchecked UTF-8 construction in const contexts and test that a statically constructed string contains the provided valid bytes." {
+    file "CHANGELOG.md" changed
+    file "src/string/mod.rs" {
+        replace { pub unsafe fn from_utf8_unchecked } => { pub const unsafe fn from_utf8_unchecked }
+        add fn static_from_utf8_unchecked
+    }
+}

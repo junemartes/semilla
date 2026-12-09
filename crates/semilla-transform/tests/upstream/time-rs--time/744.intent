@@ -1,0 +1,5 @@
+step "Remove a repeated article from the description of the last location consumed by the nested format parser." {
+    file "time/src/format_description/parse/ast.rs" {
+        text "is the the most recent" => "is the most recent"
+    }
+}

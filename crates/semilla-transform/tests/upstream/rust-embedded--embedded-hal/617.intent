@@ -1,0 +1,3 @@
+step "Require embedded-io 0.6.1 so embedded-io-async can import SliceWriteError." {
+    file "embedded-io-async/Cargo.toml" changed key "dependencies.embedded-io.version"
+}

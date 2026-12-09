@@ -1,0 +1,7 @@
+step "Watch build.rs by its relative name under path remapping and record the fix in release 0.3.2." {
+file "Cargo.toml" changed
+file "RELEASES.md" changed
+file "build.rs" {
+  in fn main { replace { file!() } => { "build.rs" } }
+}
+}

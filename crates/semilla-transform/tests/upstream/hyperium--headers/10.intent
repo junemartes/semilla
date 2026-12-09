@@ -1,0 +1,5 @@
+step "Allow an AccessControlMaxAge value to be consumed as a Duration." {
+    file "headers-ext/src/common/access_control_max_age.rs" {
+        add impl { From<AccessControlMaxAge> for Duration }
+    }
+}

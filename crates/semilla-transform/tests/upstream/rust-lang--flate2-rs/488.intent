@@ -1,0 +1,3 @@
+step "Generate a lockfile in CI and pass it to the RustSec audit action to check the resolved dependencies." {
+    file ".github/workflows/main.yml" changed "\n  wasm:\n" => "\n  audit:\n    name: Security Audit\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n\n      - name: Generate Cargo.lock # explicitly generate the lockfile, see https://github.com/rustsec/audit-check/issues/27\n        run: cargo generate-lockfile\n\n      - name: Audit Check\n        uses: rustsec/audit-check@v2.0.0\n        with:\n          token: ${{ secrets.GITHUB_TOKEN }}\n\n  wasm:\n"
+}

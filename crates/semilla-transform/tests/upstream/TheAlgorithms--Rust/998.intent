@@ -1,0 +1,8 @@
+step "Convert among seven speed units through kilometres per hour, round the result to three decimals, and provide printable unit symbols." {
+    file "DIRECTORY.md" changed "    * [Roman Numerals](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/roman_numerals.rs)\n    * [Time Units](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/time_units.rs)\n" => "    * [Roman Numerals](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/roman_numerals.rs)\n    * [Speed](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/speed.rs)\n    * [Time Units](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/time_units.rs)\n"
+    file "src/conversions/mod.rs" {
+        add { mod speed; }
+        add { pub use self::speed::{convert_speed, SpeedUnit}; }
+    }
+    add file "src/conversions/speed.rs"
+}

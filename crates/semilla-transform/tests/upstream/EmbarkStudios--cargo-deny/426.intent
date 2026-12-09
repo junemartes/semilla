@@ -1,0 +1,5 @@
+step "Allow advisory database URLs using other Git transports by removing the HTTPS-only validation error." {
+    file "src/advisories/cfg.rs" {
+        remove { if url.value.scheme() != "https" … }
+    }
+}

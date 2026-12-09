@@ -1,0 +1,5 @@
+step "Let callers consume a modeled Cell and retrieve its value through a caller-tracked into_inner method." {
+    file "src/cell/cell.rs" {
+        add fn into_inner
+    }
+}

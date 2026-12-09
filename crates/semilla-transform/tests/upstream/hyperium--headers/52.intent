@@ -1,0 +1,5 @@
+step "Let consumers extract the underlying HTTP Method by consuming an AccessControlRequestMethod header." {
+    file "src/common/access_control_request_method.rs" {
+        add impl { From<AccessControlRequestMethod> for Method }
+    }
+}

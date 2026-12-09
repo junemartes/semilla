@@ -1,0 +1,5 @@
+step "Fix the spelling of characters in the example’s explanation of the alphabetic input required after a colon." {
+    file "examples/s_expression.rs" {
+        text "alphabetic chararcters" => "alphabetic characters"
+    }
+}

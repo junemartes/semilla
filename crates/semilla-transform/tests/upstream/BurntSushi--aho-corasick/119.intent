@@ -1,0 +1,3 @@
+step "Keep the docsrs configuration and ask rustdoc to link source references to their definitions on docs.rs." {
+    file "Cargo.toml" changed "rustdoc-args = [\"--cfg\", \"docsrs\"]\n" => "rustdoc-args = [\"--cfg\", \"docsrs\", \"--generate-link-to-definition\"]\n"
+}

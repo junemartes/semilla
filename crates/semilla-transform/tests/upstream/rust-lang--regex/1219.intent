@@ -1,0 +1,7 @@
+step "Adapt the nightly Pattern implementation so the searcher and into_searcher each take the haystack lifetime." {
+    file "src/pattern.rs" {
+        replace { impl<'r, 't> Pattern<'t> } => { impl<'r> Pattern }
+        replace { type Searcher } => { type Searcher<'t> }
+        replace { fn into_searcher } => { fn into_searcher<'t> }
+    }
+}

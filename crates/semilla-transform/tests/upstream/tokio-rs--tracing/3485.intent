@@ -1,0 +1,5 @@
+step "Allow the implicit return on the conditional emitted by instrument for an async function." {
+    file "tracing-attributes/src/expand.rs" {
+        add { #[allow(clippy::implicit_return)] } before { if !__tracing_attr_span.is_disabled() … }
+    }
+}

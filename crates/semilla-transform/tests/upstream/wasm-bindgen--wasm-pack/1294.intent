@@ -1,0 +1,5 @@
+step "Clear inherited Cargo color settings in the fixture command so log tests can match plain output." {
+    file "tests/all/utils/fixture.rs" {
+        add { cmd.env_remove("CARGO_TERM_COLOR"); }
+    }
+}

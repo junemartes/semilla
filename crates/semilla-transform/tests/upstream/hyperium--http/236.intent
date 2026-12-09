@@ -1,0 +1,5 @@
+step "Convert an owned String into a HeaderValue with from_shared and propagate invalid-header errors." {
+    file "src/header/value.rs" {
+        add impl { HttpTryFrom<String> for HeaderValue }
+    }
+}

@@ -1,0 +1,6 @@
+step "Remove extern crate declarations from the installation instructions and examples for edition-based consumers." {
+file "README.md" changed
+file "src/lib.rs" {
+  doc file "src/lib.rs"
+}
+}

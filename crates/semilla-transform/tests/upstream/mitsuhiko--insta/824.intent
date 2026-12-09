@@ -1,0 +1,5 @@
+step "Clear the outer nextest run ID so each functional-test cargo invocation receives an independent snapshot run ID." {
+    file "cargo-insta/tests/functional/main.rs" {
+        add { cmd.env_remove("NEXTEST_RUN_ID"); }
+    }
+}

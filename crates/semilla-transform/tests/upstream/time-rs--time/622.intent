@@ -1,0 +1,5 @@
+step "Allow coverage builds on newer nightly compilers by removing the no_coverage feature gate." {
+    file "time/src/lib.rs" {
+        remove { #![cfg_attr(coverage_nightly, feature(no_coverage))] }
+    }
+}

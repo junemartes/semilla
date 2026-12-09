@@ -1,0 +1,5 @@
+step "Allow the unused test trait so the macro test can exercise trait syntax without a dead-code warning." {
+    file "src/lib.rs" {
+        add { #[allow(dead_code)] }
+    }
+}

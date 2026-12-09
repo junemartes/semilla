@@ -1,0 +1,3 @@
+step "List dialoguer in the command-line interface category on the crate registry." {
+    file "Cargo.toml" changed "keywords = [\"cli\", \"menu\", \"prompt\"]" => "keywords = [\"cli\", \"menu\", \"prompt\"]\ncategories = [\"command-line-interface\"]"
+}

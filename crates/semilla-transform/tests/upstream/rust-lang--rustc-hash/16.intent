@@ -1,0 +1,5 @@
+step "Derive Clone so callers can copy an FxHasher with its current accumulated state." {
+    file "src/lib.rs" {
+        add { #[derive(Clone)] }
+    }
+}

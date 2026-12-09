@@ -1,0 +1,8 @@
+step "Enumerate balanced parenthesis strings for a positive number of pairs and return an empty vector for zero pairs." {
+    file "DIRECTORY.md" changed
+    file "src/backtracking/mod.rs" {
+        add { mod parentheses_generator; }
+        add { pub use parentheses_generator::generate_parentheses; }
+    }
+    add file "src/backtracking/parentheses_generator.rs"
+}

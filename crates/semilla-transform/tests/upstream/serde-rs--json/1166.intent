@@ -1,0 +1,8 @@
+step "Export alloc’s vec macro through a hidden module and qualify generated calls so JSON arrays also work without the standard prelude." {
+    file "src/lib.rs" {
+        add mod __private
+    }
+    file "src/macros.rs" {
+        in macro json_internal { rewrite { vec! } => { $crate::__private::vec! } }
+    }
+}

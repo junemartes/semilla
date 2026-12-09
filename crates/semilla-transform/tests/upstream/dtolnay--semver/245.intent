@@ -1,0 +1,6 @@
+step "Import the compatibility prelude for FromIterator and check the default-free and Serde feature combinations in CI." {
+    file ".github/workflows/ci.yml" changed "      - run: cargo test\n\n" => "      - run: cargo test\n      - run: cargo check --no-default-features\n      - run: cargo check --features serde\n      - run: cargo check --no-default-features --features serde\n\n"
+    file "src/impls.rs" {
+        add { use crate::backport::*; }
+    }
+}

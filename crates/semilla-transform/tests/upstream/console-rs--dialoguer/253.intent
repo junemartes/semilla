@@ -1,0 +1,5 @@
+step "Show the history writer taking a mutable borrow so recording a value keeps the history available." {
+    file "src/prompts/input.rs" {
+        text "fn write(mut self" => "fn write(&mut self"
+    }
+}

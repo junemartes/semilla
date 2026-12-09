@@ -1,0 +1,5 @@
+step "Correct the article in the description of HeaderMap as a multimap." {
+    file "src/header/map.rs" {
+        text "an multimap" => "a multimap"
+    }
+}

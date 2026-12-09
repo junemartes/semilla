@@ -1,0 +1,3 @@
+step "Ignore local Visual Studio Code settings in the repository." {
+    file ".gitignore" changed "Cargo.lock\ntarget/\n" => "# Rust items\nCargo.lock\ntarget/\n\n# Editor settings\n.vscode\n"
+}

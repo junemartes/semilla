@@ -1,0 +1,5 @@
+step "Expose an occupied entry's stored positional index without consuming the entry." {
+    file "src/lib.rs" {
+        add fn index
+    }
+}

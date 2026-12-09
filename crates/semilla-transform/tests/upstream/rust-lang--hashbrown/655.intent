@@ -1,0 +1,5 @@
+step "Correct the spelling of initialized in the safety comment about control bytes." {
+    file "src/raw/mod.rs" {
+        in impl { RawTableInner } { in fn ctrl_slice { comment "// SAFETY: We've intiailized all control bytes, and have the correct number." => "// SAFETY: We've initialized all control bytes, and have the correct number." } }
+    }
+}

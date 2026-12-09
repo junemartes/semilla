@@ -1,0 +1,6 @@
+step "Run the compile test with the compiler named by RUSTC, falling back to rustc when the variable is absent." {
+    file "tests/parse_and_replace.rs" {
+        add { use std::env; }
+        in fn compile { replace { ("rustc", &args) } => { (env::var_os("RUSTC").unwrap_or("rustc".into()), &args) } }
+    }
+}

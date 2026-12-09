@@ -1,0 +1,7 @@
+step "Check for repeated ASCII letters without regard to case, ignoring whitespace and returning an error for any other character." {
+    add file "src/string/isogram.rs"
+    file "src/string/mod.rs" {
+        add { mod isogram; }
+        add { pub use self::isogram::is_isogram; }
+    }
+}

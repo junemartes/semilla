@@ -1,0 +1,5 @@
+step "Correct the module introduction to list HTTP status code structs and errors." {
+    file "src/status.rs" {
+        doc file "src/status.rs"
+    }
+}

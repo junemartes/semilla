@@ -1,0 +1,9 @@
+step "Link colog as a logging implementation in both the README and the crate documentation." {
+    file "README.md" changed "    * [`env_logger`](https://docs.rs/env_logger/*/env_logger/)\n    * [`simple_logger`](https://docs.rs/simple_logger/*/simple_logger/)\n" => "    * [`env_logger`](https://docs.rs/env_logger/*/env_logger/)\n    * [`colog`](https://docs.rs/colog/*/colog/)\n    * [`simple_logger`](https://docs.rs/simple_logger/*/simple_logger/)\n"
+    file "src/lib.rs" {
+        add { //!     * [colog]
+ }
+        add { //! [colog]: https://docs.rs/colog/*/colog/
+ }
+    }
+}

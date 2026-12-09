@@ -1,0 +1,5 @@
+step "Pass the iterable directly to the filter collection's FromIterator constructor." {
+    file "insta/src/filters.rs" {
+        replace { Self::from_iter(value.into_iter()) } => { Self::from_iter(value) }
+    }
+}

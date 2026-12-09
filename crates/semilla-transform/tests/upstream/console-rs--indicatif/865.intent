@@ -1,0 +1,5 @@
+step "Show how to combine colors, background colors and text attributes on individual progress template placeholders." {
+    file "src/lib.rs" {
+        doc file "src/lib.rs"
+    }
+}

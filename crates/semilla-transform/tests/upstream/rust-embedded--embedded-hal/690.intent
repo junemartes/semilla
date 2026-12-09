@@ -1,0 +1,5 @@
+step "Require each buffered reader to implement ordinary Read as well." {
+    file "embedded-io/src/lib.rs" {
+        replace { trait BufRead: ErrorType } => { trait BufRead: Read }
+    }
+}

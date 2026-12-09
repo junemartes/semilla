@@ -1,0 +1,5 @@
+step "Watch the actual build.rs file even when the compiler remaps the path returned by file!()." {
+file "build.rs" {
+  in fn main { replace { file!() } => { "build.rs" } }
+}
+}

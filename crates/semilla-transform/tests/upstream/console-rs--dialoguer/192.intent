@@ -1,0 +1,5 @@
+step "Ignore unknown keys in the input editor so a modifier key does not abort input with a disconnected-terminal error." {
+    file "src/prompts/input.rs" {
+        remove { Key::Unknown => { … } }
+    }
+}

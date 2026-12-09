@@ -1,0 +1,6 @@
+step "Expect a single space before the braces of async and async move blocks in ensure diagnostics." {
+    file "tests/test_ensure.rs" {
+        text "async  { 1 }" => "async { 1 }"
+        text "async move  { 1 }" => "async move { 1 }"
+    }
+}

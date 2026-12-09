@@ -1,0 +1,8 @@
+step "Encode bytes as padded Base32 and decode with or without trailing padding, returning an error for an unknown alphabet character." {
+    file "DIRECTORY.md" changed "    * [Base16](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/base16.rs)\n    * [Base64](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/base64.rs)\n" => "    * [Base16](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/base16.rs)\n    * [Base32](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/base32.rs)\n    * [Base64](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/base64.rs)\n"
+    add file "src/ciphers/base32.rs"
+    file "src/ciphers/mod.rs" {
+        add { mod base32; }
+        add { pub use self::base32::{base32_decode, base32_encode}; }
+    }
+}
