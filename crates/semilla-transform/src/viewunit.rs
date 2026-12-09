@@ -331,7 +331,9 @@ impl View<'_> {
     pub(crate) fn not_rust(&mut self, stmt: &Stmt, indent: usize) {
         if let Op::BulkText { selector, .. } = &stmt.op {
             let paths = selector.paths(self.review.old.texts.keys());
-            paths.iter().for_each(|path| self.data_diff(path, path, indent));
+            for path in &paths {
+                self.data_diff(path, path, indent);
+            }
             return;
         }
         let (path, to) = match &stmt.op {
@@ -347,15 +349,15 @@ impl View<'_> {
         self.data_diff(path, to, indent);
     }
 
-    fn data_diff(&mut self, path: &String, to: &String, indent: usize) {
+    fn data_diff(&mut self, path: &str, to: &str, indent: usize) {
         let rust = self.review.pairs.map.old.contains_key(path) || self.review.pairs.map.new.contains_key(path);
         if rust {
             return;
         }
-        self.files.insert(path.clone());
+        self.files.insert(path.to_owned());
         let empty = Vec::new();
-        let a = self.lines.get(&(true, path.clone())).unwrap_or(&empty);
-        let b = self.lines.get(&(false, to.clone())).unwrap_or(&empty);
+        let a = self.lines.get(&(true, path.to_owned())).unwrap_or(&empty);
+        let b = self.lines.get(&(false, to.to_owned())).unwrap_or(&empty);
         let hunks = LineDiff {
             old: (a, 1),
             new: (b, 1),
@@ -367,7 +369,7 @@ impl View<'_> {
         let place = ReviewPlace {
             kind: PlaceKind::File,
             old: None,
-            new: Some(path.clone()),
+            new: Some(path.to_owned()),
         };
         self.out.place(indent, place);
         self.write(&hunks, indent);

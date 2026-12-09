@@ -7,6 +7,24 @@ use toml_edit::{ImDocument, Key};
 use crate::check::FileDiff;
 use crate::eval::{Done, Eval, FileOp};
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum KeyAction {
+    Change,
+    Add,
+    Remove,
+}
+
+impl KeyAction {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        match text {
+            "changed" => Some(Self::Change),
+            "added" => Some(Self::Add),
+            "removed" => Some(Self::Remove),
+            _ => None,
+        }
+    }
+}
+
 struct DataFile<'a> {
     path: &'a str,
     old: &'a str,
@@ -59,53 +77,6 @@ impl DataFile<'_> {
         };
         self.replace(old, &self.new[new])
     }
-}
-
-impl Eval<'_> {
-    fn data_file<'a>(&'a self, path: &'a str) -> Result<DataFile<'a>, String> {
-        if FileDiff::is_rust(path) {
-            return Err(format!("\"{path}\" is a Rust file: its statements explain its tree"));
-        }
-        let (old, new) = self
-            .trees
-            .data
-            .get(path)
-            .ok_or_else(|| format!("both trees must contain UTF-8 text at {path}"))?;
-        Ok(DataFile { path, old, new })
-    }
-
-    pub(crate) fn file_text(&mut self, path: &str, from: &str, to: &str) -> Result<Done, String> {
-        let (op, done) = self.data_file(path)?.literal(from, to)?;
-        self.file_ops.push(op);
-        Ok(done)
-    }
-
-    pub(crate) fn toml_key(&mut self, path: &str, key: &str, action: KeyAction) -> Result<Done, String> {
-        let (op, done) = self.data_file(path)?.key(key, action)?;
-        self.file_ops.push(op);
-        Ok(done)
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum KeyAction {
-    Change,
-    Add,
-    Remove,
-}
-
-impl KeyAction {
-    pub(crate) fn parse(text: &str) -> Option<Self> {
-        match text {
-            "changed" => Some(Self::Change),
-            "added" => Some(Self::Add),
-            "removed" => Some(Self::Remove),
-            _ => None,
-        }
-    }
-}
-
-impl DataFile<'_> {
     fn membership(&self, path: &[Key], action: KeyAction) -> Result<(FileOp, Done), String> {
         let (large, small) = match action {
             KeyAction::Add => (self.new, self.old),
@@ -145,7 +116,7 @@ impl DataFile<'_> {
                 let before = before.trim().trim_start_matches(',').trim();
                 let dotted = before.strip_suffix('.').and_then(|prefix| Key::parse(prefix).ok());
                 let named = dotted.is_some_and(|parts| parents.ends_with(&parts));
-                let tail = after.trim().trim_start_matches(',').trim();
+                let tail = after.trim_start_matches([' ', '\t']).trim_start_matches(',').trim_end();
                 (before.is_empty() || named) && (tail.is_empty() || tail.starts_with('#') && !tail.contains(['\n', '\r']))
             })
             .ok_or_else(|| format!("the selected key does not explain the change to {}", self.path))?;
@@ -158,6 +129,29 @@ impl DataFile<'_> {
 }
 
 impl Eval<'_> {
+    fn data_file<'a>(&'a self, path: &'a str) -> Result<DataFile<'a>, String> {
+        if FileDiff::is_rust(path) {
+            return Err(format!("\"{path}\" is a Rust file: its statements explain its tree"));
+        }
+        let (old, new) = self
+            .trees
+            .data
+            .get(path)
+            .ok_or_else(|| format!("both trees must contain UTF-8 text at {path}"))?;
+        Ok(DataFile { path, old, new })
+    }
+
+    pub(crate) fn file_text(&mut self, path: &str, from: &str, to: &str) -> Result<Done, String> {
+        let (op, done) = self.data_file(path)?.literal(from, to)?;
+        self.file_ops.push(op);
+        Ok(done)
+    }
+
+    pub(crate) fn toml_key(&mut self, path: &str, key: &str, action: KeyAction) -> Result<Done, String> {
+        let (op, done) = self.data_file(path)?.key(key, action)?;
+        self.file_ops.push(op);
+        Ok(done)
+    }
     pub(crate) fn bulk_text(&mut self, selector: &crate::bulk::Selector, from: &str, to: &str) -> Result<Done, String> {
         let paths = selector.paths(self.trees.old_files.iter());
         if paths.is_empty() {

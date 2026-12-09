@@ -37,16 +37,13 @@ impl Condition {
     }
 
     pub(crate) fn validate(&self, pattern: &Pattern) -> Result<(), String> {
-        if self
-            .peer
-            .iter()
-            .chain([&self.name])
-            .all(|wanted| pattern.names().any(|name| name == wanted))
-        {
-            Ok(())
-        } else {
-            Err(format!("the condition names `${}`, but the old pattern has no such hole", self.name))
-        }
+        self.peer.iter().chain([&self.name]).try_for_each(|wanted| {
+            if pattern.names().any(|name| name == wanted) {
+                Ok(())
+            } else {
+                Err(format!("the condition names `${wanted}`, but the old pattern has no such hole"))
+            }
+        })
     }
 }
 

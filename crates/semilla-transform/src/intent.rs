@@ -191,9 +191,9 @@ pub(crate) enum Op {
     },
     /// One existing TOML value changes at a dotted key path.
     TomlKey {
-        action: crate::datafile::KeyAction,
         path: String,
         key: String,
+        action: crate::datafile::KeyAction,
     },
     /// A file whose mode changes: `file "P" mode`.
     ModeFile(String),
@@ -697,6 +697,15 @@ impl Parser {
         }
     }
 
+    fn bulk_text(&self, i: usize) -> Parsed<Op> {
+        let (folder, next) = self.path(self.word(i, "under")?)?;
+        let (suffix, next) = self.string(self.word(next, "ending")?)?;
+        let (from, next) = self.string(self.word(next, "changed")?)?;
+        let (to, end) = self.string(self.arrow(next)?)?;
+        let selector = crate::bulk::Selector::new(folder, suffix)?;
+        Ok((Op::BulkText { selector, from, to }, end))
+    }
+
     fn file(&mut self, i: usize) -> Parsed<Entry> {
         let line = self.line(i);
         let (paths, next) = self.paths(i)?;
@@ -708,6 +717,9 @@ impl Parser {
             .and_then(|tok| crate::datafile::KeyAction::parse(&tok.text));
         if action.is_some() || self.is(next, "mode") {
             let changed = self.is(next, "changed");
+            if action.is_some() && !changed && !self.is(next + 1, "key") {
+                return Err("added or removed expects key and a dotted TOML path".to_string());
+            }
             let [path] = paths.as_slice() else {
                 return Err(format!("`file \"PATH\" {}` takes one file", if changed { "changed" } else { "mode" }));
             };
@@ -724,8 +736,6 @@ impl Parser {
                     "file changed".to_string(),
                     end,
                 )
-            } else if action.is_some() && !changed {
-                return Err("added or removed expects key and a dotted TOML path".to_string());
             } else if changed && self.string(next + 1).is_ok() {
                 let (from, after) = self.string(next + 1)?;
                 let (to, end) = self.string(self.arrow(after)?)?;
@@ -1156,14 +1166,7 @@ impl Parser {
                 let (to, end) = self.string(self.arrow(next)?)?;
                 Ok((Op::Text { from, to }, end))
             }
-            "files" => {
-                let (folder, next) = self.path(self.word(i, "under")?)?;
-                let (suffix, next) = self.string(self.word(next, "ending")?)?;
-                let (from, next) = self.string(self.word(next, "changed")?)?;
-                let (to, end) = self.string(self.arrow(next)?)?;
-                let selector = crate::bulk::Selector::new(folder, suffix)?;
-                Ok((Op::BulkText { selector, from, to }, end))
-            }
+            "files" => self.bulk_text(i),
             "folder" => {
                 let (from, next) = self.path(i)?;
                 let (to, end) = self.path(self.arrow(next)?)?;

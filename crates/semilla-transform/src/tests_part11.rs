@@ -310,3 +310,20 @@ fn adding_and_removing_a_key_preserves_the_rest_of_the_manifest() {
     }
     .not_equal("does not explain");
 }
+
+#[test]
+fn dotted_and_inline_toml_keys_preserve_sibling_spelling() {
+    let intent = r#"file "a.toml" added key "dep.features""#;
+    for (before, after) in [
+        (&[("a.toml", "dep = { x = 1 }\n")], &[("a.toml", "dep = { x = 1, features = [] }\n")]),
+        (&[("a.toml", "dep = { x = 1 }\n")], &[("a.toml", "dep = { features = [], x = 1 }\n")]),
+        (&[("a.toml", "dep.x = 1\r\n")], &[("a.toml", "dep.x = 1\r\ndep.features = []\r\n")]),
+    ] {
+        Tree {
+            old: before,
+            new: after,
+            intent,
+        }
+        .equal();
+    }
+}

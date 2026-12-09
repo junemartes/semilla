@@ -1,0 +1,98 @@
+step "Compare two local captures by token sequence after both are bound. Preserve each capture origin and avoid reusing a failed match across different capture values." {
+    file "crates/semilla-transform/src/conditions.rs" {
+        in struct Condition { add { pub(crate) peer: Option<String> } }
+        in fn allows { wrap { self.name != name } => { self.peer.is_some() || … } }
+        add fn peers_match
+        in fn validate { wrap { if pattern.names().any(…) { … } else { … } } => { self.peer.iter().chain([&self.name]).try_for_each(|wanted| { … }) } replace { name == self.name } => { name == wanted } replace { format!("the condition names `${}`, but the old pattern has no such hole", self.name) } => { format!("the condition names `${wanted}`, but the old pattern has no such hole") } }
+        in fn condition {
+         move { self.need("$")?; … self.at = self.at.checked_add(1).expect("a token index fits usize"); } => { let name = self.hole()?; } to fn hole in impl { Clause<'a> } {
+         add { Ok(name) } after { self.at = …; }
+         }
+         add { if !set && self.src.tokens.toks.get(self.at).is_some_and(…) { … } } before { let (lo, hi) = self.block()?; }
+         add { peer: None }
+        }
+    }
+    file "crates/semilla-transform/src/bindings.rs" {
+        add { peer: None }
+    }
+    file "crates/semilla-transform/src/pattern.rs" {
+        wrap { Matcher::free(&pattern.elems) } => { if pattern.conditions.iter().any(|condition| condition.peer.is_some()) { vec![false; pattern.elems.len() + 1] } else { … } }
+        in fn fit { add { if !self.pattern.conditions.iter().all(…) { … } } before { self.fits += 1; } }
+    }
+    file "crates/semilla-transform/src/tests_conditions.rs" {
+        add fn peer_conditions_compare_the_tokens_of_each_site_in_either_order
+    }
+}
+
+step "Check a TOML key addition or removal against its full dotted path and the exact bytes of both files." {
+    file "crates/semilla-transform/src/intent.rs" {
+        in enum Op { add { action: crate::datafile::KeyAction } }
+        in fn file {
+         add { let action = …; } before { if self.is(next, "changed") || self.is(next, "mode") { … } }
+         replace { self.is(next, "changed") || self.is(next, "mode") } => { action.is_some() || self.is(next, "mode") }
+         replace { changed && self.is($offset, $word) } => { let Some(action) = action.filter(|_| self.is($offset, $word)) }
+         replace { Op::TomlKey { path: path.clone(), key } } => { Op::TomlKey { path: path.clone(), key, action } }
+         add { if action.is_some() && !changed && !self.is(next + 1, "key") { … } } after { let changed = …; }
+        }
+    }
+    file "crates/semilla-transform/src/datafile.rs" {
+        add enum KeyAction before { struct DataFile … }
+        add impl { KeyAction } before { struct DataFile … }
+        in fn key { add { action: KeyAction } add { if !matches!(action, KeyAction::Change) { … } } before { let (Some(old), Some(new)) = … else { … }; } }
+        in fn toml_key { add { action: KeyAction } replace { .key(key) } => { .key(key, action) } }
+        add fn membership
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        replace { Op::TomlKey { path, key } => self.toml_key(path, key) } => { Op::TomlKey { path, key, action } => self.toml_key(path, key, *action) }
+    }
+    file "crates/semilla-transform/src/tests_part11.rs" {
+        add fn adding_and_removing_a_key_preserves_the_rest_of_the_manifest
+        add fn dotted_and_inline_toml_keys_preserve_sibling_spelling
+    }
+}
+
+step "Select old data files recursively by directory and filename suffix. Verify the same literal substitution in every member before writing results and show every selected diff in the review." {
+    add file "crates/semilla-transform/src/bulk.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod bulk; }
+    }
+    file "crates/semilla-transform/src/intent.rs" {
+        in enum Op { add { BulkText { … } } }
+        in const STARTS { add { "files" } }
+        in fn op { add { "files" => self.bulk_text(i), } }
+        add fn bulk_text
+    }
+    file "crates/semilla-transform/src/datafile.rs" {
+        add fn bulk_text
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        add { Op::BulkText { selector, from, to } => self.bulk_text(selector, from, to), }
+    }
+    file "crates/semilla-transform/src/notes.rs" {
+        wrap { Op::FileText { .. } } => { Op::BulkText { .. } | … }
+    }
+    file "crates/semilla-transform/src/narrow.rs" {
+        in fn files { add { let bulk = …; } before { let read = …; } wrap { old != new } => { bulk.as_ref().is_some_and(|paths| paths.contains(path)) || … } }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in fn build {
+         replace { .filter_map(|stmt| { let (Op::FileText { path, .. } | Op::TomlKey { path, .. }) = &stmt.op else { return None; }; $..rest }) } => { .flat_map(|stmt| match &stmt.op { Op::BulkText { selector, .. } => selector.paths(old.texts.keys()), Op::FileText { path, .. } | Op::TomlKey { path, .. } => vec![path.clone()], _ => Vec::new(), }).filter_map(|path| { let path = &path; $..rest }) }
+        }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        in fn not_rust {
+         add { if let Op::BulkText { selector, .. } = &stmt.op { … } } before { let (path, to) = …; }
+         move { let rust … self.write(&hunks, indent); } => { self.data_diff(path, to, indent); } to fn data_diff in impl { View<'_> } { rewrite { path.clone() } => { path.to_owned() } replace { to.clone() } => { to.to_owned() } }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part11.rs" {
+        add fn checked_bulk_edits_require_every_selected_old_file
+    }
+}
+
+step "Document the new forms, register the reviewed merge of PR 353 and keep this intent with the change." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/tests/dogfood/README.md" changed
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed
+    add file "crates/semilla-transform/tests/dogfood/355.intent"
+}
