@@ -307,3 +307,6 @@ mod tests_part49h;
 pub use keptforms::NOTE_TRIALS;
 pub use notes::{Note, NoteRule};
 pub use refinerun::{RefineRun, Refined};
+
+#[cfg(test)]
+mod tests_imports;

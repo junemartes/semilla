@@ -73,13 +73,10 @@ A finding whose text changes is new: correct a finding when you change its code.
 
 ## Status
 
-The tree of `main` does not pass the mechanical checks yet. The measure of 2026-11-29:
-4,496 lint warnings and 8,342 format differences. The `style` job of the CI workflow is red
-until the style pass of the full tree is complete; it prints the count of the open findings
-in each run. The `test` job, the `cases` jobs, and the `style-new` job are the check for a
-merge until then.
+The full tree passes the mechanical checks. The `style` job enforces them on each pull
+request and each push to `main`. The `test` job, all four `cases` jobs, `style`, and
+`style-new` must be green before a merge.
 
-Each rule applies to each new change now. Do not add a finding. The `style-new` job of the
-CI workflow checks this: it lists the open findings of the tree and of its parent, and it
-fails when the tree has a finding more times than the parent. When a change adds code to a
-file over the R3 limit, put the new code in a sibling module where the split is clean.
+Each rule applies to each change. The `style-new` job also compares the findings of the
+new tree with its parent and rejects any increase. When a change adds code to a file over
+the R3 limit, put the new code in a sibling module where the split is clean.
