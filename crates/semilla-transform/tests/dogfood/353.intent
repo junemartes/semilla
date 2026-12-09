@@ -135,11 +135,14 @@ step "Tests exercise rejected and ambiguous captures, local origins, constrained
     add file "crates/semilla-transform/src/tests_conditions.rs"
 }
 
+step "Row 233 shares the declaration name with its assignment. The captured tokens have local origins, so the old reverse-scan similarity warning and its confirmation disappear." {
+    file "crates/semilla-transform/tests/dogfood/233.intent" changed
+}
+
 step "The guide and corpus compare guarded and shared patterns with local holes, including two moves that use the same diagnostic call." {
     file "crates/semilla-transform/GUIDE.md" changed
     file "crates/semilla-transform/README.md" changed
     file "crates/semilla-transform/tests/dogfood/229.intent" changed
-    file "crates/semilla-transform/tests/dogfood/233.intent" changed
     file "crates/semilla-transform/tests/dogfood/237.intent" changed
     file "crates/semilla-transform/tests/dogfood/311.intent" changed
     file "crates/semilla-transform/tests/dogfood/334.intent" changed
