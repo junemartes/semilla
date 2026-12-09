@@ -38,7 +38,7 @@ step "A plain comment line above old code that moves joins the moved run of the 
     file "crates/semilla-transform/src/viewfold.rs" {
         // The new comment above `let raw` holds the old sentence; the old comment above `let lined` goes.
         comment "A line with no token joins" => ""
-        add { let raw: … ; let next: … ; } before { let lined: Vec<Lined> = … ; }
+        add { let raw: … ; let next: … ; } before { let lined: Vec<Lined> = … ; } unlike { class ! = Class : : }: "The reverse scan finds the next nonblank class. The old forward scan used the condition to remember the previous class."
         replace { span.into_iter() } => { raw.into_iter().zip(next) }
         replace { |$a, ($l, $t)| $b } => { |$a, (($l, $t, class), next)| $b }
         replace { let class = class_of(line); } => { let class = match (class, next) { (Class::Blank, Some(next @ Class::Carried(..))) if !text.trim().is_empty() => next, (Class::Blank, _) => last.clone(), (class, _) => class, }; }

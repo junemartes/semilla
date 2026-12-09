@@ -1,0 +1,5 @@
+step "Use ControlFlow directly to distinguish early termination from continued folding in fold_while." {
+    file "src/lib.rs" {
+        replace { use Result::{Err as Break, Ok as Continue}; } => { use core::ops::ControlFlow::{Break, Continue}; }
+    }
+}

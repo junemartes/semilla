@@ -18,20 +18,23 @@ step "The form of a tree step keeps the review view of the library, cut at each 
 step "The judgment gives its tail and the details of a statement as separate methods, so that the review can put them under each statement." {
     file "crates/semilla-core/src/treejudge.rs" {
         in fn lines in impl { Judgment } {
-            remove { let count = … ; }
             move { out.push(format!( … )); … out } => { out.extend(self.tail()); out } to fn tail in impl { Judgment } after { pub fn lines … } {
-                add { let count = |class: CauseClass| self.differences.iter().filter(|difference| difference.class == class).count(); } before { out.push( … ); }
                 replace { out.push($f); } => { let mut out = vec![$f]; }
             }
+            move { let count = … ; } to before { out.push( … ); }
         }
         in fn lines in impl { StatementJudgment } {
-            move { let equal = … ; … std::iter::once(head).chain(equal).chain(differs).chain(notes).collect() } => { std::iter::once(head).chain(self.details().into_iter().map(|line| format!("      {line}"))).collect() } to fn details in impl { StatementJudgment } after { fn lines(&self) -> Vec<String> { let head = … } } {
+            add { $head.chain(self.details().into_iter().map($indent)).collect() } after { let head = …; } {
+                move { std::iter::once(head) } to $head
+                move { |line| format!("      {line}") } to $indent
+            }
+            move { let equal = … ; … std::iter::once(head).chain(equal).chain(differs).chain(notes).collect() } => { } to fn details in impl { StatementJudgment } after { fn lines(&self) -> Vec<String> { let head = … } } {
                 text "      equal: " => "equal: "
                 text "      differs: " => "differs: "
-                replace { |line| format!("      {line}") } => { str::to_string }
-                remove { let notes = … ; }
+                replace { lines.map(|line| format!("      {line}")) } => { lines.map(str::to_string) }
+                in let notes { replace { .map(|note| format!("      {note}")) } => { .cloned() } }
+                inline let notes
                 replace { std::iter::once(head).chain(equal) } => { equal }
-                rewrite { $a.chain(notes) } => { $a.chain(self.notes.iter().cloned()) }
             }
         }
     }

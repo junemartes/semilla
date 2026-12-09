@@ -1,0 +1,5 @@
+step "Include space for the returned maximal cliques when documenting Bron-Kerbosch's memory usage." {
+    file "src/algo/maximal_cliques.rs" {
+        doc fn maximal_cliques
+    }
+}

@@ -1,0 +1,24 @@
+step "Suppress redundant-field-name lints in generated From implementations for structs and enums." {
+    file "impl/src/expand.rs" {
+        in fn impl_struct { replace { {
+            fn from(#source_var: #from) -> Self {
+                #ty #body
+            }
+        } } => { {
+            #[allow(clippy::redundant_field_names)]
+            fn from(#source_var: #from) -> Self {
+                #ty #body
+            }
+        } } }
+        in fn impl_enum { replace { {
+            fn from(#source_var: #from) -> Self {
+                #ty::#variant #body
+            }
+        } } => { {
+            #[allow(clippy::redundant_field_names)]
+            fn from(#source_var: #from) -> Self {
+                #ty::#variant #body
+            }
+        } } }
+    }
+}

@@ -1,0 +1,11 @@
+step "Identify the XCOFF text section by comparing its first five bytes directly to the ASCII section name." {
+    file "src/symbolize/gimli/xcoff.rs" {
+        in fn parse_xcoff { replace { |s| {
+        if let Ok(name) = str::from_utf8(&s.s_name()[0..5]) {
+            name == ".text"
+        } else {
+            false
+        }
+    } } => { |s| s.s_name().get(0..5) == b".text" } }
+    }
+}

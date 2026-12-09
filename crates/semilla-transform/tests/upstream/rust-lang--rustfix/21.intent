@@ -1,0 +1,6 @@
+step "Move rustfix to serde 1.0 and drop the proc_macro feature gate so it builds on stable Rust." {
+    file "Cargo.toml" changed "serde = \"0.8\"\nserde_json = \"0.8\"\nserde_derive = \"0.8\"\n" => "serde = \"1.0\"\nserde_json = \"1.0\"\nserde_derive = \"1.0\"\n"
+    file "src/lib.rs" {
+        remove { #![feature(proc_macro)] }
+    }
+}

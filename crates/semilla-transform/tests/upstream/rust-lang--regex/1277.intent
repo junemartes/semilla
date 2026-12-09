@@ -1,0 +1,5 @@
+step "Return the haystack with the original input lifetime so it can outlive a borrow of Input." {
+    file "regex-automata/src/util/search.rs" {
+        in fn haystack { replace { -> &[u8] } => { -> &'h [u8] } }
+    }
+}

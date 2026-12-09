@@ -1,0 +1,28 @@
+step "Honor proxy environment variables when downloading crates, checking wasm-pack versions, and finding WebDriver releases" {
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed key "dependencies.ureq.features"
+    file "src/install/krate.rs" {
+        in impl { Krate } { in fn new { replace { ureq::get(&krate_address) } => { ureq::builder()
+            .try_proxy_from_env(true)
+            .build()
+            .get(&krate_address) } } }
+    }
+    file "src/manifest/mod.rs" {
+        in impl { Crate } { in fn check_wasm_pack_latest_version { replace { ureq::builder() } => { ureq::builder()
+            .try_proxy_from_env(true) } } }
+    }
+    file "src/test/webdriver/chromedriver.rs" {
+        in fn fetch_chromedriver_version { replace { ureq::get(
+        "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json",
+    ) } => { ureq::builder()
+        .try_proxy_from_env(true)
+        .build()
+        .get("https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json") } }
+    }
+    file "src/test/webdriver/geckodriver.rs" {
+        in fn fetch_latest_geckodriver_tag_json { replace { ureq::get("https://github.com/mozilla/geckodriver/releases/latest") } => { ureq::builder()
+        .try_proxy_from_env(true)
+        .build()
+        .get("https://github.com/mozilla/geckodriver/releases/latest") } }
+    }
+}

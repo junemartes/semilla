@@ -1,0 +1,6 @@
+step "Count the setup element in the insert benchmark so the small case measures inline insertion without spilling." {
+    file "benches/bench.rs" {
+        in fn gen_insert { replace { for x in 0..n } => { for x in 1..n }
+                    add comment "// The setup already pushed one element, so insert `n - 1` more and\n// end with `n` elements, like the other benchmarks. Otherwise the\n// `_small` variant ends with `VEC_SIZE + 1` elements and spills." before { for x in 0..n { … } } }
+    }
+}

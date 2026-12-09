@@ -1,0 +1,5 @@
+step "Pass the build directory with -B only on CMake 3.13 or later." {
+    file "src/lib.rs" {
+        in fn build { wrap { cmd.arg("-B").arg(&build_dir); } => { if version >= Version::new(3, 13) { … } } }
+    }
+}

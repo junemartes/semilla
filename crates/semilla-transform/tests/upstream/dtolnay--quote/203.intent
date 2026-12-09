@@ -1,0 +1,6 @@
+step "Extend the token stream with the whole parsed stream so it crosses the proc-macro bridge once." {
+    file "src/runtime.rs" {
+        add { use std::iter; }
+        replace { tokens.extend(s); } => { tokens.extend(iter::once(s)); }
+    }
+}

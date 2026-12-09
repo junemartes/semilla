@@ -1,0 +1,8 @@
+step "Extend token streams directly from iterators of groups, identifiers, punctuation, or literals." {
+    file "src/lib.rs" {
+        add impl { Extend<Group> for TokenStream }
+        add impl { Extend<Ident> for TokenStream }
+        add impl { Extend<Punct> for TokenStream }
+        add impl { Extend<Literal> for TokenStream }
+    }
+}

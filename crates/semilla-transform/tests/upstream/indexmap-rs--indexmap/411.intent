@@ -1,0 +1,11 @@
+step "Expose the stored key alongside its mutable value and document return values and complexity across the related lookups." {
+    file "src/map.rs" {
+        add fn get_key_value_mut
+        doc fn get
+        doc fn get_key_value
+        doc fn get_full
+        doc fn get_index_of
+        doc fn get_mut
+        doc fn get_full_mut
+    }
+}

@@ -1,0 +1,6 @@
+step "Expose rectangular cropping and horizontal and vertical flipping in the compose module" {
+    add file "src/compose.rs"
+    file "src/lib.rs" {
+        add mod compose
+    }
+}

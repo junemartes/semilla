@@ -1,0 +1,6 @@
+step "Apply checked span arithmetic when offsetting a match and document the overflow panic." {
+    file "src/util/search.rs" {
+        doc fn offset in impl { Match }
+        in fn offset in impl { Match } { replace { Span { start: self.start() + offset, end: self.end() + offset, } } => { self.span.offset(offset) } }
+    }
+}

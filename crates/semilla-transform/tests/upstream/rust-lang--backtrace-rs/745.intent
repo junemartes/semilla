@@ -1,0 +1,6 @@
+step "Convert both backtrace constructor addresses through a raw pointer before casting them to usize." {
+    file "src/capture.rs" {
+        in impl { Backtrace } { in fn new { replace { Self::new as usize } => { Self::new as *const () as usize } } }
+        in impl { Backtrace } { in fn new_unresolved { replace { Self::new_unresolved as usize } => { Self::new_unresolved as *const () as usize } } }
+    }
+}

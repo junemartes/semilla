@@ -1,0 +1,11 @@
+step "Update the symbolization dependencies together and use ruzstd’s relocated decoder and error types for compressed ELF sections." {
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed "ruzstd = { version = \"0.7.3\", default-features = false, optional = true }\naddr2line = { version = \"0.24.0\", default-features = false }\nlibc = { version = \"0.2.156\", default-features = false }\n\n[target.'cfg(not(all(windows, target_env = \"msvc\", not(target_vendor = \"uwp\"))))'.dependencies.object]\nversion = \"0.36.0\"\n" => "ruzstd = { version = \"0.8.1\", default-features = false, optional = true }\naddr2line = { version = \"0.25.0\", default-features = false }\nlibc = { version = \"0.2.156\", default-features = false }\n\n[target.'cfg(not(all(windows, target_env = \"msvc\", not(target_vendor = \"uwp\"))))'.dependencies.object]\nversion = \"0.37.0\"\n"
+    file "crates/as-if-std/Cargo.toml" changed "ruzstd = { version = \"0.7.2\", optional = true, default-features = false }\naddr2line = { version = \"0.24.0\", optional = true, default-features = false }\n\n[target.'cfg(not(all(windows, target_env = \"msvc\", not(target_vendor = \"uwp\"))))'.dependencies.object]\nversion = \"0.36.0\"\n" => "ruzstd = { version = \"0.8.1\", optional = true, default-features = false }\naddr2line = { version = \"0.25.0\", optional = true, default-features = false }\n\n[target.'cfg(not(all(windows, target_env = \"msvc\", not(target_vendor = \"uwp\"))))'.dependencies.object]\nversion = \"0.37.0\"\n"
+    file "src/symbolize/gimli/elf.rs" {
+        in fn decompress_zstd { remove { use ruzstd::frame::ReadFrameHeaderError; } }
+        in fn decompress_zstd { remove { use ruzstd::frame_decoder::FrameDecoderError; } }
+        in fn decompress_zstd { add { use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError}; } }
+        in fn decompress_zstd { replace { ruzstd::StreamingDecoder } => { ruzstd::decoding::StreamingDecoder } }
+    }
+}

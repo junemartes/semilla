@@ -1,0 +1,6 @@
+step "Switch the docs.rs build to doc_cfg after the compiler merged doc_auto_cfg into it." {
+    file "Cargo.toml" changed "# enabled, we enable the 'doc_auto_cfg' feature.\n" => "# enabled, we enable the 'doc_cfg' feature.\n"
+    file "src/lib.rs" {
+        replace { doc_auto_cfg } => { doc_cfg }
+    }
+}

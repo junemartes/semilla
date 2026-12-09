@@ -1,0 +1,7 @@
+step "Expose a Cell API backed by Loom's checked UnsafeCell" {
+    add file "src/cell/cell.rs"
+    file "src/cell/mod.rs" {
+        add mod cell
+        add { pub use self::cell::Cell; }
+    }
+}

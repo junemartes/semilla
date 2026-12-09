@@ -1,0 +1,3 @@
+step "Expose shared, mutable, and consuming access to the iterator inside stream::Iter" {
+    file "futures-util/src/stream/iter.rs" { add impl { Iter<I> } }
+}

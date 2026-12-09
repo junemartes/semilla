@@ -1,0 +1,5 @@
+step "Pass the iterator’s existing haystack reference to the forward and reverse byte searches." {
+    file "src/lib.rs" {
+        rewrite { &self.haystack } => { self.haystack }
+    }
+}

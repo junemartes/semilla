@@ -1,0 +1,5 @@
+step "Check that an empty SmallVec can be constructed for an uninhabited element type." {
+    file "lib.rs" {
+        add fn uninhabited
+    }
+}

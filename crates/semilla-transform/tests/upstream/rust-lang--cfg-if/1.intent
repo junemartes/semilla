@@ -1,0 +1,6 @@
+step "Make cfg-if usable without std and import Option from core in its tests." {
+    file "src/lib.rs" {
+        add { #![no_std] }
+        replace { std } => { core }
+    }
+}

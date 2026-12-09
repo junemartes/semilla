@@ -1,4 +1,16 @@
 step "A new rule finds a changed element that writes an equal child again (a pattern, a type, an operand, a condition), and each unit knows its slot." {
+    file "crates/semilla-transform/src/pairs.rs" {
+        copy fn equal in impl { Pairs } to equal in impl { Walk<'_> } in file "crates/semilla-transform/src/slots.rs" {
+            doc fn equal
+            remove { pub(crate) }
+            replace { (ofile, o): &At, (nfile, n): &At } => { a: &Child, b: &Child }
+            replace { let (a, b) = (&self.old_els[ofile].list[*o], &self.new_els[nfile].list[*n]); } => { if a.node.kind() != b.node.kind() { return false; } }
+            replace { &self.map.old[ofile].tokens } => { &self.pairs.map.old[&self.old.0].tokens.toks }
+            replace { &self.map.new[nfile].tokens } => { &self.pairs.map.new[&self.new.0].tokens.toks }
+            replace { ta.toks } => { ta }
+            replace { tb.toks } => { tb }
+        }
+    }
     add file "crates/semilla-transform/src/slots.rs"   // the rule of slots and the trial of the finer forms of the two new rules
     file "crates/semilla-transform/src/lib.rs" {
         add { mod slots; }
@@ -12,6 +24,8 @@ step "A new rule finds a changed element that writes an equal child again (a pat
     file "crates/semilla-transform/src/carried.rs", "crates/semilla-transform/src/pairs.rs" {
         add { slot: None }
     }
+    file "crates/semilla-transform/src/coarse.rs" { in fn run { move { matches!(stmt.outcome, crate::eval::Outcome::Sites(_)) } to fn trial in file "crates/semilla-transform/src/slots.rs" } }
+    file "crates/semilla-transform/src/inside.rs" { in fn split { move { format!("{scope} {{\n{}}}\n", Finer::indent(&body)) } to fn scoped in file "crates/semilla-transform/src/slots.rs" } }
 }
 
 step "A second new rule finds a part that stays in a hole of a statement that also writes a new sibling; the helpers of the old rule move so that it can use them." {
@@ -122,11 +136,15 @@ step "The two new rules make a statement coarse only when the check accepts a fi
         }
         in fn pattern {
             move { let last_lo = els.list[*last].lo; } to before { let (lo, hi) = (els.list[*first].lo, els.list[*last].hi); }
+            add { Finer::cut(&$tokens, $bounds, old, tail) } {
+                move { src.tokens } to $tokens
+                move { (els.list[*first].lo, els.list[*last].hi) } to $bounds
+            }
             remove { let (lo, hi) = …; }
             remove { let tokens = &src.tokens; }
             add { let tail = (first != last).then_some(last_lo); }
         }
-        move { let trees … if old { $..a } else { $..b } } => { Finer::cut(&src.tokens, (els.list[*first].lo, els.list[*last].hi), old, tail) } to fn cut in impl { Finer<'_> } after { pub(crate) fn pattern … } {
+        move { let trees … if old { $..a } else { $..b } } => { } to fn cut in impl { Finer<'_> } after { pub(crate) fn pattern … } {
             replace { if first != last && hi - last_lo <= 10 { last_lo } else { trees[trees.len() - 1].0 } } => { tail.filter(|at| hi - at <= 10).unwrap_or(trees[trees.len() - 1].0) }
         }
     }
@@ -171,7 +189,7 @@ step "A new command `refine` writes each accepted finer form in place of its sta
 
 step "New tests and changed tests show the two rules, the notes, and the refined forms." {
     add file "crates/semilla-transform/src/tests_part31.rs"
-    add file "crates/semilla-transform/src/tests_part31b.rs"
+    add file "crates/semilla-transform/src/tests_part31b.rs" unlike struct Lib: "This test module defines its own Lib fixture, following the pattern already used in several test modules." unlike impl { Lib }: "This test module defines its own Lib fixture, following the pattern already used in several test modules."
     file "crates/semilla-transform/src/lib.rs" {
         add { #[cfg(test)] mod tests_part31; #[cfg(test)] mod tests_part31b; }
     }

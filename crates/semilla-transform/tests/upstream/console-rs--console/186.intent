@@ -1,0 +1,6 @@
+step "Check the configured Unix output descriptor before querying terminal size so a redirected stdout does not mask another terminal." {
+    file "CHANGELOG.md" changed "\n## 0.15.7\n" => "\n## Unreleased\n\n### Bugfixes\n\n* Properly use configured output of `Term` to get terminal size (#186)\n\n## 0.15.7\n"
+    file "src/unix_term.rs" {
+        in fn terminal_size { replace { (libc::STDOUT_FILENO) } => { (out.as_raw_fd()) } }
+    }
+}

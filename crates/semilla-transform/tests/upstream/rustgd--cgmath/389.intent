@@ -1,0 +1,10 @@
+step "Replace the serde compiler plugin with serde_derive behind the existing eders feature." {
+    file "Cargo.toml" changed
+    file "src/lib.rs" {
+        remove { #![cfg_attr(feature = "eders", feature(plugin, custom_derive))]
+#![cfg_attr(feature = "eders", plugin(serde_macros))] }
+        add { #[cfg(feature = "eders")]
+#[macro_use]
+extern crate serde_derive; }
+    }
+}

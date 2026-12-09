@@ -1,0 +1,9 @@
+step "Restore the wasm32 build by bringing the conversion traits into scope and using the target date constructor." {
+    file "time/src/offset_date_time.rs" {
+        replace { use time_core::convert::{Day, Hour, Minute, Nanosecond, Second}; } => { use time_core::convert::*; }
+        in fn from { replace { js_sys::Date::new } => { Self::new } }
+    }
+    file "time/src/sys/local_offset_at/wasm_js.rs" {
+        add { use num_conv::prelude::*; }
+    }
+}

@@ -1,0 +1,9 @@
+step "Restore nesting depth on an unclosed bracket so malformed format descriptions report a parse error." {
+    file "time/src/format_description/parse/lexer_ast.rs" {
+        in fn consume_nested { add { self.depth -= 1; } }
+    }
+    file "time/tests/integration/parse_format_description.rs" {
+        add { #[case("[a[", 0)]
+#[case("[hour[", 0)] }
+    }
+}

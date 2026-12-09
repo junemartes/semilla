@@ -1,0 +1,5 @@
+step "Identify IntoChunks as the storage for lazy chunking under its current public name." {
+    file "src/groupbylazy.rs" {
+        doc struct IntoChunks
+    }
+}

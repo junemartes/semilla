@@ -1,0 +1,7 @@
+step "Enable bytemuck's Zeroable and Pod implementations for complex numbers when their scalar components satisfy the matching trait." {
+    file "Cargo.toml" changed
+    file "ci/test_full.sh" changed
+    file "src/lib.rs" {
+        add { unsafe impl<T: bytemuck::Zeroable> bytemuck::Zeroable for Complex<T> … unsafe impl<T: bytemuck::Pod> bytemuck::Pod for Complex<T> }
+    }
+}

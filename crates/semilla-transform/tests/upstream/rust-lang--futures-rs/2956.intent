@@ -1,0 +1,6 @@
+step "Make futures-util’s mutex constructor available in const contexts and require a slab version with a const constructor." {
+    file "futures-util/Cargo.toml" changed "slab = { version = \"0.4.2\", default-features = false, optional = true }\n" => "slab = { version = \"0.4.7\", default-features = false, optional = true }\n"
+    file "futures-util/src/lock/mutex.rs" {
+        in fn new { add { const } before { fn new } }
+    }
+}

@@ -122,6 +122,33 @@ fn a_run_that_one_statement_removes_and_a_second_one_writes_is_a_warning() {
     assert!(stated.warnings().is_empty(), "{:?}", stated.warnings());
 }
 
+#[test]
+fn reading_an_unchanged_file_keeps_the_confirmation_for_changed_code() {
+    let (mut old, mut new) = trees(
+        "fn f() { let x = compute(1, 2, 3); old_sink(x); }\nfn g() { keep(); }",
+        "fn f() { old_sink(0); }\nfn g() { keep(); new_sink(compute(1, 2, 3)); }",
+    );
+    for files in [&mut old, &mut new] {
+        files
+            .texts
+            .insert("other.rs".into(), "fn other() { compute(1, 2, 3); compute(1, 2, 3); }".into());
+    }
+    let intent = r#"file "src/lib.rs" {
+        in fn f { replace { let x = compute(1, 2, 3); old_sink(x); } => { old_sink(0); } }
+        in fn g { add { new_sink(compute(1, 2, 3)); } unlike { compute(1, 2, 3) }: "The second sink computes its own value." }
+    }"#;
+    for text in [intent.to_string(), format!("{intent}\nfile \"other.rs\" {{}}")] {
+        let verdict = Mapping {
+            old: &old,
+            new: &new,
+            text: &text,
+        }
+        .check_denying();
+        assert!(verdict.accepted(), "{}", verdict.report());
+        assert_eq!(verdict.warnings().len(), 1);
+    }
+}
+
 /// A confirmation whose statement has no warning for the named thing refuses the file with
 /// the word `UNLIKE`.
 #[test]

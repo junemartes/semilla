@@ -1,0 +1,7 @@
+step "Import owned C strings from alloc and borrowed C strings from core." {
+    file "src/to_tokens.rs" {
+        remove { use std::ffi::{CStr, CString}; }
+        add { use alloc::ffi::CString; }
+        add { use core::ffi::CStr; }
+    }
+}

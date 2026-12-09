@@ -1,0 +1,7 @@
+step "Once an at-channel message has been consumed, honor the next receive deadline and return a timeout when it expires." {
+    file "crossbeam-channel/src/flavors/at.rs" {
+        in impl { Channel } { in fn recv { comment "// The message was already received. Block forever." => "// The message was already received." } }
+        in impl { Channel } { in fn recv { replace { None } => { deadline } } }
+        in impl { Channel } { in fn recv { replace { unreachable!() } => { Err(RecvTimeoutError::Timeout) } } }
+    }
+}

@@ -1,0 +1,5 @@
+step "Link ExactlyOneError to both cardinality checks that return it." {
+    file "src/exactly_one_err.rs" {
+        doc struct ExactlyOneError
+    }
+}

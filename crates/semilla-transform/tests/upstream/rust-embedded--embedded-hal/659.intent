@@ -1,0 +1,17 @@
+step "The serial string writer now evaluates only the final byte write of a nonempty string because next_back pulls once from the lazy iterator." {
+    file "embedded-hal-nb/src/serial.rs" {
+        in fn write_str { replace { last } => { next_back } }
+    }
+}
+
+step "Report immutable byte slice reads and mutable byte slice writes as always ready." {
+    file "embedded-io/CHANGELOG.md" changed "- Increased MSRV to 1.81 due to `core::error::Error`\n\n" => "- Increased MSRV to 1.81 due to `core::error::Error`\n- Implemented `ReadReady` for `&[u8]` and `WriteReady` for `&mut [u8]`\n\n"
+    file "embedded-io/src/impls/slice_mut.rs" {
+        replace { {Error, ErrorKind, ErrorType, SliceWriteError, Write} } => { {Error, ErrorKind, ErrorType, SliceWriteError, Write, WriteReady} }
+        add impl { WriteReady for &mut [u8] }
+    }
+    file "embedded-io/src/impls/slice_ref.rs" {
+        replace { {BufRead, ErrorType, Read} } => { {BufRead, ErrorType, Read, ReadReady} }
+        add impl { ReadReady for &[u8] }
+    }
+}

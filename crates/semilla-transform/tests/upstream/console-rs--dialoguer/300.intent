@@ -1,0 +1,13 @@
+step "Recover the underlying standard I/O error by converting a dialoguer Error" {
+    file "src/error.rs" {
+        add { impl From<Error> for IoError {
+    fn from(value: Error) -> Self {
+        match value {
+            Error::IO(err) => err,
+            // If other error types are added in the future:
+            // err => IoError::new(std::io::ErrorKind::Other, err),
+        }
+    }
+} }
+    }
+}

@@ -1,0 +1,7 @@
+step "Point each unchecked getter to the matching bounds-checked slab method." {
+    file "src/lib.rs" {
+        doc fn get_unchecked
+        doc fn get_unchecked_mut
+        doc fn get2_unchecked_mut
+    }
+}

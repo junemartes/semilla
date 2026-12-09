@@ -1,0 +1,5 @@
+step "Allow generated parse errors to be hashed alongside their existing equality implementation." {
+    file "lalrpop-util/src/lib.rs" {
+        in enum ParseError { replace { #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)] } => { #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] } }
+    }
+}

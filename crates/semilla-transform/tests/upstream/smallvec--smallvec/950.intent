@@ -1,0 +1,5 @@
+step "Remove an unused maximum length constant on targets with pointer widths other than 64 bits." {
+    file "src/locatedlength.rs" {
+        remove const MAX_LEN
+    }
+}

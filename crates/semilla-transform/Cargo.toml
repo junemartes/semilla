@@ -12,3 +12,4 @@ path = "src/main.rs"
 
 [dependencies]
 semilla-syntax = { path = "../semilla-syntax" }
+toml_edit = { version = "0.22", default-features = false, features = ["parse"] }

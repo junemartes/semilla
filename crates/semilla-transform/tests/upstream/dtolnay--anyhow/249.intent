@@ -1,0 +1,6 @@
+step "Use Cargo’s RUSTC_WRAPPER setting and pass TARGET to the feature probe when supplied." {
+    file "build.rs" {
+        replace { "CARGO_RUSTC_WRAPPER" } => { "RUSTC_WRAPPER" }
+        add { if let Some(target) = env::var_os("TARGET") { cmd.arg("--target").arg(target); } }
+    }
+}

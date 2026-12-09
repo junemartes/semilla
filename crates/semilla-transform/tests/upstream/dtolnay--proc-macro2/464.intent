@@ -1,0 +1,29 @@
+step "Skip size expectations on targets whose pointers are not 64 bits, alongside existing layout-specific exclusions." {
+    file "tests/test_size.rs" {
+        replace { (randomize_layout, ignore) } => { (any(randomize_layout, not(target_pointer_width = "64")), ignore) }
+        replace { (randomize_layout, wrap_proc_macro, span_locations) } => { (
+        randomize_layout,
+        not(target_pointer_width = "64"),
+        wrap_proc_macro,
+        span_locations
+    ) }
+        replace { (randomize_layout, wrap_proc_macro, not(span_locations)) } => { (
+        randomize_layout,
+        not(target_pointer_width = "64"),
+        wrap_proc_macro,
+        not(span_locations)
+    ) }
+        replace { (randomize_layout, not(wrap_proc_macro), span_locations) } => { (
+            randomize_layout,
+            not(target_pointer_width = "64"),
+            not(wrap_proc_macro),
+            span_locations
+        ) }
+        replace { (randomize_layout, not(wrap_proc_macro), not(span_locations)) } => { (
+            randomize_layout,
+            not(target_pointer_width = "64"),
+            not(wrap_proc_macro),
+            not(span_locations)
+        ) }
+    }
+}

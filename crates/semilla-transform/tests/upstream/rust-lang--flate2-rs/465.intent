@@ -1,0 +1,6 @@
+step "Elide the reader's lifetime on the gzip header parser since the borrow is confined to the call." {
+    file "src/gz/mod.rs" {
+        in impl { GzHeaderParser } { in fn parse { replace { <'a, R: BufRead> } => { <R: BufRead> } } }
+        in impl { GzHeaderParser } { in fn parse { replace { &'a mut R } => { &mut R } } }
+    }
+}

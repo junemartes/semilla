@@ -1,0 +1,5 @@
+step "Export cfg_if with local_inner_macros so its helper macros resolve in Rust 2018 callers." {
+    file "src/lib.rs" {
+        replace { macro_export } => { macro_export(local_inner_macros) }
+    }
+}

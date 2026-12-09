@@ -1,0 +1,8 @@
+step "Reference RandomState through its std::hash re-export in the benchmark and hasher test." {
+    file "benches/general_ops.rs" {
+        replace { collections::hash_map::RandomState } => { hash::RandomState }
+    }
+    file "tests/hasher.rs" {
+        in fn random_state { replace { std::collections::hash_map } => { std::hash } }
+    }
+}

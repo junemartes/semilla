@@ -1,0 +1,30 @@
+step "Use captured format arguments in collection diagnostics and tests, and express the retain predicates with is_multiple_of." {
+    file "CHANGELOG.md" changed "- CI now uses flags specified in `Cargo.toml` for `rustdoc` tests.\n\n" => "- CI now uses flags specified in `Cargo.toml` for `rustdoc` tests.\n- Fixed clippy lints.\n\n"
+    file "src/history_buf.rs" {
+        in fn assert_eq_iter { replace { (a_item, b_item, "{}", i) } => { (a_item, b_item, "{i}") } }
+    }
+    file "src/index_map.rs" {
+        in fn retain { replace { |_, &mut v| v % 2 == 0 } => { |_, &mut v| v.is_multiple_of(2) } }
+        in fn retain { replace { |_, &mut v| v % 2 != 0 } => { |_, &mut v| !v.is_multiple_of(2) } }
+    }
+    file "src/spsc.rs" {
+        in fn len { replace { ("{}", v) } => { ("{v}") } }
+    }
+    file "src/string/mod.rs" {
+        in fn debug { replace { (std_s, "{:?}", s) } => { (std_s, "{s:?}") } }
+        in fn display { replace { (std_s, "{}", s) } => { (std_s, "{s}") } }
+    }
+    file "src/vec/mod.rs" {
+        in fn insert { replace { (
+                "insertion index (is {}) should be <= len (is {})",
+                index, len
+            ) } => { ("insertion index (is {index}) should be <= len (is {len})") } }
+        in fn remove { replace { ("removal index (is {}) should be < len (is {})", index, len) } => { ("removal index (is {index}) should be < len (is {len})") } }
+    }
+    file "tests/tsan.rs" {
+        in fn contention { replace { ("producer: {}", sum) } => { ("producer: {sum}") } }
+        in fn contention { replace { ("consumer: {}", sum) } => { ("consumer: {sum}") } }
+        in fn mpmc_contention { replace { ("enqueue {}", i) } => { ("enqueue {i}") } }
+        in fn mpmc_contention { replace { ("dequeue {}", v) } => { ("dequeue {v}") } }
+    }
+}

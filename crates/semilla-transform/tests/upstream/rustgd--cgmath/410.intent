@@ -1,0 +1,12 @@
+step "Use A::Unitless directly in Euler conversion targets to support save-analysis without changing the types." {
+    file "src/matrix.rs" {
+        replace { Matrix3<<A as Angle>::Unitless> } => { Matrix3<A::Unitless> }
+        replace { Matrix4<<A as Angle>::Unitless> } => { Matrix4<A::Unitless> }
+    }
+    file "src/quaternion.rs" {
+        replace { Quaternion<<A as Angle>::Unitless> } => { Quaternion<A::Unitless> }
+    }
+    file "src/rotation.rs" {
+        replace { Basis3<<A as Angle>::Unitless> } => { Basis3<A::Unitless> }
+    }
+}

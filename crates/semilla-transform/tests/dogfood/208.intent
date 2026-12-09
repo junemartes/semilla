@@ -26,6 +26,7 @@ step "A visibility is a part of the head of its item: the item names its place, 
             wrap { old == 0 || new_count > old } => { … || head }
         }
     }
+    file "crates/semilla-transform/src/place.rs" { in fn add_found { move { |(end, kind)| *end == hi && *kind == SyntaxKind::VISIBILITY } to fn is_visibility in file "crates/semilla-transform/src/nodes.rs" } }
 }
 
 step "An added node under the plain comment of an old node that stays takes that comment; a removed owner takes its comment with it." {
@@ -37,7 +38,7 @@ step "An added node under the plain comment of an old node that stays takes that
         doc fn under_kept_comment
         in fn under_kept_comment {
             replace { new.tokens.toks[lo].text == "#" && $a && $b } => { $a && $b }
-            add { let fits = new.tokens.toks[lo].text != "#" || attrs; } after { let attrs = $e; }
+            add { let fits = $moved != "#" || attrs; } after { let attrs = $e; } { move { new.tokens.toks[lo].text } to $moved }
             replace { let plain = attrs && $e; } => { let plain = fits && $e; }
         }
     }

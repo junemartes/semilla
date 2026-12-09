@@ -1,0 +1,6 @@
+step "Delegate context error requests to the inner provider, which also supplies the backtrace." {
+    file "src/context.rs" {
+        replace { use std::any::Demand; } => { use std::any::{Demand, Provider}; }
+        replace { demand.provide_ref(self.error.backtrace()); self.error.provide(demand); } => { Provider::provide(&self.error, demand); }
+    }
+}

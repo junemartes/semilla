@@ -90,7 +90,7 @@ step "The definitions of a tree step pair by path, by one name in the group, by 
 }
 
 step "A new module holds the image map of the library, and the token origins give the old start of a token and the one old range of a new range." {
-    add file "crates/semilla-core/src/treeimages.rs"
+    add file "crates/semilla-core/src/treeimages.rs" unlike { self . old . iter ( … ) }: "ImageIndex indexes old nodes by file and range. Partners iterated over old elements to pair by key and position."
     file "crates/semilla-core/src/lib.rs" {
         add { pub mod treeimages; }
     }
@@ -243,6 +243,7 @@ step "A body that a tree step removes keeps its removed name in the comparison a
         doc fn body_places
         rewrite { $r.filter(|to| !to.ends_with(semilla_core::treebodies::REMOVED)) } => { $r }
     }
+    file "crates/semilla/src/oracle_merge.rs" { in fn body_places { move { to.ends_with(semilla_core::treebodies::REMOVED) } to fn spans in file "crates/semilla/src/oracle.rs" } }
 }
 
 step "A call that the compiler resolves reaches no other impl of its trait method." {

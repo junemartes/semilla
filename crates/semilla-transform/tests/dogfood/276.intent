@@ -197,9 +197,9 @@ step "The merge of the comparisons keeps the outermost macro call of each made b
             text "the lines of the outermost macro call. An old body" => "the lines of the outermost macro call. [R147-4] The second value has the file and the byte\n/// range of that call on each side. An old body"
             rewrite { BTreeMap<String, Vec<Lines>> } => { BTreeMap<String, (Vec<Lines>, Vec<CallPlace>)> }
             replace { BTreeMap<String, BTreeSet<Lines>> } => { BTreeMap<String, (BTreeSet<Lines>, BTreeSet<CallPlace>)> }
-            replace { places.entry(name.clone()).or_default().extend($e); } => { let entry = places.entry(name.clone()).or_default(); entry.0.extend($e); }
+            replace { $keep1.extend($e); } => { let entry = $keep1; entry.0.extend($e); }
             add { entry.1.extend(…); } after { places.entry(name.clone()).or_default().extend(…); }   // the outermost macro call of a made body
-            replace { .map(|(name, lines)| (name, lines.into_iter().collect())) } => { .map(|(name, (lines, calls))| (name, (lines.into_iter().collect(), calls.into_iter().collect()))) }
+            replace { .map(|(name, lines)| (name, $keep1)) } => { .map(|(name, (lines, calls))| (name, ($keep1, calls.into_iter().collect()))) }
         }
         rewrite { BTreeMap<String, Vec<Lines>> } => { BTreeMap<String, (Vec<Lines>, Vec<CallPlace>)> } except in fn body_places
         in struct Merged {
@@ -268,7 +268,7 @@ step "The macro pass writes the entry of each changed pair of calls and finds th
     }
     doc file "crates/semilla-verify/src/macros/notes.rs"
     in file "crates/semilla-verify/src/macros/notes.rs" {
-        add { use semilla_core::causes::{CallPlace, ChangedCall, CompiledCauses}; … impl Outcome }   // the impl gives the compiled causes the changed pairs of calls and each made body the index of its pair
+        add { use semilla_core::causes::{CallPlace, ChangedCall, CompiledCauses}; … impl Outcome } unlike { self . calls . iter ( … ) }: "The judgment enumerates calls to report their changed expansions. The old holder lookup enumerated candidate ranges to select one call."   // the impl gives the compiled causes the changed pairs of calls and each made body the index of its pair
     }
     file "crates/semilla-verify/src/macros/view.rs" {
         replace { use super::{$a, DirectKind, $b}; } => { use super::{$a, $b}; }
@@ -288,7 +288,35 @@ step "The macro pass writes the entry of each changed pair of calls and finds th
 step "The old call of a new call comes from `TokenOrigins::old_range`, the one source of the rule for the calls and for the made bodies." {
     file "crates/semilla-verify/src/macros.rs" {
         add type OldPlace
-        remove fn holder
+
+        move { /// [R147-1] The smallest call of the side whose place holds a byte range of a file.
+        fn holder(&self, file: &str, (start, end): (usize, usize)) -> Option<usize> {
+            self.calls
+            .iter()
+            .enumerate()
+            .filter_map(|(index, call)| Some((index, call.place.as_ref()?)))
+            .filter(|(_, (at, from, to))| at == file && *from <= start && end <= *to)
+            .min_by_key(|(_, (_, from, to))| to - from)
+            .map(|(index, _)| index)
+        } } to file "crates/semilla-verify/src/macros/direct.rs" { replace { /// [R147-1] The smallest call of the side whose place holds a byte range of a file.
+        fn holder(&self, file: &str, $keep1) -> Option<usize> {
+            self.calls
+            .iter()
+            .enumerate()
+            .filter_map(|(index, call)| Some((index, call.place.as_ref()?)))
+            .filter(|(_, (at, from, to))| at == file && $keep2 && $keep3)
+            .min_by_key(|(_, (_, from, to))| to - from)
+            .map(|(index, _)| index)
+        } } => { /// The statements of the smallest changed range of a side that holds a range of a file.
+        fn holding(&self, side: usize, file: &str, $keep1) -> Vec<usize> {
+            self.ranges[side]
+            .get(file)
+            .into_iter()
+            .flatten()
+            .filter(|((from, to), _)| $keep2 && $keep3)
+            .min_by_key(|((from, to), _)| to - from)
+            .map_or_else(Vec::new, |(_, statements)| statements.clone())
+        } } }
         in fn partner {
             doc fn partner
             replace { let olds: Vec<(String, (usize, usize))> = self
@@ -326,7 +354,7 @@ step "A call with no partner whose input has no changed range has the statements
             replace { let found: $t = $e; } => { let mut found: $t = $e; }
             add { let alone … if let Some((side, (file, start, end))) … }
         }
-        add fn holding
+
     }
 }
 
@@ -366,7 +394,7 @@ step "The notes of the macro calls read each line from the line index of its fil
             doc fn item
             replace { Option<&'a semilla_syntax::Item> } => { Option<(usize, usize)> }
         }
-        add { fn line … fn lines } after { fn item(&self, file: &str, …) … }   // the line of a byte offset from the line index of the side, and the lines of a call
+        add { fn line … fn lines } after { fn item(&self, file: &str, …) … } unlike { call . place . as_ref ( … ) }: "The line lookup needs the source span of its input call. The old holder lookup examined spans across candidate calls."   // the line of a byte offset from the line index of the side, and the lines of a call
         in fn place_text {
             replace { Lines::pos(&self.tree.rust_files[file], *start).0 } => { self.line(file, *start)? }
         }

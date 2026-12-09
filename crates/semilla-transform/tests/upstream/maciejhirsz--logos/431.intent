@@ -1,0 +1,6 @@
+step "Hash NodeId using little-endian bytes so graph traversal and generated code agree across host byte orders." {
+    file "logos-codegen/src/graph/mod.rs" {
+        in struct NodeId { replace { #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)] } => { #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)] } }
+        add impl { Hash for NodeId }
+    }
+}

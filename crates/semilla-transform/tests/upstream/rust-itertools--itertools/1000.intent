@@ -1,0 +1,5 @@
+step "Document that into_group_map_by returns a hash map containing the original iterator items grouped by their computed key." {
+    file "src/lib.rs" {
+        doc fn into_group_map_by
+    }
+}

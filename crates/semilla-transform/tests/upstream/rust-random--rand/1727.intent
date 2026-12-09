@@ -1,0 +1,14 @@
+step "Use the updated chacha20 crate's ChaChaCore directly for the thread RNG and update its dependency declarations." {
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed
+    file "benches/Cargo.lock" changed
+    file "benches/Cargo.toml" changed
+    file "src/rngs/std.rs" {
+        remove { #[cfg(any(test, feature = "sys_rng"))]
+pub(crate) use chacha20::ChaCha12Core as Core; }
+    }
+    file "src/rngs/thread.rs" {
+        remove { use super::std::Core; }
+        add type Core
+    }
+}

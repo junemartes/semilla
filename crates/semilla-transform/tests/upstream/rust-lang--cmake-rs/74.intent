@@ -1,0 +1,6 @@
+step "Use the executable selected through CMAKE for both configuration and build invocations." {
+    file "src/lib.rs" {
+        in impl { Config } { in fn build { replace { (executable) } => { (&executable) } } }
+        in impl { Config } { in fn build { replace { ("cmake") } => { (&executable) } } }
+    }
+}

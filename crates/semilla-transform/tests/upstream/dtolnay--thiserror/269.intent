@@ -1,0 +1,5 @@
+step "Rerun thiserror's build script when RUSTC_BOOTSTRAP changes so cached feature detection follows the build environment." {
+    file "build.rs" {
+        in fn main { add { println!("cargo:rerun-if-env-changed=RUSTC_BOOTSTRAP"); } }
+    }
+}

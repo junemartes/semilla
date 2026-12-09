@@ -1,0 +1,6 @@
+step "Format file names directly in both whitespace-example I/O failure messages." {
+    file "doc/whitespace/src/main.rs" {
+        in fn main { replace { ("Can't open {}", &filename) } => { ("Can't open {}", filename) } }
+        in fn main { replace { ("Can't read contents of {}", &filename) } => { ("Can't read contents of {}", filename) } }
+    }
+}

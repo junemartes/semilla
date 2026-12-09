@@ -1,0 +1,8 @@
+step "Rename the saturated exponent bit pattern to EXP_SAT and distinguish it from the shifted exponent mask in the trait documentation." {
+    file "src/math/generic/fmod.rs", "src/math/generic/sqrt.rs", "src/math/support/float_traits.rs" {
+        rename EXP_MAX => EXP_SAT
+    }
+    file "src/math/support/float_traits.rs" {
+        doc const EXP_MAX
+    }
+}

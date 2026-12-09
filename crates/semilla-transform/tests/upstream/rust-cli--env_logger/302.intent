@@ -1,0 +1,18 @@
+step "Carry the configured write style through pipe construction so a piped logger can honor the caller’s color choice." {
+    file "src/fmt/writer/buffer.rs" {
+        in impl { BufferWriter } { in fn pipe { replace { (pipe: Box<Mutex<dyn io::Write + Send + 'static>>) } => { (
+        pipe: Box<Mutex<dyn io::Write + Send + 'static>>,
+        write_style: WriteStyle,
+    ) } } }
+        in impl { BufferWriter } { in fn pipe { replace { {
+            target: WritableTarget::Pipe(pipe),
+            write_style: WriteStyle::Never,
+        } } => { {
+            target: WritableTarget::Pipe(pipe),
+            write_style,
+        } } } }
+    }
+    file "src/fmt/writer/mod.rs" {
+        in impl { Builder } { in fn build { replace { (Box::new(Mutex::new(pipe))) } => { (Box::new(Mutex::new(pipe)), color_choice) } } }
+    }
+}

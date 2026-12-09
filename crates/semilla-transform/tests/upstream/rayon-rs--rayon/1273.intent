@@ -1,0 +1,6 @@
+step "Drop collected elements through a raw slice pointer without first constructing a mutable slice reference." {
+    file "src/iter/collect/consumer.rs" {
+        remove { use std::slice; }
+        replace { slice::from_raw_parts_mut } => { ptr::slice_from_raw_parts_mut }
+    }
+}

@@ -1,0 +1,8 @@
+step "Report a missing Cargo-provided compiler path as a build-script error instead of silently skipping version detection." {
+    file "build.rs" {
+        add { use std::ffi::OsString; }
+        replace { use std::process::Command; } => { use std::process::{self, Command}; }
+        replace { env::var_os("RUSTC")? } => { cargo_env_var("RUSTC") }
+        add fn cargo_env_var
+    }
+}

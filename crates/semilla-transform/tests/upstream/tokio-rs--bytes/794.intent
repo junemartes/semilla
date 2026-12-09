@@ -1,0 +1,5 @@
+step "Reserve space for all remaining bytes before copying chunks from a generic buffer into BytesMut." {
+    file "src/bytes_mut.rs" {
+        in fn put { add { self.reserve(src.remaining()); } }
+    }
+}

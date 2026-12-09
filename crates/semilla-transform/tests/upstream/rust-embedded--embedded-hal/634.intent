@@ -1,0 +1,5 @@
+step "Require Copy on the sealed I2C address mode trait so generic callers can copy addresses." {
+    file "embedded-hal/src/i2c.rs" {
+        replace { : private::Sealed + 'static } => { : Copy + 'static + private::Sealed }
+    }
+}

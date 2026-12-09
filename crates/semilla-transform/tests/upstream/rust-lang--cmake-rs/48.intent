@@ -1,0 +1,5 @@
+step "Normalize registered dependency names to uppercase with underscores before reading Cargo's DEP variables" {
+    file "src/lib.rs" {
+        in impl { Config } { in fn build { add { let dep = dep.to_uppercase().replace('-', "_"); } } }
+    }
+}

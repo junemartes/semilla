@@ -1,0 +1,5 @@
+step "Select dl_iterate_phdr for native-library discovery on the renamed qnx target used by QNX SDP 8." {
+    file "src/symbolize/gimli.rs" {
+        add { target_os = "qnx" } after { target_os = "nto" }
+    }
+}

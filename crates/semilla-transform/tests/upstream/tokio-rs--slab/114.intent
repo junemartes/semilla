@@ -1,0 +1,5 @@
+step "Expose the key that the next insertion will use through a shared slab reference." {
+    file "src/lib.rs" {
+        add fn vacant_key
+    }
+}

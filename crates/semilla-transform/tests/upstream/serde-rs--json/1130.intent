@@ -1,0 +1,7 @@
+step "Declare integer128 and both limb-width cfg names to rustc so its configuration checks recognize them." {
+    file "build.rs" {
+        in fn main { add { println!("cargo:rustc-check-cfg=cfg(integer128)"); } }
+        in fn main { add { println!("cargo:rustc-check-cfg=cfg(limb_width_32)"); } }
+        in fn main { add { println!("cargo:rustc-check-cfg=cfg(limb_width_64)"); } }
+    }
+}

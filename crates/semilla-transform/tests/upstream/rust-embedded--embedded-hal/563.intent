@@ -1,0 +1,6 @@
+step "Use a single dereference to call inherent pin methods in the migration guide and link the guide and announcement from the crate changelogs." {
+    file "docs/migrating-from-0.2-to-1.0.md" changed
+    file "embedded-hal-async/CHANGELOG.md" changed "\n- Updated `embedded-hal` to version `1.0.0`.\n" => "\nCheck out the [announcement blog post](https://blog.rust-embedded.org/embedded-hal-v1/) and the [migration guide](../docs/migrating-from-0.2-to-1.0.md) for help with migrating from v0.2 to v1.0.\n\n- Updated `embedded-hal` to version `1.0.0`.\n"
+    file "embedded-hal-nb/CHANGELOG.md" changed "\n- Updated `embedded-hal` to version `1.0.0`.\n" => "\nCheck out the [announcement blog post](https://blog.rust-embedded.org/embedded-hal-v1/) and the [migration guide](../docs/migrating-from-0.2-to-1.0.md) for help with migrating from v0.2 to v1.0.\n\n- Updated `embedded-hal` to version `1.0.0`.\n"
+    file "embedded-hal/CHANGELOG.md" changed "\n- gpio: remove `ToggleableOutputPin`, move `toggle()` to `StatefulOutputPin`.\n" => "\nCheck out the [announcement blog post](https://blog.rust-embedded.org/embedded-hal-v1/) and the [migration guide](../docs/migrating-from-0.2-to-1.0.md) for help with migrating from v0.2 to v1.0.\n\n- gpio: remove `ToggleableOutputPin`, move `toggle()` to `StatefulOutputPin`.\n"
+}

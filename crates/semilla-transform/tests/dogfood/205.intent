@@ -229,7 +229,13 @@ step "A changed type, field, variant, constant, or static with no compiled diffe
                 rewrite { continue; } => { return; }
                 rewrite { statements.extend($e) } => { walk.statements.extend($e) }
                 rewrite { work.extend($e) } => { walk.work.extend($e) }
-                replace { open.push(*cause); } => { walk.open.push(format!("`{}` ({})", cause.body, Lines::text(&cause.places))); }
+                remove { if entries.is_empty() && cause.named.is_empty() { open.push(*cause); } }
+                add { if $empty { walk.open.push($message); } } after { let entries = …; } {
+                    move { entries.is_empty() && cause.named.is_empty() } to $empty
+                    file "crates/semilla-core/src/treejudge.rs" {
+                        in fn mismatch_cause { move { format!("`{}` ({})", cause.body, Lines::text(&cause.places)) } to $message }
+                    }
+                }
             }
         }
         in fn difference {

@@ -1,0 +1,9 @@
+step "Reset captures and scratch buffers before parsing another pattern and verify that capture numbers and names can be reused." {
+    file "regex-syntax/src/ast/parse.rs" {
+        add { self.capture_index.set(0); }
+        add { self.capture_names.borrow_mut().clear(); self.scratch.borrow_mut().clear(); }
+        remove { assert_eq!(self.offset(), 0, "parser can only be used once"); }
+        add comment "// Reset before reading parser state so a Parser can be reused." before { self.parser().reset(); }
+        add fn parser_can_be_reused
+    }
+}

@@ -1,0 +1,11 @@
+step "Derive Clone for env_filter’s Filter and its stored directives so a configured filter can be reused." {
+    file "crates/env_filter/src/directive.rs" {
+        replace { (Debug) } => { (Debug, Clone) }
+    }
+    file "crates/env_filter/src/filter.rs" {
+        add { #[derive(Clone)] }
+    }
+    file "crates/env_filter/src/op.rs" {
+        replace { (Debug) } => { (Debug, Clone) }
+    }
+}

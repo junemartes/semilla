@@ -1,0 +1,8 @@
+step "Expose whether every regex in a set matched for both byte and string haystacks." {
+    file "src/regexset/bytes.rs" {
+        add fn matched_all
+    }
+    file "src/regexset/string.rs" {
+        add fn matched_all
+    }
+}

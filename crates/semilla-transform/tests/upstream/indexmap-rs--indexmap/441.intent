@@ -1,0 +1,10 @@
+step "Use direct Eq comparisons when the probe and stored key have the same type, including entry lookups." {
+    file "src/inner.rs" {
+        add fn equal
+        rewrite { let eq = equivalent(&key, &self.entries); } => { let eq = equal(&key, &self.entries); }
+    }
+    file "src/inner/entry.rs" {
+        replace { Core, equivalent, get_hash } => { Core, equal, get_hash }
+        replace { equivalent(&key, &map.entries) } => { equal(&key, &map.entries) }
+    }
+}

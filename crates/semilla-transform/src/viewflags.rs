@@ -3,7 +3,7 @@
 //! - `unsafe`: the units of a statement have more `unsafe` tokens on the new side than on the
 //!   old side (a moved node keeps its count; a copy repeats it).
 //! - `cfg`: a `cfg` or a `cfg_attr` attribute that changes, or that is added to or removed
-//!   from an item that stays.
+//!   from an item that stays, or that moves to a different owner.
 //!
 //! The view gives no flag for the public API and for tests: the syntax cannot give these
 //! facts completely (a bound, a supertrait, an impl for a type, the visibility of a type).
@@ -11,10 +11,11 @@
 
 use std::collections::BTreeMap;
 
-use semilla_syntax::rs::SyntaxKind;
+use semilla_syntax::rs::{AstNode as _, SyntaxKind, ast};
 
 use crate::elems::Els;
 use crate::pairs::{At, Kind, Pairs, Record};
+use crate::trace::{Carry, Prov};
 
 /// The kinds of the child node that is the body of an item.
 const BODIES: &[SyntaxKind] = &[
@@ -29,25 +30,29 @@ const BODIES: &[SyntaxKind] = &[
 /// The flags of the units of an accepted file.
 pub(crate) struct Flags<'a> {
     pub(crate) pairs: &'a Pairs,
-    /// The kind of the record of each element: true for the old side.
-    pub(crate) kinds: BTreeMap<(bool, &'a str, usize), Kind>,
+    /// The record of each element: true for the old side.
+    records: BTreeMap<(bool, &'a str, usize), &'a Record>,
 }
 
 impl<'a> Flags<'a> {
     pub(crate) fn of(pairs: &'a Pairs) -> Flags<'a> {
-        let kinds = pairs
+        let records = pairs
             .records
             .iter()
             .flat_map(|record| {
-                let old = record.old.iter().map(|(file, i)| ((true, file.as_str(), *i), record.kind));
-                old.chain(record.new.iter().map(|(file, i)| ((false, file.as_str(), *i), record.kind)))
+                let old = record.old.iter().map(move |(file, i)| ((true, file.as_str(), *i), record));
+                old.chain(record.new.iter().map(move |(file, i)| ((false, file.as_str(), *i), record)))
             })
             .collect();
-        Flags { pairs, kinds }
+        Flags { pairs, records }
     }
 
     pub(crate) fn els(&self, old: bool, file: &str) -> &'a Els {
         if old { &self.pairs.old_els[file] } else { &self.pairs.new_els[file] }
+    }
+
+    fn source(&self, old: bool, file: &str) -> &crate::source::Source {
+        if old { &self.pairs.map.old[file] } else { &self.pairs.map.new[file] }
     }
 
     /// `FILE PATH` of an element: the path of the named items that hold it (with itself),
@@ -76,7 +81,7 @@ impl<'a> Flags<'a> {
     /// The token range of the head of an element: from its first token that is not an
     /// attribute or a doc comment to its body.
     pub(crate) fn head(&self, (file, i): &At, old: bool) -> (usize, usize) {
-        let src = if old { &self.pairs.map.old[file] } else { &self.pairs.map.new[file] };
+        let src = self.source(old, file);
         let el = &self.els(old, file).list[*i];
         let Some(node) = &el.node else {
             return (el.lo, el.hi);
@@ -99,42 +104,118 @@ impl<'a> Flags<'a> {
         run.iter()
             .map(|(file, i)| {
                 let el = &self.els(old, file).list[*i];
-                let src = if old { &self.pairs.map.old[file] } else { &self.pairs.map.new[file] };
+                let src = self.source(old, file);
                 src.tokens.toks[el.lo..el.hi].iter().filter(|tok| tok.text == "unsafe").count()
             })
             .sum()
     }
 
+    /// The full text of a configuration attribute.
+    fn cfg_text(&self, at: &At, old: bool) -> Option<String> {
+        let el = &self.els(old, &at.0).list[at.1];
+        let attr = ast::Attr::cast(el.node.clone()?)?;
+        matches!(attr.simple_name()?.as_str(), "cfg" | "cfg_attr").then(|| {
+            let src = self.source(old, &at.0);
+            src.tokens.pretty(el.lo, el.hi)
+        })
+    }
+
+    /// An attribute on an item is a pair element. An attribute on an expression can be part
+    /// of its statement. The token map identifies the same moved attribute in both forms.
+    fn moved_cfg(&self, at: &At, old: bool) -> Option<String> {
+        let text = self.cfg_text(at, old)?;
+        let el = &self.els(old, &at.0).list[at.1];
+        let map = &self.pairs.map;
+        let (file, token) = if old {
+            let (file, token) = map.images[&at.0].0[el.lo].as_ref()?;
+            (file, *token)
+        } else {
+            (&at.0, el.lo)
+        };
+        let Prov::Old {
+            file: from,
+            index,
+            carry: Carry::Move(_),
+        } = &map.toks[file].0[token]
+        else {
+            return None;
+        };
+        let length = el.hi - el.lo;
+        let owner = |file: &String, lo: usize, old| {
+            let src = self.source(old, file);
+            src.node_of((lo, lo.checked_add(length)?), SyntaxKind::ATTR)?;
+            let els = self.els(old, file);
+            let i = els.at_tok(lo)?;
+            let parent = if els.list[i].kind == SyntaxKind::ATTR { els.list[i].parent? } else { i };
+            Some((file.clone(), parent))
+        };
+        let (before, after) = (owner(from, *index, true)?, owner(file, token, false)?);
+        let before_record = self.records.get(&(true, before.0.as_str(), before.1))?;
+        let after_record = self.records.get(&(false, after.0.as_str(), after.1))?;
+        if std::ptr::eq(*before_record, *after_record) {
+            return None;
+        }
+        let describe = |at: &At, old: bool, attr: usize| {
+            let el = &self.els(old, &at.0).list[at.1];
+            let (head, _) = self.head(at, old);
+            let tokens = &self.source(old, &at.0).tokens;
+            let lo = if el.label.starts_with("stmt ") && head == attr {
+                attr.checked_add(length)?
+            } else {
+                head
+            };
+            let line = tokens.line(tokens.toks[lo].start);
+            let place = if el.label.starts_with("stmt ") {
+                format!("statement `{}`", tokens.short(lo, el.hi, 8))
+            } else {
+                self.item_path((&at.0, at.1), old)
+            };
+            Some(format!("{}:{line} {place}", at.0))
+        };
+        Some(format!(
+            "a `cfg` condition moves: {text} from {} to {}",
+            describe(&before, true, *index)?,
+            describe(&after, false, token)?
+        ))
+    }
+
+    /// A group can contain several attributes that move between different owners.
+    pub(crate) fn moved_cfgs(&self, record: &Record) -> Vec<String> {
+        if !matches!(record.kind, Kind::Group | Kind::Moved) {
+            return Vec::new();
+        }
+        record
+            .old
+            .iter()
+            .filter_map(|at| self.moved_cfg(at, true))
+            .chain(record.new.iter().filter_map(|at| self.moved_cfg(at, false)))
+            .collect()
+    }
+
     /// The flag of one unit: a `cfg` attribute of an item that stays.
     pub(crate) fn of_record(&self, record: &Record) -> Option<String> {
-        let text = |at: &At, old: bool| {
-            let src = if old { &self.pairs.map.old[&at.0] } else { &self.pairs.map.new[&at.0] };
-            let el = &self.els(old, &at.0).list[at.1];
-            let text = src.tokens.pretty(el.lo, el.hi);
-            (el.kind == SyntaxKind::ATTR && text.trim_start_matches("#[").trim_start_matches("#![").starts_with("cfg")).then_some(text)
-        };
         let stays = |at: &At, old: bool, gone: Kind| {
             let parent = self.els(old, &at.0).list[at.1].parent;
             parent.is_some_and(|p| {
-                self.kinds
+                self.records
                     .get(&(old, at.0.as_str(), p))
-                    .is_none_or(|kind| *kind != gone && *kind != Kind::Copied)
+                    .is_none_or(|record| record.kind != gone && record.kind != Kind::Copied)
             })
         };
         match record.kind {
             Kind::Changed | Kind::Group => {
-                let (a, b) = (text(&record.old[0], true)?, text(&record.new[0], false)?);
+                let (a, b) = (self.cfg_text(&record.old[0], true)?, self.cfg_text(&record.new[0], false)?);
                 Some(format!(
                     "a `cfg` condition changes: {a} -> {b} on {}",
                     self.parent_place(&record.new[0], false)
                 ))
             }
             Kind::Added if stays(&record.new[0], false, Kind::Added) => {
-                let a = text(&record.new[0], false)?;
+                let a = self.cfg_text(&record.new[0], false)?;
                 Some(format!("a `cfg` condition is added: {a} on {}", self.parent_place(&record.new[0], false)))
             }
             Kind::Removed if stays(&record.old[0], true, Kind::Removed) => {
-                let a = text(&record.old[0], true)?;
+                let a = self.cfg_text(&record.old[0], true)?;
                 Some(format!(
                     "a `cfg` condition is removed: {a} on {}",
                     self.parent_place(&record.old[0], true)

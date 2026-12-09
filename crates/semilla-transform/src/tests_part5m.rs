@@ -88,6 +88,16 @@ fn the_value_of_a_variable_takes_the_place_of_its_one_use() {
     .not_equal("`a` has 2 uses after its `let`; one is needed");
 }
 
+#[test]
+fn inlining_a_local_preserves_the_name_of_a_shorthand_field() {
+    Case {
+        old: "fn f() { let ranges = collect(); save(S { ranges: other }); save(S { ranges }); }",
+        new: "fn f() { save(S { ranges: other }); save(S { ranges: collect() }); }",
+        intent: "inline let ranges",
+    }
+    .equal();
+}
+
 /// A small element that moves to a different file is accepted as removed and added, and the
 /// check counts it.
 #[test]

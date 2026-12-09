@@ -1,0 +1,6 @@
+step "Skip set_len when truncate is given the existing length and explain why shrinking is valid." {
+    file "src/bytes_mut.rs" {
+        in fn truncate { replace { len <= self.len() } => { len < self.len() }
+                    add comment "// SAFETY: Shrinking the buffer cannot expose uninitialized bytes." before { self.set_len(len); } }
+    }
+}

@@ -1,0 +1,6 @@
+step "Give CachePadded a C representation and document that the inner value and its wrapper share an address." {
+    file "crossbeam-utils/src/cache_padded.rs" {
+        doc struct CachePadded
+        in struct CachePadded { add { #[repr(C)] } }
+    }
+}

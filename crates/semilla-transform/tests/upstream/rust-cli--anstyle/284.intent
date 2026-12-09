@@ -1,0 +1,4 @@
+step "Allow windows-sys 0.61 alongside 0.60.2 in both anstyle Windows console dependencies." {
+    file "crates/anstyle-query/Cargo.toml" changed "windows-sys = { version = \"0.60.2\", features = [\"Win32_System_Console\", \"Win32_Foundation\"] }\n" => "windows-sys = { version = \">=0.60.2, <0.62\", features = [\"Win32_System_Console\", \"Win32_Foundation\"] }\n"
+    file "crates/anstyle-wincon/Cargo.toml" changed "windows-sys = { version = \"0.60.2\", features = [\"Win32_System_Console\", \"Win32_Foundation\"] }\n" => "windows-sys = { version = \">=0.60.2, <0.62\", features = [\"Win32_System_Console\", \"Win32_Foundation\"] }\n"
+}

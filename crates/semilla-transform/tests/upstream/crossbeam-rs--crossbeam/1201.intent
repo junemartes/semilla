@@ -1,0 +1,6 @@
+step "Allow deferred destruction of unsized Pointable values through an epoch guard." {
+    file "crossbeam-epoch/src/guard.rs" {
+        replace { use crate::atomic::Shared; } => { use crate::atomic::{Pointable, Shared}; }
+        in fn defer_destroy { replace { <T> } => { <T: ?Sized + Pointable> } }
+    }
+}

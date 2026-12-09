@@ -1,0 +1,5 @@
+step "Enable rustc warnings for undocumented public items in smallvec." {
+    file "src/lib.rs" {
+        add { #![warn(missing_docs)] }
+    }
+}

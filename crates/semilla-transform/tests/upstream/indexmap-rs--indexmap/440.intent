@@ -1,0 +1,5 @@
+step "Construct the default hasher with its const constructor in indexmap_with_default." {
+    file "src/macros.rs" {
+        in macro indexmap_with_default { replace { default() } => { new() } }
+    }
+}

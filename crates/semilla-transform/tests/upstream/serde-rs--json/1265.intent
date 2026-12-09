@@ -1,0 +1,5 @@
+step "Default a borrowed JSON value to a reference to the shared null value." {
+    file "src/value/mod.rs" {
+        add impl { Default for &'a Value }
+    }
+}

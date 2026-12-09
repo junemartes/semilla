@@ -1,0 +1,8 @@
+step "Combine the left and right partial products and sums by iterating a two-element array." {
+    file "src/iter/product.rs" {
+        replace { iter::once(left).chain(iter::once(right)) } => { [left, right].into_iter() }
+    }
+    file "src/iter/sum.rs" {
+        replace { iter::once(left).chain(iter::once(right)) } => { [left, right].into_iter() }
+    }
+}

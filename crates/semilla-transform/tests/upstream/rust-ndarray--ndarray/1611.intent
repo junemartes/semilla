@@ -1,0 +1,10 @@
+step "Treat arrays with an empty axis as nonoverlapping so mutable views can use zero strides." {
+    file "src/dimension/mod.rs" {
+        in fn dim_stride_overlap { add { if dim.slice().contains(&0) {
+        return false;
+    } } }
+    }
+    file "tests/array.rs" {
+        add fn test_view_mut_from_shape_ptr_empty_zero_strides
+    }
+}

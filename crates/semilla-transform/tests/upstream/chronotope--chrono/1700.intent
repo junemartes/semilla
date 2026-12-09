@@ -1,0 +1,4 @@
+step "Fuzz DateTime parsing with independently variable input and format strings." {
+    file "fuzz/Cargo.toml" changed
+    add file "fuzz/fuzz_targets/fuzz_format.rs"
+}

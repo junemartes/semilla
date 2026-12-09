@@ -1,0 +1,5 @@
+step "Document that write access to ShardedLock waits for existing readers and writers to release the lock." {
+    file "crossbeam-utils/src/sync/sharded_lock.rs" {
+        doc fn write
+    }
+}

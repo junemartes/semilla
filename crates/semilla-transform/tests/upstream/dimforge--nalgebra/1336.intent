@@ -1,0 +1,14 @@
+step "Forward the point formatter to each coordinate so precision modifiers apply throughout." {
+    file "src/geometry/point.rs" {
+        in fn fmt { replace { write!(f, "{}", *it.next().unwrap())?; } => { <T as fmt::Display>::fmt(it.next().unwrap(), f)?; } }
+        in fn fmt { replace { for comp in it {
+            write!(f, ", {}", *comp)?;
+        } } => { for comp in it {
+            write!(f, ", ")?;
+            <T as fmt::Display>::fmt(comp, f)?;
+        } } }
+    }
+    file "tests/geometry/point.rs" {
+        add fn display_fmt_respects_modifiers
+    }
+}

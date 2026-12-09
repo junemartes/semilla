@@ -86,6 +86,27 @@ impl Pairs {
             self.records.push(Record::of(Kind::Added, (Vec::new(), vec![f]), stmts));
             return;
         };
+        // A newly added impl can hold several copied methods. Its own tokens belong to the
+        // add, and the copied tokens inside it belong to the individual methods.
+        let els = &self.new_els[&f.0];
+        let container = &els.list[f.1];
+        if matches!(self.carry(&f), Some(Carry::Copy(_)))
+            && container.kind != self.old_els[&o.0].list[o.1].kind
+            && (container.lo..container.hi)
+                .filter(|i| els.at_tok(*i) == Some(f.1))
+                .all(|i| !matches!(self.map.toks[&f.0].0[i], Prov::Old { .. }))
+        {
+            let children = els.children(Some(f.1));
+            self.records
+                .push(Record::of(Kind::Added, (Vec::new(), vec![f.clone()]), self.made_stmts(&f)));
+            for child in children {
+                let at = (f.0.clone(), child);
+                if self.source_of(&at).is_some() {
+                    self.carried_one(at);
+                }
+            }
+            return;
+        }
         // New code around the carried node (a copy whose head a statement writes again): the
         // partner of the old node is the element inside that is equal to it.
         if let Some(d) = self.inside_equal(&o, &f) {

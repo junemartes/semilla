@@ -1,0 +1,13 @@
+step "Let subtraction propagate NaNs in fdim and return positive zero whenever x is at most y." {
+    file "src/math/generic/fdim.rs" {
+        in fn fdim { replace { if x.is_nan() {
+        x
+    } else if y.is_nan() {
+        y
+    } else if x > y {
+        x - y
+    } else {
+        F::ZERO
+    } } => { if x <= y { F::ZERO } else { x - y } } }
+    }
+}

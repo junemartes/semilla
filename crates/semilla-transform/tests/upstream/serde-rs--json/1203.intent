@@ -1,0 +1,5 @@
+step "Deserialize signed 128-bit values through Number so an out-of-range value reports a Serde error." {
+    file "src/value/de.rs" {
+        in fn visit_i128 { remove { #[inline] } replace { -> Result<Value, E> } => { -> Result<Value, E> where E: serde::de::Error, } replace { Ok(Number::from_i128(value).map_or(Value::Null, Value::Number)) } => { let de = serde::de::value::I128Deserializer::new(value); Number::deserialize(de).map(Value::Number) } }
+    }
+}

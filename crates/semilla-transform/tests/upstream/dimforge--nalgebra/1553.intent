@@ -1,0 +1,5 @@
+step "Raise the randomized COO duplicate test from 500,000 to 750,000 samples to improve its chances of observing rare admissible outputs." {
+    file "nalgebra-sparse/tests/unit_tests/proptest.rs" {
+        in fn coo_with_duplicates_samples_all_admissible_outputs { replace { 500000 } => { 750000 } }
+    }
+}

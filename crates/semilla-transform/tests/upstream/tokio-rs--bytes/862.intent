@@ -1,0 +1,6 @@
+step "Assert the maximum width of sign extension in debug builds and test both zero width and an invalid width." {
+    file "src/buf/buf_impl.rs" {
+        in fn sign_extend { add { debug_assert!(nbytes <= 8, "nbytes must be in [0, 8]"); } }
+        add mod tests
+    }
+}

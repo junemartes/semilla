@@ -1,0 +1,7 @@
+step "Read the buffer offset through a shared reference so freeze and conversion can take immutable bindings." {
+    file "src/bytes_mut.rs" {
+        in fn freeze { replace { (mut self) } => { (self) } }
+        in fn get_vec_pos { replace { &mut self } => { &self } }
+        replace { mut bytes: BytesMut } => { bytes: BytesMut }
+    }
+}

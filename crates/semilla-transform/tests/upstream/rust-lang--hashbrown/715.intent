@@ -1,0 +1,5 @@
+step "Apply the DELETED tag mask with an immediate LSX instruction, avoiding a separate vector splat." {
+    file "src/control/group/lsx.rs" {
+        in impl { Group } { in fn convert_special_to_empty_and_full_to_deleted { replace { lsx_vor_v(special, lsx_vreplgr2vr_b(Tag::DELETED.0 as i32)) } => { lsx_vori_b::<{ Tag::DELETED.0 as u32 }>(special) } } }
+    }
+}

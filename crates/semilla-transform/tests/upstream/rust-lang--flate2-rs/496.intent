@@ -1,0 +1,8 @@
+step "Forward partial flush requests to miniz_oxide's Partial mode and keep Sync requests mapped to Sync." {
+    file "src/ffi/rust.rs" {
+        in fn from {
+            replace { FlushCompress::Partial | FlushCompress::Sync => Self::Sync } => { FlushCompress::Sync => Self::Sync }
+            add { FlushCompress::Partial => Self::Partial }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+step "Emit a group without delimiters for the single-space delimiter spelling." {
+    file "src/tokens.rs" {
+        add { " " => Delimiter::None, }
+    }
+}

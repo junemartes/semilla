@@ -1,0 +1,5 @@
+step "Qualify thiserror’s helper imports from the crate root so names in a derive caller cannot shadow them." {
+    file "impl/src/expand.rs" {
+        rewrite { use thiserror::__private::$t as _; } => { use ::thiserror::__private::$t as _; }
+    }
+}

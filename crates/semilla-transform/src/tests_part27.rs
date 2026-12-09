@@ -316,3 +316,76 @@ fn a_line_of_the_new_text_of_a_text_statement_is_the_text_of_the_comment_line() 
         assert!(report.contains("1 statements, 0 false") && !report.contains("DIFFERS"), "{report}");
     }
 }
+
+#[test]
+fn a_copy_into_another_file_keeps_its_source_and_carries_only_its_inner_edits() {
+    let tree = crate::tests_map::Tree {
+        old: &[("a.rs", "mod tests { fn scale(x: usize) -> usize { x * 2 } }")],
+        new: &[
+            ("a.rs", "mod tests { fn scale(x: usize) -> usize { x * 3 } }"),
+            ("b.rs", "fn triple(x: usize) -> usize { x + 4 }\nfn other() {}"),
+        ],
+        intent: "add file \"b.rs\"\nfile \"a.rs\" {\ncopy fn scale in mod tests to triple in file \"b.rs\" { replace { x * 2 } => { x + 4 } }\nin fn scale { replace { 2 } => { 3 } }\n}",
+    };
+    tree.equal();
+    let pairs = tree.pairs();
+    assert!(
+        pairs.contains("copied and changed a.rs:1 mod tests > fn scale -> b.rs:1 fn triple"),
+        "{pairs}"
+    );
+}
+
+#[test]
+fn two_files_can_copy_the_same_source_under_its_original_name() {
+    let tree = crate::tests_map::Tree {
+        old: &[("a.rs", "fn one() -> u8 { 1 }"), ("b.rs", "fn two() {}")],
+        new: &[
+            ("a.rs", "fn one() -> u8 { 1 }"),
+            ("b.rs", "fn two() {}\nfn one() -> u8 { 1 }"),
+            ("c.rs", "fn one() -> u8 { 1 }"),
+        ],
+        intent: "file \"a.rs\" {\ncopy fn one to one in file \"b.rs\"\ncopy fn one to one in file \"c.rs\"\n}",
+    };
+    tree.equal();
+    let pairs = tree.pairs();
+    for file in ["b.rs:2", "c.rs:1"] {
+        assert!(pairs.contains(&format!("copied a.rs:1 fn one -> {file} fn one")), "{pairs}");
+    }
+}
+
+#[test]
+fn a_move_into_a_cross_file_copy_keeps_both_origins() {
+    let tree = crate::tests_map::Tree {
+        old: &[("a.rs", "trait A { fn a(&self); }\nfn f() -> u8 { 1 }")],
+        new: &[
+            ("a.rs", "trait A { fn a(&self); }"),
+            ("b.rs", "trait B { fn a(&self); fn f() -> u8 { 1 } }"),
+        ],
+        intent: "file \"a.rs\" {\ncopy trait A to B in file \"b.rs\"\nmove fn f to trait B in file \"b.rs\"\n}",
+    };
+    tree.equal();
+    let pairs = tree.pairs();
+    assert!(pairs.contains("copied a.rs:1 trait A > fn a -> b.rs:1 trait B > fn a"), "{pairs}");
+    assert!(pairs.contains("moved a.rs:2 fn f -> b.rs:1 trait B > fn f"), "{pairs}");
+}
+
+#[test]
+fn a_copy_fills_its_method_in_an_impl_of_a_new_file() {
+    let tree = crate::tests_map::Tree {
+        old: &[("a.rs", "struct A; impl A { fn number(&self) -> u8 { 1 } }")],
+        new: &[
+            ("a.rs", "struct A; impl A { fn number(&self) -> u8 { 1 } }"),
+            ("b.rs", "struct B; impl B { fn number(&self) -> u8 { 2 } fn other() {} }"),
+        ],
+        intent: r#"add file "b.rs"
+            copy fn number in impl { A } in file "a.rs" to number in impl { B } in file "b.rs" { replace { 1 } => { 2 } }"#,
+    };
+    tree.equal();
+    let pairs = tree.pairs();
+    assert!(
+        pairs
+            .lines()
+            .any(|line| line.contains("copied") && line.contains("fn number") && line.contains("b.rs")),
+        "{pairs}"
+    );
+}

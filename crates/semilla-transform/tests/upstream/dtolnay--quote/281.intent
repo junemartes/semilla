@@ -1,0 +1,6 @@
+step "Generate the character token conversion with the primitive macro using the character literal constructor." {
+    file "src/to_tokens.rs" {
+        remove impl { ToTokens for char }
+        replace { f64 => f64_suffixed } => { f64 => f64_suffixed char => character }
+    }
+}

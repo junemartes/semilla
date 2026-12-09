@@ -1,0 +1,5 @@
+step "Write the accepted prefix of a contiguous input slice directly through BufMut::put_slice." {
+    file "src/buf/writer.rs" {
+        replace { self.buf.put(&src[0..n]) } => { self.buf.put_slice(&src[..n]) }
+    }
+}

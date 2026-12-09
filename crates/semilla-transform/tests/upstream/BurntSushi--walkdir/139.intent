@@ -1,0 +1,7 @@
+step "Mark the directory iterator and its filtered wrapper as fused because both remain exhausted after returning None." {
+    file "src/lib.rs" {
+        add { use std::iter; }
+        add impl { iter::FusedIterator for IntoIter }
+        add impl { iter::FusedIterator for FilterEntry<IntoIter, P> }
+    }
+}

@@ -1,0 +1,5 @@
+step "Handle the two endpoint cases before the bounds assertion in Bytes::split_to." {
+    file "src/bytes.rs" {
+        in fn split_to { move { assert!(…); } to before { let mut ret = self.clone(); } }
+    }
+}

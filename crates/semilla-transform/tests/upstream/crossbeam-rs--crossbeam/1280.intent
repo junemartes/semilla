@@ -1,0 +1,8 @@
+step "Document and test that a queued message is delivered even with an elapsed receive timeout." {
+    file "crossbeam-channel/src/channel.rs" {
+        doc fn recv_timeout
+    }
+    file "crossbeam-channel/tests/list.rs" {
+        add fn recv_timeout_nonempty_expired
+    }
+}
