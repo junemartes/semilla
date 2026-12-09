@@ -12,7 +12,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     shared: &joint::OpaqueBases<'a, B::Store>,
 ) -> StepOutcome {
     let step = input.step;
-    // the count of the core checks of a step (a test reads it).
+    // The count of the core checks of a step (a test reads it).
     semilla_core::timing::count(CORE_RUNS, "runs", 1);
     let mut report = StepReport {
         step: step.index,

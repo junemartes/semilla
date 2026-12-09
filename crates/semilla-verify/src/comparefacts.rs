@@ -32,7 +32,7 @@ impl CompareInputs<'_> {
     fn set_unsafe(&self, report: &mut StepReport) {
         // A changed body with `unsafe` code: the body of the edit, and each body
         // with changed compiled code. An edit of the signature only is not an edit of the body.
-        // the record of the compiler decides; a tree with no record of the item reads the
+        // The record of the compiler decides; a tree with no record of the item reads the
         // tokens of the item (a comment, a doc comment, and a string are no tokens).
         let has_unsafe = |item: &str| {
             [self.after, self.before].iter().any(|ws| {
@@ -136,8 +136,6 @@ impl CompareInputs<'_> {
     }
 
     fn set_compiled(&self, fact: &mut semilla_core::Fact, no_code: bool) {
-        // A fact in a function that no checked configuration compiles. The functions of a fact:
-        // the item of the fact, and each function in the lines of the item (an impl, a module).
         // Rustdoc does not document code that no checked configuration compiles: the
         // doc text of such a function has no doc test record, so it has no compare too. A plain
         // comment, and a doc text of an item that holds such a function, keep `no code`.
@@ -165,7 +163,7 @@ impl CompareInputs<'_> {
             return;
         }
         // An added or a removed item with no body (a type, a trait) has no compiled code. An
-        // item with a body that is here has a compiled body with an equal result : a different definition of the name gives the same code.
+        // item with a body that is here has a compiled body with an equal result: a different definition of the name gives the same code.
         // A new version of a dependency: Semilla does not compare its code.
         if fact.category == Category::Manifest && fact.at.is_none() && files::is_dependency_version(&fact.part) {
             fact.compare = Compare::NoCompare;
@@ -192,6 +190,8 @@ impl CompareInputs<'_> {
     }
 
     fn functions(ws: &Workspace, item: &str) -> Vec<String> {
+        // A fact in a function that no checked configuration compiles. The functions of a fact:
+        // the item of the fact, and each function in the lines of the item (an impl, a module).
         let Some(outer) = ws.items.get(item) else { return Vec::new() };
         let inside = |inner: &&semilla_syntax::Item| {
             inner.kind == semilla_syntax::ItemKind::Fn

@@ -104,8 +104,7 @@ impl owners::Input<'_> {
 
     pub(super) fn config_notes(&self, report: &mut StepReport, carried: &BTreeSet<String>) {
         let body_index = self.body_index;
-        // A fact whose bodies have equal compiled code in only some of the checked configurations
-        //. The fact gets a note, and it needs no reason.
+        // A fact whose bodies have equal compiled code in only some of the checked configurations. The fact gets a note, and it needs no reason.
         report.facts.iter_mut().for_each(|fact| {
             let own = fact.at.as_ref().map(|at| at.item.clone());
             let Some(note) = facts::config_note(fact.affected.iter().chain(own.iter()), body_index) else {
@@ -114,8 +113,8 @@ impl owners::Input<'_> {
             fact.note = Some(note);
         });
 
-        // A fact with a body that has code under a build condition that Semilla did not check
-        //: `cfg!`, a `cfg` attribute, `option_env!`, or a macro that Semilla cannot
+        // A fact with a body that has code under a build condition that Semilla did not check:
+        // `cfg!`, a `cfg` attribute, `option_env!`, or a macro that Semilla cannot
         // see into. The fact gets a note. The note asks for no reason, and it changes no result.
         report.facts.iter_mut().for_each(|fact| {
             let own = fact.at.as_ref().map(|at| at.item.clone());
@@ -170,7 +169,7 @@ impl owners::Input<'_> {
             })
             .collect();
         report.spotlight.extend(config_lines);
-        // the line of a features change prints the name of the manifest. The name is
+        // The line of a features change prints the name of the manifest. The name is
         // not the key of a reason, so the line gives the keys of the facts of the features table.
         report.spotlight.iter_mut().for_each(|line| {
             let Some(file) = line.strip_prefix("features: ") else { return };

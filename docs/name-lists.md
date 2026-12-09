@@ -63,7 +63,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/files.rs` | `fn dependency "dependencies"` | tool | the dependency tables of cargo |
 | `crates/semilla-verify/src/files.rs` | `fn is_inert_file "md"` | default mode | the kinds of files that no tool reads to build or to test (docs, texts, images), unless the code reads the file (R65.3-4, a scan of the text); the compiled mode: the files that the compiler reads (R63.9-6, R65.1-2) |
 | `crates/semilla-verify/src/files.rs` | `fn is_set_array "workspace.members"` | tool | the array keys of cargo whose order has no meaning |
-| `crates/semilla-verify/src/lib.rs` | `fn verify_core "no-io"` | tool | the names of the claim operations of Semilla (its own options) |
+| `crates/semilla-verify/src/coreclaims.rs` | `fn properties "no-io"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla-verify/src/linediff.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
 | `crates/semilla-verify/src/opaque.rs` | `const DOC_FEATURES` | tool | the features of the compiler that change only the documentation |
 | `crates/semilla-verify/src/opaque.rs` | `const NUMERIC` | language | the numeric types of the Rust language |

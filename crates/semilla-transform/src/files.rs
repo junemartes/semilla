@@ -420,7 +420,9 @@ impl Rounds<'_> {
     fn compose(&self, path: &str, edits: &[Edit], (fails, imports, placed, blames): &State) -> Composed {
         let old = &self.trees.old[path];
         let new_path = self.trees.renames.get(path).map_or(path, String::as_str);
-        let new_parses = self.complete && self.trees.new.get(new_path).is_some_and(|src| src.errors.is_empty());
+        // An import can hold an empty hole until nested imports settle. Check its parse
+        // with placement, after the imported code reaches its final form.
+        let new_parses = self.places && self.complete && self.trees.new.get(new_path).is_some_and(|src| src.errors.is_empty());
         Compose {
             old,
             new_parses,

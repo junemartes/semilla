@@ -50,7 +50,7 @@ impl IdentityInputs<'_> {
             .filter(|(_, (claim, outcome))| is_identity(claim) && outcome.status.is_verified())
             .map(|(index, _)| index)
             .next()?;
-        // a derived rename or move does not stop for a second change. Each other
+        // A derived rename or move does not stop for a second change. Each other
         // change of the step stays an edit with its own fact, and each changed body gets its owner
         // from the usual rules (`owners::assign`). An explicit claim rejects a second change.
         let with_changes = reason_out.is_some();
@@ -69,12 +69,12 @@ impl IdentityInputs<'_> {
         {
             return Some(result);
         }
+        let claimed_types = self.claimed_types();
+        let mut derived: Vec<(String, String)> = Vec::new();
         // The rules for each body:
         // 1. a body can be equal at each level (N0 to N4);
         // 2. a derived body of a type that a claim names (or owns a renamed member of) can differ;
         // 3. every other body that differs rejects the step.
-        let claimed_types = self.claimed_types();
-        let mut derived: Vec<(String, String)> = Vec::new();
         let bad: Vec<&str> = bodies
             .iter()
             .filter(|body| match &body.status {

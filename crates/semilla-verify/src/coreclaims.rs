@@ -35,8 +35,8 @@ impl<B: BodyOracle, E: ExprOracle> ClaimInputs<'_, '_, B, E> {
             ..
         } = *self;
         let step = input.step;
-        // 3. Each claim.
         let Properties { calls, facts } = self.properties(report);
+        // 3. Each claim.
         let context = checks::Context {
             step,
             before: input.before,

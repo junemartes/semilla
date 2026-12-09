@@ -28,8 +28,8 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
         let oracle = bodies;
         // 1. The rename map of the step: the pairs of its tree intent file fill it below.
         let mut renames = semilla_syntax::Renames::default();
-        let compare_span = semilla_core::tasks::span("the compare of the bodies of the step");
         // Each part of the main chain is a task on the time line.
+        let compare_span = semilla_core::tasks::span("the compare of the bodies of the step");
 
         // 2. The MIR bodies.
         let added: Vec<String> = step.claims.iter().flat_map(checks::declared_new_items).collect();
@@ -151,6 +151,9 @@ impl<B: BodyOracle> CompileInputs<'_, '_, B> {
     }
 
     fn restore(raw: &std::cell::RefCell<Vec<(String, BodyStatus)>>, bodies: &mut [BodyComparison]) {
+        // The rules of the build configuration change no compare result. Each body gets
+        // its raw status again. The data of the rules (`config`, `stopped`) stays for the notes.
+        // An equal result above N1 is not a result of this compare.
         let raw = raw.borrow();
         let same = raw.len() == bodies.len() && raw.iter().zip(bodies.iter()).all(|((name, _), body)| *name == body.name);
         bodies.iter_mut().enumerate().for_each(|(index, body)| {
@@ -218,8 +221,6 @@ impl<B: BodyOracle> Comparison<'_, '_, B> {
                 if matches!(mode, cfgcond::Mode::Plain) {
                     *raw.borrow_mut() = bodies.iter().map(|body| (body.name.clone(), body.status.clone())).collect();
                 }
-                // A call `cfg!(P)` with a covered condition: its value is opaque in each proof, and
-                // each checked configuration has a proof.
                 bodies.iter_mut().for_each(Self::covered_config);
                 // The code that a `cfg` attribute selects is not in the MIR.
                 srcconfig::apply(&mut bodies, input.before, input.after, &renames.items);
@@ -270,6 +271,8 @@ impl<B: BodyOracle> Comparison<'_, '_, B> {
         }
     }
     fn covered_config(body: &mut BodyComparison) {
+        // A call `cfg!(P)` with a covered condition: its value is opaque in each proof, and
+        // each checked configuration has a proof.
         // A `cfg!` call has the value of the unit that expands it: the file of the body.
         let _at = body.span.as_ref().map(|(file, _)| cfgcond::at(file));
         body.config.retain(|text| !cfgcond::covered_call(text));

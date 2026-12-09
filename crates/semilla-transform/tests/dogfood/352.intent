@@ -1,0 +1,476 @@
+step "Split fact classification into methods so that each pass keeps its result and stays short." {
+    add file "crates/semilla-verify/src/comparefacts.rs"
+    file "crates/semilla-verify/src/comparefacts.rs" { add impl { CompareInputs<'_> } }
+    file "crates/semilla-verify/src/lib.rs" {
+        move { struct CompareInputs … } to file "crates/semilla-verify/src/comparefacts.rs" {
+            replace { struct CompareInputs } => { pub(crate) struct CompareInputs }
+            rewrite { $name:ident: $ty } => { pub(crate) $name: $ty }
+        }
+        remove impl { CompareInputs<'_> }
+        in impl { CompareInputs<'_> } {
+            move fn set_compare to impl { CompareInputs<'_> } in file "crates/semilla-verify/src/comparefacts.rs" {
+                text " (design 36.5)" => ""
+                text "R70.2-1 (a): the" => "The"
+                text " (R83.1-3)" => ""
+                text "only phase 2 knows" => "only the compiled check knows"
+                text " (batch 5e)" => ""
+                text "[R123-15] " => ""
+                text " (batch 7b,\n        // part 5.1)" => ""
+                text " (design 38.6)" => ""
+                text "[R123-10] " => ""
+                replace { fn set_compare } => { pub(crate) fn set_compare }
+                doc fn set_compare
+                remove { let CompareInputs … = *self; }
+                remove { let twin_compiled = …; }
+                move { let note = |fact: &mut semilla_core::Fact, text: String| { $..body }; } => { } to fn note in impl { CompareInputs<'_> } in file "crates/semilla-verify/src/comparefacts.rs" {
+                    replace { let note = |fact: &mut semilla_core::Fact, text: String| { $..body }; } => { $..body }
+                }
+                move { let has_unsafe … for fact in &mut report.facts { … } } => { self.set_unsafe(report); } to fn set_unsafe in impl { CompareInputs<'_> } in file "crates/semilla-verify/src/comparefacts.rs" {
+                    replace { [after, before] } => { [self.after, self.before] }
+                    replace { for fact in &mut report.facts { $..body } } => { report.facts.iter_mut().for_each(|fact| { $..body }); }
+                }
+                move { let body_of … for (index, fact) in report.facts.iter_mut().enumerate() { … } } => { Self::set_other_edits(report); } to fn set_other_edits in impl { CompareInputs<'_> } in file "crates/semilla-verify/src/comparefacts.rs" {
+                    replace { for (index, fact) in report.facts.iter_mut().enumerate() { $..body } } => { report.facts.iter_mut().enumerate().for_each(|(index, fact)| { $..body }); }
+                }
+                move { for fact in &mut report.facts { if syntax_only … } } => { report.facts.iter_mut().for_each(|fact| self.set_fact(fact)); } to fn set_fact in impl { CompareInputs<'_> } in file "crates/semilla-verify/src/comparefacts.rs" {
+                    replace { for fact in &mut report.facts { $..body } } => { $..body }
+                    rewrite { continue; } => { return; }
+                    rewrite { syntax_only } => { self.syntax_only }
+                    rewrite { body_index } => { self.body_index }
+                    rewrite { build_failed } => { self.build_failed }
+                    rewrite { before } => { self.before }
+                    rewrite { after } => { self.after }
+                    rewrite { renames } => { self.renames }
+                    rewrite { note($..args) } => { Self::note($..args) }
+                    rewrite { functions($..args) } => { Self::functions($..args) }
+                    replace { twin_compiled(&item) } => { twin_compiled(self.before, self.after, self.truths, &item) }
+                    move { let functions … if fact.compare == Compare::NoCode && let Some(reason) = files::not_parsed(…) { … } } => { self.set_compiled(fact, no_code); } to fn set_compiled in impl { CompareInputs<'_> } in file "crates/semilla-verify/src/comparefacts.rs" {
+                        move { let functions = |ws: &Workspace, item: &str| -> Vec<String> { $..body }; } => { } to fn functions in impl { CompareInputs<'_> } in file "crates/semilla-verify/src/comparefacts.rs" {
+                            replace { let functions = |ws: &Workspace, item: &str| -> Vec<String> { $..body }; } => { $..body }
+                        }
+                    }
+                }
+
+            }
+        }
+    }
+}
+step "Report zero warnings successfully and require the full style check for a merge now that the mechanical backlog is clear." {
+    file ".github/workflows/tests.yml" changed
+    file "CLAUDE.md" changed
+    file "docs/STYLE.md" changed
+    add file "crates/semilla-transform/tests/dogfood/352.intent"
+}
+step "Split identity validation into condition, claimed-type, and changed-body methods so each keeps its proof and rejection text." {
+    add file "crates/semilla-verify/src/identitycheck.rs"
+    file "crates/semilla-verify/src/identitycheck.rs" { add impl { IdentityInputs<'_> } }
+    file "crates/semilla-verify/src/lib.rs" {
+        move { struct IdentityInputs … } to file "crates/semilla-verify/src/identitycheck.rs" {
+            replace { struct IdentityInputs } => { pub(crate) struct IdentityInputs }
+            rewrite { $name:ident: $ty } => { pub(crate) $name: $ty }
+        }
+        remove impl { IdentityInputs<'_> }
+        in impl { IdentityInputs<'_> } {
+            move fn identity_step to impl { IdentityInputs<'_> } in file "crates/semilla-verify/src/identitycheck.rs" {
+                replace { fn identity_step } => { pub(crate) fn identity_step }
+                doc fn identity_step
+                replace { let IdentityInputs { step, results, bodies, body_index, renames, before, after } = *self; } => { let Self { step, results, bodies, body_index, before, after, .. } = *self; }
+                replace { let identity: Vec<usize> = results.iter().enumerate().filter($f).map($m).collect(); let &first = identity.first()?; } => { let first = results.iter().enumerate().filter($f).map($m).next()?; }
+                text "Design 36.1: a derived" => "A derived"
+                text "Only an explicit claim keeps the rules of 22.4." => "An explicit claim rejects a second change."
+                text "The rules of design 22.4 for each body:" => "The rules for each body:"
+                text " (R83.1-3)" => ""
+                text " (trial 4, D11: the\n                // derived `Debug` impl of the enum was \"not a derived body\" for a variant rename)" => ""
+                add { if let Some(result) = $iter.find_map(|(claim, _)| self.moved_conditions(claim)) { return Some(result); } } after { let split … } {
+                    move { results.iter().filter(|(claim, outcome)| claim.op == "move-item" && outcome.status.is_verified() && !with_changes) } to $iter
+                }
+                move { for (claim, _) in results.iter().filter(…) { … } } => { } to fn moved_conditions in impl { IdentityInputs<'_> } in file "crates/semilla-verify/src/identitycheck.rs" {
+                    replace { for (claim, _) in results.iter().filter(…) { $..body } } => { $..body }
+                    add { let Self { before, after, renames, .. } = *self; } before { let Some((old, new)) … }
+                    replace { let Some((old, new)) = $e else { continue; }; } => { let (old, new) = $e?; }
+                    add { None } after { if old_conditions != new_conditions { … } }
+                    comment "A move keeps the `cfg` conditions" => ""
+                }
+                move comment "The rules of design 22.4" to before { let bad … }
+                move { let claimed_types: Vec<String> = $expr; } => { let claimed_types = self.claimed_types(); } to fn claimed_types in impl { IdentityInputs<'_> } in file "crates/semilla-verify/src/identitycheck.rs" {
+                    replace { let claimed_types: Vec<String> = $expr; } => { $expr }
+                    add { let Self { results, before, renames, .. } = *self; } before { let claimed_types … }
+                }
+                in stmt { if let Some(name) = bad.first().filter(…) { … } } {
+                    move { let remove … return Some((ClaimStatus::Refuted { … }, Some(hint))); } => { return Some(self.changed_body(name)); } to fn changed_body in impl { IdentityInputs<'_> } in file "crates/semilla-verify/src/identitycheck.rs" {
+                        add { let Self { before, renames, body_index, .. } = *self; } before { let remove … }
+                        replace { return Some(($a, $b)); } => { ($a, $b) }
+                    }
+                }
+            }
+        }
+    }
+}
+step "Move coverage enumeration into a sibling module and extract outside atoms while keeping valuation order and gap selection." {
+    add file "crates/semilla-verify/src/joint/coverage.rs"
+    file "crates/semilla-verify/src/joint/coverage.rs" { add impl { Joint<'_> } }
+    file "crates/semilla-verify/src/joint.rs" {
+        in impl { Joint<'_> } {
+            move fn check to impl { Joint<'_> } in file "crates/semilla-verify/src/joint/coverage.rs" {
+                replace { fn check } => { pub(super) fn check }
+                doc fn check
+                move { let outside = |places: &[Vec<Place>; 2]| -> BTreeSet<String> { $..body }; } => { } to fn outside in impl { Joint<'_> } in file "crates/semilla-verify/src/joint/coverage.rs" {
+                    replace { let outside = |places: &[Vec<Place>; 2]| -> BTreeSet<String> { $..body }; } => { $..body }
+                }
+                replace { outside(&places) } => { Self::outside(&places, atoms) }
+                replace { for place in places.iter_mut().flatten() { $..body } } => { places.iter_mut().flatten().for_each(|place| { $..body }); }
+                replace { for bits in 0..(1usize << atoms.len()) { $..body } } => { (0..(1usize << atoms.len())).for_each(|bits| { $..body }); }
+                replace { for more in 0..(1usize << extra.len()) { $..body } } => { (0..(1usize << extra.len())).for_each(|more| { $..body }); }
+                replace { continue; } => { return; }
+            }
+        }
+    }
+}
+step "Copy each unit and its companion records through one method, preserving cache-write order and the build lock lifetime." {
+    add file "crates/semilla/src/oracle_records.rs"
+    file "crates/semilla/src/oracle_records.rs" { add impl { RecordCopy<'_> } }
+    file "crates/semilla/src/oracle.rs" {
+        in fn records_or_build {
+            move { for file in &built.records { … } } => { records::RecordCopy { store, cache: &cache, records: &records }.copy(&built.records)?; } to fn copy_unit in impl { RecordCopy<'_> } in file "crates/semilla/src/oracle_records.rs" {
+                replace { for file in &built.records { $..body } } => { $..body }
+                add { let Self { store, cache, records } = *self; } before { store.put_file(&cache, file, &records.join(file))?; }
+                rewrite { &cache } => { cache }
+                replace { for name in [front, index, code, semilla_normal::doctests_file(file)] { if records.join(&name).is_file() { store.put_file(&cache, &name, &records.join(&name))?; } } } => { [front, index, code, semilla_normal::doctests_file(file)].iter().filter(|name| records.join(name).is_file()).try_for_each(|name| store.put_file(cache, name, &records.join(name)))?; }
+                add { Ok(()) } after { for name in … { … } }
+                text "[R96.2-1] " => ""
+                text "[R112.2-1] " => ""
+                text "[R118-1] " => ""
+                text "[R123-12] " => ""
+                comment "The cache gets only the record file" => ""
+            }
+        }
+    }
+}
+step "Validate generated Rust after nested imports settle, so a moved receiver is not rejected while its hole is still empty." {
+    file "crates/semilla-transform/src/files.rs" {
+        in fn compose in impl { Rounds<'_> } {
+            replace { let new_parses = self.complete && $rest; } => { let new_parses = self.places && self.complete && $rest; }
+            add comment "// An import can hold an empty hole until nested imports settle. Check its parse\n// with placement, after the imported code reaches its final form." before { let new_parses … }
+        }
+    }
+    file "crates/semilla-transform/src/lib.rs" { add { #[cfg(test)] mod tests_imports; } }
+    add file "crates/semilla-transform/src/tests_imports.rs"
+}
+
+step "Split the core check into compilation, claim, ownership, and report passes while keeping each result and operation in order; move the property-operation registry entry with its helper." {
+    file "docs/name-lists.md" changed
+    add file "crates/semilla-verify/src/corecheck.rs"
+    add file "crates/semilla-verify/src/corecompile.rs"
+    add file "crates/semilla-verify/src/coreclaims.rs"
+    add file "crates/semilla-verify/src/corefacts.rs"
+    add file "crates/semilla-verify/src/corefinish.rs"
+    add file "crates/semilla-verify/src/coreunicode.rs"
+    file "crates/semilla-verify/src/corecompile.rs" {
+        add impl { CompileInputs<'_, '_, B> }
+        add impl { Comparison<'_, '_, B> }
+    }
+    file "crates/semilla-verify/src/corecheck.rs" { add impl { StepOutcome } add impl { coreclaims::ClaimInputs<'_, '_, B, E> } }
+    file "crates/semilla-verify/src/corefacts.rs" { add impl { owners::Input<'_> } }
+    file "crates/semilla-verify/src/corefinish.rs" { add impl { Finish<'_, '_, B> } }
+    file "crates/semilla-verify/src/coreunicode.rs" { add impl { UnicodeFacts<'_> } }
+    file "crates/semilla-verify/src/coreclaims.rs" { add impl { ClaimInputs<'_, '_, B, E> } }
+    file "crates/semilla-verify/src/lib.rs" {
+        add { pub(crate) use corecheck::verify_core; }
+        move { pub(crate) fn verify_core … } to file "crates/semilla-verify/src/corecheck.rs" {
+            replace { bodies: &B } => { oracle: &B }
+            remove { let oracle = bodies; }
+            text "R86.5-1: the" => "The"
+            move { let mut renames … let (bodies, followers) = followers::Followers::split(bodies, &attributes); } => {
+                let corecompile::Compilation { renames, bodies, followers, unit_files, selections, full_list, build_failed, scope: _scope, facts_span: _facts_span } = corecompile::CompileInputs { input, bodies: oracle, shared }.compile(&mut report);
+            } to fn compile in impl { CompileInputs<'_, '_, B> } in file "crates/semilla-verify/src/corecompile.rs" {
+                text "[R99.7-1] " => ""
+                text " (design 99)" => ""
+                text " (batch 5e)" => ""
+                text " (batch 5l)" => ""
+                text " (batch 5s, part C)" => ""
+                text "Batch 5u, part C. " => ""
+                text "[R85.5-1] " => ""
+                text " (design 85)" => ""
+                text " (design 35)" => ""
+                text " (design 37.4)" => ""
+                text "Design 38.10: a twin" => "A twin"
+                text " (R61.15-2)" => ""
+                text "[R107.2-1] " => ""
+                text "[R140-1] " => ""
+                text " (batch 5k, A1)" => ""
+                text " (batch 9b3, G6)" => ""
+                text " (batch 5t, part B)" => ""
+                text " (design 35.5)" => ""
+                text " (batch 5u)" => ""
+                text "[R112.1-4] " => ""
+                text "[R153-1] " => ""
+                add { let Self { input, bodies, shared } = *self; let step = input.step; let oracle = bodies; } before { let mut renames … }
+                replace { drop(compare_span); } => { { let _compare_span = compare_span; } }
+                rename local _facts_span => facts_span
+                add { Compilation { renames, bodies, followers, unit_files, selections, full_list, build_failed, scope, facts_span } } after { let (bodies, followers) … }
+                move { let settled = loop { … }; } => {
+                    let settled = Comparison { input, bodies, bases, renames: &renames, body_renames: &body_renames, added: &added, full_list, can_add, raw: &raw }.settle(&mut scope, &mut selections);
+                } to fn next in impl { Comparison<'_, '_, B> } in file "crates/semilla-verify/src/corecompile.rs" {
+                    replace { let settled = loop { $..body }; } => { $..body }
+                        add { let Self { input, bodies, bases, renames, body_renames, added, full_list, can_add, raw } = *self; let step = input.step; } before { let truths … }
+                        replace { scope = Some(cfgcond::enter(cover)) } => { *scope = Some(cfgcond::enter(cover)) }
+                        replace { bodies.compare_with(step, &body_renames, &added, &opaque) } => { bodies.compare_with(step, body_renames, added, &opaque) }
+                        replace { joint.settle(plain, &atoms, property, &selections, $run) } => { joint.settle(plain, &atoms, property, selections, $run) }
+                        replace { let (bodies_now, wanted) = match settled { Ok(result) => result, Err(error) => break Err(error), }; } => { let (bodies_now, wanted) = settled?; }
+                        replace { break Ok(bodies_now); } => { return Ok(Some(bodies_now)); }
+                        replace { Ok(true) => selections = next } => { Ok(true) => { *selections = next; Ok(None) } }
+                        replace { Ok(false) => break Ok(bodies_now) } => { Ok(false) => Ok(Some(bodies_now)) }
+                        rewrite { Err(error) => break Err(error) } => { Err(error) => Err(error) }
+                        move { for body in &mut bodies { … } } => { bodies.iter_mut().for_each(Self::covered_config); } to fn covered_config in impl { Comparison<'_, '_, B> } in file "crates/semilla-verify/src/corecompile.rs" {
+                            replace { for body in &mut bodies { $..body } } => { $..body }
+                        }
+                }
+                move { { let raw = raw.borrow(); … } } => { Self::restore(&raw, &mut bodies); } to fn restore in impl { CompileInputs<'_, '_, B> } in file "crates/semilla-verify/src/corecompile.rs" {
+                    replace { { let raw = raw.borrow(); $..body } } => { let raw = raw.borrow(); $..body }
+                    replace { raw.iter().zip(&bodies) } => { raw.iter().zip(bodies.iter()) }
+                    replace { for (index, body) in bodies.iter_mut().enumerate() { $..body } } => { bodies.iter_mut().enumerate().for_each(|(index, body)| { $..body }); }
+                }
+            }
+            move { let properties … for (claim, outcome) in &results { … } } => {
+                let claim_input = coreclaims::ClaimInputs { input, oracle, exprs, bodies: &bodies, body_index: &body_index, renames: &renames };
+                let coreclaims::Claims { facts, identity_derived, identity_reason, identity_status } = claim_input.check(&mut report, derived_identity);
+            } to fn check in impl { ClaimInputs<'_, '_, B, E> } in file "crates/semilla-verify/src/coreclaims.rs" {
+                replace { for claim in &step.claims { $..body } } => { step.claims.iter().for_each(|claim| { $..body }); }
+                replace { IdentityInputs { $..fields } } => { identitycheck::IdentityInputs { $..fields } }
+                rewrite { bodies: &body_index } => { bodies: body_index }
+                rewrite { bodies: &bodies } => { bodies }
+                rewrite { body_index: &body_index } => { body_index }
+                rewrite { renames: &renames } => { renames }
+                text " (design 22.4)" => ""
+                move { let properties … if properties.iter().any(…) { … } } => { let Self { input, exprs, bodies, body_index, renames, .. } = *self; let step = input.step; let Properties { calls, facts } = self.properties(report); } to fn properties in impl { ClaimInputs<'_, '_, B, E> } in file "crates/semilla-verify/src/coreclaims.rs" {
+                    add { let Self { input, oracle, .. } = *self; let step = input.step; } before { let properties … }
+                    add { Properties { calls, facts } } after { if properties.iter().any(…) { … } }
+                    replace { for edge in graph.edges.iter().filter($filter) { $..body } } => { graph.edges.iter().filter($filter).for_each(|edge| { $..body }); }
+                    text " (phase 2)" => ""
+                    text " (Part B item 4 of batch 5j)" => ""
+                }
+                move { for (claim, outcome) in &results { … } } => { self.report(&results, identity_status.as_ref(), report); Claims { facts, identity_derived, identity_reason, identity_status } } to fn claim_result in impl { ClaimInputs<'_, '_, B, E> } in file "crates/semilla-verify/src/coreclaims.rs" {
+                    replace { for (claim, outcome) in &results { $..body } } => { $..body }
+                    add { let step = self.input.step; } before { let mut status … }
+                    replace { identity_status.as_ref().filter($f) } => { identity_status.filter($f) }
+                    replace { report.claims.push(ClaimResult { $..fields }); } => { ClaimResult { $..fields } }
+                }
+            }
+            move { let mut call_facts … if call_facts.is_none() && body_index.available { … } } => { let call_facts = claim_input.call_facts(facts.as_ref(), &mut report); } to fn call_facts in impl { ClaimInputs<'_, '_, B, E> } in file "crates/semilla-verify/src/coreclaims.rs" {
+                add { let Self { input, oracle, body_index, .. } = *self; let step = input.step; } before { let mut call_facts … }
+                replace { facts.clone() } => { facts.cloned() }
+                add { call_facts } after { if call_facts.is_none() && body_index.available { … } }
+                text " (design 22.5)" => ""
+                text " (F1, F5)" => ""
+            }
+            move { for (file, why) in oracle.build_code_files(step) { … } } => { claim_input.build_code(&mut report); } to fn build_code in impl { ClaimInputs<'_, '_, B, E> } in file "crates/semilla-verify/src/coreclaims.rs" {
+                add { let Self { input, oracle, .. } = *self; let step = input.step; } before { for (file, why) … }
+                replace { for (file, why) in oracle.build_code_files(step) { $..body } } => { oracle.build_code_files(step).into_iter().for_each(|(file, why)| { $..body }); }
+                rewrite { continue; } => { return; }
+                text " (design 28, A4.5)" => ""
+            }
+            move { let identity_pairs: Vec<(usize, String, String)> = $expr; } => { let identity_pairs = claim_input.identity_pairs(identity_claim); } to fn identity_pairs in impl { coreclaims::ClaimInputs<'_, '_, B, E> } in file "crates/semilla-verify/src/corecheck.rs" {
+                replace { let identity_pairs: Vec<(usize, String, String)> = $expr; } => { $expr }
+                add { let step = self.input.step; let renames = self.renames; } before { let identity_pairs … }
+                text " (design 36.1)" => ""
+            }
+            text " (invariants I1 and I2)" => ""
+            text " (design 44)" => ""
+            text " (R63.9-5)" => ""
+            move { if body_index.available { let shown: BTreeSet<String> = …; … } } => { owner_input.build_inputs(&mut report); } to fn build_inputs in impl { owners::Input<'_> } in file "crates/semilla-verify/src/corefacts.rs" {
+                add { let input = self; let step = self.step; let body_index = self.body_index; } before { if body_index.available { … } }
+                replace { for fact in &mut report.facts { $..body } } => { report.facts.iter_mut().for_each(|fact| { $..body }); }
+                rewrite { continue; } => { return; }
+                text " (brief 5f, A6)" => ""
+            }
+            move { let mut carried: BTreeSet<String> = BTreeSet::new(); { … } } => { let carried = owner_input.carried(&mut report); } to fn carried in impl { owners::Input<'_> } in file "crates/semilla-verify/src/corefacts.rs" {
+                add { let input = self; } before { let mut carried … }
+                add { carried } after { { let shown: BTreeSet<String> = …; … } }
+                replace { for fact in report.facts.iter_mut().filter($filter) { $..body } } => { report.facts.iter_mut().filter($filter).for_each(|fact| { $..body }); }
+                replace { for reader in readers.iter().filter($filter) { $..body } } => { readers.iter().filter($filter).for_each(|reader| { $..body }); }
+                replace { continue; } => { return; }
+                text " (batch 5w, D3)" => ""
+            }
+            move { for fact in &mut report.facts { let own = …; let Some(text) = facts::file_spotlight(…) else { continue; }; … } } => { owner_input.file_notes(&mut report, &carried); } to fn file_notes in impl { owners::Input<'_> } in file "crates/semilla-verify/src/corefacts.rs" {
+                add { let step = self.step; let body_index = self.body_index; } before { for fact … }
+                replace { for fact in &mut report.facts { $..body } } => { report.facts.iter_mut().for_each(|fact| { $..body }); }
+                replace { &body_index } => { body_index }
+                replace { continue; } => { return; }
+                text " (batch 6a, B4)" => ""
+                text " (design 35)" => ""
+            }
+            move { for fact in &mut report.facts { let own = …; let Some(note) = facts::config_note(…) else { continue; }; … } for fact in &mut report.facts { … } } => { owner_input.config_notes(&mut report, &carried); } to fn config_notes in impl { owners::Input<'_> } in file "crates/semilla-verify/src/corefacts.rs" {
+                add { let body_index = self.body_index; } before { for fact in &mut report.facts { let own = …; let Some(note) = facts::config_note(…) else { continue; }; … } }
+                rewrite { for fact in &mut report.facts { $..body } } => { report.facts.iter_mut().for_each(|fact| { $..body }); }
+                rewrite { &body_index } => { body_index }
+                replace { &carried } => { carried }
+                rewrite { continue; } => { return; }
+                text "configurations\n    // (batch 5u, part A)." => "configurations."
+                text "check\n    // (design 35):" => "check:\n    //"
+            }
+            move { let config_items … report.spotlight.sort(); } => { owner_input.config_spotlight(&mut report, &carried); } to fn config_spotlight in impl { owners::Input<'_> } in file "crates/semilla-verify/src/corefacts.rs" {
+                add { let body_index = self.body_index; } before { let config_items … }
+                replace { &body_index } => { body_index }
+                replace { for fact in report.facts.iter().filter($filter) { $..body } } => { report.facts.iter().filter($filter).for_each(|fact| { $..body }); }
+                replace { for line in &mut report.spotlight { $..body } } => { report.spotlight.iter_mut().for_each(|line| { $..body }); }
+                replace { continue } => { return }
+                text " (batch 6a, B4)" => ""
+                text " (design 35)" => ""
+                text " (batch 5l, B3)" => ""
+                text "Batch 5y, B3: the" => "The"
+            }
+            move { let truths = if body_index.available { … } else { … }; … report.errors.retain(|error| seen.insert(error.clone())); } => {
+                corefinish::Finish { input, oracle, renames: &renames, owner_input: &owner_input, full_list, build_failed, derive_edits, followers: &followers }.apply(&mut report);
+            } to fn apply in impl { Finish<'_, '_, B> } in file "crates/semilla-verify/src/corefinish.rs" {
+                add { let Self { input, oracle, renames, owner_input, full_list, build_failed, derive_edits, followers } = *self; let step = input.step; let body_index = owner_input.body_index; } before { let truths … }
+                replace { CompareInputs { $..fields } } => { comparefacts::CompareInputs { $..fields } }
+                rewrite { body_index: &body_index } => { body_index }
+                rewrite { renames: &renames } => { renames }
+                rewrite { &body_index } => { body_index }
+                rewrite { &renames } => { renames }
+                rewrite { &mut report } => { report }
+                replace { for name in owners::check(&owner_input, &report) { report.errors.push($message); } } => { report.errors.extend(owners::check(owner_input, report).into_iter().map(|name| $message)); }
+                replace { for list in lists { $..body } } => { lists.for_each(|list| { $..body }); }
+                text " (design 35)" => ""
+                text " (batch 5w, part A)" => ""
+                text "[R85.4-1] " => ""
+                text " (design 85)" => ""
+                text "[R85.4-4] " => ""
+                text " (invariant I1)" => ""
+                text " (batch 5x, part E)" => ""
+                text "Part B item 4 of batch 5j: a failed" => "A failed"
+                move { for claim in step.claims.iter().filter(|claim| claim.op == "replace-macro-input") { … } … report.api_changes = api_changes; } => { owner_input.claim_spotlight(report); } to fn claim_spotlight in impl { owners::Input<'_> } in file "crates/semilla-verify/src/corefacts.rs" {
+                    add { let input = self; let step = self.step; } before { for claim in step.claims.iter().filter(|claim| claim.op == "replace-macro-input") { … } }
+                    rewrite { for claim in step.claims.iter().filter($filter) { $..body } } => { step.claims.iter().filter($filter).for_each(|claim| { $..body }); }
+                    rewrite { continue } => { return }
+                    replace { renames.items.get(&at.item) } => { self.renames.get(&at.item) }
+                    text "[R114-3] " => ""
+                }
+            }
+            move { let mut literals: Vec<Vec<facts::NewLiteral>> = …; … for (fact, literals) in report.facts.iter_mut().zip(literals) { … } } => { coreunicode::UnicodeFacts { step }.apply(&mut report); } to fn apply in impl { UnicodeFacts<'_> } in file "crates/semilla-verify/src/coreunicode.rs" {
+                comment "A fact with a name that has characters outside ASCII" => ""
+                in let add_literals {
+                    move { match literals[fact].iter_mut().find(…) { … } } => { Self::merge_literal(&mut literals[fact], literal); } to fn merge_literal in impl { UnicodeFacts<'_> } in file "crates/semilla-verify/src/coreunicode.rs" {
+                        rewrite { literals[fact] } => { literals }
+                    }
+                }
+                replace { for (index, fact) in report.facts.iter().enumerate() { $..body } } => { report.facts.iter().enumerate().for_each(|(index, fact)| { $..body }); }
+                replace { for text in std::iter::once(fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())) { $..body } } => { std::iter::once(fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())).for_each(|text| { $..body }); }
+                in stmt { for (fact, literals) in report.facts.iter_mut().zip(literals) { … } } {
+                move { let added … if fact.reason.is_none() { … } } => { self.fact(fact, &literals); } to fn fact in impl { UnicodeFacts<'_> } in file "crates/semilla-verify/src/coreunicode.rs" {
+                    add { let step = self.step; } before { let added … }
+                    replace { for text in std::iter::once(fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())).chain(std::iter::once(added.as_str())) { $..body } } => { std::iter::once(fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())).chain(std::iter::once(added.as_str())).for_each(|text| { $..body }); }
+                    move { if !names.contains(&name) { names.push(name); } } => { Self::keep_name(&mut names, name); } to fn keep_name in impl { UnicodeFacts<'_> } in file "crates/semilla-verify/src/coreunicode.rs"
+                    rewrite { form($arg) } => { Self::form($arg) }
+                    replace { for group in &mut fact.sites { $..body } } => { fact.sites.iter_mut().for_each(|group| { $..body }); }
+                    replace { continue; } => { return; }
+                    move { let shown … if !quiet.is_empty() { … } } => { Self::quiet(fact, literals); } to fn quiet in impl { UnicodeFacts<'_> } in file "crates/semilla-verify/src/coreunicode.rs" {
+                        move { let plain … let form = |text: &str| { … }; } => { } to fn form in impl { UnicodeFacts<'_> } in file "crates/semilla-verify/src/coreunicode.rs" {
+                            replace { let form = |text: &str| { $..body }; } => { $..body }
+                        }
+                    }
+                }
+            }
+            }
+            move { StepOutcome { … } } => { StepOutcome::from_core(report, renames, bodies, identity_reason, selections) } to fn from_core in impl { StepOutcome } in file "crates/semilla-verify/src/corecheck.rs" {
+                replace { StepOutcome { $..fields } } => { Self { $..fields } }
+            }
+        }
+    }
+}
+
+step "Split the change-set check into preparation, execution, marks, timing and output helpers." {
+ add file "crates/semilla/src/app_check.rs"
+ file "crates/semilla/src/app_check.rs" {
+  add impl { App }
+  add impl { CheckMarks<'_> }
+  add impl { CheckRun<'_> }
+ }
+ file "crates/semilla/src/app.rs" {
+  in impl { App } {
+   move fn check_set_with to impl { App } in file "crates/semilla/src/app_check.rs" {
+    replace { fn check_set_with } => { pub(super) fn check_set_with }
+    doc fn check_set_with
+    text "I6: each proof" => "Each proof"
+    text "[R85.3-2] " => ""
+    text "phase 1 facts" => "syntax facts"
+    text "[R112.2-6] " => ""
+    text "[R85.2-2] " => ""
+    text "[R96.1-1] " => ""
+    text "now\n        // (design 96):" => "now:\n        //"
+    text "[R146-1] [R144-8] " => ""
+    text "[R99.6-1] " => ""
+    text ", design 70" => ""
+    text "[R99.7-1] " => ""
+    text " (design 99)" => ""
+    text "[R85.4-1] " => ""
+    text " (batch 5x, part F)" => ""
+    text "R86.2-1: the" => "The"
+    text "[R138-2] " => ""
+    text "[R142-4] [R144-7] " => ""
+    text " (R144-1)" => ""
+    move { if let Some(step) = set.steps.iter().find(|step| step.agent.tree_intent.is_none()) { … } } => { Self::require_tree_intents(set)?; } to fn require_tree_intents in impl { App } in file "crates/semilla/src/app_check.rs" {
+     add { Ok(()) } after { if let Some(step) = set.steps.iter().find(…) { … } }
+    }
+    move { let oracle_key … let normal: Option<std::sync::Arc<NormalOracle>> = …; } => { let normal = self.check_normal(code, &log); } to fn check_normal in impl { App } in file "crates/semilla/src/app_check.rs" {
+     comment "[R96.10-1] One oracle" => ""
+     replace { let normal: Option<std::sync::Arc<NormalOracle>> = $value; } => { $value }
+    }
+    move { if !self.no_bodies { let oracle … } } => { self.check_lists(set, &skip, code)?; } to fn check_lists in impl { App } in file "crates/semilla/src/app_check.rs" {
+     replace { for step in set.steps.iter().filter($filter) { oracle.check_list(step)?; } } => { set.steps.iter().filter($filter).try_for_each(|step| oracle.check_list(step))?; }
+     add { Ok(()) } after { if !self.no_bodies { … } }
+    }
+    move { let (mut report, mut outcomes, started, cache) = std::thread::scope(…)?; } => { let Checked { mut report, mut outcomes, started, cache } = CheckRun { set, bodies: &bodies, memo: &mut memo, normal: &normal, to_build, trees: &trees, require_groups, head_formatting_only }.run(self)?; } to fn run in impl { CheckRun<'_> } in file "crates/semilla/src/app_check.rs" {
+     replace { let (mut report, mut outcomes, started, cache) = $value?; } => { $value }
+     add { let Self { set, bodies, memo, normal, to_build, trees, require_groups, head_formatting_only } = self; $exprs } before { let (mut report, mut outcomes, started, cache) = …; } {
+      file "crates/semilla/src/app.rs" { in fn check_set_with { move { let exprs = semilla_verify::NoOracle; } to $exprs { comment "[R84.7-1] No solver" => "" } } }
+     }
+     rewrite { self } => { app }
+     replace { (&normal, to_build.is_empty()) } => { (normal, to_build.is_empty()) }
+     replace { (&bodies, &exprs, &mut memo) } => { (bodies, &exprs, memo) }
+     replace { Ok((report, outcomes, started, cache)) } => { Ok(Checked { report, outcomes, started, cache }) }
+     replace { for tree in &trees { let _span = $span; self.shared_workspace(tree)?; } } => { trees.iter().try_for_each(|tree| { let _span = $span; app.shared_workspace(tree).map(|_| ()) })?; }
+     move { for step in to_build { normal.start_step(step); } } => { Self::start_steps(normal, to_build) } to fn start_steps in impl { CheckRun<'_> } in file "crates/semilla/src/app_check.rs" {
+      replace { to_build } => { steps }
+     }
+     replace { scope.spawn(move || { $body }); } => { scope.spawn(move || $body); }
+    }
+    move { for step in report.steps.iter_mut().chain(…).filter(…) { … } for step in report.steps.iter_mut().chain(…) { … } } => { CheckMarks { set, code, note: note.as_ref(), skip: &skip, cache: &cache }.apply(&mut report, &mut outcomes); } to fn apply in impl { CheckMarks<'_> } in file "crates/semilla/src/app_check.rs" {
+     add { let Self { note, skip, .. } = *self; } before { for step in report.steps.iter_mut().chain(…).filter(…) { … } }
+     in stmt { for step in report.steps.iter_mut().chain(…) { … } } {
+      move { let mark … for fact in step.facts.iter_mut().filter(…) { … } } => { self.mark_step(step); } to fn mark_step in impl { CheckMarks<'_> } in file "crates/semilla/src/app_check.rs" {
+       add { let Self { set, code, note, cache, .. } = *self; } before { let mark … }
+       rewrite { continue; } => { return; }
+       replace { for fact in step.facts.iter_mut().filter($filter) { $..body } } => { step.facts.iter_mut().filter($filter).for_each(|fact| { $..body }); }
+      }
+     }
+    }
+    move { crate::timing(…); … semilla_core::timing::print_all(); } => { Self::check_timings(started); } to fn check_timings in impl { App } in file "crates/semilla/src/app_check.rs"
+    move { let text_span … Ok(CheckResult { report, text, tree }) } => { Ok(Self::check_output(set, report)) } to fn check_output in impl { App } in file "crates/semilla/src/app_check.rs" {
+     replace { let text_span } => { let _text_span }
+     remove { drop(text_span); }
+     replace { Ok(CheckResult { $..fields }) } => { CheckResult { $..fields } }
+    }
+   }
+  }
+ }
+}
+
+step "Register the new helper modules." {
+ file "crates/semilla-verify/src/lib.rs" {
+  add { mod comparefacts; mod corecheck; mod coreclaims; mod corecompile; mod corefacts; mod corefinish; mod coreunicode; } after { mod comments; }
+  add { mod identitycheck; }
+ }
+ file "crates/semilla-verify/src/joint.rs" { add { mod coverage; } }
+ file "crates/semilla/src/app.rs" { add { #[path = "app_check.rs"] mod check; } }
+ file "crates/semilla/src/oracle.rs" { add { #[path = "oracle_records.rs"] mod records; } }
+}
+step "Attribute comment units joined by an extraction to their import without treating preserved comment text as a change." {
+ add file "crates/semilla-transform/src/trace_comments.rs"
+ file "crates/semilla-transform/src/trace.rs" {
+  add { #[path = "trace_comments.rs"] mod comments; }
+  in fn map in impl { Build<'_> } {
+   add { self.comment_joins(&mut map); } before { map }
+  }
+ }
+}

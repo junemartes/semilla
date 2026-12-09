@@ -32,11 +32,9 @@ impl UnicodeFacts<'_> {
                 add_literals(index, &side('-'), &side('+'));
             }
         });
-        report
-            .facts
-            .iter_mut()
-            .zip(literals)
-            .for_each(|(fact, literals)| self.fact(fact, &literals));
+        for (fact, literals) in report.facts.iter_mut().zip(literals) {
+            self.fact(fact, &literals);
+        }
     }
 
     fn fact(&self, fact: &mut semilla_core::Fact, literals: &[facts::NewLiteral]) {

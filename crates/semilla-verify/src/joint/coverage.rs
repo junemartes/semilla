@@ -47,8 +47,6 @@ impl Joint<'_> {
         if !only(atoms, &self.files(&units, &root)) {
             return Err(Gap::Outside);
         }
-        // The atoms of the attributes around the body that are not in `A`: they select the
-        // place of the body.
         let one_place = (0..2).all(|side| places[side].len() == usize::from(trees[side]));
         let mut extra = Self::outside(&places, atoms);
         if atoms.len() + extra.len() > LIMIT {
@@ -132,6 +130,8 @@ impl Joint<'_> {
     }
 
     fn outside(places: &[Vec<Place>; 2], atoms: &BTreeSet<String>) -> BTreeSet<String> {
+        // The atoms of the attributes around the body that are not in `A`: they select the
+        // place of the body.
         let mut all = BTreeSet::new();
         places
             .iter()

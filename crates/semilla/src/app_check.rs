@@ -7,8 +7,7 @@ use anyhow::{Context, Result, bail};
 
 impl App {
     /// Checks a change set, or one step of it, with the build code state of the full change set.
-    /// Semilla checks only a step with a tree intent file: a stored step with no file (a store of
-    /// an earlier version of Semilla) is an error.
+    /// Each stored step must have a tree intent file.
     pub(super) fn check_set_with(&mut self, set: &ChangeSet, require_groups: bool, code: &BuildCode) -> Result<CheckResult> {
         Self::require_tree_intents(set)?;
         // The list of the option of a reviewer command replaces the list of each step.
@@ -43,8 +42,6 @@ impl App {
             code,
         };
         self.check_lists(set, &skip, code)?;
-        // No solver for the effect of a changed condition: only a claim of
-        // an intent file starts the solver. A plain negation keeps its effect by the syntax.
         let trees: BTreeSet<String> = set.steps.iter().flat_map(|s| [s.tree_before.clone(), s.tree_after.clone()]).collect();
         // The key of a step result has each input of the step check that is not in the step.
         let stored = self.stored_steps(set, &skip, code, &log);
@@ -53,8 +50,8 @@ impl App {
             inputs: format!("{:?} {} {skip:?} {code:?}", self.mode, self.no_bodies),
             stored,
         };
-        // The task of the builds of each step with no result in the memo starts now
-        //: the builds read only the trees, so they run while this thread loads the
+        // The task of the builds of each step with no result in the memo starts now:
+        // the builds read only the trees, so they run while this thread loads the
         // two syntax trees and checks the syntax of the step.
         let to_build: Vec<&Step> = match &normal {
             Some(_) => set
@@ -164,7 +161,7 @@ impl App {
         crate::oracle::FORM_TIME.print("read the forms of the body checks");
         crate::oracle::STD_FORM_TIME.print("read the forms of the callees of the body checks");
         crate::oracle::SOLVE_TIME.print("run the body checks");
-        // the count of the forms that loaded on need.
+        // The count of the forms that loaded on need.
         let loaded = semilla_normal::lazy::LOADED.swap(0, std::sync::atomic::Ordering::Relaxed);
         if loaded > 0 {
             semilla_core::timing::count(crate::recstore::READ_PHASE, "forms loaded on need", loaded);
@@ -234,7 +231,7 @@ impl CheckMarks<'_> {
                 .map_or(step.step, |change| change.step);
             mark_not_checked(step, &format!("build code changed in step {change}"));
         }
-        // I6: each proof of a step that used changed build code has the mark. The facts for a
+        // Each proof of a step that used changed build code has the mark. The facts for a
         // build code file of the step go first in each output.
         for step in report.steps.iter_mut().chain(outcomes.iter_mut().map(|outcome| &mut outcome.report)) {
             self.mark_step(step);

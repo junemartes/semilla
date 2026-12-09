@@ -95,7 +95,7 @@ impl<B: BodyOracle> Finish<'_, '_, B> {
             edits::fold(&mut report.facts, |_| None);
         }
         followers.notes(&mut report.facts, body_index);
-        // a failed check build gives the same long error to `compare` and
+        // A failed check build gives the same long error to `compare` and
         // to `facts`. The report shows each distinct error one time, complete.
         let mut seen = std::collections::BTreeSet::new();
         report.errors.retain(|error| seen.insert(error.clone()));
