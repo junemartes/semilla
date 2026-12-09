@@ -95,6 +95,9 @@ step "A bind block captures one old site and passes its token values into each e
     file "crates/semilla-transform/src/files.rs" {
         in fn scan_one { wrap { Entry::In { body, .. } } => { Entry::Bind { body, .. } | … } }
     }
+    file "crates/semilla-transform/src/pairimports.rs" {
+        wrap { Entry::Files { body, .. } } => { Entry::Bind { body, .. } | … }
+    }
     file "crates/semilla-transform/src/narrow.rs" {
         in const PATTERN_WORDS { replace { 11 } => { 12 } add { "bind" } }
         replace { &src.tokens } => { &src }
@@ -145,6 +148,7 @@ step "The guide and corpus compare guarded and shared patterns with local holes,
     add file "crates/semilla-transform/tests/dogfood/binding-audit.tsv"
 }
 
-step "Register this pull request’s intent alongside the corpus for replay against both revisions." {
+step "Register the verified merge of PR 350 and keep the intent of PR 353 beside the corpus for replay against both revisions." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed
     add file "crates/semilla-transform/tests/dogfood/353.intent"
 }
