@@ -2,15 +2,20 @@
 
 The question: can the crates of rust-analyzer (`ra_ap_*`) parse, expand, resolve, and fit
 a pair of code for pass A? The crate is not a member of the main workspace. It has its own
-lock file.
+lock file. Its results and integration plan below describe the experiment with the pinned
+versions. The product uses `ra_ap_syntax` for parsing and compiler records for semantic facts;
+it does not use this spike's full rust-analyzer database.
 
 ## Build and run
 
-```
-CARGO_BUILD_JOBS=4 nice -n 10 cargo build --release
+```sh
+cd spikes/ra-front
+CARGO_BUILD_JOBS=4 nice -n 10 cargo build --release --locked
+ra_front_work=$(mktemp -d)
+touch "$ra_front_work/.ra-front-work"
 RUSTUP_TOOLCHAIN=nightly-2026-10-25 \
-RA_FRONT_PROC_MACRO_SRV=<toolchain>/libexec/rust-analyzer-proc-macro-srv \
-RA_FRONT_BIN=<target>/release/ra-front RA_FRONT_WORK=<a scratch folder> ./cases.sh
+RA_FRONT_PROC_MACRO_SRV="$(rustc --print sysroot)/libexec/rust-analyzer-proc-macro-srv" \
+RA_FRONT_BIN="$PWD/target/release/ra-front" RA_FRONT_WORK="$ra_front_work" ./cases.sh
 ```
 
 Commands: `fit OLD NEW 'OLD_CLOSURE' 'NEW_CLOSURE'` (Q1, Q3), `ssr OLD NEW 'P' 'Q'` (the
@@ -127,9 +132,9 @@ and 24.3 s for the new tree.
 
 ## Q5. The build
 
-- `ra_ap_*` 0.0.360 exists only for `ra_ap_syntax` and its parts. The full set (`hir`,
+- At the time of this experiment, `ra_ap_*` 0.0.360 exists only for `ra_ap_syntax` and its parts. The full set (`hir`,
   `ide_ssr`, `load-cargo`, `project_model`) exists at 0.0.358. So the spike uses 0.0.358.
-- The lock file has 217 packages, 32 of them `ra_ap_*`. Two pins by hand: `salsa`,
+- The lock file has 180 packages, 28 of them `ra_ap_*`. Two pins by hand: `salsa`,
   `salsa-macros`, `salsa-macro-rules` at 0.28.5 (0.28.6 and 0.28.7 do not compile with
   0.0.358), and `unicode-properties` at 0.1.4 (else the lexer fails at compile time).
 - Clean build with 4 jobs: debug 2 min 12 s, release 2 min 10 s. Binary: release 25 MB,

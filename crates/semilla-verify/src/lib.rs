@@ -1,15 +1,13 @@
-//! The semilla verifier (the trusted core).
+//! The Semilla verifier.
 //!
-//! The verifier checks each step on its own, against the two snapshots around it:
-//! 1. It builds the claimed renames, and computes the syntax edits after the renames.
-//! 2. It checks each claim against the edits (predict, match the shape, or mask).
-//! 3. It checks the bodies with the normal forms (through a [`BodyOracle`]), and the condition
-//!    effects with SMT (through an [`ExprOracle`]).
-//! 4. It assigns each edit to one claim. An edit without a claim is uncovered. A claim without an
-//!    edit is empty.
-//! 5. It finds indirect changes: bodies whose MIR changed when their text did not.
+//! The verifier checks each step against its two snapshots. A tree intent mapping supplies
+//! the source pairs; compiler records supply body identities, compiled comparisons, macro
+//! results, and possible causes of indirect differences. The check assigns compiled
+//! differences to the statements or reports a mismatch in the map.
 //!
-//! The change set check adds the group and subgroup rules, and the score.
+//! [`BodyOracle`] supplies the body comparisons. [`ExprOracle`] supplies the SMT interface.
+//! The change set check also checks the group rules. The result is accepted or rejected,
+//! with diagnostics; it has no score.
 
 mod causes;
 pub mod cfgcond;
@@ -67,7 +65,7 @@ use semilla_syntax::Workspace;
 /// The MIR status of one body (design section 8.2).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum BodyStatus {
-    /// Equal at a normal form level (`n0` to `n4`). `proof` holds the rule chain for N4.
+    /// Equal at a normal form level (`n0` through `n3`). `proof` names any substitutions.
     Equal {
         level: String,
         proof: Vec<String>,
@@ -2751,7 +2749,7 @@ impl IdentityInputs<'_> {
             }
         }
         // The rules of design 22.4 for each body:
-        // 1. a body can be equal at each level (N0 to N4);
+        // 1. a body can be equal at each level (N0 through N3);
         // 2. a derived body of a type that a claim names (or owns a renamed member of) can differ;
         // 3. every other body that differs rejects the step.
         let claimed_types: Vec<String> = results

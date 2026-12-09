@@ -151,11 +151,10 @@ pub struct Workspace {
     /// All Rust files, by relative path, with their content (UTF-8 files only).
     pub rust_files: BTreeMap<String, String>,
     /// All entries of the tree (each file, also a binary file, a symbolic link, or a submodule),
-    /// by relative path, with their mode and content hash. The diff compares them, so that each
-    /// changed path gives an edit. [`Workspace::load`] reads them from the folder. The app
-    /// replaces them with the entries of the git tree.
+    /// by relative path, with their mode and content hash. The loader reads them from the
+    /// folder. The app replaces them with the entries of the git tree.
     pub files: BTreeMap<String, FileEntry>,
-    /// The Rust files that the loader parsed. The syntax diff decides about their content.
+    /// The Rust files that the loader parsed into source items.
     pub parsed_files: BTreeSet<String>,
     /// The cargo targets of the member packages (from `cargo metadata` in the app).
     pub targets: Vec<Target>,

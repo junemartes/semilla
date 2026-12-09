@@ -1272,7 +1272,7 @@ impl NormalOracle {
     }
 
     /// The records of the two trees of a step in one configuration, from memory or from
-    /// [`BodyCache::levels`] (design 37.20).
+    /// [`NormalOracle::levels`].
     fn sides(&self, step: &Step, features: &Configuration) -> Result<std::sync::Arc<Sides>> {
         // [R96.1-2] A second reader of the record set waits for the read of the first one.
         let waits = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner).waits.clone();
@@ -2764,7 +2764,7 @@ impl BodyOracle for NormalOracle {
             });
         }
         // N0 for each configuration, with the rename and move map (N1). Design 35.4: this is the
-        // compare of a fact. The levels N2, N3, and N4 do not run.
+        // compare of a fact. The levels N2 and N3 do not run.
         let mut states = Vec::new();
         for (index, config) in checked.iter().enumerate() {
             states.push(self.compare_n0(step, renames, added, config, index, opaque)?);
