@@ -12,11 +12,7 @@ there are the review bar for this repository.
 
 Before you open a pull request, or push a branch that a pull request will use:
 
-1. Run `just style` (or `scripts/style-check.sh`). Until the style pass of the full tree is
-   complete (see "Status" in `docs/STYLE.md`), it fails on `main`: your change must add no
-   finding, and new code must pass each check. To see what your change adds, list the open
-   findings of your tree and of its base (`scripts/style-check.sh --list > FILE` in each
-   tree), then run `scripts/style-check.sh --new BASE HEAD`. It must print no finding.
+1. Run `just style` (or `scripts/style-check.sh`). Every mechanical check must pass.
 2. Run `just test`. The SMT tests need Z3: run `just z3` once.
 3. Read the diff against the judgment rules in `docs/STYLE.md`: self-contained comments,
    no mutex where a channel or ownership works, no `dyn`, no defensive checks, methods
@@ -24,9 +20,8 @@ Before you open a pull request, or push a branch that a pull request will use:
 4. Say in the pull request which rules the change touched and how.
 
 The CI runs the tests and the same style checks on each pull request and on each push to
-`main`. The `test` job, the four `cases` jobs, and the `style-new` job must be green before
-a merge. The `style-new` job fails when the change adds a style finding. The `style` job is
-red until the style pass is complete; after that, a pull request that fails it is not ready.
+`main`. The `test` job, the four `cases` jobs, `style`, and `style-new` must be green before
+a merge. The `style` job checks the full tree. The `style-new` job also rejects new findings.
 
 ## Pull request intents
 
@@ -38,5 +33,5 @@ intent. Follow the [PR review and registration steps](crates/semilla-transform/t
 ## Version control
 
 This repository uses jj. There is no branch protection on `main`, so CI does not block
-a merge. Wait for a green `test` job, green `cases` jobs, and a green `style-new` job before
+a merge. Wait for green `test`, `cases`, `style`, and `style-new` jobs before
 you merge. Commits are immutable after push; use a new commit to fix a pushed change.

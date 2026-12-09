@@ -312,4 +312,7 @@ pub use notes::{Note, NoteRule};
 pub use refinerun::{RefineRun, Refined};
 
 #[cfg(test)]
+mod tests_imports;
+
+#[cfg(test)]
 mod tests_conditions;
