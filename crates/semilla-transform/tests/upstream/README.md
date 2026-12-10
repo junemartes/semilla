@@ -12,7 +12,7 @@ cargo build --release --locked -p semilla-transform --bin spike-transform
 python3 scripts/upstream-cases.py --jobs 4
 ```
 
-For one PR, pass its manifest ID. Use `--offline` to require both commits in the local cache. Add `--verify-source` to compare each pinned diff against GitHub's original PR patch using an authenticated GitHub CLI. A replay passes only when the result is EQUAL, there are zero open warnings, and all six review properties pass. The report includes a digest of the rendered reviews.
+For one PR, pass its manifest ID. Use `--offline` to require both commits in the local cache. Add `--verify-source` to compare each pinned diff against GitHub's original PR patch using an authenticated GitHub CLI. A replay passes only when the result is EQUAL, there are zero open warnings, and all seven review properties pass. The report includes a digest of the rendered reviews.
 
 ```sh
 python3 scripts/upstream-cases.py --only console-rs--console-182 --verify-source
@@ -63,7 +63,7 @@ The 500 added PRs come from 111 repositories. The largest contributor supplies 3
 
 The median is 113 changed lines and the largest diff is 967. In total, 400 PRs (80%) fall between 50 and 1,000 lines inclusive. Of these, 339 touch multiple files. Excluding common dependency lockfiles still leaves 392 in range. The [per-PR size report](expansion-sizes.tsv) records additions, deletions and file counts. It sums additions and deletions from `git diff -M --numstat` between the registered commits. An edited line counts as one deletion and one addition. Rename detection is enabled, and binary entries contribute no lines. The lockfile column counts files named Cargo.lock, package-lock.json, pnpm-lock.yaml, yarn.lock, poetry.lock, uv.lock, or Pipfile.lock.
 
-Each intent was reviewed against both revisions. Each pinned diff matched its GitHub PR patch. All 2,443 statements replayed with zero false, coarse, or refused statements. Every PR reached its target tree, had zero open warnings, and passed all six review properties. In 188 intents, at least one operation uses the whole-file form `file "…" changed`. The prose explains the effect, but the operation itself provides no symbol-level mapping for that file. Examples from the editorial review follow.
+Each intent was reviewed against both revisions. Each pinned diff matched its GitHub PR patch. All 2,443 statements replayed with zero false, coarse, or refused statements. Every PR reached its target tree, had zero open warnings, and passed all seven review properties. In 188 intents, at least one operation uses the whole-file form `file "…" changed`. The prose explains the effect, but the operation itself provides no symbol-level mapping for that file. Examples from the editorial review follow.
 
 - An embedded I/O change adds a cursor over memory and separately raises the workspace's minimum Rust version. The two steps let a reviewer assess the API and toolchain effects individually. [Embedded HAL intent](rust-embedded--embedded-hal/717.intent)
 - A moving-average example adds a test for a three-sample window, but the constructor rejects every positive window. The intent records the panic in both the example and its test. [Moving-average intent](rust-rosetta--rust-rosetta/584.intent)
