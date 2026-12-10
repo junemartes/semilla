@@ -9,14 +9,14 @@ step "Read each symbolic link as its own Git entry, including dangling links and
             replace { unwrap_or(path) } => { unwrap_or(&path) }
             move { crate::modes::Mode::of(path)? } => { mode } to let mode before { let bytes = …; } { replace { path } => { &path } }
             wrap { std::fs::read(path)? } => { if matches!(mode, Some(crate::modes::Mode::Link(_))) { Vec::new() } else { … } }
-            replace { std::fs::read(path) } => { std::fs::read(&path) }
+            replace { $..fs::read(path) } => { $..fs::read(&path) }
         }
     }
     file "crates/semilla-transform/src/modes.rs" {
         doc file "crates/semilla-transform/src/modes.rs"
-        replace { use std::path::Path; } => { use std::path::{Path, PathBuf}; }
+        replace { use $..prefix::Path; } => { use $..prefix::{Path, PathBuf}; }
         in enum Mode { replace { Link(String) } => { Link(PathBuf) } }
-        in fn of { replace { std::fs::read_link(path)?.to_string_lossy().line() } => { std::fs::read_link(path)? } }
+        in fn of { replace { Mode::Link($..target.to_string_lossy().line()) } => { Mode::Link($..target) } }
         in fn shown { replace { format!("a link to \"{target}\"") } => { format!("a link to {}", target.to_string_lossy().quoted()) } }
         in fn take_mode {
             add { let is_link = …; } before { match from.modes.get(path) { … } }
@@ -24,7 +24,7 @@ step "Read each symbolic link as its own Git entry, including dangling links and
         }
     }
     file "crates/semilla-transform/src/check.rs" {
-        in fn file_line { replace { FileDiff::of(path, result, new).or_else(|| self.outcome.files.mode_diff(self.new, path)) } => { self.outcome.files.mode_diff(self.new, path).or_else(|| FileDiff::of(path, result, new)) } }
+        in fn file_line { replace { let diff = $..text.or_else(|| $..mode); } => { let diff = $..mode.or_else(|| $..text); } }
     }
     file "crates/semilla-transform/src/tests_part20.rs" { add fn linked_paths_have_their_own_git_entries }
     file "crates/semilla-transform/README.md" changed
@@ -37,7 +37,7 @@ step "Match file-level documentation within the sections delimited by inner attr
         add fn after_doc
         in fn file_doc {
             remove { let inner = …; }
-            replace { inner(self.old_src(&place)) } => { self.old_src(&place).file_docs() }
+            replace { old: inner($..src) } => { old: $..src.file_docs() }
             replace { inner(new) } => { new.file_docs() }
         }
         in fn doc_edits {
@@ -76,7 +76,7 @@ step "Archive Git tree objects to preserve literal export-subst placeholders. Re
     }
     file "crates/semilla-transform/src/tests_set.rs" {
         in fn a_cache_folder_keeps_each_tree_and_a_later_run_uses_it {
-            replace { std::fs::read_dir(&cache) } => { std::fs::read_dir(cache.join("tree-v2")) }
+            replace { std::fs::read_dir(&$p) } => { std::fs::read_dir($p.join("tree-v2")) }
             replace { "cache/{}/src/lib.rs" } => { "cache/tree-v2/{}/src/lib.rs" }
         }
         add fn the_cache_keeps_export_subst_placeholders_literal
@@ -85,14 +85,24 @@ step "Archive Git tree objects to preserve literal export-subst placeholders. Re
     file "crates/semilla-transform/tests/dogfood/README.md" changed
 }
 
-step "Register and evaluate 500 additional upstream PRs, measure each pinned diff by additions and deletions, and require the review to place each change under its statement." {
+step "When the heading for a data-file replacement repeats the changed text, fold the old and new operands to ellipses and keep the path. Reviewers can read the complete changed lines below that heading." {
+    file "crates/semilla-transform/src/viewtext.rs" {
+        replace { use $..module::{Entry, $..rest}; } => { use $..module::{Entry, Op, $..rest}; }
+        in fn stmt_text {
+            replace { let folded = $..syntax_fold; } => { let folded = match &stmt.op { Op::FileText { path, .. } => format!("file {path:?} changed … => …"), _ => $..syntax_fold, }; }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part49c.rs" { add fn a_data_replacement_folds_its_repeated_literals_and_keeps_the_path }
+}
+
+step "Register and evaluate 500 additional upstream PRs, measure each pinned diff by additions and deletions, and require the rendered review to attribute changed lines to their statements without repeating them in headings." {
     file "crates/semilla-transform/tests/upstream/list.tsv" changed
     file "crates/semilla-transform/tests/upstream/README.md" changed
     add file "crates/semilla-transform/tests/upstream/expansion-sizes.tsv"
     file "scripts/upstream-cases.py" changed
 }
 
-step "Keep the reviewed intents for the 100 upstream PRs with diffs under 50 changed lines." {
+step "Keep the reviewed intents for the 100 upstream PRs with diffs under 50 changed lines. The pest README edit exercises a repository where several tracked links name the same file." {
     add file "crates/semilla-transform/tests/upstream/BurntSushi--aho-corasick/10.intent"
     add file "crates/semilla-transform/tests/upstream/BurntSushi--aho-corasick/119.intent"
     add file "crates/semilla-transform/tests/upstream/BurntSushi--aho-corasick/90.intent"
@@ -195,7 +205,7 @@ step "Keep the reviewed intents for the 100 upstream PRs with diffs under 50 cha
     add file "crates/semilla-transform/tests/upstream/unicode-rs--unicode-width/92.intent"
 }
 
-step "Keep the reviewed intents for the 133 upstream PRs with diffs from 50 to 99 changed lines." {
+step "Keep the reviewed intents for the 133 upstream PRs with diffs from 50 to 99 changed lines. One Rust Rosetta example and its test both panic when they construct a positive moving-average window." {
     add file "crates/semilla-transform/tests/upstream/BurntSushi--byteorder/199.intent"
     add file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/52.intent"
     add file "crates/semilla-transform/tests/upstream/RustCrypto--hashes/856.intent"
@@ -331,7 +341,7 @@ step "Keep the reviewed intents for the 133 upstream PRs with diffs from 50 to 9
     add file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/830.intent"
 }
 
-step "Keep the reviewed intents for the 137 upstream PRs with diffs from 100 to 249 changed lines." {
+step "Keep the reviewed intents for the 137 upstream PRs with diffs from 100 to 249 changed lines. One Rust case checks a power-of-two predicate that treats zero as true, and one Python case changes how Pluggy renders trace values." {
     add file "crates/semilla-transform/tests/upstream/RustCrypto--elliptic-curves/1891.intent"
     add file "crates/semilla-transform/tests/upstream/RustCrypto--hashes/786.intent"
     add file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/1000.intent"
@@ -471,7 +481,7 @@ step "Keep the reviewed intents for the 137 upstream PRs with diffs from 100 to 
     add file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/966.intent"
 }
 
-step "Keep the reviewed intents for the 88 upstream PRs with diffs from 250 to 499 changed lines." {
+step "Keep the reviewed intents for the 88 upstream PRs with diffs from 250 to 499 changed lines. The attrs hooks example covers assigning the value yielded by a generator and resuming it after assignment." {
     add file "crates/semilla-transform/tests/upstream/RustCrypto--elliptic-curves/1976.intent"
     add file "crates/semilla-transform/tests/upstream/RustCrypto--traits/2414.intent"
     add file "crates/semilla-transform/tests/upstream/RustCrypto--traits/40.intent"
@@ -562,7 +572,7 @@ step "Keep the reviewed intents for the 88 upstream PRs with diffs from 250 to 4
     add file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/738.intent"
 }
 
-step "Keep the reviewed intents for the 42 upstream PRs with diffs from 500 to 1,000 changed lines." {
+step "Keep the reviewed intents for the 42 upstream PRs with diffs from 500 to 1,000 changed lines. The embedded I/O cursor case separates the new API from the increase in the minimum Rust version." {
     add file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/80.intent"
     add file "crates/semilla-transform/tests/upstream/Textualize--rich/2977.intent"
     add file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/472.intent"

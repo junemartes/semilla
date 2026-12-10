@@ -74,6 +74,20 @@ const NEW_ADD: &str = "fn a() {\n    start();\n    let alpha_value = compute_alp
 
 const INTENT_ADD: &str = "add {\n    let alpha_value = compute_alpha(1);\n    let beta_value = compute_beta(2);\n    let gamma_value = compute_gamma(3);\n} after { start(); }\n";
 
+/// A long literal replacement in a data file shows its operands in the diff under its head.
+#[test]
+fn a_data_replacement_folds_its_repeated_literals_and_keeps_the_path() {
+    let old = "a sentence that the file repeats ".repeat(20);
+    let new = format!("updated {old}");
+    let lib = Lib::trees(&[("notes.md", &old)], &[("notes.md", &new)]);
+    let intent = format!("file \"notes.md\" changed {old:?} => {new:?}\n");
+    let (verdict, view) = lib.verdict(&intent, ViewFold::default());
+    let data = verdict.review_data(ViewFold::default()).unwrap_or_default();
+    let stmt = &data.steps[0].statements[0];
+    assert_eq!(stmt.head, ["file \"notes.md\" changed … => …"], "{view}");
+    assert!(verdict.view_places().unwrap_or_default().complete(), "{view}");
+}
+
 /// The head of a statement whose text prints again as the code below it folds to one line,
 /// and the property of the view places checks that no head prints again.
 #[test]
