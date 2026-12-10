@@ -108,14 +108,14 @@ step "Make scale take and give u64, and multiply by 3."
     in fn scale
       [1] rewrite { u32 } => { u64 }
           a/src/lib.rs:17-19 -> 17-19 fn scale
-          -   17  pub fn scale(x: u32) -> u32 {
-          +   17  pub fn scale(x: u64) -> u64 {
+          -   17  pub fn scale(x: «u32») -> «u32» {
+          +   17  pub fn scale(x: «u64») -> «u64» {
               18      x.wrapping_mul(3)
               19  }
       [2] replace { 2 } => { 3 }
           a/src/lib.rs:18 -> 18 fn scale
-          -   18  x.wrapping_mul(2)
-          +   18  x.wrapping_mul(3)
+          -   18  x.wrapping_mul(«2»)
+          +   18  x.wrapping_mul(«3»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

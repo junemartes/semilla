@@ -55,8 +55,8 @@ step "The label doubles the number."
 step "The label doubles the number."
   [1] replace { n.to_string() } => { format!("{}", twice!(n)) }
       src/lib.rs:8 -> 8 fn label
-      -    8  n.to_string()
-      +    8  format!("{}", twice!(n))
+      -    8  n«.to_string(»)
+      +    8  «format!("{}", twice!(»n«)»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

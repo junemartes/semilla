@@ -49,8 +49,8 @@ step "Name the value in the doc example of `Tank`."
 step "Name the value in the doc example of `Tank`."
   [1] replace { "```\nlet _ = depot::Tank;\n```" } => { "```\nlet _tank = depot::Tank;\n```" }
       src/lib.rs:7 item `documented!(Tank, "```\nlet _ = depot::Tank;\n```" …` -> src/lib.rs:7 item `documented!(Tank, "```\nlet _tank = depot::Tank;\n```" …`
-      -    7  documented!(Tank, "```\nlet _ = depot::Tank;\n```");
-      +    7  documented!(Tank, "```\nlet _tank = depot::Tank;\n```");
+      -    7  documented!(Tank, «"```\nlet _ = depot::Tank;\n```"»);
+      +    7  documented!(Tank, «"```\nlet _tank = depot::Tank;\n```"»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

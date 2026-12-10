@@ -54,8 +54,8 @@ step "Saturate the sum in a helper."
       +    7  }
   [2] replace { a + b } => { add(a, b) }
       src/lib.rs:2 -> 2 fn total
-      -    2  a + b
-      +    2  add(a, b)
+      -    2  a «+» b
+      +    2  «add(»a«,» b«)»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

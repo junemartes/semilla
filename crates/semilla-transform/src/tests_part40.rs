@@ -51,20 +51,16 @@ fn a_line_of_the_data_carries_its_side_number_and_marks() {
             line: 2,
             text: "    let v = g(1, 3);".to_string(),
             marks: vec![1, 2],
+            changed: vec![(12, 13)],
         })
     );
     let see = second
         .blocks
         .iter()
         .flat_map(|block| &block.lines)
-        .find(|line| matches!(line, ReviewLine::See { .. }));
-    assert_eq!(
-        see,
-        Some(&ReviewLine::See {
-            target: 1,
-            places: vec!["src/lib.rs:2".to_string(), "old src/lib.rs:2".to_string()],
-        })
-    );
+        .any(|line| matches!(line, ReviewLine::See { .. }));
+    assert!(!see, "{data:?}");
+    assert_eq!(second.counts, "changed -1 +1");
 }
 
 /// Two trees of the files `src/lib.rs` and `src/b.rs` (or the files of `new`).

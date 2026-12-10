@@ -73,8 +73,8 @@ step "Only a save scales the value, by 4."
   [1] move { self.n = self.n.wrapping_mul(3).wrapping_add(1); } to fn save {
       [2] replace { 3 } => { 4 }
           src/lib.rs:8 impl Shop > fn load -> src/lib.rs:13 impl Shop > fn save
-          -    8  self.n = self.n.wrapping_mul(3).wrapping_add(1);
-          +   13  self.n = self.n.wrapping_mul(4).wrapping_add(1);
+          -    8  self.n = self.n.wrapping_mul(«3»).wrapping_add(1);
+          +   13  self.n = self.n.wrapping_mul(«4»).wrapping_add(1);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

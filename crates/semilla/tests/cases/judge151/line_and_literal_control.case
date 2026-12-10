@@ -53,8 +53,8 @@ step "A new function first, and a new number."
       +    3  }
   [2] replace { (line!(), 7) } => { (line!(), 8) }
       src/lib.rs:2 -> 6 fn place
-      -    2  (line!(), 7)
-      +    6  (line!(), 8)
+      -    2  (line!(), «7»)
+      +    6  (line!(), «8»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

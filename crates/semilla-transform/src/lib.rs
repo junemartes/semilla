@@ -5,6 +5,7 @@
 mod addfile;
 mod addsite;
 mod bindings;
+mod bulk;
 mod carried;
 mod chain;
 mod check;
@@ -206,16 +207,23 @@ mod tests_set;
 mod tests_view37;
 mod textdiff;
 mod texts;
+mod tokparts;
 mod trace;
+mod treealign;
 mod usegroup;
+mod viewacross;
+mod viewalso;
 mod viewcarry;
 mod viewcover;
 mod viewdata;
 mod viewflags;
 mod viewfold;
+mod viewhead;
 mod viewlines;
 mod viewmove;
+mod vieworder;
 mod viewplan;
+mod viewprops;
 mod viewsink;
 mod viewstmts;
 mod viewtable;
@@ -242,6 +250,7 @@ pub use similar::{CLASSES, Candidate, Measure, Similar};
 pub use viewcover::{SideLine, ViewLines};
 pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, view_escape};
 pub use viewfold::ViewFold;
+pub use viewprops::ViewPlaces;
 pub use warnings::{Warning, WarningState};
 
 /// The guide for a writer of an intent file in the tree form.
@@ -304,7 +313,15 @@ mod tests_part48b;
 #[cfg(test)]
 mod tests_part49a;
 #[cfg(test)]
+mod tests_part49b;
+#[cfg(test)]
+mod tests_part49c;
+#[cfg(test)]
 mod tests_part49d;
+#[cfg(test)]
+mod tests_part49e;
+#[cfg(test)]
+mod tests_part49f;
 #[cfg(test)]
 mod tests_part49h;
 pub use keptforms::NOTE_TRIALS;

@@ -46,11 +46,11 @@ step "Rename the local w2 to level."
 step "Rename the local w2 to level."
   [1] rename w2 => level
       src/lib.rs:2 -> 2 fn tax
-      -    2  let w2 = w ^ 5;
-      +    2  let level = w ^ 5;
+      -    2  let «w2» = w ^ 5;
+      +    2  let «level» = w ^ 5;
       src/lib.rs:3 -> 3 fn tax
-      -    3  if w2 > 3 { w2 / 2 } else { w2 }
-      +    3  if level > 3 { level / 2 } else { level }
+      -    3  if «w2» > 3 { «w2» / 2 } else { «w2» }
+      +    3  if «level» > 3 { «level» / 2 } else { «level» }
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

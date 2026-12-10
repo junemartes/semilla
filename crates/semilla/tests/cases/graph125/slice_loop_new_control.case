@@ -43,9 +43,9 @@ step "Set each element to 0 in a for loop."
 step "Set each element to 0 in a for loop."
   [1] replace { dst.fill(0); } => { for a in dst.iter_mut() { *a = 0; } }
       src/lib.rs:2 -> 2-4 fn fill
-      -    2  dst.fill(0);
-      +    2  for a in dst.iter_mut() {
-      +    3      *a = 0;
+      -    2  dst.«fill»(0«)»;
+      +    2  «for a in» dst.«iter_mut»(«) {»
+      +    3      «*a =» 0;
       +    4  }
 === command semilla verify
 exit: 0

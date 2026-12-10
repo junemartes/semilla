@@ -50,12 +50,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 3 statements (copy 1, replace 2); lines: new 0, removed 0, changed -2 +3, moved 0, copied 5
+review: 1 files; 3 statements (copy 1, replace 2); lines: new 0, removed 0, changed -1 +3, moved 0, copied 5
 flags: none
 
 contents:
 step "A copy of plain that multiplies by four."
-  [1] copy mod plain to twice  (changed -1 +1, copied 5)
+  [1] copy mod plain to twice  (changed -0 +1, copied 5)
     [2] replace { x * 2 } => { x * 4 }  (changed -0 +1)
 step "Plain adds five."
   [3] replace { 1 } => { 5 }  (changed -1 +1)
@@ -63,20 +63,19 @@ step "Plain adds five."
 step "A copy of plain that multiplies by four."
   [1] copy mod plain to twice {
       copied src/lib.rs:1-5 mod plain -> src/lib.rs:7-11 mod twice
-      -    1  pub mod plain {
-      +    7  pub mod twice {
+      +    7  pub mod «twice» {
            8      pub fn total(x: u32) -> u32 {
            9          x * 4 + 1
       [2] replace { x * 2 } => { x * 4 }
           src/lib.rs:3 mod plain > fn total -> src/lib.rs:9 mod twice > fn total
-          +    9  x * 4 + 1
+          +    9  «x * 4» + 1
 
 step "Plain adds five."
   in mod plain
     [3] replace { 1 } => { 5 }
         src/lib.rs:3 -> 3 mod plain > fn total
-        -    3  x * 2 + 1
-        +    3  x * 2 + 5
+        -    3  x * 2 + «1»
+        +    3  x * 2 + «5»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -85,11 +84,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 3 statements (copy 1, replace 2); lines: new 0, removed 0, changed -2 +3, moved 0, copied 5
+  review: 1 files; 3 statements (copy 1, replace 2); lines: new 0, removed 0, changed -1 +3, moved 0, copied 5
   flags: none
   contents:
   step "A copy of plain that multiplies by four."
-    [1] copy mod plain to twice  (changed -1 +1, copied 5)
+    [1] copy mod plain to twice  (changed -0 +1, copied 5)
       [2] replace { x * 2 } => { x * 4 }  (changed -0 +1)
   step "Plain adds five."
     [3] replace { 1 } => { 5 }  (changed -1 +1)

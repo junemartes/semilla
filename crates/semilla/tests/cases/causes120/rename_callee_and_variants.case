@@ -86,8 +86,8 @@ step "The helper is now assist, with the old name as an alias, and Kind gets two
   in fn helper
     [2] rename helper => assist
         src/lib.rs:6-8 fn helper -> src/lib.rs:10-12 fn assist
-        -    6  pub fn helper() -> u32 {
-        +   10  pub fn assist() -> u32 {
+        -    6  pub fn «helper»() -> u32 {
+        +   10  pub fn «assist»() -> u32 {
             11      7
             12  }
   [3] add { pub use self::assist as helper; }

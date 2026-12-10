@@ -61,6 +61,7 @@ impl Eval<'_> {
                 name: bind.name.clone(),
                 values: vec![src.tokens.toks[bind.lo..bind.hi].iter().map(|tok| tok.text.clone()).collect()],
                 positive: true,
+                peer: None,
             })
             .collect())
     }

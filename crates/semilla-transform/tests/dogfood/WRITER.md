@@ -4,7 +4,7 @@ The lead fills each `{NAME}` and gives this brief to one writer for one row of a
 
 For a PR to Semilla, also follow the
 [review and registration steps](README.md#review-each-pull-request-and-keep-its-final-intent).
-The review and all six properties are required even if a bounded writer trial stops early.
+The review and all seven properties are required even if a bounded writer trial stops early.
 
 ## The role
 
@@ -86,7 +86,7 @@ edit that the format cannot say or says badly; the time of a check above 10 seco
 ## Read as a reviewer
 
 When the tool accepts the file, save the output of `review` as `review.txt`. Read it against
-both revisions and the diff. Run `check --deny-warnings` and require all six properties in
+both revisions and the diff. Run `check --deny-warnings` and require all seven properties in
 the `set` result as described in the PR workflow. Report each place where the view is wrong, incomplete, or hard to read, and each
 defect of the code of the change.
 

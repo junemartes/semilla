@@ -285,12 +285,12 @@ fn the_list_format_refuses_a_bad_id_a_second_id_and_a_carriage_return() {
 
 #[test]
 fn each_review_property_is_required_to_pass_the_row() {
-    assert_eq!(Properties::from_holds([true; 6]).failure(), None);
-    for (index, name) in ["named", "origins", "nodes", "lines", "view-statements", "map-full"]
+    assert_eq!(Properties::from_holds([true; 7]).failure(), None);
+    for (index, name) in ["named", "origins", "nodes", "lines", "view-statements", "view-places", "map-full"]
         .into_iter()
         .enumerate()
     {
-        let mut holds = [true; 6];
+        let mut holds = [true; 7];
         holds[index] = false;
         assert_eq!(Properties::from_holds(holds).failure(), Some(name));
     }

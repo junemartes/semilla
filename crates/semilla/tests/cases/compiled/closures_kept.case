@@ -46,8 +46,8 @@ step "Join the two sums with or."
 step "Join the two sums with or."
   [1] replace { a ^ b } => { a | b }
       src/lib.rs:4 -> 4 fn keep
-      -    4  a ^ b
-      +    4  a | b
+      -    4  a «^» b
+      +    4  a «|» b
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

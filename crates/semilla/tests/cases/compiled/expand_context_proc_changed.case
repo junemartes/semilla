@@ -75,21 +75,22 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 1 (a note does not change the result)
-review: 1 files; 2 statements (add 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+review: 1 files; 2 statements (add 1, replace 1); lines: new 0, removed 0, changed -0 +2, moved 0, copied 0
 flags: none
 
 contents:
 step "Add one to the line of the call, and explain the value."
-  [1] replace { Span::call_site().line() as u32 } => { Span::call_site().line() as u32 …  (changed -1 +1)
-  [2] add comment "// The line of the call is in its value." before { pub fn one … }  (no own lines)
+  [1] replace { Span::call_site().line() as u32 } => { Span::call_site().line() as u32 …  (changed -0 +1)
+  [2] add comment "// The line of the call is in its value." before { pub fn one … }  (changed -0 +1)
 
 step "Add one to the line of the call, and explain the value."
   [1] replace { Span::call_site().line() as u32 } => { Span::call_site().line() as u32 + 1 }
       depot/src/lib.rs:5 -> 5 fn here
-      -    5  let line = Span::call_site().line() as u32;
-      +    5  let line = Span::call_site().line() as u32 + 1;
+      +    5  let line = Span::call_site().line() as u32 «+ 1»;
       note: pasted code: statement 1 (intent line 2): the new side writes 12 of its 14 tokens again from its old side (85 %); the longest run (12 tokens, old line 5, new depot/src/lib.rs:5) is `Span::call_site().line() as u32`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
   [2] add comment "// The line of the call is in its value." before { pub fn one … }
+      shop/src/lib.rs:1
+      +    1  // The line of the call is in its value.
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -99,12 +100,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 2 statements (add 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  review: 1 files; 2 statements (add 1, replace 1); lines: new 0, removed 0, changed -0 +2, moved 0, copied 0
   flags: none
   contents:
   step "Add one to the line of the call, and explain the value."
-    [1] replace { Span::call_site().line() as u32 } => { Span::call_site().line() as u32 …  (changed -1 +1)
-    [2] add comment "// The line of the call is in its value." before { pub fn one … }  (no own lines)
+    [1] replace { Span::call_site().line() as u32 } => { Span::call_site().line() as u32 …  (changed -0 +1)
+    [2] add comment "// The line of the call is in its value." before { pub fn one … }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

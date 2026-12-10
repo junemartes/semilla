@@ -58,7 +58,7 @@ step "Add a constant to a trait impl, with docs and an attribute."
   [1] add const SIDES  (new 4)
 
 step "Add a constant to a trait impl, with docs and an attribute."
-  in impl {  Sides for Sq  }
+  in impl { Sides for Sq }
     [1] add const SIDES
         + src/lib.rs:8-11 impl Sides for Sq > const SIDES
         +    8  /// The new doc.

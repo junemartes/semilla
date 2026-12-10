@@ -43,8 +43,8 @@ step "Call len with the path form."
 step "Call len with the path form."
   [1] replace { v.len() } => { Vec::len(v) }
       src/lib.rs:2 -> 2 fn count
-      -    2  v.len()
-      +    2  Vec::len(v)
+      -    2  «v.»len()
+      +    2  «Vec::»len(«v»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

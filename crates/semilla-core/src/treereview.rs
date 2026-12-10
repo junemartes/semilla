@@ -88,8 +88,13 @@ pub struct StatementReview {
     /// The header lines of the `file` and `in` scopes before the statement, with no indent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scopes: Vec<String>,
-    /// The text of the statement as the intent file has it, line by line.
+    /// The text of the statement as the intent file has it, line by line; a folded head has
+    /// the statement on one line.
     pub head: Vec<String>,
+    /// The count of the lines of the text of the statement that a folded head leaves out
+    /// because the code below it prints them: 0 for a head in full.
+    #[serde(default, skip_serializing_if = "crate::report::is_zero")]
+    pub head_folded: usize,
     /// The text of the statement on one line, as the contents print it.
     pub summary: String,
     /// The counts of the own lines of the statement, as the contents print them.
@@ -179,6 +184,10 @@ pub struct ReviewRow {
     /// The statements that change a line of code, in the order of the file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<usize>,
+    /// The byte ranges of the text of a line of code that the statement of the block removes
+    /// or makes, when the line also holds a token that the statement does not change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<(usize, usize)>,
     /// The statement under which the lines of a `see` line print.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<usize>,

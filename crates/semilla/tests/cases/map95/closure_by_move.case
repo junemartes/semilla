@@ -50,8 +50,8 @@ step "Compute the sum in a move closure."
       +    2  let part = move |x: usize| x.wrapping_add(s.len());
   [2] replace { a.wrapping_add(s.len()) } => { part(a) }
       src/lib.rs:2 -> 3 fn total
-      -    2  let n = a.wrapping_add(s.len());
-      +    3  let n = part(a);
+      -    2  let n = a«.wrapping_add(s.len(»)«)»;
+      +    3  let n = «part(»a);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

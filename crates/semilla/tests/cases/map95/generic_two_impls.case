@@ -90,8 +90,8 @@ step "Tax the fuel in a generic helper in place of the food."
 step "Tax the fuel in a generic helper in place of the food."
   [1] replace { let _ = u; } => { let _ = f; }
       src/lib.rs:21 -> 21 fn total
-      -   21  let _ = u;
-      +   21  let _ = f;
+      -   21  let _ = «u»;
+      +   21  let _ = «f»;
   [2] add fn taxed
       + src/lib.rs:25-27 fn taxed
       +   25  fn taxed<T: Tax>(x: &T) -> u32 {
@@ -99,8 +99,8 @@ step "Tax the fuel in a generic helper in place of the food."
       +   27  }
   [3] replace { f.rate() } => { taxed(u) }
       src/lib.rs:22 -> 22 fn total
-      -   22  f.rate() ^ 1
-      +   22  taxed(u) ^ 1
+      -   22  «f.rate»() ^ 1
+      +   22  «taxed»(«u») ^ 1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

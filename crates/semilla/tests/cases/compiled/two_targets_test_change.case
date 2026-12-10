@@ -105,8 +105,8 @@ step "Move the limit of the hash in the test to 12."
   file "tests/probe.rs"
     [1] replace { 10 } => { 12 }
         tests/probe.rs:2-6 -> 2-6 fn hash
-        -    2  if x > 10 {
-        +    2  if x > 12 {
+        -    2  if x > «10» {
+        +    2  if x > «12» {
              3      x + 1
              4  } else {
 === command semilla verify

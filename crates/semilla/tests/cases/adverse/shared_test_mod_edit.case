@@ -77,8 +77,8 @@ step "Change the result of `setup` in the shared test module."
 step "Change the result of `setup` in the shared test module."
   [1] replace { base + 1 } => { base + 2 }
       tests/common/mod.rs:3 -> 3 fn setup
-      -    3  base + 1
-      +    3  base + 2
+      -    3  base + «1»
+      +    3  base + «2»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -98,8 +98,8 @@ step "Five tests of the arithmetic of `two`."
       src/lib.rs:5-13 -> 5-45 mod tests
            5  #[cfg(test)]
            6  mod tests {
-      -    7      use super::two;
-      +    7      use super::*;
+      -    7      use super::«two»;
+      +    7      use super::«*»;
            8  
            9      #[test]
              …
@@ -159,33 +159,9 @@ step "Five tests of the arithmetic of `two`."
       src/lib.rs:5-13 -> 5-45 mod tests
           11          assert_eq!(two(), 2);
           12      }
-          14      // The sum of two calls.
-          15      #[test]
-          16      fn sum_is_four() {
-          17          assert_eq!(two() + two(), 4);
-          18      }
       +   19  
       +   20      // The product of two calls.
       +   21  
-          22      #[test]
-          23      fn product_is_four() {
-          24          assert_eq!(two() * two(), 4);
-          25      }
-          27      /// The difference of two calls.
-          28      #[test]
-          29      fn difference_is_zero() {
-          30          assert_eq!(two() - two(), 0);
-          31          assert_eq!(two(), two());
-          32      }
-          34      #[test]
-          35      fn quotient_is_one() {
-          36          assert_eq!(two() / two(), 1);
-          37      }
-          40      // The rest of a division.
-          41      #[test]
-          42      fn rest_is_zero() {
-          43          assert_eq!(two() % two(), 0);
-          44      }
           45  }
       note: hidden name: statement 2 (intent line 3): the `…` of the new side covers new names that no statement and no comment of the file names: `difference_is_zero`, `product_is_four`, `quotient_is_one`; name them in the statement or in a comment above it
 === command semilla verify

@@ -44,8 +44,8 @@ step "Use a plain addition."
 step "Use a plain addition."
   [1] replace { x.wrapping_add(1) } => { x + 1 }
       src/lib.rs:2 -> 2 fn next
-      -    2  x.wrapping_add(1)
-      +    2  x + 1
+      -    2  x«.wrapping_add(»1«)»
+      +    2  x «+» 1
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

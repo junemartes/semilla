@@ -57,8 +57,8 @@ step "The first made function adds 1 to 5, not to 7."
 step "The first made function adds 1 to 5, not to 7."
   [1] replace { 7 } => { 5 }
       src/lib.rs:9 item `make!(first, 7 …` -> src/lib.rs:9 item `make!(first, 5 …`
-      -    9  make!(first, 7);
-      +    9  make!(first, 5);
+      -    9  make!(first, «7»);
+      +    9  make!(first, «5»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

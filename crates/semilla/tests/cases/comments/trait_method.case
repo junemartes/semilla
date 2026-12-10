@@ -57,8 +57,8 @@ step "Raise the default tax to 20 percent."
 step "Raise the default tax to 20 percent."
   [1] replace { self.base() / 10 } => { self.base() / 5 }
       src/lib.rs:6 -> 6 trait Price > fn tax
-      -    6  self.base() / 10
-      +    6  self.base() / 5
+      -    6  self.base() / «10»
+      +    6  self.base() / «5»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -57,7 +57,7 @@ step "Raise the second argument of the call in f."
 step "Raise the second argument of the call in f."
   [1] replace { let b = …; } => { let b = …; }
       src/lib.rs:6 -> 6 fn f
-      -    6  let b = g(a, 2);
-      +    6  let b = g(a, 3);
+      -    6  let b = g(a, «2»);
+      +    6  let b = g(a, «3»);
 
 not stored: the check of the intent file does not give `EQUAL`; correct the intent file or the code, then run the same command again: semilla step "the change"

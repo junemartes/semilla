@@ -53,8 +53,8 @@ step "The doc names the depot."
 step "The doc names the depot."
   [1] text "The table." => "The table of the depot."
       src/lib.rs:5 doc `/// The table.` -> src/lib.rs:5 doc `/// The table of the depot.`
-      -    5  /// The table.
-      +    5  /// The table of the depot.
+      -    5  /// «The table.»
+      +    5  /// «The table of the depot.»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

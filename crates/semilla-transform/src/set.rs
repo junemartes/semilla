@@ -138,10 +138,10 @@ struct Counts {
 
 /// The properties of an accepted file by name, each one true when it holds, in the order of
 /// the result line.
-pub(crate) struct Properties([(&'static str, bool); 6]);
+pub(crate) struct Properties([(&'static str, bool); 7]);
 
 /// The required properties in the order of the result line.
-pub(crate) const PROPERTIES: [&str; 6] = ["named", "origins", "nodes", "lines", "view-statements", "map-full"];
+pub(crate) const PROPERTIES: [&str; 7] = ["named", "origins", "nodes", "lines", "view-statements", "view-places", "map-full"];
 
 /// The hash FNV-1a with 64 bits. Its definition is fixed, so a digest stays the same across
 /// Rust releases and machines.
@@ -436,6 +436,9 @@ impl RowCheck<'_> {
             "lines" | "view-statements" => verdict
                 .view_lines()
                 .map_or_else(|| "the check gives no view lines".to_string(), |view| view.text()),
+            "view-places" => verdict
+                .view_places()
+                .map_or_else(|| "the check gives no view places".to_string(), |places| places.text()),
             _ => verdict.map_count().map_or_else(
                 || "the check gives no full map".to_string(),
                 |map| format!("the full map is not full: {}", map.line()),
@@ -495,12 +498,13 @@ impl Properties {
             accepted && nodes,
             view.as_ref().is_some_and(crate::ViewLines::complete),
             view.as_ref().is_some_and(crate::ViewLines::statements_complete),
+            accepted && verdict.view_places().is_some_and(|places| places.complete()),
             accepted && verdict.map_count().is_some_and(|map| map.full()),
         ])
     }
 
     /// The properties with these values, in the order of the result line.
-    pub(crate) fn from_holds(holds: [bool; 6]) -> Properties {
+    pub(crate) fn from_holds(holds: [bool; 7]) -> Properties {
         let mut values = holds.into_iter();
         Properties(PROPERTIES.map(|name| (name, values.next().unwrap_or_default())))
     }

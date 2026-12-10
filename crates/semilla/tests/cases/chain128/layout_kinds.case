@@ -93,8 +93,8 @@ step "Add a u64 field to Plain, and give the variant A the discriminant 3."
       +    3  pub big: u64,
   [2] replace { A = 1 } => { A = 3 }
       src/lib.rs:8 -> 9 enum Tag
-      -    8  A = 1,
-      +    9  A = 3,
+      -    8  A = «1»,
+      +    9  A = «3»,
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

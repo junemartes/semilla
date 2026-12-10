@@ -95,8 +95,8 @@ step "Multiply by 3 in scale."
     in fn scale
       [1] replace { 2 } => { 3 }
           a/src/lib.rs:7 -> 7 fn scale
-          -    7  x.wrapping_mul(2)
-          +    7  x.wrapping_mul(3)
+          -    7  x.wrapping_mul(«2»)
+          +    7  x.wrapping_mul(«3»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

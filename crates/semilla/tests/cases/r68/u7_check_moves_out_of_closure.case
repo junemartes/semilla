@@ -54,8 +54,8 @@ step "Index the slice directly, with no closure."
       -    2  let get = |k: usize| v[k];
   [2] replace { get(i) } => { v[i] }
       src/lib.rs:3 -> 2 fn pick
-      -    3  get(i).wrapping_add(1)
-      +    2  v[i].wrapping_add(1)
+      -    3  «get(»i«)».wrapping_add(1)
+      +    2  «v[»i«]».wrapping_add(1)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

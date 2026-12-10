@@ -8,13 +8,14 @@ use crate::source::Source;
 #[derive(Clone, Debug)]
 pub(crate) struct Condition {
     pub(crate) name: String,
+    pub(crate) peer: Option<String>,
     pub(crate) values: Vec<Vec<String>>,
     pub(crate) positive: bool,
 }
 
 impl Condition {
     pub(crate) fn allows(&self, name: &str, src: &Source, lo: usize, hi: usize) -> bool {
-        if self.name != name {
+        if self.peer.is_some() || self.name != name {
             return true;
         }
         let tokens = &src.tokens.toks[lo..hi];
@@ -22,12 +23,27 @@ impl Condition {
         member == self.positive
     }
 
+    pub(crate) fn peers_match(&self, src: &Source, binds: &[crate::pattern::Bind]) -> bool {
+        let Some(peer) = &self.peer else { return true };
+        let tokens = |name: &str| {
+            binds
+                .iter()
+                .find(|bind| bind.name == name)
+                .map(|bind| src.tokens.toks[bind.lo..bind.hi].iter().map(|tok| &tok.text))
+        };
+        tokens(&self.name)
+            .zip(tokens(peer))
+            .is_some_and(|(left, right)| left.eq(right) == self.positive)
+    }
+
     pub(crate) fn validate(&self, pattern: &Pattern) -> Result<(), String> {
-        if pattern.names().any(|name| name == self.name) {
-            Ok(())
-        } else {
-            Err(format!("the condition names `${}`, but the old pattern has no such hole", self.name))
-        }
+        self.peer.iter().chain([&self.name]).try_for_each(|wanted| {
+            if pattern.names().any(|name| name == wanted) {
+                Ok(())
+            } else {
+                Err(format!("the condition names `${wanted}`, but the old pattern has no such hole"))
+            }
+        })
     }
 }
 
@@ -90,7 +106,7 @@ impl<'a> Clause<'a> {
         }
     }
 
-    fn condition(&mut self) -> Result<Condition, String> {
+    fn hole(&mut self) -> Result<String, String> {
         self.need("$")?;
         let name = self
             .src
@@ -102,6 +118,11 @@ impl<'a> Clause<'a> {
             .text
             .clone();
         self.at = self.at.checked_add(1).expect("a token index fits usize");
+        Ok(name)
+    }
+
+    fn condition(&mut self) -> Result<Condition, String> {
+        let name = self.hole()?;
         let (positive, set) = if self.take("in") {
             (true, true)
         } else if self.take("not") {
@@ -115,12 +136,25 @@ impl<'a> Clause<'a> {
             self.need("=")?;
             (true, false)
         };
+        if !set && self.src.tokens.toks.get(self.at).is_some_and(|tok| tok.text == "$") {
+            return Ok(Condition {
+                name,
+                peer: Some(self.hole()?),
+                values: Vec::new(),
+                positive,
+            });
+        }
         let (lo, hi) = self.block()?;
         let values = if set { self.values(lo, hi)? } else { vec![self.value(lo, hi)?] };
         if values.is_empty() {
             return Err("a condition set must have at least one value".to_string());
         }
-        Ok(Condition { name, values, positive })
+        Ok(Condition {
+            name,
+            values,
+            positive,
+            peer: None,
+        })
     }
 
     fn block(&mut self) -> Result<(usize, usize), String> {

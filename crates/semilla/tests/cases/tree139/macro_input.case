@@ -65,8 +65,8 @@ step "Raise the price of an apple."
 step "Raise the price of an apple."
   [1] replace { price_fn!(apple, 3); } => { price_fn!(apple, 4); }
       src/lib.rs:9 item `price_fn!(apple, 3 …` -> src/lib.rs:9 item `price_fn!(apple, 4 …`
-      -    9  price_fn!(apple, 3);
-      +    9  price_fn!(apple, 4);
+      -    9  price_fn!(apple, «3»);
+      +    9  price_fn!(apple, «4»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

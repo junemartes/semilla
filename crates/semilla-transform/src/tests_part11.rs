@@ -271,3 +271,59 @@ fn a_toml_key_selects_one_value_and_preserves_every_other_byte() {
     }
     .equal();
 }
+
+#[test]
+fn checked_bulk_edits_require_every_selected_old_file() {
+    let intent = r#"files under "cases" ending ".case" changed "one" => "two""#;
+    let old = &[("cases/a.case", "one"), ("cases/sub/b.case", "one"), ("cases-other/c.case", "one")];
+    let new = &[("cases/a.case", "two"), ("cases/sub/b.case", "two"), ("cases-other/c.case", "one")];
+    Tree { old, new, intent }.equal();
+    Tree {
+        old,
+        new: &[("cases/a.case", "two"), ("cases/sub/b.case", "one"), ("cases-other/c.case", "one")],
+        intent,
+    }
+    .not_equal("does not explain");
+}
+
+#[test]
+fn adding_and_removing_a_key_preserves_the_rest_of_the_manifest() {
+    let small = &[("Cargo.toml", "[package]\nname = 'demo'\n")];
+    let large = &[("Cargo.toml", "[package]\nname = 'demo'\nedition = '2024'\n")];
+    let add = r#"file "Cargo.toml" added key "package.edition""#;
+    Tree {
+        old: small,
+        new: large,
+        intent: add,
+    }
+    .equal();
+    Tree {
+        old: large,
+        new: small,
+        intent: r#"file "Cargo.toml" removed key "package.edition""#,
+    }
+    .equal();
+    Tree {
+        old: small,
+        new: &[("Cargo.toml", "[package]\nname = 'changed'\nedition = '2024'\n")],
+        intent: add,
+    }
+    .not_equal("does not explain");
+}
+
+#[test]
+fn dotted_and_inline_toml_keys_preserve_sibling_spelling() {
+    let intent = r#"file "a.toml" added key "dep.features""#;
+    for (before, after) in [
+        (&[("a.toml", "dep = { x = 1 }\n")], &[("a.toml", "dep = { x = 1, features = [] }\n")]),
+        (&[("a.toml", "dep = { x = 1 }\n")], &[("a.toml", "dep = { features = [], x = 1 }\n")]),
+        (&[("a.toml", "dep.x = 1\r\n")], &[("a.toml", "dep.x = 1\r\ndep.features = []\r\n")]),
+    ] {
+        Tree {
+            old: before,
+            new: after,
+            intent,
+        }
+        .equal();
+    }
+}

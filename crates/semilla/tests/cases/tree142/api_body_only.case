@@ -51,8 +51,8 @@ step "Use a helper."
 step "Use a helper."
   [1] replace { a * 2 } => { twice(a) + 1 }
       src/lib.rs:2 -> 2 fn price
-      -    2  a * 2
-      +    2  twice(a) + 1
+      -    2  a «* 2»
+      +    2  «twice(»a«) + 1»
   [2] add fn twice after { pub fn price … }
       + src/lib.rs:5-7 fn twice
       +    5  fn twice(a: u32) -> u32 {

@@ -75,8 +75,8 @@ step "Change the value in the part of the example."
 step "Change the value in the part of the example."
   [1] replace { let n = 1; } => { let n = 2; }
       examples/demo/part.rs:2 -> 2 fn go
-      -    2  let n = 1;
-      +    2  let n = 2;
+      -    2  let n = «1»;
+      +    2  let n = «2»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

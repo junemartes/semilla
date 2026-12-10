@@ -42,8 +42,8 @@ step "Add the value to itself."
 step "Add the value to itself."
   [1] replace { x * 2.0 } => { x + x }
       src/lib.rs:2 -> 2 fn scale
-      -    2  x * 2.0
-      +    2  x + x
+      -    2  x «* 2.0»
+      +    2  x «+ x»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

@@ -43,8 +43,12 @@ pub struct ReviewStatement {
     /// The header lines of the `file` and `in` scopes that the view prints before the
     /// statement, each with its indent.
     pub scopes: Vec<String>,
-    /// The text of the statement as the file has it, line by line, with its comments.
+    /// The text of the statement as the file has it, line by line, with its comments; a folded
+    /// head has the statement on one line (see [`ReviewStatement::head_folded`]).
     pub head: Vec<String>,
+    /// The count of the lines of the text of the statement that the head leaves out because
+    /// the code below it prints them: 0 for a head in full.
+    pub head_folded: usize,
     /// The text of the statement on one line, as the contents print it.
     pub summary: String,
     /// The counts of the own lines of the statement (`new 3, changed -1 +2`), or the
@@ -92,7 +96,7 @@ pub enum PlaceKind {
     /// Removed code: `- FILE:LINES LABEL`.
     Removed,
     /// A changed unit: `FILE:OLD -> NEW LABEL`, or the two full places when the file or the
-    /// label differs.
+    /// label differs; with lines of one side only, `old FILE:LINES` or `FILE:LINES`.
     Changed,
     /// Moved code: `moved OLD -> NEW`.
     Moved,
@@ -141,6 +145,12 @@ pub enum ReviewLine {
         /// The statements that change the line, in the order of the file. The view prints
         /// them only when the block has more than one statement.
         marks: Vec<usize>,
+        /// The byte ranges of `text` that the statement of the block removes (an old line) or
+        /// makes (a new line), when the line also holds a token that the statement does not
+        /// change. Empty for a line that the statement removes or makes as a whole, and for a
+        /// kept line. The text form puts each range between `«` and `»` (see
+        /// [`ReviewLine::marked`]).
+        changed: Vec<(usize, usize)>,
     },
     /// `…`: kept lines that the view leaves out.
     Gap,
@@ -239,6 +249,72 @@ impl ReviewStatement {
         self.blocks.iter().flat_map(|block| &block.lines).any(shown)
     }
 
+    /// The count of the old and of the new lines of code with a sign under the statement.
+    pub(crate) fn signed(&self) -> (usize, usize) {
+        let sides = self.blocks.iter().flat_map(|block| &block.lines).filter_map(|line| match line {
+            ReviewLine::Code { side, .. } => Some(*side),
+            _ => None,
+        });
+        sides.fold((0, 0), |(old, new), side| match side {
+            LineSide::Old => (old + 1, new),
+            LineSide::New => (old, new + 1),
+            LineSide::Both => (old, new),
+        })
+    }
+
+    /// The lines with a sign that the statement shows (as code, or in a fold or a note of
+    /// equal lines), by the kind of the place of their block: the new lines of new code, the
+    /// old lines of removed code, and the old and the new lines of each other block. A block
+    /// with no place line has the kind of the block before it.
+    #[must_use]
+    pub fn shown_lines(&self) -> [usize; 4] {
+        self.count_lines(|_, _, _| true)
+    }
+
+    /// Count signed source lines selected by the caller, including the lines inside folds.
+    pub(crate) fn count_lines<'a>(&'a self, mut include: impl FnMut(char, &'a str, usize) -> bool) -> [usize; 4] {
+        let kinds = self.blocks.iter().scan(PlaceKind::Changed, |kind, block| {
+            *kind = block.place.as_ref().map_or(*kind, |place| place.kind);
+            Some((*kind, block))
+        });
+        let signs = kinds.flat_map(|(kind, block)| {
+            block.lines.iter().flat_map(move |line| {
+                let signs: Vec<(char, &str, usize)> = match line {
+                    ReviewLine::Code { side, file, line, .. } => vec![(side.sign(), file, *line)],
+                    ReviewLine::Fold { counted, .. } | ReviewLine::Same { counted, .. } => {
+                        counted.iter().map(|(sign, file, line)| (*sign, file.as_str(), *line)).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                signs.into_iter().map(move |sign| (kind, sign))
+            })
+        });
+        signs
+            .filter(|(_, (sign, file, line))| *sign != ' ' && include(*sign, file, *line))
+            .fold([0; 4], |mut sums, (kind, (sign, _, _))| {
+                match (kind, sign) {
+                    (PlaceKind::Added, '+') => sums[0] += 1,
+                    (PlaceKind::Removed, '-') => sums[1] += 1,
+                    (_, '-') => sums[2] += 1,
+                    (_, '+') => sums[3] += 1,
+                    _ => {}
+                }
+                sums
+            })
+    }
+
+    /// The count of the old and of the new lines in the counts of the head of the statement:
+    /// `new N` and `changed -A +B` are new lines, `removed N` and `-A` are old lines.
+    #[must_use]
+    pub fn head_lines(&self) -> (usize, usize) {
+        let number = |word: &str| {
+            let rest = self.counts.split(word).nth(1)?;
+            rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse::<usize>().ok()
+        };
+        let (new, removed) = (number("new ").unwrap_or(0), number("removed ").unwrap_or(0));
+        (removed + number("changed -").unwrap_or(0), new + number(" +").unwrap_or(0))
+    }
+
     /// The count of spaces before the second line of the head of the statement: the indent of
     /// its depth and the width of its label `[N] `.
     #[must_use]
@@ -255,6 +331,7 @@ impl ReviewStatement {
             format!("{pad}{mark}{line}\n")
         });
         let indent = " ".repeat(pad.len() + label.len());
+        let folded = (self.head_folded > 0).then(|| format!("{indent}… {} more lines of the statement, as the code below shows\n", self.head_folded));
         let warnings = self.warnings.iter().map(|warning| format!("{indent}! {}\n", warning.view_line()));
         let outline = self.outline.iter().map(|item| {
             let doc = item.doc.as_ref().map_or_else(String::new, |doc| format!("  {doc}"));
@@ -263,6 +340,7 @@ impl ReviewStatement {
         let title = (!self.outline.is_empty()).then(|| format!("{indent}outline:\n"));
         scopes
             .chain(head)
+            .chain(folded)
             .chain(warnings)
             .chain(title)
             .chain(outline)
@@ -280,7 +358,9 @@ impl ReviewBlock {
     }
 
     /// The text of the block. The code lines print with no indent that each of them has; the
-    /// marks print in a column when the lines have more than one statement.
+    /// marks print in a column when the lines have more than one statement. When an old line
+    /// and a kept line (a line of the new side) of the block have the same number, each of
+    /// them says its side before the number: `-old 25` and ` new 25`.
     fn text(&self) -> String {
         let pad = " ".repeat(self.indent);
         let place = self.place.as_ref().map_or_else(String::new, |place| format!("{pad}{}\n", place.text()));
@@ -302,6 +382,19 @@ impl ReviewBlock {
             })
         };
         let width = codes.map(|(_, list)| marks(list).chars().count()).max().unwrap_or(0);
+        let numbers = |wanted: LineSide| -> BTreeSet<usize> {
+            let lines = self.lines.iter().filter_map(|line| match line {
+                ReviewLine::Code { side, line, .. } if *side == wanted => Some(*line),
+                _ => None,
+            });
+            lines.collect()
+        };
+        let twins: BTreeSet<usize> = numbers(LineSide::Old).intersection(&numbers(LineSide::Both)).copied().collect();
+        let number = |side: LineSide, line: usize| match side {
+            LineSide::Old if twins.contains(&line) => format!("old {line}"),
+            LineSide::Both if twins.contains(&line) => format!("new {line}"),
+            _ => line.to_string(),
+        };
         let lines: String = self
             .lines
             .iter()
@@ -311,15 +404,17 @@ impl ReviewBlock {
                     line,
                     text,
                     marks: list,
+                    changed,
                     ..
                 } => {
-                    let code = text.get(margin..).unwrap_or(text.trim_start()).trim_end();
+                    let marked = ReviewLine::marked(text, changed);
+                    let code = marked.get(margin..).unwrap_or(marked.trim_start()).trim_end();
                     let mark = if all.len() < 2 {
                         String::new()
                     } else {
                         format!(" {:<width$}", marks(list))
                     };
-                    format!("{pad}{}{line:>5}{mark}  {code}\n", side.sign())
+                    format!("{pad}{}{:>5}{mark}  {code}\n", side.sign(), number(*side, *line))
                 }
                 ReviewLine::Gap => format!("{pad}       …\n"),
                 ReviewLine::Note(text) | ReviewLine::Fold { text, .. } | ReviewLine::Same { text, .. } => format!("{pad}       {text}\n"),
@@ -328,6 +423,22 @@ impl ReviewBlock {
             })
             .collect();
         place + &lines
+    }
+}
+
+impl ReviewLine {
+    /// The text of a line of code with each changed range between the marks `«` and `»`: the
+    /// sign of the line says the side. Each `«` and `»` of the code prints two times, so a
+    /// single `«` or `»` is always a mark. Each print of a line of the view uses this method.
+    #[must_use]
+    pub fn marked(text: &str, changed: &[(usize, usize)]) -> String {
+        let code = |part: &str| part.replace('«', "««").replace('»', "»»");
+        let (mut out, end) = changed.iter().fold((String::new(), 0), |(mut out, at), (lo, hi)| {
+            let _ = write!(out, "{}«{}»", code(&text[at..*lo]), code(&text[*lo..*hi]));
+            (out, *hi)
+        });
+        out.push_str(&code(&text[end..]));
+        out
     }
 }
 
@@ -353,7 +464,11 @@ impl ReviewPlace {
             PlaceKind::Moved => format!("moved {old} -> {new}"),
             PlaceKind::Copied => format!("copied {old} -> {new}"),
             PlaceKind::File => new.to_string(),
-            PlaceKind::Changed => Self::pair(old, new),
+            PlaceKind::Changed => match (&self.old, &self.new) {
+                (Some(old), None) => format!("old {old}"),
+                (None, Some(new)) => new.clone(),
+                _ => Self::pair(old, new),
+            },
         }
     }
 
@@ -366,7 +481,7 @@ impl ReviewPlace {
         };
         let ((ofile, olines, opath), (nfile, nlines, npath)) = (split(old), split(new));
         if ofile == nfile && opath == npath {
-            format!("{ofile}:{olines} -> {nlines} {npath}")
+            format!("{ofile}:{olines} -> {nlines} {npath}").trim_end().to_string()
         } else {
             format!("{old} -> {new}")
         }

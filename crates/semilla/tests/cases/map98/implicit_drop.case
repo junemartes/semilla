@@ -38,13 +38,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (add 1, wrap 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
+review: 1 files; 2 statements (add 1, wrap 1); lines: new 1, removed 0, changed -0 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "Add the length of a text to the size."
   [1] add { let text = String::from("x"); } before { n }  (new 1)
-  [2] wrap { n } => { … + text.len() }  (changed -1 +1)
+  [2] wrap { n } => { … + text.len() }  (changed -0 +1)
 
 step "Add the length of a text to the size."
   in fn size
@@ -53,8 +53,7 @@ step "Add the length of a text to the size."
         +    2  let text = String::from("x");
     [2] wrap { n } => { … + text.len() }
         src/lib.rs:2 -> 3 fn size
-        -    2  n
-        +    3  n + text.len()
+        +    3  n «+ text.len()»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -63,12 +62,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (add 1, wrap 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
+  review: 1 files; 2 statements (add 1, wrap 1); lines: new 1, removed 0, changed -0 +1, moved 0, copied 0
   flags: none
   contents:
   step "Add the length of a text to the size."
     [1] add { let text = String::from("x"); } before { n }  (new 1)
-    [2] wrap { n } => { … + text.len() }  (changed -1 +1)
+    [2] wrap { n } => { … + text.len() }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

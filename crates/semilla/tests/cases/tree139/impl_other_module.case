@@ -87,9 +87,9 @@ step "Make the cart in place."
       -   18  }
   [2] replace { a::Cart::make(2).count() } => { let cart = a::Cart { items: 2 }; cart.count() }
       src/lib.rs:22 -> 16-17 fn start
-      -   22  a::Cart::make(2).count()
-      +   16  let cart = a::Cart { items: 2 };
-      +   17  cart.count()
+      -   22  a::Cart:«:make(»2«)».count()
+      +   16  «let cart =» a::Cart «{ items»: 2 «};»
+      +   17  «cart».count()
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

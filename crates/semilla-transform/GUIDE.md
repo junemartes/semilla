@@ -98,7 +98,9 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 
 For a literal file change, give the old and new text in a UTF-8 data file at the same path. The old text must occur exactly once. Applying the substitution must produce the whole new file. Include surrounding text to distinguish repeated values.
 
-For a change to one existing TOML value, write `changed key "package.edition"`. A dotted TOML key can select a value inside an inline table, such as `dependencies.ureq.features`. The checker reads the two values and substitutes only their source spans. Whitespace, comments, and sibling settings outside the value must stay identical. Use the literal form to add or remove a key.
+For a change to one existing TOML value, write `changed key "package.edition"`. A dotted TOML key can select a value inside an inline table, such as `dependencies.ureq.features`. The checker reads the two values and substitutes only their source spans. Whitespace, comments, and sibling settings outside the value must stay identical. Use `file "Cargo.toml" added key "package.edition"` or `removed key` when a value appears or disappears. Removing the selected entry from the larger document must reproduce the smaller document.
+
+Apply one literal substitution across data files with `files under "tests/cases" ending ".case" changed "old" => "new"`. The directory is relative to the tree root and includes subdirectories. At least one old path must match. Every selected file must contain the old text exactly once and the substitution must reproduce its new contents.
 
 - A target, and an item of `add`, `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
   after its name: `fn s in impl { D for K } in file "src/b.rs"` (a target scope names the new tree; `add fn c in impl { B }`: the old impl).
@@ -187,7 +189,7 @@ rewrite { $receiver.go(1) } => { $receiver.go(2) } where $receiver != { self.cac
 rewrite { $receiver.go(1) } => { $receiver.go(2) } where $receiver not in { a, b }
 ```
 
-Join conditions with `and`. A value is literal Rust tokens, with no hole. Equality and
+Join conditions with `and`. For equality or inequality, the right operand can also be another named hole from the same old site, as in `where $left == $right` or `where $left != $right`. Both names keep their own source ranges. A braced value is literal Rust tokens, with no hole. Equality and
 inequality take one value in braces. Membership takes comma-separated values; a comma
 inside brackets belongs to its value (`where $range in { (a, b), (b, c) }`). Spaces and
 plain comments do not count in a value. A condition on a run `$..args` names it as `$args`.

@@ -49,8 +49,8 @@ step "Push 2 before the length."
   [1] move { v.push(1); } to before { let n = v.len(); } {
       [2] replace { 1 } => { 2 }
           src/lib.rs:3 -> 2 fn total
-          -    3  v.push(1);
-          +    2  v.push(2);
+          -    3  v.push(«1»);
+          +    2  v.push(«2»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

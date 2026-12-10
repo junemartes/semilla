@@ -2,6 +2,8 @@
 
 ## Use Semilla
 
+- [Semilla intent skill](../.agents/skills/semilla-intent/SKILL.md) for agents writing and reviewing a change.
+
 - [Project README](../README.md): build, commands, configurations, review, trust boundary, and tests.
 - [Agent guide](agent-guide.md): record steps, check an intent, refine it, and review the result.
 - [Tree intent guide](../crates/semilla-transform/GUIDE.md): statements, patterns, scopes,

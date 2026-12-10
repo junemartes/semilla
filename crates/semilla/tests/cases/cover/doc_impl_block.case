@@ -53,8 +53,8 @@ step "Write a new doc for the impl block."
 step "Write a new doc for the impl block."
   [1] text "The old doc." => "The new doc.\nOne more line."
       src/lib.rs:6 -> 6-7 impl Tool
-      -    6  /// The old doc.
-      +    6  /// The new doc.
+      -    6  /// «The old doc.»
+      +    6  /// «The new doc.»
       +    7  /// One more line.
 === command semilla verify
 exit: 0

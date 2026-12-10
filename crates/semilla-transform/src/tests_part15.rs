@@ -22,9 +22,9 @@ fn a_wrap_with_an_inner_replace_shows_the_old_lines() {
     let (text, lines) = view(&Trees::of(FLAT, NESTED), WRAP);
     assert!(lines.contains("view lines: complete (2 old, 4 new)"), "{lines}\n{text}");
     for wanted in [
-        "-    5  impl Tool {",
-        "-    7  self.n.wrapping_add(1)",
-        "+    8      self.n.wrapping_add(2)",
+        "+    6  impl «super::»Tool {",
+        "-    7  self.n.wrapping_add(«1»)",
+        "+    8      self.n.wrapping_add(«2»)",
     ] {
         assert!(text.contains(wanted), "`{wanted}` is not in:\n{text}");
     }
@@ -52,7 +52,7 @@ fn a_wrapped_statement_with_an_inner_replace_is_changed_not_new() {
     let (text, lines) = view(&Trees::of(old, new), intent);
     assert!(lines.contains("view lines: complete"), "{lines}\n{text}");
     assert!(
-        text.contains("-    3  out.push(dir);") && text.contains("+    5      out.push(d);"),
+        text.contains("-    3  out.push(«dir»);") && text.contains("+    5      out.push(«d»);"),
         "{text}"
     );
 }

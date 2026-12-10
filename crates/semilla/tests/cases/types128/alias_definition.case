@@ -79,8 +79,8 @@ step "Make the width a 32-bit integer."
 step "Make the width a 32-bit integer."
   [1] replace { u16 } => { u32 }
       src/lib.rs:1 -> 1 type Width
-      -    1  pub type Width = u16;
-      +    1  pub type Width = u32;
+      -    1  pub type Width = «u16»;
+      +    1  pub type Width = «u32»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

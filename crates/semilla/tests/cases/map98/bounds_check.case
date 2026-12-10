@@ -34,18 +34,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 1 (a note does not change the result)
-review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "Add the first element to the length."
-  [1] replace { v.len() as u32 } => { v.len() as u32 + v[0] }  (changed -1 +1)
+  [1] replace { v.len() as u32 } => { v.len() as u32 + v[0] }  (changed -0 +1)
 
 step "Add the first element to the length."
   [1] replace { v.len() as u32 } => { v.len() as u32 + v[0] }
       src/lib.rs:2 -> 2 fn first
-      -    2  v.len() as u32
-      +    2  v.len() as u32 + v[0]
+      +    2  v.len() as u32 «+ v[0]»
       note: pasted code: statement 1 (intent line 2): the new side writes 6 of its 12 tokens again from its old side (50 %); the longest run (6 tokens, old line 2, new src/lib.rs:2) is `v.len() as`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
@@ -55,11 +54,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
   flags: none
   contents:
   step "Add the first element to the length."
-    [1] replace { v.len() as u32 } => { v.len() as u32 + v[0] }  (changed -1 +1)
+    [1] replace { v.len() as u32 } => { v.len() as u32 + v[0] }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference

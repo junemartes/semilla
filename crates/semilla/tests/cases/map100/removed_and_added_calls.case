@@ -61,11 +61,11 @@ step "Use tick and tock."
   in fn run
     [1] replace { let a = ping(v); let b = pong(v); a ^ b } => { let c = tick(v); let d = tock(v); c | d }
         src/lib.rs:7-9 -> 7-9 fn run
-        -    7  let a = ping(v);
-        -    8  let b = pong(v);
+        -    7  let «a» = «ping»(v);
+        -    8  let «b» = «pong»(v);
         -    9  a ^ b
-        +    7  let c = tick(v);
-        +    8  let d = tock(v);
+        +    7  let «c» = «tick»(v);
+        +    8  let «d» = «tock»(v);
         +    9  c | d
         note: pasted code: statement 1 (intent line 3): the new side writes 17 of its 19 tokens again from its old side (89 %); the longest run (17 tokens, old line 7, new src/lib.rs:7) is `let c = tick(v); let d = tock …`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify

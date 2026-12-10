@@ -132,13 +132,13 @@ pub fn fill() -> Vec<u32> {
 "#,
 };
 
-const PG_VIEW: &str = r#"review: 1 files; 3 statements (add 3); lines: new 102, removed 0, changed -0 +0, moved 0, copied 0
+const PG_VIEW: &str = r#"review: 1 files; 3 statements (add 3); lines: new 101, removed 0, changed -0 +0, moved 0, copied 0
 flags: none
 
 contents:
 step "A new type Sum sums its items, and a new function fills a list."
   [1] add struct Sum  (new 3)
-  [2] add impl { Sum }  (new 54)
+  [2] add impl { Sum }  (new 53)
   [3] add fn fill  (new 45)
 
 step "A new type Sum sums its items, and a new function fills a list."

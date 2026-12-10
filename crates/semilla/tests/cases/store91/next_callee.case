@@ -86,8 +86,8 @@ step "The helper doubles to three times."
 step "The helper doubles to three times."
   [1] replace { a.wrapping_mul(2) } => { a.wrapping_mul(3) }
       src/util.rs:2 -> 2 fn helper
-      -    2  a.wrapping_mul(2)
-      +    2  a.wrapping_mul(3)
+      -    2  a.wrapping_mul(«2»)
+      +    2  a.wrapping_mul(«3»)
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 2 steps, the session of this folder (not a commit)

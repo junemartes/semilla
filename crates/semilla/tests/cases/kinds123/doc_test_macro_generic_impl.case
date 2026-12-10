@@ -71,8 +71,8 @@ step "Use 2 in the doc example of the made method."
       src/lib.rs:3-16 -> 3-16 macro gauge
            7  ///
            8  /// ```
-      -    9  /// assert_eq!(depot::Gauge(1).level(), 1);
-      +    9  /// assert_eq!(depot::Gauge(2).level(), 2);
+      -    9  /// assert_eq!(depot::«Gauge(1).level(), 1)»;
+      +    9  /// assert_eq!(depot::«Gauge(2).level(), 2)»;
           10  /// ```
           11  pub fn level(&self) -> T {
 === command semilla verify

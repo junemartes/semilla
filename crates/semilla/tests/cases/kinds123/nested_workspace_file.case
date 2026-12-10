@@ -52,8 +52,8 @@ step "Add three, not two, in the fuzz crate."
 step "Add three, not two, in the fuzz crate."
   [1] replace { n + 2 } => { n + 3 }
       fuzz/src/lib.rs:2 -> 2 fn probe
-      -    2  n + 2
-      +    2  n + 3
+      -    2  n + «2»
+      +    2  n + «3»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

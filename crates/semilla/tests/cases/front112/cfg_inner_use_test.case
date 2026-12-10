@@ -67,8 +67,8 @@ step "The test uses a larger input."
 step "The test uses a larger input."
   [1] replace { assert_eq!(super::fee(100), 10); } => { assert_eq!(super::fee(200), 20); }
       src/lib.rs:11 -> 11 mod tests > fn t
-      -   11  assert_eq!(super::fee(100), 10);
-      +   11  assert_eq!(super::fee(200), 20);
+      -   11  assert_eq!(super::fee(«100»), «10»);
+      +   11  assert_eq!(super::fee(«200»), «20»);
       note: pasted code: statement 1 (intent line 2): the new side writes 8 of its 14 tokens again from its old side (57 %); the longest run (8 tokens, old line 11, new src/lib.rs:11) is `assert_eq!(super::fee(`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0

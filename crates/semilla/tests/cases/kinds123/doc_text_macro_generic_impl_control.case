@@ -71,8 +71,8 @@ step "Say in the doc that the level is of a tank."
       src/lib.rs:3-16 -> 3-16 macro gauge
            4  () => {
            5      impl<T: Copy> Gauge<T> {
-      -    6          /// Gives the level.
-      +    6          /// Gives the level of a tank.
+      -    6          /// «Gives the level.»
+      +    6          /// «Gives the level of a tank.»
            7          ///
            8          /// ```
 === command semilla verify

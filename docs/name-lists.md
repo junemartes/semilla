@@ -91,6 +91,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla/src/git.rs` | `const SAFE_CONFIG` | tool | the git configuration that each command of Semilla sets |
 | `crates/semilla/src/git.rs` | `fn tree_entries "100644"` | tool | the file modes of git |
 | `crates/semilla/src/relocate.rs` | `const NO_PLACE` | tool | the members of the body record of the Semilla driver with no place (its own record format, design 99.8) |
+| `crates/semilla-transform/src/bulk.rs` | `fn new ""` | tool | An empty component, `.`, or `..` would make the selector directory ambiguous or reach outside its named subtree. |
 | `crates/semilla-transform/src/addsite.rs` | `fn open_list "{"` | language | the open brackets of Rust (`{`, `(`, `[`), where an added node goes into an empty list |
 | `crates/semilla-transform/src/convert.rs` | `const REFUSALS` | tool | the words of the answers of the own check that refuse a statement or the file |
 | `crates/semilla-transform/src/eval.rs` | `const TYPES` | language | the item kinds of Rust that define a type (`struct`, `enum`, `union`, `trait`, `type`): a `rename` of one renames the name tokens of the header of an impl block |
@@ -125,6 +126,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/tests_review2.rs` | `const NAMES` | tool | test data: the text of a Rust file in a test of the review view, not a list of the code |
 | `crates/semilla-transform/src/tests_part44c.rs` | `const DOLLARS` | tool | test data: Rust code with a `$` in each token kind that can hold one (a literal, a macro input, a doc comment), not a list of the code |
 | `crates/semilla-transform/src/viewfold.rs` | `const MARKS` | tool | the tokens that the review view of the tree form shows in a folded node (its own data: a reviewer must not miss them) |
+| `crates/semilla-transform/src/viewhead.rs` | `const TEXT_KINDS` | tool | the statement kinds of the intent language that change a part of a doc, a comment, or a string literal (the review view shows only the lines near their change) |
 | `crates/semilla-transform/src/viewmove.rs` | `const CONTROL` | language | the Rust tokens whose meaning depends on the loop, closure, or function around them |
 | `crates/semilla-transform/src/viewmove.rs` | `const HEADS` | language | the first tokens of the head of a Rust function, loop, or closure |
 | `crates/semilla-transform/src/viewtable.rs` | `fn tables "["` | language | the open delimiters of Rust in a table of list elements |

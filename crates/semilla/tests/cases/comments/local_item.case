@@ -66,13 +66,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 review view:
 quality notes: 1 (a note does not change the result)
-review: 1 files; 3 statements (remove 1, replace 2); lines: new 0, removed 0, changed -3 +2, moved 0, copied 0
+review: 1 files; 3 statements (remove 1, replace 2); lines: new 0, removed 0, changed -3 +1, moved 0, copied 0
 flags: none
 
 contents:
 step "Remove the lower limit of the price and raise the fee part."
   [1] remove { use core::cmp::max; }  (changed -1 +0)
-  [2] replace { max(min(x, 100), 1) } => { min(x, 100) }  (changed -1 +1)
+  [2] replace { max(min(x, 100), 1) } => { min(x, 100) }  (changed -1 +0)
   [3] replace { x / 10 } => { x / 5 }  (changed -1 +1)
 
 step "Remove the lower limit of the price and raise the fee part."
@@ -81,19 +81,19 @@ step "Remove the lower limit of the price and raise the fee part."
            2  pub fn price(x: u32) -> u32 {
            3      // The limit of the price.
            4      use core::cmp::min;
-      -    6      use core::cmp::max;
+      -old 6      use core::cmp::max;
            5      min(x, 100) + x / 10
-           6  }
+       new 6  }
   [2] replace { max(min(x, 100), 1) } => { min(x, 100) }
       src/lib.rs:7 -> 5 fn price
-      -    7  max(min(x, 100), 1) + x / 10
-      +    5  min(x, 100) + x / 10
+      -    7  «max(»min(x, 100)«, 1)» + x / 10
+           5  min(x, 100) + x / 10
       note: pasted code: statement 2 (intent line 3): the statement writes 6 tokens of code that stays on its two sides (`min(x, 100)`): keep it with a named hole (`$keep1`); run `refine` to try the form
   in fn part
     [3] replace { x / 10 } => { x / 5 }
         src/lib.rs:13 -> 11 fn fee > fn part
-        -   13  x / 10
-        +   11  x / 5
+        -   13  x / «10»
+        +   11  x / «5»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
@@ -102,12 +102,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note
-  review: 1 files; 3 statements (remove 1, replace 2); lines: new 0, removed 0, changed -3 +2, moved 0, copied 0
+  review: 1 files; 3 statements (remove 1, replace 2); lines: new 0, removed 0, changed -3 +1, moved 0, copied 0
   flags: none
   contents:
   step "Remove the lower limit of the price and raise the fee part."
     [1] remove { use core::cmp::max; }  (changed -1 +0)
-    [2] replace { max(min(x, 100), 1) } => { min(x, 100) }  (changed -1 +1)
+    [2] replace { max(min(x, 100), 1) } => { min(x, 100) }  (changed -1 +0)
     [3] replace { x / 10 } => { x / 5 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

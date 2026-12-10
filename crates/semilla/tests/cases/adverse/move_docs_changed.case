@@ -77,8 +77,8 @@ step "Move the list module to `list/mod.rs` and change its docs and comments."
 [1] file "src/list.rs" => "src/list/mod.rs" {
     [2] text "Tools for lists." => "Tools for many lists."
         src/list.rs:1 doc `//! Tools for lists.` -> src/list/mod.rs:1 doc `//! Tools for many lists.`
-        -    1  //! Tools for lists.
-        +    1  //! Tools for many lists.
+        -    1  //! «Tools for lists.»
+        +    1  //! «Tools for many lists.»
     [3] comment "A plain comment." => "// A changed comment."
         src/list.rs:4-5 item `use std::cmp: …` -> src/list/mod.rs:4-5 item `use std::cmp: …`
         -    4  // A plain comment.
@@ -86,8 +86,8 @@ step "Move the list module to `list/mod.rs` and change its docs and comments."
              5  use std::cmp::max;
     [4] text "The larger one." => "The largest one."
         src/list.rs:10 fn larger -> src/list/mod.rs:10 fn larger
-        -   10  /// The larger one.
-        +   10  /// The largest one.
+        -   10  /// «The larger one.»
+        +   10  /// «The largest one.»
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

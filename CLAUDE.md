@@ -26,7 +26,7 @@ a merge. The `style` job checks the full tree. The `style-new` job also rejects 
 ## Pull request intents
 
 Write the numbered intent from the completed diff and commit it on the PR. Read the rendered
-review against both revisions. Revise until strict replay and all six review properties pass;
+review against both revisions. Revise until strict replay and all seven review properties pass;
 recheck each update. After merge, register the actual merged trees and the final reviewed
 intent. Follow the [PR review and registration steps](crates/semilla-transform/tests/dogfood/README.md#review-each-pull-request-and-keep-its-final-intent).
 

@@ -46,32 +46,30 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (move 2); lines: new 4, removed 0, changed -2 +4, moved 0, copied 0
+review: 1 files; 2 statements (move 2); lines: new 4, removed 0, changed -0 +2, moved 0, copied 0
 flags: none
 
 contents:
 step "Each part gets a name."
-  [1] move { a.wrapping_mul(3).wrapping_add(b) } => { part_a(a, b) } to fn part_a afte …  (new 2, changed -1 +2)
-  [2] move { s.rotate_left(5) ^ b } => { part_b(s, b) } to fn part_b  (new 2, changed -1 +2)
+  [1] move { a.wrapping_mul(3).wrapping_add(b) } => { part_a(a, b) } to fn part_a afte …  (new 2, changed -0 +1)
+  [2] move { s.rotate_left(5) ^ b } => { part_b(s, b) } to fn part_b  (new 2, changed -0 +1)
 
 step "Each part gets a name."
   [1] move { a.wrapping_mul(3).wrapping_add(b) } => { part_a(a, b) } to fn part_a after { pub fn total … }
       src/lib.rs:2 -> 2 fn total
-      -    2  let s = a.wrapping_mul(3).wrapping_add(b);
-      +    2  let s = part_a(a, b);
+      +    2  let s = «part_a(a, b)»;
       + src/lib.rs:7-9 fn part_a
       +    7  fn part_a(a: u32, b: u32) -> u32 {
              … changed on the way, from src/lib.rs:2 fn total …
-      +    8      a.wrapping_mul(3).wrapping_add(b)
+           8      a.wrapping_mul(3).wrapping_add(b)
       +    9  }
   [2] move { s.rotate_left(5) ^ b } => { part_b(s, b) } to fn part_b
       src/lib.rs:3 -> 3 fn total
-      -    3  let t = s.rotate_left(5) ^ b;
-      +    3  let t = part_b(s, b);
+      +    3  let t = «part_b(s, b)»;
       + src/lib.rs:11-13 fn part_b
       +   11  fn part_b(s: u32, b: u32) -> u32 {
              … changed on the way, from src/lib.rs:3 fn total …
-      +   12      s.rotate_left(5) ^ b
+          12      s.rotate_left(5) ^ b
       +   13  }
 === command semilla verify
 exit: 0
@@ -81,12 +79,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (move 2); lines: new 4, removed 0, changed -2 +4, moved 0, copied 0
+  review: 1 files; 2 statements (move 2); lines: new 4, removed 0, changed -0 +2, moved 0, copied 0
   flags: none
   contents:
   step "Each part gets a name."
-    [1] move { a.wrapping_mul(3).wrapping_add(b) } => { part_a(a, b) } to fn part_a afte …  (new 2, changed -1 +2)
-    [2] move { s.rotate_left(5) ^ b } => { part_b(s, b) } to fn part_b  (new 2, changed -1 +2)
+    [1] move { a.wrapping_mul(3).wrapping_add(b) } => { part_a(a, b) } to fn part_a afte …  (new 2, changed -0 +1)
+    [2] move { s.rotate_left(5) ^ b } => { part_b(s, b) } to fn part_b  (new 2, changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

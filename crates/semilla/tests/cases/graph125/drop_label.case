@@ -55,9 +55,9 @@ step "Filter the words first, and make a string only of each kept word."
       let alliteration: Vec<String> = $w.filter($g).map($f).collect();
       }
       src/lib.rs:2-3 -> 2 fn count
-      -    2  let names: Vec<String> = words.iter().map(|w| w.to_string()).collect();
-      -    3  let alliteration: Vec<String> = names.iter().filter(|n| n.starts_with('a')).cloned().collect();
-      +    2  let alliteration: Vec<String> = words.iter().filter(|n| n.starts_with('a')).map(|w| w.to_string()).collect();
+      -    2  let «names: Vec<String> =» words.iter()«.map(»|w| w.to_string()«).collect();»
+      -    3  «let» alliteration: Vec<String> = «names».«iter().»filter(|n| n.starts_with('a')).«cloned»().collect();
+      +    2  let alliteration: Vec<String> = words.iter().filter(|n| n.starts_with('a')).«map»(|w| w.to_string()).collect();
       note: pasted code: statement 1 (intent line 2): the new side writes 21 of its 21 tokens again from its old side (100 %); the longest run (8 tokens, old line 3, new src/lib.rs:2) is `let alliteration: Vec<String> =`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0

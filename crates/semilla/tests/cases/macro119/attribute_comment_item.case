@@ -51,8 +51,8 @@ step "The check is inline and needs a value above 2."
       +    2  #[inline]
   [2] replace { value > 1 } => { value > 2 }
       src/lib.rs:3 -> 4 fn check
-      -    3  assert!(value > 1);
-      +    4  assert!(value > 2);
+      -    3  assert!(value > «1»);
+      +    4  assert!(value > «2»);
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

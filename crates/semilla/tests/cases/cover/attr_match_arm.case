@@ -64,7 +64,7 @@ step "Add a cfg attribute to a match arm."
 
 step "Add a cfg attribute to a match arm."
   in fn pick
-    in arm  1 
+    in arm 1
       [1] add { #[cfg(all())] } before { 1 }
           src/lib.rs:8 -> 8-9 fn pick
           +    8  #[cfg(all())]

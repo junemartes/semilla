@@ -78,8 +78,8 @@ step "Rename the module list to items, with its file."
   [1] file "src/list.rs" => "src/items.rs" { }
   [2] rename mod list => items
       src/lib.rs:3 mod list -> src/lib.rs:3 mod items
-      -    3  pub mod list;
-      +    3  pub mod items;
+      -    3  pub mod «list»;
+      +    3  pub mod «items»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

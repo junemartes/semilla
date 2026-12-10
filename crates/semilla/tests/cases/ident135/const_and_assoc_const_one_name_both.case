@@ -67,12 +67,12 @@ step "Double the two widths."
 step "Double the two widths."
   [1] replace { pub const BITS: u32 = 8; } => { pub const BITS: u32 = 16; }
       src/lib.rs:1 -> 1 const BITS
-      -    1  pub const BITS: u32 = 8;
-      +    1  pub const BITS: u32 = 16;
+      -    1  pub const BITS: u32 = «8»;
+      +    1  pub const BITS: u32 = «16»;
   [2] replace { 64 } => { 128 }
       src/lib.rs:6 -> 6 impl Block > const BITS
-      -    6  pub const BITS: u32 = 64;
-      +    6  pub const BITS: u32 = 128;
+      -    6  pub const BITS: u32 = «64»;
+      +    6  pub const BITS: u32 = «128»;
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

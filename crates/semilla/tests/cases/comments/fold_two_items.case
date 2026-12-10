@@ -56,12 +56,12 @@ step "Widen the price and the cost to u64."
   [1] rewrite { pub fn $f(x: u32) -> u32 } => { pub fn $f(x: u64) -> u64 } except in fn count
       src/lib.rs:1-2 -> 1-2 fn price
            1  /// Gives the price of a count below 2^32.
-      -    2  pub fn price(x: u32) -> u32 { x }
-      +    2  pub fn price(x: u64) -> u64 { x }
+      -    2  pub fn price(x: «u32») -> «u32» { x }
+      +    2  pub fn price(x: «u64») -> «u64» { x }
       src/lib.rs:3-4 -> 3-4 fn cost
            3  /// Gives the cost of a count below 2^32.
-      -    4  pub fn cost(x: u32) -> u32 { x }
-      +    4  pub fn cost(x: u64) -> u64 { x }
+      -    4  pub fn cost(x: «u32») -> «u32» { x }
+      +    4  pub fn cost(x: «u64») -> «u64» { x }
       note: pasted code: statement 1 (intent line 2): the new side writes 16 of its 20 tokens again from its old side (80 %); the longest run (8 tokens, old line 4, new src/lib.rs:4) is `(x: u64) -> u64`: keep the old code with a hole (`$a`, `$..a`), or state only the part that changes
 === command semilla verify
 exit: 0
