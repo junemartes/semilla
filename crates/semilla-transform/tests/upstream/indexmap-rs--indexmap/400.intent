@@ -1,0 +1,10 @@
+step "Expose ordered maps and sets as sval 2 streams under an optional feature and test the serialized tokens in CI." {
+    file ".github/workflows/ci.yml" changed
+    file "Cargo.toml" changed
+    file "src/lib.rs" {
+        add mod sval
+    }
+    add file "src/sval.rs"
+    add file "test-sval/Cargo.toml"
+    add file "test-sval/src/lib.rs"
+}

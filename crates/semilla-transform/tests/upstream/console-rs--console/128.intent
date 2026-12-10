@@ -1,0 +1,8 @@
+step "Test the minimum dependency versions through CI and expose the test, lint and formatting commands through a local Makefile." {
+    file ".github/workflows/ci.yml" changed
+    add file ".github/workflows/clippy.yml"
+    add file ".github/workflows/minver.yml"
+    add file ".github/workflows/rustfmt.yml"
+    file "Cargo.toml" changed
+    add file "Makefile"
+}

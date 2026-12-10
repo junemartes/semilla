@@ -1,0 +1,3 @@
+step "Restore Linux nightly coverage by replacing the duplicated beta job in the Travis matrix." {
+    file ".travis.yml" changed "    - os: linux\n      rust: beta\n    - os: osx\n" => "    - os: linux\n      rust: nightly\n    - os: osx\n"
+}

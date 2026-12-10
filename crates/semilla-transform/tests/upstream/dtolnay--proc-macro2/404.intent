@@ -1,0 +1,3 @@
+step "Require the Honggfuzz system dependency installation and fuzz build to succeed in CI." {
+    file ".github/workflows/ci.yml" changed "        continue-on-error: true # https://github.com/dtolnay/proc-macro2/issues/387\n      - run: cargo hfuzz build --no-default-features --features honggfuzz\n        working-directory: fuzz\n        continue-on-error: true # https://github.com/dtolnay/proc-macro2/issues/387\n" => "      - run: cargo hfuzz build --no-default-features --features honggfuzz\n        working-directory: fuzz\n"
+}

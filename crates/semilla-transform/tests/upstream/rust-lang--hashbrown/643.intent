@@ -1,0 +1,15 @@
+step "Wrap the default hash builder and its hasher in opaque types so callers can use them without taking a dependency on the backend's public type." {
+    file "Cargo.toml" changed
+    add file "src/hasher.rs"
+    file "src/lib.rs" {
+        remove type DefaultHashBuilder
+        remove enum DefaultHashBuilder
+        add { #![cfg_attr(
+    all(feature = "nightly", feature = "default-hasher"),
+    feature(hasher_prefixfree_extras)
+)] }
+        add mod hasher
+        add { pub use crate::hasher::DefaultHashBuilder; }
+        add { pub use crate::hasher::DefaultHasher; }
+    }
+}

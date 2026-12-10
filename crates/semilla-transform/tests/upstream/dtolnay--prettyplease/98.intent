@@ -1,0 +1,4 @@
+step "Test expression formatting across operator-precedence permutations by reparsing the printer's output and comparing the resulting syntax." {
+    file "Cargo.toml" changed "syn = { version = \"2.0.96\", default-features = false, features = [\"parsing\"] }\n" => "syn = { version = \"2.0.96\", default-features = false, features = [\"clone-impls\", \"extra-traits\", \"parsing\", \"printing\", \"visit-mut\"] }\n"
+    add file "tests/test_precedence.rs"
+}

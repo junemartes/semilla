@@ -1,0 +1,3 @@
+step "Label incoming changes automatically from the paths they touch using triagebot's autolabel rules." {
+    file "triagebot.toml" changed
+}

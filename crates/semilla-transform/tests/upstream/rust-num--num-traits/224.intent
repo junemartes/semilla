@@ -1,0 +1,13 @@
+step "Add traits to encode and decode integers in native, little and big endian byte order and probe for the compiler's native byte-conversion methods." {
+    file "build.rs" {
+        in fn main { add { ac.emit_expression_cfg("1u32.to_ne_bytes()", "has_int_to_from_bytes"); } }
+        in fn main { add { ac.emit_expression_cfg("3.14f64.to_ne_bytes()", "has_float_to_from_bytes"); } }
+    }
+    file "src/lib.rs" {
+        add { pub use crate::ops::bytes::{FromBytes, ToBytes}; }
+    }
+    add file "src/ops/bytes.rs"
+    file "src/ops/mod.rs" {
+        add mod bytes
+    }
+}

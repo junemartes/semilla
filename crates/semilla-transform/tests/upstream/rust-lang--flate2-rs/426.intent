@@ -1,0 +1,3 @@
+step "Check a build with optional features disabled on Rust 1.56.1 so CI exercises the published minimum compiler." {
+    file ".github/workflows/main.yml" changed
+}

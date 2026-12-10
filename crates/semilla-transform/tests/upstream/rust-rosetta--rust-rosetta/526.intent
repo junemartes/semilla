@@ -1,0 +1,5 @@
+step "Render a binary tree in the terminal using distinct drawing elements and colors for its branches." {
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed
+    add file "src/visualize_a_tree.rs"
+}

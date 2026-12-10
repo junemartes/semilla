@@ -1,0 +1,6 @@
+step "Generate a reference literal for byte-slice constants by replacing their generic Debug formatting with a dedicated implementation." {
+    file "phf_shared/src/lib.rs" {
+        remove { delegate_debug!([u8]); }
+        add impl { FmtConst for [u8] }
+    }
+}

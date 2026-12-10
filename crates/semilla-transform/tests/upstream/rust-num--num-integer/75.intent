@@ -1,0 +1,3 @@
+step "Document the non-negative result required of Integer::gcd implementations." {
+    file "src/lib.rs" { doc fn gcd in trait Integer }
+}

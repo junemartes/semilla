@@ -1,0 +1,5 @@
+step "Read a count from the input, then run a second parser that many times and collect its results." {
+    file "src/multi/mod.rs" {
+        add fn length_count
+    }
+}

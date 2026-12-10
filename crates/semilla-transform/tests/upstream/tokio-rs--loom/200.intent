@@ -1,0 +1,3 @@
+step "Add model tests for atomic memory ordering examples from the C++ specification." {
+    add file "tests/spec.rs"
+}

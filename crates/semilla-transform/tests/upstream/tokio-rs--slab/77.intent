@@ -1,0 +1,5 @@
+step "Move the slab build and test matrix from Travis to GitHub Actions and point readers to the current CI status." {
+    add file ".github/workflows/ci.yml"
+    remove file ".travis.yml"
+    file "README.md" changed
+}

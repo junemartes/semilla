@@ -1,0 +1,8 @@
+step "Search for a knight's tour from a specified square and return a numbered board on success or None if the start is invalid or no tour exists." {
+    file "DIRECTORY.md" changed
+    add file "src/backtracking/knight_tour.rs"
+    file "src/backtracking/mod.rs" {
+        add { mod knight_tour; }
+        add { pub use knight_tour::find_knight_tour; }
+    }
+}

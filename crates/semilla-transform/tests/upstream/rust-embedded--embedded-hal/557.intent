@@ -1,0 +1,5 @@
+step "Require an I2C transfer to finish and leave the bus idle before returning so callers can immediately power down the peripheral." {
+    file "embedded-hal/src/i2c.rs" {
+        doc file "embedded-hal/src/i2c.rs"
+    }
+}

@@ -1,0 +1,8 @@
+step "Infer a formatting trait bound only when the interpolation names a field so an explicit formatting argument does not unnecessarily constrain the error type." {
+    file "impl/src/fmt.rs" {
+        in impl { Display<'_> } { replace fn expand_shorthand }
+    }
+    file "tests/test_generics.rs" {
+        add fn test_no_bound_on_named_fmt
+    }
+}

@@ -1,0 +1,14 @@
+step "Specialize CMake configuration for Apple targets so iOS cross-builds receive the right SDK and architecture without conflicting compiler flags." {
+    file "src/lib.rs" {
+        in impl { Config } { replace fn build }
+        add trait Target
+        add fn get_target
+        add struct GenericTarget
+        add { impl GenericTarget … }
+        add { impl Target for GenericTarget … }
+        add struct AppleTarget
+        add { impl AppleTarget … }
+        add { impl Target for AppleTarget … }
+        add fn test_filter_compiler_args_ios
+    }
+}

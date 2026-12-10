@@ -1,0 +1,13 @@
+step "Upgrade the conformance data and record duplicate-key and table-redefinition diagnostics for both the toml and toml_edit parsers." {
+    file "Cargo.lock" changed
+    file "crates/toml/Cargo.toml" changed
+    add file "crates/toml/tests/snapshots/invalid/table/duplicate-key-11.stderr"
+    add file "crates/toml/tests/snapshots/invalid/table/duplicate-key-12.stderr"
+    file "crates/toml/tests/snapshots/invalid/table/redefine-02.stderr" changed
+    file "crates/toml/tests/snapshots/invalid/table/redefine-03.stderr" changed
+    file "crates/toml_edit/Cargo.toml" changed
+    add file "crates/toml_edit/tests/snapshots/invalid/table/duplicate-key-11.stderr"
+    add file "crates/toml_edit/tests/snapshots/invalid/table/duplicate-key-12.stderr"
+    file "crates/toml_edit/tests/snapshots/invalid/table/redefine-02.stderr" changed
+    file "crates/toml_edit/tests/snapshots/invalid/table/redefine-03.stderr" changed
+}

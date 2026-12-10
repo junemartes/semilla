@@ -1,0 +1,6 @@
+step "Measure instruction counts for SmallVec operations on inline and spilled storage with iai-callgrind and run the benchmarks in CI with symbols retained." {
+    file ".github/workflows/checks.yml" changed
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed
+    add file "benches/callgrind.rs"
+}

@@ -1,0 +1,22 @@
+step "Adopt codespan-reporting 0.13.1 across Cargo, Buck and Bazel so the generator can pass a dynamically sized diagnostic writer directly." {
+    file "gen/build/Cargo.toml" changed "codespan-reporting = \"0.13\"\n" => "codespan-reporting = \"0.13.1\"\n"
+    file "gen/cmd/Cargo.toml" changed "codespan-reporting = \"0.13\"\n" => "codespan-reporting = \"0.13.1\"\n"
+    file "gen/lib/Cargo.toml" changed "codespan-reporting = \"0.13\"\n" => "codespan-reporting = \"0.13.1\"\n"
+    file "gen/src/error.rs" {
+        replace { {ColorChoice, StandardStream, WriteColor} } => { {ColorChoice, StandardStream} }
+        replace { {self, Config} } => { {self, Config, WriteStyle} }
+        in fn display_syn_error { replace { (
+    mut stderr: &mut dyn WriteColor,
+    path: &Path,
+    source: &str,
+    error: syn::Error,
+) } => { (stderr: &mut dyn WriteStyle, path: &Path, source: &str, error: syn::Error) } }
+        in fn display_syn_error { replace { (&mut stderr, &config, &files, &diagnostic) } => { (stderr, &config, &files, &diagnostic) } }
+    }
+    file "third-party/BUCK" changed
+    file "third-party/Cargo.lock" changed "version = \"0.13.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"ba7a06c0b31fff5ff2e1e7d37dbf940864e2a974b336e1a2938d10af6e8fb283\"\n" => "version = \"0.13.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681\"\n"
+    file "third-party/Cargo.toml" changed "codespan-reporting = \"0.13\"\n" => "codespan-reporting = \"0.13.1\"\n"
+    file "third-party/bazel/BUILD.bazel" changed "    name = \"codespan-reporting-0.13.0\",\n    actual = \"@vendor__codespan-reporting-0.13.0//:codespan_reporting\",\n    tags = [\"manual\"],\n)\n\nalias(\n    name = \"codespan-reporting\",\n    actual = \"@vendor__codespan-reporting-0.13.0//:codespan_reporting\",\n" => "    name = \"codespan-reporting-0.13.1\",\n    actual = \"@vendor__codespan-reporting-0.13.1//:codespan_reporting\",\n    tags = [\"manual\"],\n)\n\nalias(\n    name = \"codespan-reporting\",\n    actual = \"@vendor__codespan-reporting-0.13.1//:codespan_reporting\",\n"
+    file "third-party/bazel/BUILD.codespan-reporting-0.13.0.bazel" => "third-party/bazel/BUILD.codespan-reporting-0.13.1.bazel" changed
+    file "third-party/bazel/defs.bzl" changed
+}

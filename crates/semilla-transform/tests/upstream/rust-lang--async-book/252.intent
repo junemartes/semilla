@@ -1,0 +1,13 @@
+step "Explain concurrent composition with join and select and contrast structured future lifetimes with spawning independent tasks." {
+    file "src/SUMMARY.md" changed
+    file "src/navigation/index.md" changed
+    file "src/navigation/topics.md" changed
+    file "src/part-guide/async-await.md" changed
+    file "src/part-guide/concurrency-primitives.md" changed
+    file "src/part-guide/dtors.md" changed "- centralise/out-source clean-up in a separate task or thread or supervisor object/process\n\n" => "- centralise/out-source clean-up in a separate task or thread or supervisor object/process\n- https://tokio.rs/tokio/topics/shutdown\n\n"
+    file "src/part-guide/intro.md" changed
+    file "src/part-guide/streams.md" changed "\n## Implementing an async iterator\n" => "\n### join/select/race with streams\n\n- hazards with select in a loop\n- fusing\n- difference to just futures\n- alternatives to these\n  - Stream::merge, etc.\n\n## Implementing an async iterator\n"
+    file "src/part-guide/timers-signals.md" changed "- timeout\n\n" => "- timeout\n  - special future vs select/race\n\n"
+    add file "src/part-reference/cancellation.md"
+    add file "src/part-reference/structured.md"
+}

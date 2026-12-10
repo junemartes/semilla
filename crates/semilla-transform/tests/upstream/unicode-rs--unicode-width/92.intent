@@ -1,0 +1,5 @@
+step "Specify that the transparent characters between lam and alef must themselves have zero width." {
+    file "src/lib.rs" {
+        text "any number of characters with" => "any number of zero-width characters with"
+    }
+}

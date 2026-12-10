@@ -1,0 +1,11 @@
+step "Run compile-fail tests that check ghost's handling of auto traits, function bodies and pattern matches, and store the associated diagnostics." {
+    file ".github/workflows/ci.yml" changed "        rust: [nightly, beta, stable, 1.31.0]\n    steps:\n      - uses: actions/checkout@v2\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{matrix.rust}}\n      - run: cargo test\n" => "        rust: [nightly, beta, stable, 1.36.0]\n    steps:\n      - uses: actions/checkout@v2\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{matrix.rust}}\n      - run: cargo test\n\n  msrv:\n    name: Rust 1.31.0\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v2\n      - uses: dtolnay/rust-toolchain@1.31.0\n      - run: cargo check\n"
+    file "Cargo.toml" changed "\n[package.metadata.docs.rs]\n" => "\n[dev-dependencies]\nrustversion = \"1.0\"\ntrybuild = { version = \"1.0\", features = [\"diff\"] }\n\n[package.metadata.docs.rs]\n"
+    add file "tests/compiletest.rs"
+    add file "tests/ui/autotraits.rs"
+    add file "tests/ui/autotraits.stderr"
+    add file "tests/ui/function-body.rs"
+    add file "tests/ui/function-body.stderr"
+    add file "tests/ui/pattern-match.rs"
+    add file "tests/ui/pattern-match.stderr"
+}

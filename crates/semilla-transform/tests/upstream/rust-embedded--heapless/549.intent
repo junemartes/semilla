@@ -1,0 +1,24 @@
+step "Expose a fixed-capacity NUL-terminated CString with CStr access, checked byte extension, and ufmt writing support." {
+    file "CHANGELOG.md" changed "- Added `String::uDisplay`.\n- Added `LenT` generic to `Vec<T, N>` and `VecView<T>` to save memory when using a sane capacity value.\n" => "- Added `String::uDisplay`.\n- Added `CString`.\n- Added `LenT` generic to `Vec<T, N>` and `VecView<T>` to save memory when using a sane capacity value.\n"
+    add file "src/c_string.rs"
+    file "src/lib.rs" {
+        add { pub use c_string::CString; }
+        add mod c_string
+    }
+    file "src/ufmt.rs" {
+        remove { use crate::{
+    len_type::LenType,
+    string::{StringInner, StringStorage},
+    vec::{VecInner, VecStorage},
+    CapacityError,
+}; }
+        add { use crate::{
+    c_string::{self, CString},
+    len_type::LenType,
+    string::{StringInner, StringStorage},
+    vec::{VecInner, VecStorage},
+    CapacityError,
+}; }
+        add { impl<const N: usize, LenT: LenType> uWrite for CString<N, LenT> … }
+    }
+}

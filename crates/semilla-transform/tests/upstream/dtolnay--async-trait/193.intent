@@ -1,0 +1,4 @@
+step "Capture the compiler's suggested trait restriction for an async-trait method in a compile-fail fixture." {
+    add file "tests/ui/consider-restricting.rs"
+    add file "tests/ui/consider-restricting.stderr"
+}

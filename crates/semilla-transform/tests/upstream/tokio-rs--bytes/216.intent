@@ -1,0 +1,6 @@
+step "Declare bytes under the MIT license in its packaging and README, remove the Apache text and give the retained license its standard filename." {
+    file "Cargo.toml" changed
+    file "LICENSE-MIT" => "LICENSE" changed
+    remove file "LICENSE-APACHE"
+    file "README.md" changed
+}

@@ -1,0 +1,4 @@
+step "Introduce lenses for uniform access to differently shaped records and prisms for operations that may select only one variant." {
+    file "SUMMARY.md" changed "  - [Generics as Type Classes](./functional/generics-type-classes.md)\n\n" => "  - [Generics as Type Classes](./functional/generics-type-classes.md)\n  - [Lenses and Prisms](./functional/lenses.md)\n\n"
+    add file "functional/lenses.md"
+}

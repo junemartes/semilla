@@ -1,0 +1,9 @@
+step "Let a predicate inspect the front or back element of a deque and remove it only when the predicate succeeds." {
+    file "CHANGELOG.md" changed "- Added `CString::{into_bytes, into_bytes_with_nul, into_string}`\n\n" => "- Added `CString::{into_bytes, into_bytes_with_nul, into_string}`\n- Added `pop_front_if` and `pop_back_if` to `Deque`\n\n"
+    file "src/deque.rs" {
+        add fn pop_front_if
+        add fn pop_back_if
+        add fn test_pop_if
+        add fn test_pop_if_empty
+    }
+}

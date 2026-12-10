@@ -1,0 +1,13 @@
+step "Expose a class’s effective construction settings through the experimental attrs.inspect API, including its hashing and keyword-only behavior." {
+    add file "changelog.d/1454.change.md"
+    file "docs/api.rst" changed
+    file "docs/how-does-it-work.md" changed "Much of the information is accessible via {func}`attrs.fields` and other functions which can be used for introspection or for writing your own tools and decorators on top of *attrs* (like {func}`attrs.asdict`).\n" => "Much of the information is accessible via {func}`attrs.inspect`, {func}`attrs.fields` and other functions which can be used for introspection or for writing your own tools and decorators on top of *attrs* (like {func}`attrs.asdict`).\n"
+    file "src/attr/_make.py" changed
+    file "src/attr/_next_gen.py" changed
+    file "src/attrs/__init__.py" changed
+    file "src/attrs/__init__.pyi" changed
+    file "tests/test_make.py" changed
+    file "tests/test_next_gen.py" changed
+    file "tests/test_slots.py" changed
+    file "typing-examples/baseline_examples.py" changed "    attrs.cmp_using\n" => "    attrs.cmp_using\n\n\n@attrs.define(unsafe_hash=True)\nclass Hashable:\n    pass\n\n\ncp: attrs.ClassProps = attrs.inspect(Hashable)\ncp.added_init\nif cp.hashability is attrs.ClassProps.Hashability.UNHASHABLE:\n    cp.is_slotted\n\n\ndef test(cls: type) -> None:\n    if attrs.has(cls):\n        attrs.resolve_types(cls)\n"
+}

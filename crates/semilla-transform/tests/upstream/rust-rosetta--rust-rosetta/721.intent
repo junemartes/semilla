@@ -1,0 +1,6 @@
+step "Represent numbers in balanced ternary and exercise conversion and arithmetic." {
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed
+    add file "tasks/balanced-ternary/Cargo.toml"
+    add file "tasks/balanced-ternary/src/main.rs"
+}

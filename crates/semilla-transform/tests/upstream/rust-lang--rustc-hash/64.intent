@@ -1,0 +1,6 @@
+step "Seed FxRandomState with a random value across the full usize range using rand 0.9's thread RNG." {
+    file "Cargo.toml" changed "rand = { version = \"0.8\", optional = true }\n" => "rand = { version = \"0.9\", optional = true }\n"
+    file "src/random_state.rs" {
+        in impl { FxRandomState } { in fn new { replace { (rand::thread_rng().gen()) } => { (rand::rng().random_range(..=usize::MAX)) } } }
+    }
+}

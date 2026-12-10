@@ -1,0 +1,8 @@
+step "Track components as forest edges are deleted, reject cycles on construction, and return None for connectivity queries outside the vertex range." {
+    file "DIRECTORY.md" changed
+    add file "src/graph/decremental_connectivity.rs"
+    file "src/graph/mod.rs" {
+        add { mod decremental_connectivity; }
+        add { pub use self::decremental_connectivity::DecrementalConnectivity; }
+    }
+}

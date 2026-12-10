@@ -1,0 +1,5 @@
+step "Add a template guide to opting into the wee_alloc allocator and link it from the Rust source walkthrough and book navigation." {
+    file "docs/src/SUMMARY.md" changed
+    file "docs/src/tutorial/template-deep-dive/src-lib-rs.md" changed
+    add file "docs/src/tutorial/template-deep-dive/wee_alloc.md"
+}

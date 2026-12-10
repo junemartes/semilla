@@ -1,0 +1,5 @@
+step "Set the default advisory database staleness limit to ninety days in seconds by removing an extra factor of sixty." {
+    file "src/advisories/cfg.rs" {
+        in const NINETY_DAYS { replace { 90 * 24 * 60 * 60 * 60 } => { 90 * 24 * 60 * 60 } }
+    }
+}

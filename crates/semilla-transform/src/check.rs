@@ -364,7 +364,7 @@ impl Report<'_> {
 
     fn file_line(&self, path: &str, out: &mut String) -> bool {
         let (result, new) = (self.outcome.files.texts.get(path), self.new.texts.get(path));
-        let diff = FileDiff::of(path, result, new).or_else(|| self.outcome.files.mode_diff(self.new, path));
+        let diff = self.outcome.files.mode_diff(self.new, path).or_else(|| FileDiff::of(path, result, new));
         if let Some(diff) = &diff {
             let sources = match (result, new) {
                 (Some(result), Some(new)) if FileDiff::is_rust(path) => {

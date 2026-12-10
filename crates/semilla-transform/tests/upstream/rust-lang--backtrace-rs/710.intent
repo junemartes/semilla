@@ -1,0 +1,5 @@
+step "Remove the binary-size comparison job and its supporting build and reporting actions." {
+    remove file ".github/actions/build-with-patched-std/action.yml"
+    remove file ".github/actions/report-code-size-changes/action.yml"
+    remove file ".github/workflows/check-binary-size.yml"
+}

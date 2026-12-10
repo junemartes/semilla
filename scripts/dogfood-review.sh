@@ -22,8 +22,8 @@ bin=${SEMILLA_TRANSFORM_BIN:-"$root/target/release/spike-transform"}
 if ! "$bin" set "$scratch/list.tsv" --git-dir "$git_dir" --cache "$scratch/trees" --deny-warnings --timeout 900 --view no --out "$scratch/result"; then
     # The set summary names one failed property. The strict check gives every open warning
     # with its statement and its two source locations.
-    if [[ -d "$scratch/trees/$old" && -d "$scratch/trees/$new" ]]; then
-        "$bin" check --deny-warnings "$scratch/trees/$old" "$scratch/trees/$new" "$scratch/change.intent" || true
+    if [[ -d "$scratch/trees/tree-v2/$old" && -d "$scratch/trees/tree-v2/$new" ]]; then
+        "$bin" check --deny-warnings "$scratch/trees/tree-v2/$old" "$scratch/trees/tree-v2/$new" "$scratch/change.intent" || true
     fi
     exit 1
 fi
@@ -32,6 +32,6 @@ if ! awk '$1 == "pr" && $2 == "EQUAL" { passed = 1 } END { exit !passed }' "$scr
     exit 1
 fi
 if (( $# == 4 )); then
-    "$bin" review "$scratch/trees/$old" "$scratch/trees/$new" "$scratch/change.intent" > "$scratch/review"
+    "$bin" review "$scratch/trees/tree-v2/$old" "$scratch/trees/tree-v2/$new" "$scratch/change.intent" > "$scratch/review"
     cp -- "$scratch/review" "$4"
 fi

@@ -1,0 +1,13 @@
+step "Request deterministic COFF timestamps when compiling for MSVC with Clang and check which compiler arguments receive the flag." {
+    file "src/lib.rs" {
+        in fn add_default_flags { add { if target.env == "msvc" {
+                    // Clang's spelling of MSVC's `-Brepro` (see below): avoid
+                    // putting a timestamp into the COFF object, which clang
+                    // does by default for MSVC targets.
+                    cmd.push_cc_str("-mno-incremental-linker-compatible");
+                } } }
+    }
+    file "tests/test.rs" {
+        add fn clang_msvc_object_has_no_timestamp
+    }
+}

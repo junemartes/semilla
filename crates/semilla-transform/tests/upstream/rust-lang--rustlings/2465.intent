@@ -1,0 +1,5 @@
+step "Publish Rustlings through a release-triggered trusted-publishing workflow and retire the shell release hook." {
+    add file ".github/workflows/publish-crates-io.yml"
+    file ".github/workflows/rust.yml" changed "on:\n  push:\n" => "on:\n  workflow_call:\n  push:\n"
+    remove file "release-hook.sh"
+}

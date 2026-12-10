@@ -1,0 +1,6 @@
+step "Accept borrowed HashMaps with any hasher in the HeaderMap conversion and carry the hasher type through its argument." {
+    file "src/header/map.rs" {
+        replace { 'a, K, V, T } => { 'a, K, V, S, T }
+        rewrite { HashMap<K, V> } => { HashMap<K, V, S> }
+    }
+}

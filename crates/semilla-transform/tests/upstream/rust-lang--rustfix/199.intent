@@ -1,0 +1,9 @@
+step "Limit trimmed indentation to the zero-based start of the highlight so a suggestion in leading whitespace cannot underflow." {
+    file "src/lib.rs" {
+        in fn parse_snippet { replace { (indent, line.highlight_start) } => { (indent, line.highlight_start - 1) } }
+    }
+    add file "tests/edge-cases/indented_whitespace.json"
+    file "tests/edge_cases.rs" {
+        add { expect_empty_json_test! {indented_whitespace, "indented_whitespace.json"} }
+    }
+}

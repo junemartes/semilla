@@ -1,0 +1,8 @@
+step "Encrypt and decrypt using cyclic letter shifts after uppercasing and discarding non-ASCII letters from the message and key, and panic when the key contains no letters." {
+    file "DIRECTORY.md" changed "    * [Transposition](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/transposition.rs)\n    * [Vigenere](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/vigenere.rs)\n" => "    * [Transposition](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/transposition.rs)\n    * [Vernam](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/vernam.rs)\n    * [Vigenere](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/vigenere.rs)\n"
+    file "src/ciphers/mod.rs" {
+        add { mod vernam; }
+        add { pub use self::vernam::{vernam_decrypt, vernam_encrypt}; }
+    }
+    add file "src/ciphers/vernam.rs"
+}

@@ -1,0 +1,9 @@
+step "Bound snippet highlighting to the source line and exercise a diagnostic with a highlight extending beyond the available text." {
+    file "src/lib.rs" {
+        replace fn parse_snippet
+    }
+    add file "tests/edge-cases/out_of_bounds.recorded.json"
+    file "tests/edge_cases.rs" {
+        add fn out_of_bounds_test
+    }
+}

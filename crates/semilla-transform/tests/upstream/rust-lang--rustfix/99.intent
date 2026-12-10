@@ -1,0 +1,7 @@
+step "Exercise edition migration on internal use paths and extern crate declarations, with and without the corresponding compiler features." {
+    file "cargo-fix/tests/all/edition_upgrade.rs" {
+        add fn local_paths
+        add fn local_paths_no_fix
+        add fn upgrade_extern_crate
+    }
+}

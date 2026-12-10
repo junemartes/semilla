@@ -1,0 +1,16 @@
+step "Build the colorchoice-clap integration on clap's ColorChoice type and its supported command-line values." {
+    file "Cargo.lock" changed
+    file "crates/colorchoice-clap/Cargo.toml" changed
+    file "crates/colorchoice-clap/src/lib.rs" {
+        add { pub use clap::ColorChoice; }
+        remove enum ColorChoice
+        remove impl { ColorChoice }
+        remove impl { Default for ColorChoice }
+        remove impl { std::fmt::Display for ColorChoice }
+        remove impl { std::str::FromStr for ColorChoice }
+        remove impl { clap::ValueEnum for ColorChoice }
+        remove const AUTO
+        remove const ALWAYS
+        remove const NEVER
+    }
+}

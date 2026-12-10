@@ -1,0 +1,6 @@
+step "Poll the projected pinned body directly so Collect implements Future for bodies that need pinning." {
+    file "http-body-util/src/combinators/collect.rs" {
+        replace { Body + Unpin + ?Sized } => { Body + ?Sized }
+        replace { Pin::new(&mut me.body) } => { me.body.as_mut() }
+    }
+}

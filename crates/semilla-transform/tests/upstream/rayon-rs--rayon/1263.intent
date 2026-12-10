@@ -1,0 +1,26 @@
+step "Support parallel iteration over owned, shared and mutably borrowed boxed slices." {
+    file "src/slice/mod.rs" {
+        add impl { IntoParallelIterator for &'data Box<[T]> }
+        add impl { IntoParallelIterator for &'data mut Box<[T]> }
+    }
+    file "src/vec.rs" {
+        add impl { IntoParallelIterator for Box<[T]> }
+    }
+}
+step "Collect parallel characters and string fragments into Box<str> as well as String." {
+    file "src/iter/from_par_iter.rs" {
+        remove impl { FromParallelIterator<char> for String }
+        remove impl { FromParallelIterator<&'a char> for String }
+        remove impl { FromParallelIterator<&'a str> for String }
+        remove impl { FromParallelIterator<String> for String }
+        remove impl { FromParallelIterator<Box<str>> for String }
+        remove impl { FromParallelIterator<Cow<'a, str>> for String }
+        add macro collect_string
+        add { collect_string!("characters", char); }
+        add { collect_string!("characters", &'a char, 'a); }
+        add { collect_string!("string slices", &'a str, 'a); }
+        add { collect_string!("string slices", Cow<'a, str>, 'a); }
+        add { collect_string!("boxed strings", Box<str>); }
+        add { collect_string!("strings", String); }
+    }
+}

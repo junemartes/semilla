@@ -494,3 +494,25 @@ fn a_link_whose_target_changes_needs_a_statement() {
     let (text, accepted) = disk.check("");
     assert!(accepted, "{text}");
 }
+
+#[test]
+fn linked_paths_have_their_own_git_entries() {
+    let old = [
+        Entry::Plain("readme", "old"),
+        Entry::Link("alias", "readme"),
+        Entry::Link("dir", "."),
+        Entry::Link("missing", "absent"),
+    ];
+    let new = [
+        Entry::Plain("readme", "new"),
+        Entry::Link("alias", "readme"),
+        Entry::Link("dir", "."),
+        Entry::Link("missing", "other"),
+    ];
+    let disk = Disk::new("link-entries", (&old, &new));
+    let (text, accepted) = disk.check(
+        r#"file "readme" changed
+file "missing" mode"#,
+    );
+    assert!(accepted, "{text}");
+}

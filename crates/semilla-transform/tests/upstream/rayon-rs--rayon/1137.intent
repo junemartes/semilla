@@ -1,0 +1,10 @@
+step "Migrate the traveling-salesman demo's node set to fixedbitset 0.5 and use its insert and remove operations to change membership." {
+    file "ci/compat-Cargo.lock" changed
+    file "rayon-demo/Cargo.toml" changed
+    file "rayon-demo/src/tsp/graph.rs" {
+        in impl { NodeSet } { in fn insert { replace { set } => { insert } } }
+        in impl { NodeSet } { in fn insert { replace { (node.index, true) } => { (node.index) } } }
+        in impl { NodeSet } { in fn remove { replace { set } => { remove } } }
+        in impl { NodeSet } { in fn remove { replace { (node.index, false) } => { (node.index) } } }
+    }
+}

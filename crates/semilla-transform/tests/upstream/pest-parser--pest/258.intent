@@ -1,0 +1,4 @@
+step "Exercise indentation-sensitive list parsing with a grammar and tests for nested and adjacent items." {
+    add file "derive/tests/lists.pest"
+    add file "derive/tests/lists.rs"
+}

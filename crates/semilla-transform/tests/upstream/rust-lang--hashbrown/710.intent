@@ -1,0 +1,6 @@
+step "Repair the table length when hashing panics during in-place rehash, including for entries that require no destructor." {
+    file "src/raw.rs" {
+        in impl { RawTableInner } { replace fn rehash_in_place }
+    }
+    add file "tests/hasher_unwind.rs"
+}

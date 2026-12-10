@@ -1,0 +1,4 @@
+step "Use associated types to model type classes so authentication and mounting operations can vary with the concrete file system." {
+    file "SUMMARY.md" changed "  - [Programming paradigms](./functional/paradigms.md)\n\n" => "  - [Programming paradigms](./functional/paradigms.md)\n  - [Generics as Type Classes](./functional/generics-type-classes.md)\n\n"
+    add file "functional/generics-type-classes.md"
+}

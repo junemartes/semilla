@@ -1,0 +1,13 @@
+step "Add valid TOML fixtures for comments immediately after literals and specify their expected decoded values." {
+    add file "tests/valid/comment/after-literal-no-ws.json"
+    add file "tests/valid/comment/after-literal-no-ws.toml"
+}
+
+step "Reorder object keys in existing expected JSON fixtures." {
+    file "tests/valid/comment/everywhere.json" changed
+    file "tests/valid/float/zero.json" changed
+    file "tests/valid/key/dotted-empty.json" changed
+    file "tests/valid/string/raw-multiline.json" changed
+    file "tests/valid/table/empty-name.json" changed
+    file "tests/valid/table/keyword.json" changed
+}

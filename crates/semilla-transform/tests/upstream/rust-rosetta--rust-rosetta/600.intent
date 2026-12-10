@@ -1,0 +1,6 @@
+step "Iterate over the combinations of a given size that allow elements to repeat." {
+    file "Cargo.lock" changed "name = \"combinations\"\nversion = \"0.1.0\"\n" => "name = \"combinations\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"combinations-with-repetitions\"\nversion = \"0.1.0\"\n"
+    file "Cargo.toml" changed "\n    # http://rosettacode.org/wiki/Comma_quibbling\n" => "\n    # http://rosettacode.org/wiki/Combinations_with_repetitions\n    \"tasks/combinations-with-repetitions\",\n\n    # http://rosettacode.org/wiki/Comma_quibbling\n"
+    add file "tasks/combinations-with-repetitions/Cargo.toml"
+    add file "tasks/combinations-with-repetitions/src/main.rs"
+}

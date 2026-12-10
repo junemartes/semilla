@@ -1,0 +1,11 @@
+step "Add topic navigation and indexes that let readers find recipes alphabetically or by the crate they use." {
+    file "CLAUDE.md" changed "- When adding a **new top-level section** (`src/<section>.md`), also add `{{#include <section>.md}}` to `src/intro.md` in the correct alphabetical position — that file is the book's table of contents page\n" => "- When adding a **new top-level section** (`src/<section>.md`), also add a link to it in the topic list in `src/intro.md` (the book's landing page) in the correct alphabetical position\n"
+    file "book.toml" changed "additional-js = [\"theme/crate-chips.js\", \"theme/command-k.js\", \"theme/quick-search.js\", \"theme/nav-labels.js\"]\n" => "additional-js = [\"theme/crate-chips.js\", \"theme/command-k.js\", \"theme/quick-search.js\", \"theme/crate-index.js\", \"theme/nav-labels.js\"]\n"
+    file "ci/dictionary.txt" changed "nodelay\nNotFound\n" => "nodelay\nnoscript\nNotFound\n"
+    file "src/SUMMARY.md" changed
+    add file "src/crates.md"
+    file "src/intro.md" changed
+    add file "src/recipe-index.md"
+    add file "theme/crate-index.js"
+    file "theme/custom.css" changed
+}

@@ -1,0 +1,5 @@
+step "Add a dummy test that sleeps for four seconds so the reentrant initialization example appears to hang when run as a test." {
+    file "examples/reentrant_init_deadlocks.rs" {
+        add fn dummy_test
+    }
+}

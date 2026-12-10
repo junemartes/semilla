@@ -1,0 +1,3 @@
+step "Follow method lookup through reference and container cloning examples to show which implementation the dot operator selects." {
+    file "src/dot-operator.md" changed
+}

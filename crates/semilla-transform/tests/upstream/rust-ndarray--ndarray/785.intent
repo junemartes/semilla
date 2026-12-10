@@ -1,0 +1,4 @@
+step "Introduce a quick-start tutorial for creating, indexing and manipulating arrays and link it from the README." {
+    add file "README-quick-start.md"
+    file "README.rst" changed "Please read the `API documentation on docs.rs`__\n\n" => "Please read the `API documentation on docs.rs`__\nor take a look at the `quickstart tutorial <./README-quick-start.md>`_.\n\n"
+}

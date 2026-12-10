@@ -1,0 +1,8 @@
+step "Compare computing a list of allergens when constructing Allergies with storing the score and generating the list on demand." {
+    add file "exercises/practice/allergies/.approaches/config.json"
+    add file "exercises/practice/allergies/.approaches/introduction.md"
+    add file "exercises/practice/allergies/.approaches/vec-on-new/content.md"
+    add file "exercises/practice/allergies/.approaches/vec-on-new/snippet.txt"
+    add file "exercises/practice/allergies/.approaches/vec-when-requested/content.md"
+    add file "exercises/practice/allergies/.approaches/vec-when-requested/snippet.txt"
+}

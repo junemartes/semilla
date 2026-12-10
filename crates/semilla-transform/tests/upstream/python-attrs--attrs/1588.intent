@@ -1,0 +1,6 @@
+step "Check attrs constructors, inherited fields and converters with Pyrefly in a dedicated tox environment." {
+    file "pyproject.toml" changed
+    file "tox.ini" changed "commands = pyrefly check typing-examples/baseline.py\n" => "commands = pyrefly check\n"
+    add file "typing-examples/pyrefly.py"
+    file "uv.lock" changed
+}

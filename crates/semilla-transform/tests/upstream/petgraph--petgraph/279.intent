@@ -1,0 +1,3 @@
+step "Benchmark connected components, undirected cycle detection and minimum spanning trees on common directed and undirected graph fixtures." {
+    add file "benches/unionfind.rs"
+}

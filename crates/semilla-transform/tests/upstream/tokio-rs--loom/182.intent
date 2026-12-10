@@ -1,0 +1,3 @@
+step "Exercise joins across model threads and check that handles report the thread's unique ID and optional name." {
+    add file "tests/thread_api.rs"
+}

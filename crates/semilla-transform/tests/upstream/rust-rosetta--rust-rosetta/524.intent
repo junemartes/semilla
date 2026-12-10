@@ -1,0 +1,4 @@
+step "Traverse the same binary tree iteratively in preorder, inorder, postorder and level order and verify each resulting sequence." {
+    file "Cargo.toml" changed "[[bin]]\n# http://rosettacode.org/wiki/Truncate_a_file\n" => "[[bin]]\n# http://rosettacode.org/wiki/Tree_traversal\nname = \"tree_traversal\"\npath = \"src/tree_traversal.rs\"\n\n[[bin]]\n# http://rosettacode.org/wiki/Truncate_a_file\n"
+    add file "src/tree_traversal.rs"
+}

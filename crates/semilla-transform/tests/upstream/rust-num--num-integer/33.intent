@@ -1,0 +1,11 @@
+step "Move the build and compiler-version checks to GitHub Actions and update the repository's CI configuration." {
+    add file ".github/workflows/ci.yaml"
+    add file ".github/workflows/master.yaml"
+    add file ".github/workflows/pr.yaml"
+    remove file ".travis.yml"
+    file "Cargo.toml" changed "exclude = [\"/ci/*\", \"/.travis.yml\", \"/bors.toml\"]\n" => "exclude = [\"/bors.toml\", \"/ci/*\", \"/.github/*\"]\n"
+    file "README.md" changed "[![Travis status](https://travis-ci.org/rust-num/num-integer.svg?branch=master)](https://travis-ci.org/rust-num/num-integer)\n" => "![build status](https://github.com/rust-num/num-integer/workflows/master/badge.svg)\n"
+    file "bors.toml" changed "  \"continuous-integration/travis-ci/push\",\n" => "  \"Test (1.8.0)\",\n  \"Test (1.15.0)\",\n  \"Test (1.20.0)\",\n  \"Test (1.26.0)\",\n  \"Test (1.31.0)\",\n  \"Test (stable)\",\n  \"Test (beta)\",\n  \"Test (nightly)\",\n  \"No Std\",\n  \"Format\",\n"
+    file "ci/rustup.sh" changed "# Use rustup to locally run the same suite of tests as .travis.yml.\n# (You should first install/update 1.8.0, stable, beta, and nightly.)\n\nset -ex\n\nexport TRAVIS_RUST_VERSION\nfor TRAVIS_RUST_VERSION in 1.8.0 1.15.0 1.20.0 stable beta nightly; do\n    run=\"rustup run $TRAVIS_RUST_VERSION\"\n    $run cargo build --verbose\n    $run $PWD/ci/test_full.sh\n" => "# Use rustup to locally run the same suite of tests as .github/workflows/\n# (You should first install/update all of the versions below.)\n\nset -ex\n\nci=$(dirname $0)\nfor version in 1.8.0 1.15.0 1.20.0 1.26.0 1.31.0 stable beta nightly; do\n    rustup run \"$version\" \"$ci/test_full.sh\"\n"
+    file "ci/test_full.sh" changed
+}

@@ -1,0 +1,12 @@
+step "Warn when a parameter name is an invalid identifier or keyword, or when an explicitly named option needs lowercasing. Cover how normalization affects declarations and environment lookup." {
+    file "src/click/core.py" changed
+    file "tests/test_arguments.py" changed
+    file "tests/test_deprecations.py" changed
+    file "tests/test_options.py" changed
+}
+step "Publish the Click 8.6 migration guide for these deprecations and advance the development package version to match." {
+    file "CHANGES.md" changed "## Version 8.5.1\n" => "## Version 8.6.0\n\nUnreleased\n\n- A parameter name that is not a valid Python identifier, or that is a Python\n  keyword, is deprecated and raises `TypeError` in Click 9.0. {pr}`3866`\n- An {class}`Option` name written as a Python identifier is deprecated when it\n  is not already lower-cased. {pr}`3866`\n\n## Version 8.5.1\n"
+    file "docs/upgrade-guides.md" changed
+    file "pyproject.toml" changed "version = \"8.5.1.dev\"\n" => "version = \"8.6.0.dev\"\n"
+    file "uv.lock" changed "version = \"8.5.1.dev0\"\n" => "version = \"8.6.0.dev0\"\n"
+}

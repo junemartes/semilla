@@ -1,0 +1,5 @@
+step "Consolidate the Rust prerequisites in the opening prerequisites page and remove the separate Rust setup page from the book." {
+    file "docs/src/SUMMARY.md" changed
+    file "docs/src/prerequisites/index.md" changed
+    remove file "docs/src/prerequisites/rust.md"
+}

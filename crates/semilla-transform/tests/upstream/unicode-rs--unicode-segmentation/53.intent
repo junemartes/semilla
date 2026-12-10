@@ -1,0 +1,5 @@
+step "Update the dependency example to use unicode-segmentation 1.2.1." {
+    file "src/lib.rs" {
+        text "1.1.0" => "1.2.1"
+    }
+}

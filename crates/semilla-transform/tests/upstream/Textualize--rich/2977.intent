@@ -1,0 +1,7 @@
+step "Render Markdown tables with styled headers and body cells and exercise the rendering against table fixtures." {
+    file "CHANGELOG.md" changed
+    file "poetry.lock" changed
+    file "rich/markdown.py" changed
+    file "tests/test_markdown.py" changed
+    add file "tools/movies.md"
+}

@@ -1,0 +1,16 @@
+step "Handle null allocations before initializing or cloning heap-backed identifiers, including an abort fallback in the backport." {
+    file "src/backport.rs" {
+        add { use std::process; }
+        add { #[derive(Copy, Clone)] }
+        add fn handle_alloc_error
+    }
+    file "src/identifier.rs" {
+        replace { {alloc, dealloc, Layout} } => { {alloc, dealloc, handle_alloc_error, Layout} }
+        in impl { Identifier } { in fn new_unchecked { add { if ptr.is_null() {
+                    handle_alloc_error(layout);
+                } } } }
+        in impl { Clone for Identifier } { in fn clone { add { if clone.is_null() {
+                handle_alloc_error(layout);
+            } } } }
+    }
+}

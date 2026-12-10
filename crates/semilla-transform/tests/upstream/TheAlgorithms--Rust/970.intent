@@ -1,0 +1,8 @@
+step "Test nonnegative inputs for a single set bit, treating zero as true as the regression test expects, and return an error for negative inputs." {
+    file "DIRECTORY.md" changed "    * [Highest Set Bit](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/highest_set_bit.rs)\n    * [N Bits Gray Code](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/n_bits_gray_code.rs)\n" => "    * [Highest Set Bit](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/highest_set_bit.rs)\n    * [Is Power of Two](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/is_power_of_two.rs)\n    * [N Bits Gray Code](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/n_bits_gray_code.rs)\n"
+    add file "src/bit_manipulation/is_power_of_two.rs"
+    file "src/bit_manipulation/mod.rs" {
+        add { mod is_power_of_two; }
+        add { pub use self::is_power_of_two::is_power_of_two; }
+    }
+}

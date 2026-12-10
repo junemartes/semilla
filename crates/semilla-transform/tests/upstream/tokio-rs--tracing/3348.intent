@@ -1,0 +1,7 @@
+step "Treat a zero log-file limit as unlimited so the rolling appender keeps all files." {
+    file "tracing-appender/src/rolling/builder.rs" {
+        doc fn max_log_files
+        replace { max_files: Some(n) } => { max_files: Some(n).filter(|&n| n > 0) }
+        add comment "// Setting `n` to 0 will disable the max files (effectively make it infinite)." before { max_files: Some(n) }
+    }
+}

@@ -1,0 +1,3 @@
+step "Add shared integration-test helpers to track drops and allocation behavior across SmallVec tests." {
+    add file "tests/common/mod.rs"
+}

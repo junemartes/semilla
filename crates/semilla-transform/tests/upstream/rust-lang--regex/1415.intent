@@ -1,0 +1,12 @@
+step "Bound PikeVM capture storage to the NFA's slot count and test that excess caller slots remain untouched in both direct and meta searches." {
+    file "regex-automata/src/nfa/thompson/pikevm.rs" {
+        in impl { PikeVM } { replace fn search_imp }
+    }
+    file "regex-automata/tests/meta/suite.rs" {
+        add fn too_many_slots
+    }
+    file "regex-automata/tests/nfa/thompson/pikevm/regression.rs" {
+        replace fn too_many_slots_normal_pattern
+        add fn too_many_slots_capturing_pattern
+    }
+}

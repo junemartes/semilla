@@ -1,0 +1,7 @@
+step "Build a recursive segment tree with a caller-supplied merge function for point updates and half-open range queries, testing minimum, maximum and sum." {
+    file "src/data_structures/mod.rs" {
+        add { mod segment_tree_recursive; }
+        add { pub use self::segment_tree_recursive::SegmentTree as SegmentTreeRecursive; }
+    }
+    add file "src/data_structures/segment_tree_recursive.rs"
+}

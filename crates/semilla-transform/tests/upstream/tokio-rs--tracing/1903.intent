@@ -1,0 +1,12 @@
+step "Allow callers to ask whether a target and level match the Targets filter without constructing event metadata." {
+    file "tracing-subscriber/src/filter/directive.rs" {
+        replace { tracing_core::Metadata } => { tracing_core::{Level, Metadata} }
+        in impl { DirectiveSet<StaticDirective> } { add fn target_enabled }
+        in impl { DirectiveSet<StaticDirective> } { add fn directives_for_target }
+        in impl { StaticDirective } { add fn cares_about_target }
+    }
+    file "tracing-subscriber/src/filter/targets.rs" {
+        replace { {Interest, Metadata, Subscriber} } => { {Interest, Level, Metadata, Subscriber} }
+        in impl { Targets } { add fn would_enable }
+    }
+}

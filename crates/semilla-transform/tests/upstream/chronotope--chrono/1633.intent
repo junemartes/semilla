@@ -1,0 +1,3 @@
+step "Name NaiveDateTime correctly in the changelog entry for timestamp_millis." {
+    file "CHANGELOG.md" changed "* New `timestamp_millis` method on `DateTime` and `NaiveDateTim` that returns\n" => "* New `timestamp_millis` method on `DateTime` and `NaiveDateTime` that returns\n"
+}

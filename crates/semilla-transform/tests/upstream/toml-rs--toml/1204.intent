@@ -1,0 +1,9 @@
+step "Exercise the corpus's additional unclosed table-array headers and pin the resulting diagnostics in both parser test suites." {
+    file "Cargo.lock" changed
+    file "crates/toml/Cargo.toml" changed
+    add file "crates/toml/tests/snapshots/invalid/table/array-no-close-05.stderr"
+    add file "crates/toml/tests/snapshots/invalid/table/array-no-close-06.stderr"
+    file "crates/toml_edit/Cargo.toml" changed
+    add file "crates/toml_edit/tests/snapshots/invalid/table/array-no-close-05.stderr"
+    add file "crates/toml_edit/tests/snapshots/invalid/table/array-no-close-06.stderr"
+}

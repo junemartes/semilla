@@ -1,0 +1,8 @@
+step "Specify the pylock.toml lockfile format, dependency markers and an example so packaging tools can exchange reproducible environment descriptions." {
+    file "source/conf.py" changed "    \"https://anaconda.org\",\n]\n" => "    \"https://anaconda.org\",\n    \"https://www.cisa.gov/sbom\",\n]\n"
+    file "source/specifications/dependency-specifiers.rst" changed
+    file "source/specifications/index.rst" changed "   section-python-description-formats\n" => "   section-python-description-formats\n   section-reproducible-environments\n"
+    add file "source/specifications/pylock-toml.rst"
+    add file "source/specifications/pylock-toml/pylock.example.toml"
+    add file "source/specifications/section-reproducible-environments.rst"
+}

@@ -1,0 +1,6 @@
+step "Name the crate playground in the documentation test examples so readers can try them directly in the Rust Playground." {
+    file "po/es.po" changed
+    file "po/ja.po" changed
+    file "po/zh.po" changed
+    file "src/testing/doc_testing.md" changed
+}

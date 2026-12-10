@@ -1,0 +1,17 @@
+step "Demonstrate calling libc gethostname from Rust and converting an errno failure to an I/O error in a runnable FFI recipe." {
+    file ".github/dependabot.yml" changed "      - \"/crates/encoding/toml\"\n      - \"/crates/file/memmap\"\n" => "      - \"/crates/encoding/toml\"\n      - \"/crates/ffi/libc\"\n      - \"/crates/file/memmap\"\n"
+    file "Cargo.toml" changed "  \"crates/encoding/*\",\n  \"crates/file/*\",\n" => "  \"crates/encoding/*\",\n  \"crates/ffi/*\",\n  \"crates/file/*\",\n"
+    file "build.rs" {
+        add { "./src/ffi/" }
+    }
+    file "ci/dictionary.txt" changed "eprintln\nErrorKind\n" => "eprintln\nerrno\nErrorKind\n"
+    add file "crates/ffi/libc/Cargo.toml"
+    add file "crates/ffi/libc/src/bin/hostname.rs"
+    file "src/SUMMARY.md" changed "  - [Find an Executable](file/which.md)\n- [Hardware Support](hardware.md)\n" => "  - [Find an Executable](file/which.md)\n- [Foreign Function Interface](ffi.md)\n  - [Calling C](ffi/calling-c.md)\n- [Hardware Support](hardware.md)\n"
+    file "src/development_tools/build_tools.md" changed "See crates.io's [documentation on the matter][build-script-docs] for more information.\n\n" => "See crates.io's [documentation on the matter][build-script-docs] for more information.\nFor calling C libraries that are already installed, through `libc` or `-sys` crates, see\n[Foreign Function Interface](../ffi.md).\n\n"
+    add file "src/ffi.md"
+    add file "src/ffi/calling-c.md"
+    add file "src/ffi/calling-c/libc-errno.md"
+    file "src/intro.md" changed "- [File System](file.md)\n- [Hardware Support](hardware.md)\n" => "- [File System](file.md)\n- [Foreign Function Interface](ffi.md)\n- [Hardware Support](hardware.md)\n"
+    file "src/links.md" changed
+}

@@ -1,0 +1,15 @@
+step "Let users share an I2C or SPI bus through owned Rc handles around a RefCell, with the new alloc feature also enabled by std." {
+    file "embedded-hal-bus/CHANGELOG.md" changed "(Add unreleased changes here)\n" => "- Added the `alloc` feature.\n- Added a new `RcDevice` for I2C and SPI, a reference-counting equivalent to `RefCellDevice`.\n"
+    file "embedded-hal-bus/Cargo.toml" changed "std = []\nasync = [\"dep:embedded-hal-async\"]\ndefmt-03 = [\"dep:defmt-03\", \"embedded-hal/defmt-03\", \"embedded-hal-async?/defmt-03\"]\n" => "std = [\"alloc\"]\nasync = [\"dep:embedded-hal-async\"]\ndefmt-03 = [\"dep:defmt-03\", \"embedded-hal/defmt-03\", \"embedded-hal-async?/defmt-03\"]\n# Enables additional utilities requiring a global allocator.\nalloc = []\n"
+    file "embedded-hal-bus/README.md" changed "- **`defmt-03`**: Derive `defmt::Format` from `defmt` 0.3 for enums and structs.\n\n" => "- **`defmt-03`**: Derive `defmt::Format` from `defmt` 0.3 for enums and structs.\n- **`alloc`**: enable implementations using `alloc` (for instance, `spi::RcDevice`, which makes use of `alloc::rc::Rc`)\n\n"
+    file "embedded-hal-bus/src/i2c/mod.rs" {
+        add mod rc
+        add { pub use rc::*; }
+    }
+    add file "embedded-hal-bus/src/i2c/rc.rs"
+    file "embedded-hal-bus/src/spi/mod.rs" {
+        add mod rc
+        add { pub use rc::*; }
+    }
+    add file "embedded-hal-bus/src/spi/rc.rs"
+}

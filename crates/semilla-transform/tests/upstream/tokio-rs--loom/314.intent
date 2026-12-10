@@ -1,0 +1,8 @@
+step "Raise both the model’s default and the runtime’s maximum thread count from four to five." {
+    file "src/model.rs" {
+        in const DEFAULT_MAX_THREADS { replace { 4 } => { 5 } }
+    }
+    file "src/rt/mod.rs" {
+        in const MAX_THREADS { replace { 4 } => { 5 } }
+    }
+}

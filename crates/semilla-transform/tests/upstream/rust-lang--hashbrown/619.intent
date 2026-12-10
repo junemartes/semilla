@@ -1,0 +1,3 @@
+step "Automate preparing and publishing hashbrown releases with release-plz." {
+    add file ".github/workflows/release-plz.yml"
+}

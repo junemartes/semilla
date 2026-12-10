@@ -1,0 +1,5 @@
+step "Wait for the observable sidebar and navigation states before asserting GUI results." {
+    file "tests/gui/heading-nav-collapsed.goml" changed
+    file "tests/gui/move-between-pages.goml" changed
+    file "tests/gui/sidebar-scroll.goml" changed
+}

@@ -1,0 +1,3 @@
+step "Specify a sparse crate registry index that Cargo can retrieve over HTTP one crate entry at a time." {
+    add file "text/2789-sparse-index.md"
+}

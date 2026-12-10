@@ -1,0 +1,13 @@
+step "Check that splitting a BytesMut beyond capacity panics." {
+    file "tests/test_bytes.rs" {
+        add fn bytes_mut_split_off_oob
+    }
+}
+step "Exercise the writable limit, advancement errors and access to the underlying buffer through Limit." {
+    add file "tests/test_limit.rs"
+}
+step "Check that a reader exposes a mutable reference to the original buffer." {
+    file "tests/test_reader.rs" {
+        add fn get_mut
+    }
+}

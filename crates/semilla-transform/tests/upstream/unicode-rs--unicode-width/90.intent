@@ -1,0 +1,5 @@
+step "Format the variation selectors as code and name the Prepend rule and reference as Grapheme_Cluster_Break." {
+    file "src/lib.rs" {
+        doc file "src/lib.rs"
+    }
+}

@@ -1,0 +1,11 @@
+step "Expect a space between the lifetime binder and fn in the failed ensure diagnostic, matching rustc's expression rendering." {
+    file "tests/test_ensure.rs" {
+        in fn test_as { replace { (
+        test,
+        "Condition failed: `f as for<'a>fn() as usize * 0 != 0` (0 vs 0)", // FIXME
+    ) } => { (
+        test,
+        "Condition failed: `f as for<'a> fn() as usize * 0 != 0` (0 vs 0)",
+    ) } }
+    }
+}

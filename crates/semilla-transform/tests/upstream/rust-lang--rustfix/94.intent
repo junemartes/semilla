@@ -1,0 +1,22 @@
+step "Warn when a file's suggestions fail to apply and continue fixing other files. Add replacement-state debug logging and a CLI regression test." {
+    file "Cargo.toml" changed "failure = \"0.1.1\"\n\n" => "failure = \"0.1.1\"\nlog = \"0.4.1\"\n\n"
+    file "cargo-fix/src/cli.rs" {
+        replace fn log_message
+    }
+    file "cargo-fix/src/diagnostics.rs" {
+        add { ReplaceFailed { file: String, message: String } }
+    }
+    file "cargo-fix/src/main.rs" {
+        replace fn rustfix_crate
+    }
+    add file "cargo-fix/tests/all/broken_lints.rs"
+    file "cargo-fix/tests/all/main.rs" {
+        add mod broken_lints
+    }
+    file "src/lib.rs" {
+        add { extern crate log; }
+    }
+    file "src/replace.rs" {
+        in impl { Data } { replace fn replace_range }
+    }
+}

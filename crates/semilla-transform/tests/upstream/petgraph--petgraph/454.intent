@@ -1,0 +1,5 @@
+step "Publish the project README in Markdown and point Cargo at its new location." {
+    file "Cargo.toml" changed "readme = \"README.rst\"\n" => "readme = \"README.md\"\n"
+    add file "README.md"
+    remove file "README.rst"
+}

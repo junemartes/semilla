@@ -1,0 +1,5 @@
+step "Enable the elliptic-curve minimal-versions job again by requiring a compatible tap version with the bits feature and regenerating the lockfile." {
+    file ".github/workflows/elliptic-curve.yml" changed "    if: false\n" => ""
+    file "Cargo.lock" changed
+    file "elliptic-curve/Cargo.toml" changed
+}

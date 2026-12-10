@@ -1,0 +1,7 @@
+step "Release the registry's local span reference directly on exit so moving an entered span across threads does not send its close through the wrong dispatcher." {
+    file "tracing-subscriber/src/registry/sharded.rs" {
+        in impl { Subscriber for Registry } { in fn exit { replace { dispatcher::get_default } => { self.try_close } } }
+        in impl { Subscriber for Registry } { in fn exit { replace { |dispatch| dispatch.try_close(id.clone()) } => { id.clone() } } }
+    }
+    add file "tracing-subscriber/tests/registry_span_instrument_drop.rs"
+}

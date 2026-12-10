@@ -1,0 +1,8 @@
+step "Produce and invert the Burrows-Wheeler transform for nonempty ASCII strings, returning the original rotation index and rejecting an out-of-range index on inversion." {
+    file "DIRECTORY.md" changed "  * Compression\n    * [Move to Front](https://github.com/TheAlgorithms/Rust/blob/master/src/compression/move_to_front.rs)\n" => "  * Compression\n    * [Burrows-Wheeler Transform](https://github.com/TheAlgorithms/Rust/blob/master/src/compression/burrows_wheeler_transform.rs)\n    * [Move to Front](https://github.com/TheAlgorithms/Rust/blob/master/src/compression/move_to_front.rs)\n"
+    add file "src/compression/burrows_wheeler_transform.rs"
+    file "src/compression/mod.rs" {
+        add { mod burrows_wheeler_transform; }
+        add { pub use self::burrows_wheeler_transform::{all_rotations, bwt_transform, reverse_bwt, BwtResult}; }
+    }
+}

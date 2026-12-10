@@ -1,0 +1,5 @@
+step "Display the platform-specific installation options directly on the website so visitors can choose a command without following a second link." {
+    file "docs/_installer/index.html" changed
+    file "docs/_installer/wasm-pack.js" changed
+    file "docs/public/custom.css" changed
+}

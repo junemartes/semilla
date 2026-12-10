@@ -43,12 +43,12 @@ The [external PR set](../upstream/README.md) tracks its list and reviewed intent
 
 ## The trees are a cache
 
-No tree is data of a set. The runner makes the tree of a commit from the repository of the
-row with `git archive`, and unpacks it with the `tar` program, into a cache folder: the folder
-`HASH` holds the tree of the commit HASH. The runner writes a tree under a temporary name and
-then renames it, so a tree in the cache is complete or absent. The cache folder is a
-temporary folder that the run removes, or a folder that the run names (`--cache DIR` of the
-command `set`): such a folder stays, and a later run uses each tree that it has. A tree of
+The runner uses `git archive` on each pinned tree object and unpacks it with `tar`.
+Archiving the tree object preserves literal `export-subst` placeholders in tracked
+files. By default, the runner removes the temporary trees after the run. With
+`--cache DIR`, it stores each tree in `DIR/tree-v2/HASH` and reuses it on later runs.
+The runner unpacks the archive in a temporary directory, then renames that directory
+so a cache entry is complete or absent. A tree of
 the cache can be removed at each time; the next run makes it again.
 
 A tree has only the files of the commit. A file that a build writes and that the commit does

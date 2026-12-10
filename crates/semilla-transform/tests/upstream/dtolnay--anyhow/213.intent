@@ -1,0 +1,25 @@
+step "Mark three ensure diagnostic expectations whose stringified cast, range pattern, and empty struct pattern have spacing issues." {
+    file "tests/test_ensure.rs" {
+        in fn test_as { replace { (
+        test,
+        "Condition failed: `f as for<'a>fn() as usize * 0 != 0` (0 vs 0)",
+    ) } => { (
+        test,
+        "Condition failed: `f as for<'a>fn() as usize * 0 != 0` (0 vs 0)", // FIXME
+    ) } }
+        in fn test_pat { replace { (
+        test,
+        "Condition failed: `if let -1 ..=1 = 0 { 0 } else { 1 } == 1` (0 vs 1)",
+    ) } => { (
+        test,
+        "Condition failed: `if let -1 ..=1 = 0 { 0 } else { 1 } == 1` (0 vs 1)", // FIXME
+    ) } }
+        in fn test_pat { replace { (
+        test,
+        "Condition failed: `if let P::<u8> {  } = p { 0 } else { 1 } == 1` (0 vs 1)",
+    ) } => { (
+        test,
+        "Condition failed: `if let P::<u8> {  } = p { 0 } else { 1 } == 1` (0 vs 1)", // FIXME
+    ) } }
+    }
+}

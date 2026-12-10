@@ -1,0 +1,3 @@
+step "Express the choice of Unlicense or MIT using Cargo's SPDX license syntax." {
+    file "Cargo.toml" changed key "package.license"
+}

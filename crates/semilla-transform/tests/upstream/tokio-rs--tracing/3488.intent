@@ -1,0 +1,3 @@
+step "Demonstrate independent per-layer filters on a shared tracing registry so different outputs can subscribe to different events." {
+    add file "examples/examples/per-layer-filter.rs"
+}

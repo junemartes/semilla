@@ -1,0 +1,14 @@
+step "Document the standard cfg_select! replacement and maintenance policy in both guides for release 1.0.5." {
+    file "Cargo.toml" changed "version = \"1.0.4\"\n" => "version = \"1.0.5\"\n"
+    file "README.md" changed "\n[Documentation](https://docs.rs/cfg-if)\n" => "\n> [!WARNING]\n> This crate has been \"replaced\" by the [`cfg_select!`] macro, which is stable since Rust 1.95.0 with a slightly different syntax. Barring breakages and security fixes, this crate will no longer be updated.\n\n[`cfg_select!`]: https://doc.rust-lang.org/std/macro.cfg_select.html\n\n[Documentation](https://docs.rs/cfg-if)\n"
+    file "src/lib.rs" {
+        add { //! <div class="warning">
+ }
+        add { //!
+ }
+        add { //! This crate has been "replaced" by the [`cfg_select!`] macro, which is stable since Rust 1.95.0 with a slightly different syntax. Barring breakages and security fixes, this crate will no longer be updated.
+ }
+        add { //! </div>
+ }
+    }
+}

@@ -1,0 +1,8 @@
+step "Wrap help and usage text at word boundaries so a hyphenated option or long argument stays together." {
+    file "CHANGES.md" changed "  keyword arguments like `color`. {issue}`2110` {pr}`3896`\n\n" => "  keyword arguments like `color`. {issue}`2110` {pr}`3896`\n- Help pages no longer break a line within a hyphenated word, like an option\n  name, or within a long word. {issue}`3362` {pr}`3902`\n\n"
+    file "docs/documentation.md" changed
+    file "src/click/_textwrap.py" changed
+    file "src/click/formatting.py" changed
+    file "tests/test_compat.py" changed
+    file "tests/test_formatting.py" changed
+}

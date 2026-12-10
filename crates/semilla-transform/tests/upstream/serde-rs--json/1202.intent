@@ -1,0 +1,6 @@
+step "Simplify the Number constructor examples by using primitive associated constants without importing their standard modules." {
+    file "src/number.rs" {
+        doc fn from_f64
+        doc fn from_i128
+    }
+}

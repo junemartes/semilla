@@ -1,0 +1,4 @@
+step "Show how returning an owned argument inside an error lets a caller recover or retry after a failed send." {
+    file "SUMMARY.md" changed "  - [Temporary mutability](./idioms/temporary-mutability.md)\n\n" => "  - [Temporary mutability](./idioms/temporary-mutability.md)\n  - [Return consumed arg on error](./idioms/return-consumed-arg-on-error.md)\n\n"
+    add file "idioms/return-consumed-arg-on-error.md"
+}

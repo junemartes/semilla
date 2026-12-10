@@ -1,0 +1,11 @@
+step "Install the platform-specific executable without relying on npm binary-install." {
+    file "npm/.gitignore" changed
+    file "npm/binary.js" changed
+    file "npm/install.js" changed
+    file "npm/package.json" changed
+    file "npm/run.js" changed
+    file "npm/yarn.lock" changed
+}
+step "Publish the npm wrapper from the release workflow." {
+    file ".github/workflows/release.yml" changed
+}

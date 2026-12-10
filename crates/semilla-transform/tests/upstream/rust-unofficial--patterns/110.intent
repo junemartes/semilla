@@ -1,0 +1,5 @@
+step "Show how cloning solely to appease the borrow checker can conceal an ownership problem and link to ways of taking or replacing a value." {
+    file "SUMMARY.md" changed "- [Anti-patterns](./anti_patterns/index.md)\n  - [`#[deny(warnings)]`](./anti_patterns/deny-warnings.md)\n" => "- [Anti-patterns](./anti_patterns/index.md)\n  - [Clone to satisfy the borrow checker](./anti_patterns/borrow_clone.md)\n  - [`#[deny(warnings)]`](./anti_patterns/deny-warnings.md)\n"
+    add file "anti_patterns/borrow_clone.md"
+    file "idioms/mem-replace.md" changed "This gets rid of the [Clone to satisfy the borrow checker] antipattern in a\nspecific case.\n\n[Clone to satisfy the borrow checker](TODO: Hinges on PR #23)\n" => "This gets rid of the [Clone to satisfy the borrow checker](../anti_patterns/borrow_clone.md)\nantipattern in a specific case.\n"
+}

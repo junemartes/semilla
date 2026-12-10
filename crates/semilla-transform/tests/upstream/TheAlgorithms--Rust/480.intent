@@ -1,0 +1,7 @@
+step "Compute keyed or unkeyed BLAKE2b with a caller-selected digest length, capping both key and output at 64 bytes." {
+    add file "src/ciphers/blake2b.rs"
+    file "src/ciphers/mod.rs" {
+        add { mod blake2b; }
+        add { pub use self::blake2b::blake2b; }
+    }
+}

@@ -1,0 +1,11 @@
+step "Insert a table at the beginning, middle or end of an array of tables and reject indices past the end." {
+    file "crates/toml_edit/src/array_of_tables.rs" {
+        in impl { ArrayOfTables } { add fn insert }
+    }
+    file "crates/toml_edit/tests/testsuite/edit.rs" {
+        add fn array_of_tables_insert_at_beginning
+        add fn array_of_tables_insert_in_middle
+        add fn array_of_tables_insert_at_end
+        add fn array_of_tables_insert_out_of_bounds
+    }
+}

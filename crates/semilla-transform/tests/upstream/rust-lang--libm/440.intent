@@ -1,0 +1,4 @@
+step "Let Cargo choose its usual codegen-unit count in CI and keep single-unit settings only where needed." {
+    file "Cargo.toml" changed "\n# This is needed for no-panic to correctly detect the lack of panics\n[profile.release]\nlto = \"fat\"\n\n# Release mode with debug assertions\n[profile.release-checked]\ninherits = \"release\"\ndebug-assertions = true\n" => "[profile.release]\n# Options for no-panic to correctly detect the lack of panics\ncodegen-units = 1\nlto = \"fat\"\n\n# Release mode with debug assertions\n[profile.release-checked]\ncodegen-units = 1\ndebug-assertions = true\ninherits = \"release\"\n"
+    file "ci/run.sh" changed
+}

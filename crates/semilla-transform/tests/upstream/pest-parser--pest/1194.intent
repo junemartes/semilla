@@ -1,0 +1,7 @@
+step "Build Pairs directly from rules and byte spans with nested children and optional tags, and reject spans outside the input or between UTF-8 character boundaries." {
+    file "pest/src/iterators/mod.rs" {
+        add { mod pairs_builder; }
+        add { pub use self::pairs_builder::PairsBuilder; }
+    }
+    add file "pest/src/iterators/pairs_builder.rs"
+}

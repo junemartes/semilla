@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "crates/semilla-transform/tests/upstream"
 MANIFEST = CASES / "list.tsv"
-PROPERTIES = {"named=yes", "origins=yes", "nodes=yes", "lines=yes", "view-statements=yes", "map-full=yes"}
+PROPERTIES = {"named=yes", "origins=yes", "nodes=yes", "lines=yes", "view-statements=yes", "view-places=yes", "map-full=yes"}
 
 
 def catalog():

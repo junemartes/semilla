@@ -1,0 +1,24 @@
+step "Show how to load configuration with config, figment and confy and run the examples as workspace crates." {
+    file "Cargo.toml" changed "members = [\"crates/algorithms/*\", \"crates/concurrency/*\", \"crates/development_tools/debugging/tracing\", \"crates/file/*\", \"crates/parsing/*\", \"crates/safety_critical/*\", \"crates/wasm\", \"crates/web\", \"xtask\"]\n" => "members = [\"crates/algorithms/*\", \"crates/concurrency/*\", \"crates/configuration/*\", \"crates/development_tools/debugging/tracing\", \"crates/file/*\", \"crates/parsing/*\", \"crates/safety_critical/*\", \"crates/wasm\", \"crates/web\", \"xtask\"]\n"
+    file "build.rs" {
+        add { "./src/configuration/" }
+    }
+    file "ci/dictionary.txt" changed "Config\nConsoleLogger\n" => "Config\nconfy\nConsoleLogger\n"
+    add file "crates/configuration/config/Cargo.toml"
+    add file "crates/configuration/config/config.toml"
+    add file "crates/configuration/config/src/bin/layered.rs"
+    add file "crates/configuration/config/src/bin/reload.rs"
+    add file "crates/configuration/confy/Cargo.toml"
+    add file "crates/configuration/confy/src/bin/per_user.rs"
+    add file "crates/configuration/figment/App.toml"
+    add file "crates/configuration/figment/Cargo.toml"
+    add file "crates/configuration/figment/src/bin/multi_provider.rs"
+    file "src/SUMMARY.md" changed "  - [Custom Future](concurrency/custom_future.md)\n- [Cryptography](cryptography.md)\n" => "  - [Custom Future](concurrency/custom_future.md)\n- [Configuration](configuration.md)\n  - [Layered Configuration](configuration/config.md)\n  - [Multi-Provider Configuration](configuration/figment.md)\n  - [Per-User Configuration](configuration/confy.md)\n  - [Reload on Change](configuration/reload.md)\n- [Cryptography](cryptography.md)\n"
+    add file "src/configuration.md"
+    add file "src/configuration/config.md"
+    add file "src/configuration/confy.md"
+    add file "src/configuration/figment.md"
+    add file "src/configuration/reload.md"
+    file "src/intro.md" changed "{{#include concurrency.md}}\n\n" => "{{#include concurrency.md}}\n\n{{#include configuration.md}}\n\n"
+    file "src/links.md" changed
+}

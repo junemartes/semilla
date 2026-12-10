@@ -1,0 +1,9 @@
+step "Consume an unrecognized token in the fallback format parser so invalid attribute syntax terminates with the diagnostics in the new UI fixture." {
+    file "impl/src/fmt.rs" {
+        in fn fallback_explicit_named_args {
+            replace { if $condition { $..body } } => { if $condition { $..body } else { input.parse::<TokenTree>()?; } }
+        }
+    }
+    add file "tests/ui/expression-fallback.rs"
+    add file "tests/ui/expression-fallback.stderr"
+}

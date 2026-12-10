@@ -1,0 +1,7 @@
+step "Add a field abstraction and a prime-field implementation for arithmetic modulo a prime." {
+    add file "src/math/field.rs"
+    file "src/math/mod.rs" {
+        add { mod field; }
+        add { pub use self::field::{Field, PrimeField}; }
+    }
+}

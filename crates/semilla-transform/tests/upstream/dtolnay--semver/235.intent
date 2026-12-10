@@ -1,0 +1,22 @@
+step "Fuzz both versions and version requirements by displaying every successful parse, parsing the output, and checking equality." {
+    file "fuzz/parse_version.rs" {
+        replace { {
+        let _ = Version::parse(string);
+    } } => { {
+        if let Ok(v1) = Version::parse(string) {
+            let v2 = Version::parse(&v1.to_string()).unwrap();
+            assert_eq!(v1, v2);
+        }
+    } }
+    }
+    file "fuzz/parse_version_req.rs" {
+        replace { {
+        let _ = VersionReq::parse(string);
+    } } => { {
+        if let Ok(v1) = VersionReq::parse(string) {
+            let v2 = VersionReq::parse(&v1.to_string()).unwrap();
+            assert_eq!(v1, v2);
+        }
+    } }
+    }
+}

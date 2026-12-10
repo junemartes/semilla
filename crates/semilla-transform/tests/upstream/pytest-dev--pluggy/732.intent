@@ -1,0 +1,7 @@
+step "Allow a hook specification to supply defaults for omitted arguments so existing callers need not change when the specification grows." {
+    add file "changelog/170.feature.rst"
+    file "docs/index.rst" changed
+    file "src/pluggy/_hooks.py" changed
+    file "src/pluggy/_manager.py" changed "        notinspec = set(hookimpl.argnames) - set(hook.spec.argnames)\n" => "        notinspec = set(hookimpl.argnames) - (\n            set(hook.spec.argnames) | set(hook.spec.kwargnames)\n        )\n"
+    file "testing/test_invocations.py" changed
+}

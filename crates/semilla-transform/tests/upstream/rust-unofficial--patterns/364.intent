@@ -1,0 +1,5 @@
+step "Replace the lenses chapter with a broader guide to functional optics, using Serde to introduce the roles of iso, lens and prism." {
+    file "src/SUMMARY.md" changed "  - [Lenses and Prisms](./functional/lenses.md)\n" => "  - [Functional Optics](./functional/optics.md)\n"
+    remove file "src/functional/lenses.md"
+    add file "src/functional/optics.md"
+}

@@ -1,0 +1,5 @@
+step "Check for a literal leading dot with a byte string when examining the regular-expression representation." {
+    file "src/regex_helper.rs" {
+        replace { &[b'.'] } => { b"." }
+    }
+}

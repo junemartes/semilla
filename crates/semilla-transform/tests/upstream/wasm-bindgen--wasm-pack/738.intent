@@ -1,0 +1,8 @@
+step "Publish an npm installer that selects the appropriate wasm-pack release binary for the user's platform." {
+    add file "npm/.gitignore"
+    add file "npm/README.md"
+    add file "npm/binary.js"
+    add file "npm/package-lock.json"
+    add file "npm/package.json"
+    add file "npm/run.js"
+}

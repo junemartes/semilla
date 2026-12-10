@@ -1,0 +1,8 @@
+step "Convert finite nonnegative times through seconds, accept unit names without regard to case, round to three decimals, and reject unknown units." {
+    file "DIRECTORY.md" changed "    * [Roman Numerals](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/roman_numerals.rs)\n  * Data Structures\n" => "    * [Roman Numerals](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/roman_numerals.rs)\n    * [Time Units](https://github.com/TheAlgorithms/Rust/blob/master/src/conversions/time_units.rs)\n  * Data Structures\n"
+    file "src/conversions/mod.rs" {
+        add { mod time_units; }
+        add { pub use self::time_units::convert_time; }
+    }
+    add file "src/conversions/time_units.rs"
+}

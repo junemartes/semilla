@@ -1,0 +1,11 @@
+step "Expect the negative range pattern to print without spaces around the inclusive range operator." {
+    file "tests/test_ensure.rs" {
+        in fn test_pat { replace { (
+        test,
+        "Condition failed: `if let -1 ..=1 = 0 { 0 } else { 1 } == 1` (0 vs 1)", // FIXME
+    ) } => { (
+        test,
+        "Condition failed: `if let -1..=1 = 0 { 0 } else { 1 } == 1` (0 vs 1)",
+    ) } }
+    }
+}

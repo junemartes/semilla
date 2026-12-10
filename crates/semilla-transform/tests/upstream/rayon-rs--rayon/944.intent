@@ -1,0 +1,6 @@
+step "Move examples and their development dependencies into rayon-demo to reduce dependency resolution for the core library." {
+    file "Cargo.toml" changed
+    file "ci/compat-Cargo.lock" changed
+    file "examples/README.md" => "rayon-demo/examples/README.md"
+    file "examples/cpu_monitor.rs" => "rayon-demo/examples/cpu_monitor.rs"
+}

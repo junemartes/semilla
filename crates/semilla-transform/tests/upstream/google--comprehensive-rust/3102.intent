@@ -1,0 +1,6 @@
+step "Label the typestate diagrams with Rust generic syntax matching the serializer types in the examples." {
+    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/complete.md" changed
+    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/property.md" changed
+    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/root.md" changed
+    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/struct.md" changed
+}

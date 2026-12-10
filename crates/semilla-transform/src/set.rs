@@ -582,7 +582,7 @@ impl TreeCache {
                 }
             },
             |dir| TreeCache {
-                root: dir.to_path_buf(),
+                root: dir.join("tree-v2"),
                 temporary: false,
             },
         )
@@ -598,7 +598,13 @@ impl TreeCache {
         let part = self.root.join(format!("{hash}.part-{}", std::process::id()));
         let archive = self.root.join(format!("{hash}.part-{}.tar", std::process::id()));
         std::fs::create_dir_all(&part).map_err(|error| format!("{}: {error}", part.display()))?;
-        let output = repository.git().args(["archive", "--format=tar", "-o"]).arg(&archive).arg(hash).output();
+        // A tree object has no commit metadata for Git to substitute into tracked files.
+        let output = repository
+            .git()
+            .args(["archive", "--format=tar", "-o"])
+            .arg(&archive)
+            .arg(format!("{hash}^{{tree}}"))
+            .output();
         TreeCache::program("git archive", output)?;
         let output = Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(&part).output();
         TreeCache::program("tar", output)?;

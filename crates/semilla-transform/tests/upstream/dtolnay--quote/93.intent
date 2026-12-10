@@ -1,0 +1,3 @@
+step "Show how to interpolate a previously quoted token stream, construct identifiers and use qualified type syntax in generated Rust." {
+    file "README.md" changed
+}

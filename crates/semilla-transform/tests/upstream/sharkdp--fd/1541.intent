@@ -1,0 +1,5 @@
+step "Check the MSYSTEM string directly for emptiness when stripping the current directory prefix." {
+    file "src/filesystem.rs" {
+        replace { msystem.as_str().is_empty() } => { msystem.is_empty() }
+    }
+}

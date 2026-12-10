@@ -1,0 +1,3 @@
+step "Direct embedded developers to portable-atomic for emulated atomics built on critical sections." {
+    file "README.md" changed "https://github.com/embassy-rs/atomic-polyfill" => "https://crates.io/crates/portable-atomic"
+}

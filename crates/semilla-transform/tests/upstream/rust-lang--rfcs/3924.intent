@@ -1,0 +1,3 @@
+step "Propose a Cargo hint that lets a package suggest its minimum optimization level to consumers." {
+    add file "text/3924-cargo-hints-min-opt-level.md"
+}

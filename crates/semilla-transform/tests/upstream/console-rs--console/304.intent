@@ -1,0 +1,6 @@
+step "Recognize italic in dotted styles and test it alone and between bold and underlined." {
+    file "src/utils.rs" {
+        add { "italic" => rv.italic(), }
+        add fn test_style_from_dotted_italic
+    }
+}

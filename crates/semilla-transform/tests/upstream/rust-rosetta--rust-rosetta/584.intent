@@ -1,0 +1,9 @@
+step "Add a moving-average example and test for a three-sample window. The constructor accepts only zero, so both panic before calculating an average." {
+    add file "tasks/averages/moving-average/Cargo.toml"
+    add file "tasks/averages/moving-average/src/main.rs"
+}
+
+step "Add the moving-average package to the lockfile and register its path twice in the workspace member list." {
+    file "Cargo.lock" changed " \"x11 2.12.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n[[package]]\n" => " \"x11 2.12.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n[[package]]\nname = \"moving-average\"\nversion = \"0.1.0\"\n\n[[package]]\n"
+    file "Cargo.toml" changed
+}

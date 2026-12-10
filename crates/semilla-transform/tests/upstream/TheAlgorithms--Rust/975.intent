@@ -1,0 +1,8 @@
+step "Return the one-based index of the lowest set bit using either trailing-zero count or logarithms, and reject zero and negative inputs." {
+    file "DIRECTORY.md" changed "    * [Reverse Bits](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/reverse_bits.rs)\n    * [Sum of Two Integers](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/sum_of_two_integers.rs)\n" => "    * [Reverse Bits](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/reverse_bits.rs)\n    * [Rightmost Set Bit](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/rightmost_set_bit.rs)\n    * [Sum of Two Integers](https://github.com/TheAlgorithms/Rust/blob/master/src/bit_manipulation/sum_of_two_integers.rs)\n"
+    file "src/bit_manipulation/mod.rs" {
+        add { mod rightmost_set_bit; }
+        add { pub use self::rightmost_set_bit::{index_of_rightmost_set_bit, index_of_rightmost_set_bit_log}; }
+    }
+    add file "src/bit_manipulation/rightmost_set_bit.rs"
+}

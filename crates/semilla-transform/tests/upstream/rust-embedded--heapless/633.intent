@@ -1,0 +1,6 @@
+step "Copy bytes up to the first NUL or the end of the slice into a fixed-capacity C string and require room for its terminator." {
+    file "CHANGELOG.md" changed "## [Unreleased]\n\n" => "## [Unreleased]\n- Added `from_bytes_truncating_at_nul` to `CString`\n\n"
+    file "src/c_string.rs" {
+        add fn from_bytes_truncating_at_nul
+    }
+}

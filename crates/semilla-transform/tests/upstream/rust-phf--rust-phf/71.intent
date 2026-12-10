@@ -1,0 +1,6 @@
+step "Import the compiler plugin registry from rustc_plugin and link that crate in place of rustc." {
+    file "phf_macros/src/lib.rs" {
+        replace { extern crate rustc; } => { extern crate rustc_plugin; }
+        replace { rustc::plugin::Registry } => { rustc_plugin::Registry }
+    }
+}

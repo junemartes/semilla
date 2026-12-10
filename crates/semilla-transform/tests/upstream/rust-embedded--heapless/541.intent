@@ -1,0 +1,14 @@
+step "Add fallible conversions between fixed-capacity and allocated vectors behind the alloc feature and exercise it in the build matrix." {
+    file ".github/workflows/build.yml" changed
+    file "CHANGELOG.md" changed "- Implemented `PartialEq` and `Eq` for `Deque`.\n- Added `truncate` to `IndexMap`.\n" => "- Implemented `PartialEq` and `Eq` for `Deque`.\n- Added `alloc` feature to enable `alloc`-Vec interoperability.\n- Added `TryFrom<alloc::vec::Vec>` impl for `Vec`.\n- Added `TryFrom<Vec>` impl for `alloc::vec::Vec`.\n- Added `truncate` to `IndexMap`.\n"
+    file "Cargo.toml" changed
+    file "src/lib.rs" {
+        add { extern crate alloc; }
+    }
+    file "src/vec/mod.rs" {
+        add { impl<T, const N: usize> TryFrom<alloc::vec::Vec<T>> for Vec<T, N> … }
+        add { impl<T, const N: usize> TryFrom<Vec<T, N>> for alloc::vec::Vec<T> … }
+        add fn heapless_to_alloc
+        add fn alloc_to_heapless
+    }
+}

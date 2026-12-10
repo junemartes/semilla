@@ -1,0 +1,5 @@
+step "Make crates.io publication resumable by checking each crate version before publishing it through a separately invocable workflow." {
+    file ".github/workflows/deploy.yml" changed
+    add file ".github/workflows/publish-crates-io.yml"
+    add file "ci/publish-crates-io.sh"
+}

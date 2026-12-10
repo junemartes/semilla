@@ -36,6 +36,33 @@ impl Source {
         let outer = |at: &usize| toks[*at].class == Class::Doc && !toks[*at].text.starts_with("//!") && !toks[*at].text.starts_with("/*!");
         self.head_elems(range).into_iter().map(|(at, _)| at).filter(outer).collect()
     }
+
+    /// File-level doc comments and inner attributes in source order. The attributes anchor
+    /// the doc comments on either side while other statements own changes to the attributes.
+    fn file_docs(&self) -> Vec<usize> {
+        let next = |&(_, at): &(usize, usize)| {
+            let tok = self.tokens.toks.get(at)?;
+            if tok.class == Class::Doc && (tok.text.starts_with("//!") || tok.text.starts_with("/*!")) {
+                Some((at, at + 1))
+            } else {
+                self.inner_attr_end(at).map(|end| (at, end))
+            }
+        };
+        std::iter::successors(Some((0, 0)), next).skip(1).map(|(at, _)| at).collect()
+    }
+
+    fn inner_attr_end(&self, at: usize) -> Option<usize> {
+        let head = self.tokens.toks.get(at..at + 3)?;
+        (head[0].text == "#" && head[1].text == "!" && head[2].text == "[").then(|| self.tokens.tree_end[at + 2])
+    }
+
+    /// The first byte after the doc or attribute and its line ending, up to the next token.
+    fn after_doc(&self, at: usize) -> usize {
+        let hi = self.inner_attr_end(at).unwrap_or(at + 1);
+        let end = self.tokens.toks[hi - 1].end;
+        let next = self.tokens.bytes(hi, hi).0;
+        self.tokens.text[end..next].find('\n').map_or(next, |k| end + k + 1)
+    }
 }
 
 impl Eval<'_> {
@@ -143,15 +170,9 @@ impl Eval<'_> {
     fn file_doc(&self, id: usize, name: &ScopeName) -> Result<Done, String> {
         let place = self.file_place(&name.name).ok_or_else(|| format!("no old Rust file \"{}\"", name.name))?;
         let new = self.new_src(&place).ok_or("the new tree has no such file")?;
-        let inner = |src: &Source| -> Vec<usize> {
-            let toks = &src.tokens.toks;
-            (0..toks.len())
-                .take_while(|at| toks[*at].class == Class::Doc && toks[*at].text.starts_with("//!"))
-                .collect()
-        };
         let lines = DocLines {
-            old: inner(self.old_src(&place)),
-            new: inner(new),
+            old: self.old_src(&place).file_docs(),
+            new: new.file_docs(),
             first: 0,
             site: 0,
         };
@@ -164,34 +185,24 @@ impl Eval<'_> {
     fn doc_edits(&self, id: usize, (item, new): (&Place, &Source), lines: &DocLines, name: &ScopeName) -> Result<Done, String> {
         let old = self.old_src(item);
         let (od, nd) = (&lines.old, &lines.new);
-        let text = |src: &Source, i: usize| src.tokens.toks[i].text.trim_end().to_string();
-        let old_lines: Vec<String> = od.iter().map(|i| text(old, *i)).collect();
-        let new_lines: Vec<String> = nd.iter().map(|i| text(new, *i)).collect();
-        if old_lines == new_lines {
-            return Err(format!("the doc lines of {} `{}` do not change", name.kind, name.name.trim()));
-        }
-        let kept = Lcs {
-            k: old_lines.len(),
-            m: new_lines.len(),
-        }
-        .run(|a, b| old_lines[a] == new_lines[b]);
-        let line_end = |i: usize| {
-            old.tokens.text[old.tokens.toks[i].end..]
-                .find('\n')
-                .map_or(old.tokens.text.len(), |k| old.tokens.toks[i].end + k + 1)
-        };
+        let kept = lines.pairs(old, new);
         let cuts = (0..od.len())
-            .filter(|a| !kept.iter().any(|(k, _)| k == a))
-            .map(|a| Eval::cut(item, (old.tokens.toks[od[a]].start, line_end(od[a])), id));
+            .filter(|a| old.tokens.toks[od[*a]].class == Class::Doc && !kept.iter().any(|(k, _)| k == a))
+            .map(|a| Eval::cut(item, (old.tokens.toks[od[a]].start, old.after_doc(od[a])), id));
         let point = |b: usize| {
             let before = kept.iter().rev().find(|(_, k)| *k < b);
-            before.map_or(lines.first, |(a, _)| line_end(od[*a]))
+            before.map_or(lines.first, |(a, _)| old.after_doc(od[*a]))
         };
-        let adds = (0..nd.len()).filter(|b| !kept.iter().any(|(_, k)| k == b)).map(|b| {
-            let parts = vec![Part::Text(format!("{}\n", new_lines[b]))];
-            Eval::insert(item, point(b), (parts, Some(Edit::node_order(nd[b])), None), id)
-        });
-        let edits = cuts.chain(adds).collect();
+        let adds = (0..nd.len())
+            .filter(|b| new.tokens.toks[nd[*b]].class == Class::Doc && !kept.iter().any(|(_, k)| k == b))
+            .map(|b| {
+                let parts = vec![Part::Text(format!("{}\n", new.tokens.toks[nd[b]].text.trim_end()))];
+                Eval::insert(item, point(b), (parts, Some(Edit::node_order(nd[b])), None), id)
+            });
+        let edits: Vec<_> = cuts.chain(adds).collect();
+        if edits.is_empty() {
+            return Err(format!("the doc lines of {} `{}` do not change", name.kind, name.name.trim()));
+        }
         Ok((edits, vec![self.site_line(item, Side::Old, lines.site)]))
     }
 }
@@ -203,4 +214,45 @@ struct DocLines {
     new: Vec<usize>,
     first: usize,
     site: usize,
+}
+
+impl DocLines {
+    /// An inner attribute separates the documentation before it from the documentation after
+    /// it. Matching attributes by name keeps this boundary when their argument changes.
+    fn pairs(&self, old: &Source, new: &Source) -> Vec<(usize, usize)> {
+        let attrs = |src: &Source, lines: &[usize]| {
+            lines
+                .iter()
+                .enumerate()
+                .filter(|(_, at)| src.inner_attr_end(**at).is_some())
+                .map(|(i, at)| (i, *at))
+                .collect::<Vec<_>>()
+        };
+        let left = attrs(old, &self.old);
+        let right = attrs(new, &self.new);
+        let anchors = Lcs {
+            k: left.len(),
+            m: right.len(),
+        }
+        .run(|a, b| old.tokens.toks[left[a].1 + 3].text == new.tokens.toks[right[b].1 + 3].text);
+        let mut pairs = Vec::new();
+        let mut start = (0, 0);
+        let ends = anchors.into_iter().map(|(a, b)| (left[a].0, right[b].0));
+        for (a, b) in ends.chain(std::iter::once((self.old.len(), self.new.len()))) {
+            let run = Lcs {
+                k: a - start.0,
+                m: b - start.1,
+            }
+            .run(|i, j| {
+                let x = &old.tokens.toks[self.old[start.0 + i]];
+                let y = &new.tokens.toks[self.new[start.1 + j]];
+                x.class == Class::Doc && x.text.trim_end() == y.text.trim_end()
+            });
+            pairs.extend(run.into_iter().map(|(i, j)| (start.0 + i, start.1 + j)));
+            pairs.push((a, b));
+            start = (a + 1, b + 1);
+        }
+        pairs.pop();
+        pairs
+    }
 }

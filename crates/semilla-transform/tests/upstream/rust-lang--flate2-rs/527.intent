@@ -1,0 +1,8 @@
+step "Check that gzip encoders write the expected data checksum and that decoders reject a corrupted checksum." {
+    file "src/gz/mod.rs" {
+        add fn gzip_encoder_matches_rfc1952
+        add fn gzip_corrupted_crc
+        add fn read_decoder_detects_corrupted_crc
+        add fn write_decoder_detects_corrupted_crc
+    }
+}

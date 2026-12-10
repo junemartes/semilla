@@ -1,0 +1,5 @@
+step "Stop asking the smoke test compiler to warn about the removed unused_tuple_struct_fields lint." {
+    file "tests/smoke-test/src/main.rs" {
+        remove { unused_tuple_struct_fields, }
+    }
+}

@@ -1,0 +1,9 @@
+step "Let a heapless Vec receive bytes through the optional embedded-io Write trait and exercise the feature in CI." {
+    file ".github/workflows/build.yml" changed
+    file "CHANGELOG.md" changed "- Added `String::insert` and `String::insert_str`.\n\n### Changed\n\n" => "- Added `String::insert` and `String::insert_str`.\n\n### Added\n\n- Added optional `embedded_io::Write` impl for `Vec`.\n\n### Changed\n\n"
+    file "Cargo.toml" changed
+    add file "src/embedded_io.rs"
+    file "src/lib.rs" {
+        add mod embedded_io
+    }
+}

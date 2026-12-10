@@ -1,0 +1,8 @@
+step "Add Base85 encoding and decoding with partial-block handling and test text round trips, while the encoder emits no digits for a four-byte all-zero block." {
+    file "DIRECTORY.md" changed "    * [Base64](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/base64.rs)\n    * [Blake2B](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/blake2b.rs)\n" => "    * [Base64](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/base64.rs)\n    * [Base85](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/base85.rs)\n    * [Blake2B](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/blake2b.rs)\n"
+    add file "src/ciphers/base85.rs"
+    file "src/ciphers/mod.rs" {
+        add { mod base85; }
+        add { pub use self::base85::{base85_decode, base85_encode}; }
+    }
+}

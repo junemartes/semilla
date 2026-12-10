@@ -1,0 +1,5 @@
+step "Compare filtering and precalculation for drawing random points in a circular band." {
+    file "Cargo.toml" changed "    \"tasks/concurrent-computing\",\n\n" => "    \"tasks/concurrent-computing\",\n    \n    # https://rosettacode.org/wiki/Constrained_random_points_on_a_circle\n    \"tasks/constrained-random-points-on-a-circle\",\n\n"
+    add file "tasks/constrained-random-points-on-a-circle/Cargo.toml"
+    add file "tasks/constrained-random-points-on-a-circle/src/main.rs"
+}

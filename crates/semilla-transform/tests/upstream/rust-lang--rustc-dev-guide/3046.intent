@@ -1,0 +1,4 @@
+step "Explain how to express binder constraints in the compiler test DSL and how to register obligations to prove." {
+    file "src/SUMMARY.md" changed "    - [Instantiating binders](./ty-module/instantiating-binders.md)\n- [Early vs Late bound parameters](./early-late-parameters.md)\n" => "    - [Instantiating binders](./ty-module/instantiating-binders.md)\n    - [Assumptions on binders test DSL](./ty-module/binder-test-dsl.md)\n- [Early vs Late bound parameters](./early-late-parameters.md)\n"
+    add file "src/ty-module/binder-test-dsl.md"
+}

@@ -1,0 +1,6 @@
+step "Require exactly one value when decoding Access-Control-Allow-Origin by using the iterator extension." {
+    file "src/common/access_control_allow_origin.rs" {
+        replace { ::util::TryFromValues } => { ::util::{IterExt, TryFromValues} }
+        replace { next() } => { just_one() }
+    }
+}

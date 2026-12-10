@@ -1,0 +1,4 @@
+step "Gate crates.io publication on the publish environment and update the release instructions to describe that approval step." {
+    file ".github/workflows/release.yml" changed
+    file "RELEASE_CHECKLIST.md" changed
+}

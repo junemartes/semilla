@@ -1,0 +1,3 @@
+step "Clarify that users rarely need to call the packed search module directly because the main searcher uses it as a prefilter." {
+    file "src/packed/mod.rs" { text "module directory" => "module directly" }
+}

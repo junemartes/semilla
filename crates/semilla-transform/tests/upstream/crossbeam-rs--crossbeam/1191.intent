@@ -1,0 +1,17 @@
+step "Use exclusive access to push and pop from array and segmented queues while preserving each queue's capacity and empty-queue behavior." {
+    file "crossbeam-queue/src/array_queue.rs" {
+        in impl { ArrayQueue<T> } { add fn push_mut }
+        in impl { ArrayQueue<T> } { add fn pop_mut }
+    }
+    file "crossbeam-queue/src/seg_queue.rs" {
+        in impl { Block<T> } { add fn destroy_mut }
+        in impl { SegQueue<T> } { add fn push_mut }
+        in impl { SegQueue<T> } { add fn pop_mut }
+    }
+    file "crossbeam-queue/tests/array_queue.rs" {
+        add fn exclusive_reference
+    }
+    file "crossbeam-queue/tests/seg_queue.rs" {
+        add fn exclusive_reference
+    }
+}

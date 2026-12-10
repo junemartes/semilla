@@ -1,0 +1,51 @@
+step "Exercise immutable and mutable map slices, covering indexed access, range bounds and splitting at either end." {
+    file "src/map/slice.rs" {
+        in mod tests { add fn slice_new }
+        in mod tests { add fn slice_new_mut }
+        in mod tests { add fn slice_get_index_mut }
+        in mod tests { add fn slice_split_first }
+        in mod tests { add fn slice_split_first_mut }
+        in mod tests { add fn slice_split_last }
+        in mod tests { add fn slice_split_last_mut }
+        in mod tests { add fn slice_get_range }
+    }
+}
+step "Cover map removal, sorting, mutable index and range access, boxed slices and insertion bounds." {
+    file "src/map/tests.rs" {
+        add fn get_index_mut2
+        add fn shift_shift_remove_index
+        add fn shift_remove_entry
+        add fn shift_remove_full
+        add fn sorted_unstable_by
+        add fn into_boxed_slice
+        add fn last_mut
+        add fn insert_before_oob
+        add fn clear
+        add fn get_range
+        add fn get_range_mut
+        add fn shift_insert_oob
+    }
+}
+step "Exercise ordered set access, sorting, removal, draining and binary search." {
+    file "src/set/tests.rs" {
+        add fn take
+        add fn swap_take
+        add fn sort_unstable
+        add fn try_reserve_exact
+        add fn shift_remove_full
+        add fn shift_remove_index
+        add fn sort_unstable_by
+        add fn sort_by
+        add fn drain
+        add fn split_off
+        add fn retain
+        add fn first
+        add fn sort_by_cached_key
+        add fn insert_sorted
+        add fn binary_search
+        add fn sorted_unstable_by
+        add fn last
+        add fn get_range
+        add fn shift_take
+    }
+}

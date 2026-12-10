@@ -1,0 +1,4 @@
+step "Read rectangular CSV input, append a sum to each numeric row, and report malformed input." {
+    file "Cargo.toml" changed "[[bin]]\n# http://rosettacode.org/wiki/Currying\n" => "[[bin]]\n# http://rosettacode.org/wiki/CSV_data_manipulation\nname = \"csv_data_manipulation\"\npath = \"src/csv_data_manipulation.rs\"\n\n[[bin]]\n# http://rosettacode.org/wiki/Currying\n"
+    add file "src/csv_data_manipulation.rs"
+}

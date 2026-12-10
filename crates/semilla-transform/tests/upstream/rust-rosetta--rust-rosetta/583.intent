@@ -1,0 +1,7 @@
+step "Parse the sample configuration file into typed variables and print the configuration values." {
+    file "Cargo.lock" changed "name = \"read-a-specific-line-from-a-file\"\nversion = \"0.1.0\"\n" => "name = \"read-a-specific-line-from-a-file\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"read-config-file\"\nversion = \"0.1.0\"\n"
+    file "Cargo.toml" changed "\n    # http://rosettacode.org/wiki/Read_a_file_line_by_line\n" => "\n    # http://rosettacode.org/wiki/Read_a_configuration_file\n    \"tasks/read-a-configuration-file\",\n\n    # http://rosettacode.org/wiki/Read_a_file_line_by_line\n"
+    add file "tasks/read-a-configuration-file/Cargo.toml"
+    add file "tasks/read-a-configuration-file/src/main.rs"
+    add file "tasks/read-a-configuration-file/test.conf"
+}

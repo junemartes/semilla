@@ -1,0 +1,6 @@
+step "Expose an adapter that lets callers traverse incoming and outgoing edges of a graph as undirected edges." {
+    file "src/visit/mod.rs" {
+        add { mod undirected_adaptor; }
+    }
+    add file "src/visit/undirected_adaptor.rs"
+}

@@ -1,0 +1,3 @@
+step "Test allocation layouts, failed allocations, allocator ownership and capacity changes across inline and spilled SmallVec storage." {
+    add file "tests/allocator.rs"
+}

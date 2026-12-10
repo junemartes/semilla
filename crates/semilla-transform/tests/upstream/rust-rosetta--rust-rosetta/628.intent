@@ -1,0 +1,6 @@
+step "Enumerate Cartesian products in input order and return an empty result for no lists or for any empty input list." {
+    file "Cargo.lock" changed "name = \"carmichael-3-strong-pseudoprimes\"\nversion = \"0.1.0\"\n" => "name = \"carmichael-3-strong-pseudoprimes\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"cartesian-product-of-two-or-more-lists\"\nversion = \"0.1.0\"\n"
+    file "Cargo.toml" changed "\n    # http://rosettacode.org/wiki/Case-sensitivity_of_identifiers\n" => "\n    # http://rosettacode.org/wiki/Cartesian_product_of_two_or_more_lists\n    \"tasks/cartesian-product-of-two-or-more-lists\",\n\n    # http://rosettacode.org/wiki/Case-sensitivity_of_identifiers\n"
+    add file "tasks/cartesian-product-of-two-or-more-lists/Cargo.toml"
+    add file "tasks/cartesian-product-of-two-or-more-lists/src/main.rs"
+}

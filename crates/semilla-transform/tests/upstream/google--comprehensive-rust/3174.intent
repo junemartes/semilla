@@ -1,0 +1,4 @@
+step "Check deleted slides against the redirect table in CI so links to removed source pages continue to resolve." {
+    add file ".github/workflows/check-redirects.py"
+    add file ".github/workflows/check-redirects.yml"
+}

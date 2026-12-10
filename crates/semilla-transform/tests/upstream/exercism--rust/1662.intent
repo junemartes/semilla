@@ -1,0 +1,11 @@
+step "Add the kindergarten garden exercise with a reference implementation and tests mapping students to their plants." {
+    file "config.json" changed "        \"status\": \"deprecated\"\n      }\n" => "        \"status\": \"deprecated\"\n      },\n      {\n        \"slug\": \"kindergarten-garden\",\n        \"name\": \"Kindergarten Garden\",\n        \"uuid\": \"c27e4878-28a4-4637-bde2-2af681a7ff0d\",\n        \"practices\": [],\n        \"prerequisites\": [],\n        \"difficulty\": 1\n      }\n"
+    add file "exercises/practice/kindergarten-garden/.docs/instructions.md"
+    add file "exercises/practice/kindergarten-garden/.gitignore"
+    add file "exercises/practice/kindergarten-garden/.meta/config.json"
+    add file "exercises/practice/kindergarten-garden/.meta/example.rs"
+    add file "exercises/practice/kindergarten-garden/.meta/tests.toml"
+    add file "exercises/practice/kindergarten-garden/Cargo.toml"
+    add file "exercises/practice/kindergarten-garden/src/lib.rs"
+    add file "exercises/practice/kindergarten-garden/tests/kindergarten-garden.rs"
+}

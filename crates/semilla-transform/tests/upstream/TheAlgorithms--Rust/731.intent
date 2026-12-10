@@ -1,0 +1,7 @@
+step "Search a square adjacency matrix from the chosen start, returning a closed Hamiltonian cycle, None when no cycle exists, or an error for invalid input." {
+    add file "src/backtracking/hamiltonian_cycle.rs"
+    file "src/backtracking/mod.rs" {
+        add { mod hamiltonian_cycle; }
+        add { pub use hamiltonian_cycle::find_hamiltonian_cycle; }
+    }
+}

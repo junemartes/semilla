@@ -1,0 +1,25 @@
+step "Render a searchable list of crates using Axum, Leptos routes and an asynchronously loaded data file." {
+    add file "crates/web_leptos/Cargo.toml"
+    add file "crates/web_leptos/data/crates.txt"
+    add file "crates/web_leptos/src/main.rs"
+}
+step "Filter the same crates as the visitor types by connecting a hydrated input to a Leptos server function." {
+    add file "crates/web_leptos_hydrate/Cargo.toml"
+    add file "crates/web_leptos_hydrate/data/crates.txt"
+    add file "crates/web_leptos_hydrate/src/lib.rs"
+    add file "crates/web_leptos_hydrate/src/main.rs"
+}
+step "Publish both web recipes in the book and configure their independently compiled examples." {
+    file "Cargo.toml" changed "members = [\"crates/algorithms/*\", \"crates/concurrency/*\", \"crates/development_tools/debugging/tracing\", \"crates/safety_critical/*\", \"crates/web\", \"xtask\"]\n\n" => "members = [\"crates/algorithms/*\", \"crates/concurrency/*\", \"crates/development_tools/debugging/tracing\", \"crates/safety_critical/*\", \"crates/web\", \"xtask\"]\nexclude = [\"crates/web_leptos\", \"crates/web_leptos_hydrate\"]\n\n"
+    file "build.rs" {
+        add { "./src/web/leptos.md" }
+    }
+    file "ci/dictionary.txt" changed
+    file "src/SUMMARY.md" changed "    - [Web Authentication](web/clients/authentication.md)\n" => "    - [Web Authentication](web/clients/authentication.md)\n  - [Full Stack Web](web/leptos.md)\n"
+    file "src/links.md" changed
+    file "src/web.md" changed
+    add file "src/web/leptos.md"
+}
+step "Carry the pull request template checklist into the contributor instructions." {
+    file "CLAUDE.md" changed
+}

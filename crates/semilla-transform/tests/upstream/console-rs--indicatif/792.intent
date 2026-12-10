@@ -1,0 +1,6 @@
+step "Compute the rounded duration in the chosen unit with Duration’s floating-point division method." {
+    file "src/format.rs" {
+        replace { (self.0.as_secs_f64() / unit.as_secs_f64()) } => { self.0.div_duration_f64(unit) }
+        comment "FIXME when" => ""
+    }
+}

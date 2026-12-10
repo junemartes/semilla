@@ -1,0 +1,10 @@
+step "Detect formatting of self that would recurse through a derived Display implementation and cover the case with a compile-fail test." {
+    file "impl/src/fmt.rs" {
+        in impl { Display<'_> } { replace fn expand_shorthand }
+    }
+    file "impl/src/unraw.rs" {
+        add { impl PartialEq<str> for MemberUnraw … }
+    }
+    add file "tests/ui/unconditional-recursion.rs"
+    add file "tests/ui/unconditional-recursion.stderr"
+}

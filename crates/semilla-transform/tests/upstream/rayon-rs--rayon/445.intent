@@ -1,0 +1,21 @@
+step "Alternate elements from two indexed parallel iterators and stop as soon as the next required input is exhausted." {
+    file "src/iter/interleave.rs" {
+        in impl { IndexedParallelIterator for Interleave<I, J> } { in fn len { replace { self.i.len() + self.j.len() } => { self.i
+            .len()
+            .checked_add(self.j.len())
+            .expect("overflow") } } }
+    }
+    add file "src/iter/interleave_shortest.rs"
+    file "src/iter/mod.rs" {
+        add mod interleave_shortest
+        add { pub use self::interleave_shortest::InterleaveShortest; }
+        in trait IndexedParallelIterator { add fn interleave_shortest }
+    }
+    file "src/iter/test.rs" {
+        add fn check_interleave_shortest
+    }
+    file "tests/compile-fail/must_use.rs" {
+        in fn main { add { v.par_iter().interleave(&v); } }
+        in fn main { add { v.par_iter().interleave_shortest(&v); } }
+    }
+}

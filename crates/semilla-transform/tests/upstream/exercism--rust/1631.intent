@@ -1,0 +1,8 @@
+step "Document different sieve implementations for enumerating primes and compare their iteration strategies." {
+    add file "exercises/practice/sieve/.approaches/config.json"
+    add file "exercises/practice/sieve/.approaches/for-in-ranges-with-filter/content.md"
+    add file "exercises/practice/sieve/.approaches/for-in-ranges-with-filter/snippet.txt"
+    add file "exercises/practice/sieve/.approaches/introduction.md"
+    add file "exercises/practice/sieve/.approaches/ranges-and-filtermap/content.md"
+    add file "exercises/practice/sieve/.approaches/ranges-and-filtermap/snippet.txt"
+}

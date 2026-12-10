@@ -1,0 +1,10 @@
+step "Construct a boxed RawValue without reparsing in release builds and use debug assertions to check JSON validity and surrounding whitespace." {
+    file "src/raw.rs" {
+        in impl { RawValue } { add fn from_string_unchecked }
+    }
+    file "tests/test.rs" {
+        add fn test_raw_value_from_string_unchecked
+        add fn test_raw_value_from_string_unchecked_debug_asserts_whitespace
+        add fn test_raw_value_from_string_unchecked_debug_asserts_well_formed
+    }
+}

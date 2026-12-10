@@ -1,0 +1,23 @@
+step "Implement parsers with nom, winnow and pest and connect the runnable examples to the book's parsing guide." {
+    file "Cargo.toml" changed "members = [\"crates/algorithms/*\", \"crates/concurrency/*\", \"crates/development_tools/debugging/tracing\", \"crates/safety_critical/*\", \"crates/wasm\", \"crates/web\", \"xtask\"]\n" => "members = [\"crates/algorithms/*\", \"crates/concurrency/*\", \"crates/development_tools/debugging/tracing\", \"crates/parsing/*\", \"crates/safety_critical/*\", \"crates/wasm\", \"crates/web\", \"xtask\"]\n"
+    file "build.rs" {
+        add { "./src/parsing/" }
+    }
+    add file "crates/parsing/nom/Cargo.toml"
+    add file "crates/parsing/nom/src/bin/hex_color.rs"
+    add file "crates/parsing/nom/src/bin/log_line.rs"
+    add file "crates/parsing/pest/Cargo.toml"
+    add file "crates/parsing/pest/src/bin/pest.rs"
+    add file "crates/parsing/pest/src/csv.pest"
+    add file "crates/parsing/winnow/Cargo.toml"
+    add file "crates/parsing/winnow/src/bin/winnow.rs"
+    file "src/SUMMARY.md" changed "  - [External Command](os/external.md)\n- [Science](science.md)\n" => "  - [External Command](os/external.md)\n- [Parsing](parsing.md)\n  - [Parsing content from string](parsing/nom.md)\n  - [Parse an unstructured string into key value pairs](parsing/winnow.md)\n  - [Read CSV data with a parsing expression grammar](parsing/pest.md)\n- [Science](science.md)\n"
+    file "src/intro.md" changed "\n{{#include science.md}}\n" => "\n{{#include parsing.md}}\n\n{{#include science.md}}\n"
+    file "src/links.md" changed
+    add file "src/parsing.md"
+    add file "src/parsing/nom.md"
+    add file "src/parsing/nom/hex_color.md"
+    add file "src/parsing/nom/log_line.md"
+    add file "src/parsing/pest.md"
+    add file "src/parsing/winnow.md"
+}

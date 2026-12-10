@@ -1,0 +1,5 @@
+step "Correct the agreement of the sentence describing year zero in the ISO calendar." {
+    file "src/naive/date/mod.rs" {
+        text "ISO 8601 calendars has" => "ISO 8601 calendars have"
+    }
+}

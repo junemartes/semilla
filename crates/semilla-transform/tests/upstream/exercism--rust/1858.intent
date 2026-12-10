@@ -1,0 +1,8 @@
+step "Compare generating multiples from their factors with scanning candidates when calculating their sum." {
+    add file "exercises/practice/sum-of-multiples/.approaches/config.json"
+    add file "exercises/practice/sum-of-multiples/.approaches/from-factors/content.md"
+    add file "exercises/practice/sum-of-multiples/.approaches/from-factors/snippet.txt"
+    add file "exercises/practice/sum-of-multiples/.approaches/from-range/content.md"
+    add file "exercises/practice/sum-of-multiples/.approaches/from-range/snippet.txt"
+    add file "exercises/practice/sum-of-multiples/.approaches/introduction.md"
+}

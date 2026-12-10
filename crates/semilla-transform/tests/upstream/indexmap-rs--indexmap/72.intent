@@ -1,0 +1,10 @@
+step "Insert a value into IndexSet while returning its index and whether it was newly inserted." {
+    file "src/map.rs" {
+        in impl { IndexMap<K, V, S> } { add fn insert_full }
+        in mod tests { add fn insert_full }
+    }
+    file "src/set.rs" {
+        in impl { IndexSet<T, S> } { add fn insert_full }
+        in mod tests { add fn insert_full }
+    }
+}

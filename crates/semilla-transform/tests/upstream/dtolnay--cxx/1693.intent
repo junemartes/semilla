@@ -1,0 +1,5 @@
+step "Update the Bazel module graph for Bazel 9, import the Xcode rules from apple_support, and select Xcode and the macOS SDK at version 26.2 for CI." {
+    file "MODULE.bazel" changed "bazel_dep(name = \"bazel_features\", version = \"1.32.0\")\nbazel_dep(name = \"bazel_skylib\", version = \"1.8.2\")\nbazel_dep(name = \"platforms\", version = \"1.0.0\")\nbazel_dep(name = \"rules_cc\", version = \"0.2.8\")\n" => "bazel_dep(name = \"apple_support\", version = \"2.1.0\")\nbazel_dep(name = \"bazel_features\", version = \"1.33.0\")\nbazel_dep(name = \"bazel_skylib\", version = \"1.8.2\")\nbazel_dep(name = \"platforms\", version = \"1.0.0\")\nbazel_dep(name = \"rules_cc\", version = \"0.2.14\")\n"
+    file "MODULE.bazel.lock" changed
+    file "tools/bazel/BUILD.bazel" changed
+}

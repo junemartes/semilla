@@ -1,0 +1,7 @@
+step "Reuse downloaded integration source archives across test jobs while retaining a download fallback for local runs." {
+    file ".github/workflows/reusable-pytest.yml" changed
+    file "pyproject.toml" changed
+    file "tests/constraints.txt" changed "importlib-metadata==4.6\n" => "filelock==3.20.1\nimportlib-metadata==4.6\n"
+    add file "tests/integration_sources.py"
+    file "tests/test_integration.py" changed
+}

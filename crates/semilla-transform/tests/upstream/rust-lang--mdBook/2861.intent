@@ -1,0 +1,5 @@
+step "Automate a monthly update of direct and transitive Cargo dependencies and submit the changes for review." {
+    add file ".github/workflows/update-dependencies.yml"
+    add file "ci/update-dependencies.sh"
+    file "triagebot.toml" changed "[shortcut]\n\n" => "[shortcut]\n\n# Closes/reopens PRs created by the GitHub Actions bot so that checks will run.\n[bot-pull-requests]\n\n"
+}

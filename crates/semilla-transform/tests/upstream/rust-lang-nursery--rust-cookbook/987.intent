@@ -1,0 +1,15 @@
+step "Detect CPU features and dispatch array addition to AVX2, NEON or a scalar loop, then test equivalence and unequal input lengths." {
+    file ".github/dependabot.yml" changed "      - \"/crates/file/which\"\n      - \"/crates/multimedia/audio\"\n" => "      - \"/crates/file/which\"\n      - \"/crates/hardware/simd\"\n      - \"/crates/multimedia/audio\"\n"
+    file "Cargo.toml" changed "  \"crates/file/*\",\n  \"crates/multimedia/*\",\n" => "  \"crates/file/*\",\n  \"crates/hardware/*\",\n  \"crates/multimedia/*\",\n"
+    file "build.rs" {
+        add { "./src/hardware/processor/simd-" }
+    }
+    file "ci/dictionary.txt" changed "SigningKey\nSocketAddrV\n" => "SigningKey\nsimd\nSIMD\nSocketAddrV\n"
+    add file "crates/hardware/simd/Cargo.toml"
+    add file "crates/hardware/simd/src/bin/feature_detect.rs"
+    add file "crates/hardware/simd/src/bin/simd_add.rs"
+    file "src/hardware.md" changed
+    file "src/hardware/processor.md" changed "\n{{#include ../links.md}}\n" => "\n{{#include processor/simd-detect.md}}\n\n{{#include processor/simd-add.md}}\n\n{{#include ../links.md}}\n"
+    add file "src/hardware/processor/simd-add.md"
+    add file "src/hardware/processor/simd-detect.md"
+}

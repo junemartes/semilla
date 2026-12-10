@@ -1,0 +1,7 @@
+step "Introduce async blocks, closures, cancellation and borrowing and fold the older async-block error workaround into the advanced chapter." {
+    remove file "src/07_workarounds/02_err_in_async_blocks.md"
+    file "src/SUMMARY.md" changed "  - [`?` in `async` Blocks](07_workarounds/02_err_in_async_blocks.md)\n" => ""
+    file "src/part-guide/adv-async-await.md" changed
+    file "src/part-guide/concurrency-primitives.md" changed "  - focus on the Tokio versions\n\n" => "  - focus on the Tokio versions\n\nFrom [comment](https://github.com/rust-lang/async-book/pull/230#discussion_r1829351497): A framing I've started using is that tasks are not the async/await form of threads; it's more accurate to think of them as parallelizable futures. This framing does not match Tokio and async-std's current task design; but both also have trouble propagating cancellation. See parallel_future and tasks are the wrong abstraction for more.\n\n\n"
+    file "src/part-guide/streams.md" changed "- unordered variations\n\n" => "- unordered variations\n- StreamGroup\n\n"
+}

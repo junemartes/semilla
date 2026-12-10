@@ -1,0 +1,36 @@
+step "Search sorted maps, sets and their borrowed slices by binary search or partition point and test returned indices for present and missing keys." {
+    file "src/map.rs" {
+        in impl { IndexMap<K, V, S> } { add fn binary_search_keys }
+        in impl { IndexMap<K, V, S> } { add fn binary_search_by }
+        in impl { IndexMap<K, V, S> } { add fn binary_search_by_key }
+        in impl { IndexMap<K, V, S> } { add fn partition_point }
+    }
+    file "src/map/slice.rs" {
+        in impl { Slice<K, V> } { add fn binary_search_keys }
+        in impl { Slice<K, V> } { add fn binary_search_by }
+        in impl { Slice<K, V> } { add fn binary_search_by_key }
+        in impl { Slice<K, V> } { add fn partition_point }
+    }
+    file "src/map/tests.rs" {
+        add fn test_binary_search_by
+        add fn test_binary_search_by_key
+        add fn test_partition_point
+    }
+    file "src/set.rs" {
+        in impl { IndexSet<T, S> } { add fn binary_search }
+        in impl { IndexSet<T, S> } { add fn binary_search_by }
+        in impl { IndexSet<T, S> } { add fn binary_search_by_key }
+        in impl { IndexSet<T, S> } { add fn partition_point }
+    }
+    file "src/set/slice.rs" {
+        in impl { Slice<T> } { add fn binary_search }
+        in impl { Slice<T> } { add fn binary_search_by }
+        in impl { Slice<T> } { add fn binary_search_by_key }
+        in impl { Slice<T> } { add fn partition_point }
+    }
+    file "src/set/tests.rs" {
+        add fn test_binary_search_by
+        add fn test_binary_search_by_key
+        add fn test_partition_point
+    }
+}

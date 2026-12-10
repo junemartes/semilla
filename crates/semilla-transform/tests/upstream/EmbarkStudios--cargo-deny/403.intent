@@ -1,0 +1,5 @@
+step "Read the CLI color setting from CARGO_TERM_COLOR when supplied." {
+    file "src/cargo-deny/main.rs" {
+        replace { possible_values = Color::variants() } => { possible_values = Color::variants(), env = "CARGO_TERM_COLOR" }
+    }
+}

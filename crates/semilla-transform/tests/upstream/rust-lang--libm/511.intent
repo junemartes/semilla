@@ -1,0 +1,7 @@
+step "Report failing bigint shift and widening-multiply cases as each test case runs so the output is adjacent to its inputs." {
+    file "src/math/support/big/tests.rs" {
+        remove { use std::vec::Vec; }
+        replace fn widen_mul_u128
+        replace fn shr_u256
+    }
+}

@@ -1,0 +1,3 @@
+step "Demonstrate Drop with a filesystem resource whose cleanup runs when the owning value leaves scope." {
+    file "src/trait/drop.md" changed
+}

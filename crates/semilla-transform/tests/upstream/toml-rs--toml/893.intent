@@ -1,0 +1,5 @@
+step "Exercise the attachment of whitespace and comments to individual keys, values and containers when editing a parsed document." {
+    file "crates/toml_edit/tests/testsuite/edit.rs" {
+        add fn assign_whitespace
+    }
+}

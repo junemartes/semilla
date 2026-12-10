@@ -1,0 +1,5 @@
+step "Consume the percent-decoder directly when converting to UTF-8 so both paths avoid cloning it." {
+    file "percent_encoding/src/lib.rs" {
+        rewrite { self.clone().into() } => { self.into() }
+    }
+}

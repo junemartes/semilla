@@ -181,7 +181,7 @@ fn a_cache_folder_keeps_each_tree_and_a_later_run_uses_it() {
         ..Fixture::options(Some(Split::Open))
     };
     assert!(list.run(&options, |_| {})[0].passed);
-    let mut names: Vec<String> = std::fs::read_dir(&cache)
+    let mut names: Vec<String> = std::fs::read_dir(cache.join("tree-v2"))
         .unwrap_or_else(|error| panic!("{error}"))
         .map(|entry| entry.map_or_else(|error| error.to_string(), |entry| entry.file_name().to_string_lossy().to_string()))
         .collect();
@@ -189,9 +189,35 @@ fn a_cache_folder_keeps_each_tree_and_a_later_run_uses_it() {
     let mut expected = vec![fixture.old.clone(), fixture.new.clone()];
     expected.sort();
     assert_eq!(names, expected);
-    fixture.write(&format!("cache/{}/src/lib.rs", fixture.old), "fn f() {\n    b(5);\n}\n");
+    fixture.write(&format!("cache/tree-v2/{}/src/lib.rs", fixture.old), "fn f() {\n    b(5);\n}\n");
     let result = &list.run(&options, |_| {})[0];
     assert!(!result.passed && result.line.starts_with("secret-name NOT-EQUAL "), "{result:?}");
+}
+
+#[test]
+fn the_cache_keeps_export_subst_placeholders_literal() {
+    let fixture = Fixture::new("export-subst");
+    let placeholder = "node: $Format:%H$\n";
+    fixture.write("work/.gitattributes", "version.txt export-subst\n");
+    fixture.write("work/version.txt", placeholder);
+    fixture.git(&["-C", "work", "add", ".gitattributes", "version.txt"]);
+    let old = fixture.commit("fn f() { b(1); }\n");
+    let new = fixture.commit("fn f() { b(2); }\n");
+    fixture.write("list.tsv", &format!("one\twork/.git\t{old}\t{new}\tintent/one.intent\topen\n"));
+    let list = SetList::read(&fixture.root.join("list.tsv")).unwrap();
+    let cache = fixture.root.join("cache");
+    let options = SetOptions {
+        cache: Some(cache.clone()),
+        ..Fixture::options(None)
+    };
+    fixture.write(&format!("cache/{old}/version.txt"), "expanded by commit archive");
+    assert!(list.run(&options, |_| {})[0].passed);
+    for hash in [old, new] {
+        assert_eq!(
+            std::fs::read_to_string(cache.join("tree-v2").join(hash).join("version.txt")).unwrap(),
+            placeholder
+        );
+    }
 }
 
 /// The compare names a row that loses its accept, a property that gets worse, and a slower row.

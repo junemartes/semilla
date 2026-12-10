@@ -1,0 +1,6 @@
+step "Omit the name field from the pending inline snapshot representation and its construction." {
+    file "cargo-insta/src/cli.rs" {
+        remove { name: Option<&'a str> }
+        remove { name: snapshot_ref.new.snapshot_name() }
+    }
+}

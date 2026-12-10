@@ -1,0 +1,5 @@
+step "Demonstrate dot, cross, scalar triple and vector triple products of three-dimensional vectors and test their values." {
+    file "Cargo.toml" changed "\n    # http://rosettacode.org/wiki/Visualize_a_tree\n" => "\n    # http://rosettacode.org/wiki/Vector_products\n    \"tasks/vector-products\",\n\n    # http://rosettacode.org/wiki/Visualize_a_tree\n"
+    add file "tasks/vector-products/Cargo.toml"
+    add file "tasks/vector-products/src/main.rs"
+}

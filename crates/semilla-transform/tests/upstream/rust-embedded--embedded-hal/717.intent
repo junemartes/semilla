@@ -1,0 +1,29 @@
+step "Expose a no_std Cursor for seeking, reading and writing memory buffers, with allocation and formatting support available through Cargo features." {
+    file "embedded-io-adapters/CHANGELOG.md" changed "\n## 0.7.0 - 2025-09-30\n" => "\n## [Unreleased]\n\n- Add `Cursor` type, an `embedded-io` equivalent of `std::io::Cursor`.\n- Add `alloc` and `defmt` Cargo features.\n- Increased MSRV to 1.83 due to `core::error::Error` & mutable reference in const context.\n\n## 0.7.0 - 2025-09-30\n"
+    file "embedded-io-adapters/Cargo.toml" changed
+    add file "embedded-io-adapters/src/cursor.rs"
+    file "embedded-io-adapters/src/lib.rs" {
+        add { extern crate alloc; }
+        add mod cursor
+        add { pub use cursor::{Cursor, CursorError}; }
+    }
+}
+
+step "Raise workspace crate minimums to Rust 1.83 for mutable references in constant contexts and update CI, release notes and toolchain documentation." {
+    file ".github/workflows/rustdoc.yml" changed "          toolchain: nightly-2024-07-26\n" => "          toolchain: nightly-2024-11-28\n"
+    file ".github/workflows/test.yml" changed "  msrv-1-81:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: dtolnay/rust-toolchain@1.81\n" => "  msrv:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: dtolnay/rust-toolchain@1.83\n"
+    file "README.md" changed "This crate is guaranteed to compile on stable Rust 1.81 and up. It *might*\n" => "This crate is guaranteed to compile on stable Rust 1.83 and up. It *might*\n"
+    file "embedded-can/CHANGELOG.md" changed "- Increased MSRV to 1.81 due to `core::error::Error`\n" => "- Increased MSRV to 1.83 due to `core::error::Error` & mutable reference in const context.\n"
+    file "embedded-can/Cargo.toml" changed "rust-version = \"1.81\"\n" => "rust-version = \"1.83\"\n"
+    file "embedded-can/README.md" changed "This crate is guaranteed to compile on stable Rust 1.81 and up. It *might*\n" => "This crate is guaranteed to compile on stable Rust 1.83 and up. It *might*\n"
+    file "embedded-hal-bus/CHANGELOG.md" changed "- Your change here!\n" => "- Increased MSRV to 1.83 due to mutable reference in const context.\n"
+    file "embedded-hal-bus/Cargo.toml" changed "rust-version = \"1.81\"\n" => "rust-version = \"1.83\"\n"
+    file "embedded-hal-nb/CHANGELOG.md" changed "- Increased MSRV to 1.81 due to `core::error::Error`\n" => "- Increased MSRV to 1.83 due to `core::error::Error` & mutable reference in const context.\n"
+    file "embedded-hal-nb/Cargo.toml" changed "rust-version = \"1.81\"\n" => "rust-version = \"1.83\"\n"
+    file "embedded-hal/CHANGELOG.md" changed "- Increased MSRV to 1.81 due to `core::error::Error`\n" => "- Increased MSRV to 1.83 due to `core::error::Error` & mutable reference in const context.\n"
+    file "embedded-hal/Cargo.toml" changed "rust-version = \"1.81\"\n" => "rust-version = \"1.83\"\n"
+    file "embedded-io-async/Cargo.toml" changed "rust-version = \"1.81\"\n" => "rust-version = \"1.83\"\n"
+    file "embedded-io/CHANGELOG.md" changed "\n## 0.7.1 - 2025-09-30\n" => "\n## [Unreleased]\n\n- Increased MSRV to 1.83 due to `core::error::Error` & mutable reference in const context.\n\n## 0.7.1 - 2025-09-30\n"
+    file "embedded-io/Cargo.toml" changed "rust-version = \"1.81\"\n" => "rust-version = \"1.83\"\n"
+    file "embedded-io/README.md" changed "This crate is guaranteed to compile on stable Rust 1.81 and up. It *might*\n" => "This crate is guaranteed to compile on stable Rust 1.83 and up. It *might*\n"
+}

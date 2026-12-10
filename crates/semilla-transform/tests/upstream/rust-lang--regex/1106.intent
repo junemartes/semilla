@@ -1,0 +1,79 @@
+step "Drop nested regex-lite expressions with an explicit stack and move ranges out of classes while parsing; exercise the default regex constructor in the fuzz regression." {
+    file "regex-lite/src/hir/mod.rs" {
+        add { impl HirKind {
+    /// Returns a slice of this kind's sub-expressions, if any.
+    fn subs(&self) -> &[Hir] {
+        use core::slice::from_ref;
+
+        match *self {
+            HirKind::Empty
+            | HirKind::Char(_)
+            | HirKind::Class(_)
+            | HirKind::Look(_) => &[],
+            HirKind::Repetition(Repetition { ref sub, .. }) => from_ref(sub),
+            HirKind::Capture(Capture { ref sub, .. }) => from_ref(sub),
+            HirKind::Concat(ref subs) => subs,
+            HirKind::Alternation(ref subs) => subs,
+        }
+    }
+} }
+        add { impl Drop for Hir {
+    fn drop(&mut self) {
+        use core::mem;
+
+        match *self.kind() {
+            HirKind::Empty
+            | HirKind::Char(_)
+            | HirKind::Class(_)
+            | HirKind::Look(_) => return,
+            HirKind::Capture(ref x) if x.sub.kind.subs().is_empty() => return,
+            HirKind::Repetition(ref x) if x.sub.kind.subs().is_empty() => {
+                return
+            }
+            HirKind::Concat(ref x) if x.is_empty() => return,
+            HirKind::Alternation(ref x) if x.is_empty() => return,
+            _ => {}
+        }
+
+        let mut stack = vec![mem::replace(self, Hir::empty())];
+        while let Some(mut expr) = stack.pop() {
+            match expr.kind {
+                HirKind::Empty
+                | HirKind::Char(_)
+                | HirKind::Class(_)
+                | HirKind::Look(_) => {}
+                HirKind::Capture(ref mut x) => {
+                    stack.push(mem::replace(&mut x.sub, Hir::empty()));
+                }
+                HirKind::Repetition(ref mut x) => {
+                    stack.push(mem::replace(&mut x.sub, Hir::empty()));
+                }
+                HirKind::Concat(ref mut x) => {
+                    stack.extend(x.drain(..));
+                }
+                HirKind::Alternation(ref mut x) => {
+                    stack.extend(x.drain(..));
+                }
+            }
+        }
+    }
+} }
+    }
+    file "regex-lite/src/hir/parse.rs" {
+        in fn into_class_item_ranges { replace { (hir: Hir) } => { (
+    mut hir: Hir,
+) } }
+        in fn into_class_item_ranges { replace { match hir.kind {
+        HirKind::Char(ch) => Ok(vec![hir::ClassRange { start: ch, end: ch }]),
+        HirKind::Class(hir::Class { ranges }) => Ok(ranges),
+        _ => Err(Error::new(ERR_CLASS_INVALID_ITEM)),
+    } } => { match core::mem::replace(&mut hir.kind, HirKind::Empty) {
+        HirKind::Char(ch) => Ok(vec![hir::ClassRange { start: ch, end: ch }]),
+        HirKind::Class(hir::Class { ranges }) => Ok(ranges),
+        _ => Err(Error::new(ERR_CLASS_INVALID_ITEM)),
+    } } }
+    }
+    file "regex-lite/tests/fuzz/mod.rs" {
+        in fn many_zero_to_many_reps { replace { regex_lite::RegexBuilder::new(&pat).build() } => { regex_lite::Regex::new(&pat) } }
+    }
+}

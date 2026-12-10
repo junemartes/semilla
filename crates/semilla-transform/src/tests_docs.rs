@@ -122,3 +122,22 @@ fn a_run_hole_keeps_a_trailing_comma_that_counts() {
     }
     .not_equal("DIFFERS");
 }
+
+#[test]
+fn file_docs_keep_inner_attributes_between_sections() {
+    let old = "//! First.\n#![doc = \"picture\"]\n//! Last.\nmod m {\n//! Nested.\n}\n";
+    let case = |new| Case {
+        old,
+        new,
+        intent: "doc file \"src/lib.rs\"",
+    };
+    case("//! New first.\n#![doc = \"picture\"]\n//! New last.\nmod m {\n//! Nested.\n}\n").equal();
+    case("//! First.\n#![doc = \"new picture\"]\n//! Last.\nmod m {\n//! Nested.\n}\n").not_equal("the doc lines of file");
+    case("//! First.\n#![doc = \"picture\"]\n//! Last.\nmod m {\n//! Changed.\n}\n").not_equal("the doc lines of file");
+    Case {
+        old,
+        new: "//! First.\n#![doc = \"new picture\"]\n//! New last.\nmod m {\n//! Nested.\n}\n",
+        intent: "doc file \"src/lib.rs\"\ntext \"picture\" => \"new picture\"",
+    }
+    .equal();
+}

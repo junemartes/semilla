@@ -1,0 +1,14 @@
+step "Emit tokens for signed and unsigned 128-bit integers on compilers that support them, with a build-time capability probe and conditional tests." {
+    file "Cargo.toml" changed "proc-macro2 = { version = \"0.4.13\", default-features = false }\n" => "proc-macro2 = { version = \"0.4.21\", default-features = false }\n"
+    add file "build.rs"
+    file "src/to_tokens.rs" {
+        add { primitive! {
+    i128 => i128_suffixed
+    u128 => u128_suffixed
+} }
+    }
+    add file "tests/conditional/integer128.rs"
+    file "tests/test.rs" {
+        add mod conditional
+    }
+}

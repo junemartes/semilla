@@ -1,0 +1,6 @@
+step "Search for a path that fills a Hidato grid while respecting its supplied numbers." {
+    file "Cargo.lock" changed "[[package]]\nname = \"sort-an-array-of-composite-structures\"\n" => "[[package]]\nname = \"solve-a-hidato-puzzle\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"sort-an-array-of-composite-structures\"\n"
+    file "Cargo.toml" changed "\n    # http://rosettacode.org/wiki/Sort_an_array_of_composite_structures\n" => "\n    # http://rosettacode.org/wiki/Solve_a_Hidato_puzzle\n    \"tasks/solve-a-hidato-puzzle\",\n\n    # http://rosettacode.org/wiki/Sort_an_array_of_composite_structures\n"
+    add file "tasks/solve-a-hidato-puzzle/Cargo.toml"
+    add file "tasks/solve-a-hidato-puzzle/src/main.rs"
+}

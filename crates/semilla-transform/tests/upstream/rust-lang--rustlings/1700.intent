@@ -1,0 +1,3 @@
+step "Format exercise hints as Markdown with inline code and line wrapping for terminal display." {
+    file "info.toml" changed
+}

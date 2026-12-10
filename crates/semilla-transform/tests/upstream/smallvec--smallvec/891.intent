@@ -1,0 +1,9 @@
+step "Remove the standalone fuzz target, its dependencies, and the commands that ran it." {
+    file ".github/workflows/checks.yml" changed "          git ls-files '*.yaml' '*.yml' | xargs docker run --rm -v \\\n" => "          git ls-files '*.yml' | xargs docker run --rm -v \\\n"
+    file "Cargo.lock" changed
+    file "Cargo.toml" changed
+    remove file "fuzz/.gitignore"
+    remove file "fuzz/Cargo.toml"
+    remove file "fuzz/fuzz_targets/main.rs"
+    file "justfile" changed
+}

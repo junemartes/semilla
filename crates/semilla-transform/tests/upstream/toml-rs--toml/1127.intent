@@ -1,0 +1,9 @@
+step "Allow replacement of a table at an array index, return the previous table, and test the out-of-bounds panic." {
+    file "crates/toml_edit/src/array_of_tables.rs" {
+        in impl { ArrayOfTables } { add fn replace }
+    }
+    file "crates/toml_edit/tests/testsuite/edit.rs" {
+        add fn array_of_tables_replace
+        add fn array_of_tables_replace_out_of_bounds
+    }
+}

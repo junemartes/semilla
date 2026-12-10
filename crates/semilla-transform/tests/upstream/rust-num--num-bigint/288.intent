@@ -1,0 +1,11 @@
+step "Compute modular inverses for signed and unsigned big integers and check the multiplicative identity when an inverse exists." {
+    file "ci/big_quickcheck/src/lib.rs" {
+        add fn quickcheck_modinv
+    }
+    file "src/bigint.rs" {
+        add fn modinv
+    }
+    file "src/biguint.rs" {
+        add fn modinv
+    }
+}

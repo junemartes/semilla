@@ -1,0 +1,3 @@
+step "List the WordStar-to-Markdown converter among projects using pest." {
+    file "README.md" changed "* [prisma](https://github.com/prisma/prisma)\n\n" => "* [prisma](https://github.com/prisma/prisma)\n* [ws2markdown](https://code.rosaelefanten.org/ws2markdown) (a WordStar to Markdown converter)\n\n"
+}

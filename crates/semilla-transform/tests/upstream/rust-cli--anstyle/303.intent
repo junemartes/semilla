@@ -1,0 +1,13 @@
+step "Add a crate for formatting OSC 9;4 terminal progress status and percentage updates." {
+    file "Cargo.lock" changed
+    add file "crates/anstyle-progress/CHANGELOG.md"
+    add file "crates/anstyle-progress/Cargo.toml"
+    add file "crates/anstyle-progress/LICENSE-APACHE"
+    add file "crates/anstyle-progress/LICENSE-MIT"
+    add file "crates/anstyle-progress/README.md"
+    add file "crates/anstyle-progress/src/lib.rs"
+    add file "crates/anstyle-progress/src/progress.rs"
+}
+step "Recognize terminal environments that support progress updates and test feature-list detection." {
+    add file "crates/anstyle-progress/src/query.rs"
+}

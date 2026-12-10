@@ -2,9 +2,8 @@
 //!
 //! - A file is a plain file, an executable file (git mode 100755), or a link with its target
 //!   (git mode 120000). The loader reads the mode from the folder on disk: an entry that is a
-//!   link and no folder is a link with its target, and a file with an executable bit is an
-//!   executable file. The text of a link is the text of its target. A link to a folder is read
-//!   as a folder.
+//!   link stores its target in the mode and has no separate file text. Only directories in
+//!   the tree are traversed. A regular file with an executable bit is an executable file.
 //! - The result tree has the mode of each old file. `file "P" mode` gives P the mode of the new
 //!   tree; it is false when the mode does not change. `add file` takes the whole file with its
 //!   mode, and `remove file` and a file move take the mode with the file.
@@ -13,7 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::eval::{Done, Eval, FileOp};
 use crate::files::Files;
@@ -23,7 +22,7 @@ use crate::shown::Shown as _;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
     Executable,
-    Link(String),
+    Link(PathBuf),
 }
 
 impl Mode {
@@ -31,7 +30,7 @@ impl Mode {
     pub(crate) fn of(path: &Path) -> std::io::Result<Option<Mode>> {
         let meta = std::fs::symlink_metadata(path)?;
         if meta.file_type().is_symlink() {
-            return Ok(Some(Mode::Link(std::fs::read_link(path)?.to_string_lossy().line())));
+            return Ok(Some(Mode::Link(std::fs::read_link(path)?)));
         }
         Ok((meta.permissions().mode() & 0o111 != 0).then_some(Mode::Executable))
     }
@@ -41,7 +40,7 @@ impl Mode {
         match mode {
             None => "a plain file".to_string(),
             Some(Mode::Executable) => "an executable file".to_string(),
-            Some(Mode::Link(target)) => format!("a link to \"{target}\""),
+            Some(Mode::Link(target)) => format!("a link to {}", target.to_string_lossy().quoted()),
         }
     }
 }
@@ -86,6 +85,10 @@ impl Files {
 
     /// Gives the file at `path` the mode that `from` has there.
     pub(crate) fn take_mode(&mut self, from: &Files, path: &str) {
+        let is_link = |files: &Files| matches!(files.modes.get(path), Some(Mode::Link(_)));
+        if is_link(self) != is_link(from) {
+            self.texts.insert(path.to_string(), from.texts[path].clone());
+        }
         match from.modes.get(path) {
             Some(mode) => self.modes.insert(path.to_string(), mode.clone()),
             None => self.modes.remove(path),

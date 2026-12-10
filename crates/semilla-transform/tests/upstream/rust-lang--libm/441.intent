@@ -1,0 +1,13 @@
+step "Run CI tests through cargo-nextest and configure the build features per target." {
+    file ".github/workflows/main.yml" changed
+    file "ci/run-docker.sh" changed
+    file "ci/run.sh" changed
+}
+
+step "Fetch musl even when its download URL redirects." {
+    file "ci/download-musl.sh" changed "curl \"https://musl.libc.org/releases/$fname\" -O\n" => "curl -L \"https://musl.libc.org/releases/$fname\" -O\n"
+}
+
+step "Pin the publishing workflow to Ubuntu 24.04." {
+    file ".github/workflows/publish.yml" changed "    runs-on: ubuntu-latest\n" => "    runs-on: ubuntu-24.04\n"
+}

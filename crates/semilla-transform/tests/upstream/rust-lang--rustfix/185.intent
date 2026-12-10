@@ -1,0 +1,24 @@
+step "Handle empty input and spans at the end of a file without indexing absent lines, with regression cases for both." {
+    file "src/lib.rs" {
+        replace fn parse_snippet
+    }
+    add file "tests/edge-cases/empty.json"
+    add file "tests/edge-cases/empty.rs"
+    add file "tests/edge-cases/no_main.json"
+    add file "tests/edge-cases/no_main.rs"
+    file "tests/edge_cases.rs" {
+        remove fn multiple_fix_options_yield_no_suggestions
+        remove fn out_of_bounds_test
+        remove fn utf8_identifiers_test
+        add macro expect_empty_json_test
+        add { expect_empty_json_test! {multiple_fix_options_yield_no_suggestions, "skip-multi-option-lints.json"} }
+        add { expect_empty_json_test! {out_of_bounds_test, "out_of_bounds.recorded.json"} }
+        add { expect_empty_json_test! {utf8_identifiers_test, "utf8_idents.recorded.json"} }
+        add { expect_empty_json_test! {empty, "empty.json"} }
+        add { expect_empty_json_test! {no_main, "no_main.json"} }
+    }
+    file "tests/parse_and_replace.rs" {
+        replace fn compile_and_get_json_errors
+        replace fn test_rustfix_with_file
+    }
+}

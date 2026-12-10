@@ -1,0 +1,7 @@
+step "Choose a hidden draw target when the terminal lacks color support at construction, removing the later per-draw terminal check." {
+    file "src/draw_target.rs" {
+        doc fn term
+        in fn term { add { if !term.features().colors_supported() { … } } }
+        remove { if !term.is_term() { return None; } }
+    }
+}

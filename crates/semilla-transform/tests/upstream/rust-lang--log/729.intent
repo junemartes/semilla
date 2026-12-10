@@ -1,0 +1,8 @@
+step "Expose the owned string and pointer adapters under std while keeping Value::to_cow_str behind kv_std." {
+    file "src/kv/value.rs" {
+        in mod std_support {
+            move { #[cfg(feature = "kv_std")] } to before { impl<'v> Value<'v> }
+        }
+        add { #[cfg(feature = "std")] } before { mod std_support }
+    }
+}

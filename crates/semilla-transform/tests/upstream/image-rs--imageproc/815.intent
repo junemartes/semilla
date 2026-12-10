@@ -1,0 +1,5 @@
+step "Test descriptor matching at the distance cutoff, with empty and unequal input sets, and when descriptors compete for a match." {
+    file "src/binary_descriptors/mod.rs" {
+        add mod tests
+    }
+}

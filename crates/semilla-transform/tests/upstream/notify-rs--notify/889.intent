@@ -1,0 +1,4 @@
+step "Move the FreeBSD build, examples and tests from Cirrus to a GitHub Actions VM covering stable, nightly and Rust 1.88." {
+    remove file ".cirrus.yml"
+    file ".github/workflows/ci.yml" changed
+}

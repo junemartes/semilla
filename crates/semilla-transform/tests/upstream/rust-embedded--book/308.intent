@@ -1,0 +1,4 @@
+step "Add a math chapter explaining options for using mathematical functions in embedded Rust." {
+    file "src/SUMMARY.md" changed "  - [Optimizations: The speed size tradeoff](./unsorted/speed-vs-size.md)\n\n" => "  - [Optimizations: The speed size tradeoff](./unsorted/speed-vs-size.md)\n  - [Performing Math Functionality](./unsorted/math.md)\n\n"
+    add file "src/unsorted/math.md"
+}

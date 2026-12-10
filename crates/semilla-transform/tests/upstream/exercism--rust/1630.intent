@@ -1,0 +1,8 @@
+step "Compare a loop with recursive sub-slice searches for finding an element and returning its index in a sorted slice." {
+    add file "exercises/practice/binary-search/.approaches/config.json"
+    add file "exercises/practice/binary-search/.approaches/introduction.md"
+    add file "exercises/practice/binary-search/.approaches/looping/content.md"
+    add file "exercises/practice/binary-search/.approaches/looping/snippet.txt"
+    add file "exercises/practice/binary-search/.approaches/recursion/content.md"
+    add file "exercises/practice/binary-search/.approaches/recursion/snippet.txt"
+}

@@ -1,0 +1,8 @@
+step "Serialize OrderMap entries in insertion order and reconstruct them with the optional Serde 1 integration, checking the token sequence in both directions." {
+    file "Cargo.toml" changed
+    file "src/lib.rs" {
+        add mod serde
+    }
+    add file "src/serde.rs"
+    add file "tests/serde.rs"
+}

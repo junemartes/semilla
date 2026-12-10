@@ -1,0 +1,3 @@
+step "Clarify the array initialization instructions, terminology and examples in the quick-start guide." {
+    file "README-quick-start.md" changed
+}

@@ -1,0 +1,4 @@
+step "Capture the diagnostics for invalid explicit lifetimes on self types inside a CXX bridge." {
+    add file "tests/ui/self_lifetimes.rs"
+    add file "tests/ui/self_lifetimes.stderr"
+}

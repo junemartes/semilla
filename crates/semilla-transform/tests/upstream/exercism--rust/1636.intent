@@ -1,0 +1,6 @@
+step "Explain how to decode secret handshake commands from bit positions and when to reverse the sequence." {
+    add file "exercises/practice/secret-handshake/.approaches/config.json"
+    add file "exercises/practice/secret-handshake/.approaches/introduction.md"
+    add file "exercises/practice/secret-handshake/.approaches/iterate-once/content.md"
+    add file "exercises/practice/secret-handshake/.approaches/iterate-once/snippet.txt"
+}

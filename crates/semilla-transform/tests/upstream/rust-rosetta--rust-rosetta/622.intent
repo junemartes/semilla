@@ -1,0 +1,7 @@
+step "Generate a Mandelbrot image from iteration counts and ignore the generated image." {
+    file "Cargo.lock" changed "name = \"man-or-boy-test\"\nversion = \"0.1.0\"\n\n[[package]]\n" => "name = \"man-or-boy-test\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"mandelbrot-set\"\nversion = \"0.1.0\"\ndependencies = [\n \"image 0.17.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"num-complex 0.1.41 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n[[package]]\n"
+    file "Cargo.toml" changed "\n    # http://rosettacode.org/wiki/Map_range\n" => "\n    # http://rosettacode.org/wiki/Mandelbrot_set\n    \"tasks/mandelbrot-set\",\n\n    # http://rosettacode.org/wiki/Map_range\n"
+    add file "tasks/mandelbrot-set/.gitignore"
+    add file "tasks/mandelbrot-set/Cargo.toml"
+    add file "tasks/mandelbrot-set/src/main.rs"
+}

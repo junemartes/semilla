@@ -1,0 +1,9 @@
+step "Check uniqueness using the reference count in the shared BytesMut allocation and test that a frozen split becomes unique after its sibling drops." {
+    file "src/bytes_mut.rs" {
+        replace { is_unique: crate::bytes::shared_is_unique } => { is_unique: shared_v_is_unique }
+        add fn shared_v_is_unique
+    }
+    file "tests/test_bytes.rs" {
+        add fn mut_shared_is_unique
+    }
+}

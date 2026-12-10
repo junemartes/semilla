@@ -1,0 +1,12 @@
+step "Let callers move one severity level up or down on Level and LevelFilter and exercise the behavior at both ends." {
+    file "src/lib.rs" {
+        in impl { Level } { add fn increment_severity }
+        in impl { Level } { add fn decrement_severity }
+        in impl { LevelFilter } { add fn increment_severity }
+        in impl { LevelFilter } { add fn decrement_severity }
+        in mod tests { add fn test_level_up }
+        in mod tests { add fn test_level_filter_up }
+        in mod tests { add fn test_level_down }
+        in mod tests { add fn test_level_filter_down }
+    }
+}

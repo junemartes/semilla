@@ -1,0 +1,3 @@
+step "Exercise search-dialog focus, keyboard navigation, the Tab trap and restoration of focus after closing in each theme." {
+    file "scripts/a11y/run.js" changed
+}

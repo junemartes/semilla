@@ -1,0 +1,5 @@
+step "Include U+0000 in the documented range of control codes in single-character width handling." {
+    file "src/lib.rs" {
+        text "U+0001 to U+0020" => "U+0000 to U+0020"
+    }
+}

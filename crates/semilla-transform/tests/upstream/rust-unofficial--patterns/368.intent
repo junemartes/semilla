@@ -1,0 +1,6 @@
+step "Mask the displayed value of a password with a newtype that implements Display." {
+    file "src/patterns/behavioural/newtype.md" changed
+}
+step "Decompose Database so callers can borrow its connection string independently of its other fields." {
+    file "src/patterns/structural/compose-structs.md" changed
+}

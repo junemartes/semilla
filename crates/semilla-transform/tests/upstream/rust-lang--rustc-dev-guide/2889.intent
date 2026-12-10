@@ -1,0 +1,5 @@
+step "Document how rustc checks type-level terms for well-formedness and link the terminology from the glossary." {
+    file "src/SUMMARY.md" changed "    - [Having separate `Trait` and `Projection` bounds](./traits/separate-projection-bounds.md)\n- [Variance](./variance.md)\n" => "    - [Having separate `Trait` and `Projection` bounds](./traits/separate-projection-bounds.md)\n- [Well-Formedness](./analysis/well-formed.md)\n- [Variance](./variance.md)\n"
+    add file "src/analysis/well-formed.md"
+    file "src/appendix/glossary.md" changed
+}

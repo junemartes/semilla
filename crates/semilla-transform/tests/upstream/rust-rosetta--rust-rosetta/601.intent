@@ -1,0 +1,6 @@
+step "Approximate nth roots with Newton iteration until the update drops below the tolerance and compare against powf on randomly chosen inputs." {
+    file "Cargo.lock" changed "name = \"nth\"\nversion = \"0.1.0\"\n\n[[package]]\n" => "name = \"nth\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"nth-root\"\nversion = \"0.1.0\"\ndependencies = [\n \"rand 0.3.16 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n[[package]]\n"
+    file "Cargo.toml" changed "\n    # http://rosettacode.org/wiki/Null_object\n" => "\n    # http://rosettacode.org/wiki/Nth_root\n    \"tasks/nth-root\",\n\n    # http://rosettacode.org/wiki/Null_object\n"
+    add file "tasks/nth-root/Cargo.toml"
+    add file "tasks/nth-root/src/main.rs"
+}

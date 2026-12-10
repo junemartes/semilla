@@ -1,0 +1,7 @@
+step "Borrow the optional tty file during secure input and close it after restoring the terminal settings." {
+    file "src/unix_term.rs" {
+        replace { let f_tty; } => { let mut f_tty; }
+        replace { if let Some(mut f) = f_tty } => { if let Some(f) = &mut f_tty }
+        add { drop(f_tty); }
+    }
+}

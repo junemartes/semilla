@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::intent::{Entry, ScopeName, Stmt};
+use crate::intent::{Entry, Op, ScopeName, Stmt};
 use crate::review::{Review, View};
 
 /// The longest line of the text of a statement before it wraps.
@@ -263,7 +263,10 @@ impl View<'_> {
         let own = self.short(stmt, &review.text[stmt.span.0..end]);
         let one = Scan::one_line(&own);
         let one = one.trim_end_matches('{').trim_end();
-        let folded = Scan::folded(own.trim_end().trim_end_matches('{').trim_end());
+        let folded = match &stmt.op {
+            Op::FileText { path, .. } => format!("file {path:?} changed … => …"),
+            _ => Scan::folded(own.trim_end().trim_end_matches('{').trim_end()),
+        };
         self.folds.insert(stmt.id, folded);
         let head = match one.char_indices().nth(WIDTH - 20) {
             Some((at, _)) => format!("{} …", &one[..at]),

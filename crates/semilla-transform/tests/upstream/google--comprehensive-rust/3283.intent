@@ -1,0 +1,6 @@
+step "Teach error-trait compatibility before introducing error conversion and deriving custom errors." {
+    file "src/SUMMARY.md" changed
+    add file "src/error-handling/compatibility.md"
+    file "src/error-handling/thiserror.md" changed
+    file "src/error-handling/try-conversions.md" changed
+}

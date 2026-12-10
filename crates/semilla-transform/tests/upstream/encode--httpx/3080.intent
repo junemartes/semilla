@@ -1,0 +1,4 @@
+step "Document request and response extensions, including timeouts and transport metadata, and link them in the advanced guide." {
+    add file "docs/advanced/extensions.md"
+    file "mkdocs.yml" changed "        - Text Encodings: 'advanced/text-encodings.md'\n    - Guides:\n" => "        - Text Encodings: 'advanced/text-encodings.md'\n        - Extensions: 'advanced/extensions.md'\n    - Guides:\n"
+}

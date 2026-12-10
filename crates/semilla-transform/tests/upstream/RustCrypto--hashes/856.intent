@@ -1,0 +1,110 @@
+step "Stop exposing a block size through BlockSizeUser for extendable-output functions and record the affected cSHAKE, KangarooTwelve and SHA-3 APIs." {
+    file "cshake/CHANGELOG.md" changed "[#849]: https://github.com/RustCrypto/hashes/pull/849\n[#855]: https://github.com/RustCrypto/hashes/pull/855\n" => "### Removed\n- Implementations of `BlockSizeUser` ([#856])\n\n[#849]: https://github.com/RustCrypto/hashes/pull/849\n[#855]: https://github.com/RustCrypto/hashes/pull/855\n[#856]: https://github.com/RustCrypto/hashes/pull/856\n"
+    file "cshake/src/lib.rs" {
+        replace { {
+    CollisionResistance, CustomizedInit, ExtendableOutput, HashMarker, Update, XofReader,
+    common::{AlgorithmName, BlockSizeUser},
+    consts::{U16, U32, U136, U168},
+} } => { {
+    CollisionResistance, CustomizedInit, ExtendableOutput, HashMarker, Update, XofReader,
+    common::AlgorithmName,
+    consts::{U16, U32},
+} }
+        remove { impl BlockSizeUser for CShake128 {
+    type BlockSize = U168;
+} }
+        remove { impl BlockSizeUser for CShake256 {
+    type BlockSize = U136;
+} }
+    }
+    file "k12/CHANGELOG.md" changed "[#849]: https://github.com/RustCrypto/hashes/pull/849\n" => "### Removed\n- Implementations of `BlockSizeUser` ([#856])\n\n[#849]: https://github.com/RustCrypto/hashes/pull/849\n[#856]: https://github.com/RustCrypto/hashes/pull/856\n"
+    file "k12/src/custom/borrow.rs" {
+        replace { {
+    CollisionResistance, ExtendableOutput, ExtendableOutputReset, HashMarker, Reset, Update,
+    common::{AlgorithmName, BlockSizeUser},
+    consts::{U16, U32, U136, U168},
+} } => { {
+    CollisionResistance, ExtendableOutput, ExtendableOutputReset, HashMarker, Reset, Update,
+    common::AlgorithmName,
+    consts::{U16, U32},
+} }
+        remove { impl BlockSizeUser for CustomRefKt128<'_> {
+    type BlockSize = U168;
+} }
+        remove { impl BlockSizeUser for CustomRefKt256<'_> {
+    type BlockSize = U136;
+} }
+    }
+    file "k12/src/custom/owned.rs" {
+        replace { {
+    CollisionResistance, CustomizedInit, ExtendableOutput, ExtendableOutputReset, HashMarker,
+    Reset, Update,
+    common::{AlgorithmName, BlockSizeUser},
+    consts::{U16, U32, U136, U168},
+} } => { {
+    CollisionResistance, CustomizedInit, ExtendableOutput, ExtendableOutputReset, HashMarker,
+    Reset, Update,
+    common::AlgorithmName,
+    consts::{U16, U32},
+} }
+        remove { impl BlockSizeUser for CustomKt128 {
+    type BlockSize = U168;
+} }
+        remove { impl BlockSizeUser for CustomKt256 {
+    type BlockSize = U136;
+} }
+    }
+    file "k12/src/lib.rs" {
+        replace { {
+    CollisionResistance, ExtendableOutput, ExtendableOutputReset, HashMarker, Reset, Update,
+    common::{AlgorithmName, BlockSizeUser},
+    consts::{U16, U32, U136, U168},
+} } => { {
+    CollisionResistance, ExtendableOutput, ExtendableOutputReset, HashMarker, Reset, Update,
+    common::AlgorithmName,
+    consts::{U16, U32},
+} }
+        remove { impl BlockSizeUser for Kt128 {
+    type BlockSize = U168;
+} }
+        remove { impl BlockSizeUser for Kt256 {
+    type BlockSize = U136;
+} }
+    }
+    file "sha3/src/shake.rs" {
+        replace { {
+        AlgorithmName, BlockSizeUser,
+        hazmat::{DeserializeStateError, SerializableState, SerializedState},
+    } } => { {
+        AlgorithmName,
+        hazmat::{DeserializeStateError, SerializableState, SerializedState},
+    } }
+        replace { {U16, U32, U136, U168, U201} } => { {U16, U32, U201} }
+        remove { impl BlockSizeUser for Shake128 {
+    type BlockSize = U168;
+} }
+        remove { impl BlockSizeUser for Shake256 {
+    type BlockSize = U136;
+} }
+    }
+    file "turboshake/CHANGELOG.md" changed "[#849]: https://github.com/RustCrypto/hashes/pull/849\n" => "### Removed\n- Implementations of `BlockSizeUser` ([#856])\n\n[#849]: https://github.com/RustCrypto/hashes/pull/849\n[#856]: https://github.com/RustCrypto/hashes/pull/856\n"
+    file "turboshake/src/lib.rs" {
+        replace { {
+    CollisionResistance, ExtendableOutput, ExtendableOutputReset, HashMarker, Reset, Update,
+    XofReader,
+    common::{AlgorithmName, BlockSizeUser},
+    consts::{U16, U32, U136, U168},
+} } => { {
+    CollisionResistance, ExtendableOutput, ExtendableOutputReset, HashMarker, Reset, Update,
+    XofReader,
+    common::AlgorithmName,
+    consts::{U16, U32},
+} }
+        remove { impl<const DS: u8> BlockSizeUser for TurboShake128<DS> {
+    type BlockSize = U168;
+} }
+        remove { impl<const DS: u8> BlockSizeUser for TurboShake256<DS> {
+    type BlockSize = U136;
+} }
+    }
+}

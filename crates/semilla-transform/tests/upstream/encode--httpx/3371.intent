@@ -1,0 +1,4 @@
+step "Align URL component percent-encoding with the WHATWG escape sets and test characters whose encoding depends on their component." {
+    file "httpx/_urlparse.py" changed
+    file "tests/models/test_url.py" changed
+}

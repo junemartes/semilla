@@ -1,0 +1,6 @@
+step "Give keyboard users a focusable shortcut past book navigation and test that it takes them to the main content." {
+    file "crates/mdbook-html/front-end/css/chrome.css" changed
+    file "crates/mdbook-html/front-end/templates/index.hbs" changed
+    file "crates/mdbook-html/front-end/templates/toc.js.hbs" changed
+    add file "tests/gui/bypass-block.goml"
+}

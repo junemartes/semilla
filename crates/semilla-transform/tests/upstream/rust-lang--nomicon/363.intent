@@ -1,0 +1,3 @@
+step "Update drop checking guidance for generic types with Drop implementations and explain the special may_dangle exception." {
+    file "src/phantom-data.md" changed
+}

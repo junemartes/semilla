@@ -1,0 +1,18 @@
+step "Parse prefix, postfix and binary operators according to precedence and associativity and identify precedence errors." {
+    file "src/error.rs" {
+        add { Precedence, }
+        add { ErrorKind::Precedence => 79, }
+        add { ErrorKind::Precedence => "Precedence", }
+    }
+    file "src/lib.rs" {
+        add mod precedence
+    }
+    add file "src/precedence/mod.rs"
+    file "doc/choosing_a_combinator.md" changed
+}
+
+step "Test precedence and expression tree construction and require allocation support for the expression AST test." {
+    add file "src/precedence/tests.rs"
+    add file "tests/expression_ast.rs"
+    file "Cargo.toml" changed "name = \"custom_errors\"\n\n" => "name = \"custom_errors\"\n\n[[test]]\nname = \"expression_ast\"\nrequired-features = [\"alloc\"]\n\n"
+}

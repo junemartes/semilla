@@ -1,0 +1,7 @@
+step "Port the benchmark harness to a newer Criterion API and refresh its libc, Criterion and locked transitive dependencies." {
+    file "bench/Cargo.lock" changed
+    file "bench/Cargo.toml" changed "criterion = \"0.2\"\nmemchr = { version = \"*\", path = \"..\" }\nlibc = \"0.2.18\"\n" => "criterion = \"0.3.3\"\nmemchr = { version = \"*\", path = \"..\" }\nlibc = \"0.2.81\"\n\n[profile.bench]\ndebug = true\n"
+    file "bench/src/bench.rs" {
+        in fn define { replace { u32 } => { u64 } }
+    }
+}

@@ -1,0 +1,23 @@
+step "Exercise abandoned select operations on bounded, unbounded and rendezvous channels and account for those panic tests in the Miri job." {
+    file "ci/miri.sh" changed
+    file "crossbeam-channel/tests/select.rs" {
+        replace { {
+    any::Any,
+    cell::Cell,
+    thread,
+    time::{Duration, Instant},
+} } => { {
+    any::Any,
+    cell::Cell,
+    sync::{
+        Arc, Barrier,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+} }
+        add fn uncompleted_select_bounded
+        add fn uncompleted_select_unbounded
+        add fn uncompleted_select_zero
+    }
+}

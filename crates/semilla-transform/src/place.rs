@@ -357,13 +357,16 @@ impl Eval<'_> {
         let old = self.old_src(place);
         let prev = old.tokens.toks.iter().rposition(|tok| tok.end <= point)?;
         let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let lead_len = new.tokens.toks[lo].start - new.lead_of(lo, lo + 1);
+        let lead = new.lead_of(lo, lo + 1);
+        let lead_len = new.tokens.toks[lo].start - lead;
         let new_lead = words(text.get(..lead_len)?);
         let end = words(&old.tokens.text[old.tokens.toks[prev].end..point]);
         let plain = new_lead.starts_with("//") || new_lead.starts_with("/*");
-        let before = lo
+        let before = new
+            .tokens
+            .index_at(lead)
             .checked_sub(1)
-            .map_or("", |b| &new.tokens.text[new.tokens.toks[b].end..new.lead_of(lo, lo + 1)]);
+            .map_or("", |b| &new.tokens.text[new.tokens.toks[b].end..lead]);
         if !plain || end != new_lead || words(before).contains(&new_lead) {
             return None;
         }

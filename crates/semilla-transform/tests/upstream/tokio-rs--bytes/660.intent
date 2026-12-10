@@ -1,0 +1,9 @@
+step "Use the in-scope buffer types in Bytes and BytesMut method signatures, retaining the same return types and bounds." {
+    file "src/bytes.rs" {
+        in fn copy_to_bytes { replace { crate::Bytes } => { Self } }
+    }
+    file "src/bytes_mut.rs" {
+        in fn copy_to_bytes { replace { crate::Bytes } => { Bytes } }
+        in fn put { replace { crate::Buf } => { Buf } }
+    }
+}

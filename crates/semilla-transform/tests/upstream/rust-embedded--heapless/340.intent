@@ -1,0 +1,8 @@
+step "Implement bytes::Buf and BufMut for fixed-capacity byte vectors behind an optional bytes feature and test the read and write cursors." {
+    file "CHANGELOG.md" changed "\n- Added `format` macro.\n" => "\n- Added `bytes::Buf` and `bytes::BufMut` implementations for `Vec`.\n- Added `format` macro.\n"
+    file "Cargo.toml" changed
+    add file "src/bytes.rs"
+    file "src/lib.rs" {
+        add mod bytes
+    }
+}

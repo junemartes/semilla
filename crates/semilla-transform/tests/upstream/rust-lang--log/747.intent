@@ -1,0 +1,14 @@
+step "Remove the versioned rustdoc root URL, its manifest reminder, and the unreleased comparison link from release maintenance." {
+    file "CHANGELOG.md" changed "[Unreleased]: https://github.com/rust-lang-nursery/log/compare/0.4.34...HEAD\n" => ""
+    file "Cargo.toml" changed "version = \"0.4.34\" # remember to update html_root_url\n" => "version = \"0.4.34\"\n"
+    file "src/lib.rs" {
+        replace { (
+    html_logo_url = "https://prev.rust-lang.org/logos/rust-logo-128x128-blk-v2.png",
+    html_favicon_url = "https://prev.rust-lang.org/favicon.ico",
+    html_root_url = "https://docs.rs/log/0.4.34"
+) } => { (
+    html_logo_url = "https://prev.rust-lang.org/logos/rust-logo-128x128-blk-v2.png",
+    html_favicon_url = "https://prev.rust-lang.org/favicon.ico"
+) }
+    }
+}
