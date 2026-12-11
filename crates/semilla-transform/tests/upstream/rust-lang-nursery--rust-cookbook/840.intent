@@ -1,16 +1,19 @@
 step "Use rkyv to access archived data in place and explain how to validate the representation before reading it." {
-    file "Cargo.toml" changed
     file "build.rs" {
         add { "./src/encoding/rkyv" }
     }
-    file "ci/dictionary.txt" changed
     add file "crates/encoding/rkyv/Cargo.toml"
     add file "crates/encoding/rkyv/src/bin/file.rs"
     add file "crates/encoding/rkyv/src/bin/zero-copy.rs"
     file "src/SUMMARY.md" changed "  - [Structured Data](encoding/complex.md)\n- [Error Handling](errors.md)\n" => "  - [Structured Data](encoding/complex.md)\n  - [Zero-Copy Deserialization](encoding/rkyv.md)\n- [Error Handling](errors.md)\n"
-    file "src/encoding.md" changed
     add file "src/encoding/rkyv.md"
     add file "src/encoding/rkyv/file.md"
     add file "src/encoding/rkyv/zero-copy.md"
     file "src/links.md" changed "[reqwest]: https://docs.rs/reqwest/\n[ring-badge]: https://img.shields.io/crates/v/ring.svg?label=ring\n" => "[reqwest]: https://docs.rs/reqwest/\n[rkyv-badge]: https://img.shields.io/crates/v/rkyv.svg?label=rkyv\n[rkyv]: https://docs.rs/rkyv/\n[ring-badge]: https://img.shields.io/crates/v/ring.svg?label=ring\n"
+}
+
+step "Include the encoding recipe in the workspace, accept rkyv and deserialization terms in spell-checking, and link both in-memory access and reading an archive from a file in the encoding index." {
+    file "Cargo.toml" changed hunks "-2 +2"
+    file "ci/dictionary.txt" changed hunks "-106,0 +107 -111,0 +113 -317,0 +320"
+    file "src/encoding.md" changed hunks "-19,0 +20,2 -35,0 +38,2"
 }

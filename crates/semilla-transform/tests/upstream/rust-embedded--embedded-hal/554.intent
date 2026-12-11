@@ -1,4 +1,11 @@
 step "Guide users migrating from embedded-hal 0.2 to 1.0 through the trait, error-handling and bus API changes." {
     add file "MIGRATING-0.2-1.0.md"
-    file "embedded-hal/README.md" changed
+}
+
+step "Remove the pre-stabilization warning from the crate README." {
+    file "embedded-hal/README.md" changed hunks "-12,7 +11,0"
+}
+
+step "Introduce embedded-io in the trait overview and move the UART guidance there so users can find the byte-stream traits alongside the other crates." {
+    file "embedded-hal/README.md" changed hunks "-32,0 +26,8 -80,7 +80,0"
 }

@@ -1,7 +1,5 @@
 step "Add fallible conversions between fixed-capacity and allocated vectors behind the alloc feature and exercise it in the build matrix." {
-    file ".github/workflows/build.yml" changed
     file "CHANGELOG.md" changed "- Implemented `PartialEq` and `Eq` for `Deque`.\n- Added `truncate` to `IndexMap`.\n" => "- Implemented `PartialEq` and `Eq` for `Deque`.\n- Added `alloc` feature to enable `alloc`-Vec interoperability.\n- Added `TryFrom<alloc::vec::Vec>` impl for `Vec`.\n- Added `TryFrom<Vec>` impl for `alloc::vec::Vec`.\n- Added `truncate` to `IndexMap`.\n"
-    file "Cargo.toml" changed
     file "src/lib.rs" {
         add { extern crate alloc; }
     }
@@ -11,4 +9,12 @@ step "Add fallible conversions between fixed-capacity and allocated vectors behi
         add fn heapless_to_alloc
         add fn alloc_to_heapless
     }
+}
+
+step "Expose alloc as a Cargo feature for Vec interoperability and include it in the manifest feature list." {
+    file "Cargo.toml" changed hunks "-43,0 +44,3 -69,0 +73"
+}
+
+step "Enable alloc in the cross-target feature check and rustdoc invocations." {
+    file ".github/workflows/build.yml" changed hunks "-168 +168 -211 +211"
 }

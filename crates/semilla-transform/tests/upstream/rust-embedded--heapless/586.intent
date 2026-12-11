@@ -1,9 +1,15 @@
 step "Let a heapless Vec receive bytes through the optional embedded-io Write trait and exercise the feature in CI." {
-    file ".github/workflows/build.yml" changed
     file "CHANGELOG.md" changed "- Added `String::insert` and `String::insert_str`.\n\n### Changed\n\n" => "- Added `String::insert` and `String::insert_str`.\n\n### Added\n\n- Added optional `embedded_io::Write` impl for `Vec`.\n\n### Changed\n\n"
-    file "Cargo.toml" changed
     add file "src/embedded_io.rs"
     file "src/lib.rs" {
         add mod embedded_io
     }
+}
+
+step "Expose embedded-io 0.7 behind the versioned embedded-io-v0.7 feature so the Write implementation stays opt-in." {
+    file "Cargo.toml" changed hunks "-52,0 +53,3 -69,0 +73"
+}
+
+step "Exercise embedded-io-v0.7 in Miri, the regular test suite and per-target feature checks." {
+    file ".github/workflows/build.yml" changed hunks "-51 +51 -87 +87 -179,0 +180"
 }

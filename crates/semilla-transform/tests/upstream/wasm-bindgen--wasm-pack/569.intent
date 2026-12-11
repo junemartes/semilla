@@ -1,5 +1,8 @@
 step "Consolidate the Rust prerequisites in the opening prerequisites page and remove the separate Rust setup page from the book." {
-    file "docs/src/SUMMARY.md" changed
-    file "docs/src/prerequisites/index.md" changed
     remove file "docs/src/prerequisites/rust.md"
+}
+
+step "Start setup by checking wasm-pack -V and rustc -V (at least 1.30.0). Move Rust instructions into the prerequisites overview and mark npm optional in the contents." {
+    file "docs/src/SUMMARY.md" changed hunks "-4,2 +4"
+    file "docs/src/prerequisites/index.md" changed hunks "-3 +3,2 -5,2 +6 -8,3 +8,12"
 }

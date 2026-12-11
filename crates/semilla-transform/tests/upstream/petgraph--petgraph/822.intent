@@ -1,3 +1,7 @@
 step "Enable std, the quickcheck dependency, graphmap and stable_graph together for the quickcheck test feature." {
-    file "Cargo.toml" changed
+    file "Cargo.toml" changed hunks "-82,0 +83"
+}
+
+step "Normalize spacing in the optional dot-parser declaration." {
+    file "Cargo.toml" changed hunks "-51 +51"
 }

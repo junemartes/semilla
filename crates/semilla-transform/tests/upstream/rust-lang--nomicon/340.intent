@@ -1,3 +1,15 @@
-step "Explain lifetime subtyping through examples and show how variance determines which substitutions a generic type accepts." {
-    file "src/subtyping.md" changed
+step "Introduce subtyping using references to a static string and a shorter-lived string passed to the same function. Explain how the outlives relation permits shortening the static reference." {
+    file "src/subtyping.md" changed hunks "-3,2 +3,3 -6,4 +7,2 -11,6 +10 -19,7 +13,3 -28,2 +18,7 -33,3 +28,2 -37,5 +31,8 -44,2 +41,3 -47,5 +45 -53 +47 -55,4 +49 -60,6 +51,2 -67 +54 -69,3 +56 -73,2 +58 -76,3 +60 -80,2 +62 -83,4 +64,7 -88,3 +72,9 -94,3 +84,6"
+}
+
+step "Use a failed assignment through a mutable reference to motivate variance. Distinguish covariance, contravariance and invariance for individual parameters and compare references, pointers and interior mutability." {
+    file "src/subtyping.md" changed hunks "-100,10 +93 -111,7 +95,2 -119,5 +98,4 -125,3 +103,9 -129,3 +113,2 -133,4 +116 -138 +118,2 -140 +121,3 -142,5 +125 -148 +127 -151 +130 -155,3 +134,3 -159,2 +138,3 -162,4 +142,2 -167,2 +145 -170,11 +147,11 -182,2 +159 -186,0 +163 -200,14 +177,2"
+}
+
+step "Trace the assignment example through type inference and ownership to show why an exclusive reference cannot change the type of its referent, while an owned Box can give up a longer lifetime." {
+    file "src/subtyping.md" changed hunks "-215,59 +180,2 -278 +186 -280,3 +188,2 -284 +191 -291,2 +198,2 -294,2 +201,2 -297,5 +204,4 -306 +212 -309 +215 -318 +224 -323,4 +229 -328,3 +231,5 -332,3 +237,5 -336,5 +243 -342,2 +245 -345,3 +247 -351 +250,0 -353,2 +252 -356,3 +254,2 -361,11 +258,3"
+}
+
+step "Contrast a function returning a reference with a function taking one. A function accepting any lifetime can stand in for one accepting only a static reference." {
+    file "src/subtyping.md" changed hunks "-379 +268 -382 +271 -387 +276 -390,5 +279,2 -400 +286 -407 +293 -410 +296,3 -412,4 +300,40"
 }

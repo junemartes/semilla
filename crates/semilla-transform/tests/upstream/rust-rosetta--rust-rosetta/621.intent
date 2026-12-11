@@ -1,6 +1,5 @@
 step "Generate the chaos-game fractal PNG by moving halfway toward randomly chosen triangle vertices and ignore that generated image." {
     file "Cargo.lock" changed " \"gleam 0.4.17 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"libc 0.2.35 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n" => " \"gleam 0.4.17 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"libc 0.2.35 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n[[package]]\nname = \"chaos-game\"\nversion = \"0.1.0\"\ndependencies = [\n \"image 0.17.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"rand 0.4.2 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n"
-    file "Cargo.toml" changed
     add file "tasks/chaos-game/.gitignore"
     add file "tasks/chaos-game/Cargo.toml"
     add file "tasks/chaos-game/src/main.rs"
@@ -8,4 +7,12 @@ step "Generate the chaos-game fractal PNG by moving halfway toward randomly chos
 
 step "Ignore IntelliJ module files throughout the repository." {
     file ".gitignore" changed "*.rs.bk\n" => "*.rs.bk\n*.iml\n"
+}
+
+step "Credit Andrey Lebedev in the workspace author list." {
+    file "Cargo.toml" changed hunks "-72,0 +73"
+}
+
+step "Register tasks/chaos-game as a workspace member alongside its Rosetta Code task URL." {
+    file "Cargo.toml" changed hunks "-292,0 +294,3"
 }

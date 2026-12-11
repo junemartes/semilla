@@ -1,5 +1,12 @@
-step "Introduce asynchronous reads and writes and show when blocking and CPU-intensive work must yield or leave the executor." {
-    file "src/navigation/index.md" changed
-    file "src/navigation/topics.md" changed
-    file "src/part-guide/io.md" changed
+step "Introduce asynchronous reads, writes and buffers. Show how a blocking standard-library call pauses the executor thread and point to a dedicated thread or spawn_blocking for synchronous I/O." {
+    file "src/part-guide/io.md" changed hunks "-2,0 +3,7 -5,4 +12,20 -10 +33,10 -25,0 +58,5 -33,0 +71,3 -38,0 +79 -41,0 +83,2"
+}
+
+step "Explain how waiting and long-running CPU work can occupy a runtime worker, and describe moving blocking work off the executor or explicitly yielding." {
+    file "src/part-guide/io.md" changed hunks "-49,11 +92,50"
+}
+
+step "Index blocking I/O, CPU-intensive work, cooperative scheduling, yield_now and multiple runtimes and restore try_join as a list item." {
+    file "src/navigation/index.md" changed hunks "-16,0 +17 -25,0 +27 -38 +40 -49,0 +52 -51 +54 -82 +85 -86,0 +90,9"
+    file "src/navigation/topics.md" changed hunks "-7,0 +8 -20,0 +22,2"
 }

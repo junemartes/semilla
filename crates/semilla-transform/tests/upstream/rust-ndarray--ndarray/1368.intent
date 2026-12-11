@@ -1,4 +1,16 @@
 step "Combine the PR and merge-queue workflows, run Clippy for both, limit native and cross tests to merge groups and report one aggregate result." {
-    file ".github/workflows/merge-check.yml" => ".github/workflows/ci.yaml" changed
+    file ".github/workflows/merge-check.yml" => ".github/workflows/ci.yaml"
     remove file ".github/workflows/pr-check.yml"
+}
+
+step "Trigger the renamed CI workflow on pull requests as well as merge groups and run beta Clippy with the docs feature." {
+    file ".github/workflows/ci.yaml" changed hunks "-1,0 +2 -4 +5 -12,0 +14,14"
+}
+
+step "Run the native and cross-compiled test matrices only for merge groups and give each configuration a named check." {
+    file ".github/workflows/ci.yaml" changed hunks "-13,0 +29 -22,0 +39 -33,0 +51 -42,0 +61"
+}
+
+step "Aggregate Clippy and both test matrices in an always-running conclusion job that accepts successful or skipped dependencies." {
+    file ".github/workflows/ci.yaml" changed hunks "-52,0 +72,16"
 }

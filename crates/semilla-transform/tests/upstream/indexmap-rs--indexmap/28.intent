@@ -1,8 +1,11 @@
 step "Serialize OrderMap entries in insertion order and reconstruct them with the optional Serde 1 integration, checking the token sequence in both directions." {
-    file "Cargo.toml" changed
     file "src/lib.rs" {
         add mod serde
     }
     add file "src/serde.rs"
     add file "tests/serde.rs"
+}
+
+step "Add an optional serde 1 dependency for OrderMap and serde_test 1.0.5 for token-level tests." {
+    file "Cargo.toml" changed hunks "-13,0 +14 -20,0 +22"
 }

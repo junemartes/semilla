@@ -1,5 +1,4 @@
 step "Update optional rand integration to 0.7 and remove unused macro imports from tests." {
-    file "Cargo.toml" changed
     file "tests/matrix.rs" {
         remove { #[macro_use] }
     }
@@ -18,4 +17,8 @@ step "Update optional rand integration to 0.7 and remove unused macro imports fr
     file "tests/vector4f32.rs" {
         remove { #[macro_use] }
     }
+}
+
+step "Raise the optional rand dependency from 0.6 to 0.7." {
+    file "Cargo.toml" changed key "dependencies.rand.version"
 }

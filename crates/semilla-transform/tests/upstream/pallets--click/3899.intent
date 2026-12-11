@@ -1,3 +1,7 @@
-step "Exercise style removal across combinations of ANSI attributes and verify that styling can be stripped from an exception message." {
-    file "tests/test_utils/test_style.py" changed
+step "Check styling across input strings and ANSI code combinations, including disabled attributes and reset suppression. Assert that stripping the styled result recovers the original string." {
+    file "tests/test_utils/test_style.py" changed hunks "-7 +7 -9,44 +9,56 -55,19 +67,36 -76,3 +105,5"
+}
+
+step "Create a ClickException from colored and plain text and verify that stripping its string representation yields the entire plain message." {
+    file "tests/test_utils/test_style.py" changed hunks "-109,0 +141,9"
 }

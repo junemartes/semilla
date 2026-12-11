@@ -1,4 +1,9 @@
-step "Align URL component percent-encoding with the WHATWG escape sets and test characters whose encoding depends on their component." {
-    file "httpx/_urlparse.py" changed
-    file "tests/models/test_url.py" changed
+step "Use component-specific safe sets for credentials and userinfo. Expect a literal percent in the password to survive while the embedded at sign and space are escaped." {
+    file "httpx/_urlparse.py" changed hunks "-38,0 +39,60 -185,2 +245,2 -258 +318"
+    file "tests/models/test_url.py" changed hunks "-617 +617 -620 +620"
+}
+
+step "Apply separate WHATWG-derived safe sets to path, query and fragment while preserving absent query and fragment values. Rename the query parameter test to describe its encoding." {
+    file "httpx/_urlparse.py" changed hunks "-241 +301 -270,19 +330,3 -299 +343"
+    file "tests/models/test_url.py" changed hunks "-297 +297"
 }

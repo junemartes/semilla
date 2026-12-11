@@ -1,5 +1,4 @@
 step "Leave shortcuts to focused editors and shadow-DOM controls so typing inside them does not trigger book navigation, help or search." {
-    file "crates/mdbook-html/front-end/js/book.js" changed
     file "crates/mdbook-html/front-end/searcher/searcher.js" changed "            !hasFocus() && /^(?:input|select|textarea)$/i.test(e.target.nodeName)\n" => "            !hasFocus() && mdbook_something_else_has_focus(e)\n"
     add file "tests/gui/books/editor/book.toml"
     add file "tests/gui/books/editor/src/SUMMARY.md"
@@ -11,4 +10,8 @@ step "Leave shortcuts to focused editors and shadow-DOM controls so typing insid
     add file "tests/gui/books/shadow-dom/src/chapter_1.md"
     add file "tests/gui/editor-keypress.goml"
     add file "tests/gui/shadow-dom.goml"
+}
+
+step "In the global key handler inspect the original event target through composedPath. Leave input, select and textarea keystrokes to the focused control, including controls inside a shadow root." {
+    file "crates/mdbook-html/front-end/js/book.js" changed hunks "-21,0 +22,11 -651,4 +662,6 -656,0 +670"
 }

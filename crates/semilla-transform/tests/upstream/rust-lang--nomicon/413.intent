@@ -1,3 +1,3 @@
-step "Explain how a Rust executable can run without std by providing its own entry, panic handling and libc calls." {
-    file "src/beneath-std.md" changed
+step "Replace the list of compiler language items with a worked no_std executable that configures libc and supplies its entry point and panic handler." {
+    file "src/beneath-std.md" changed hunks "-1 +1 -3,3 +3,3 -7,4 +7,102"
 }

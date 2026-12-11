@@ -1,12 +1,23 @@
-step "Warn when a parameter name is an invalid identifier or keyword, or when an explicitly named option needs lowercasing. Cover how normalization affects declarations and environment lookup." {
-    file "src/click/core.py" changed
-    file "tests/test_arguments.py" changed
-    file "tests/test_deprecations.py" changed
-    file "tests/test_options.py" changed
-}
 step "Publish the Click 8.6 migration guide for these deprecations and advance the development package version to match." {
     file "CHANGES.md" changed "## Version 8.5.1\n" => "## Version 8.6.0\n\nUnreleased\n\n- A parameter name that is not a valid Python identifier, or that is a Python\n  keyword, is deprecated and raises `TypeError` in Click 9.0. {pr}`3866`\n- An {class}`Option` name written as a Python identifier is deprecated when it\n  is not already lower-cased. {pr}`3866`\n\n## Version 8.5.1\n"
-    file "docs/upgrade-guides.md" changed
     file "pyproject.toml" changed "version = \"8.5.1.dev\"\n" => "version = \"8.6.0.dev\"\n"
     file "uv.lock" changed "version = \"8.5.1.dev0\"\n" => "version = \"8.6.0.dev0\"\n"
+}
+
+step "Warn about unusable parameter names and Python keywords, pointing to the first caller outside Click. Cover the warning text and where it appears." {
+    file "src/click/core.py" changed hunks "-20,0 +21 -106,0 +108,20 -2460,0 +2482,37 -3315,2 +3393,0 -3318 +3395 -3319,0 +3397 -3320,0 +3399 -3782,0 +3867 -3794,0 +3880"
+    file "tests/test_deprecations.py" changed hunks "-1,0 +2 -73,0 +75,145"
+}
+
+step "Remember the explicit option name and warn when Click 9 would lowercase it." {
+    file "src/click/core.py" changed hunks "-3276,0 +3335,20 -3282,0 +3361 -3289 +3368 -3335,0 +3415,5"
+}
+
+step "Test name normalization for arguments and options, including collisions, Unicode inputs and platform-specific environment-variable case handling. Rename a file-test option that used a keyword." {
+    file "tests/test_arguments.py" changed hunks "-0,0 +1 -1,0 +3,2 -4,0 +8 -81,0 +86,362"
+    file "tests/test_options.py" changed hunks "-5,0 +6,2 -797 +799 -815,0 +818,126 -1275,0 +1404,14 -1291,0 +1434,119"
+}
+
+step "Give migration examples for invalid identifiers, keywords and explicitly named options, including how to preserve destinations when changing a declaration." {
+    file "docs/upgrade-guides.md" changed hunks "-15,0 +16,2"
 }

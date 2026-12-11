@@ -1,10 +1,26 @@
 step "Highlight precise expression spans in tracebacks when Python supplies PEP 657 position information." {
     file ".github/workflows/pythonpackage.yml" changed "        include:\n          - { os: ubuntu-latest, python-version: \"3.7\" }\n          - { os: windows-latest, python-version: \"3.7\" }\n          - { os: macos-12, python-version: \"3.7\" }\n" => "        exclude:\n          - { os: windows-latest, python-version: \"3.13\" }\n"
     file "CHANGELOG.md" changed "and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).\n\n" => "and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).\n\n## Unreleased\n\n### Changed\n\n- Rich will display tracebacks with finely grained error locations on python 3.11+ https://github.com/Textualize/rich/pull/3486\n\n"
-    file "poetry.lock" changed
     file "pyproject.toml" changed "asv = \"^0.6.4\"\n" => "asv = \"^0.5.1\"\n"
     file "rich/default_styles.py" changed "    \"traceback.offset\": Style(color=\"bright_red\", bold=True),\n    \"bar.back\": Style(color=\"grey23\"),\n" => "    \"traceback.offset\": Style(color=\"bright_red\", bold=True),\n    \"traceback.error_range\": Style(underline=True, bold=True, dim=False),\n    \"bar.back\": Style(color=\"grey23\"),\n"
-    file "rich/syntax.py" changed
-    file "rich/traceback.py" changed
-    file "tests/test_traceback.py" changed
+}
+
+step "Regenerate the Poetry lock with asv 0.5.1 and six, dropping asv-runner and other dependencies from the newer benchmark graph." {
+    file "poetry.lock" changed hunks "-1 +1 -16 +16 -19,87 +19 -107,2 +21 -112 +25 -115 +28,2 -181,24 +94,0 -508,14 +397,0 -805,25 +680,0 -871,23 +721,0 -960,3 +788,3 -964 +792 -966,2 +794,2 -970,3 +797,0 -1062 +887 -1067,2 +892,2 -1124 +949"
+}
+
+step "Allow a highlighted range to apply its style before existing syntax styles so traceback highlighting preserves the foreground." {
+    file "rich/syntax.py" changed hunks "-223,0 +224 -537 +538,5 -546,0 +552 -548 +554,3 -788 +796,4"
+}
+
+step "Look up the executing instruction's source span on Python 3.11 or later, keep it with the frame and highlight that span when rendering the traceback." {
+    file "rich/traceback.py" changed hunks "-0,0 +1 -4,0 +6 -181,0 +184 -444,0 +448,29 -455,10 +487,14 -713,0 +750,8"
+}
+
+step "Run the module's failing example under the installed traceback hook with locals enabled." {
+    file "rich/traceback.py" changed hunks "-728,3 +772 -733 +775,3 -751,7 +795"
+}
+
+step "Check that older Python versions leave the instruction range empty and that 3.11 or later supplies start and end positions for division by zero." {
+    file "tests/test_traceback.py" changed hunks "-329,0 +330,31"
 }

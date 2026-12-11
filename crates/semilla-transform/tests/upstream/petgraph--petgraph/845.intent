@@ -1,5 +1,11 @@
 step "Consolidate contributor and CI commands in a justfile and document how to run them." {
-    file ".github/workflows/ci.yml" changed
-    file "CONTRIBUTING.md" changed
     add file "justfile"
+}
+
+step "Install just in the CI jobs and invoke its format, lint, no_std check, short Miri and full Miri recipes." {
+    file ".github/workflows/ci.yml" changed hunks "-76,0 +77 -83 +84 -88,4 +89 -103,0 +102 -111 +110 -120,0 +120 -128,10 +128 -146,0 +138 -150 +142"
+}
+
+step "Teach contributors to install just and use the build, test and lint recipes, and link the tools used in those recipes." {
+    file "CONTRIBUTING.md" changed hunks "-133,3 +133,3 -137 +137 -145 +145 -148,0 +149,27 -153,2 +180,2 -159 +186,34 -161,2 +221,6 -165,3 +229,11 -173 +245 -195,0 +268,3 -197,0 +273,2 -199,0 +277,4 -212 +293,3"
 }

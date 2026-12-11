@@ -6,8 +6,17 @@ step "Move the web scraping and paginated request examples into a shared, testab
     add file "crates/web/src/links.rs"
     add file "crates/web/src/paginated.rs"
     add file "crates/web/src/wiki.rs"
-    file "src/web/clients/api/paginated.md" changed
-    file "src/web/scraping/broken.md" changed
-    file "src/web/scraping/extract-links.md" changed
-    file "src/web/scraping/unique.md" changed
+}
+
+step "Include the shared paginated API client in the 2024-edition recipe and unwrap each reverse-dependency result before printing the dependency and crate identifiers." {
+    file "src/web/clients/api/paginated.md" changed hunks "-6,2 +6 -9,73 +8,3 -85,2 +14,3"
+}
+
+step "Replace the inline checkers and extractors with the shared broken and links modules. Print OK and broken links and propagate the extractor's own error type. The broken-link example still uses await in a main function declared without async." {
+    file "src/web/scraping/broken.md" changed hunks "-14,27 +14,3 -43,29 +19,6"
+    file "src/web/scraping/extract-links.md" changed hunks "-11,10 +11,3 -24,12 +17,6 -37 +23,0"
+}
+
+step "Reuse the wiki extractor for unique links, keep the page text alive for borrowed slices, and point readers to LazyLock." {
+    file "src/web/scraping/unique.md" changed hunks "-9 +9,3 -11,29 +13,3 -43 +19 -51 +27 -61,0 +38"
 }

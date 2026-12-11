@@ -1,5 +1,4 @@
 step "Move workspace hash implementations and their test dependencies from the digest 0.11 release candidate to the stable 0.11 release and update the lockfile." {
-    file "Cargo.lock" changed
     file "ascon-hash256/Cargo.toml" changed "digest = \"0.11.0-rc.11\"\n" => "digest = \"0.11\"\n"
     file "bash-hash/Cargo.toml" changed "digest = \"0.11.0-rc.11\"\nbash-f = \"0.1\"\n\n[dev-dependencies]\ndigest = { version = \"0.11.0-rc.11\", features = [\"dev\"] }\n" => "digest = \"0.11\"\nbash-f = \"0.1\"\n\n[dev-dependencies]\ndigest = { version = \"0.11\", features = [\"dev\"] }\n"
     file "belt-hash/Cargo.toml" changed "digest = \"0.11.0-rc.11\"\nbelt-block = { version = \"0.1.1\", default-features = false }\n\n[dev-dependencies]\ndigest = { version = \"0.11.0-rc.11\", features = [\"dev\"] }\n" => "digest = \"0.11\"\nbelt-block = { version = \"0.1.1\", default-features = false }\n\n[dev-dependencies]\ndigest = { version = \"0.11\", features = [\"dev\"] }\n"
@@ -24,4 +23,12 @@ step "Move workspace hash implementations and their test dependencies from the d
     file "streebog/Cargo.toml" changed "digest = \"0.11.0-rc.11\"\n\n[dev-dependencies]\ndigest = { version = \"0.11.0-rc.11\", features = [\"dev\"] }\n" => "digest = \"0.11\"\n\n[dev-dependencies]\ndigest = { version = \"0.11\", features = [\"dev\"] }\n"
     file "tiger/Cargo.toml" changed "digest = \"0.11.0-rc.11\"\n\n[dev-dependencies]\ndigest = { version = \"0.11.0-rc.11\", features = [\"dev\"] }\n" => "digest = \"0.11\"\n\n[dev-dependencies]\ndigest = { version = \"0.11\", features = [\"dev\"] }\n"
     file "whirlpool/Cargo.toml" changed "digest = \"0.11.0-rc.11\"\n\n[dev-dependencies]\ndigest = { version = \"0.11.0-rc.11\", features = [\"dev\"] }\n" => "digest = \"0.11\"\n\n[dev-dependencies]\ndigest = { version = \"0.11\", features = [\"dev\"] }\n"
+}
+
+step "Lock stable digest 0.11.0 and crypto-common 0.2.0, replacing the subtle entry with ctutils and cmov in the dependency graph." {
+    file "Cargo.lock" changed hunks "-94,0 +95,6 -97 +103 -99 +105 -121 +127 -123 +129 -127,0 +134,9 -130 +145 -132 +147 -138 +153 -384,6 +398,0"
+}
+
+step "Refresh supporting dependency versions and checksums, including libc, proc-macro2, quote, syn and zerocopy." {
+    file "Cargo.lock" changed hunks "-184 +199 -186 +201 -230 +245 -232 +247 -273 +288 -275 +290 -282 +297 -284 +299 -392 +401 -394 +403 -427 +436 -429 +438 -442 +451 -444 +453 -451 +460 -453 +462"
 }

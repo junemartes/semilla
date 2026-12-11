@@ -1,5 +1,5 @@
-step "Display the platform-specific installation options directly on the website so visitors can choose a command without following a second link." {
-    file "docs/_installer/index.html" changed
-    file "docs/_installer/wasm-pack.js" changed
-    file "docs/public/custom.css" changed
+step "Show the detected Unix or Windows instructions inline and present generic cargo installation separately. Remove the default-platform button handling and style the primary install command as a centered preformatted block." {
+    file "docs/_installer/index.html" changed hunks "-8,4 +7,0 -32 +28 -50,7 +46,9 -59 +57 -61,2 +59,2 -67 +65 -70,8 +68,2 -80 +72 -95,37 +87,11"
+    file "docs/_installer/wasm-pack.js" changed hunks "-1 +1 -62,2 +62 -69,12 +67,0 -90 +76,0"
+    file "docs/public/custom.css" changed hunks "-82,7 +82,3 -90 +85,0"
 }

@@ -1,5 +1,4 @@
 step "Describe GPIO ownership and type-state conventions that HALs can use to expose pins efficiently and consistently." {
-    file "src/SUMMARY.md" changed
     add file "src/design-patterns/hal/checklist.md"
     add file "src/design-patterns/hal/gpio.md"
     add file "src/design-patterns/hal/index.md"
@@ -7,4 +6,8 @@ step "Describe GPIO ownership and type-state conventions that HALs can use to ex
     add file "src/design-patterns/hal/naming.md"
     add file "src/design-patterns/hal/predictability.md"
     add file "src/design-patterns/index.md"
+}
+
+step "Add a Design Patterns section to the contents and index the HAL checklist, naming, interoperability, predictability and GPIO chapters under it." {
+    file "src/SUMMARY.md" changed hunks "-41,0 +42,7"
 }

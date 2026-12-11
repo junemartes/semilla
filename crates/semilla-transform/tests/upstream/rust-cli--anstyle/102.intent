@@ -1,6 +1,4 @@
 step "Build the colorchoice-clap integration on clap's ColorChoice type and its supported command-line values." {
-    file "Cargo.lock" changed
-    file "crates/colorchoice-clap/Cargo.toml" changed
     file "crates/colorchoice-clap/src/lib.rs" {
         add { pub use clap::ColorChoice; }
         remove enum ColorChoice
@@ -13,4 +11,9 @@ step "Build the colorchoice-clap integration on clap's ColorChoice type and its 
         remove const ALWAYS
         remove const NEVER
     }
+}
+
+step "Require clap 4.3.5 with std, derive and color enabled for colorchoice-clap. Lock the corresponding clap builder, lexer and derive dependencies." {
+    file "Cargo.lock" changed hunks "-252,6 +251,0 -327 +321 -335 +329 -337 +331 -339 +333 -341 +334,0 -344,0 +338,12 -347 +352 -349 +354 -352 +356,0 -355 +359 -369 +373 -371,4 +375 -401 +402 -505 +506 -534 +535 -904,24 +904,0 -930 +907 -932 +909 -944 +921 -972 +949 -974 +951 -1046 +1023 -1085 +1062 -1149 +1126 -1251,0 +1229,11 -1258 +1246 -1313 +1301 -1344,6 +1331,0 -1418 +1400 -1440 +1422"
+    file "crates/colorchoice-clap/Cargo.toml" changed key "dependencies.clap"
 }

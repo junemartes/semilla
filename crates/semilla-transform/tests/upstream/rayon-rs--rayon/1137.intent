@@ -1,10 +1,17 @@
 step "Migrate the traveling-salesman demo's node set to fixedbitset 0.5 and use its insert and remove operations to change membership." {
-    file "ci/compat-Cargo.lock" changed
-    file "rayon-demo/Cargo.toml" changed
     file "rayon-demo/src/tsp/graph.rs" {
         in impl { NodeSet } { in fn insert { replace { set } => { insert } } }
         in impl { NodeSet } { in fn insert { replace { (node.index, true) } => { (node.index) } } }
         in impl { NodeSet } { in fn remove { replace { set } => { remove } } }
         in impl { NodeSet } { in fn remove { replace { (node.index, false) } => { (node.index) } } }
     }
+}
+
+step "Upgrade the traveling-salesman demo from fixedbitset 0.4 to 0.5 and pin the corresponding package and checksum in the compatibility lockfile." {
+    file "ci/compat-Cargo.lock" changed hunks "-420 +413 -422 +415"
+    file "rayon-demo/Cargo.toml" changed key "dependencies.fixedbitset"
+}
+
+step "Refresh the remaining compatibility resolution, including crossbeam-utils, indexmap, serde, WebAssembly and Windows packages. Drop unused nix and jobserver entries and update their dependents." {
+    file "ci/compat-Cargo.lock" changed hunks "-38 +38 -40 +40 -60 +60 -62 +62 -65 +65 -147 +147 -149 +149 -153 +153 -155 +155 -172 +172 -174 +174 -178 +178 -180 +180 -190 +190 -192 +192 -194 +194 -216 +216 -218 +218 -220 +219,0 -322 +321 -324 +323 -326 +324,0 -333 +331 -335 +333 -337,2 +334,0 -344 +340 -346,4 +342 -398 +391 -400 +393 -469 +462 -471 +464 -507 +500 -516 +509 -518 +511 -520 +513 -598 +591 -600 +593 -628,9 +620,0 -639 +623 -641 +625 -660 +644 -662 +646 -680 +664 -687 +671 -689 +673 -705 +689 -707 +691 -712,9 +695,0 -732 +707 -734 +709 -745 +720 -770,12 +744,0 -809 +772 -811 +774 -818 +781 -820 +783 -822 +784,0 -828 +790 -830 +792 -851 +813 -853 +815 -860 +822 -862 +824 -869 +831 -871 +833 -948 +910 -950 +912 -954 +916 -956 +918 -974 +936 -976 +938 -978 +939,0 -984 +945 -986 +947 -993 +954 -995 +956 -1125 +1086 -1127 +1088 -1137 +1098 -1139 +1100 -1160 +1121 -1162 +1123 -1164 +1125 -1201 +1162 -1203 +1164 -1210 +1171 -1212 +1173 -1230 +1191 -1232 +1193 -1236 +1197 -1238 +1199 -1240 +1201 -1261 +1222 -1263 +1224 -1282 +1243 -1284 +1245 -1299 +1260 -1301 +1262 -1308 +1269 -1310 +1271 -1319 +1280 -1321 +1282 -1333 +1294 -1335 +1296 -1344 +1305 -1346 +1307 -1350 +1311 -1352 +1313 -1389 +1350 -1391 +1352 -1417 +1378 -1419 +1380 -1427 +1388 -1429 +1390 -1442 +1403 -1444 +1405 -1454 +1415 -1456 +1417 -1464 +1425 -1466 +1427 -1477 +1438 -1479 +1440 -1483 +1444 -1485 +1446 -1486,0 +1448,2 -1492 +1455 -1494 +1457 -1498 +1461 -1506 +1469 -1508 +1471 -1510,2 +1473,2 -1522 +1485 -1529 +1492 -1531 +1494 -1533 +1496 -1540 +1503 -1542 +1505 -1544 +1507 -1556 +1519 -1569 +1532 -1578 +1541 -1580 +1543 -1601 +1564 -1603 +1566 -1674 +1637 -1709 +1672 -1711 +1674 -1713,7 +1676,7 -1736 +1699 -1738 +1701 -1754 +1717 -1756 +1719 -1772 +1735 -1774 +1737 -1790 +1753 -1792 +1755 -1808 +1771 -1810 +1773 -1826 +1789 -1828 +1791 -1844 +1807 -1846 +1809 -1850 +1813 -1852 +1815 -1857 +1820 -1899 +1862 -1901 +1864 -1946 +1909 -1948 +1911 -1950 +1913"
 }

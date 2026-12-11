@@ -1,5 +1,4 @@
 step "Stop disabling debug data before requesting line tables, and run the line-tables-only test as a passing case on the latest macOS runner." {
-    file ".github/workflows/main.yml" changed
     file "crates/line-tables-only/build.rs" {
         in fn main { replace { cc::Build::new()
         .opt_level(0)
@@ -9,4 +8,12 @@ step "Stop disabling debug data before requesting line tables, and run the line-
         // Don't use -gline-tables-only: it breaks on platforms that don't use clang (Linux with gcc, etc.)
         .flag } }
     }
+}
+
+step "Switch macOS matrix entries to macos-latest, drop the duplicate stable job and match macOS-specific steps against that runner." {
+    file ".github/workflows/main.yml" changed hunks "-25 +25 -27 +27 -29,2 +28,0 -104 +98 -109 +103 -115 +109"
+}
+
+step "Require the line-tables-only test to succeed on macOS 15 as it does on the other runners." {
+    file ".github/workflows/main.yml" changed hunks "-84,5 +82"
 }

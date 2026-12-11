@@ -1,5 +1,11 @@
 step "Validate hook implementations before mutating registration state so a validation failure does not leave the ordinary registration path half applied." {
     add file "changelog/733.bugfix.rst"
-    file "src/pluggy/_manager.py" changed
-    file "testing/test_pluginmanager.py" changed
+}
+
+step "Collect and verify hook implementations before recording the plugin. After validation, create missing hook callers, replay history for verified hooks and attach implementations." {
+    file "src/pluggy/_manager.py" changed hunks "-218,5 +218,3 -237,4 +235,2 -242,2 +238,16"
+}
+
+step "Test that an invalid hook sorted after a valid and an unknown hook leaves no registered plugin or partially installed implementation." {
+    file "testing/test_pluginmanager.py" changed hunks "-373,0 +374,57"
 }

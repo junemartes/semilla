@@ -1,7 +1,10 @@
 step "Implement Arbitrary manually for Angle so the feature builds without std and check optional features in CI." {
-    file ".github/workflows/main.yml" changed
     file "src/angle.rs" {
         remove { #[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))] }
         add impl { arbitrary::Arbitrary<'a> for Angle<T> }
     }
+}
+
+step "Add stable matrix entries for arbitrary and bytemuck and remove the separate bytemuck-only cargo check." {
+    file ".github/workflows/main.yml" changed hunks "-21,0 +22,4 -43,3 +46,0"
 }

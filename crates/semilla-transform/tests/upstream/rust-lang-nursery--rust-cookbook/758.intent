@@ -14,12 +14,19 @@ step "Publish both web recipes in the book and configure their independently com
     file "build.rs" {
         add { "./src/web/leptos.md" }
     }
-    file "ci/dictionary.txt" changed
     file "src/SUMMARY.md" changed "    - [Web Authentication](web/clients/authentication.md)\n" => "    - [Web Authentication](web/clients/authentication.md)\n  - [Full Stack Web](web/leptos.md)\n"
-    file "src/links.md" changed
-    file "src/web.md" changed
     add file "src/web/leptos.md"
 }
-step "Carry the pull request template checklist into the contributor instructions." {
-    file "CLAUDE.md" changed
+
+step "Reorder the spell-check dictionary and admit recipe vocabulary including Axum, Leptos, HydrationScripts, bindgen and WebAssembly." {
+    file "ci/dictionary.txt" changed hunks "-3 +2,0 -5 +4 -6,0 +6 -10 +9,0 -11,0 +11 -12,0 +13 -19 +19,0 -20,0 +21 -25,0 +27 -27 +28,0 -28,0 +30,3 -30,2 +33,0 -32,0 +35,2 -33,0 +38 -53 +57,0 -54,0 +59 -63 +67,0 -64,0 +69 -69 +73,0 -70,0 +75 -75,0 +81 -77 +82,0 -78,0 +84 -80 +85,0 -81,0 +87 -88,0 +95 -112 +118,0 -113,0 +120 -115 +121,0 -117,0 +124 -121 +128 -122,0 +130 -129,0 +138,2 -133 +142,0 -134,0 +144 -139,0 +150 -152 +162,0 -153,0 +164 -155 +165,0 -157 +167 -158,0 +169 -161,2 +171,0 -163,0 +173,2 -165,0 +177,6 -182 +198,0 -183,0 +200 -185 +201,0 -186,0 +203 -198 +214,0 -199,0 +216 -203,0 +221 -219 +236,0 -220,0 +238 -223,0 +242 -239,2 +257,0 -241,0 +259,2 -250 +268,0 -251,0 +270 -258,0 +278 -260 +279,0 -262,2 +280,0 -264,0 +282,2 -267 +285,0 -268,0 +287 -274 +292,0 -275,0 +294,4 -278 +299,0 -279,0 +301,2 -298 +320,0 -299,0 +322 -301 +323,0 -303 +325,3 -304,0 +329 -307 +331,0 -308,0 +333 -310,2 +335,2 -312,0 +338,2 -317 +343,0 -318,0 +345 -331 +357,0 -332,0 +359 -335,2 +362,2 -337,0 +365,5 -349,19 +380,0"
+}
+
+step "Register crate badges and reference links and list the server-rendered and hydrated Leptos examples in the Full Stack Web recipe table." {
+    file "src/links.md" changed hunks "-58,0 +59,2 -92,0 +95,6 -163,0 +172,2"
+    file "src/web.md" changed hunks "-48,0 +49,7 -76,0 +84,3"
+}
+
+step "Copy the PR checklist into CLAUDE.md, including local tests, rebasing and squashing, issue references, sorted metadata, and wildcard docs.rs links." {
+    file "CLAUDE.md" changed hunks "-118,0 +119,18"
 }

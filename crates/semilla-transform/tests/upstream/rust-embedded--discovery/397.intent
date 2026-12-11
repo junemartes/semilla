@@ -1,18 +1,17 @@
 step "Port the punch-o-meter chapter to micro:bit, with board-specific accelerometer setup, RTT output, a worked peak-acceleration example, and a CI build." {
     file ".github/bors.toml" changed "    \"build-chapter-old (16-punch-o-meter)\",\n" => "    \"build-chapter-microbit (10-punch-o-meter)\",\n"
-    file ".github/workflows/ci.yml" changed
     file "Cargo.toml" changed "  \"src/16-punch-o-meter\",\n" => "  \"src/10-punch-o-meter\",\n"
     add file "src/10-punch-o-meter/.cargo/config"
     add file "src/10-punch-o-meter/Cargo.toml"
     add file "src/10-punch-o-meter/Embed.toml"
     add file "src/10-punch-o-meter/README.md"
     add file "src/10-punch-o-meter/build.rs"
-    file "src/16-punch-o-meter/gravity-is-up.md" => "src/10-punch-o-meter/gravity-is-up.md" changed
+    file "src/16-punch-o-meter/gravity-is-up.md" => "src/10-punch-o-meter/gravity-is-up.md"
     add file "src/10-punch-o-meter/memory.x"
     add file "src/10-punch-o-meter/my-solution.md"
     add file "src/10-punch-o-meter/src/main.rs"
     file "src/16-punch-o-meter/target" => "src/10-punch-o-meter/target"
-    file "src/16-punch-o-meter/the-challenge.md" => "src/10-punch-o-meter/the-challenge.md" changed
+    file "src/16-punch-o-meter/the-challenge.md" => "src/10-punch-o-meter/the-challenge.md"
     remove file "src/16-punch-o-meter/.cargo/config"
     remove file "src/16-punch-o-meter/Cargo.toml"
     remove file "src/16-punch-o-meter/README.md"
@@ -22,4 +21,16 @@ step "Port the punch-o-meter chapter to micro:bit, with board-specific accelerom
     remove file "src/16-punch-o-meter/openocd.gdb"
     remove file "src/16-punch-o-meter/src/main.rs"
     file "src/SUMMARY.md" changed "- [Punch-o-meter](16-punch-o-meter/README.md)\n    - [Gravity is up?](16-punch-o-meter/gravity-is-up.md)\n    - [The challenge](16-punch-o-meter/the-challenge.md)\n    - [My solution](16-punch-o-meter/my-solution.md)\n" => "- [Punch-o-meter](10-punch-o-meter/README.md)\n    - [Gravity is up?](10-punch-o-meter/gravity-is-up.md)\n    - [The challenge](10-punch-o-meter/the-challenge.md)\n    - [My solution](10-punch-o-meter/my-solution.md)\n"
+}
+
+step "Select the micro:bit chapter 10 punch-o-meter directory in the CI matrix and drop the earlier chapter 16 entry." {
+    file ".github/workflows/ci.yml" changed hunks "-15,0 +16 -43 +43,0"
+}
+
+step "Replace the starter-code dump and sample accelerometer readings with an exercise using the I2C chapter and RTT output to investigate gravity on a stationary board." {
+    file "src/10-punch-o-meter/gravity-is-up.md" changed hunks "-7,3 +7,3 -11,20 +11,5"
+}
+
+step "Use rprintln! to report the punch measurement. Point readers to set_accel_scale for higher accelerations and CountDown with nb::Result for measurement intervals." {
+    file "src/10-punch-o-meter/the-challenge.md" changed hunks "-15 +15 -17,0 +18,11"
 }

@@ -3,5 +3,8 @@ step "Teach how Rust methods use receivers, register the concept and provide fur
     add file "concepts/methods/about.md"
     add file "concepts/methods/introduction.md"
     add file "concepts/methods/links.json"
-    file "config.json" changed
+}
+
+step "Associate the methods slug with the exercise and add the Methods concept with its UUID to the track configuration." {
+    file "config.json" changed hunks "-109,0 +110 -1584,0 +1586,5"
 }

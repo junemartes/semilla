@@ -1,3 +1,7 @@
-step "Explain how non_exhaustive and private fields allow published structs and enums to evolve without callers depending on every member." {
-    file "idioms/priv-extend.md" changed
+step "Show how non_exhaustive changes downstream matches on structs, enums and struct-like variants, including the required catch-all arm." {
+    file "idioms/priv-extend.md" changed hunks "-1 +1 -5,2 +5,12 -10 +20 -12,0 +23 -15,2 +26,8 -20,3 +37,3 -24 +41,8 -25,0 +50,5"
+}
+
+step "Keep private struct fields as an alternative and illustrate the zero-sized private field that forces downstream clients to allow future fields." {
+    file "idioms/priv-extend.md" changed hunks "-28 +57,4 -33,4 +65,5 -39,2 +72,3 -42,5 +76,47"
 }

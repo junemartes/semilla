@@ -1,6 +1,13 @@
 step "Apply an IIR filter with caller-supplied coefficients to a stream of samples and test the output." {
     file "Cargo.lock" changed "name = \"apply-a-callback-to-an-array\"\nversion = \"0.1.0\"\n" => "name = \"apply-a-callback-to-an-array\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"apply-a-digital-filter\"\nversion = \"0.1.0\"\n"
-    file "Cargo.toml" changed
     add file "tasks/apply-a-digital-filter/Cargo.toml"
     add file "tasks/apply-a-digital-filter/src/main.rs"
+}
+
+step "Add the filter contributor to the author list." {
+    file "Cargo.toml" changed hunks "-72,0 +73"
+}
+
+step "Register tasks/apply-a-digital-filter as a workspace member alongside the other Rosetta tasks." {
+    file "Cargo.toml" changed hunks "-163,0 +165,3"
 }

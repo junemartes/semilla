@@ -1,3 +1,7 @@
-step "Run the AArch64 Linux CI job on a native Ubuntu ARM runner in place of cross execution." {
-    file ".github/workflows/ci.yml" changed
+step "Use a native Ubuntu 24.04 ARM runner for AArch64 Linux, correct PATH and XDG_CONFIG_HOME for its runner account, and run the release-mode workspace tests there as well." {
+    file ".github/workflows/ci.yml" changed hunks "-43,2 +43 -53,0 +53,4 -64,2 +65,0"
+}
+
+step "Install stable, nightly and matrix toolchains with the install-rust action, passing each job's cross target or Miri, rust-src or Clippy component to the installer." {
+    file ".github/workflows/ci.yml" changed hunks "-56,2 +59 -80 +80,3 -113 +115,3 -146 +150,3 -159 +165 -181,2 +187,3 -214 +221 -225 +232 -248 +255,3 -275 +284,3 -293 +304,3 -303 +316 -313 +326"
 }

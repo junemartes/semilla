@@ -1,4 +1,11 @@
 step "Demonstrate evolutionary search by mutating candidate strings and selecting offspring closer to the target." {
-    file "Cargo.toml" changed
     add file "src/evolutionary_algorithm.rs"
+}
+
+step "Credit Thibault Barbie among the package authors." {
+    file "Cargo.toml" changed hunks "-67 +67,2"
+}
+
+step "Register src/evolutionary_algorithm.rs as the evolutionary_algorithm executable and link its Rosetta Code task." {
+    file "Cargo.toml" changed hunks "-693,0 +695,6"
 }

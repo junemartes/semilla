@@ -1,14 +1,20 @@
 step "Show through a runnable assignment example and ownership diagrams when replacing an owned value drops the previous allocation." {
-    file "dot/trpl04-05.dot" changed
-    file "dot/trpl04-06.dot" changed
     add file "dot/trpl04-07.dot"
     add file "listings/ch04-understanding-ownership/no-listing-04b-replacement-drop/Cargo.lock"
     add file "listings/ch04-understanding-ownership/no-listing-04b-replacement-drop/Cargo.toml"
     add file "listings/ch04-understanding-ownership/no-listing-04b-replacement-drop/src/main.rs"
-    file "src/ch04-01-what-is-ownership.md" changed
-    file "src/ch04-02-references-and-borrowing.md" changed
-    file "src/ch04-03-slices.md" changed
-    file "src/img/trpl04-05.svg" changed
-    file "src/img/trpl04-06.svg" changed
     add file "src/img/trpl04-07.svg"
+}
+
+step "Illustrate immediate destruction on reassignment: after replacing the String 'hello' with 'ahoy', the new figure shows s pointing at the replacement allocation." {
+    file "dot/trpl04-05.dot" changed hunks "-2,31 +2,37"
+    file "src/ch04-01-what-is-ownership.md" changed hunks "-358,0 +359,31"
+    file "src/img/trpl04-05.svg" changed hunks "-4 +4 -6 +6 -8,37 +8,5 -46,5 +14,20 -52 +35 -54,25 +37,21 -80 +59 -82,3 +61,32"
+}
+
+step "Shift the borrowing diagram to Figure 4-6 and the slice diagram to 4-7, updating Graphviz and SVG content, captions and the references that load the images." {
+    file "dot/trpl04-06.dot" changed hunks "-8 +8 -10,2 +10 -13,3 +12,2 -17,3 +15,3 -21 +19 -28,6 +25,0 -36 +27,0 -38,2 +29,2"
+    file "src/ch04-02-references-and-borrowing.md" changed hunks "-27 +27 -31 +31 -33 +33"
+    file "src/ch04-03-slices.md" changed hunks "-122 +122 -128 +128 -130 +130"
+    file "src/img/trpl04-06.svg" changed hunks "-8,2 +8,2 -11 +11 -15,13 +15,9 -29,59 +25 -89,18 +27,18 -108 +46 -110,3 +48,37"
 }

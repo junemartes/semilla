@@ -1,10 +1,16 @@
 step "Expose ordered maps and sets as sval 2 streams under an optional feature and test the serialized tokens in CI." {
-    file ".github/workflows/ci.yml" changed
-    file "Cargo.toml" changed
     file "src/lib.rs" {
         add mod sval
     }
     add file "src/sval.rs"
     add file "test-sval/Cargo.toml"
     add file "test-sval/src/lib.rs"
+}
+
+step "Expose sval 2 as an optional dependency without default features, include it in the documented feature set and add test-sval to the workspace." {
+    file "Cargo.toml" changed hunks "-22,0 +23 -54 +55 -58 +59"
+}
+
+step "Exercise the sval token tests in their own stable matrix job and include sval in the multi-feature build." {
+    file ".github/workflows/ci.yml" changed hunks "-29,0 +30,2 -64,0 +67,4 -144 +150"
 }

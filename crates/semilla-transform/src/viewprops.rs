@@ -6,7 +6,7 @@
 //!   that a fold or a note of equal lines counts) holds a token or a comment unit that S
 //!   removes (an old line) or makes (a new line). A token over more than one line is on each
 //!   of its lines. A line with no token and no origin is layout (an empty line, a line of a
-//!   file that is not Rust): P1 does not read it.
+//!   file that is not Rust): P1 does not read it unless a data hunk claims or displays it.
 //! - P2 (`unshown`): each statement that removes or makes a token or a comment unit shows the
 //!   line where it starts with a sign (as code, or in a fold or a note of equal lines).
 //! - P3 (`twice`): under one statement, no line of a side prints two times as code (a kept
@@ -21,8 +21,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use crate::datalines::Hunk;
 use crate::holes::Context;
+use crate::intent::{Entry, Op};
 use crate::pairs::Pairs;
+use crate::review::Review;
 use crate::source::Source;
 use crate::tokparts::Part;
 use crate::trace::Prov;
@@ -74,15 +77,16 @@ pub(crate) struct Shown {
 }
 
 impl ViewPlaces {
-    /// The six properties of the review data `data` of the pairs `pairs`.
-    pub(crate) fn of((pairs, context): (&Pairs, &Context), data: &ReviewData) -> ViewPlaces {
-        let origins = Origins::of(pairs, context);
+    /// Checks the displayed places against token origins and the accepted data hunk coordinates.
+    pub(crate) fn of(review: &Review<'_>, data: &ReviewData) -> ViewPlaces {
+        let mut origins = Origins::of(review.pairs, &review.context());
+        let data_stmts = origins.data_hunks(review);
         let shown = Shown::of(data);
         let foreign = shown
             .iter()
             .flat_map(|(stmt, lines)| lines.signed.iter().map(move |line| (*stmt, line.clone())))
             .filter(|(stmt, line)| !origins.spans.get(line).is_some_and(|stmts| stmts.contains(stmt)))
-            .filter(|(_, line)| origins.spans.contains_key(line) || ViewPlaces::has_tokens(pairs, line))
+            .filter(|(stmt, line)| data_stmts.contains(stmt) || origins.spans.contains_key(line) || ViewPlaces::has_tokens(review.pairs, line))
             .collect();
         let unshown = origins
             .starts
@@ -213,6 +217,31 @@ impl Origins {
             origins.add(side, file, src, (&toks, &comments), parts);
             origins
         })
+    }
+
+    /// Each selected old or new data line has one owner, even when its text is empty.
+    /// The coordinates come from the checked intent independently of the rendered blocks.
+    fn data_hunks(&mut self, review: &Review<'_>) -> BTreeSet<usize> {
+        let mut stmts = Vec::new();
+        Entry::stmts(review.entries, &mut stmts);
+        stmts
+            .into_iter()
+            .filter_map(|stmt| {
+                let Op::FileHunks { path, hunks } = &stmt.op else { return None };
+                let old = Hunk::old_path(&review.pairs.renames, path);
+                let lines = hunks.iter().flat_map(|hunk| {
+                    hunk.old
+                        .clone()
+                        .map(|line| (true, old.to_owned(), line + 1))
+                        .chain(hunk.new.clone().map(|line| (false, path.clone(), line + 1)))
+                });
+                lines.for_each(|line| {
+                    self.spans.entry(line.clone()).or_default().insert(stmt.id);
+                    self.starts.entry(line).or_default().insert(stmt.id);
+                });
+                Some(stmt.id)
+            })
+            .collect()
     }
 
     /// Adds the statement of each token and each comment unit of one file of a side, and the

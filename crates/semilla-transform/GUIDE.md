@@ -90,7 +90,8 @@ step "Why the change is made." {                 // a step holds statements for 
 }
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
 file "src/a.rs" => mod a { … }   mod a => file "src/a.rs" { … }   // a module file becomes `mod a { … }`, and back
-file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b"   // not Rust; each file under a/
+file "old.md" => "guide.md"   folder "a" => "b"
+file "jobs.yml" changed hunks "-4,2 +4 -12,0 +12,3"   // remove two lines and replace them with one; insert three lines later
 file "Cargo.toml" changed "edition = \"2018\"" => "edition = \"2021\""
 file "Cargo.toml" changed key "dependencies.ureq.features"
 file "run.sh" mode   // the mode changes: the executable bit, a file that becomes a link, a new link target
@@ -109,7 +110,7 @@ Apply one literal substitution across data files with `files under "tests/cases"
   `in file "P"` keeps the item at the top level of P when P has twins of the name.
 - With no `file`, a statement applies in each Rust file of the new tree. `replace`, `remove`,
   `move`, `copy` fit one site; `rewrite`, `add`, `rename`, `text`, `comment` fit each site.
-- Nest `file` outside `in`. Each changed file needs a statement (not Rust: `changed`; a mode: `mode`).
+- Nest `file` outside `in`. Explain each change to existing data with a TOML key, literal substitution, or line hunks. Use `mode` for permissions and symlink targets.
   A statement ends at its last part: an `in A in B … {` on a later line than its target starts an entry.
 
 ## The place of an added node

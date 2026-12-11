@@ -1,6 +1,7 @@
-step "Mask the displayed value of a password with a newtype that implements Display." {
-    file "src/patterns/behavioural/newtype.md" changed
+step "Replace the abstract Foo/Bar wrapper with a Password newtype. Implement Display to mask the secret and show the difference between displaying the original string and displaying the wrapper." {
+    file "src/patterns/behavioural/newtype.md" changed hunks "-20,13 +20,2 -34,7 +23,2 -41,0 +26,3 -43,2 +29,0 -48,5 +33,4 -55,0 +40,5 -111 +100"
 }
-step "Decompose Database so callers can borrow its connection string independently of its other fields." {
-    file "src/patterns/structural/compose-structs.md" changed
+
+step "Replace field-number examples with a Database decomposed into smaller types. Show how callers borrow the connection separately and explain when the extra structure improves or worsens the design." {
+    file "src/patterns/structural/compose-structs.md" changed hunks "-1,3 +1 -23,4 +21,4 -29,2 +27,5 -32,7 +33,11 -42,2 +47,2 -46,11 +51,16 -59,3 +69,8 -63,5 +78,11 -73 +94,3 -77,3 +100,2 -83,5 +105,3"
 }

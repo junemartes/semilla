@@ -1,6 +1,13 @@
 step "Move examples and their development dependencies into rayon-demo to reduce dependency resolution for the core library." {
-    file "Cargo.toml" changed
-    file "ci/compat-Cargo.lock" changed
     file "examples/README.md" => "rayon-demo/examples/README.md"
     file "examples/cpu_monitor.rs" => "rayon-demo/examples/cpu_monitor.rs"
+}
+
+step "Drop docopt and serde derive from Rayon's own development requirements and remove their entries from the core package's dependency list." {
+    file "Cargo.toml" changed hunks "-31 +30,0 -36,4 +34,0"
+    file "ci/compat-Cargo.lock" changed hunks "-899 +898,0 -905 +903,0"
+}
+
+step "Refresh the compatibility lockfile's package versions, references and checksums, including regex 1.5.6, regex-syntax 0.6.26, libc 0.2.126 and syn 1.0.96." {
+    file "ci/compat-Cargo.lock" changed hunks "-50,2 +50,2 -68 +68 -100 +100 -123 +123 -137 +137 -147 +147 -156 +156 -177 +177 -189 +189 -200 +200 -211 +211 -277 +277 -280 +280 -290 +290 -317 +317 -361 +361 -466 +466 -510 +510 -544 +544 -557 +557 -575 +575 -586 +586 -615 +615 -630 +630 -632 +632 -648 +648 -736 +736 -753 +753 -755 +755 -776 +776 -804 +804 -836 +836 -839 +839 -847 +847 -855 +855 -915 +913 -932 +930 -937 +935 -952 +950 -957 +955 -962 +960 -993 +991 -995 +993 -1004 +1002 -1037 +1035 -1040 +1038 -1042 +1040 -1063 +1061 -1065 +1063 -1077,2 +1075,2 -1105 +1103 -1108 +1106 -1110 +1108 -1128 +1126 -1130 +1128 -1147 +1145 -1161 +1159 -1201 +1199 -1294 +1292 -1319 +1317 -1346 +1344 -1398 +1396 -1407 +1405 -1428 +1426 -1436 +1434 -1444,2 +1442,2 -1455 +1453 -1460 +1458"
 }

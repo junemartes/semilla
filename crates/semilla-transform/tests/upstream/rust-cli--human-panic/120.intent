@@ -1,4 +1,7 @@
 step "Enable only TOML display support and update the lockfile to cut unused default dependencies from the build." {
-    file "Cargo.lock" changed
     file "Cargo.toml" changed "toml = \"0.8.1\"\n" => "toml = { version = \"0.8.8\", default-features = false, features = [\"display\"] }\n"
+}
+
+step "Refresh the lock to toml 0.8.8 and toml_edit 0.21 with updated serde_spanned and toml_datetime versions for the display-only configuration." {
+    file "Cargo.lock" changed hunks "-274 +274 -276 +276 -334 +334 -336 +336 -346 +346 -348 +348 -355 +355 -357 +357 -363 +362,0 -555,9 +553,0"
 }

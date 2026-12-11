@@ -1,6 +1,12 @@
 step "Give keyboard users a focusable shortcut past book navigation and test that it takes them to the main content." {
-    file "crates/mdbook-html/front-end/css/chrome.css" changed
-    file "crates/mdbook-html/front-end/templates/index.hbs" changed
-    file "crates/mdbook-html/front-end/templates/toc.js.hbs" changed
     add file "tests/gui/bypass-block.goml"
+}
+
+step "Put a Skip to content link before navigation, reveal it on keyboard focus, and make its main-content target programmatically focusable." {
+    file "crates/mdbook-html/front-end/css/chrome.css" changed hunks "-796,0 +797,19"
+    file "crates/mdbook-html/front-end/templates/index.hbs" changed hunks "-68,0 +69 -217 +218"
+}
+
+step "Scroll the sidebar's active entry by adjusting the scrollbox position so Chromium keeps the skip link in keyboard navigation order." {
+    file "crates/mdbook-html/front-end/templates/toc.js.hbs" changed hunks "-76 +76,7"
 }

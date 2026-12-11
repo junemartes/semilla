@@ -13,7 +13,6 @@ step "Demonstrate SQLite queries and pooling with SQLx and entity persistence wi
     add file "crates/database/sqlx/src/bin/transactions.rs"
     add file "crates/database/sqlx/src/bin/typed_rows.rs"
     file "src/SUMMARY.md" changed "  - [Postgres](database/postgres.md)\n- [Date and Time](datetime.md)\n" => "  - [Postgres](database/postgres.md)\n  - [SQLx](database/sqlx.md)\n  - [Sea ORM](database/sea_orm.md)\n- [Date and Time](datetime.md)\n"
-    file "src/database.md" changed
     add file "src/database/sea_orm.md"
     add file "src/database/sea_orm/simple_orm_pattern.md"
     add file "src/database/sqlx.md"
@@ -21,5 +20,9 @@ step "Demonstrate SQLite queries and pooling with SQLx and entity persistence wi
     add file "src/database/sqlx/query_macros.md"
     add file "src/database/sqlx/sqlite_pool.md"
     add file "src/database/sqlx/transactions.md"
-    file "src/links.md" changed
+}
+
+step "Index SQLx pool, typed query and checked-query recipes alongside SeaORM examples and define their reusable crate links and badges." {
+    file "src/database.md" changed hunks "-9,0 +10,5 -15,0 +21,5"
+    file "src/links.md" changed hunks "-141,0 +142,2 -149,0 +152,2"
 }

@@ -1,6 +1,12 @@
 step "Register a glium example that renders a triangle colored by vertex position, disable its test harness and resolve the graphics dependencies." {
-    file "Cargo.lock" changed
-    file "Cargo.toml" changed
-    file "coverage/Cargo.lock" changed
     add file "src/opengl.rs"
+}
+
+step "Add glium 0.14 and register src/opengl.rs as the opengl executable with binary testing disabled." {
+    file "Cargo.toml" changed hunks "-76,0 +77 -1351,0 +1353,6"
+}
+
+step "Lock glium and its windowing, OpenGL and platform dependencies for the project and coverage build, including glutin, Wayland, X11 and macOS frameworks." {
+    file "Cargo.lock" changed hunks "-10,0 +11 -46,0 +48,5 -58,0 +65,23 -63,0 +93,5 -108,0 +143,14 -117,0 +166,11 -133,0 +193,32 -142,0 +234,14 -150,0 +256,8 -160,0 +274,9 -201,0 +324,10 -215,0 +348,8 -302,0 +443,18 -323,0 +482,12 -328,0 +499,28 -465,0 +664,5 -470,0 +674,5 -485,0 +694,10 -503,0 +722,8 -516,0 +743,11 -625,0 +863,8 -668,0 +914,8 -805,0 +1059,28 -957,0 +1239,9 -980,0 +1271,52 -999,0 +1342,17"
+    file "coverage/Cargo.lock" changed hunks "-27,0 +28,5 -32,0 +38,23 -37,0 +66,5 -52,0 +86,14 -61,0 +109,11 -77,0 +136,32 -86,0 +177,14 -102,0 +207,8 -120,0 +233,9 -161,0 +283,10 -175,0 +307,8 -198,0 +338,30 -203,0 +373,28 -294,0 +492,5 -299,0 +502,5 -314,0 +522,10 -332,0 +550,8 -345,0 +571,11 -446,0 +683,8 -489,0 +734,8 -597,0 +850 -683,0 +937,23 -835,0 +1112,9 -858,0 +1144,52 -868,0 +1206,17"
 }

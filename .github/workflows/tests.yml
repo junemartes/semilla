@@ -71,7 +71,7 @@ jobs:
         run: cargo build --workspace --locked
 
       - name: Validate the upstream PR catalog
-        run: python3 scripts/upstream-cases.py --check-list
+        run: python3 scripts/upstream-cases.py --check-list --bin target/debug/spike-transform
 
       - name: Review the intent of this pull request
         if: github.event_name == 'pull_request'

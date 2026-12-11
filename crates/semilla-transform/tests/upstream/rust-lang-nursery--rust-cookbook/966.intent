@@ -1,6 +1,5 @@
 step "Use AT-SPI to list Linux applications, inspect accessibility trees and audit labels, and run integration tests against a GTK dialog." {
     file ".github/dependabot.yml" changed "      - \"/\"\n      - \"/crates/algorithms/randomness\"\n" => "      - \"/\"\n      - \"/crates/accessibility\"\n      - \"/crates/algorithms/randomness\"\n"
-    file ".github/workflows/mdbook-test.yml" changed
     file "Cargo.toml" changed "members = [\n  \"crates/algorithms/*\",\n" => "members = [\n  \"crates/accessibility\",\n  \"crates/algorithms/*\",\n"
     file "build.rs" {
         add { "./src/accessibility/" }
@@ -18,4 +17,8 @@ step "Use AT-SPI to list Linux applications, inspect accessibility trees and aud
     add file "src/accessibility/linux-at-spi.md"
     file "src/intro.md" changed "\n- [Algorithms](algorithms.md)\n" => "\n- [Accessibility](accessibility.md)\n- [Algorithms](algorithms.md)\n"
     file "src/links.md" changed "\n[cat-asynchronous-badge]: https://img.shields.io/badge/asynchronous--x.svg?style=social\n" => "\n[cat-accessibility-badge]: https://img.shields.io/badge/accessibility--x.svg?style=social\n[cat-accessibility]: https://crates.io/categories/accessibility\n[cat-asynchronous-badge]: https://img.shields.io/badge/asynchronous--x.svg?style=social\n"
+}
+
+step "Install the accessibility tools on the book-test runner and require live accessibility tests through ACCESSIBILITY_LIVE_TESTS." {
+    file ".github/workflows/mdbook-test.yml" changed hunks "-66,0 +67,6 -70,0 +77,2"
 }

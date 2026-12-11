@@ -1,6 +1,9 @@
 step "Echo terminal end-of-input bytes as printable caret-D and caret-Z in CliRunner transcripts and test their input semantics." {
     file "CHANGES.md" changed "  is defined. {pr}`3877`\n\n" => "  is defined. {pr}`3877`\n- With `echo_stdin=True`, {class}`CliRunner` echoes the `\\x04` and `\\x1a`\n  `<stdin>` bytes to `<stdout>` as `^D` and `^Z`, and no longer passes them to\n  the command. {pr}`3878`\n\n"
-    file "docs/testing.md" changed
-    file "src/click/testing.py" changed
-    file "tests/test_testing.py" changed
+}
+
+step "Echo Ctrl+D and Ctrl+Z as printable caret sequences, strip their bytes from command input and omit control-only lines from iteration. Document echo_stdin and test both bytes and mixed input." {
+    file "docs/testing.md" changed hunks "-224,0 +225,33"
+    file "src/click/testing.py" changed hunks "-30,0 +31,9 -45,0 +55,12 -47 +68 -61 +82,3 -64 +87,2 -328 +352,3 -339,0 +366,4"
+    file "tests/test_testing.py" changed hunks "-91,0 +92,44"
 }

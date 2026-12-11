@@ -1,7 +1,3 @@
-step "Enable Accelerate for the BLAS test crate." {
-    file "Cargo.lock" changed
-    file "crates/blas-tests/Cargo.toml" changed
-}
 step "Implement dynamic-dimensional dot on ArrayRef so owned arrays and views share one implementation." {
     file "src/linalg/impl_linalg.rs" {
         replace { ///
@@ -13,4 +9,9 @@ where
 where A: LinalgScalar }
         in fn dot { replace { ArrayBase<S2, IxDyn> } => { ArrayRef<A, IxDyn> } }
     }
+}
+
+step "Add an accelerate feature to the BLAS test crate, enable blas-src's Accelerate backend and record accelerate-src in the locked dependency graph." {
+    file "Cargo.lock" changed hunks "-4,0 +5,6 -68,0 +75"
+    file "crates/blas-tests/Cargo.toml" changed hunks "-36,0 +37"
 }

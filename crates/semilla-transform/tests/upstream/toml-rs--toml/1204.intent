@@ -1,9 +1,12 @@
 step "Exercise the corpus's additional unclosed table-array headers and pin the resulting diagnostics in both parser test suites." {
-    file "Cargo.lock" changed
-    file "crates/toml/Cargo.toml" changed
     add file "crates/toml/tests/snapshots/invalid/table/array-no-close-05.stderr"
     add file "crates/toml/tests/snapshots/invalid/table/array-no-close-06.stderr"
-    file "crates/toml_edit/Cargo.toml" changed
     add file "crates/toml_edit/tests/snapshots/invalid/table/array-no-close-05.stderr"
     add file "crates/toml_edit/tests/snapshots/invalid/table/array-no-close-06.stderr"
+}
+
+step "Set both parser suites to toml-test-harness 1.14.0 and toml-test-data 2.14.0 and refresh the matching locked packages and transitive dependencies." {
+    file "Cargo.lock" changed hunks "-74 +74 -85 +85 -129 +129 -131 +131 -249 +249 -281 +281 -341 +341 -343 +343 -387 +387 -389 +389 -636 +636 -641 +641 -643 +643 -675 +675 -677 +677 -734 +734 -736 +736 -765 +765 -803 +803 -805 +805 -825 +825 -827 +827 -834 +834 -836 +836 -840 +840 -845 +845 -847 +847 -911 +911,12 -913 +924 -930 +941 -940 +951 -991 +1002 -993 +1004 -1000 +1011 -1002 +1013 -1193 +1204 -1210,0 +1222,9 -1321 +1341 -1337 +1357 -1396 +1416 -1401 +1421 -1403 +1423"
+    file "crates/toml/Cargo.toml" changed hunks "-66,2 +66,2"
+    file "crates/toml_edit/Cargo.toml" changed hunks "-55,2 +55,2"
 }

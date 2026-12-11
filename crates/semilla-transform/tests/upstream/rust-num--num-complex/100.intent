@@ -1,7 +1,10 @@
 step "Enable bytemuck's Zeroable and Pod implementations for complex numbers when their scalar components satisfy the matching trait." {
-    file "Cargo.toml" changed
-    file "ci/test_full.sh" changed
     file "src/lib.rs" {
         add { unsafe impl<T: bytemuck::Zeroable> bytemuck::Zeroable for Complex<T> … unsafe impl<T: bytemuck::Pod> bytemuck::Pod for Complex<T> }
     }
+}
+
+step "Make bytemuck 1 optional, include it in docs.rs builds, and exercise the feature in CI from Rust 1.34 onward." {
+    file "Cargo.toml" changed hunks "-17 +17 -20,0 +21,4"
+    file "ci/test_full.sh" changed hunks "-30,0 +31"
 }

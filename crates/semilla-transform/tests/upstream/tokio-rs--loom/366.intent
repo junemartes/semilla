@@ -1,8 +1,11 @@
 step "Use the standard pin macro in block_on so enabling futures no longer pulls in the pin-utils dependency." {
-    file "Cargo.toml" changed
     file "src/future/mod.rs" {
         remove { use pin_utils::pin_mut; }
         add { use std::pin::pin; }
         replace { pin_mut!(f); } => { let mut f = pin!(f); }
     }
+}
+
+step "Retain futures as an empty feature for callers and remove the optional pin-utils dependency from the manifest." {
+    file "Cargo.toml" changed hunks "-24 +24 -37,3 +36,0"
 }

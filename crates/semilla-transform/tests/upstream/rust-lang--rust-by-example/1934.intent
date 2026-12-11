@@ -1,6 +1,9 @@
-step "Name the crate playground in the documentation test examples so readers can try them directly in the Rust Playground." {
-    file "po/es.po" changed
-    file "po/ja.po" changed
-    file "po/zh.po" changed
-    file "src/testing/doc_testing.md" changed
+step "Make the doctests callable from the Playground Test action by using playground::add, div and try_div, and update the displayed doctest crate name." {
+    file "src/testing/doc_testing.md" changed hunks "-14 +14,2 -17 +18 -31 +32 -41 +42 -61 +62 -87 +88"
+}
+
+step "Refresh the source message IDs in the Spanish, Japanese and Chinese catalogs. Change the crate name in the Japanese and Chinese translated code examples too." {
+    file "po/es.po" changed hunks "-14224,2 +14224,2 -14228 +14228 -14243 +14243 -14253 +14253 -14288 +14288"
+    file "po/ja.po" changed hunks "-16188,2 +16188,2 -16192 +16192 -16201 +16201 -16204 +16204 -16218 +16218 -16228 +16228 -16239 +16239 -16249 +16249 -16294 +16294 -16308 +16308"
+    file "po/zh.po" changed hunks "-15457,2 +15457,2 -15461 +15461 -15469 +15469 -15472 +15472 -15486 +15486 -15496 +15496 -15506 +15506 -15516 +15516 -15552 +15552 -15566 +15566"
 }

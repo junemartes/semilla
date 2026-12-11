@@ -1,7 +1,10 @@
 step "Provide distribution metadata through a compatibility facade and exercise plugin distribution discovery in tests." {
     file "docs/conf.py" changed "    (\"py:class\", \"pluggy._manager.DistFacade\"),\n" => "    (\"py:class\", \"pluggy._compat.DistFacade\"),\n"
     add file "src/pluggy/_compat.py"
-    file "src/pluggy/_manager.py" changed
-    file "testing/test_details.py" changed
-    file "testing/test_pluginmanager.py" changed
+}
+
+step "Store the original distribution with each loaded plugin. Expose it through list_plugin_distributions, wrap it in DistFacade for legacy callers, and verify project name, attribute delegation and identity in the tests." {
+    file "src/pluggy/_manager.py" changed hunks "-32 +31,0 -34,0 +34,2 -65,18 +65,0 -104 +87,3 -421 +406 -427 +412,20"
+    file "testing/test_details.py" changed hunks "-200 +200 -207,0 +208,25"
+    file "testing/test_pluginmanager.py" changed hunks "-6,0 +7 -586 +587,3 -601 +604,2 -617,2 +621,2 -620,0 +625,3"
 }

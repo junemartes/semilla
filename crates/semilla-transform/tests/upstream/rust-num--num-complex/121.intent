@@ -2,10 +2,7 @@ step "Use Cargo's namespaced features to require Rust 1.60, and update the adver
     file ".github/workflows/ci.yaml" changed "          1.31.0, # 2018!\n          1.36.0, # rand\n          1.54.0, # rkyv\n" => "          1.60.0, # MSRV\n"
     file ".github/workflows/master.yaml" changed "        rust: [1.31.0, stable]\n" => "        rust: [1.60.0, stable]\n"
     file ".github/workflows/pr.yaml" changed "        rust: [1.31.0, stable]\n" => "        rust: [1.60.0, stable]\n"
-    file "Cargo.toml" changed
-    file "README.md" changed
     file "ci/rustup.sh" changed "for version in 1.31.0 1.36.0 1.54.0 stable beta nightly; do\n" => "for version in 1.60.0 stable beta nightly; do\n"
-    file "ci/test_full.sh" changed
     file "src/lib.rs" {
         in fn exp { replace { else {
                 if im == T::zero() || !im.is_finite() {
@@ -21,4 +18,13 @@ step "Use Cargo's namespaced features to require Rust 1.60, and update the adver
                 return Self::new(re, im);
             } } }
     }
+}
+
+step "Set edition 2021 and rust-version 1.60, expose optional dependencies through dep: features and update the advertised minimum compiler in the badge and README." {
+    file "Cargo.toml" changed hunks "-14 +14,2 -53,0 +55,5"
+    file "README.md" changed hunks "-5 +5 -40 +40"
+}
+
+step "Set the CI minimum to 1.60, enable supported optional features together and drop dependency downgrades used only by older compilers." {
+    file "ci/test_full.sh" changed hunks "-6 +6 -30,4 +30 -38,12 +34,0"
 }

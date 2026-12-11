@@ -1,4 +1,8 @@
-step "Rewrite the micro:bit troubleshooting appendix for cargo-embed, removing obsolete OpenOCD remedies and updating the GDB setup instructions." {
-    file "src/appendix/1-general-troubleshooting/README.md" changed
-    file "src/appendix/2-how-to-use-gdb/README.md" changed
+step "Replace OpenOCD troubleshooting with cargo-embed advice on Linux udev rules, chip selection, and support channels. Update GDB session setup and remote-control terminology." {
+    file "src/appendix/1-general-troubleshooting/README.md" changed hunks "-3 +3,4 -5 +8,3 -7,120 +12,3"
+    file "src/appendix/2-how-to-use-gdb/README.md" changed hunks "-3 +3 -45 +45 -70 +70 -84 +84"
+}
+
+step "Install thumbv7em-none-eabihf for micro:bit v2 or thumbv6m-none-eabi for v1 when the target is missing." {
+    file "src/appendix/1-general-troubleshooting/README.md" changed hunks "-159,2 +47,2 -164 +52 -167,2 +55 -169,0 +57,3"
 }

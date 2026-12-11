@@ -1,17 +1,23 @@
 step "Capture the compiler diagnostics and expected source for the needless static lifetime on a constant and refresh the existing diagnostic fixtures." {
-    file "tests/fixtures/E0178.json" changed
-    file "tests/fixtures/closure-immutable-outer-variable.json" changed
     add file "tests/fixtures/const_static_lifetime.fixed.rs"
     add file "tests/fixtures/const_static_lifetime.json"
     add file "tests/fixtures/const_static_lifetime.rs"
-    file "tests/fixtures/explicit_iter_loop.json" changed
-    file "tests/fixtures/lt-generic-comp.json" changed
     file "tests/fixtures/redundant_closure_call.fixed.rs" {
         add { #[allow(unused_variables)] }
     }
-    file "tests/fixtures/redundant_closure_call.json" changed
     file "tests/fixtures/redundant_closure_call.rs" {
         add { #[allow(unused_variables)] }
     }
-    file "tests/fixtures/str-lit-type-mismatch.json" changed
+}
+
+step "Add the rustc --explain hint to the E0178, E0594 and E0308 rendered errors, record the explicit-iteration warning, and update the suggestion wording from casted value to cast value." {
+    file "tests/fixtures/E0178.json" changed hunks "-61 +61,9"
+    file "tests/fixtures/closure-immutable-outer-variable.json" changed hunks "-61 +61,9"
+    file "tests/fixtures/explicit_iter_loop.json" changed hunks "-2,4 +2,36 -7,64 +39,32"
+    file "tests/fixtures/lt-generic-comp.json" changed hunks "-49 +49 -78 +78"
+    file "tests/fixtures/str-lit-type-mismatch.json" changed hunks "-69 +69 -139 +139 -209 +209,9"
+}
+
+step "Update the redundant closure-call fixture with the revised diagnostic spans, suggestions and rendered warning." {
+    file "tests/fixtures/redundant_closure_call.json" changed hunks "-11,4 +11,4 -46,4 +46,4 -69 +69 -81,4 +81,4 -118,4 +118,4 -151 +151 -163,4 +163,4 -190,4 +190,4 -213,132 +213"
 }

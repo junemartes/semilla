@@ -189,6 +189,11 @@ pub(crate) enum Op {
         from: String,
         to: String,
     },
+    /// Old and new data-file line ranges, in unified diff coordinates.
+    FileHunks {
+        path: String,
+        hunks: Vec<crate::datalines::Hunk>,
+    },
     /// One existing TOML value changes at a dotted key path.
     TomlKey {
         path: String,
@@ -736,6 +741,10 @@ impl Parser {
                     "file changed".to_string(),
                     end,
                 )
+            } else if changed && self.is(next + 1, "hunks") {
+                let (ranges, end) = self.string(next + 2)?;
+                let hunks = crate::datalines::Hunk::parse(&ranges)?;
+                (Op::FileHunks { path: path.clone(), hunks }, "file changed".to_string(), end)
             } else if changed && self.string(next + 1).is_ok() {
                 let (from, after) = self.string(next + 1)?;
                 let (to, end) = self.string(self.arrow(after)?)?;

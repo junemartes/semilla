@@ -13,11 +13,14 @@ step "Implement parsers with nom, winnow and pest and connect the runnable examp
     add file "crates/parsing/winnow/src/bin/winnow.rs"
     file "src/SUMMARY.md" changed "  - [External Command](os/external.md)\n- [Science](science.md)\n" => "  - [External Command](os/external.md)\n- [Parsing](parsing.md)\n  - [Parsing content from string](parsing/nom.md)\n  - [Parse an unstructured string into key value pairs](parsing/winnow.md)\n  - [Read CSV data with a parsing expression grammar](parsing/pest.md)\n- [Science](science.md)\n"
     file "src/intro.md" changed "\n{{#include science.md}}\n" => "\n{{#include parsing.md}}\n\n{{#include science.md}}\n"
-    file "src/links.md" changed
     add file "src/parsing.md"
     add file "src/parsing/nom.md"
     add file "src/parsing/nom/hex_color.md"
     add file "src/parsing/nom/log_line.md"
     add file "src/parsing/pest.md"
     add file "src/parsing/winnow.md"
+}
+
+step "Add reusable documentation links and badges for the parser-implementations category and the nom, pest and winnow crates." {
+    file "src/links.md" changed hunks "-43,0 +44,2 -118,0 +121,2 -123,0 +128,2 -185,0 +192,2"
 }

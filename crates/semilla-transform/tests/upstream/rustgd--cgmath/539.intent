@@ -1,5 +1,4 @@
 step "Associate vectors, points, matrices and quaternions with their matching mint types via IntoMint." {
-    file "Cargo.toml" changed
     file "src/macros.rs" {
         add { impl<S: Clone> mint::IntoMint for $ArrayN<S> {
             type MintType = mint::$Mint<S>;
@@ -16,4 +15,8 @@ impl <S: Clone> mint::IntoMint for Quaternion<S> {
     type MintType = mint::Quaternion<S>;
 } }
     }
+}
+
+step "Raise the optional mint dependency from 0.5 to 0.5.8 to supply the IntoMint trait." {
+    file "Cargo.toml" changed key "dependencies.mint.version"
 }

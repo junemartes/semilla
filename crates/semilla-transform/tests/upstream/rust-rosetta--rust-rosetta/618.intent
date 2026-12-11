@@ -1,6 +1,9 @@
 step "Compute shortest routes between vertex pairs using Floyd–Warshall and display the resulting paths." {
-    file "Cargo.lock" changed
     file "Cargo.toml" changed "\n    # http://rosettacode.org/wiki/Forest_fire\n" => "\n    # http://rosettacode.org/wiki/Floyd-Warshall_algorithm\n    \"tasks/floyd-warshall-algorithm\",\n\n    # http://rosettacode.org/wiki/Forest_fire\n"
     add file "tasks/floyd-warshall-algorithm/Cargo.toml"
     add file "tasks/floyd-warshall-algorithm/src/main.rs"
+}
+
+step "Record the new floyd-warshall-algorithm workspace package at 0.1.0 in the lockfile." {
+    file "Cargo.lock" changed hunks "-1244,0 +1245,4"
 }

@@ -1,6 +1,4 @@
 step "Give p384 its own copy of the workspace lint settings alongside its backend cfg checks, document the analogous p256 setup, and fix lint findings in the p384 benchmarks and arithmetic tests." {
-    file "p256/Cargo.toml" changed
-    file "p384/Cargo.toml" changed
     file "p384/benches/field.rs" {
         add { #![allow(missing_docs, reason = "benchmark")] }
         in fn bench_field_element_mul { replace { &x * &y } => { x * y } }
@@ -40,4 +38,12 @@ step "Give p384 its own copy of the workspace lint settings alongside its backen
             .is_identity()
     )); } }
     }
+}
+
+step "Group p256's cpubits check with the local lint settings and explain why the remaining workspace lint rules are copied into the crate manifest." {
+    file "p256/Cargo.toml" changed hunks "-60,2 +59,0 -78,0 +77,15 -110,15 +122,0"
+}
+
+step "Keep p384_backend and cpubits validation, label bigint the default backend, and configure the other workspace lint rules alongside those crate-specific checks." {
+    file "p384/Cargo.toml" changed hunks "-67,7 +66,0 -81,0 +75,49"
 }

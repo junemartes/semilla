@@ -1,8 +1,14 @@
 step "Wrap help and usage text at word boundaries so a hyphenated option or long argument stays together." {
     file "CHANGES.md" changed "  keyword arguments like `color`. {issue}`2110` {pr}`3896`\n\n" => "  keyword arguments like `color`. {issue}`2110` {pr}`3896`\n- Help pages no longer break a line within a hyphenated word, like an option\n  name, or within a long word. {issue}`3362` {pr}`3902`\n\n"
-    file "docs/documentation.md" changed
-    file "src/click/_textwrap.py" changed
-    file "src/click/formatting.py" changed
-    file "tests/test_compat.py" changed
-    file "tests/test_formatting.py" changed
+}
+
+step "Wrap help text between words by disabling breaks at hyphens and inside long words. Explain the behavior and place the maximum-width Python example next to the wrapping instructions." {
+    file "docs/documentation.md" changed hunks "-235,0 +236,8 -264,6 +271,0"
+    file "src/click/formatting.py" changed hunks "-48 +48,2 -55,0 +57,4 -64,0 +70,2 -69,0 +77,2"
+}
+
+step "Remove the ANSI-visible prefix truncation and long-word splitting paths. Exercise whole words, colored usage lines and width too narrow for the indent, including a bounded wait to catch loops." {
+    file "src/click/_textwrap.py" changed hunks "-7 +6,0 -11,27 +9,0 -42,4 +14,4 -48,18 +19,0 -72 +26,3 -84,7 +39,0 -120 +68,0 -123 +70,0 -127,34 +74"
+    file "tests/test_compat.py" changed hunks "-12 +11,0 -249,22 +247,0"
+    file "tests/test_formatting.py" changed hunks "-0,0 +1,2 -440 +442 -445 +447 -458,8 +459,0 -488,3 +482,3 -500,0 +495,33 -503 +530,32 -505 +563 -510 +568 -514 +572 -602,0 +661,71"
 }

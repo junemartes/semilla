@@ -1,9 +1,19 @@
 step "Remove the standalone fuzz target, its dependencies, and the commands that ran it." {
     file ".github/workflows/checks.yml" changed "          git ls-files '*.yaml' '*.yml' | xargs docker run --rm -v \\\n" => "          git ls-files '*.yml' | xargs docker run --rm -v \\\n"
-    file "Cargo.lock" changed
-    file "Cargo.toml" changed
     remove file "fuzz/.gitignore"
     remove file "fuzz/Cargo.toml"
     remove file "fuzz/fuzz_targets/main.rs"
-    file "justfile" changed
+}
+
+step "Remove the fuzz workspace and its libfuzzer-sys and derive_arbitrary dependencies. Declare edition 2024, Rust 1.100, license, author and repository metadata directly in the remaining crate." {
+    file "Cargo.lock" changed hunks "-40,3 +39,0 -131,2 +127,0 -332,11 +326,0 -443,9 +426,0 -542,10 +516,0 -569,10 +533,0"
+    file "Cargo.toml" changed hunks "-4,6 +4,6 -203,10 +202,0"
+}
+
+step "Install the nightly toolchain with rustup in the setup recipe." {
+    file "justfile" changed hunks "-6,0 +7"
+}
+
+step "Run markdownlint over every top-level Markdown file alongside the GitHub README." {
+    file "justfile" changed hunks "-14 +15"
 }

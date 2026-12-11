@@ -330,6 +330,10 @@ impl View<'_> {
 
     /// The diff of a file that is not Rust that a statement names.
     pub(crate) fn not_rust(&mut self, stmt: &Stmt, indent: usize) {
+        if let Op::FileHunks { path, hunks } = &stmt.op {
+            self.data_hunks(path, hunks, indent);
+            return;
+        }
         if let Op::BulkText { selector, .. } = &stmt.op {
             let paths = selector.paths(self.review.old.texts.keys());
             for path in &paths {
@@ -365,6 +369,10 @@ impl View<'_> {
             files: (path, to),
         }
         .hunks();
+        self.write_data(path, &hunks, indent);
+    }
+
+    pub(crate) fn write_data(&mut self, path: &str, hunks: &[Line], indent: usize) {
         self.counts.changed.0 += hunks.iter().filter(|line| line.is_change('-')).count();
         self.counts.changed.1 += hunks.iter().filter(|line| line.is_change('+')).count();
         let place = ReviewPlace {
@@ -373,6 +381,6 @@ impl View<'_> {
             new: Some(path.to_owned()),
         };
         self.out.place(indent, place);
-        self.write(&hunks, indent);
+        self.write(hunks, indent);
     }
 }

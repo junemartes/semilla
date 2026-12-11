@@ -1,5 +1,12 @@
 step "Document when the minimum Rust version can change and reference that policy from the repository documentation." {
     file ".github/bors.toml" changed "  \"clippy\",\n  \"rustfmt\",\n  \"test\",\n" => "  \"clippy (1.54)\",\n  \"clippy (1.63)\",\n  \"clippy (1.63, std)\",\n  \"rustfmt\",\n  \"test (1.54)\",\n  \"test (1.63)\",\n  \"test (1.63, std)\",\n"
-    file "README.md" changed
     add file "docs/msrv.md"
+}
+
+step "Remove trailing whitespace in the concurrency, implementation-selection and minimum-version paragraphs while retaining the two existing Rust version floors." {
+    file "README.md" changed hunks "-11,3 +11,3 -89 +89 -178 +178 -193 +193 -202,2 +202,2"
+}
+
+step "Link the stated Rust 1.54 and 1.63 requirements to the policy on future MSRV increases." {
+    file "README.md" changed hunks "-206,0 +207,2"
 }

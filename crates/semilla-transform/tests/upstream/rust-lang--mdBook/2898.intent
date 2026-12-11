@@ -1,6 +1,9 @@
-step "Separate on-page headings from chapter navigation with a border and highlight the current heading by its link color." {
-    file "crates/mdbook-html/front-end/css/chrome.css" changed
-    file "crates/mdbook-html/front-end/css/variables.css" changed
-    file "crates/mdbook-html/front-end/templates/toc.js.hbs" changed
-    file "tests/gui/heading-nav-unusual-levels.goml" changed
+step "Place the generated heading list inside a new on-this-page container after the active chapter item and adjust the GUI test to find nested headings there." {
+    file "crates/mdbook-html/front-end/templates/toc.js.hbs" changed hunks "-426,0 +427,3 -428 +431"
+    file "tests/gui/heading-nav-unusual-levels.goml" changed hunks "-6,2 +6"
+}
+
+step "Use the active link color instead of a circle to mark the current heading. Separate the heading list with an inset border whose color is defined for each theme." {
+    file "crates/mdbook-html/front-end/css/chrome.css" changed hunks "-626,0 +627,14 -738,17 +751,0"
+    file "crates/mdbook-html/front-end/css/variables.css" changed hunks "-75,0 +76,2 -134,0 +137,2 -193,0 +198,2 -252,0 +259,2 -309,0 +318,2 -369,0 +380,2"
 }

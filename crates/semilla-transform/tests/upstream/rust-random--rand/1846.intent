@@ -1,5 +1,4 @@
 step "Return Overflow when updating integer weights would exceed the weight type's range." {
-    file "CHANGELOG.md" changed
     file "src/distr/weighted/weighted_index.rs" {
         in fn update_weights { replace { + Default } => { + Default + Weight } }
         in fn update_weights { replace { total_weight += w; } => { if let Err(()) = total_weight.checked_add_assign(w) {
@@ -7,4 +6,8 @@ step "Return Overflow when updating integer weights would exceed the weight type
             } } }
         add fn update_weights_overflow
     }
+}
+
+step "Record the old debug panic and release wraparound for integer weight updates in the changelog and document the new Overflow result." {
+    file "CHANGELOG.md" changed hunks "-10,0 +11,7"
 }

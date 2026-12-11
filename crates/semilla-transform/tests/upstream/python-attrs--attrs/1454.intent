@@ -1,13 +1,27 @@
 step "Expose a class’s effective construction settings through the experimental attrs.inspect API, including its hashing and keyword-only behavior." {
     add file "changelog.d/1454.change.md"
-    file "docs/api.rst" changed
     file "docs/how-does-it-work.md" changed "Much of the information is accessible via {func}`attrs.fields` and other functions which can be used for introspection or for writing your own tools and decorators on top of *attrs* (like {func}`attrs.asdict`).\n" => "Much of the information is accessible via {func}`attrs.inspect`, {func}`attrs.fields` and other functions which can be used for introspection or for writing your own tools and decorators on top of *attrs* (like {func}`attrs.asdict`).\n"
-    file "src/attr/_make.py" changed
-    file "src/attr/_next_gen.py" changed
-    file "src/attrs/__init__.py" changed
-    file "src/attrs/__init__.pyi" changed
-    file "tests/test_make.py" changed
-    file "tests/test_next_gen.py" changed
-    file "tests/test_slots.py" changed
     file "typing-examples/baseline_examples.py" changed "    attrs.cmp_using\n" => "    attrs.cmp_using\n\n\n@attrs.define(unsafe_hash=True)\nclass Hashable:\n    pass\n\n\ncp: attrs.ClassProps = attrs.inspect(Hashable)\ncp.added_init\nif cp.hashability is attrs.ClassProps.Hashability.UNHASHABLE:\n    cp.is_slotted\n\n\ndef test(cls: type) -> None:\n    if attrs.has(cls):\n        attrs.resolve_types(cls)\n"
+}
+
+step "Export the experimental attrs.inspect and ClassProps API, document what it reports, type the public attributes and reject an undecorated class whose own dictionary lacks __attrs_props__." {
+    file "docs/api.rst" changed hunks "-192,0 +193,18"
+    file "src/attr/_next_gen.py" changed hunks "-20 +20 -648,0 +649,26"
+    file "src/attrs/__init__.py" changed hunks "-25 +25,2 -33,0 +35 -60,0 +63"
+    file "src/attrs/__init__.pyi" changed hunks "-263,0 +264,51"
+    file "tests/test_next_gen.py" changed hunks "-17,0 +18 -450,0 +452,80 -494,0 +576,8"
+}
+
+step "Represent effective decorator options in ClassProps, including forced keyword-only fields and hashability. Use the same values to build methods, attach them to the resulting class and test the recorded options." {
+    file "src/attr/_make.py" changed hunks "-383 +383,0 -439,0 +440 -441 +442,6 -454 +460 -664,13 +670,3 -682,4 +678,3 -689 +684 -694,4 +689,6 -708,2 +705,2 -714,0 +712 -716 +714 -721 +719 -737 +735 -740,2 +738,2 -748 +746 -1436,0 +1436 -1447,7 +1447,64 -1460,9 +1517,2 -1471,3 +1521,13 -1476 +1536 -1479,4 +1539 -1484,3 +1541 -1492,23 +1547 -1516,5 +1549 -1523,3 +1552 -2773,0 +2801,182"
+    file "tests/test_make.py" changed hunks "-23,0 +24 -28,0 +30 -184 +186 -194 +196 -209 +211 -218 +220 -236 +238,3 -265 +269 -281,2 +285 -308 +311 -508,0 +512,71 -1932,12 +2006,19 -1959,11 +2039,0 -1971 +2041,19 -2053,4 +2140,0 -2058,6 +2142,18 -2065 +2160,0"
+}
+
+step "Store a weak reference from the temporary base of a slotted class to its replacement. Check that the reference identifies the replacement class." {
+    file "src/attr/_make.py" changed hunks "-14,0 +15 -798,0 +797"
+    file "tests/test_slots.py" changed hunks "-106,0 +107,14"
+}
+
+step "Correct the spelling of instances in the frozen cached-property test name." {
+    file "tests/test_slots.py" changed hunks "-758 +772"
 }

@@ -1,5 +1,8 @@
 step "Make crates.io publication resumable by checking each crate version before publishing it through a separately invocable workflow." {
-    file ".github/workflows/deploy.yml" changed
     add file ".github/workflows/publish-crates-io.yml"
     add file "ci/publish-crates-io.sh"
+}
+
+step "Remove the inline crates.io publication job from deploy.yml, including its registry authentication and workspace-wide cargo publish command. Publication now lives in its dedicated workflow." {
+    file ".github/workflows/deploy.yml" changed hunks "-51,18 +50,0"
 }

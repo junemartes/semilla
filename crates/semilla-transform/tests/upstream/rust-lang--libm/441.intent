@@ -1,13 +1,16 @@
-step "Run CI tests through cargo-nextest and configure the build features per target." {
-    file ".github/workflows/main.yml" changed
-    file "ci/run-docker.sh" changed
-    file "ci/run.sh" changed
-}
-
 step "Fetch musl even when its download URL redirects." {
     file "ci/download-musl.sh" changed "curl \"https://musl.libc.org/releases/$fname\" -O\n" => "curl -L \"https://musl.libc.org/releases/$fname\" -O\n"
 }
 
 step "Pin the publishing workflow to Ubuntu 24.04." {
     file ".github/workflows/publish.yml" changed "    runs-on: ubuntu-latest\n" => "    runs-on: ubuntu-24.04\n"
+}
+
+step "Install cargo-nextest and keep colored output in CI. Give Docker images a libm-prefixed tag and pass the Cargo bin directory and color setting into the container." {
+    file ".github/workflows/main.yml" changed hunks "-8,0 +9 -90,0 +92"
+    file "ci/run-docker.sh" changed hunks "-27 +27,2 -32,0 +34 -42,2 +44,2"
+}
+
+step "Collect build flags per architecture and target, use nextest when supported and run excluded doctests with cargo test --doc. Exercise checked releases including forced software floats." {
+    file "ci/run.sh" changed hunks "-5,0 +6 -7,0 +9 -16 +18 -19 +21 -23 +25 -29,3 +31,3 -41 +43 -53,3 +55,3 -57 +59 -63 +65 -79 +81,3 -81 +85,14 -85,0 +103,3 -96,4 +116,4"
 }

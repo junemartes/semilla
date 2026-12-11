@@ -1,13 +1,27 @@
 step "Explain concurrent composition with join and select and contrast structured future lifetimes with spawning independent tasks." {
-    file "src/SUMMARY.md" changed
-    file "src/navigation/index.md" changed
-    file "src/navigation/topics.md" changed
-    file "src/part-guide/async-await.md" changed
-    file "src/part-guide/concurrency-primitives.md" changed
     file "src/part-guide/dtors.md" changed "- centralise/out-source clean-up in a separate task or thread or supervisor object/process\n\n" => "- centralise/out-source clean-up in a separate task or thread or supervisor object/process\n- https://tokio.rs/tokio/topics/shutdown\n\n"
-    file "src/part-guide/intro.md" changed
     file "src/part-guide/streams.md" changed "\n## Implementing an async iterator\n" => "\n### join/select/race with streams\n\n- hazards with select in a loop\n- fusing\n- difference to just futures\n- alternatives to these\n  - Stream::merge, etc.\n\n## Implementing an async iterator\n"
     file "src/part-guide/timers-signals.md" changed "- timeout\n\n" => "- timeout\n  - special future vs select/race\n\n"
     add file "src/part-reference/cancellation.md"
     add file "src/part-reference/structured.md"
+}
+
+step "Explain how joining futures on one task drives each to completion and returns all results, and contrast that with spawning tasks. Introduce concurrent composition in the guide overview." {
+    file "src/part-guide/concurrency-primitives.md" changed hunks "-1 +1 -3,7 +3 -11 +5,15 -16,6 +24,35"
+    file "src/part-guide/intro.md" changed hunks "-5 +5,15"
+}
+
+step "Show how select races futures and drops the unfinished alternatives. Connect the discussion of task handles to cancellation and structured lifetimes." {
+    file "src/part-guide/concurrency-primitives.md" changed hunks "-25,4 +62,138"
+    file "src/part-guide/async-await.md" changed hunks "-200 +205"
+}
+
+step "Index the composition chapter and give join, try_join, select, cancellation safety and structured concurrency their own navigation targets." {
+    file "src/SUMMARY.md" changed hunks "-17 +17 -34 +34 -40 +40"
+    file "src/navigation/index.md" changed hunks "-21,0 +22 -23,0 +25 -40,0 +43 -57,0 +61 -63,0 +68 -76,0 +82"
+    file "src/navigation/topics.md" changed hunks "-6,0 +7,2 -11,0 +14,2 -17,0 +22"
+}
+
+step "Add an outline for a future discussion of futures-rs, runtime alternatives and their overlap with Tokio." {
+    file "src/part-guide/async-await.md" changed hunks "-42,0 +43,5"
 }

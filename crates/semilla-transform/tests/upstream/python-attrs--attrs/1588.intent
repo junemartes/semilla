@@ -1,6 +1,17 @@
 step "Check attrs constructors, inherited fields and converters with Pyrefly in a dedicated tox environment." {
-    file "pyproject.toml" changed
     file "tox.ini" changed "commands = pyrefly check typing-examples/baseline.py\n" => "commands = pyrefly check\n"
     add file "typing-examples/pyrefly.py"
-    file "uv.lock" changed
+}
+
+step "Require Pyrefly 1.2.0 and exempt it from uv's one-week cutoff to resolve the new checker. Replace the previous Hypothesis exemption." {
+    file "pyproject.toml" changed hunks "-56 +56 -85,2 +85"
+    file "uv.lock" changed hunks "-20 +20 -323 +315 -1639 +1546 -1641 +1548 -1643,11 +1550,11"
+}
+
+step "Configure Pyrefly to check typing-examples and keep its checker-specific example out of the mypy run." {
+    file "pyproject.toml" changed hunks "-331,0 +331 -335,0 +336,4"
+}
+
+step "Consolidate Hypothesis lock entries across dependency groups and keep exceptiongroup conditional on Python versions below 3.11." {
+    file "uv.lock" changed hunks "-152,2 +152 -164,2 +163 -173,2 +171 -215,2 +212 -225,2 +221 -235,2 +230 -245,2 +239 -254,2 +247 -860,3 +851,0 -865 +854 -873,82 +861,0"
 }

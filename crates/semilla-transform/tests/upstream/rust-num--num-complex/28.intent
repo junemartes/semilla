@@ -1,8 +1,4 @@
 step "Implement rand 0.5's Standard distribution for complex values by sampling each coordinate, and exercise the feature in tests and CI." {
-file ".travis.yml" changed
-file "Cargo.toml" changed
-file "ci/rustup.sh" changed
-file "ci/test_full.sh" changed
 add file "src/crand.rs"
 file "src/lib.rs" {
   add mod crand
@@ -15,4 +11,14 @@ impl<T> rand::Rand for Complex<T> where
     }
 } }
 }
+}
+
+step "Update the optional rand dependency from 0.4 to 0.5 and include rand and serde in the published documentation feature set." {
+    file "Cargo.toml" changed hunks "-17 +17 -32 +32"
+}
+
+step "Replace the 1.20 and 1.25 toolchains with 1.22 and 1.26 in Travis and the local CI script, and enable rand conditionally in the test feature list." {
+    file ".travis.yml" changed hunks "-4,2 +4,2"
+    file "ci/rustup.sh" changed hunks "-3 +3 -8 +8"
+    file "ci/test_full.sh" changed hunks "-7,2 +7,5"
 }

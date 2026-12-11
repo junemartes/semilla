@@ -170,6 +170,7 @@ impl Outcome {
         eval.entries(entries, &top);
         eval.run_deferred();
         eval.fill_files();
+        eval.apply_file_hunks();
         eval.report_errors(entries);
         eval.use_braces();
         eval.fill_slots();
@@ -466,25 +467,8 @@ impl Trees {
                 .map(|(path, text)| (path.clone(), Source::parse(text)))
                 .collect()
         };
-        let mut statements = Vec::new();
-        Entry::stmts(entries, &mut statements);
-        let data = statements
-            .into_iter()
-            .flat_map(|stmt| match &stmt.op {
-                Op::BulkText { selector, .. } => selector.paths(old.texts.keys()),
-                Op::FileText { path, .. } | Op::TomlKey { path, .. } => vec![path.clone()],
-                _ => Vec::new(),
-            })
-            .filter_map(|path| {
-                let path = &path;
-                if old.non_utf8.contains(path) || new.non_utf8.contains(path) {
-                    return None;
-                }
-                Some((path.clone(), (old.texts.get(path)?.clone(), new.texts.get(path)?.clone())))
-            })
-            .collect();
         let mut trees = Trees {
-            data,
+            data: BTreeMap::new(),
             old: rust(old),
             new: rust(new),
             renames: BTreeMap::new(),
@@ -504,7 +488,28 @@ impl Trees {
         };
         trees.scan(entries);
         trees.folder_moves();
+        trees.load_data(old, new, entries);
         trees
+    }
+
+    fn load_data(&mut self, old: &Files, new: &Files, entries: &[Entry]) {
+        let mut statements = Vec::new();
+        Entry::stmts(entries, &mut statements);
+        self.data = statements
+            .into_iter()
+            .flat_map(|stmt| match &stmt.op {
+                Op::BulkText { selector, .. } => selector.paths(old.texts.keys()),
+                Op::FileHunks { path, .. } | Op::FileText { path, .. } | Op::TomlKey { path, .. } => vec![path.clone()],
+                _ => Vec::new(),
+            })
+            .filter_map(|path| {
+                let from = crate::datalines::Hunk::old_path(&self.renames, &path);
+                if old.non_utf8.contains(from) || new.non_utf8.contains(&path) {
+                    return None;
+                }
+                Some((path.clone(), (old.texts.get(from)?.clone(), new.texts.get(&path)?.clone())))
+            })
+            .collect();
     }
 
     fn scan(&mut self, entries: &[Entry]) {

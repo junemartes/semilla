@@ -1,3 +1,7 @@
-step "Implement Display for the linked-list example and use the renamed LinkedList type to prepend and print values." {
-    file "src/custom_types/enum/testcase_linked_list.md" changed
+step "Rename the example to LinkedList with Next and End variants. Update constructors, prepend, length matching and the example initialization to use the new names." {
+    file "src/custom_types/enum/testcase_linked_list.md" changed hunks "-3 +3 -6,7 +6,5 -14,0 +13,3 -16,5 +17,5 -23,4 +24,4 -29 +30 -31,14 +32,9 -46,0 +43 -65 +57"
+}
+
+step "Implement Display to write the nodes recursively and print the list directly with formatting, replacing the stringify method." {
+    file "src/custom_types/enum/testcase_linked_list.md" changed hunks "-48,11 +45,6 -74 +66"
 }

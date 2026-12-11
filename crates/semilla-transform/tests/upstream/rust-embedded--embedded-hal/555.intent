@@ -1,15 +1,33 @@
 step "Release the 1.0 hardware abstraction traits and update the workspace documentation, version policy, dependency versions and migration guide." {
     file ".github/workflows/test.yml" changed "          -p embedded-hal:1.0.0-rc.3\n" => "          -p embedded-hal:1.0.0\n"
-    file "README.md" changed
-    file "MIGRATING-0.2-1.0.md" => "docs/migrating-from-0.2-to-1.0.md" changed
+    file "MIGRATING-0.2-1.0.md" => "docs/migrating-from-0.2-to-1.0.md"
     remove file "docs/version-policy.md"
-    file "embedded-hal-async/CHANGELOG.md" changed
     file "embedded-hal-async/Cargo.toml" changed "version = \"1.0.0-rc.3\"\nrust-version = \"1.75\"\n\n[features]\ndefmt-03 = [\"dep:defmt-03\", \"embedded-hal/defmt-03\"]\n\n[dependencies]\nembedded-hal = { version = \"=1.0.0-rc.3\", path = \"../embedded-hal\" }\n" => "version = \"1.0.0\"\nrust-version = \"1.75\"\n\n[features]\ndefmt-03 = [\"dep:defmt-03\", \"embedded-hal/defmt-03\"]\n\n[dependencies]\nembedded-hal = { version = \"1.0.0\", path = \"../embedded-hal\" }\n"
-    file "embedded-hal-bus/CHANGELOG.md" changed
     file "embedded-hal-bus/Cargo.toml" changed "version = \"0.1.0-rc.3\"\n\n[features]\nstd = []\nasync = [\"dep:embedded-hal-async\"]\ndefmt-03 = [\"dep:defmt-03\", \"embedded-hal/defmt-03\", \"embedded-hal-async?/defmt-03\"]\n\n[dependencies]\nembedded-hal = { version = \"=1.0.0-rc.3\", path = \"../embedded-hal\" }\nembedded-hal-async = { version = \"=1.0.0-rc.3\", path = \"../embedded-hal-async\", optional = true }\n" => "version = \"0.1.0\"\n\n[features]\nstd = []\nasync = [\"dep:embedded-hal-async\"]\ndefmt-03 = [\"dep:defmt-03\", \"embedded-hal/defmt-03\", \"embedded-hal-async?/defmt-03\"]\n\n[dependencies]\nembedded-hal = { version = \"1.0.0\", path = \"../embedded-hal\" }\nembedded-hal-async = { version = \"1.0.0\", path = \"../embedded-hal-async\", optional = true }\n"
     file "embedded-hal-bus/README.md" changed "[`embedded-hal` documentation](https://docs.rs/embedded-hal/1.0.0-alpha.10/embedded_hal/spi/index.html).\n" => "[`embedded-hal` documentation](https://docs.rs/embedded-hal/latest/embedded_hal/spi/index.html).\n"
-    file "embedded-hal-nb/CHANGELOG.md" changed
-    file "embedded-hal-nb/Cargo.toml" changed
-    file "embedded-hal/CHANGELOG.md" changed
     file "embedded-hal/Cargo.toml" changed "version = \"1.0.0-rc.3\"\n" => "version = \"1.0.0\"\n"
+}
+
+step "Announce the 1.0 release, replace the alpha-version guidance with a migration-guide link and point readers to the release announcement." {
+    file "README.md" changed hunks "-6,0 +7,3 -41,14 +43,0 -56,0 +46 -58 +47,0"
+}
+
+step "Publish the 2023-12-28 release notes and comparison links for embedded-hal, async and nb 1.0.0 and bus 0.1.0. Move the nb package and its HAL dependency off the exact rc.3 pin." {
+    file "embedded-hal-async/CHANGELOG.md" changed hunks "-10 +10,5 -89 +93,2"
+    file "embedded-hal-bus/CHANGELOG.md" changed hunks "-11,0 +12,4 -55 +59,2"
+    file "embedded-hal-nb/CHANGELOG.md" changed hunks "-11,0 +12,4 -47 +51,2"
+    file "embedded-hal-nb/Cargo.toml" changed hunks "-3 +3 -16 +16"
+    file "embedded-hal/CHANGELOG.md" changed hunks "-9,0 +10,4 -317 +321,2"
+}
+
+step "Explain that GPIO input and state methods now need mutable receivers so implementations can access exclusive resources." {
+    file "docs/migrating-from-0.2-to-1.0.md" changed hunks "-17,0 +18 -330,0 +334,89"
+}
+
+step "Update crate links for the new document location, explain the independent crate releases, and show how renamed dependencies or embedded-hal-compat let HALs and drivers cross the 0.2 and 1.0 boundary." {
+    file "docs/migrating-from-0.2-to-1.0.md" changed hunks "-21,0 +23,2 -362 +454,5 -366,8 +462,62 -374,0 +525,2"
+}
+
+step "Correct the spelling of associated type compatibility in the contents and finish the removed-traits discussion with a period." {
+    file "docs/migrating-from-0.2-to-1.0.md" changed hunks "-44 +47 -94 +97"
 }

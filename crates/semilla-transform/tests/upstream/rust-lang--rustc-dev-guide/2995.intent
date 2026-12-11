@@ -1,12 +1,28 @@
 step "Separate the contribution guide into shorter pages and update navigation and references to their new locations." {
     file "README.md" changed "[writing new docs]: src/contributing.md#contributing-to-rustc-dev-guide\n" => "[writing new docs]: src/contributing-to-guide.md\n"
     file "src/SUMMARY.md" changed "- [Contribution procedures](./contributing.md)\n- [About the compiler team](./compiler-team.md)\n" => "- [Contribution procedures](./contributing.md)\n- [Writing rustc-dev-guide documentation](./contributing-to-guide.md)\n- [About the compiler team](./compiler-team.md)\n"
-    file "src/about-this-guide.md" changed
-    file "src/building/compiler-documenting.md" changed
     add file "src/contributing-to-guide.md"
-    file "src/contributing.md" changed
-    file "src/getting-started.md" changed
-    file "src/implementing-new-features.md" changed
-    file "src/llm-guidance/writing.md" changed
-    file "src/tests/perf.md" changed
+}
+
+step "Refocus the contributing page on submitting and reviewing a PR, including the main branch target, tidy checks, rebasing, marking a PR ready, backports, reviewer assignment and reverting a change." {
+    file "src/contributing.md" changed hunks "-34,22 +34,2 -57,5 +37 -63,2 +39 -66 +41,3 -68 +45,2 -70 +48 -72 +50 -74,3 +52,3 -78,2 +56,8 -81 +65 -83 +67 -85,2 +69,3 -88 +73 -90,7 +75,6 -98,2 +82,6 -101,2 +89,6 -104 +96,2 -106,6 +99 -113,36 +101,3 -169,6 +123,0 -264,61 +213 -333 +221,0 -337,73 +225,4"
+}
+
+step "Keep anchors for former sections and direct readers to their new homes for routine changes, features, documentation, triage, LLM guidance and external dependencies." {
+    file "src/contributing.md" changed hunks "-411,6 +230 -418,3 +232 -422 +234,2 -424,3 +237 -428 +239,3 -430,3 +243 -434,2 +245 -437,3 +247 -441,3 +249 -445 +251 -447,2 +253 -450 +255 -452 +257 -454 +259 -456 +261 -458 +263 -460 +265 -462 +267 -464 +269 -466,13 +271"
+}
+
+step "Point guide contributors to getting started and the guide-writing page. Move the routine and cross-cutting change instructions into getting started and link triage directly to Forge." {
+    file "src/about-this-guide.md" changed hunks "-38 +38 -64 +64"
+    file "src/getting-started.md" changed hunks "-60 +60 -119 +119 -121 +121,63"
+}
+
+step "Move documentation contribution instructions to the compiler documentation chapter and bring feature gates and compatibility guidance into the feature implementation chapter." {
+    file "src/building/compiler-documenting.md" changed hunks "-50,0 +51,33"
+    file "src/implementing-new-features.md" changed hunks "-14,0 +15,32 -229 +260,0"
+}
+
+step "Point LLM contributors to the new cross-cutting and performance sections and the Forge policy. Give the performance-testing chapter its own guidance on performance-sensitive changes." {
+    file "src/llm-guidance/writing.md" changed hunks "-66 +66 -84 +84 -178,0 +179,6"
+    file "src/tests/perf.md" changed hunks "-2,0 +3,21"
 }

@@ -2,6 +2,14 @@ step "Move contribution guidance into a dedicated guide covering nightly tests, 
     add file "CONTRIBUTING.md"
 }
 
-step "Document the linear color-space assumption and Rayon performance tradeoffs, clarify crate features and link to the contributor guide." {
-    file "README.md" changed
+step "Reorganize the README's scope and goals and state that image-processing functions assume linear colors." {
+    file "README.md" changed hunks "-1,2 +1 -9,4 +8,2 -19 +16 -21 +18,2 -23 +21 -27 +25,11"
+}
+
+step "Explain when per-pixel work and image size justify Rayon threading, then distinguish the default parallel feature from optional functionality." {
+    file "README.md" changed hunks "-29 +37 -31 +39,2 -33 +42,2 -35 +45 -37,2 +47 -40 +49 -42 +51 -44,6 +53,8"
+}
+
+step "Send contributors from the README to the new contributor guide." {
+    file "README.md" changed hunks "-51 +62 -53,5 +64"
 }

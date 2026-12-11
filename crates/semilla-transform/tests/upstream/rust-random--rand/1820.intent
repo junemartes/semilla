@@ -1,6 +1,6 @@
 step "Let Cargo resolve the library's dependencies afresh by removing the tracked lockfile and its maintenance jobs. Generate a lockfile during non-MSRV test runs." {
     file ".github/dependabot.yml" changed "- package-ecosystem: cargo\n  directory: \"/\"\n  versioning-strategy: lockfile-only\n  allow:\n    - dependency-type: \"all\"\n  schedule:\n    interval: weekly\n  groups:\n    all-deps:\n      patterns:\n        - \"*\"\n" => ""
-    file ".github/workflows/test.yml" changed
+    file ".github/workflows/test.yml" changed hunks "-21,8 +20,0 -112,0 +105,3"
     file ".gitignore" changed "target\nrand_wasm_bindgen_test*.[tj]s\n" => "target\nCargo.lock\nrand_wasm_bindgen_test*.[tj]s\n"
     remove file "Cargo.lock"
 }

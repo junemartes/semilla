@@ -344,9 +344,23 @@ The relations between two places:
   false. The neighbors of an added node compare by tokens. A site of an `add` inside a new
   item is no site; with an anchor, the site is in the new twin of the anchor's item.
 
+### Changes inside UTF-8 data files
+
+A step describes an observable effect. Use `file "Cargo.toml" changed key "package.edition"` for a TOML value or `file "guide.md" changed "old" => "new"` for one unique literal substitution. For several changes in one file, assign each effect its old and new lines. Copy the range pairs from `git diff -U0` on the two revisions. In this example the first step replaces line 4 on both sides. The second inserts two lines after old line 9.
+
+```text
+step "Run the checks for pull requests as well as pushes." {
+    file "ci.yml" changed hunks "-4 +4"
+}
+step "Install the pinned compiler before running the tests." {
+    file "ci.yml" changed hunks "-9,0 +10,2"
+}
+```
+
+Each pair gives the old range with `-` and the new range with `+`. The count defaults to one. A zero count marks the gap after the specified line, with zero denoting the start of the file. One statement can own several pairs. The checker applies all selections together, in file order. It rejects overlapping selections, equal lines included on both sides of a selection, and any change left in the gaps. Split a Git hunk that contains retained lines. The rendered review places each selected line under its step. For a rename, record the path change separately and name the destination path in the content statement.
+
 Not built:
 
-- For a non-Rust file, `file "Cargo.toml" changed` names the whole change. The form `file "Cargo.toml" changed "old" => "new"` checks that one unique literal substitution reproduces the complete new contents. For one TOML value, `file "Cargo.toml" changed key "package.edition"` names its dotted path and checks the surrounding bytes.
 - A copy of a new item (`copy` reads an old item).
 - A rule "the more specific statement wins": `except` names the scopes instead, so the order
   of the statements still has no effect.

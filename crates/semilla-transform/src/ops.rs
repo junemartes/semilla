@@ -100,6 +100,7 @@ impl Eval<'_> {
             }
             Op::CopyRun { old, at, inner } => self.copy_run(id, (old, at.as_ref(), inner), ctx),
             Op::Text { from, to } => self.text(id, (from, to), ctx),
+            Op::FileHunks { path, hunks } => self.file_hunks(path, hunks),
             Op::FileText { path, from, to } => self.file_text(path, from, to),
             Op::TomlKey { path, key, action } => self.toml_key(path, key, *action),
             Op::BulkText { selector, from, to } => self.bulk_text(selector, from, to),

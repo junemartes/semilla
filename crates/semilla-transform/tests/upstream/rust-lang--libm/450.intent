@@ -1,6 +1,13 @@
 step "Force software floating-point implementations in benchmark builds so the results measure libm's routines." {
-    file ".github/workflows/main.yaml" changed
     file ".gitignore" changed "**.tar.gz\n" => "**.tar.gz\n\n# Benchmark cache\niai-home\nbaseline-*\n"
     add file "ci/bench-icount.sh"
-    file "ci/ci-util.py" changed
+}
+
+step "Run the instruction-count benchmark from a script. Report regressions and accept a PR-body line beginning with ci: allow-regressions as an override. Without an override argument, a regression still triggers a lookup of PR False because False passes the check against None. The benchmark script ignores the checker exit status on non-PR runs." {
+    file ".github/workflows/main.yaml" changed hunks "-173,23 +173,2"
+    file "ci/ci-util.py" changed hunks "-36 +36 -40,0 +41,3 -48,0 +52,2 -259 +264 -263,2 +268,16 -289,3 +308,27 -302,4 +345,2"
+}
+
+step "Enable short-benchmarks, build-musl and force-soft-floats in the cargo bench invocation so it exercises software implementations." {
+    file ".github/workflows/main.yaml" changed hunks "-208 +187"
 }

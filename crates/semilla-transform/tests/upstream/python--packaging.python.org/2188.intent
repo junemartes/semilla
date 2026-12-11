@@ -1,9 +1,15 @@
 step "Replace the older setuptools distribution walkthrough with links to maintained instructions and preserve the old page and anchors for existing links." {
-    file "source/guides/creating-command-line-tools.rst" changed
-    file "source/guides/distributing-packages-using-setuptools.rst" changed
     file "source/guides/dropping-older-python-versions.rst" changed "Proceed as suggested in :ref:`Uploading your Project to PyPI`.\n" => "Proceed as suggested in the :doc:`packaging tutorial </tutorials/packaging-projects>`.\n"
     file "source/guides/modernize-setup-py-project.rst" changed "* :ref:`distributing-packages`\n" => "* :ref:`pyproject-guide-build-system-table`\n"
     file "source/guides/section-build-and-publish.rst" changed "   distributing-packages-using-setuptools\n" => ""
     file "source/overview.rst" changed ":doc:`guides/distributing-packages-using-setuptools`.\n" => ":doc:`tutorials/packaging-projects`.\n"
     file "source/tutorials/managing-dependencies.rst" changed "the :ref:`tutorial on packaging and distributing packages <distributing-packages>`.\n" => "the :doc:`packaging tutorial <packaging-projects>`.\n"
+}
+
+step "Point readers publishing a command-line tool to the maintained packaging-projects tutorial." {
+    file "source/guides/creating-command-line-tools.rst" changed hunks "-179 +179"
+}
+
+step "Mark the old setuptools walkthrough as an orphan, preserve its former section anchors and direct readers to maintained guides for project configuration, publishing and migrating setup.py." {
+    file "source/guides/distributing-packages-using-setuptools.rst" changed hunks "-0,0 +1,2 -7,42 +9 -49,0 +11,6 -53,0 +21,6 -55,95 +28,2 -151,67 +31,4 -219,25 +35,0 -244,0 +37 -246,91 +39,2 -338,3 +42 -342 +44,5 -344 +50,2 -346 +53 -347,0 +55,2 -349,3 +58,3 -354,78 +63,2 -433,28 +65,0 -462,33 +66,0 -496,66 +68 -563,23 +70 -587 +72,2 -589,4 +75,5"
 }

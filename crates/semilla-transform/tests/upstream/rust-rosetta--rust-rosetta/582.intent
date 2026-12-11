@@ -1,7 +1,14 @@
 step "Query the Rosetta Code wiki and report one count per returned task by splitting its revision text at language headers. The count includes the segment before the first header." {
-    file "Cargo.lock" changed
-    file "Cargo.toml" changed
     add file "tasks/rosetta-code/count-examples/Cargo.toml"
     add file "tasks/rosetta-code/count-examples/src/lib.rs"
     add file "tasks/rosetta-code/count-examples/src/main.rs"
+}
+
+step "Register the count-examples workspace member and lock its reqwest and rustc-serialize dependencies." {
+    file "Cargo.lock" changed hunks "-664,0 +665,9 -3571,0 +3595"
+    file "Cargo.toml" changed hunks "-419 +419 -974,0 +975,3"
+}
+
+step "Refresh gcc, gleam, hyper and jpeg-decoder versions and their checksums. The HTTP dependency graph now records the updated hyper version and TLS dependencies." {
+    file "Cargo.lock" changed hunks "-259 +259 -457 +457 -1178 +1187 -1316 +1325 -1595 +1604 -1643 +1652 -1732 +1741 -2017 +2026 -2586 +2595,15 -2662 +2685 -3498 +3521 -3510 +3533 -3522 +3545 -3527 +3550"
 }

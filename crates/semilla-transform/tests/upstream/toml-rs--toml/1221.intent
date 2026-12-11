@@ -1,8 +1,5 @@
 step "Update the toml-test dependency and remove the obsolete year-10000 datetime error snapshots from both parsers." {
-    file "Cargo.lock" changed
-    file "crates/toml/Cargo.toml" changed
     remove file "crates/toml/tests/snapshots/invalid/datetime/y10k.stderr"
-    file "crates/toml_edit/Cargo.toml" changed
     remove file "crates/toml_edit/tests/snapshots/invalid/datetime/y10k.stderr"
     remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/inline-table-2-0.stderr"
     remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/inline-table-3-0.stderr"
@@ -12,4 +9,14 @@ step "Update the toml-test dependency and remove the obsolete year-10000 datetim
     remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/string-7-0.stderr"
     remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/table-9-0.stderr"
     remove file "crates/toml_edit/tests/snapshots/invalid/spec-1.0.0/table-9-1.stderr"
+}
+
+step "Bump the conformance fixture and harness patch releases to toml-test-data 2.14.1 and toml-test-harness 1.14.1 for both parsers." {
+    file "Cargo.lock" changed hunks "-1002 +1002 -1004 +1004 -1011 +1011 -1013 +1013"
+    file "crates/toml/Cargo.toml" changed hunks "-66,2 +66,2"
+    file "crates/toml_edit/Cargo.toml" changed hunks "-55,2 +55,2"
+}
+
+step "Refresh other resolved packages including crossbeam, indexmap and regex-automata, and simplify windows-sys dependency edges when removing a distinct version." {
+    file "Cargo.lock" changed hunks "-7 +7 -9 +9 -74 +74 -85 +85 -129 +129 -131 +131 -204 +204 -206 +206 -214 +214 -216 +216 -223 +223 -225 +225 -281 +281 -432 +432 -434 +434 -583 +583 -585 +585 -734 +734 -736 +736 -765 +765 -840 +840 -849 +849 -880 +880 -882 +882 -922 +922 -924 +924 -941 +941 -951 +951 -971 +971 -1051 +1051 -1181 +1181 -1194 +1194 -1204 +1204 -1222,9 +1221,0 -1339 +1330 -1370 +1361 -1389 +1380"
 }

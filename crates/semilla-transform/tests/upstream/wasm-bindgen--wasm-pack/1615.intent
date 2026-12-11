@@ -1,4 +1,8 @@
-step "Gate crates.io publication on the publish environment and update the release instructions to describe that approval step." {
-    file ".github/workflows/release.yml" changed
-    file "RELEASE_CHECKLIST.md" changed
+step "Gate publication to crates.io on approval in the publish environment and leave the GitHub release in draft if crate publication fails." {
+    file ".github/workflows/release.yml" changed hunks "-289,17 +289,3 -308 +294,2 -312,2 +299"
+}
+
+step "Finalize the GitHub release only after publishing the crate, marking it latest with the GitHub token. Move npm publication out of CI and document the manual npm command." {
+    file ".github/workflows/release.yml" changed hunks "-324,5 +310,3 -330,2 +314 -334,19 +317 -354 +319"
+    file "RELEASE_CHECKLIST.md" changed hunks "-26,2 +26,4"
 }

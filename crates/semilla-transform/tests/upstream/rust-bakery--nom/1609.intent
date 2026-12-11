@@ -1,5 +1,8 @@
 step "Register streaming parser benchmarks for HTTP requests and JSON values." {
-    file "benchmarks/Cargo.toml" changed
     add file "benchmarks/benches/http_streaming.rs"
     add file "benchmarks/benches/json_streaming.rs"
+}
+
+step "Register http_streaming and json_streaming as separate Cargo benchmarks pointing to their respective source files, with the default harness disabled for both." {
+    file "benchmarks/Cargo.toml" changed hunks "-30,0 +31,6 -44,0 +51,5"
 }
