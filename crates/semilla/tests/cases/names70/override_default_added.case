@@ -68,7 +68,7 @@ step "Give the name of the trait a default body and use it for the dog."
         +    3      3
         +    4  }
   [2] remove fn name in impl { Speak for Dog }
-      ! warning (open): the removed fn name is 75 % similar to the added fn name at new src/lib.rs:2
+      ! warning (open): the removed fn name is 75 % similar to the new fn name at new src/lib.rs:2
       - src/lib.rs:8-10 impl Speak for Dog > fn name
       -    8  fn name(&self) -> u32 {
       -    9      2

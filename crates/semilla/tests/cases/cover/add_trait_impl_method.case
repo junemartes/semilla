@@ -61,7 +61,7 @@ step "Add a method to a trait impl, with docs and an attribute."
 step "Add a method to a trait impl, with docs and an attribute."
   in impl { Sides for Sq }
     [1] add fn m
-        ! warning (open): the added fn m is 60 % similar to the removed fn m at old src/lib.rs:5
+        ! warning (open): the added fn m is 60 % similar to the old fn m at old src/lib.rs:5
         + src/lib.rs:8-11 impl Sides for Sq > fn m
         +    8  /// The new doc.
         +    9  /// One more line.

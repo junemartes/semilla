@@ -724,6 +724,41 @@ step "Keep legacy whole-file changes accepted in ordinary reviews. Check that th
     }
 }
 
+step "Check the same distinction for functions and methods with matching names. Keep the affected declaration and similarity score in each warning, and identify the candidate by its source revision." {
+    file "crates/semilla/tests/cases/causes124/removed_methods_siblings.case" changed {
+        replace "similar to the added fn area at" => "similar to the new fn area at"
+        replace "similar to the added fn round at" => "similar to the new fn round at"
+        replace "similar to the added fn half at" => "similar to the new fn half at"
+    }
+    file "crates/semilla/tests/cases/cover/add_trait_impl_method.case" changed {
+        replace "similar to the removed fn m at" => "similar to the old fn m at"
+    }
+    file "crates/semilla/tests/cases/cover/rem_trait_impl_method.case" changed {
+        replace "similar to the added fn m at" => "similar to the new fn m at"
+    }
+    file "crates/semilla/tests/cases/fact_text/twin_body_string_lines.case" changed {
+        replace "similar to the removed fn name at" => "similar to the old fn name at"
+    }
+    file "crates/semilla/tests/cases/judge149/method_removed_and_added_with_one_identity.case" changed {
+        replace "similar to the removed fn scale at" => "similar to the old fn scale at"
+    }
+    file "crates/semilla/tests/cases/names70/override_default_added.case" changed {
+        replace "similar to the added fn name at" => "similar to the new fn name at"
+    }
+    file "crates/semilla/tests/cases/r68/u5_override_added.case" changed {
+        replace "similar to the removed fn name at" => "similar to the old fn name at"
+    }
+    file "crates/semilla/tests/cases/r68/u5_override_removed.case" changed {
+        replace "similar to the added fn name at" => "similar to the new fn name at"
+    }
+    file "crates/semilla/tests/cases/sound111/import_call_target.case" changed {
+        replace "similar to the added fn pick at" => "similar to the new fn pick at"
+    }
+    file "crates/semilla/tests/cases/sound111/import_call_target_inner.case" changed {
+        replace "similar to the added fn pick at" => "similar to the new fn pick at"
+    }
+}
+
 step "Keep the reviewed intent with PR 359. Replay compares the merged tree with its first parent and checks each statement." {
     add file "crates/semilla-transform/tests/dogfood/359.intent"
 }
