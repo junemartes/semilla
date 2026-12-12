@@ -1,0 +1,503 @@
+step "Register PR 358 with its merged tree and first parent so the exact data edits remain in the regression set." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "358\t.\t811c38da652f0c5bdf01e1e2ebf4154ffc2c5e7c\t423642f6af24c87baf8842fe5a8455dde7a6974a\t358.intent\topen\n" at end
+    }
+}
+
+step "Check a single proposed intent or every entry in a list. Reject missing statements, blank step explanations and unverified changes to existing text files before accepting a PR or catalog entry." {
+    file "scripts/dogfood-review.sh" changed {
+        insert "\"$bin\" check-intents \"$scratch/change.intent\"\n" after "ike-transform\"}\n"
+        insert "\"$bin\" notes \"$scratch/trees/tree-v2/$old\" \"$scratch/trees/tree-v2/$new\" \"$scratch/change.intent\"\n" before "if (( $# == 4 ))"
+    }
+    file "scripts/upstream-cases.py" changed {
+        insert "    subprocess.run([args.bin, \"check-intents\", MANIFEST], check=True)\n" before "    prepare(rows"
+    }
+    file "crates/semilla-transform/tests/dogfood/README.md" changed {
+        insert "   The script checks step explanations and requires checked edits to existing text files.\n   It prints quality notes for the reviewer. Resolve possible transfers by inspecting\n   both locations and naming any moved code in the intent.\n" before "3. Read `/tmp/NN"
+    }
+    file "crates/semilla-transform/tests/dogfood/WRITER.md" changed {
+        insert "## Describe the observable result\n\nFor each step name the input, preconditions, result and relevant failures. Explain side effects such as CI conditions and dependency changes under the statements that own them. Describe release notes as announcements. For a large new file, state its API and boundaries and inspect removed code elsewhere for earlier versions of its contents. Use a move with inner edits for a Rust extraction, or `move \"text\" to \"path\"` inside a data file change for an exact transfer. Compare test assertions and link targets to the actual new tree.\n\n" before "## Read as a rev"
+    }
+    file "crates/semilla-transform/src/admission.rs" {
+        text "in the upstream corpus" => "submitted for review"
+        in fn check_file_explanations {
+            move { std::fs::read_to_string(&path).map_err(…).and_then(…).map_err(…) } => { } to fn check_intent in impl { SetList } {
+                replace { std::fs::read_to_string(&path) } => { std::fs::read_to_string(path) }
+            }
+            replace { { let path = $p; $x } } => { Self::check_intent(&$p) }
+        }
+        in fn check {
+            move { entries.iter().try_for_each(…) } => { Self::entries(entries, explained)?; let mut statements = Vec::new(); Entry::stmts(entries, &mut statements); if statements.is_empty() { return Err("include a statement under a step that explains it".into()); } Ok(()) } to fn entries in impl { Admission } {
+                replace { Entry::Step { text, body, .. } => Self::check(body, !text.trim().is_empty()), } => { Entry::Step { text, body, line } => { if text.trim().is_empty() { return Err(format!("intent line {line}: place each statement under a step that explains it")); } Self::check(body, true) } }
+                rewrite { Self::check($x, explained) } => { Self::entries($x, explained) }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        text "checks the upstream admission rules" => "checks the intent admission rules"
+        text "check-intents LIST" => "check-intents LIST|FILE.intent"
+        in fn check_intents {
+            wrap { SetList::read(list.as_ref())?.check_file_explanations()?; } => { if list.ends_with(".intent") { SetList::check_intent(list.as_ref())?; } else { … } }
+        }
+    }
+    file "crates/semilla-transform/src/tests_admission.rs" { add fn a_review_needs_statements_even_under_nested_scopes }
+}
+
+step "Check that a nonempty text move leaves its source and appears exactly once in a different non-Rust destination. Accept new files with an explicit owner, reject overlapping origins and prevent a failed transfer from writing either file." {
+    file "crates/semilla-transform/src/literal.rs" {
+        in enum Place { add { Move(String) } }
+        add fn destination
+        in fn select { add { | Place::Move(_) } after { Place::Unique } }
+        in fn unique { add { pub(crate) } before { fn unique … } }
+        in fn literal_edit {
+            add { if self.is(start, "move") { … } } before { let insert … }
+            text "replace, insert or delete" => "replace, insert, delete or move"
+        }
+    }
+    file "crates/semilla-transform/src/datafile.rs" {
+        in fn data_file {
+            add { let from = crate::datalines::DataView::old_path(…); }
+            wrap { self.trees.data.get(path) } => { ….filter(|_| self.trees.old_files.contains(from)) }
+        }
+        in fn file_text {
+            add { let source = self.data_file(path)?; let transfers = …; let moves = …; } before { self.literals(…) }
+            wrap { self.literals(…) } => { let mut done = …?; }
+            add { done.1.extend(…); Ok(done) } after { self.literals(…) }
+        }
+    }
+    file "crates/semilla-transform/src/dataedit.rs" {
+        in struct DataEdits { add { incoming: … } }
+        add fn incoming
+        add fn overlaps
+        in fn apply_data {
+            add { let mut overlaps = self.data_edits.overlaps(); self.results.iter_mut().for_each(…); }
+            text "A bulk statement" => "A bulk edit or move"
+        }
+        in fn load_data {
+            replace { Op::FileText { path, .. } | Op::TomlKey { path, .. } => $v, } => { Op::FileText { path, edits } => std::iter::once(path.clone()).chain(edits.iter().filter_map(|edit| edit.destination().map(str::to_owned))).collect(), Op::TomlKey { path, .. } => $v, }
+            move { old.texts.get(from)?.clone() } => { before } to let before before { Some((path.clone(), …)) } { replace { $x?.clone() } => { $x.cloned().unwrap_or_default() } }
+        }
+    }
+    file "crates/semilla-transform/src/tests_dataedit.rs" {
+        add fn a_move_places_the_same_text_in_an_existing_or_added_file
+        add fn a_move_checks_both_ends_and_cannot_cover_a_copy
+        add fn moved_bytes_have_one_origin_and_added_files_still_need_an_owner
+    }
+}
+
+step "Print source and destination lines for a checked move. Flag possible transfers between files, unchecked text edits, large file additions and steps that describe an announcement as implementation." {
+    add file "crates/semilla-transform/src/notetransfer.rs"
+    file "crates/semilla-transform/src/datalines.rs" {
+        add { use crate::intent::{Literal, Op, Stmt}; }
+        rewrite { id: usize } => { stmt: &Stmt }
+        replace { self.selected_lines(id, $..args) } => { self.selected_lines(stmt, $..args) }
+        replace { part.2 == id } => { part.2 == stmt.id }
+        in fn selected_lines {
+            add { let mut lines = Vec::new(); if let Op::FileText { … } = … { … } } before { let lines = …; }
+            replace { let lines = $it.collect::<Vec<_>>(); } => { lines.extend($it); }
+        }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" { replace { self.data_lines(stmt.id, indent) } => { self.data_lines(stmt, indent) } }
+    file "crates/semilla-transform/src/lib.rs" { add mod notetransfer }
+    file "crates/semilla-transform/src/notedata.rs" { in fn data_notes { add { if let Op::ChangeFile(…) | … { … } } before { let Op::FileText … } } }
+    file "crates/semilla-transform/src/notes.rs" { add { self.transfer_notes(trees), self.scope_notes(trees), } after { self.data_notes(trees), } }
+    file "crates/semilla-transform/src/notetexts.rs" {
+        add { use crate::intent::Op; }
+        add fn scope_notes
+        add fn release_file
+    }
+    file "crates/semilla-transform/src/tests_notedata.rs" {
+        add fn flag_deleted_code_in_another_file_until_the_move_is_checked
+        add fn step_notes_distinguish_release_notes_and_large_whole_files
+        add fn unchecked_text_changes_get_a_note_in_ordinary_reviews
+    }
+}
+
+step "Keep a rewritten parent linked to its own move when an inner extraction sends a child elsewhere. Include macro definitions in the strict check for code added under another file." {
+    file "crates/semilla-transform/src/named.rs" {
+        replace { use crate::trace::Prov; } => { use crate::trace::{Carry, Prov}; }
+        doc fn image_of
+        in fn image_of {
+            remove { pub(crate) }
+            add { carry: Option<Carry> }
+            add { let whole = …; let belongs = …; } before { let images … }
+            replace { Vec<&(String, usize)> } => { Vec<_> }
+            wrap { self.map.images[file].0[el.lo..el.hi].iter().flatten() } => { ….filter(belongs) }
+        }
+        doc fn is_image
+        replace { self.image_of(&o) } => { self.image_of(&o, self.carry(n)) }
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        in fn moved_whole {
+            move { let whole = …; self.map.edits.get(file).is_some_and(…) } => { self.hole_holds(file, *o, |stmt| movers.contains(&stmt)) } to fn hole_holds in impl { Pairs } {
+                replace { let whole = |(_, _, stmt, holes): &crate::trace::Range| movers.contains(stmt) && $test; self.map.edits.get(file).is_some_and(|edits| edits.iter().any(whole)) } => { self.map.edits.get(file).is_some_and(|edits| { edits.iter().any(|(_, _, stmt, holes)| selected(*stmt) && $test) }) }
+                add { let el = &self.old_els[file].list[o]; } before { let whole … }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/warnings.rs" {
+        replace { [SyntaxKind; 6] } => { [SyntaxKind; 8] }
+        add { SyntaxKind::MACRO_RULES, SyntaxKind::MACRO_DEF, } after { SyntaxKind::UNION, }
+    }
+    file "crates/semilla-transform/src/tests_part26.rs" { add fn a_nested_extraction_keeps_the_rewritten_parent_with_its_own_move }
+    file "crates/semilla-transform/src/tests_part47c.rs" { add fn strict_replay_flags_an_edited_macro_hidden_in_a_new_file }
+}
+
+step "Trace extractions and moved logic in the six historical Semilla reviews so the new owners retain their source statements." {
+    file "crates/semilla-transform/tests/dogfood/167.intent" changed {
+        replace "The binary spike-transform uses only the public interface Mapping and Verdict" => "Route the binary through Mapping and Verdict. Move inventory construction into Mapping and return its text and count together so the CLI can print the report and set its exit status"
+        replace "replac" => "mov" before "e { let (text, c"
+        insert " to fn inventory in impl { Mapping<'a> } in file \"crates/semilla-transform/src/mapping.rs\" {\n            add { let outcome = self.apply(); } before { let (text, count) = …; }\n            replace { new: &new } => { new: self.new }\n            add { Inventoried { text, count } } after { let (text, count) = …; }\n        }" after "ventory(side); }"
+    }
+    file "crates/semilla-transform/tests/dogfood/258.intent" changed {
+        replace "A new module gives one result for each pair of macro calls from the records of the driver, with no node of an expansion" => "Build one result per pair of macro calls from driver records. Move the expansion traversal and definition lookup into Side::chain_definitions so direct edits and paired calls use the same definitions"
+        delete "            add { indexes.into_iter().filter_map(|index| record.index.d.get(index)).collect() } after { let definitions: BTreeSet<usize> = …; }\n"
+        replace "replace { definitions.into_iter().filter_map(|index| record.index.d.get(index)) } => { found.chain_definitions(call).into_iter()" => "move { definitions.into_iter().filter_map(|index| record.index.d.get(index)) } => { found.chain_definitions(call).into_iter() } to fn chain_definitions in impl { Side<'_> } in file \"crates/semilla-verify/src/macros/class.rs\" {\n            replace { definitions.into_iter().filter_map($lookup) } => { indexes.into_iter().filter_map($lookup).collect() }\n       "
+    }
+    file "crates/semilla-transform/tests/dogfood/336.intent" changed {
+        replace "The new module `set` holds one list format and one runner for a set of real pull requests; the structs and the git code of the dogfood test move into it with new names" => "Move the dogfood test’s Git operations, row types and Mapping construction into the shared set runner. Build the mapping in RowCheck::check and pass its checked verdict and start time to the result formatter"
+        insert "            }\n            move { let verdict = Mapping { … }.check(); } to fn check in impl { RowCheck<'_> } in file \"crates/semilla-transform/src/set.rs\" {\n                replace { let verdict = $mapping.check(); } => { let mapping = $mapping; }\n" after " { load($dir) }\n"
+    }
+    file "crates/semilla-transform/tests/dogfood/338.intent" changed {
+        replace "The converter writes a proved form for each statement with a hole over a change; its proof replaces the old trial of the exact forms" => "Use a trial check to prove each converted form for a statement with a hole over a change. Move the checker construction from accepts to proof_trial and run it with Forms::Trial"
+        insert "        in fn accepts {\n            move { let checked = Checker { old: self.old, new: self.new, text: &text, }.run_with(false); } to fn proof_trial in file \"crates/semilla-transform/src/convert.rs\" {\n                replace { false } => { crate::coarse::Forms::Trial }\n            }\n        }\n" after "move fn accepts\n"
+    }
+    file "crates/semilla-transform/tests/dogfood/352.intent" changed {
+        replace "; move the property-operation registry entry with its helper" => ". Move the property-operation registry entry with its helper. Carry the description and site strings into the Unicode pass when converting its loops to iterator calls"
+        replace "fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())) { $..body } } => { std::iter::once(fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())" => "$first).chain($sites) { $..body } } => { std::iter::once($first).chain($sites"
+        replace "fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())).chain(std::iter::once(added.as_str())) { $..body } } => { std::iter::once(fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())" => "$first).chain($sites).chain(std::iter::once(added.as_str())) { $..body } } => { std::iter::once($first).chain($sites"
+    }
+    file "crates/semilla-transform/tests/dogfood/358.intent" changed {
+        replace "Collect all literal selections before writing a file, including those from a shared selector, so missing operands or overlapping edits cannot leav" => "Move literal selection from DataFile to Literal and use its placement rule to find each operand. Collect selections before writing, including those from shared selectors, so missing operands and overlaps cannot caus"
+        replace "remove fn literal" => "move fn literal in impl { DataFile<'_> } to impl { Literal } in file \"crates/semilla-transform/src/literal.rs\" {\n            replace { fn literal(&self, from: &str, to: &str) } => { pub(crate) fn select(&self, path: &str, old: &str) }\n            replace { let (start, _) = $value; } => { let start = $value; }\n            replace { self.old.match_indices(from).next().filter(|(start, _)| !from.is_empty() && self.old.rfind(from) == Some(*start)) } => { match &self.place {\n                Place::Unique => Self::unique(old, &self.from),\n                Place::Before(right) => Self::unique(old, &format!(\"{}{right}\", self.from)),\n                Place::After(left) => Self::unique(old, &format!(\"{left}{}\", self.from)).map(|at| at + left.len()),\n                Place::Start => old.starts_with(&self.from).then_some(0),\n                Place::End => old.strip_suffix(&self.from).map(str::len),\n            } }\n            replace { format!(\"the old text must occur once in {}\", self.path) } => { format!(\"the old text must occur once in {path} at the stated place\") }\n            replace { from.len() } => { self.from.len() }\n            replace { to.to_owned() } => { self.to.clone() }\n        }"
+    }
+}
+
+step "Record the exact transfers of download code, compatibility code and logging macros. Describe the generated logging behavior and the changed warning separately." {
+    file "crates/semilla-transform/tests/upstream/pypa--build/1157.intent" changed {
+        replace "Share the integration source catalog and download helper so local tests can fetch any missing archive" => "Move the four pinned archives from test_integration into a typed catalog. Reuse cached archives and download missing ones to temporary files with up to three attempts. The standalone prefetch warns on network failures so tests can retry"
+        insert "    file \"tests/test_integration.py\" changed {\n        delete \"INTEGRATION_SOURCES = \"\n        move \"{\\n    'dateutil': ('dateutil/dateutil', '2.9.0'),\\n    'pip': ('pypa/pip', '25.0.1'),\\n    'Solaar': ('pwr-Solaar/Solaar', '1.1.14'),\\n    'flit': ('pypa/flit', '3.12.0'),\\n}\\n\\n\" to \"tests/integration_sources.py\"\n    }\n" after "ion_sources.py\"\n"
+        delete "archive catalog and "
+        delete "        delete \"INTEGRATION_SOURCES = {\\n    'dateutil': ('dateutil/dateutil', '2.9.0'),\\n    'pip': ('pypa/pip', '25.0.1'),\\n    'Solaar': ('pwr-Solaar/Solaar', '1.1.14'),\\n    'flit': ('pypa/flit', '3.12.0'),\\n}\\n\\n\"\n"
+    }
+    file "crates/semilla-transform/tests/upstream/pytest-dev--pluggy/617.intent" changed {
+        replace "Provide distribution metadata through a compatibility facade and exercise plugin distribution discovery in tests" => "Move DistFacade from the plugin manager into _compat and point the documentation there. Keep project_name and directory listing, slot the wrapped distribution, and let missing attributes raise AttributeError instead of returning None"
+        insert "    file \"src/pluggy/_manager.py\" changed {\n        move \"class DistFacade:\\n\" to \"src/pluggy/_compat.py\"\n        delete \"    \\\"\\\"\\\"Emulate a pkg_resources Distribution\\\"\\\"\\\"\\n\\n\"\n        move \"    def __init__(self, dist: importlib.metadata.Distribution) -> None:\\n        self._dist = dist\\n\\n    @property\\n    def project_name(self) -> str:\\n\" to \"src/pluggy/_compat.py\"\n        move \"        name: str = self.metadata[\\\"name\\\"]\\n        return name\\n\" to \"src/pluggy/_compat.py\"\n        delete \"\\n    def __getattr__(self, attr: str, default: Any | None = None) -> Any:\\n        return getattr(self._dist, attr, default)\\n\\n\"\n        move \"    def __dir__(self) -> list[str]:\\n\" to \"src/pluggy/_compat.py\"\n        move \"        return sorted(dir(self._dist) + [\\\"_dist\\\", \\\"project_name\\\"])\\n\" to \"src/pluggy/_compat.py\"\n        delete \"\\n\\n\" after \"        return sorted(dir(self._dist) + [\\\"_dist\\\", \\\"project_name\\\"])\\n\"\n    }\n" after "ggy/_compat.py\"\n"
+        delete "        delete \"class DistFacade:\\n    \\\"\\\"\\\"Emulate a pkg_resources Distribution\\\"\\\"\\\"\\n\\n    def __init__(self, dist: importlib.metadata.Distribution) -> None:\\n        self._dist = dist\\n\\n    @property\\n    def project_name(self) -> str:\\n        name: str = self.metadata[\\\"name\\\"]\\n        return name\\n\\n    def __getattr__(self, attr: str, default: Any | None = None) -> Any:\\n        return getattr(self._dist, attr, default)\\n\\n    def __dir__(self) -> list[str]:\\n        return sorted(dir(self._dist) + [\\\"_dist\\\", \\\"project_name\\\"])\\n\\n\\n\"\n"
+    }
+    file "crates/semilla-transform/tests/upstream/rust-random--rand/1728.intent" changed {
+        replace "logging macros into a module and type-check their arguments with logging disabled, so the thread RNG can use its error directly in the warning" => "five logging macros to log_macros and allow unused macros at module scope. With logging disabled, type-check the format arguments in a closure that never runs"
+        replace "remove macro trace\n        remove macro debug\n        remove macro info\n        remove macro warn\n        remove macro error" => "move { #[allow(unused)] macro_rules! trace { … } } to file \"src/log_macros.rs\" {\n            remove { #[allow(unused)] }\n            replace { { log::trace!($$($$x)*) } } => { log::trace!($$($$x)*); #[cfg(not(feature = \"log\"))] let _ = || { let _ = format_args!($$($$x)*); }; }\n        }\n        move { #[allow(unused)] macro_rules! debug { … } } to file \"src/log_macros.rs\" {\n            remove { #[allow(unused)] }\n            replace { { log::debug!($$($$x)*) } } => { log::debug!($$($$x)*) #[cfg(not(feature = \"log\"))] let _ = || { let _ = format_args!($$($$x)*); }; }\n        }\n        move { #[allow(unused)] macro_rules! info { … } } to file \"src/log_macros.rs\" {\n            remove { #[allow(unused)] }\n            replace { { log::info!($$($$x)*) } } => { log::info!($$($$x)*); #[cfg(not(feature = \"log\"))] let _ = || { let _ = format_args!($$($$x)*); }; }\n        }\n        move { #[allow(unused)] macro_rules! warn { … } } to file \"src/log_macros.rs\" {\n            remove { #[allow(unused)] }\n            replace { { log::warn!($$($$x)*) } } => { log::warn!($$($$x)*); #[cfg(not(feature = \"log\"))] let _ = || { let _ = format_args!($$($$x)*); }; }\n        }\n        move { #[allow(unused)] macro_rules! error { … } } to file \"src/log_macros.rs\" {\n            remove { #[allow(unused)] }\n            replace { { log::error!($$($$x)*) } } => { log::error!($$($$x)*); #[cfg(not(feature = \"log\"))] let _ = || { let _ = format_args!($$($$x)*); }; }\n        }"
+        insert " {\n        add { #![allow(unused)] }\n    }\n}\n\nstep \"Capture the reseeding error directly in the thread RNG warning and drop the dummy use.\" {" after "c/log_macros.rs\""
+    }
+}
+
+step "Describe the algorithms' inputs, error cases and numeric limits. Identify directory links that do not match the added modules." {
+    file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/501.intent" changed {
+        replace "Implement range updates in a segment tree using lazy propagation" => "Export LazySegmentTree with a caller-supplied merge function. Add a value to each element in a half-open range, defer covered subtrees and return None for a disjoint query"
+    }
+    file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/684.intent" changed {
+        replace ", reject cycles on construction, and return None for connectivity queries outside the vertex ran" => ". Reject cycles on construction, return None for out-of-range queries and panic on deletion of a missing ed"
+        replace "Link the algorithm directory to the new decremental-connectivity implementation" => "Add a directory entry for decremental connectivity. The link points under src/decremental_connectivity even though the implementation lives under src/graph"
+    }
+    file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/991.intent" changed {
+        replace "bytes as padded Base32 and decode with or without trailing padding, returning an error for an unknown alphabet characte" => "padded Base32 and decode with or without trailing padding. Reject invalid UTF-8. Lookup uses the low byte of each character, so Ł is accepted as A while an unmatched byte returns an erro"
+    }
+    file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/992.intent" changed {
+        delete "    file \"DIRECTORY.md\" changed \"  * Greedy\\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\\n\" => \"  * Greedy\\n    * [Minimum Coin Change](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/minimum_coin_changes.rs)\\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\\n\"\n"
+        insert "\nstep \"List Minimum Coin Change in the directory. The link names minimum_coin_changes.rs, but the added file is minimum_coin_change.rs.\" {\n    file \"DIRECTORY.md\" changed \"  * Greedy\\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\\n\" => \"  * Greedy\\n    * [Minimum Coin Change](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/minimum_coin_changes.rs)\\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\\n\"\n}\n" at end
+    }
+    file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/999.intent" changed {
+        replace "the samples and project them onto the requested principal components, returning None for empty data, no features, or an invalid component count" => "equal-width samples and estimate principal components by power iteration. Empty data, no features and invalid component counts return None. Ragged rows can panic, and a direction orthogonal to the all-ones seed can be missed"
+    }
+    file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/1009.intent" changed {
+        replace "Encrypt or decrypt uppercase Trifid messages in groups of the requested size and return an error for an alphabet of the wrong length or a message symbol outside it" => "Strip whitespace and uppercase the Trifid message and alphabet. Require 27 alphabet bytes and reject missing message symbols. Process groups of the requested size for encryption and decryption. A zero period panics after validation"
+    }
+}
+
+step "Describe source and test behavior for the expression round trip, compiler requirements, optional generators, bounded strings, diagnostic suggestions and numeric edge cases." {
+    file "crates/semilla-transform/tests/upstream/dtolnay--prettyplease/98.intent" changed {
+        replace "Test expression formatting across operator-precedence permutations by reparsing the printer's output and comparing the resulting syntax" => "Enable the syn test features needed to generate, normalize and compare expressions. Reparse pretty-printed precedence permutations and fail on a changed syntax tree or when stripping all parentheses still yields the same tree"
+    }
+    file "crates/semilla-transform/tests/upstream/dtolnay--quote/310.intent" changed {
+        replace "CI, manifest, and documented compiler" => "manifest and documented"
+    }
+    file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/246.intent" changed {
+        replace "optional arbitrary and quickcheck integrations and enable the feature combinations in CI" => "the optional arbitrary and quickcheck integrations"
+    }
+    file "crates/semilla-transform/tests/upstream/rust-embedded--heapless/549.intent" changed {
+        replace "NUL-terminated CString with CStr access, checked byte extension, and ufmt writing support" => "CString with CStr access and raw-pointer and byte constructors. Capacity includes the terminator. Checked extension accepts bytes with or without a trailing NUL, rejects interior NULs and reports insufficient capacity"
+        insert "}\n\nstep \"Implement ufmt writing by passing the string bytes to checked extension and propagating ExtendError.\" {\n" before "    file \"src/uf"
+        replace "remove { use crate::{\n    len_type::LenType,\n    string::{StringInner, StringStorage},\n    vec::{VecInner, VecStorage},\n    CapacityError,\n}; }\n        add { use crate::{\n    c_string::{self, CString},\n    len_type::LenType,\n    string::{StringInner, StringStorage},\n    vec::{VecInner, VecStorage},\n    CapacityError,\n};" => "add { c_string::{self, CString}, } before { len_type::LenType"
+    }
+    file "crates/semilla-transform/tests/upstream/rust-lang--rustfix/108.intent" changed {
+        replace "Return a solution only if a diagnostic has exactly one replacement, and cover a missing import with competing compiler suggestions" => "Keep one solution for each child diagnostic with exactly one suggested replacement. Skip the child with two competing Display imports and expect no suggestions for that fixture"
+    }
+    file "crates/semilla-transform/tests/upstream/rust-num--num-complex/116.intent" changed {
+        replace "when the exponent of a complex power is zero, including zero raised to zero, and record the fix for the 0.4.4 release" => "for a zero real or complex exponent, even with a NaN base. Compute other complex powers as exp(exponent × ln(base)) and test zero bases with finite and infinite exponents"
+    }
+    file "crates/semilla-transform/tests/upstream/rust-num--num-complex/28.intent" changed {
+        replace "Implement rand 0.5's Standard distribution for complex values by sampling each coordinate, and exercise the feature in tests and CI" => "Replace the Rand implementation with rand 0.5's Standard distribution, sample each coordinate separately and test complex samples from a seeded generator"
+    }
+}
+
+step "Identify the exact build, release and dependency changes. Separate the Rich traceback announcement from its CI exclusions and lockfile updates." {
+    file "crates/semilla-transform/tests/upstream/RustCrypto--traits/2414.intent" changed {
+        replace "Enable the elliptic-curve minimal-versions job again by requiring a compatible tap version with the bits feature and regenerating the lockfile" => "Remove the unconditional skip so the elliptic-curve minimal-versions job runs again"
+    }
+    file "crates/semilla-transform/tests/upstream/Textualize--rich/3486.intent" changed {
+        replace "Highlight precise expression spans in tracebacks when Python supplies PEP 657 position information" => "Drop the three explicit Python 3.7 CI jobs and exclude Python 3.13 on Windows"
+        insert "}\n\nstep \"Announce fine-grained traceback locations for Python 3.11 and later and give the highlighted expression a bold, underlined style.\" {\n" before "    file \"CHANGE"
+        delete "    file \"pyproject.toml\" changed \"asv = \\\"^0.6.4\\\"\\n\" => \"asv = \\\"^0.5.1\\\"\\n\"\n"
+        replace "Regenerate the Poetry lock with asv 0.5.1 and six, dropping asv-runner and other dependencies from the newer benchmark graph.\" {" => "Lower the asv constraint to ^0.5.1 and regenerate the Poetry lock with asv 0.5.1 and six, dropping asv-runner and other benchmark dependencies.\" {\n    file \"pyproject.toml\" changed \"asv = \\\"^0.6.4\\\"\\n\" => \"asv = \\\"^0.5.1\\\"\\n\""
+    }
+    file "crates/semilla-transform/tests/upstream/dtolnay--cxx/1693.intent" changed {
+        replace "Update the Bazel module graph for Bazel 9, import the Xcode rules from apple_support, and select Xcode and the macOS SDK at version 26.2 for CI" => "Add apple_support 2.1.0 and update bazel_features and rules_cc in the Bazel module dependencies"
+    }
+    file "crates/semilla-transform/tests/upstream/rust-random--rand_distr/52.intent" changed {
+        replace "solve dependencies appropriate to the minimum Rust version in CI instead of tracking a separate minimum-version lockfile" => "move the pinned MSRV lockfile and stop copying it into the MSRV job. Only other CI variants now generate a lockfile with --ignore-rust-version"
+    }
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/1613.intent" changed {
+        replace "Tag a merged release PR, publish the GitHub release and revise the release checklist" => "After a successful Tests run on a push to master in the upstream repository, tag the tested commit only if its Cargo version changed and the tag is absent. Use the app token so the tag starts the release workflow"
+    }
+}
+
+step "Distinguish changelog announcements and the Cargo age proposal from code changes. Explain when the attrs setter runs and what happens on a second yield." {
+    file "crates/semilla-transform/tests/upstream/pallets--click/3878.intent" changed {
+        replace "Echo terminal end-of-input bytes as printable caret-D and caret-Z in CliRunner transcripts and test their input semantics" => "Announce that with echo_stdin enabled, CliRunner shows Ctrl+D and Ctrl+Z as caret sequences and removes those bytes from command input"
+    }
+    file "crates/semilla-transform/tests/upstream/pallets--click/3902.intent" changed {
+        replace "Wrap help and usage text at word boundaries so a hyphenated option or long argument stays together" => "Announce that help pages keep long and hyphenated words intact"
+    }
+    file "crates/semilla-transform/tests/upstream/pytest-dev--pluggy/741.intent" changed {
+        replace "Validate hook implementations before mutating registration state so a validation failure does not leave the ordinary registration path half appli" => "Announce that a failed hook validation no longer leaves a plugin partly register"
+    }
+    file "crates/semilla-transform/tests/upstream/python-attrs--attrs/1267.intent" changed {
+        replace "Let attrs.Converter pass the instance or field definition to a converter alongside its input value. Expose the wrapper in both package namespaces and type stubs" => "Announce that attrs.Converter can receive the instance, field or both, and note the current type-checker limitation"
+    }
+    file "crates/semilla-transform/tests/upstream/python-attrs--attrs/1592.intent" changed {
+        replace "ccept generator-based on_setattr hooks that yield the value to assign and resume after the assignment" => "nnounce generator-based setter hooks and document that generator functions are unsupported in setters.pipe"
+        replace "On assignment, take the first yielded value, store it and resume the generator. Reject a second yield and keep hooks out of initialization. Ordinary hooks continue returning the value to store" => "Store the first yielded value before resuming the hook. A second yield raises RuntimeError after assignment. Skip hooks during initialization and keep the ordinary return-value path"
+    }
+    file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/563.intent" changed {
+        replace "Use a single dereference to call inherent pin methods in the migration guide and link the guide and announcement from th" => "Link the 1.0 announcement and migration guide from all thre"
+    }
+    file "crates/semilla-transform/tests/upstream/rust-lang--rfcs/3923.intent" changed {
+        replace "a minimum publication age for dependencies selected by Cargo's resolver" => "optional global and per-registry minimum ages for Cargo dependencies. By default skip too-new versions unless already locked and fail resolution if no eligible version remains. Allow an explicit override"
+    }
+}
+
+step "Compute signed Rust decisions and exits for the statements that change them. Filter by one-based step position only after full replay, preserving shared marks, statement numbers and the requested fold." {
+    add file "crates/semilla-transform/src/control.rs"
+    add file "crates/semilla-transform/src/reviewselect.rs"
+    add file "crates/semilla-transform/src/tests_control.rs"
+    add file "crates/semilla-transform/src/tests_review_flags.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add mod control
+        add mod reviewselect
+        add { pub use control::ControlFlow; }
+        add { pub use reviewselect::ReviewOptions; }
+        add mod tests_control
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        text "review [--full|--folded]" => "review [--flow] [--step N] [--full|--folded]"
+        text "review --full|--folded OLD_DIR" => "review [--flow] [--step N] [--full|--folded] OLD_DIR"
+        in struct Command {
+            remove { /// The folds of the command `review`.
+            }
+            replace { fold: ViewFold } => { review: semilla_transform::ReviewOptions } }
+        in fn parse {
+            replace { [name, flag, old, new, intent] if name == "review" && matches!(flag.as_str(), "--full" | "--folded") => Ok(Command { fold: if flag == "--full" { ViewFold::Carried } else { ViewFold::Large }, ..$ctor }), } => { [name, options @ .., old, new, intent] if name == "review" => { let mut command = $ctor; command.review_options(options)?; Ok(command) } }
+        }
+        add fn review_options
+        add { fn review_option … { match flag { … "--full" | "--folded" if … => { self.review.fold = $branch; } … } Ok(()) } } {
+            in fn parse { move { if flag == "--full" { ViewFold::Carried } else { ViewFold::Large } } to $branch }
+        }
+        in fn new { replace { fold: ViewFold::default() } => { review: semilla_transform::ReviewOptions::default() } }
+        in fn run { add { "review" if self.review.flow || self.review.step.is_some() => { … } } }
+        in fn after_check { rewrite { self.fold } => { self.review.fold } }
+        add mod tests_review_flags
+    }
+}
+
+step "Build complete graphs of changed Rust methods, closures and async blocks. Pair carried operations and moved bodies, including rewritten signatures. Keep lexical parents and each revision's exact successors for tests and interactive review." {
+    file "Cargo.lock" changed {
+        insert " \"semilla-core\",\n" before " \"semilla-syntax\",\n \"toml_"
+    }
+    file "crates/semilla-transform/Cargo.toml" changed {
+        insert "semilla-core = { path = \"../semilla-core\" }\n" before "semilla-syntax ="
+    }
+    add file "crates/semilla-core/src/methodflow.rs"
+    add file "crates/semilla-transform/src/methodflow.rs"
+    add file "crates/semilla-transform/src/methodflow/build.rs"
+    add file "crates/semilla-transform/src/methodflow/overlay.rs"
+    add file "crates/semilla-transform/src/methodflow/syntax.rs"
+    add file "crates/semilla-transform/src/tests_methodflow.rs"
+    file "crates/semilla-core/src/lib.rs" { add mod methodflow }
+    file "crates/semilla-transform/src/lib.rs" {
+        add mod methodflow
+        add mod tests_methodflow
+    }
+}
+
+step "Record both file paths for each statement, including comment moves and folded changes. Store syntax for unchanged methods so the browser can build their graphs on demand. Index both trees when the live review opens." {
+    add file "crates/semilla-transform/src/methodflow/statements.rs"
+    add file "crates/semilla-transform/src/methodflow/project.rs"
+    file "crates/semilla-core/src/treeform.rs" { in struct TreeForm { add { pub method_graphs: …, … pub control_flow: … } } }
+    file "crates/semilla/src/app_treeform.rs" {
+        add fn index_projects
+        in fn tree_form {
+            add { let (method_graphs, project) = verdict.review_graphs().unwrap_or_default(); }
+            add { method_graphs, project, control_flow: verdict.control_flow().unwrap_or_default(), } after { review: review.review(), }
+        }
+    }
+    file "crates/semilla/src/app.rs" { add { self.index_projects(&mut data)?; } after { let mut data = semilla_ui::UiData { … }; } }
+}
+
+step "Keep step positions stable across all folds, even for repeated titles and untitled groups. Default the new fields when reading old reports and test the difference between a missing transfer and a checked move." {
+    file "crates/semilla-core/src/treereview.rs" { in struct StatementReview { add { pub intent_step: usize } } }
+    file "crates/semilla/src/app_treereview.rs" {
+        in fn fold { add { pub(crate) } before { fn fold … } }
+        in fn statement {
+            add { intent_step: usize } after { step: Option<String> }
+            add { intent_step, } after { number: statement.number, }
+        }
+        add { intent_step: 0, } after { before: Vec::new(), }
+        in struct Printed { add { intent_step: usize } }
+        add { self.intent_step += 1; } before { self.before.extend(lines); }
+        replace { StoredReview::statement($..args) } => { StoredReview::statement($..args, self.intent_step) }
+    }
+    file "crates/semilla/src/app_treereview_tests.rs" {
+        add fn the_step_view_distinguishes_a_missing_transfer_from_a_checked_move
+        add fn all_folds_keep_the_position_of_repeated_step_titles_on_each_statement
+    }
+}
+
+step "Run semilla intent review against two directories without opening a session. Keep the guide available, reject failed replay, and write an optional standalone HTML report to a new path. Test deferred graph construction against checked graphs and reuse the result." {
+    add file "crates/semilla/src/intent_review.rs"
+    file "crates/semilla/src/main.rs" {
+        add mod intent_review
+        doc variant Intent
+        in enum Command { replace { action: IntentAction } => { action: intent_review::IntentAction } }
+        move { enum IntentAction … } to file "crates/semilla/src/intent_review.rs" {
+            add { pub(crate) } before { enum IntentAction … }
+            add { Review { … } }
+        }
+        in fn run {
+            comment "The guide of the tree intent file needs no repository" => ""
+            replace { if let Command::Intent { action: IntentAction::Doc } = &cli.command { print!("{}", semilla_transform::GUIDE); return Ok(ExitCode::SUCCESS); } } => { if let Command::Intent { action } = &cli.command { return action.run(); } }
+        }
+    }
+    file "crates/semilla/src/intent_review.rs" {
+        add { impl IntentAction { pub(crate) fn run … { let Self::Review { … } = self else $guide; … } } } {
+            file "crates/semilla/src/main.rs" { in fn run { move { { print!("{}", semilla_transform::GUIDE); return Ok(ExitCode::SUCCESS); } } to $guide } }
+        }
+    }
+    file "crates/semilla/src/commands.rs" { text "semilla intent doc" => "semilla intent" }
+}
+
+step "Expose method graphs, file ownership, statement summaries and step numbers in the live API and offline report. Embed repository text as inert data and test that the selected step keeps all other steps available." {
+    file "crates/semilla-ui/src/statements.rs" {
+        in struct StatementView {
+            add { pub intent_step: usize, … pub control_flow: Vec<String>, }
+            add { pub summary: String, pub counts: String, }
+        }
+        in fn one {
+            add { intent_step: …, control_flow: …, }
+            add { summary: statement.summary.clone(), counts: statement.counts.clone(), }
+        }
+        add { impl StatementView { … pub fn intent_html … } }
+    }
+    file "crates/semilla-ui/src/summary.rs" {
+        in struct ChangeSetSummary { add { pub method_graphs: …, … pub projects: …, } }
+        in fn changeset { add { method_graphs: …, projects: …, } }
+    }
+    file "crates/semilla-ui/tests/statements.rs" {
+        add { use semilla_core::methodflow::{…}; }
+        add { use semilla_core::view::{FlowKind, Status}; }
+        add fn method_graph
+        in fn form {
+            add { intent_step: 1, }
+            add { intent_step: 2, }
+            add { project: …, method_graphs: …, control_flow: …, }
+        }
+        add { assert_eq!(changeset["projects"]["1"]["files"]["src/lib.rs"], "same"); … assert_eq!(graph["nodes"] …); } before { let first = &statements[0]; }
+        add { assert_eq!(first["intent_step"], 1); … assert_eq!(statements[1]["control_flow"] …); }
+        add fn offline_intent_reviews_embed_all_steps_as_inert_data
+    }
+}
+
+step "Group the graph by intent step and statement across files. Keep file search and the lazy project browser. Nest statements, zoom to changes and show one branch for matching outcomes with linear edits. Preserve distinct jumps and exact Before and After views." {
+    file "crates/semilla-ui/assets/app.js" changed {
+        insert "    intentStep: '',\n    intentMode: 'diff',\n    intentGroup: 'statements',\n" before "    openGroups: "
+        insert ", cs.method_graphs, cs.projects" after " cs.review_notes"
+        replace ") {\n    const section = h('section', { class: 'statements' }, h('h3', {}, 'Review by statement')" => ", graphs, projects) {\n    const section = h('section', { class: 'statements' }, state.intentFile ? null : h('h3', {}, 'Review by statement'));\n    const graph = h('div', { class: 'method-graphs' });\n    const key = (st) => st.step + '/' + (st.intent_step || 0);\n    const steps = new Map();\n    for (const st of list) {\n      if (steps.has(key(st))) continue;\n      const title = state.intentFile ? 'Intent step ' + st.intent_step :\n        'Step ' + st.step + (st.intent_step ? ' · Intent ' + st.intent_step : '');\n      steps.set(key(st), title + (st.step_text ? ' — ' + st.step_text : ''));\n    }\n    if (!steps.has(state.intentStep)) state.intentStep = '';\n    const group = h('label', {}, 'Group by ', h('select', {\n      onchange: (event) => { state.intentGroup = event.target.value; update(); }\n    }, [['statements', 'Step and statement'], ['files', 'File']].map(([value, name]) =>\n      h('option', { value, selected: state.intentGroup === value }, name))));\n    const body = h('div', { class: 'intent-body' });\n    const count = h('span', { class: 'note', role: 'status' });\n    const update = () => {\n      const shown = state.intentStep ? list.filter((st) => key(st) === state.intentStep) : list;\n      const controls = shown.filter((st) => (st.control_flow || []).length).length;\n      count.textContent = shown.length + (shown.length === 1 ? ' statement' : ' statements')\n        + (state.intentMode === 'notes' ? ' · ' + controls + ' with control changes' : '');\n      const hidden = new Set();\n      if (state.intentStep) {\n        for (const st of list) {\n          if (key(st) === state.intentStep) continue;\n          for (const line of st.lines) {\n            if (line.side === 'new') hidden.add(sourceLine(st, line));\n          }\n        }\n      }\n      body.replaceChildren(statementDiff(shown, notes, state.intentMode === 'notes', hidden));\n      graph.replaceChildren();\n      group.hidden = state.intentMode !== 'graph';\n      if (state.intentMode === 'graph') {\n        window.projectFlow(graph, projects || {}, graphs || {}, shown, body, {\n          h, show, filtered: !!state.intentStep, standalone: state.intentFile, byStatement: state.intentGroup === 'statements'\n        });\n      }\n    };\n    section.appendChild(h('div', { class: 'intent-tools' },\n      h('label', {}, 'Filter diff ', h('select', {\n        onchange: (event) => { state.intentStep = event.target.value; update(); }\n      }, h('option', { value: '' }, 'All steps'),\n      Array.from(steps, ([value, title]) => h('option', { value, title, selected: state.intentStep === value }, title)))),\n      h('label', {}, 'View ', h('select', {\n        onchange: (event) => { state.intentMode = event.target.value; update(); }\n      }, [['diff', 'Source diff'], ['graph', 'Control flow graph'], ['notes', 'Flow notes']].map(([value, name]) =>\n        h('option', { value, selected: state.intentMode === value }, name)))), group, count));\n    section.append(graph, body);\n    update();\n    return section;\n  }\n\n  // Each recorded step compares a different pair of revisions.\n  function sourceLine(st, line) {\n    return st.step + '/' + line.line + '/' + line.file;\n  }\n\n  function statementDiff(list, notes, showControl, hidden) {\n    const section = document.createDocumentFragment("
+        insert "    let intent = null;\n" after "et step = null;\n"
+        insert "intent = null;\n        if (!state.intentFile) " after "t.step;\n        "
+        insert " && own.head" before ") section.append"
+        replace "const lines = st.lines" => "if (st.intent_step && intent !== st.intent_step) {\n        intent = st.intent_step;\n        section.appendChild(h('h4', { class: 'intent-title' }, 'Intent step ' + intent, st.step_text ? ' · ' + st.step_text : ''));\n      }\n      const lines = st.lines.map((line) =>\n        line.side === 'both' && hidden.has(sourceLine(st, line)) ? { kind: 'gap', print: '…' } : line\n      ).filter((line, i, rows) => !i || line.kind !== 'gap' || rows[i - 1].kind !== 'gap')"
+        replace "before = (" => "control = showControl && st.control_flow && st.control_flow.length\n        ? h('div', { class: 'intent-control' }, h('strong', {}, 'Control flow'),\n          h('pre', {}, st.control_flow.map((line) => h('div', {\n            class: line.startsWith('- ') ? 'del' : line.startsWith('+ ') ? 'add' : 'note'\n          }, line)))) : null;\n      const before = (!st.intent_step && "
+        insert ", dataset: { statement: st.step + '/' + st.number }" after "ent', open: true"
+        insert "          control,\n" before "          outlin"
+        replace "start();" => "// A standalone review embeds its checked statements and needs no API.\n  const embedded = $('#intent-data');\n  if (embedded) {\n    const report = JSON.parse(embedded.textContent);\n    state.intentFile = true;\n    state.intentMode = report.flow ? 'graph' : 'diff';\n    state.intentStep = report.step ? '1/' + report.step : '';\n    $('#intent-review').appendChild(renderStatements(report.statements, report.notes, report.method_graphs, report.projects));\n  } else {\n    start();\n  }"
+    }
+    file "crates/semilla-ui/assets/app.css" changed {
+        insert "\n#intent-review .statements { max-width: 90rem; }\n#intent-review h1 { margin: 0; }\n.intent-title { margin: 16px 0 8px; overflow-wrap: anywhere; }\n.statements summary .title { overflow-wrap: anywhere; }\n.intent-tools { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 12px; background: var(--panel-2); border-radius: 6px; }\n.intent-tools label { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; min-width: 0; }\n.intent-tools select { max-width: min(58vw, 42rem); text-overflow: ellipsis; }\n.intent-tools input { accent-color: var(--accent); }\n.intent-control { margin: 8px 0; font-size: .9rem; }\n.intent-control pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }\n.intent-control pre > div { padding: 3px 8px; }\n.intent-control .add { background: var(--added-bg); }\n.intent-control .del { background: var(--removed-bg); }\n\n/* Method graph of a checked intent */\n.method-graphs:not(:empty) { margin-top: 12px; }\n.method-flow { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); min-width: 0; overflow: hidden; }\n.mf-top, .mf-tools, .mf-legend, .mf-zoom, .mf-modes, .mf-detail { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }\n.mf-top, .mf-tools { justify-content: space-between; padding: 10px 14px; gap: 12px; }\n.mf-top label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: min(100%, 16rem); font-weight: 600; }\n.mf-top select { min-width: 0; max-width: 100%; flex: 1; font-family: var(--mono); font-size: 13px; text-overflow: ellipsis; }\n.mf-tools { padding-top: 0; }\n.mf-modes { padding: 3px; border-radius: 7px; background: var(--panel-2); gap: 2px; }\n.mf-modes button { border-color: transparent; background: transparent; }\n.mf-modes button[aria-pressed=true] { color: var(--accent-fg); background: var(--accent); }\n.mf-tools button, .mf-legend { font-size: 12px; }\n.mf-legend span { border-radius: 4px; padding: 3px 8px; }\n.method-flow .same { --ink: var(--muted); --fill: var(--panel-2); }\n.method-flow .added { --ink: var(--added); --fill: var(--added-bg); }\n.method-flow .removed { --ink: var(--removed); --fill: var(--removed-bg); }\n.method-flow .changed { --ink: var(--changed); --fill: var(--changed-bg); }\n.mf-legend span:not(.note) { color: var(--fg); background: var(--fill); border-left: 3px solid var(--ink); }\n.mf-canvas { overflow: auto; height: clamp(330px, 62vh, 810px); border-block: 1px solid var(--border); background: radial-gradient(circle, color-mix(in srgb, var(--border) 72%, transparent) .8px, transparent 1px) 0 0/19px 19px, var(--bg); }\n.mf-canvas svg { display: block; margin-inline: auto; max-width: none; }\n.mf-canvas p { padding: 12px; }\n.mf-scope rect { fill: color-mix(in srgb, var(--moved) 6%, var(--panel)); stroke: color-mix(in srgb, var(--moved) 45%, var(--border)); stroke-width: 1.4; }\n.mf-scope.inset rect { fill: color-mix(in srgb, var(--moved) 12%, var(--panel)); }\n.mf-scope text { fill: var(--moved); font: 600 11px var(--sans); }\n.mf-edge polyline { stroke: var(--ink); fill: none; stroke-width: 2; stroke-linejoin: round; }\n.mf-edge.same polyline { stroke-width: 1.4; }\n.mf-edge.removed polyline, .mf-node.removed rect { stroke-dasharray: 6 3; }\n.mf-edge rect { fill: var(--fill); }\n.mf-edge text { fill: var(--fg); font: 600 11px var(--sans); }\n.mf-arrow { fill: var(--ink); }\n.mf-canvas .muted { opacity: .46; }\n.mf-node { cursor: pointer; outline: none; }\n.mf-node rect { fill: var(--fill); stroke: var(--ink); stroke-width: 1.7; }\n.mf-node.same rect { fill: var(--panel); stroke: var(--border); }\n.mf-node.same.entry rect, .mf-node.same.exit rect { fill: var(--panel-2); stroke: var(--muted); }\n.mf-node:hover, .mf-node.selected, .mf-node:focus { opacity: 1; }\n.mf-node:hover rect, .mf-node.selected rect, .mf-node:focus rect { stroke: var(--moved); stroke-width: 2.8; }\n.mf-node text { fill: var(--fg); font: 12px var(--mono); }\n.mf-node .mf-kind { fill: var(--ink); font: 600 10.5px var(--sans); }\n.mf-node .old { fill: var(--removed); }\n.mf-node .new { fill: var(--added); }\n.mf-detail { font-size: 12px; padding: 10px 14px; gap: 12px; overflow-wrap: anywhere; color: var(--muted); }\n.mf-detail > div { flex: 1 1 16rem; }\n.mf-detail code { display: block; margin-top: 4px; color: var(--fg); white-space: pre-wrap; max-height: 12rem; overflow: auto; }\n.intent-body .statement { scroll-margin-block: 90px; }\n\n/* The project view nests methods under files, with a separate zoom level for each open method. */\n.project-flow { overflow: hidden; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }\n.pf-toolbar, .pf-counts, .pf-trail, .pf-folders, .pf-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }\n.pf-toolbar { padding: 14px 16px 8px; }\n.pf-toolbar input { flex: 1 1 12rem; max-width: 22rem; min-width: 0; }\n.pf-trail { flex: 2 1 16rem; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }\n.pf-trail strong { color: var(--fg); }\n.pf-link { padding: 2px 3px; border-color: transparent; background: transparent; color: var(--accent); font-weight: 600; }\n.pf-trail .pf-link:first-child { font-size: 16px; }\n.pf-counts { padding: 0 16px 12px; gap: 14px; color: var(--muted); font-size: 13px; }\n.pf-hot, .pf-counts strong { color: var(--fg); font-weight: 600; }\n.pf-content { border-top: 1px solid var(--border); padding: 14px; background: radial-gradient(circle, var(--border) .7px, transparent .9px) 0 0/19px 19px, var(--bg); max-height: max(420px, 76vh); overflow: auto; overflow-anchor: none; }\n.pf-folders { margin-bottom: 14px; }\n.pf-folder { display: flex; gap: 10px; align-items: center; padding: 6px 10px; max-width: 100%; }\n.pf-folder strong { font: 600 12px var(--mono); overflow-wrap: anywhere; }\n.pf-folder span { font-size: 11px; color: var(--muted); white-space: nowrap; }\n.pf-folder span.pf-hot { color: var(--accent); }\n.pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 295px), 1fr)); gap: 14px; }\n.pf-card, .pf-method { background: var(--panel); min-width: 0; border-radius: 9px; border: 1px solid var(--border); box-shadow: var(--shadow); }\n.pf-card { display: flex; flex-direction: column; padding: 8px; border-top: 3px solid var(--border); }\n.pf-card.changed { border-top-color: var(--changed); }\n.pf-card.added { border-top-color: var(--added); }\n.pf-card.removed { border-top-color: var(--removed); }\n.pf-card button { display: flex; align-items: center; text-align: left; gap: 8px; border-color: transparent; padding: 4px 6px; min-width: 0; }\n.pf-card button:hover, .pf-method > summary:hover { background: var(--panel-2); }\n.pf-open, .pf-more { justify-content: space-between; }\n.pf-open > span:first-child { display: grid; min-width: 0; font-family: var(--mono); }\n.pf-open small { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }\n.pf-open strong { font-size: 14px; overflow-wrap: anywhere; }\n.pf-badge { border-radius: 5px; font-size: 11px; padding: 2px 7px; color: var(--muted); background: var(--panel-2); white-space: nowrap; }\n.pf-badge.changed { color: var(--fg); background: var(--changed-bg); }\n.pf-badge.added { color: var(--added); background: var(--added-bg); }\n.pf-badge.removed { color: var(--removed); background: var(--removed-bg); }\n.pf-branches { margin: 4px 0 7px 14px; }\n.pf-branches .pf-preview { position: relative; margin-left: 12px; width: calc(100% - 12px); }\n.pf-preview::before { content: ''; position: absolute; left: -13px; bottom: 50%; width: 12px; height: calc(100% + 3px); border-bottom: 1px solid var(--border); border-left: 1px solid var(--border); border-radius: 0 0 0 4px; }\n.pf-preview:first-child::before { height: calc(50% + 4px); }\n.pf-preview code { font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n.pf-dot { font: bold 15px var(--mono); color: var(--muted); }\n.pf-dot.changed { color: var(--changed); }\n.pf-dot.added { color: var(--added); }\n.pf-dot.removed { color: var(--removed); }\n.pf-dot.moved { color: var(--moved); }\n.pf-line { margin-left: auto; color: var(--muted); font: 11px var(--mono); }\n.pf-card .pf-more { margin-top: auto; background: var(--panel-2); font-size: 12px; }\n.pf-more span:first-child { margin-right: auto; }\n.pf-stat { font: 600 11px var(--mono); white-space: nowrap; }\n.pf-stat.added { color: var(--added); }\n.pf-stat.removed { color: var(--removed); }\n.pf-stat.changed { color: var(--changed); }\n.pf-move { display: block; overflow-wrap: anywhere; text-align: left; }\n.pf-more b { color: var(--accent); font-size: 18px; line-height: 1; }\n.pf-next { display: block; margin: 14px auto 0; }\n.pf-method + .pf-method { margin-top: 7px; }\n.pf-method > summary { display: flex; align-items: center; padding: 10px; cursor: pointer; gap: 10px; border-radius: 8px; }\n.pf-method > summary::before { content: '▸'; color: var(--accent); }\n.pf-method[open] > summary::before { content: '▾'; }\n.pf-method[open] > summary { background: var(--panel-2); }\n.pf-method > summary code { overflow-wrap: anywhere; font-weight: 600; }\n.pf-method .method-flow { border: none; }\n.pf-method .mf-canvas { height: clamp(300px, 48vh, 700px); }\n.pf-status { color: var(--muted); font-size: 12px; }\n.pf-links:not(:empty) { margin-top: 12px; }\n@media (max-width: 640px) {\n  .pf-trail { flex-basis: 100%; }\n  .pf-content { padding: 6px; }\n  .pf-toolbar, .pf-counts { padding-inline: 8px; }\n  .pf-status { display: none; }\n  .pf-method .mf-top, .pf-method .mf-tools { padding-inline: 6px; }\n}\n\n/* Each statement spans the full review width, including cross-file edits. */\n.intent-tools label[hidden] { display: none; }\n.pf-toolbar > strong { margin-right: auto; }\n.pf-steps { padding: 6px 12px 12px; }\n.pf-step { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }\n.pf-step + .pf-step { margin-top: 10px; }\n.pf-step > summary, .pf-statement > summary, .pf-files { display: flex; padding: 11px 14px; align-items: center; gap: 10px; }\n.pf-step > summary { background: var(--panel-2); overflow-wrap: anywhere; }\n.pf-step > summary b, .pf-statement > summary b { font-size: 13px; white-space: nowrap; color: var(--accent); }\n.pf-statement > summary { padding-left: 32px; border-top: 1px solid var(--border); }\n.pf-statement > summary:hover, .pf-statement[open] > summary { background: color-mix(in srgb, var(--accent) 5%, var(--panel)); }\n.pf-statement > summary code { font-size: 13px; overflow-wrap: anywhere; }\n.pf-size { margin-left: auto; white-space: nowrap; font-size: 12px; color: var(--muted); }\n.pf-affected { padding: 0 14px 14px; }\n.pf-files { padding-inline: 0; flex-wrap: wrap; font-size: 12px; color: var(--muted); }\n.pf-files code, .pf-path { font: 12px var(--mono); overflow-wrap: anywhere; color: var(--muted); }\n.pf-affected .pf-method > summary { flex-wrap: wrap; }\n.pf-affected .pf-line { margin-left: 0; }\n.pf-path { margin-left: auto; }\n@media (max-width: 760px) {\n  .pf-steps, .pf-affected { padding-inline: 5px; }\n  .pf-step > summary, .pf-statement > summary { flex-wrap: wrap; gap: 6px; padding: 9px; }\n  .pf-statement > summary { padding-left: 16px; }\n  .pf-step > summary strong, .pf-statement > summary code { flex: 1 1 9rem; }\n  .pf-size { flex-basis: 100%; padding-left: 20px; }\n  .pf-path { order: 1; flex-basis: 100%; padding-left: 20px; }\n  .pf-statement > summary .pf-stat { display: none; }\n}\n" at end
+    }
+    file "crates/semilla-ui/assets/index.html" changed {
+        insert "<script src=\"/method-flow.js\"></script>\n<script src=\"/context-flow.js\"></script>\n<script src=\"/project-flow.js\"></script>\n" before "<script src=\"/ap"
+    }
+    add file "crates/semilla-ui/assets/project-flow.js"
+    add file "crates/semilla-ui/assets/method-flow.js"
+    add file "crates/semilla-ui/assets/context-flow.js"
+    add file "crates/semilla-ui/tests/flow.cjs"
+    file "crates/semilla-ui/src/assets.rs" {
+        add { asset!("/method-flow.js", JS, "method-flow.js"), asset!("/context-flow.js", JS, "context-flow.js"), asset!("/project-flow.js", JS, "project-flow.js"), }
+    }
+    file "crates/semilla-ui/tests/api.rs" {
+        in fn page_and_assets { add { ("/method-flow.js", "text/javascript"), ("/context-flow.js", "text/javascript"), ("/project-flow.js", "text/javascript"), } }
+        in fn page_works_offline { add { "/method-flow.js", "/context-flow.js", "/project-flow.js", } }
+        in fn page_script_has_no_syntax_errors {
+            replace { let script = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/app.js"); } => { let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"); }
+            wrap { let output = …; assert!(…); } => { for name in ["app.js", "method-flow.js", "context-flow.js", "project-flow.js"] { … } } {
+                replace { arg(script) } => { arg(assets.join(name)) }
+                text "node --check app.js:" => "node --check {name}"
+            }
+        }
+    }
+    file "crates/semilla-ui/tests/statements.rs" { add fn graph_view_groups_by_statement_and_combines_only_shared_routes }
+}
+
+step "Document transfer checks and the scope of source control flow. Show how to select a step, inspect paths and share a self-contained review that includes unchanged source." {
+    file "README.md" changed {
+        insert "- `semilla intent review --flow OLD NEW FILE` shows the Rust decisions and exits\n  changed by each intent statement. Add `--step 2` to focus on the second step or\n  `--html review.html` to compare full method graphs offline. Choose **Changes**,\n  **Before** or **After**. OLD and NEW are source directories.\n" before "- The step is st"
+    }
+    file "crates/semilla-transform/GUIDE.md" changed {
+        insert "## Review control flow by intent step\n\n```sh\nsemilla intent review --flow OLD_DIR NEW_DIR FILE\nsemilla intent review --flow --step 2 OLD_DIR NEW_DIR FILE\nsemilla intent review --html review.html --flow OLD_DIR NEW_DIR FILE\n```\n\nThe first command shows the changed Rust decisions and exits for each statement.\nRead each path from the enclosing function to the changed expression. A minus sign\nmarks the old source and a plus sign marks the new source. Check the code below it.\nThe paths describe syntax. They cannot establish reachability or expand macros.\n\nThe second command filters the diff after the whole intent passes replay. Count\nsteps from 1 in file order. A group of statements outside a step counts as one\nuntitled step. The numbers in brackets still identify the original statements.\nA line shared with another step keeps its marks. Both commands also work with\n`spike-transform review`. Use `--step` and `--flow` together or separately.\n\nThe last command writes a new offline HTML file. The report includes all steps.\nWith `--html`, `--flow` opens **Control flow graph** grouped by **Step and statement**.\nExpand a numbered statement to see all the files and methods it touches.\nSearch by statement, path or method to find the whole statement across files.\n**Source diff** jumps to its code, including edits outside Rust methods.\nThe report includes the paths of both trees and syntax from unchanged Rust\nmethods. Take this into account when you share the file.\n\nChoose **File** under **Group by** to browse the whole project.\nBrowse a folder or search for a path or method. Each\nfolder shows edited files over total files. File boxes show a preview of\ntheir methods and counts of added, removed and changed operations. Choose\n**Edited files** to narrow the overview. Open a file to see all its methods\nor choose a method directly. **Back** returns to the same results.\n\nExpand or collapse each method separately. The first expansion of an\nunchanged method builds its graph. The page reuses the graph and each\nlayout until you close or reload the review. Select **Zoom to** or double\nclick a node to focus a statement or block. **Fit** restores the whole graph.\n\nSwitch between **Changes**, **Before** and **After**. The graph includes\nunchanged statements from entry to exit. Green shows additions, dashed\nred shows removals and amber shows changes. When an outcome reaches the same\ncontinuation through a sequence of added or removed statements, **Changes**\ndraws that branch once. Skip red statements to follow the new path and green\nstatements to follow the old path. A new decision, a jump or a different\ndestination keeps its separate arrows. **Before** and **After** show the\nexact paths in each revision.\n\nBlue boxes show which statement contains each operation. For example, an\n`if` inside a loop has its own box within the loop. The labels **then** and\n**else** identify its branches. A `return` stays in its branch even when\nits arrow points to the method exit.\n\n**Changes** uses the new nesting for surviving statements. Removed\nstatements keep their old parent. If a call moves under a guard, its label\nshows the change from **top level** to **then**. Select a node to see the\nfull path on each side, the source, and links to the intent statements.\n\nUse **Next change** to inspect individual edits. The graph under a statement\ndims edits from other statements. **Filter diff** selects an intent step in\nboth the graphs and the source. `--step N` sets the initial filter. In the file\nbrowser, switch to **All files** to browse the rest of the project.\nChoose **Flow notes** for the signed paths or **Source diff** for code alone.\n\n## Check the mapping\n\n" before "Build the binary"
+        insert "spike-transform check-intents FILE.intent\n" after "ed code.\n\n```sh\n"
+        insert "\nRun `check-intents` on a proposed `.intent` file or a list of registered intents. It requires statements under explained steps and checked changes to existing files. Run the tree check too. Only the tree check can verify the edits against both revisions.\n" before "\n`check` can pro"
+        insert "\n## Explain each effect\n\nWrite a step for each independently reviewable effect. State the affected input, the condition and the observed result. Include relevant defaults, limits, failure cases and side effects. Name the APIs and tests introduced by a large file. For a refactor, say what stays the same and where the code goes. Describe a release note as an announcement and put implementation claims with the statements that implement them.\n\nTrace deletions across files, including inside newly added files. Use a Rust move with inner edits for a relocated definition or expression. Use a copy when the original remains. Check the rendered review against both trees, including unexpected behavior, test assertions and link targets. A passing replay checks the transformations. A reviewer still needs to verify the prose.\n" after "on a later run.\n"
+        insert "\nInside `file \"a.py\" changed { … }`, use `move \"TABLE = [1, 2]\\n\" to \"b.py\"` for a block that leaves one file and appears unchanged in another. It must be unique at both ends. The move inserts the block in an existing destination. For a new destination also write `add file \"b.py\"`. Explain any new or rewritten parts separately.\n" after "es are invalid.\n"
+    }
+    file "crates/semilla-transform/README.md" changed {
+        insert " | \"{\" edit+ \"}\"" after "G | \"key\" STRING"
+        insert "edit    := (\"replace\" STRING \"=>\" STRING | \"delete\" STRING) anchor? | \"insert\" STRING anchor | \"move\" STRING \"to\" STRING\nanchor  := (\"before\" | \"after\") STRING | \"at\" (\"start\" | \"end\")\n\n" before "conditions := \"w"
+        insert "**`semilla intent review --flow --html review.html OLD NEW FILE`** opens the\noffline report in graph mode when you load it in a browser. Each Rust method\nhas a complete source graph per revision, with separate graphs for changed\nclosures and async blocks. `Verdict::method_graphs` uses the replayed token\nimages to match nodes, including across file moves. If a move replaces\nthe signature and splits the item, the two body braces carried by the\nsame move can still identify the function. It also matches unique\noperations inside the same replacement. A renamed or rewritten node retains\nboth labels. Each edge stores its branch label for each revision where it\nexists. The graph models explicit source paths. Macro bodies, calls, implicit\nunwinding and runtime reachability are outside its scope.\n\nThe interactive review groups methods by intent step and statement. A\nstatement that touches several files appears once. The statement number\nbelongs to a recorded revision. `ProjectFlow::statement_files` records paths\nfrom replay even when the displayed source has no lines for a statement.\n**Group by** also offers a file browser. `Verdict::review_graphs` returns the\nchecked graphs and the source syntax of untouched methods in\nedited files. `Files::index_project` adds file status across both trees and\nthe Rust bodies in equal files, including files the checker skipped.\nThe index contains source syntax in evaluation contexts such as functions,\nclosures and async blocks. The browser resolves control flow for an unchanged\nbody on first expansion. It caches the result by method object and the layout\nby graph and revision view. Reloading the review releases both caches.\n\nEach label can also record its enclosing statement on that revision.\n`enclosing.parent` indexes the common node array. `enclosing.part` identifies\nthe branch, loop body, match arm, guard, condition or value. Follow these\nlinks to recover the nesting depth. The UI draws a box around each parent\nand its contents. Edges can cross boxes, for example when a `break` jumps\nout of a loop. The combined view uses the new parent when a node survives\nand the old parent when the node disappears. It draws one route for matching\noutcomes that rejoin after a linear sequence of added or removed statements.\nThis leaves the stored edges and the two revision views intact.\n\n**`review --flow [--step N] OLD NEW FILE`** adds the old and new Rust control paths\nunder the statements that edit them. You can also use `--step N` on its own. The\nfilter selects a one-based step in the complete checked review, including groups\nof untitled statements. The view retains the statement numbers and shared line\nmarks. The library exposes these options through `Verdict::review_selected`.\n\n`Verdict::control_flow` reads the syntax trees and the token owners from replay.\nA carried keyword, match arm arrow or `?` can connect the sides across files.\nThe view tracks conditions, loops, match arms and guards, `let … else`,\nshort-circuit operators, `return`, `break`, `continue` and `?`. It also shows an\nexit that gains or loses an enclosing guard or closure. A path gives lexical\ncontext in that revision. It cannot prove a runtime effect, follow calls or\ninspect macro expansions. The normal review still shows the source edits for\nother languages and for code outside these constructs.\n\n" before "**`review OLD NE"
+        insert "Use a literal move for unchanged text transferred between UTF-8 data files. For example, split a table out of a module and add a header in the new file.\n\n```text\nstep \"Move the format table into its own module so the importer can reuse it.\" {\n    file \"reader.py\" changed {\n        move \"FORMATS = ['csv', 'json']\\n\" to \"formats.py\"\n    }\n    add file \"formats.py\"\n}\n```\n\nThe exact block must occur once in the old source and once in the new destination. It must leave the source and be new to the destination. Use the final paths after any renames. For an existing destination the move supplies the insertion. For a new destination, `add file` accounts for the complete file, including its new code. Incoming moves cannot overlap. Review shows the source and destination lines alongside the signed edits. Rust moves use syntax and token origins.\n\n" before "The checker coll"
+        replace "For upstream cases the catalog check requires every statement to belong to an explained step. It rejects bare `file \"path\" changed` and `file \"old\" => \"new\" changed`. Historical intents can still use those forms outside the catalog. Line coordinates cannot specify edits" => "The upstream and PR review scripts run `check-intents`. It requires a nonempty intent, an explanation for each step, and at least one statement per step. It rejects bare `file \"path\" changed` and `file \"old\" => \"new\" changed`. Existing mappings remain readable. Ordinary reviews flag unchecked UTF-8 changes. Line coordinates cannot specify edits.\n\nReview notes identify possible transfers between files by looking for unique three-line blocks of at least 48 bytes after trimming, with at least two nonblank lines. This compares literal operands and added or removed data files. Confirm the origin against both revisions. The notes also call attention to one-sentence steps that add or remove at least 100 lines in whole files and to release-note steps that may describe a change as implemented"
+        insert "`macro_rules!`, `macro`, " after "impl`, `union`, "
+    }
+    file "docs/agent-guide.md" changed {
+        insert "\nGive each step an observable effect. State when it happens, what changes, and relevant failure cases. Keep an announcement separate from the implementation. For a refactor, follow removed code to its new owner and name what stays the same. Check the quality notes for possible moves and for edits hidden by whole files. The [writer guide](../crates/semilla-transform/GUIDE.md) shows how to record the exact transfers.\n" after "-final-intent).\n"
+        insert "To inspect control flow, run `semilla intent review --flow OLD_DIR NEW_DIR step.intent`.\nUse `--step 2` to see the second intent step. The checker still replays the whole file.\nAdd `--html review.html` to write an offline report with all steps and start at that\nselection. Choose a new output path outside the two source trees.\n\n" before "`check` is deter"
+        insert "- In **Review by statement**, use **Filter diff** to select a recorded step and an\n  intent step within it. In **View**, choose **Control flow graph**. Expand\n  a statement to see its methods across all affected files. Choose **File**\n  under **Group by** to browse folders and search all methods, including\n  unchanged code. **Zoom to** focuses a statement or block. **Changes**\n  overlays both revisions. A branch that only gains or loses straight-line\n  statements has one arrow, with removals in red and additions in green.\n  Nested boxes show which statements contain other statements. **Before**\n  and **After** show the nesting and paths in each revision. Select a node\n  for its enclosing statements and source lines, or use **Flow notes** for\n  the signed paths.\n" before "- `semilla ui` o"
+    }
+    file ".agents/skills/semilla-intent/SKILL.md" changed {
+        insert "\nRead across files before classifying a deletion. Trace moved APIs, macros, tests and expressions to the new owner. Use a Rust move with inner edits or, for unchanged data, `file \"a.py\" changed { move \"text\" to \"b.py\" }`. Also name a new destination with `add file`. Check the review for possible transfers and for large files whose API, defaults or failure cases need explanation. Separate an announcement from its implementation. Verify changed test expectations, side effects and links in the new tree.\n" after "into statements\n"
+        insert "Use `semilla intent review --flow \"$OLD\" \"$NEW\" \"$INTENT\"` to check the edited\nRust decisions and exits against the step descriptions. Add `--step N` to isolate\none step by its position, starting at 1. The filter keeps shared line marks.\nWith `--html review.html`, the offline report contains all steps and opens at\nthe selected one. In **Control flow graph**, compare **Before** and **After**\nto verify the changed paths through each method. Check both source revisions\nfor behavior beyond the shown paths.\n\nFor a new intent, run `spike-transform check-intents \"$INTENT\"` with a `.intent` path to catch missing steps and unexplained file changes before replay.\n\n" before "To list gaps, ru"
+    }
+}
+
+step "Keep the reviewed intent with PR 359 so the merged trees can be replayed." {
+    add file "crates/semilla-transform/tests/dogfood/359.intent"
+}
