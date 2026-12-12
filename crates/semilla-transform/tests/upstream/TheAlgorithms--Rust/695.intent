@@ -1,4 +1,4 @@
-step "Search for a knight's tour from a specified square and return a numbered board on success or None if the start is invalid or no tour exists." {
+step "Search for a knight's tour and return a numbered board or None. On a rectangular board the implementation checks start_x against height and start_y against width, reversing the documented axes." {
     add file "src/backtracking/knight_tour.rs"
     file "src/backtracking/mod.rs" {
         add { mod knight_tour; }
@@ -7,5 +7,7 @@ step "Search for a knight's tour from a specified square and return a numbered b
 }
 
 step "Link Knight Tour in the backtracking directory to its Rust implementation." {
-    file "DIRECTORY.md" changed hunks "-5,0 +6"
+    file "DIRECTORY.md" changed {
+        insert "    * [Knight Tour](https://github.com/TheAlgorithms/Rust/blob/master/src/backtracking/knight_tour.rs)\n" before "    * [N Queens](https://github.com/TheAlgorithms/Rust/blob/master/src/backtracking/n_queens.rs)\n"
+    }
 }

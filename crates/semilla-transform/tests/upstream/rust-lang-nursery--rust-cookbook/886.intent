@@ -26,6 +26,13 @@ step "Compare Chrono, time and Jiff with runnable recipes for instants, formatti
 }
 
 step "Index the crate-selection guide and Jiff recipes for zoned time, parsing and calendar arithmetic, and add reference links and badges for jiff and time." {
-    file "src/datetime.md" changed hunks "-2,0 +3,2 -14,0 +17,6 -25,0 +34,7"
-    file "src/links.md" changed hunks "-126,0 +127,2 -187,0 +190,2"
+    file "src/datetime.md" changed {
+        insert "Not sure which crate to use? See [Choosing between chrono, time and jiff][ex-choosing-datetime-crate].\n\n" before "| Recipe | Crates | Categories |\n"
+        insert "| [Examine the current time with a time zone][ex-jiff-now] | [![jiff-badge]][jiff] | [![cat-date-and-time-badge]][cat-date-and-time] |\n| [Parse and format a datetime with a time zone][ex-jiff-parse-format] | [![jiff-badge]][jiff] | [![cat-date-and-time-badge]][cat-date-and-time] |\n| [Perform calendar arithmetic with Span][ex-jiff-span] | [![jiff-badge]][jiff] | [![cat-date-and-time-badge]][cat-date-and-time] |\n| [Examine the current time with a UTC offset][ex-time-now] | [![time-badge]][time] | [![cat-date-and-time-badge]][cat-date-and-time] |\n| [Parse and format a datetime with format descriptions][ex-time-parse-format] | [![time-badge]][time] | [![cat-date-and-time-badge]][cat-date-and-time] |\n| [Perform checked date and time calculations with Duration][ex-time-duration] | [![time-badge]][time] | [![cat-date-and-time-badge]][cat-date-and-time] |\n" after "| [Parse string into DateTime struct][ex-parse-datetime] | [![chrono-badge]][chrono] | [![cat-date-and-time-badge]][cat-date-and-time] |\n"
+        insert "[ex-jiff-now]: datetime/jiff.html#examine-the-current-time-with-a-time-zone\n[ex-jiff-parse-format]: datetime/jiff.html#parse-and-format-a-datetime-with-a-time-zone\n[ex-jiff-span]: datetime/jiff.html#perform-calendar-arithmetic-with-span\n[ex-time-now]: datetime/time.html#examine-the-current-time-with-a-utc-offset\n[ex-time-parse-format]: datetime/time.html#parse-and-format-a-datetime-with-format-descriptions\n[ex-time-duration]: datetime/time.html#perform-checked-date-and-time-calculations-with-duration\n[ex-choosing-datetime-crate]: datetime/duration.html#choosing-between-chrono-time-and-jiff\n" after "[ex-parse-datetime]: datetime/parse.html#parse-string-into-datetime-struct\n"
+    }
+    file "src/links.md" changed {
+        insert "[jiff-badge]: https://img.shields.io/crates/v/jiff.svg?label=jiff\n[jiff]: https://docs.rs/jiff/\n" after "[no-panic]: https://docs.rs/no-panic/\n"
+        insert "[time-badge]: https://img.shields.io/crates/v/time.svg?label=time\n[time]: https://docs.rs/time/\n" after "[tokio]: https://docs.rs/tokio/\n"
+    }
 }

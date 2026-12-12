@@ -4,9 +4,17 @@ step "Document when the minimum Rust version can change and reference that polic
 }
 
 step "Remove trailing whitespace in the concurrency, implementation-selection and minimum-version paragraphs while retaining the two existing Rust version floors." {
-    file "README.md" changed hunks "-11,3 +11,3 -89 +89 -178 +178 -193 +193 -202,2 +202,2"
+    file "README.md" changed {
+        replace "as a basic primitive to control concurrency. A critical section is essentially a \nmutex global to the whole process, that can be acquired by only one thread at a time. \nThis can be used to protect data behind mutexes, to [emulate atomics](https://github.com/embassy-rs/atomic-polyfill) in \n" => "as a basic primitive to control concurrency. A critical section is essentially a\nmutex global to the whole process, that can be acquired by only one thread at a time.\nThis can be used to protect data behind mutexes, to [emulate atomics](https://github.com/embassy-rs/atomic-polyfill) in\n"
+        replace "**Do not** add any dependency supplying a critical section implementation. Do not enable any `critical-section-*` Cargo feature. \n" => "**Do not** add any dependency supplying a critical section implementation. Do not enable any `critical-section-*` Cargo feature.\n"
+        replace "have one implementation in a program. \n" => "have one implementation in a program.\n"
+        replace "- It's common to put `Mutex`es in `static` variables, and `static`s can't \n" => "- It's common to put `Mutex`es in `static` variables, and `static`s can't\n"
+        replace "- If the `std` feature is not enabled: stable Rust 1.54 and up. \n- If the `std` feature is enabled: stable Rust 1.63 and up. \n" => "- If the `std` feature is not enabled: stable Rust 1.54 and up.\n- If the `std` feature is enabled: stable Rust 1.63 and up.\n"
+    }
 }
 
 step "Link the stated Rust 1.54 and 1.63 requirements to the policy on future MSRV increases." {
-    file "README.md" changed hunks "-206,0 +207,2"
+    file "README.md" changed {
+        insert "See [here](docs/msrv.md) for details on how the MSRV may be upgraded.\n\n" before "## License\n"
+    }
 }

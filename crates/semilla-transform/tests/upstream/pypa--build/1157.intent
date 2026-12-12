@@ -1,16 +1,34 @@
-step "Reuse downloaded integration source archives across test jobs while retaining a download fallback for local runs." {
-    file "tests/constraints.txt" changed "importlib-metadata==4.6\n" => "filelock==3.20.1\nimportlib-metadata==4.6\n"
+step "Share the integration source catalog and download helper so local tests can fetch any missing archive." {
     add file "tests/integration_sources.py"
 }
 
 step "Download integration archives in a shared workflow job, let test jobs proceed after a download failure, and fetch the shared artifact when available." {
-    file ".github/workflows/reusable-pytest.yml" changed hunks "-5,0 +6,18 -7,0 +26,2 -36,0 +57,7"
+    file ".github/workflows/reusable-pytest.yml" changed {
+        insert "  integration-sources:\n    name: Download integration sources\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n      - name: Download the sources\n        run: python tests/integration_sources.py\n      - name: Share the sources with the test matrix\n        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1\n        with:\n          name: integration-sources\n          path: .integration-sources\n          retention-days: 1\n          compression-level: 0 # the archives are compressed already\n          include-hidden-files: true # .integration-sources is a hidden directory\n          if-no-files-found: error # an empty artifact silently returns every job to its own download\n" after "jobs:\n"
+        insert "    needs: integration-sources\n    if: ${{ !cancelled() }}\n" after "    name: Run tests\n"
+        insert "      - name: Get the integration sources\n        # a failure here is not fatal, because the test fixture downloads the sources itself\n        continue-on-error: true\n        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8\n        with:\n          name: integration-sources\n          path: .integration-sources\n" before "      - name: Setup uv\n"
+    }
 }
 
-step "Raise the filelock test requirement to 3.20.1 and omit the integration-source helper from coverage." {
-    file "pyproject.toml" changed hunks "-99 +99 -155 +155"
+step "Raise the test minimum for filelock and pin the integration test dependency to 3.20.1." {
+    file "tests/constraints.txt" changed "importlib-metadata==4.6\n" => "filelock==3.20.1\nimportlib-metadata==4.6\n"
+    file "pyproject.toml" changed {
+        replace "  \"filelock >= 3.4.0\",\n" => "  \"filelock >= 3.20.1\",\n"
+    }
+}
+
+step "Exclude the integration download helper from measured coverage beside the fixture that calls it." {
+    file "pyproject.toml" changed {
+        replace "run.omit = [\"tests/conftest.py\", \"tests/test_integration.py\",]\n" => "run.omit = [\"tests/conftest.py\", \"tests/test_integration.py\", \"tests/integration_sources.py\",]\n"
+    }
 }
 
 step "Replace the fixture's inline archive catalog and HTTP code with the shared download helper and lock its per-project store entry before extraction." {
-    file "tests/test_integration.py" changed hunks "-5 +4,0 -14 +12,0 -21,0 +20,2 -30,7 +29,0 -61,15 +54,2"
+    file "tests/test_integration.py" changed {
+        delete "import contextlib\n"
+        delete "import urllib.request\n"
+        insert "from integration_sources import STORE_DIR, download_archive\n\n" before "import build.__main__\n"
+        delete "INTEGRATION_SOURCES = {\n    'dateutil': ('dateutil/dateutil', '2.9.0'),\n    'pip': ('pypa/pip', '25.0.1'),\n    'Solaar': ('pwr-Solaar/Solaar', '1.1.14'),\n    'flit': ('pypa/flit', '3.12.0'),\n}\n\n"
+        replace "    tar_store = os.path.join(ROOT, '.integration-sources')\n    # Checking with exists is not parallel safe so just ignore,\n    # if the creation failed we will have another failure soon\n    # that will notify the user.\n    with contextlib.suppress(OSError):\n        os.makedirs(tar_store)\n\n    github_org_repo, version = INTEGRATION_SOURCES[name]\n    tar_filename = f'{name}-{version}.tar.gz'\n    tarball = os.path.join(tar_store, tar_filename)\n    with filelock.FileLock(os.path.join(tar_store, f'{tar_filename}.lock')):\n        if not os.path.exists(tarball):\n            url = f'https://github.com/{github_org_repo}/archive/{version}.tar.gz'\n            with urllib.request.urlopen(url) as request, open(tarball, 'wb') as file_handler:\n                shutil.copyfileobj(request, file_handler)\n" => "    with filelock.FileLock(str(STORE_DIR / f'{name}.lock')):\n        tarball, version = download_archive(name)\n"
+    }
 }

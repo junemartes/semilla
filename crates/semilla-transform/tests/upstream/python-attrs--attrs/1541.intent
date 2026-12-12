@@ -4,10 +4,21 @@ step "Let a field register its converter with decorator syntax and test conversi
 }
 
 step "Keep the converter in _converter so converter can serve as a decorator. Wrap the decorated method to receive the instance, field and value, append it to existing conversion, and return the method unchanged." {
-    file "src/attr/_make.py" changed hunks "-2584 +2584 -2705,0 +2706 -2709 +2709,0 -2797 +2797 -2842,0 +2843,20"
+    file "src/attr/_make.py" changed {
+        replace "            ca.converter,\n" => "            ca._converter,\n"
+        insert "        \"_converter\",\n" before "        \"_default\",\n        \"_validator\",\n"
+        delete "        \"converter\",\n" after "        \"alias\",\n"
+        replace "        self.converter = converter\n" => "        self._converter = converter\n" before "        self.repr = repr\n"
+        insert "    def converter(self, meth):\n        \"\"\"\n        Decorator that appends *meth* to the list of converters.\n\n        Returns *meth* unchanged.\n\n        .. versionadded:: 26.2.0\n        \"\"\"\n        decorated_converter = Converter(\n            lambda value, _self, field: meth(_self, field, value),\n            takes_self=True,\n            takes_field=True,\n        )\n        if self._converter is None:\n            self._converter = decorated_converter\n        else:\n            self._converter = pipe(self._converter, decorated_converter)\n\n        return meth\n\n" before "\n_CountingAttr = _add_eq(_add_repr(_CountingAttr))\n"
+    }
 }
 
 step "Test the decorator on a counting attribute and a defined class that uses instance state and field metadata. Add a mypy fixture for decorating a field converter." {
-    file "tests/test_make.py" changed hunks "-138,0 +139,37 -1722,0 +1760,17"
-    file "tests/test_mypy.yml" changed hunks "-714,0 +715,12"
+    file "tests/test_make.py" changed {
+        insert "    def test_converter_decorator_single(self):\n        \"\"\"\n        If _CountingAttr.converter is used as a decorator and there is no\n        decorator set, the decorated method is used as the converter.\n        \"\"\"\n        a = attr.ib()\n\n        @a.converter\n        def v(self, value, field):\n            pass\n\n        assert isinstance(a._converter, attr.Converter)\n        assert a._converter.takes_self\n        assert a._converter.takes_field\n\n    @pytest.mark.parametrize(\n        \"wrap\", [lambda v: v, lambda v: [v], attr.converters.pipe]\n    )\n    def test_converter_decorator(self, wrap):\n        \"\"\"\n        If _CountingAttr.converter is used as a decorator and there is already\n        a decorator set, the decorators are composed using `pipe`.\n        \"\"\"\n\n        def v(_):\n            pass\n\n        a = attr.ib(converter=wrap(v))\n\n        @a.converter\n        def v2(self, value, field):\n            pass\n\n        assert isinstance(a._converter, attr.Converter)\n        assert a._converter.takes_self\n        assert a._converter.takes_field\n\n" before "    def test_default_decorator_already_set(self):\n"
+        insert "    def test_converter_decorated(self):\n        \"\"\"\n        Same as Converter with both `takes_field` and `takes_self`\n        \"\"\"\n\n        @attr.define\n        class C:\n            factor: int = 5\n            x: int = attr.field(default=0, metadata={\"offset\": 200})\n\n            @x.converter\n            def _convert_x(self, field, value):\n                assert isinstance(field, attr.Attribute)\n                return int(value) * self.factor + field.metadata[\"offset\"]\n\n        assert 410 == C(x=\"42\").x\n\n" before "    @given(integers(), booleans())\n    def test_convert_property(self, val, init):\n"
+    }
+    file "tests/test_mypy.yml" changed {
+        insert "- case: testAttrsConverterDecorator\n  main: |\n    import attr\n    @attr.s\n    class C:\n        x = attr.ib()\n        @x.converter\n        def convert(self, attribute, value):\n            return value + 1\n\n    C(42)\n\n" before "- case: testAttrsLocalVariablesInClassMethod\n"
+    }
 }

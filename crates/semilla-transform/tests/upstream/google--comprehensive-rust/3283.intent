@@ -3,10 +3,19 @@ step "Teach error-trait compatibility before introducing error conversion and de
 }
 
 step "Introduce error-type compatibility before the conversion lesson and list dynamic error types separately later in the chapter." {
-    file "src/SUMMARY.md" changed hunks "-226 +226 -227,0 +228"
+    file "src/SUMMARY.md" changed {
+        replace "  - [`Error` Trait](error-handling/error.md)\n" => "  - [Error Type Compatibility](error-handling/compatibility.md)\n"
+        insert "  - [Dynamic Error Types](error-handling/error.md)\n" before "  - [`anyhow`](error-handling/anyhow.md)\n"
+    }
 }
 
 step "Simplify the conversion example to a unit EmptyUsername variant and remove its hand-written Display and Error implementations. Point out that thiserror can derive Error for single-case structs too." {
-    file "src/error-handling/thiserror.md" changed hunks "-27,0 +28 -57,0 +59,2"
-    file "src/error-handling/try-conversions.md" changed hunks "-51,12 +51 -75 +64"
+    file "src/error-handling/thiserror.md" changed {
+        insert "\n" after "    IoError(#[from] io::Error),\n"
+        insert "- `thiserror` also supports deriving `Error` on structs for error types that\n  only need to represent a single error case.\n" after "  and macros do not share a namespace.\n"
+    }
+    file "src/error-handling/try-conversions.md" changed {
+        replace "    EmptyUsername(String),\n}\n\nimpl Error for ReadUsernameError {}\n\nimpl fmt::Display for ReadUsernameError {\n    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {\n        match self {\n            Self::IoError(e) => write!(f, \"I/O error: {e}\"),\n            Self::EmptyUsername(path) => write!(f, \"Found no username in {path}\"),\n        }\n    }\n" => "    EmptyUsername,\n"
+        replace "        return Err(ReadUsernameError::EmptyUsername(String::from(path)));\n" => "        return Err(ReadUsernameError::EmptyUsername);\n"
+    }
 }

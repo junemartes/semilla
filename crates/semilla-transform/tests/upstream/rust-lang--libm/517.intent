@@ -5,5 +5,5 @@ step "Rename the floating exponent-field accessor to ex to distinguish it from t
 }
 
 step "Remove float_traits.rs from the definition paths for exp after the accessor rename; keep src/math/exp.rs as the implementation." {
-    file "etc/function-definitions.json" changed hunks "-209,2 +209"
+    file "etc/function-definitions.json" changed "            \"src/math/exp.rs\",\n            \"src/math/support/float_traits.rs\"\n" => "            \"src/math/exp.rs\"\n"
 }

@@ -7,9 +7,29 @@ step "Specify the pylock.toml lockfile format, dependency markers and an example
 }
 
 step "Add extras and dependency_groups to the marker grammar for lock files, reject them elsewhere, and document their addition under PEP 751." {
-    file "source/specifications/dependency-specifiers.rst" changed hunks "-90 +90 -237,0 +239,5 -333 +362 -497,0 +527,2"
+    file "source/specifications/dependency-specifiers.rst" changed {
+        replace "                     'extra' # ONLY when defined by a containing layer\n" => "                     'extra' | 'extras' | 'dependency_groups' # ONLY when defined by a containing layer\n" before "                     )\n"
+        insert "The \"extras\" and \"dependency_groups\" variables are also special. They are used\nto specify any requested extras or dependency groups when installing from a lock\nfile. Outside of the context of lock files, these two variables should result in\nan error like all other unknown variables.\n\n" before ".. list-table::\n"
+        replace "                     'extra' # ONLY when defined by a containing layer\n" => "                     'extra' | 'extras' | 'dependency_groups' # ONLY when defined by a containing layer\n" before "                     ):varname -> lookup(varname)\n"
+        insert "- April 2025: Added ``extras`` and ``dependency_groups`` for\n  :ref:`lock-file-spec` as approved through :pep:`751`.\n" after "  in use since late 2022.\n"
+    }
 }
 
 step "Type environment markers as strings, versions or sets and specify Python's corresponding operations where version comparison rules do not apply." {
-    file "source/specifications/dependency-specifiers.rst" changed hunks "-199,9 +199,10 -242,0 +249 -245,0 +253 -248,0 +257 -252,0 +262 -255,0 +266 -258,0 +270 -261,0 +274 -264,0 +278 -269,0 +284 -272,0 +288 -275,0 +292 -278,0 +296 -283 +301,12"
+    file "source/specifications/dependency-specifiers.rst" changed {
+        replace "Comparisons in marker expressions are typed by the comparison operator.  The\n<marker_op> operators that are not in <version_cmp> perform the same as they\ndo for strings in Python. The <version_cmp> operators use the version comparison\nrules of the :ref:`Version specifier specification <version-specifiers>`\nwhen those are defined (that is when both sides have a valid\nversion specifier). If there is no defined behaviour of this specification\nand the operator exists in Python, then the operator falls back to\nthe Python behaviour. Otherwise an error should be raised. e.g. the following\nwill result in  errors::\n" => "Comparisons in marker expressions are typed by the comparison operator and the\ntype of the marker value. The <marker_op> operators that are not in\n<version_cmp> perform the same as they do for strings or sets in Python based on\nwhether the marker value is a string or set itself. The <version_cmp> operators\nuse the version comparison rules of the\n:ref:`Version specifier specification <version-specifiers>` when those are\ndefined (that is when both sides have a valid version specifier). If there is no\ndefined behaviour of this specification and the operator exists in Python, then\nthe operator falls back to the Python behaviour for the types involved.\nOtherwise an error should be raised. e.g. the following will result in errors::\n"
+        insert "     - Type\n" before "     - Sample values\n"
+        insert "     - String\n" after "     - :py:data:`os.name`\n"
+        insert "     - String\n" after "     - :py:data:`sys.platform`\n"
+        insert "     - String\n" before "     - ``x86_64``\n"
+        insert "     - String\n" before "     - ``CPython``, ``Jython``\n"
+        insert "     - String\n" after "     - :py:func:`platform.release()`\n"
+        insert "     - String\n" after "     - :py:func:`platform.system()`\n"
+        insert "     - String\n" after "     - :py:func:`platform.version()`\n"
+        insert "     - :ref:`Version <version-specifiers>`\n" before "     - ``3.4``, ``2.7``\n"
+        insert "     - :ref:`Version <version-specifiers>`\n" after "     - :py:func:`platform.python_version()`\n"
+        insert "     - String\n" before "     - ``cpython``\n"
+        insert "     - :ref:`Version <version-specifiers>`\n" after "     - see definition below\n"
+        replace "     - ``test``\n" => "     - String\n     - ``toml``\n   * - ``extras``\n     - An error except when defined by the context interpreting the\n       specification.\n     - Set of strings\n     - ``{\"toml\"}``\n   * - ``dependency_groups``\n     - An error except when defined by the context interpreting the\n       specification.\n     - Set of strings\n     - ``{\"test\"}``\n"
+    }
 }

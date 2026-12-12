@@ -7,10 +7,32 @@ step "Pin the publishing workflow to Ubuntu 24.04." {
 }
 
 step "Install cargo-nextest and keep colored output in CI. Give Docker images a libm-prefixed tag and pass the Cargo bin directory and color setting into the container." {
-    file ".github/workflows/main.yml" changed hunks "-8,0 +9 -90,0 +92"
-    file "ci/run-docker.sh" changed hunks "-27 +27,2 -32,0 +34 -42,2 +44,2"
+    file ".github/workflows/main.yml" changed {
+        insert "  CARGO_TERM_COLOR: always\n" before "  CARGO_TERM_VERBOSE: true\n"
+        insert "    - uses: taiki-e/install-action@nextest\n" after "        rustup component add clippy llvm-tools-preview\n"
+    }
+    file "ci/run-docker.sh" changed {
+        replace "    docker build -t \"$target\" \"ci/docker/$target\"\n" => "    set_env=\"HOME=/tmp PATH=\\$PATH:/rust/bin:/cargo/bin\"\n    docker build -t \"libm-$target\" \"ci/docker/$target\"\n"
+        insert "        -e CARGO_TERM_COLOR \\\n" after "        -e RUSTFLAGS \\\n"
+        replace "        \"$target\" \\\n        sh -c \"HOME=/tmp PATH=\\$PATH:/rust/bin exec ci/run.sh $target\"\n" => "        \"libm-$target\" \\\n        sh -c \"$set_env exec ci/run.sh $target\"\n"
+    }
 }
 
 step "Collect build flags per architecture and target, use nextest when supported and run excluded doctests with cargo test --doc. Exercise checked releases including forced software floats." {
-    file "ci/run.sh" changed hunks "-5,0 +6 -7,0 +9 -16 +18 -19 +21 -23 +25 -29,3 +31,3 -41 +43 -53,3 +55,3 -57 +59 -63 +65 -79 +81,3 -81 +85,14 -85,0 +103,3 -96,4 +116,4"
+    file "ci/run.sh" changed {
+        insert "export NEXTEST_STATUS_LEVEL=all\n" after "export RUST_BACKTRACE=\"${RUST_BACKTRACE:-full}\"\n"
+        insert "flags=\"\"\n" after "target=\"${1:-}\"\n"
+        replace "extra_flags=\"--no-default-features\"\n" => "flags=\"$flags --no-default-features\"\n"
+        replace "extra_flags=\"$extra_flags --features arch\"\n" => "flags=\"$flags --features arch\"\n"
+        replace "extra_flags=\"$extra_flags --features unstable-float\"\n" => "flags=\"$flags --features unstable-float\"\n"
+        replace "    *windows-msvc*) extra_flags=\"$extra_flags --exclude musl-math-sys\" ;;\n    *wasm*) extra_flags=\"$extra_flags --exclude musl-math-sys\" ;;\n    *thumb*) extra_flags=\"$extra_flags --exclude musl-math-sys\" ;;\n" => "    *windows-msvc*) flags=\"$flags --exclude musl-math-sys\" ;;\n    *wasm*) flags=\"$flags --exclude musl-math-sys\" ;;\n    *thumb*) flags=\"$flags --exclude musl-math-sys\" ;;\n"
+        replace "    *) extra_flags=\"$extra_flags --features libm-test/build-musl\" ;;\n" => "    *) flags=\"$flags --features libm-test/build-musl\" ;;\n"
+        replace "    x86_64*) extra_flags=\"$extra_flags --features libm-test/build-mpfr\" ;;\n    i686*) extra_flags=\"$extra_flags --features libm-test/build-mpfr\" ;;\n    i586*) extra_flags=\"$extra_flags --features libm-test/build-mpfr --features gmp-mpfr-sys/force-cross\" ;;\n" => "    x86_64*) flags=\"$flags --features libm-test/build-mpfr\" ;;\n    i686*) flags=\"$flags --features libm-test/build-mpfr\" ;;\n    i586*) flags=\"$flags --features libm-test/build-mpfr --features gmp-mpfr-sys/force-cross\" ;;\n"
+        replace "    aarch64*apple*) extra_flags=\"$extra_flags --features libm-test/build-mpfr\" ;;\n" => "    aarch64*apple*) flags=\"$flags --features libm-test/build-mpfr\" ;;\n"
+        replace "    *windows-gnu) extra_flags=\"$extra_flags --exclude libm-macros\" ;;\n" => "    *windows-gnu) flags=\"$flags --exclude libm-macros\" ;;\n"
+        replace "# Otherwise, run the test suite.\n" => "flags=\"$flags --all --target $target\"\ncmd=\"cargo test $flags\"\nprofile=\"--profile\"\n"
+        replace "cmd=\"cargo test --all --target $target $extra_flags\"\n" => "# If nextest is available, use that\ncommand -v cargo-nextest && nextest=1 || nextest=0\nif [ \"$nextest\" = \"1\" ]; then\n    # Workaround for https://github.com/nextest-rs/nextest/issues/2066\n    if [ -f /.dockerenv ]; then\n        cfg_file=\"/tmp/nextest-config.toml\"\n        echo \"[store]\" >> \"$cfg_file\"\n        echo \"dir = \\\"$CARGO_TARGET_DIR/nextest\\\"\" >> \"$cfg_file\"\n        cfg_flag=\"--config-file $cfg_file\"\n    fi\n    \n    cmd=\"cargo nextest run ${cfg_flag:-} $flags\"\n    profile=\"--cargo-profile\"\nfi\n"
+        insert "# Run doctests if they were excluded by nextest\n[ \"$nextest\" = \"1\" ] && cargo test --doc $flags\n\n" before "# Exclude the macros and utile crates from the rest of the tests to save CI\n"
+        replace "$cmd --profile release-checked \n$cmd --profile release-checked --features force-soft-floats\n$cmd --profile release-checked --features unstable-intrinsics\n$cmd --profile release-checked --features unstable-intrinsics --benches\n" => "$cmd \"$profile\" release-checked \n$cmd \"$profile\" release-checked --features force-soft-floats\n$cmd \"$profile\" release-checked --features unstable-intrinsics\n$cmd \"$profile\" release-checked --features unstable-intrinsics --benches\n"
+    }
 }

@@ -5,9 +5,13 @@ step "Apply an IIR filter with caller-supplied coefficients to a stream of sampl
 }
 
 step "Add the filter contributor to the author list." {
-    file "Cargo.toml" changed hunks "-72,0 +73"
+    file "Cargo.toml" changed {
+        insert "    \"J Henry Waugh (psudeonym), https://github.com/jhwgh1968\"\n" after "    \"Andrey Lebedev, https://github.com/areinull\",\n"
+    }
 }
 
 step "Register tasks/apply-a-digital-filter as a workspace member alongside the other Rosetta tasks." {
-    file "Cargo.toml" changed hunks "-163,0 +165,3"
+    file "Cargo.toml" changed {
+        insert "    # http://rosettacode.org/wiki/Apply_a_digital_filter_(direct_form_II_transposed)\n    \"tasks/apply-a-digital-filter\",\n\n" before "    # http://rosettacode.org/wiki/Arbitrary-precision_integers_(included)\n"
+    }
 }

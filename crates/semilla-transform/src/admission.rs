@@ -35,10 +35,7 @@ impl Admission {
                     "intent line {}: explain the changes inside {path:?} with a checked operation",
                     stmt.line
                 )),
-                Op::FileHunks { path, .. } if !explained => Err(format!(
-                    "intent line {}: place the changed hunks of {path:?} under a step that explains them",
-                    stmt.line
-                )),
+                _ if !explained => Err(format!("intent line {}: place each statement under a step that explains it", stmt.line)),
                 op => Self::check(op.inner(), explained),
             },
         })

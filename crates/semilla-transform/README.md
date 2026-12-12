@@ -265,8 +265,7 @@ mapping; the view is made from it, one rule for each part (see the headers of `r
   of them.
 - **Many places:** each place of a statement prints its changed lines; a place whose changed
   lines are equal token for token to those of an earlier place says so in one note (part 37).
-- **A file that is not Rust:** each hunk of its diff, in full, under the statement that names
-  it.
+- **Data files** show the changed lines under each statement that owns them.
 - **Flags, only complete facts of the two syntax trees,** one line for each at its statement:
   a `cfg` attribute that changes, or that is added to or removed from an item that stays; more
   `unsafe` tokens on the new side of the units of a statement than on the old side. The view
@@ -357,22 +356,29 @@ step "Give the slow example a longer timeout." {
 }
 ```
 
-For edits without a suitable key or literal, copy the range pairs from `git diff -U0` on the two revisions. In this example the first step replaces line 4 on both sides. The second inserts two lines after old line 9.
+An anchor identifies a place in the old file. The checker verifies the exact text that the edit writes. A change to the event name on the same line will fail if the intent specifies a different event.
 
 ```text
-step "Run the checks for pull requests as well as pushes." {
-    file "ci.yml" changed hunks "-4 +4"
+step "Run native tests only for merge groups." {
+    file "ci.yml" changed {
+        insert "    if: ${{ github.event_name == 'merge_group' }}\n" after "  tests:\n"
+    }
 }
-step "Install the pinned compiler before running the tests." {
-    file "ci.yml" changed hunks "-9,0 +10,2"
+step "Use stable Rust for the compiler check and remove the separate download step." {
+    file "ci.yml" changed {
+        replace "beta" => "stable" after "toolchain: "
+        delete "    - run: cargo fetch\n"
+    }
 }
 ```
 
-Each pair gives the old range with `-` and the new range with `+`. The count defaults to one. A zero count marks the gap after the specified line, with zero denoting the start of the file. One statement can own several pairs. Split a Git hunk around retained lines. Adjacent ranges cannot delete and reinsert an unchanged line to claim it as an edit.
+A replacement or deletion must select one occurrence of the old text, including any adjacent anchor. Use `before "text"` or `after "text"` to state that context without claiming it as part of the edit. Use `at start` or `at end` for a file boundary. An insertion always needs a place. Insertions at the same place follow declaration order.
 
-The checker collects the selections for each file before comparing the revisions. Selections may appear in any order. They must be disjoint, and the bytes between them must stay equal. A hunk selects complete lines, so use keys or literals for independent edits on one line. The review marks the parts of a shared line under their respective statements. A permission change does not own any text. For a rename, record the path change separately and name the destination in the individual content statements. A bulk selector matches the original paths and follows the moves.
+The checker collects the edits for each file and checks that all bytes between edits stay equal. The review marks the parts of a shared line under their respective statements. A permission change owns no text. For a rename, record the path change separately and name the destination in the individual content statements. A bulk selector matches the original paths and follows the moves.
 
-The upstream catalog check rejects bare `file "path" changed` and `file "old" => "new" changed`. Put hunks inside a step with an explanation. The general checker still accepts the two whole-file forms for older intents. The catalog check reads the intent alone. Replay checks the bytes and line placement against both trees. Review the prose against the resulting changes.
+For upstream cases the catalog check requires every statement to belong to an explained step. It rejects bare `file "path" changed` and `file "old" => "new" changed`. Historical intents can still use those forms outside the catalog. Line coordinates cannot specify edits.
+
+Quality notes flag repeated literal substitutions when one selector covers exactly those paths in the same step. They also flag a single TOML value that could use a named key and literal statements with at least 100 lines across their operands. A named key reads its value from the target. Keep an exact replacement when the value itself is a requirement. Read each step against the rendered lines to check its behavior and split independent changes.
 
 Not built:
 

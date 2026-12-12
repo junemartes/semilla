@@ -3,13 +3,32 @@ step "Move contribution guidance into a dedicated guide covering nightly tests, 
 }
 
 step "Reorganize the README's scope and goals and state that image-processing functions assume linear colors." {
-    file "README.md" changed hunks "-1,2 +1 -9,4 +8,2 -19 +16 -21 +18,2 -23 +21 -27 +25,11"
+    file "README.md" changed {
+        replace "imageproc\n====\n" => "# imageproc\n"
+        replace "An image processing library, based on the [image](https://github.com/image-rs/image) library. There may initially\nbe overlap between the functions in this library and those in `image::imageops`.\n\nThis is very much a work in progress. If you have ideas for things that could be done better, or new features you'd like to see, then please create issues for them. Nothing's set in stone.\n" => "An image processing library, based on the\n[`image`](https://github.com/image-rs/image) library.\n"
+        replace "# Goals\n" => "## Goals\n"
+        replace "A performant, well-tested, well-documented library with a consistent API, suitable for use as the basis of computer vision applications or graphics editors.\n" => "A performant, well-tested, well-documented library with a consistent API, suitable for use as\nthe basis of computer vision applications or graphics editors.\n"
+        replace "# Non-goals\n" => "## Non-goals\n"
+        replace "Full blown computer vision applications (e.g. face recognition or image registration) probably also belong elsewhere, but the line's a bit blurred here (e.g. is image in-painting an image processing task or a computer vision task?). However, worrying about how to structure the code can probably wait until we have more code to structure...\n" => "## Color Space\n\nFunctions in this library implicitly assume that pixels colors are\nstored in a linear color space like `RGB` as opposed to a non-linear color\nspace such as `sRGB`.\n\nIf you are not familiar with gamma correction then [this article] contains\nan introduction and examples of color artefacts resulting\nfrom not using linear color spaces.\n\n[this article]: https://blog.johnnovak.net/2016/09/21/what-every-coder-should-know-about-gamma/\n"
+    }
 }
 
 step "Explain when per-pixel work and image size justify Rayon threading, then distinguish the default parallel feature from optional functionality." {
-    file "README.md" changed hunks "-29 +37 -31 +39,2 -33 +42,2 -35 +45 -37,2 +47 -40 +49 -42 +51 -44,6 +53,8"
+    file "README.md" changed {
+        replace "# Crate Features\n" => "## Parallelism\n"
+        replace "Imageproc is built with these features enabled by default:\n" => "This library provides both single-threaded and multi-threaded variations of several functions\nby using [rayon](https://github.com/rayon-rs/rayon).\n"
+        replace "-   `rayon` enables multithreading for certain operations (e.g., geometric transformations) via [rayon](https://github.com/rayon-rs/rayon)\n" => "Depending on image size and the amount of work performed per pixel the parallel versions may not \nalways be faster - we recommend benchmarking for your specific use-case.\n"
+        replace "Optionally, the following dependencies can be enabled:\n" => "## Crate Features\n"
+        replace "-   `property-testing` exposes helper types and methods to enable property testing via [quickcheck](https://github.com/BurntSushi/quickcheck)\n-   `display-window` enables the displaying of images (using `imageproc::window`) with [sdl2](https://github.com/Rust-SDL2/rust-sdl2)\n" => "### Default Features\n"
+        replace "# How to contribute\n" => "- `rayon`: enables multi-threaded versions of several functions\n"
+        replace "All pull requests are welcome. Some specific areas that would be great to get some help with are:\n" => "### Optional Features\n"
+        replace "* New features! If you're planning on adding some new functions or modules, please create an issue with a name along the lines of \"Add [feature name]\" and assign it to yourself (or comment on the issue that you're planning on doing it). This way we'll not have multiple people working on the same functionality.\n* Performance - profiling current code, documenting or fixing performance problems, adding benchmarks, comparisons to other libraries.\n* Testing - more unit tests and regression tests. Some more property-based testing would be particularly nice.\n* APIs - are the current APIs hard to use or inconsistent? Some open questions: Should we return Result types more often? How should functions indicate acceptable input image dimensions? Should we use enum arguments or have lots of similarly named functions? What's the best way to get concise code while still allowing control over allocations?\n* Documentation - particularly more example code showing what's currently possible. Pretty pictures in this README.\n* Feature requests - are there any functions you'd like to see added? Is the library currently unsuitable for your use case for some reason?\n" => "- `katexit`: enables latex in documentation via\n  [katexit](https://github.com/termoshtt/katexit)\n- `property-testing`: enables `quickcheck`\n- `quickcheck`: exposes helper types and methods to enable property testing\n  via [quickcheck](https://github.com/BurntSushi/quickcheck)\n- `display-window`: enables `sdl2`\n- `sdl2`: enables the displaying of images (using `imageproc::window`) with\n  [sdl2](https://github.com/Rust-SDL2/rust-sdl2)\n"
+    }
 }
 
 step "Send contributors from the README to the new contributor guide." {
-    file "README.md" changed hunks "-51 +62 -53,5 +64"
+    file "README.md" changed {
+        replace "## Documentation\n" => "## How to contribute\n"
+        replace "This crate uses `katexit` to render equations in the documentation.\nTo open the documentation locally with `katexit` enabled, use\n```sh\ncargo doc --open --features=katexit\n```\n" => "See [`CONTRIBUTING.md`]."
+    }
 }

@@ -3,5 +3,9 @@ step "Index ABI and platform documentation in a compiler developer resources app
 }
 
 step "Insert Additional Resources at appendix D and shift Compiler Lecture Series, Bibliography and Reading Club to E, F and G." {
-    file "src/SUMMARY.md" changed hunks "-277 +277 -279 +279 -281 +281,3"
+    file "src/SUMMARY.md" changed {
+        replace "[Appendix D: Compiler Lecture Series](./appendix/compiler-lecture.md)\n" => "[Appendix D: Additional Resources](./appendix/additional-resources.md)\n"
+        replace "[Appendix E: Bibliography](./appendix/bibliography.md)\n" => "[Appendix E: Compiler Lecture Series](./appendix/compiler-lecture.md)\n"
+        replace "[Appendix F: Reading club sessions](./appendix/reading-club.md)\n" => "[Appendix F: Bibliography](./appendix/bibliography.md)\n\n[Appendix G: Reading club sessions](./appendix/reading-club.md)\n"
+    }
 }

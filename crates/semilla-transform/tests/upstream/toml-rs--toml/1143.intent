@@ -4,11 +4,31 @@ step "Check how both TOML parsers report the new invalid case for appending thro
 }
 
 step "Use toml-test-data 2.6.0 and toml-test-harness 1.6.0 in both parser test suites to pick up the dotted-key conformance fixture." {
-    file "Cargo.lock" changed hunks "-988 +988 -990 +990 -997 +997 -999 +999"
-    file "crates/toml/Cargo.toml" changed hunks "-66,2 +66,2"
-    file "crates/toml_edit/Cargo.toml" changed hunks "-55,2 +55,2"
+    file "Cargo.lock" changed {
+        replace "version = \"2.5.0\"\n" => "version = \"2.6.0\"\n" after "name = \"toml-test-data\"\n"
+        replace "checksum = \"5c427d380515dcbbaf1b1e2b8bdc39eee7ea789c388a02ff25112a84e798e203\"\n" => "checksum = \"f953d14a13c776c190ec732f2fcac79dc87ceb4b70adb2b36c1497cedf78bf25\"\n"
+        replace "version = \"1.5.0\"\n" => "version = \"1.6.0\"\n" after "name = \"toml-test-harness\"\n"
+        replace "checksum = \"a9ca424736a2deac965232dc59150421f13bd2271291ba2b76215a1b27f48aa7\"\n" => "checksum = \"e942f5178c8f87a7fa7e2f4935fae3704d53b6f8a9bd92243e268d71bdd1363d\"\n"
+    }
+    file "crates/toml/Cargo.toml" changed "toml-test-harness = { version = \"1.4.0\", features = [\"snapshot\"] }\ntoml-test-data = \"2.4.0\"\n" => "toml-test-harness = { version = \"1.6.0\", features = [\"snapshot\"] }\ntoml-test-data = \"2.6.0\"\n"
+    file "crates/toml_edit/Cargo.toml" changed "toml-test-harness = { version = \"1.4.0\", features = [\"snapshot\"] }\ntoml-test-data = \"2.4.0\"\n" => "toml-test-harness = { version = \"1.6.0\", features = [\"snapshot\"] }\ntoml-test-data = \"2.6.0\"\n"
 }
 
 step "Refresh transitive versions and checksums including colorchoice, itoa and snapbox, and distinguish the resolved windows-sys versions." {
-    file "Cargo.lock" changed hunks "-74 +74 -85 +85 -192 +192 -194 +194 -281 +281 -459 +459 -461 +461 -765 +765 -886 +886 -888 +888 -927 +927 -937 +937 -1190 +1190 -1207,0 +1208,9"
+    file "Cargo.lock" changed {
+        replace " \"windows-sys\",\n" => " \"windows-sys 0.61.2\",\n" after "checksum = \"40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc\"\ndependencies = [\n"
+        replace " \"windows-sys\",\n" => " \"windows-sys 0.61.2\",\n" after " \"once_cell_polyfill\",\n"
+        replace "version = \"1.0.4\"\n" => "version = \"1.0.5\"\n" after "name = \"colorchoice\"\n"
+        replace "checksum = \"b05b61dc5112cbb17e4b6cd61790d9845d13888356391624cbe7e41efeac1e75\"\n" => "checksum = \"1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570\"\n"
+        replace " \"windows-sys\",\n" => " \"windows-sys 0.61.2\",\n" after " \"libc\",\n"
+        replace "version = \"1.0.17\"\n" => "version = \"1.0.18\"\n"
+        replace "checksum = \"92ecc6618181def0457392ccd0ee51198e065e016d1d527a7ac1b6dc7c1f09d2\"\n" => "checksum = \"8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682\"\n"
+        replace " \"windows-sys\",\n" => " \"windows-sys 0.61.2\",\n" after " \"linux-raw-sys\",\n"
+        replace "version = \"1.2.0\"\n" => "version = \"1.2.1\"\n"
+        replace "checksum = \"8d9a4b69d5b4116a26b662c0bb38895261da3f3bfc171657d66a2a3c7a41e929\"\n" => "checksum = \"f92ac911648d788a6435401d9b4803959039d4de9919fdabdb415a8bebd027be\"\n"
+        replace " \"windows-sys\",\n" => " \"windows-sys 0.61.2\",\n" after " \"once_cell\",\n \"rustix\",\n"
+        replace " \"windows-sys\",\n" => " \"windows-sys 0.60.2\",\n" after "dependencies = [\n \"rustix\",\n"
+        replace " \"windows-sys\",\n" => " \"windows-sys 0.61.2\",\n" after "checksum = \"c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22\"\ndependencies = [\n"
+        insert "[[package]]\nname = \"windows-sys\"\nversion = \"0.61.2\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc\"\ndependencies = [\n \"windows-link\",\n]\n\n" before "[[package]]\nname = \"windows-targets\"\n"
+    }
 }

@@ -1,4 +1,4 @@
-step "Return coins greedily from largest to smallest, returning an empty list for a nonpositive amount and allowing a remainder when the denominations cannot make exact change." {
+step "Take positive coin denominations from largest to smallest. Return no coins for a nonpositive amount. Greedy selection can leave a remainder even when exact change exists." {
     file "DIRECTORY.md" changed "  * Greedy\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\n" => "  * Greedy\n    * [Minimum Coin Change](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/minimum_coin_changes.rs)\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\n"
     add file "src/greedy/minimum_coin_change.rs"
     file "src/greedy/mod.rs" {

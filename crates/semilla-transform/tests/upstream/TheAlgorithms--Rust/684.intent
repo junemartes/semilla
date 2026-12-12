@@ -7,5 +7,7 @@ step "Track components as forest edges are deleted, reject cycles on constructio
 }
 
 step "Link the algorithm directory to the new decremental-connectivity implementation." {
-    file "DIRECTORY.md" changed hunks "-122,0 +123"
+    file "DIRECTORY.md" changed {
+        insert "    * [Decremental Connectivity](https://github.com/TheAlgorithms/Rust/blob/master/src/decremental_connectivity/decremental_connectivity.rs)\n" before "    * [Depth First Search](https://github.com/TheAlgorithms/Rust/blob/master/src/graph/depth_first_search.rs)\n"
+    }
 }

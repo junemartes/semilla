@@ -4,5 +4,7 @@ step "Document how rustc checks type-level terms for well-formedness and link th
 }
 
 step "Define Type-Level Term in the glossary, give types and const generics as examples, and expose an anchor for links." {
-    file "src/appendix/glossary.md" changed hunks "-104,0 +105"
+    file "src/appendix/glossary.md" changed {
+        insert "<span id=\"type-level-term\">Type-Level Term</span> | An expression at the type level, such as a Type or Const Generic.\n" after "<span id=\"tyctxt\">`TyCtxt`</span>              |  The data structure often referred to as [`tcx`](#tcx) in code which provides access to session data and the query system.\n"
+    }
 }

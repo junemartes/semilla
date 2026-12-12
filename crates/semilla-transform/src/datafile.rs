@@ -7,6 +7,7 @@ use toml_edit::{ImDocument, Key};
 use crate::check::FileDiff;
 use crate::dataedit::Selection;
 use crate::eval::{Done, Eval};
+use crate::intent::Literal;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum KeyAction {
@@ -26,33 +27,56 @@ impl KeyAction {
     }
 }
 
-struct DataFile<'a> {
+pub(crate) struct DataFile<'a> {
     path: &'a str,
     old: &'a str,
     new: &'a str,
 }
 
 impl DataFile<'_> {
-    fn literal(&self, from: &str, to: &str) -> Result<Selection, String> {
-        let (start, _) = self
-            .old
-            .match_indices(from)
-            .next()
-            .filter(|(start, _)| !from.is_empty() && self.old.rfind(from) == Some(*start))
-            .ok_or_else(|| format!("the old text must occur once in {}", self.path))?;
-        Ok(Selection::Replace(start..start + from.len(), to.to_owned()))
-    }
-
     fn value_span(source: &str, path: &[Key]) -> Option<Range<usize>> {
         let doc = ImDocument::parse(source).ok()?;
         path.iter().try_fold(doc.as_item(), |item, key| item.get(key.get()))?.as_value()?.span()
     }
 
-    fn key(&self, key: &str, action: KeyAction) -> Result<Selection, String> {
-        if !std::path::Path::new(self.path)
+    fn is_toml(&self) -> bool {
+        std::path::Path::new(self.path)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
-        {
+    }
+
+    /// A named value suffices only when the text on both sides of it stays equal.
+    pub(crate) fn single_key(path: &str, old: &str, new: &str) -> Option<String> {
+        let data = DataFile { path, old, new };
+        if !data.is_toml() {
+            return None;
+        }
+        let doc = ImDocument::parse(old).ok()?;
+        let at = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();
+        let name = Self::at_value(doc.as_item(), at)?;
+        let Selection::Pair { old: a, new: b } = data.key(&name, KeyAction::Change).ok()? else {
+            return None;
+        };
+        (old[..a.start] == new[..b.start] && old[a.end..] == new[b.end..]).then_some(name)
+    }
+
+    fn at_value(item: &toml_edit::Item, at: usize) -> Option<String> {
+        item.as_table_like()?.iter().find_map(|(name, child)| {
+            let key = if !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')) {
+                name.to_string()
+            } else {
+                format!("{name:?}")
+            };
+            if child.is_table_like() {
+                return Some(format!("{key}.{}", Self::at_value(child, at)?));
+            }
+            let range = child.as_value()?.span()?;
+            (range.start <= at && at <= range.end).then_some(key)
+        })
+    }
+
+    fn key(&self, key: &str, action: KeyAction) -> Result<Selection, String> {
+        if !self.is_toml() {
             return Err(format!("a TOML key needs a .toml file at {}", self.path));
         }
         let path = Key::parse(key).map_err(|error| format!("invalid TOML key {key}: {error}"))?;
@@ -62,7 +86,7 @@ impl DataFile<'_> {
         let (Some(old), Some(new)) = (Self::value_span(self.old, &path), Self::value_span(self.new, &path)) else {
             return Err(format!("both TOML documents must contain a value for {key} in {}", self.path));
         };
-        Ok(Selection::Pair { old, new, hunk: false })
+        Ok(Selection::Pair { old, new })
     }
     fn membership(&self, path: &[Key], action: KeyAction) -> Result<Selection, String> {
         let (large, small) = match action {
@@ -149,8 +173,8 @@ impl<'a> Eval<'a> {
             .ok_or_else(|| format!("both trees must contain UTF-8 text at {path}"))
     }
 
-    pub(crate) fn file_text(&mut self, id: usize, path: &str, from: &str, to: &str) -> Result<Done, String> {
-        self.literals(id, &[path.to_owned()], from, to)
+    pub(crate) fn file_text(&mut self, id: usize, path: &str, edits: &[Literal]) -> Result<Done, String> {
+        self.literals(id, &[path.to_owned()], edits)
     }
 
     pub(crate) fn toml_key(&mut self, id: usize, path: &str, key: &str, action: KeyAction) -> Result<Done, String> {
@@ -164,31 +188,26 @@ impl<'a> Eval<'a> {
         Ok(self.data_edits.select(id, path, vec![edit], data))
     }
 
-    pub(crate) fn bulk_text(&mut self, id: usize, selector: &crate::bulk::Selector, from: &str, to: &str) -> Result<Done, String> {
+    pub(crate) fn bulk_text(&mut self, id: usize, selector: &crate::bulk::Selector, edit: &Literal) -> Result<Done, String> {
         let paths = selector.destinations(self.trees.old_files.iter(), &self.trees.renames);
         if paths.is_empty() {
             return Err("the file selector matched no old files".to_string());
         }
-        self.literals(id, &paths, from, to)
+        self.literals(id, &paths, std::slice::from_ref(edit))
     }
 
-    fn literals(&mut self, id: usize, paths: &[String], from: &str, to: &str) -> Result<Done, String> {
+    fn literals(&mut self, id: usize, paths: &[String], edits: &[Literal]) -> Result<Done, String> {
         let selections = paths
             .iter()
             .map(|path| {
                 let data = self.data_file(path)?;
-                let edit = DataFile {
-                    path,
-                    old: &data.0,
-                    new: &data.1,
-                }
-                .literal(from, to)?;
+                let edit = edits.iter().map(|literal| literal.select(path, &data.0)).collect::<Result<_, _>>()?;
                 Ok((path, data, edit))
             })
             .collect::<Result<Vec<_>, String>>()?;
         let lines = selections
             .into_iter()
-            .flat_map(|(path, data, edit)| self.data_edits.select(id, path, vec![edit], data).1)
+            .flat_map(|(path, data, edit)| self.data_edits.select(id, path, edit, data).1)
             .collect();
         Ok((Vec::new(), lines))
     }

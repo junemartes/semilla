@@ -5,5 +5,7 @@ step "Compute shortest routes between vertex pairs using Floyd–Warshall and di
 }
 
 step "Record the new floyd-warshall-algorithm workspace package at 0.1.0 in the lockfile." {
-    file "Cargo.lock" changed hunks "-1244,0 +1245,4"
+    file "Cargo.lock" changed {
+        insert "[[package]]\nname = \"floyd-warshall-algorithm\"\nversion = \"0.1.0\"\n\n" before "[[package]]\nname = \"fnv\"\n"
+    }
 }

@@ -1,16 +1,27 @@
-step "Combine the PR and merge-queue workflows, run Clippy for both, limit native and cross tests to merge groups and report one aggregate result." {
+step "Rename the merge queue workflow to ci.yaml and retire the separate pull request workflow." {
     file ".github/workflows/merge-check.yml" => ".github/workflows/ci.yaml"
     remove file ".github/workflows/pr-check.yml"
 }
 
 step "Trigger the renamed CI workflow on pull requests as well as merge groups and run beta Clippy with the docs feature." {
-    file ".github/workflows/ci.yaml" changed hunks "-1,0 +2 -4 +5 -12,0 +14,14"
+    file ".github/workflows/ci.yaml" changed {
+        insert "  pull_request:\n" after "on:\n"
+        replace "name: Merge Queue Check\n" => "name: Continuous integration\n"
+        insert "  clippy:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - beta\n    steps:\n      - uses: actions/checkout@v4\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          components: clippy\n      - uses: Swatinem/rust-cache@v2\n      - run: cargo clippy --features docs\n" after "jobs:\n"
+    }
 }
 
 step "Run the native and cross-compiled test matrices only for merge groups and give each configuration a named check." {
-    file ".github/workflows/ci.yaml" changed hunks "-13,0 +29 -22,0 +39 -33,0 +51 -42,0 +61"
+    file ".github/workflows/ci.yaml" changed {
+        insert "    if: ${{ github.event_name == 'merge_group' }}\n" after "  tests:\n"
+        insert "    name: tests/${{ matrix.rust }}\n" after "          - 1.51.0  # MSRV\n\n"
+        insert "    if: ${{ github.event_name == 'merge_group' }}\n" after "  cross_test:\n"
+        insert "    name: cross_test/${{ matrix.target }}/${{ matrix.rust }}\n" after "            target: i686-unknown-linux-gnu\n\n"
+    }
 }
 
 step "Aggregate Clippy and both test matrices in an always-running conclusion job that accepts successful or skipped dependencies." {
-    file ".github/workflows/ci.yaml" changed hunks "-52,0 +72,16"
+    file ".github/workflows/ci.yaml" changed {
+        insert "\n  conclusion:\n    needs:\n      - clippy\n      - tests\n      - cross_test\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - name: Result\n        run: |\n          jq -C <<< \"${needs}\"\n          # Check if all needs were successful or skipped.\n          \"$(jq -r 'all(.result as $result | ([\"success\", \"skipped\"] | contains([$result])))' <<< \"${needs}\")\"\n        env:\n          needs: ${{ toJson(needs) }}\n" at end
+    }
 }

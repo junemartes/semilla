@@ -3,9 +3,14 @@ step "Guide users migrating from embedded-hal 0.2 to 1.0 through the trait, erro
 }
 
 step "Remove the pre-stabilization warning from the crate README." {
-    file "embedded-hal/README.md" changed hunks "-12,7 +11,0"
+    file "embedded-hal/README.md" changed {
+        delete "**NOTE** This HAL is still in active development. Expect the traits presented here to be\ntweaked, split or be replaced wholesale before being stabilized, i.e. before hitting the 1.0.0\nrelease.\n\n**NOTE** If you want to use an alpha release of the 1.0.0 version, use an exact version\nspecifier in your `Cargo.toml` like: `embedded-hal = \"=1.0.0-alpha.2\"`.\n\n"
+    }
 }
 
 step "Introduce embedded-io in the trait overview and move the UART guidance there so users can find the byte-stream traits alongside the other crates." {
-    file "embedded-hal/README.md" changed hunks "-32,0 +26,8 -80,7 +80,0"
+    file "embedded-hal/README.md" changed {
+        insert "- [`embedded-io`](https://docs.rs/embedded-io): I/O byte streams (like `std::io`, but `no-std`-compatible).\n\n## Serial/UART traits\n\nThere is no serial traits in `embedded-hal`. Instead, use [`embedded-io`](https://crates.io/crates/embedded-io).\nA serial port is essentially a byte-oriented stream, and that's what `embedded-io` models. Sharing the traits\nwith all byte streams has some advantages. For example, it allows generic code providing a command-line interface\nor a console to operate either on hardware serial ports or on virtual ones like Telnet or USB CDC-ACM.\n" after "- [`embedded-can`](https://docs.rs/embedded-can): Controller Area Network (CAN)\n"
+        delete "## Serial/UART traits\n\nThere is no serial traits in `embedded-hal`. Instead, use [`embedded-io`](https://crates.io/crates/embedded-io).\nA serial port is essentially a byte-oriented stream, and that's what `embedded-io` models. Sharing the traits\nwith all byte streams has some advantages. For example, it allows generic code providing a command-line interface\nor a console to operate either on hardware serial ports or on virtual ones like Telnet or USB CDC-ACM.\n\n"
+    }
 }

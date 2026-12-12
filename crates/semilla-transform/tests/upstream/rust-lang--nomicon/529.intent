@@ -1,8 +1,32 @@
 step "Rewrite each Box destructor example with NonNull<T> and a PhantomData<T> ownership marker. Deallocate by casting the stored pointer directly, including in the guard that handles a panicking destructor." {
-    file "src/destructors.md" changed hunks "-30,2 +29,0 -32,0 +31 -34 +33 -36 +35 -42,2 +41 -50,3 +48,4 -57,2 +55,0 -60 +57,2 -63 +61 -69,2 +67 -82,2 +79 -130,2 +125,0 -133 +127,2 -136 +131 -142,2 +137 -157,2 +151 -177 +170,2"
+    file "src/destructors.md" changed {
+        delete "#![feature(ptr_internals, allocator_api)]\n\n"
+        insert "use std::marker::PhantomData;\n" before "use std::mem;\nuse std::ptr::{drop_in_place, NonNull, Unique};\n"
+        replace "use std::ptr::{drop_in_place, NonNull, Unique};\n" => "use std::ptr::{drop_in_place, NonNull};\n"
+        replace "struct Box<T>{ ptr: Unique<T> }\n" => "struct Box<T>{ ptr: NonNull<T>, _marker: PhantomData<T> }\n" after "use std::ptr::{drop_in_place, NonNull, Unique};\n\n"
+        replace "            let c: NonNull<T> = self.ptr.into();\n            Global.deallocate(c.cast(), Layout::new::<T>())\n" => "            Global.deallocate(self.ptr.cast(), Layout::new::<T>())\n"
+        replace "and this works fine because when Rust goes to drop the `ptr` field it just sees\na [Unique] that has no actual `Drop` implementation. Similarly nothing can\nuse-after-free the `ptr` because when drop exits, it becomes inaccessible.\n" => "and this works fine because when Rust goes to drop the fields it just sees a\n[`NonNull`] and a [`PhantomData`], neither of which has an actual `Drop`\nimplementation. Similarly nothing can use-after-free the `ptr` because when drop\nexits, it becomes inaccessible.\n"
+        delete "#![feature(allocator_api, ptr_internals)]\n\n" before "use std::alloc::{Allocator, Global, GlobalAlloc, Layout};\n"
+        replace "use std::ptr::{drop_in_place, Unique, NonNull};\n" => "use std::marker::PhantomData;\nuse std::ptr::{drop_in_place, NonNull};\n" after "use std::alloc::{Allocator, Global, GlobalAlloc, Layout};\n"
+        replace "struct Box<T>{ ptr: Unique<T> }\n" => "struct Box<T>{ ptr: NonNull<T>, _marker: PhantomData<T> }\n" after "use std::alloc::{Allocator, Global, GlobalAlloc, Layout};\nuse std::ptr::{drop_in_place, Unique, NonNull};\nuse std::mem;\n\n"
+        replace "            let c: NonNull<T> = self.ptr.into();\n            Global.deallocate(c.cast(), Layout::new::<T>());\n" => "            Global.deallocate(self.ptr.cast(), Layout::new::<T>());\n" before "        }\n    }\n}\n\nstruct SuperBox<T> { my_box: Box<T> }\n"
+        replace "            let c: NonNull<T> = self.my_box.ptr.into();\n            Global.deallocate(c.cast::<u8>(), Layout::new::<T>());\n" => "            Global.deallocate(self.my_box.ptr.cast::<u8>(), Layout::new::<T>());\n"
+        delete "#![feature(allocator_api, ptr_internals)]\n\n" before "use std::alloc::{Allocator, GlobalAlloc, Global, Layout};\n"
+        replace "use std::ptr::{drop_in_place, Unique, NonNull};\n" => "use std::marker::PhantomData;\nuse std::ptr::{drop_in_place, NonNull};\n" after "use std::alloc::{Allocator, GlobalAlloc, Global, Layout};\n"
+        replace "struct Box<T>{ ptr: Unique<T> }\n" => "struct Box<T>{ ptr: NonNull<T>, _marker: PhantomData<T> }\n" after "use std::alloc::{Allocator, GlobalAlloc, Global, Layout};\nuse std::ptr::{drop_in_place, Unique, NonNull};\nuse std::mem;\n\n"
+        replace "            let c: NonNull<T> = self.ptr.into();\n            Global.deallocate(c.cast(), Layout::new::<T>());\n" => "            Global.deallocate(self.ptr.cast(), Layout::new::<T>());\n" before "        }\n    }\n}\n\nstruct SuperBox<T> { my_box: Option<Box<T>> }\n"
+        replace "            let c: NonNull<T> = my_box.ptr.into();\n            Global.deallocate(c.cast(), Layout::new::<T>());\n" => "            Global.deallocate(my_box.ptr.cast(), Layout::new::<T>());\n"
+        replace "[Unique]: phantom-data.html\n" => "[`NonNull`]: ../std/ptr/struct.NonNull.html\n[`PhantomData`]: phantom-data.html\n"
+    }
 }
 
 step "Replace the description of internal Unique with a stable NonNull-plus-PhantomData representation in the ownership and Vec-layout chapters." {
-    file "src/phantom-data.md" changed hunks "-232,2 +232,2 -235,4 +235,6"
-    file "src/vec/vec-layout.md" changed hunks "-23,5 +23,3 -35,5 +33,4"
+    file "src/phantom-data.md" changed {
+        replace "Raw pointers that own an allocation is such a pervasive pattern that the\nstandard library made a utility for itself called `Unique<T>` which:\n" => "Raw pointers that own an allocation are such a pervasive pattern that the\nstandard library's own types bundle the same pieces together every time:\n"
+        replace "* wraps a `*const T` for variance\n* includes a `PhantomData<T>`\n* auto-derives `Send`/`Sync` as if T was contained\n* marks the pointer as `NonZero` for the null-pointer optimization\n" => "* a `NonNull<T>`, for variance and the null-pointer optimization\n* a `PhantomData<T>`\n* `Send`/`Sync` impls as if a `T` was contained\n\n(For many years the standard library packaged these up as an internal\n`Unique<T>` type. It was never stable, and it has since been removed.)\n"
+    }
+    file "src/vec/vec-layout.md" changed {
+        replace "As we saw in the ownership chapter, the standard library uses `Unique<T>` in place of\n`*mut T` when it has a raw pointer to an allocation that it owns. Unique is unstable,\nso we'd like to not use it if possible, though.\n\nAs a recap, Unique is a wrapper around a raw pointer that declares that:\n" => "As we saw in the ownership chapter, when the standard library has a raw pointer\nto an allocation that it owns, it wants that pointer to declare more than a bare\n`*mut T` does:\n"
+        replace "We can implement all of the above requirements in stable Rust. To do this, instead\nof using `Unique<T>` we will use [`NonNull<T>`][NonNull], another wrapper around a\nraw pointer, which gives us two of the above properties, namely it is covariant\nover `T` and is declared to never be null. By implementing Send/Sync if `T` is,\nwe get the same results as using `Unique<T>`:\n" => "We can implement all of the above requirements in stable Rust. To do this, we will\nuse [`NonNull<T>`][NonNull], a wrapper around a raw pointer which gives us two of\nthe above properties, namely it is covariant over `T` and is declared to never be\nnull. By implementing Send/Sync if `T` is, we get the rest of what we need:\n"
+    }
 }

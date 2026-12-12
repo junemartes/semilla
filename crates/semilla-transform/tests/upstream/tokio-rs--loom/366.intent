@@ -7,5 +7,8 @@ step "Use the standard pin macro in block_on so enabling futures no longer pulls
 }
 
 step "Retain futures as an empty feature for callers and remove the optional pin-utils dependency from the manifest." {
-    file "Cargo.toml" changed hunks "-24 +24 -37,3 +36,0"
+    file "Cargo.toml" changed {
+        replace "futures = [\"pin-utils\"]\n" => "futures = []\n"
+        delete "# Requires for \"futures\" feature\npin-utils = { version = \"0.1.0\", optional = true }\n\n"
+    }
 }

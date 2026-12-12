@@ -1,8 +1,17 @@
 step "Gate publication to crates.io on approval in the publish environment and leave the GitHub release in draft if crate publication fails." {
-    file ".github/workflows/release.yml" changed hunks "-289,17 +289,3 -308 +294,2 -312,2 +299"
+    file ".github/workflows/release.yml" changed {
+        replace "  # The approval publishes the GitHub release first, since the npm package\n  # downloads its binary from the release, whose assets aren't public while\n  # it's a draft.\n  finalize:\n    name: Publish GitHub Release\n    environment:\n      name: publish\n    needs: release\n    permissions:\n      contents: write\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh release edit \"$GITHUB_REF_NAME\" --repo \"$GITHUB_REPOSITORY\" --draft=false --latest\n        env:\n          GH_TOKEN: ${{ github.token }}\n\n  cargo-publish:\n" => "  # The approval publishes to crates.io first, so the release, which is\n  # immutable once published, stays a draft if that fails.\n  publish:\n"
+        replace "      name: crate-publish\n" => "      name: publish\n      deployment: false\n"
+        replace "    needs:\n      - finalize\n" => "    needs: release\n"
+    }
 }
 
 step "Finalize the GitHub release only after publishing the crate, marking it latest with the GitHub token. Move npm publication out of CI and document the manual npm command." {
-    file ".github/workflows/release.yml" changed hunks "-324,5 +310,3 -330,2 +314 -334,19 +317 -354 +319"
-    file "RELEASE_CHECKLIST.md" changed hunks "-26,2 +26,4"
+    file ".github/workflows/release.yml" changed {
+        replace "  npm-publish:\n    name: Publish npm package\n    needs: finalize\n    # Requires the NPM_TOKEN repository secret.\n    if: ${{ github.repository == 'wasm-bindgen/wasm-pack' }}\n" => "  finalize:\n    name: Publish GitHub Release\n    needs: publish\n"
+        replace "      contents: read\n      id-token: write  # required for npm provenance\n" => "      contents: write\n"
+        replace "      - uses: actions/checkout@v4\n\n      - uses: actions/setup-node@v4\n        with:\n          node-version: '20'\n          registry-url: 'https://registry.npmjs.org'\n\n      - name: Sync npm package version to release tag\n        shell: bash\n        working-directory: npm\n        run: |\n          # Strip the leading \"v\" from the tag (e.g. \"v0.14.1\" -> \"0.14.1\").\n          version=\"${GITHUB_REF##*/v}\"\n          echo \"Publishing npm wasm-pack@${version}\"\n          npm version --no-git-tag-version --allow-same-version \"${version}\"\n\n      - name: Publish to npm\n        working-directory: npm\n        run: npm publish --access public --provenance\n" => "      - run: gh release edit \"$GITHUB_REF_NAME\" --repo \"$GITHUB_REPOSITORY\" --draft=false --latest\n"
+        replace "          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}\n" => "          GH_TOKEN: ${{ github.token }}\n"
+    }
+    file "RELEASE_CHECKLIST.md" changed "1. Approval publishes the GitHub release and marks it as the latest, then\n  publishes to crates.io and npm. Releases are immutable once published.\n" => "1. Approval publishes to crates.io, then publishes the GitHub release and\n  marks it as the latest. Releases are immutable once published.\n1. Publish the npm package from `npm/` with `npm publish`, which downloads its\n  binary from the now public GitHub release.\n"
 }

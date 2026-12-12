@@ -1,4 +1,6 @@
 step "Move the FreeBSD build, examples and tests from Cirrus to a GitHub Actions VM covering stable, nightly and Rust 1.88." {
     remove file ".cirrus.yml"
-    file ".github/workflows/ci.yml" changed hunks "-125,0 +126,30"
+    file ".github/workflows/ci.yml" changed {
+        insert "  # FreeBSD\n  freebsd:\n    name: FreeBSD - ${{ matrix.rust }}\n    runs-on: ubuntu-latest\n    needs: quality\n    strategy:\n      fail-fast: false\n      matrix:\n        rust: [stable, nightly, 1.88]\n    steps:\n      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2\n\n      - name: Test in FreeBSD VM\n        uses: vmactions/freebsd-vm@7ca82f79fe3078fecded6d3a2bff094995447bbd # v1.4.4\n        with:\n          release: \"14.3\"\n          envs: \"CARGO_TERM_COLOR RUST_BACKTRACE\"\n          usesh: true\n          prepare: |\n            pkg install -y curl\n          run: |\n            rm -f rust-toolchain.toml\n            curl https://sh.rustup.rs -sSf | sh -s -- -y --profile=minimal --default-toolchain ${{ matrix.rust }}\n            . $HOME/.cargo/env\n            cargo --version\n            rustc --version\n            cargo build --verbose\n            cargo build --examples --verbose\n            cargo test --verbose\n\n" before "  # Android cross-compilation\n"
+    }
 }

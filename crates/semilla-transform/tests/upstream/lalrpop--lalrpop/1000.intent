@@ -4,5 +4,7 @@ step "Demonstrate how to turn custom lexer failures into tokens so parser-level 
 }
 
 step "Explain that a lexer failure bypasses parser recovery and show how emitting an Error token instead lets a grammar recover from bad input." {
-    file "doc/src/tutorial/008_error_recovery.md" changed hunks "-85,0 +86,10"
+    file "doc/src/tutorial/008_error_recovery.md" changed {
+        insert "Error recovery can only handle errors reported at the parser level, not the\nlexer level.  This means that an \"InvalidToken\" error (or similar from a custom\nlexer) will not be recoverable.  In order to recover from lexer errors, you can\nadd an `Error` token to the lexer, and rather than returning a lexer error,\nreturn a valid `Error` token.  A worked example for [custom lexer]s is\navailable in the book.  The same approach will work for the built in lexer as\nwell.\n\n[custom lexer]: https://lalrpop.github.io/lalrpop/lexer_tutorial/006_error_recovery_custom_lexer.html\n\n" before "[calculator7]: https://github.com/lalrpop/lalrpop/blob/master/doc/calculator/src/calculator7.lalrpop\n"
+    }
 }

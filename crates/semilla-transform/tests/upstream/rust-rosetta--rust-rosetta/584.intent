@@ -5,5 +5,8 @@ step "Add a moving-average example and test for a three-sample window. The const
 
 step "Add the moving-average package to the lockfile and register its path twice in the workspace member list." {
     file "Cargo.lock" changed " \"x11 2.12.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n[[package]]\n" => " \"x11 2.12.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n[[package]]\nname = \"moving-average\"\nversion = \"0.1.0\"\n\n[[package]]\n"
-    file "Cargo.toml" changed hunks "-212,0 +213,3 -821,0 +825,3"
+    file "Cargo.toml" changed {
+        insert "    # http://rosettacode.org/wiki/Averages/Simple_moving_average\n    \"tasks/averages/moving-average\",\n\n" before "    # http://rosettacode.org/wiki/Averages/Root_mean_square\n"
+        insert "    # http://rosettacode.org/wiki/Averages/Simple_moving_average\n    \"tasks/averages/moving-average\",\n\n" before "    # https://rosettacode.org/wiki/Multiplication_tables\n"
+    }
 }

@@ -10,9 +10,13 @@ step "Ignore IntelliJ module files throughout the repository." {
 }
 
 step "Credit Andrey Lebedev in the workspace author list." {
-    file "Cargo.toml" changed hunks "-72,0 +73"
+    file "Cargo.toml" changed {
+        insert "    \"Andrey Lebedev, https://github.com/areinull\",\n" after "    \"Kunal Tyagi, https://github.com/kunaltyagi\",\n"
+    }
 }
 
 step "Register tasks/chaos-game as a workspace member alongside its Rosetta Code task URL." {
-    file "Cargo.toml" changed hunks "-292,0 +294,3"
+    file "Cargo.toml" changed {
+        insert "    # http://rosettacode.org/wiki/Chaos_game\n    \"tasks/chaos-game\",\n\n" before "    # http://rosettacode.org/wiki/Character_codes\n"
+    }
 }

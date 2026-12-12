@@ -14,7 +14,7 @@ fn a_bulk_change_and_local_edits_share_only_the_file() {
         r#"files under "cases" ending ".txt" changed "old" => "new"
 file "cases/a.txt" changed "red" => "blue""#,
         r#"files under "cases" ending ".txt" changed "old" => "new"
-file "cases/a.txt" changed hunks "-1 +1""#,
+file "cases/a.txt" changed { replace "red" => "blue" at start }"#,
     ] {
         Tree { old: OLD, new: NEW, intent }.equal();
         let lib = Lib::trees(OLD, NEW);
@@ -45,7 +45,7 @@ file "cases/a.txt" changed "old" => "new""#,
     .not_equal("overlap");
     check(
         r#"files under "cases" ending ".txt" changed "old" => "new"
-file "cases/a.txt" changed hunks "-2 +2""#,
+file "cases/a.txt" changed { replace "old" => "new" after "\n" }"#,
     )
     .not_equal("overlap");
 }
@@ -57,22 +57,22 @@ fn adjacent_ranges_do_not_disguise_context_as_an_edit() {
         new: &[("a", "keep\nnew\n")],
         intent,
     };
-    check(r#"file "a" changed hunks "-1,2 +0,0 -2,0 +1,2""#).not_equal("unchanged lines");
+    check(r#"file "a" changed { delete "keep\nold\n" insert "keep\nnew\n" at end }"#).not_equal("unchanged lines");
     check(
-        r#"file "a" changed hunks "-1 +0,0"
-file "a" changed hunks "-1,0 +1 -2 +2""#,
+        r#"file "a" changed { delete "keep\n" }
+file "a" changed { insert "keep\n" after "keep\n" replace "old" => "new" }"#,
     )
     .not_equal("unchanged lines");
     Tree {
         old: &[("a", "keep\n")],
         new: &[("a", "keep\n")],
-        intent: r#"file "a" changed hunks "-1 +0,0 -1,0 +1""#,
+        intent: r#"file "a" changed { delete "keep\n" insert "keep\n" at end }"#,
     }
     .not_equal("does not explain");
     Tree {
         old: &[("a", "first\nsecond\n")],
         new: &[("a", "second\nfirst\n")],
-        intent: r#"file "a" changed hunks "-1 +0,0 -2,0 +2""#,
+        intent: r#"file "a" changed { delete "first\n" insert "first\n" at end }"#,
     }
     .equal();
 }
@@ -116,11 +116,14 @@ file "a.toml" changed key "v.b""#;
 }
 
 #[test]
-fn the_partial_review_skips_rejected_ranges_and_keeps_accepted_edits() {
+fn the_partial_review_skips_rejected_anchors_and_keeps_accepted_edits() {
     let files = |val: &str| Files::from_texts(["a", "b"].map(|p| (p.to_owned(), val.to_owned())).into());
     let (old, new) = (files("before"), files("after"));
-    for rejected in [r#"file "a" changed hunks "-20 +20""#, r#"file "missing" changed hunks "-1 +1""#] {
-        let text = format!("{rejected}\nfile \"b\" changed hunks \"-1 +1\"");
+    for rejected in [
+        r#"file "a" changed { insert "X" before "absent" }"#,
+        r#"file "missing" changed "before" => "after""#,
+    ] {
+        let text = format!("{rejected}\nfile \"b\" changed \"before\" => \"after\"");
         let verdict = Mapping {
             old: &old,
             new: &new,
@@ -129,7 +132,10 @@ fn the_partial_review_skips_rejected_ranges_and_keeps_accepted_edits() {
         .check();
         assert!(!verdict.accepted());
         let (review, _) = verdict.part_review().unwrap();
-        assert!(!under(&review, 1).contains("before") && under(&review, 2).contains("after"), "{review}");
+        assert!(
+            !under(&review, 1).contains("-    1  before") && under(&review, 2).contains("+    1  after"),
+            "{review}"
+        );
     }
 }
 
@@ -142,7 +148,7 @@ fn changing_permissions_does_not_repeat_the_content_change() {
     let verdict = Mapping {
         old: &old,
         new: &new,
-        text: "file \"run.sh\" mode\nfile \"run.sh\" changed hunks \"-1 +1\"",
+        text: "file \"run.sh\" mode\nfile \"run.sh\" changed \"old\" => \"new\"",
     }
     .check();
     let review = verdict.review_with(ViewFold::default()).unwrap();

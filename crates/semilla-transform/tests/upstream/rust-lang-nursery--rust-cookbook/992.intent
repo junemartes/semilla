@@ -16,5 +16,8 @@ step "Demonstrate calling libc gethostname from Rust and converting an errno fai
 }
 
 step "Define links and badges for the external FFI bindings category and the libc crate used by the hostname example." {
-    file "src/links.md" changed hunks "-35,0 +36,2 -120,0 +123,2"
+    file "src/links.md" changed {
+        insert "[cat-external-ffi-bindings-badge]: https://img.shields.io/badge/external_ffi_bindings--x.svg?style=social\n[cat-external-ffi-bindings]: https://crates.io/categories/external-ffi-bindings\n" after "[cat-encoding]: https://crates.io/categories/encoding\n"
+        insert "[libc-badge]: https://img.shields.io/crates/v/libc.svg?label=libc\n[libc]: https://docs.rs/libc/\n" after "[leptos-router]: https://docs.rs/leptos_router/\n"
+    }
 }

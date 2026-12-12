@@ -6,14 +6,26 @@ step "Remove the standalone fuzz target, its dependencies, and the commands that
 }
 
 step "Remove the fuzz workspace and its libfuzzer-sys and derive_arbitrary dependencies. Declare edition 2024, Rust 1.100, license, author and repository metadata directly in the remaining crate." {
-    file "Cargo.lock" changed hunks "-40,3 +39,0 -131,2 +127,0 -332,11 +326,0 -443,9 +426,0 -542,10 +516,0 -569,10 +533,0"
-    file "Cargo.toml" changed hunks "-4,6 +4,6 -203,10 +202,0"
+    file "Cargo.lock" changed {
+        delete "dependencies = [\n \"derive_arbitrary\",\n]\n"
+        delete " \"jobserver\",\n \"libc\",\n"
+        delete "[[package]]\nname = \"derive_arbitrary\"\nversion = \"1.5.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac\"\ndependencies = [\n \"proc-macro2\",\n \"quote\",\n \"syn 3.0.10\",\n]\n\n"
+        delete "[[package]]\nname = \"fuzzer\"\nversion = \"0.0.0\"\ndependencies = [\n \"arbitrary\",\n \"libfuzzer-sys\",\n \"smallvec\",\n]\n\n"
+        delete "[[package]]\nname = \"jobserver\"\nversion = \"0.1.35\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3\"\ndependencies = [\n \"getrandom\",\n \"libc\",\n]\n\n"
+        delete "[[package]]\nname = \"libfuzzer-sys\"\nversion = \"0.4.13\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"a9fd2f41a1cba099f79a0b6b6c35656cf7c03351a7bae8ff0f28f25270f929d2\"\ndependencies = [\n \"arbitrary\",\n \"cc\",\n]\n\n"
+    }
+    file "Cargo.toml" changed {
+        replace "edition.workspace = true\nrust-version.workspace = true\nauthors.workspace = true\nlicense.workspace = true\nrepository.workspace = true\nhomepage.workspace = true\n" => "edition = \"2024\"\nrust-version = \"1.100\"\nauthors = [\"The Servo Project Developers\"]\nlicense = \"MIT\"\nrepository = \"https://github.com/smallvec/smallvec\"\nhomepage = \"https://smallvec.rs\"\n"
+        delete "\n[workspace]\npackage.edition = \"2024\"\npackage.authors = [\"The Servo Project Developers\"]\npackage.license = \"MIT\"\npackage.repository = \"https://github.com/smallvec/smallvec\"\npackage.homepage = \"https://smallvec.rs\"\npackage.rust-version = \"1.100\"\nresolver = \"3\"\nmembers = [\".\", \"fuzz\"]\n"
+    }
 }
 
 step "Install the nightly toolchain with rustup in the setup recipe." {
-    file "justfile" changed hunks "-6,0 +7"
+    file "justfile" changed {
+        insert "    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain nightly\n" after "setup:\n"
+    }
 }
 
 step "Run markdownlint over every top-level Markdown file alongside the GitHub README." {
-    file "justfile" changed hunks "-14 +15"
+    file "justfile" changed "    markdownlint --fix ./README.md .github/README.md\n" => "    markdownlint --fix ./*.md .github/README.md\n"
 }

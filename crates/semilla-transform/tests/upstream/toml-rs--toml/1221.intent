@@ -12,11 +12,54 @@ step "Update the toml-test dependency and remove the obsolete year-10000 datetim
 }
 
 step "Bump the conformance fixture and harness patch releases to toml-test-data 2.14.1 and toml-test-harness 1.14.1 for both parsers." {
-    file "Cargo.lock" changed hunks "-1002 +1002 -1004 +1004 -1011 +1011 -1013 +1013"
-    file "crates/toml/Cargo.toml" changed hunks "-66,2 +66,2"
-    file "crates/toml_edit/Cargo.toml" changed hunks "-55,2 +55,2"
+    file "Cargo.lock" changed {
+        replace "version = \"2.14.0\"\n" => "version = \"2.14.1\"\n" after "name = \"toml-test-data\"\n"
+        replace "checksum = \"1f79c7a78ccd6dc3ef5c50d525629d61cdafcfc7e84b14ea151c86938b8a56ec\"\n" => "checksum = \"bbbacd1924ba3c1482979744814c4d1499af9c0dda3c98a5daa17382cfe7d12e\"\n"
+        replace "version = \"1.14.0\"\n" => "version = \"1.14.1\"\n"
+        replace "checksum = \"3e6ab3719f2be944c9b729aa15855a7c69f210901bfc2b3304663f24db507d16\"\n" => "checksum = \"4e7cab3ec24fa74e8e65688f22ceb3950beed839e59c631146a8053fb0d33ab2\"\n"
+    }
+    file "crates/toml/Cargo.toml" changed "toml-test-harness = { version = \"1.14.0\", features = [\"snapshot\"] }\ntoml-test-data = \"2.14.0\"\n" => "toml-test-harness = { version = \"1.14.1\", features = [\"snapshot\"] }\ntoml-test-data = \"2.14.1\"\n"
+    file "crates/toml_edit/Cargo.toml" changed "toml-test-harness = { version = \"1.14.0\", features = [\"snapshot\"] }\ntoml-test-data = \"2.14.0\"\n" => "toml-test-harness = { version = \"1.14.1\", features = [\"snapshot\"] }\ntoml-test-data = \"2.14.1\"\n"
 }
 
 step "Refresh other resolved packages including crossbeam, indexmap and regex-automata, and simplify windows-sys dependency edges when removing a distinct version." {
-    file "Cargo.lock" changed hunks "-7 +7 -9 +9 -74 +74 -85 +85 -129 +129 -131 +131 -204 +204 -206 +206 -214 +214 -216 +216 -223 +223 -225 +225 -281 +281 -432 +432 -434 +434 -583 +583 -585 +585 -734 +734 -736 +736 -765 +765 -840 +840 -849 +849 -880 +880 -882 +882 -922 +922 -924 +924 -941 +941 -951 +951 -971 +971 -1051 +1051 -1181 +1181 -1194 +1194 -1204 +1204 -1222,9 +1221,0 -1339 +1330 -1370 +1361 -1389 +1380"
+    file "Cargo.lock" changed {
+        replace "version = \"1.1.4\"\n" => "version = \"1.1.5\"\n" after "name = \"aho-corasick\"\n"
+        replace "checksum = \"ddd31a130427c27518df266943a5308ed92d4b226cc639f5a8f1002816174301\"\n" => "checksum = \"c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba\"\n"
+        replace " \"windows-sys 0.61.2\",\n" => " \"windows-sys\",\n" after "checksum = \"40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc\"\ndependencies = [\n"
+        replace " \"windows-sys 0.61.2\",\n" => " \"windows-sys\",\n" after " \"once_cell_polyfill\",\n"
+        replace "version = \"1.13.0\"\n" => "version = \"1.13.1\"\n"
+        replace "checksum = \"1f7dc094d718f2e1c1559ad110e27eeaae14a5465d3d56dd6dbd793079fbd530\"\n" => "checksum = \"6bb31b46c14244e20ee9984b11bf5c992b91fb6939fea616e3512c8baecdbe5f\"\n"
+        replace "version = \"0.8.7\"\n" => "version = \"0.8.8\"\n"
+        replace "checksum = \"5181e0de7b61eb03a81e347d6dd8797bae9da5146707b51077e2d71a54ec0ceb\"\n" => "checksum = \"622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a\"\n"
+        replace "version = \"0.9.20\"\n" => "version = \"0.9.21\"\n"
+        replace "checksum = \"2d6914041f254d6e9176c01941b21115dcfb7089e55135a35411081bd106ef3f\"\n" => "checksum = \"dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d\"\n"
+        replace "version = \"0.8.22\"\n" => "version = \"0.8.23\"\n"
+        replace "checksum = \"61803da095bee82a81bb1a452ecc25d3b2f1416d1897eb86430c6159ef717c17\"\n" => "checksum = \"a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6\"\n"
+        replace " \"windows-sys 0.61.2\",\n" => " \"windows-sys\",\n" after " \"libc\",\n"
+        replace "version = \"2.14.0\"\n" => "version = \"2.14.2\"\n" after "name = \"indexmap\"\n"
+        replace "checksum = \"d466e9454f08e4a911e14806c24e16fba1b4c121d1ea474396f396069cf949d9\"\n" => "checksum = \"cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855\"\n"
+        replace "version = \"0.4.33\"\n" => "version = \"0.4.34\"\n"
+        replace "checksum = \"0ceec5bc11778974d1bcb055b18002eba7f4b3518b6a0081b3af5f21666da9ad\"\n" => "checksum = \"f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6\"\n"
+        replace "version = \"0.4.16\"\n" => "version = \"0.4.18\"\n"
+        replace "checksum = \"8fcfdb36bda0c880c5931cdc7a2bcdc8ba4556847b9d912bca70bc94708711ad\"\n" => "checksum = \"ad8553b9b26413251cbf30e620595c7a41b3887f03da04579c0e6b0d6a06b4b2\"\n"
+        replace " \"windows-sys 0.61.2\",\n" => " \"windows-sys\",\n" after " \"linux-raw-sys\",\n"
+        replace " \"syn 3.0.3\",\n" => " \"syn 3.0.5\",\n"
+        replace " \"indexmap 2.14.0\",\n" => " \"indexmap 2.14.2\",\n" before " \"itoa\",\n"
+        replace "version = \"3.1.1\"\n" => "version = \"3.2.0\"\n"
+        replace "checksum = \"e6505efef05804732ed8a3f2d4f279429eb485bd69d5b0cc6b19cc02005cda16\"\n" => "checksum = \"4f66ca1f7aca2474dc10c942eb22feffc897735f54cd1db90138c2fddb490987\"\n"
+        replace "version = \"3.0.3\"\n" => "version = \"3.0.5\"\n"
+        replace "checksum = \"53e9bae58849f64dfa4f5d5ae372c8341f7305f82a3868709269343628b659a3\"\n" => "checksum = \"12df2e0110f65b775f769bb17ef989067a1d931b2eb822bd4346631eeada89f9\"\n"
+        replace " \"windows-sys 0.61.2\",\n" => " \"windows-sys\",\n" after " \"rustix\",\n"
+        replace " \"windows-sys 0.60.2\",\n" => " \"windows-sys\",\n"
+        replace " \"indexmap 2.14.0\",\n" => " \"indexmap 2.14.2\",\n" before " \"itertools\",\n"
+        replace " \"indexmap 2.14.0\",\n" => " \"indexmap 2.14.2\",\n" after " \"anstyle\",\n"
+        replace " \"indexmap 2.14.0\",\n" => " \"indexmap 2.14.2\",\n" after " \"anyhow\",\n"
+        replace " \"indexmap 2.14.0\",\n" => " \"indexmap 2.14.2\",\n" before " \"semver\",\n"
+        replace " \"windows-sys 0.61.2\",\n" => " \"windows-sys\",\n" after "checksum = \"c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22\"\ndependencies = [\n"
+        delete "[[package]]\nname = \"windows-sys\"\nversion = \"0.61.2\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc\"\ndependencies = [\n \"windows-link\",\n]\n\n"
+        replace " \"indexmap 2.14.0\",\n" => " \"indexmap 2.14.2\",\n" after " \"heck\",\n"
+        replace " \"indexmap 2.14.0\",\n" => " \"indexmap 2.14.2\",\n" after " \"bitflags\",\n"
+        replace " \"indexmap 2.14.0\",\n" => " \"indexmap 2.14.2\",\n" after " \"id-arena\",\n"
+    }
 }

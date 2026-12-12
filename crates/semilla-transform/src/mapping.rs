@@ -554,7 +554,7 @@ impl Verdict<'_> {
             let notes = match &self.checked.pairs {
                 Some(pairs) if self.checked.accepted => {
                     let notes = Notes::of(pairs, (&self.checked.entries, self.mapping.text));
-                    notes.with_kept(notes.all(), (&self.checked.kept, false))
+                    notes.with_kept(notes.all((self.mapping.old, self.mapping.new)), (&self.checked.kept, false))
                 }
                 _ => Vec::new(),
             };

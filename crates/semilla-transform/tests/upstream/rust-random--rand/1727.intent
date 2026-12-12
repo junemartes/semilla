@@ -10,13 +10,25 @@ pub(crate) use chacha20::ChaCha12Core as Core; }
 }
 
 step "Select chacha20 0.10.0-rc.10 with the rng feature for both rand and its benchmarks and refresh the registry checksums in both lockfiles." {
-    file "Cargo.lock" changed hunks "-25 +25 -27 +27"
+    file "Cargo.lock" changed {
+        replace "version = \"0.10.0-rc.9\"\n" => "version = \"0.10.0-rc.10\"\n"
+        replace "checksum = \"c81d916c6ae06736ec667b51f95ee5ff660a75f4ea6ce1bd932c942365c0ea43\"\n" => "checksum = \"c536927023d1c432e6e23a25ef45f6756094eac2ab460db5fb17a772acdfd312\"\n"
+    }
     file "Cargo.toml" changed key "dependencies.chacha20.version"
-    file "benches/Cargo.lock" changed hunks "-75 +75 -77 +77"
+    file "benches/Cargo.lock" changed {
+        replace "version = \"0.10.0-rc.9\"\n" => "version = \"0.10.0-rc.10\"\n"
+        replace "checksum = \"c81d916c6ae06736ec667b51f95ee5ff660a75f4ea6ce1bd932c942365c0ea43\"\n" => "checksum = \"c536927023d1c432e6e23a25ef45f6756094eac2ab460db5fb17a772acdfd312\"\n"
+    }
     file "benches/Cargo.toml" changed key "dev-dependencies.chacha20.version"
 }
 
 step "Resolve rand_core to the final 0.10.0 release in place of its release candidate." {
-    file "Cargo.lock" changed hunks "-253 +253 -255 +255"
-    file "benches/Cargo.lock" changed hunks "-464 +464 -466 +466"
+    file "Cargo.lock" changed {
+        replace "version = \"0.10.0-rc-6\"\n" => "version = \"0.10.0\"\n"
+        replace "checksum = \"70765ff7112b0fb2d272d24d9a2f907fc206211304328fe58b2db15a5649ef28\"\n" => "checksum = \"0c8d0fd677905edcbeedbf2edb6494d676f0e98d54d5cf9bda0b061cb8fb8aba\"\n"
+    }
+    file "benches/Cargo.lock" changed {
+        replace "version = \"0.10.0-rc-6\"\n" => "version = \"0.10.0\"\n"
+        replace "checksum = \"70765ff7112b0fb2d272d24d9a2f907fc206211304328fe58b2db15a5649ef28\"\n" => "checksum = \"0c8d0fd677905edcbeedbf2edb6494d676f0e98d54d5cf9bda0b061cb8fb8aba\"\n"
+    }
 }

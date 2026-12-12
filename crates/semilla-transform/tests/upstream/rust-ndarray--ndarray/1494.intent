@@ -12,6 +12,11 @@ where A: LinalgScalar }
 }
 
 step "Add an accelerate feature to the BLAS test crate, enable blas-src's Accelerate backend and record accelerate-src in the locked dependency graph." {
-    file "Cargo.lock" changed hunks "-4,0 +5,6 -68,0 +75"
-    file "crates/blas-tests/Cargo.toml" changed hunks "-36,0 +37"
+    file "Cargo.lock" changed {
+        insert "[[package]]\nname = \"accelerate-src\"\nversion = \"0.3.2\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"415ed64958754dbe991900f3940677e6a7eefb4d7367afd70d642677b0c7d19d\"\n\n" after "version = 3\n\n"
+        insert " \"accelerate-src\",\n" before " \"blis-src\",\n \"netlib-src\",\n"
+    }
+    file "crates/blas-tests/Cargo.toml" changed {
+        insert "accelerate = [\"blas-src\", \"blas-src/accelerate\"]\n" at end
+    }
 }

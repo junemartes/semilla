@@ -1,65 +1,169 @@
-step "Require elliptic-curve 0.14.3 and Rust 1.87 across the curve workspace, aligning lockfile resolution, CI toolchains and published compiler requirements." {
-    file ".github/workflows/hash2curve.yml" changed "          - 1.85.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.87.0 # MSRV\n"
-    file ".github/workflows/primefield.yml" changed "          - 1.85.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.87.0 # MSRV\n"
-    file ".github/workflows/wnaf.yml" changed "          - 1.85.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.87.0 # MSRV\n"
+step "Advertise the Rust 1.87 minimum in the workspace and crate README badges." {
     file "README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
     file "bignp256/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
     file "bp256/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
     file "bp384/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
-    file "ed448-goldilocks/Cargo.toml" changed "rust-version = \"1.85\"\nreadme = \"README.md\"\ndescription = \"\"\"A pure-Rust implementation of Ed448 and Curve448 and Decaf.\nThis crate also includes signing and verifying of Ed448 signatures.\n\"\"\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.1\", features = [\"arithmetic\", \"pkcs8\"] }\n" => "rust-version = \"1.87\"\nreadme = \"README.md\"\ndescription = \"\"\"A pure-Rust implementation of Ed448 and Curve448 and Decaf.\nThis crate also includes signing and verifying of Ed448 signatures.\n\"\"\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.3\", features = [\"arithmetic\", \"pkcs8\"] }\n"
     file "ed448-goldilocks/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
-    file "hash2curve/Cargo.toml" changed "rust-version = \"1.85\"\n\n[dependencies]\ndigest = { version = \"0.11\" }\nelliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"arithmetic\"] }\n" => "rust-version = \"1.87\"\n\n[dependencies]\ndigest = { version = \"0.11\" }\nelliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"arithmetic\"] }\n"
-    file "k256/Cargo.toml" changed "rust-version = \"1.85\"\n\n[dependencies]\ncpubits = \"0.1\"\nelliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"sec1\"] }\n" => "rust-version = \"1.87\"\n\n[dependencies]\ncpubits = \"0.1\"\nelliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"sec1\"] }\n"
     file "k256/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
-    file "p192/Cargo.toml" changed "rust-version = \"1.85\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"sec1\"] }\n" => "rust-version = \"1.87\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"sec1\"] }\n"
     file "p192/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
-    file "p224/Cargo.toml" changed "rust-version = \"1.85\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"sec1\"] }\n" => "rust-version = \"1.87\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"sec1\"] }\n"
     file "p224/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
-    file "p256/Cargo.toml" changed "rust-version = \"1.85\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"sec1\"] }\n" => "rust-version = \"1.87\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"sec1\"] }\n"
     file "p256/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
-    file "p384/Cargo.toml" changed "rust-version = \"1.85\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"sec1\"] }\n" => "rust-version = \"1.87\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"sec1\"] }\n"
     file "p384/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
-    file "p521/Cargo.toml" changed "rust-version = \"1.85\"\n\n[dependencies]\nbase16ct = \"1\"\nelliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"sec1\"] }\n" => "rust-version = \"1.87\"\n\n[dependencies]\nbase16ct = \"1\"\nelliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"sec1\"] }\n"
     file "p521/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
-    file "primefield/Cargo.toml" changed "rust-version = \"1.85\"\n" => "rust-version = \"1.87\"\n"
     file "primefield/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
-    file "primeorder/Cargo.toml" changed "rust-version = \"1.85\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"arithmetic\", \"sec1\"] }\n" => "rust-version = \"1.87\"\n\n[dependencies]\nelliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"arithmetic\", \"sec1\"] }\n"
     file "primeorder/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
     file "sm2/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
     file "wnaf/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
-    file "x448/Cargo.toml" changed "rust-version = \"1.85\"\n" => "rust-version = \"1.87\"\n"
     file "x448/README.md" changed "[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg\n" => "[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg\n"
 }
 
-step "Run the curve and arithmetic CI jobs on Rust 1.87.0 in place of 1.85.0, including native and cross-compiled minimum-version configurations." {
-    file ".github/workflows/bignp256.yml" changed hunks "-35 +35 -43 +43 -66 +66 -74 +74 -104 +104 -110 +110 -116 +116"
-    file ".github/workflows/bp256.yml" changed hunks "-35 +35 -43 +43 -69 +69"
-    file ".github/workflows/bp384.yml" changed hunks "-35 +35 -43 +43 -69 +69"
-    file ".github/workflows/ed448-goldilocks.yml" changed hunks "-33 +33 -56 +56 -72 +72 -80 +80 -107 +107 -113 +113 -119 +119"
-    file ".github/workflows/k256.yml" changed hunks "-33 +33 -63 +63 -79 +79 -87 +87 -115 +115 -121 +121 -127 +127"
-    file ".github/workflows/p192.yml" changed hunks "-34 +34 -59 +59 -67 +67"
-    file ".github/workflows/p224.yml" changed hunks "-34 +34 -61 +61 -69 +69"
-    file ".github/workflows/p256.yml" changed hunks "-36 +36 -64 +64 -80 +80 -88 +88 -114 +114 -120 +120 -126 +126"
-    file ".github/workflows/p384.yml" changed hunks "-37 +37 -45 +45 -76 +76 -84 +84 -113 +113 -119 +119 -125 +125"
-    file ".github/workflows/p521.yml" changed hunks "-36 +36 -70 +70 -78 +78"
-    file ".github/workflows/primeorder.yml" changed hunks "-32 +32 -52 +52"
-    file ".github/workflows/sm2.yml" changed hunks "-35 +35 -43 +43 -67 +67 -75 +75"
-    file ".github/workflows/x448.yml" changed hunks "-28 +28 -48 +48 -56 +56 -79 +79 -85 +85 -91 +91"
+step "Use Rust 1.87.0 for the native and cross-compiled minimum-version CI jobs across the workspace." {
+    file ".github/workflows/hash2curve.yml" changed "          - 1.85.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.87.0 # MSRV\n"
+    file ".github/workflows/primefield.yml" changed "          - 1.85.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.87.0 # MSRV\n"
+    file ".github/workflows/wnaf.yml" changed "          - 1.85.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n          - stable\n        target:\n          - thumbv7em-none-eabi\n          - wasm32-unknown-unknown\n    steps:\n      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          targets: ${{ matrix.target }}\n      - run: cargo build --target ${{ matrix.target }} --release\n\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n          - 1.87.0 # MSRV\n"
+    file ".github/workflows/bignp256.yml" changed {
+        replace "          toolchain: 1.85.0 # MSRV\n" => "          toolchain: 1.87.0 # MSRV\n"
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" before "            deps: gcc-multilib\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" after "          - target: x86_64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: armv7-unknown-linux-gnueabihf\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: aarch64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: powerpc-unknown-linux-gnu\n"
+    }
+    file ".github/workflows/bp256.yml" changed {
+        replace "          toolchain: 1.85.0 # MSRV\n" => "          toolchain: 1.87.0 # MSRV\n"
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" before "          - stable\n        target:\n"
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" before "          - stable\n    steps:\n"
+    }
+    file ".github/workflows/bp384.yml" changed {
+        replace "          toolchain: 1.85.0 # MSRV\n" => "          toolchain: 1.87.0 # MSRV\n"
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" before "          - stable\n        target:\n"
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" before "          - stable\n    steps:\n"
+    }
+    file ".github/workflows/ed448-goldilocks.yml" changed {
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" before "          - stable\n        target:\n"
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" before "          - stable\n    steps:\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" before "            deps: gcc-multilib\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" after "          - target: x86_64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: armv7-unknown-linux-gnueabihf\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: aarch64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: powerpc-unknown-linux-gnu\n"
+    }
+    file ".github/workflows/k256.yml" changed {
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" after "  build:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n"
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" after "  benches:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" before "            deps: gcc-multilib\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" after "          - target: x86_64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: armv7-unknown-linux-gnueabihf\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: aarch64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: powerpc-unknown-linux-gnu\n"
+    }
+    file ".github/workflows/p192.yml" changed {
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" before "            deps: gcc-multilib\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" after "          - target: x86_64-unknown-linux-gnu\n"
+    }
+    file ".github/workflows/p224.yml" changed {
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" before "            deps: gcc-multilib\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" after "          - target: x86_64-unknown-linux-gnu\n"
+    }
+    file ".github/workflows/p256.yml" changed {
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" after "  build:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n"
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" after "  benches:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rust:\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" before "            deps: gcc-multilib\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" after "          - target: x86_64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: armv7-unknown-linux-gnueabihf\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: aarch64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: powerpc-unknown-linux-gnu\n"
+    }
+    file ".github/workflows/p384.yml" changed {
+        replace "          toolchain: 1.85.0 # MSRV\n" => "          toolchain: 1.87.0 # MSRV\n"
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" before "            deps: gcc-multilib\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" after "          - target: x86_64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: armv7-unknown-linux-gnueabihf\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: aarch64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: powerpc-unknown-linux-gnu\n"
+    }
+    file ".github/workflows/p521.yml" changed {
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" before "            deps: gcc-multilib\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" after "          - target: x86_64-unknown-linux-gnu\n"
+    }
+    file ".github/workflows/primeorder.yml" changed {
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" before "          - stable\n        target:\n"
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n" before "          - stable\n    steps:\n"
+    }
+    file ".github/workflows/sm2.yml" changed {
+        replace "          toolchain: 1.85.0 # MSRV\n" => "          toolchain: 1.87.0 # MSRV\n"
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" before "            deps: gcc-multilib\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" after "          - target: x86_64-unknown-linux-gnu\n"
+    }
+    file ".github/workflows/x448.yml" changed {
+        replace "          - 1.85.0 # MSRV\n" => "          - 1.87.0 # MSRV\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" before "            deps: gcc-multilib\n"
+        replace "            rust: 1.85.0 # MSRV\n" => "            rust: 1.87.0 # MSRV\n" after "          - target: x86_64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: armv7-unknown-linux-gnueabihf\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: aarch64-unknown-linux-gnu\n"
+        replace "            rust: 1.85.0 # MSRV (cross)\n" => "            rust: 1.87.0 # MSRV (cross)\n" after "          - target: powerpc-unknown-linux-gnu\n"
+    }
 }
 
-step "Raise the published compiler minimum to 1.87 in the bignp256, Brainpool, SM2 and wnaf manifests." {
-    file "bignp256/Cargo.toml" changed hunks "-17 +17"
-    file "bp256/Cargo.toml" changed hunks "-14 +14"
-    file "bp384/Cargo.toml" changed hunks "-14 +14"
-    file "sm2/Cargo.toml" changed hunks "-18 +18"
-    file "wnaf/Cargo.toml" changed hunks "-20 +20"
+step "Raise the compiler minimum from Rust 1.85 to 1.87 in all sixteen package manifests." {
+    file "ed448-goldilocks/Cargo.toml" changed "rust-version = \"1.85\"" => "rust-version = \"1.87\""
+    file "hash2curve/Cargo.toml" changed "rust-version = \"1.85\"" => "rust-version = \"1.87\""
+    file "k256/Cargo.toml" changed "rust-version = \"1.85\"" => "rust-version = \"1.87\""
+    file "p192/Cargo.toml" changed "rust-version = \"1.85\"" => "rust-version = \"1.87\""
+    file "p224/Cargo.toml" changed "rust-version = \"1.85\"" => "rust-version = \"1.87\""
+    file "p256/Cargo.toml" changed "rust-version = \"1.85\"" => "rust-version = \"1.87\""
+    file "p384/Cargo.toml" changed "rust-version = \"1.85\"" => "rust-version = \"1.87\""
+    file "p521/Cargo.toml" changed "rust-version = \"1.85\"" => "rust-version = \"1.87\""
+    file "primeorder/Cargo.toml" changed "rust-version = \"1.85\"" => "rust-version = \"1.87\""
+    file "primefield/Cargo.toml" changed "rust-version = \"1.85\"\n" => "rust-version = \"1.87\"\n"
+    file "x448/Cargo.toml" changed "rust-version = \"1.85\"\n" => "rust-version = \"1.87\"\n"
+    file "bignp256/Cargo.toml" changed "rust-version = \"1.85\"\n" => "rust-version = \"1.87\"\n"
+    file "bp256/Cargo.toml" changed "rust-version = \"1.85\"\n" => "rust-version = \"1.87\"\n"
+    file "bp384/Cargo.toml" changed "rust-version = \"1.85\"\n" => "rust-version = \"1.87\"\n"
+    file "sm2/Cargo.toml" changed "rust-version = \"1.85\"\n" => "rust-version = \"1.87\"\n"
+    file "wnaf/Cargo.toml" changed "rust-version = \"1.85\"\n" => "rust-version = \"1.87\"\n"
 }
 
 step "Select elliptic-curve 0.14.3 for ordinary and development builds, advance the wnaf package to 0.14.3, and resolve crypto-bigint 0.7.8 and ctutils 0.4.5 in the lockfile." {
-    file "Cargo.lock" changed hunks "-369 +369 -371 +371 -396 +396 -398 +398 -486 +486 -488 +488 -1545 +1545"
-    file "bignp256/Cargo.toml" changed hunks "-20 +20 -41 +41"
-    file "bp256/Cargo.toml" changed hunks "-17 +17 -27 +27"
-    file "bp384/Cargo.toml" changed hunks "-17 +17 -27 +27"
-    file "sm2/Cargo.toml" changed hunks "-21 +21 -38 +38"
-    file "wnaf/Cargo.toml" changed hunks "-3 +3"
+    file "ed448-goldilocks/Cargo.toml" changed "elliptic-curve = { version = \"0.14.1\"" => "elliptic-curve = { version = \"0.14.3\""
+    file "hash2curve/Cargo.toml" changed "elliptic-curve = { version = \"0.14.1\"" => "elliptic-curve = { version = \"0.14.3\""
+    file "k256/Cargo.toml" changed "elliptic-curve = { version = \"0.14.1\"" => "elliptic-curve = { version = \"0.14.3\""
+    file "p192/Cargo.toml" changed "elliptic-curve = { version = \"0.14.1\"" => "elliptic-curve = { version = \"0.14.3\""
+    file "p224/Cargo.toml" changed "elliptic-curve = { version = \"0.14.1\"" => "elliptic-curve = { version = \"0.14.3\""
+    file "p256/Cargo.toml" changed "elliptic-curve = { version = \"0.14.1\"" => "elliptic-curve = { version = \"0.14.3\""
+    file "p384/Cargo.toml" changed "elliptic-curve = { version = \"0.14.1\"" => "elliptic-curve = { version = \"0.14.3\""
+    file "p521/Cargo.toml" changed "elliptic-curve = { version = \"0.14.1\"" => "elliptic-curve = { version = \"0.14.3\""
+    file "primeorder/Cargo.toml" changed "elliptic-curve = { version = \"0.14.1\"" => "elliptic-curve = { version = \"0.14.3\""
+    file "Cargo.lock" changed {
+        replace "version = \"0.7.5\"\n" => "version = \"0.7.8\"\n"
+        replace "checksum = \"1a52aa3fcda4e6302a9f48734f234d35d4721b96f8fe07d073f07ce9df4f0271\"\n" => "checksum = \"d726facc8b27e604391b232b970cdc19b5468c69f08b466b9734c759216c7415\"\n"
+        replace "version = \"0.4.2\"\n" => "version = \"0.4.5\"\n"
+        replace "checksum = \"7d5515a3834141de9eafb9717ad39eea8247b5674e6066c404e8c4b365d2a29e\"\n" => "checksum = \"38d28fb6aa7dd680b3ffd1a3e64e115c177bdba63c0ae7f9cd48129ff05c4fa0\"\n"
+        replace "version = \"0.14.1\"\n" => "version = \"0.14.3\"\n" after "name = \"elliptic-curve\"\n"
+        replace "checksum = \"9d65aa39b3a5c1c9c1b745c9a019234bb7a21b77abcb4f4d266d706e2d577d65\"\n" => "checksum = \"900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c\"\n"
+        replace "version = \"0.14.1\"\n" => "version = \"0.14.3\"\n" after "name = \"wnaf\"\n"
+    }
+    file "bignp256/Cargo.toml" changed {
+        replace "elliptic-curve = { version = \"0.14.1\", features = [\"sec1\"] }\n" => "elliptic-curve = { version = \"0.14.3\", features = [\"sec1\"] }\n"
+        replace "elliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"dev\"] }\n" => "elliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"dev\"] }\n"
+    }
+    file "bp256/Cargo.toml" changed {
+        replace "elliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"sec1\"] }\n" => "elliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"sec1\"] }\n"
+        replace "elliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"dev\"] }\n" => "elliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"dev\"] }\n"
+    }
+    file "bp384/Cargo.toml" changed {
+        replace "elliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"sec1\"] }\n" => "elliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"sec1\"] }\n"
+        replace "elliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"dev\"] }\n" => "elliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"dev\"] }\n"
+    }
+    file "sm2/Cargo.toml" changed {
+        replace "elliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"sec1\"] }\n" => "elliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"sec1\"] }\n"
+        replace "elliptic-curve = { version = \"0.14.1\", default-features = false, features = [\"dev\"] }\n" => "elliptic-curve = { version = \"0.14.3\", default-features = false, features = [\"dev\"] }\n"
+    }
+    file "wnaf/Cargo.toml" changed "version = \"0.14.1\"\n" => "version = \"0.14.3\"\n"
 }

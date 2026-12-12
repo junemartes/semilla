@@ -4,10 +4,16 @@ step "Shuffle the 15-puzzle until its permutation is even, prompt for an availab
 }
 
 step "Register the 15-puzzle-game workspace member and lock its dependency on rand 0.3.15." {
-    file "Cargo.lock" changed hunks "-15,0 +16,7"
-    file "Cargo.toml" changed hunks "-93,0 +95,3"
+    file "Cargo.lock" changed {
+        insert "[[package]]\nname = \"15-puzzle-game\"\nversion = \"0.1.0\"\ndependencies = [\n \"rand 0.3.15 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n" before "[[package]]\nname = \"2048\"\n"
+    }
+    file "Cargo.toml" changed {
+        insert "    # http://rosettacode.org/wiki/15_Puzzle_Game\n    \"tasks/15-puzzle-game\",\n\n" before "    # http://rosettacode.org/wiki/2048\n"
+    }
 }
 
 step "Credit Kunal Tyagi in the project author list." {
-    file "Cargo.toml" changed hunks "-71,0 +72"
+    file "Cargo.toml" changed {
+        insert "    \"Kunal Tyagi, https://github.com/kunaltyagi\",\n" after "    \"Stefan Müller, https://github.com/zzeroo\",\n"
+    }
 }

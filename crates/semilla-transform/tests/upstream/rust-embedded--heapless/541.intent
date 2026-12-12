@@ -12,9 +12,15 @@ step "Add fallible conversions between fixed-capacity and allocated vectors behi
 }
 
 step "Expose alloc as a Cargo feature for Vec interoperability and include it in the manifest feature list." {
-    file "Cargo.toml" changed hunks "-43,0 +44,3 -69,0 +73"
+    file "Cargo.toml" changed {
+        insert "# Implement some alloc Vec interoperability\nalloc = []\n\n" before "nightly = []\n"
+        insert "  \"alloc\",\n" after "  \"portable-atomic-critical-section\",\n"
+    }
 }
 
 step "Enable alloc in the cross-target feature check and rustdoc invocations." {
-    file ".github/workflows/build.yml" changed hunks "-168 +168 -211 +211"
+    file ".github/workflows/build.yml" changed {
+        replace "          cargo check --target=${{ matrix.target }} --features=\"ufmt serde defmt mpmc_large\"\n" => "          cargo check --target=${{ matrix.target }} --features=\"ufmt serde defmt mpmc_large alloc\"\n"
+        replace "        run: cargo rustdoc --target=${{ matrix.target }} --features=\"ufmt serde defmt mpmc_large portable-atomic-critical-section\"\n" => "        run: cargo rustdoc --target=${{ matrix.target }} --features=\"ufmt serde defmt mpmc_large portable-atomic-critical-section alloc\"\n"
+    }
 }

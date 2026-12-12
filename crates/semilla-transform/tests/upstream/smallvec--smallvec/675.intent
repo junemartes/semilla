@@ -3,10 +3,24 @@ step "Measure instruction counts for SmallVec operations on inline and spilled s
 }
 
 step "Register a harness-free callgrind benchmark, add iai-callgrind 0.14 as a dev dependency and lock the runner, macros and serialization dependencies. Keep symbols and debug information in its dedicated profile for instruction attribution." {
-    file "Cargo.lock" changed hunks "-55,0 +56,9 -295,0 +305,21 -396,0 +427,36 -544,0 +611,22 -617,0 +706,9 -632,0 +730,6 -707,0 +811"
-    file "Cargo.toml" changed hunks "-20,0 +21,10 -43,0 +54 -77,0 +89,5"
+    file "Cargo.lock" changed {
+        insert "[[package]]\nname = \"bincode\"\nversion = \"1.3.3\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"b1f45e9417d87227c7a56d22e471c6206462cba514c7590c09aff4cf6d1ddcad\"\ndependencies = [\n \"serde\",\n]\n\n" before "[[package]]\nname = \"bitflags\"\n"
+        insert "[[package]]\nname = \"derive_more\"\nversion = \"2.1.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"d751e9e49156b02b44f9c1815bcb94b984cdcc4396ecc32521c739452808b134\"\ndependencies = [\n \"derive_more-impl\",\n]\n\n[[package]]\nname = \"derive_more-impl\"\nversion = \"2.1.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"799a97264921d8623a957f6c3b9011f3b5492f557bbb7a5a19b7fa6d06ba8dcb\"\ndependencies = [\n \"proc-macro2\",\n \"quote\",\n \"rustc_version\",\n \"syn 2.0.119\",\n]\n\n" before "[[package]]\nname = \"either\"\n"
+        insert "[[package]]\nname = \"iai-callgrind\"\nversion = \"0.14.2\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"1c9e864ad001cbbf35a64f7b574998823b8622bb483a25246fa1b0e2b3888686\"\ndependencies = [\n \"bincode\",\n \"derive_more\",\n \"iai-callgrind-macros\",\n \"iai-callgrind-runner\",\n]\n\n[[package]]\nname = \"iai-callgrind-macros\"\nversion = \"0.5.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"c9cee6c3bc32b63ff40e5e56190b1276d2bd0e0b319aa6f998864c27865d3b4e\"\ndependencies = [\n \"derive_more\",\n \"proc-macro-error2\",\n \"proc-macro2\",\n \"quote\",\n \"serde\",\n \"serde_json\",\n \"syn 2.0.119\",\n]\n\n[[package]]\nname = \"iai-callgrind-runner\"\nversion = \"0.14.2\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"a82491521e6505b06a824274712a1307904e7cdfdf047735f7dfdb28b5f7a337\"\ndependencies = [\n \"serde\",\n]\n\n" before "[[package]]\nname = \"indexmap\"\n"
+        insert "[[package]]\nname = \"proc-macro-error-attr2\"\nversion = \"2.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"96de42df36bb9bba5542fe9f1a054b8cc87e172759a1868aa05c1f3acc89dfc5\"\ndependencies = [\n \"proc-macro2\",\n \"quote\",\n]\n\n[[package]]\nname = \"proc-macro-error2\"\nversion = \"2.0.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"11ec05c52be0a07b08061f7dd003e7d7092e0472bc731b4af7bb1ef876109802\"\ndependencies = [\n \"proc-macro-error-attr2\",\n \"proc-macro2\",\n \"quote\",\n \"syn 2.0.119\",\n]\n\n" before "[[package]]\nname = \"proc-macro2\"\n"
+        insert "[[package]]\nname = \"rustc_version\"\nversion = \"0.4.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92\"\ndependencies = [\n \"semver\",\n]\n\n" before "[[package]]\nname = \"rustversion\"\n"
+        insert "[[package]]\nname = \"semver\"\nversion = \"1.0.28\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd\"\n\n" before "[[package]]\nname = \"serde\"\n"
+        insert " \"iai-callgrind\",\n" after " \"encase\",\n"
+    }
+    file "Cargo.toml" changed {
+        insert "# Dedicated profile for the iai-callgrind benchmarks. Callgrind needs the\n# function symbols in the binary to attribute event counts, so we disable\n# stripping (and keep debug info for line-level detail). Without symbols the\n# runner collects zero events for every benchmark. LTO is left on (inherited)\n# since it does not affect collection and keeps the run representative.\n[profile.callgrind]\ninherits = \"bench\"\ndebug = 1\nstrip = false\n\n" before "[features]\n"
+        insert "iai-callgrind = \"0.14\"\n" after "criterion = \"0.8\"\n"
+        insert "[[bench]]\nname = \"callgrind\"\npath = \"benches/callgrind.rs\"\nharness = false\n\n" before "[package.metadata.docs.rs]\n"
+    }
 }
 
 step "Install Valgrind and run the callgrind benchmarks on nightly Linux in the CI workflow." {
-    file ".github/workflows/checks.yml" changed hunks "-19,0 +20,17"
+    file ".github/workflows/checks.yml" changed {
+        insert "  callgrind:\n    name: Callgrind\n    runs-on: ubuntu-latest\n    steps:\n      - name: checkout\n        uses: actions/checkout@v7\n      - name: install\n        uses: dtolnay/rust-toolchain@nightly\n      - name: default features\n        run: |\n          sudo apt-get update -y\n          sudo apt-get install -y valgrind\n          version=$(cargo metadata --format-version=1 | jq -r '.packages[] | select(.name == \"iai-callgrind\").version')\n          cargo install iai-callgrind-runner --version \"$version\"\n          cargo bench --bench callgrind --profile callgrind\n      - name: all features\n        run: cargo bench --bench callgrind --profile callgrind --all-features\n" before "  practices:\n"
+    }
 }

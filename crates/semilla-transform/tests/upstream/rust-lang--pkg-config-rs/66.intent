@@ -3,5 +3,8 @@ step "State Rust 1.13 as the minimum compiler version and add it to the CI matri
 }
 
 step "Show Rust 1.13+ in a badge and state the minimum compiler version in the README." {
-    file "README.md" changed hunks "-3,0 +4 -14,0 +16,2"
+    file "README.md" changed {
+        insert "[![Rust](https://img.shields.io/badge/rust-1.13%2B-blue.svg?maxAge=3600)](https://github.com/alexcrichton/pkg-config-rs/)\n" after "[![Build Status](https://travis-ci.org/alexcrichton/pkg-config-rs.svg?branch=master)](https://travis-ci.org/alexcrichton/pkg-config-rs)\n"
+        insert "This library requires Rust 1.13+.\n\n" before "# Example\n"
+    }
 }

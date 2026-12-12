@@ -12,6 +12,10 @@ use crate::lex::Class;
 use crate::shown::Shown as _;
 use crate::source::Source;
 
+#[path = "literal.rs"]
+mod literal;
+pub(crate) use literal::Literal;
+
 /// The raw text inside a pair of braces of the intent file, and its first line.
 #[derive(Clone, Debug)]
 pub(crate) struct Block {
@@ -180,19 +184,12 @@ pub(crate) enum Op {
     ChangeFile(String),
     BulkText {
         selector: crate::bulk::Selector,
-        from: String,
-        to: String,
+        edit: Literal,
     },
-    /// A unique literal replacement explains the entire change to a data file.
+    /// Disjoint literal edits in the original file.
     FileText {
         path: String,
-        from: String,
-        to: String,
-    },
-    /// Old and new data-file line ranges, in unified diff coordinates.
-    FileHunks {
-        path: String,
-        hunks: Vec<crate::datalines::Hunk>,
+        edits: Vec<Literal>,
     },
     /// One existing TOML value changes at a dotted key path.
     TomlKey {
@@ -705,10 +702,9 @@ impl Parser {
     fn bulk_text(&self, i: usize) -> Parsed<Op> {
         let (folder, next) = self.path(self.word(i, "under")?)?;
         let (suffix, next) = self.string(self.word(next, "ending")?)?;
-        let (from, next) = self.string(self.word(next, "changed")?)?;
-        let (to, end) = self.string(self.arrow(next)?)?;
+        let (edit, end) = self.replacement(self.word(next, "changed")?)?;
         let selector = crate::bulk::Selector::new(folder, suffix)?;
-        Ok((Op::BulkText { selector, from, to }, end))
+        Ok((Op::BulkText { selector, edit }, end))
     }
 
     fn file(&mut self, i: usize) -> Parsed<Entry> {
@@ -742,21 +738,10 @@ impl Parser {
                     end,
                 )
             } else if changed && self.is(next + 1, "hunks") {
-                let (ranges, end) = self.string(next + 2)?;
-                let hunks = crate::datalines::Hunk::parse(&ranges)?;
-                (Op::FileHunks { path: path.clone(), hunks }, "file changed".to_string(), end)
-            } else if changed && self.string(next + 1).is_ok() {
-                let (from, after) = self.string(next + 1)?;
-                let (to, end) = self.string(self.arrow(after)?)?;
-                (
-                    Op::FileText {
-                        path: path.clone(),
-                        from,
-                        to,
-                    },
-                    "file changed".to_string(),
-                    end,
-                )
+                return Err("state the exact text to replace, insert or delete".into());
+            } else if changed && (self.is(next + 1, "{") || self.string(next + 1).is_ok()) {
+                let (edits, end) = self.literals(next + 1)?;
+                (Op::FileText { path: path.clone(), edits }, "file changed".to_string(), end)
             } else if changed {
                 (Op::ChangeFile(path.clone()), "file changed".to_string(), next + 1)
             } else {

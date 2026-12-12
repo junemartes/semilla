@@ -6,5 +6,7 @@ step "Document entropy acquisition failure in make_rng and report the caller's l
 }
 
 step "Add an unreleased changelog entry for make_rng documenting its panic and the track_caller annotation." {
-    file "CHANGELOG.md" changed hunks "-10,0 +11,3"
+    file "CHANGELOG.md" changed {
+        insert "## [Unreleased]\n- Document panic behavior of `make_rng` and add `#[track_caller]` (#1761)\n\n" before "## [0.10.0] - 2026-02-08\n"
+    }
 }

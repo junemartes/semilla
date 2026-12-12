@@ -12,5 +12,7 @@ step "Recognize terminal environments that support progress updates and test fea
 }
 
 step "Record anstyle-progress 0.0.1 and its snapbox test dependency in the workspace lockfile." {
-    file "Cargo.lock" changed hunks "-151,0 +152,7"
+    file "Cargo.lock" changed {
+        insert "[[package]]\nname = \"anstyle-progress\"\nversion = \"0.0.1\"\ndependencies = [\n \"snapbox\",\n]\n\n" after " \"vte_generate_state_changes\",\n]\n\n"
+    }
 }

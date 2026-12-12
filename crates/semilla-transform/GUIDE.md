@@ -91,19 +91,25 @@ step "Why the change is made." {                 // a step holds statements for 
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
 file "src/a.rs" => mod a { … }   mod a => file "src/a.rs" { … }   // a module file becomes `mod a { … }`, and back
 file "old.md" => "guide.md"   folder "a" => "b"
-file "jobs.yml" changed hunks "-4,2 +4 -12,0 +12,3"   // remove two lines and replace them with one; insert three lines later
+file "jobs.yml" changed {
+    replace "beta" => "stable" after "toolchain: "
+    insert "  - run: cargo test\n" before "  - run: cargo doc\n"
+    delete "  - run: cargo fetch\n"
+}
 file "Cargo.toml" changed "edition = \"2018\"" => "edition = \"2021\""
 file "Cargo.toml" changed key "dependencies.ureq.features"
 file "run.sh" mode   // the mode changes: the executable bit, a file that becomes a link, a new link target
 ```
 
-For a literal file change, give the old and new text in an existing UTF-8 data file. For a rename, use the destination path. The old text must occur exactly once. Include surrounding text to distinguish repeated values.
+For a literal file change, give the old and new text in an existing UTF-8 data file. For a rename, name the destination path and match the original text. Give a unique replacement directly, or put related edits inside `changed { … }`. Use `replace "old" => "new"`, `delete "old"` and `insert "new"`. Coordinates are invalid.
+
+For an insertion, append `before "right"`, `after "left"`, `at start` or `at end`. The insertion touches the anchor directly. For a replacement or deletion the same forms can distinguish repeated text. The anchor and old text together must occur once, or the old text must touch the specified file boundary. Anchors use the old file and can overlap other edits. Preserve the exact whitespace and line endings in the operands.
 
 For a change to one existing TOML value, write `changed key "package.edition"`. A dotted TOML key can select a value inside an inline table, such as `dependencies.ureq.features`. The checker reads the two values and substitutes only their source spans. State changes to other values, comments, or whitespace separately. Use `file "Cargo.toml" added key "package.edition"` or `removed key` when a value appears or disappears. A key addition or removal includes the assignment and its separator.
 
 Apply one literal substitution across data files with `files under "tests/cases" ending ".case" changed "old" => "new"`. The directory is relative to the tree root and includes subdirectories. At least one old path must match. Every selected file must contain the old text exactly once. A selector follows files through renames.
 
-Combine keys, literals, bulk replacements and hunks in any order. The selections must cover every change without overlap. A hunk owns whole lines. Use separate steps for independent effects, including a local edit to a file that a bulk rule selects. See [data file examples](README.md#changes-inside-utf-8-data-files).
+Use separate steps for independent effects, including a local edit to a file that a shared rule selects. Edits at different places can appear in any order. Insertions at the same place follow declaration order. The edits must explain every changed byte without overlap. See [data file examples](README.md#changes-inside-utf-8-data-files).
 
 - A target, and an item of `add`, `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
   after its name: `fn s in impl { D for K } in file "src/b.rs"` (a target scope names the new tree; `add fn c in impl { B }`: the old impl).
@@ -112,7 +118,7 @@ Combine keys, literals, bulk replacements and hunks in any order. The selections
   `in file "P"` keeps the item at the top level of P when P has twins of the name.
 - With no `file`, a statement applies in each Rust file of the new tree. `replace`, `remove`,
   `move`, `copy` fit one site; `rewrite`, `add`, `rename`, `text`, `comment` fit each site.
-- Nest `file` outside `in`. Explain each change to existing data with a TOML key, literal substitution, or line hunks. Use `mode` for permissions and symlink targets.
+- Nest `file` outside `in`. Explain each change to existing data with a TOML key or exact text edit. Use `mode` for permissions and symlink targets.
   A statement ends at its last part: an `in A in B … {` on a later line than its target starts an entry.
 
 ## The place of an added node

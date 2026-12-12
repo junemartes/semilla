@@ -7,5 +7,9 @@ step "Implement bytes::Buf and BufMut for fixed-capacity byte vectors behind an 
 }
 
 step "Declare bytes 1 as an optional dependency with default features disabled, expose it through the bytes feature, and include that feature in the configured feature list." {
-    file "Cargo.toml" changed hunks "-17,0 +18,2 -44,0 +47 -60,0 +64"
+    file "Cargo.toml" changed {
+        insert "bytes = [\"dep:bytes\"]\n\n" after "[features]\n"
+        insert "bytes = { version = \"1\", default-features = false, optional = true }\n" after "[dependencies]\n"
+        insert "  \"bytes\",\n" after "features = [\n"
+    }
 }

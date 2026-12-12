@@ -17,5 +17,7 @@ step "Test precedence and expression tree construction and require allocation su
 }
 
 step "Add a precedence entry to the combinator guide and link it to the precedence parser API." {
-    file "doc/choosing_a_combinator.md" changed hunks "-108,0 +109"
+    file "doc/choosing_a_combinator.md" changed {
+        insert "- [`precedence`](https://docs.rs/nom/latest/nom/precedence/fn.precedence.html): Parses an expression with regards to operator precedence\n" after "- [`escaped_transform`](https://docs.rs/nom/latest/nom/bytes/complete/fn.escaped_transform.html): Matches a byte string with escaped characters, and returns a new string with the escaped characters replaced\n"
+    }
 }

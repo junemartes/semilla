@@ -13,9 +13,16 @@ step "Build file and directory URLs from the local hostname and a percent-encode
 }
 
 step "Record the new hyperlink crate with libc, percent-encoding and snapbox, pin percent-encoding to 2.3.2 and refresh libc to 0.2.183." {
-    file "Cargo.lock" changed hunks "-98,0 +99,9 -564 +573 -566 +575 -660,0 +670,6"
+    file "Cargo.lock" changed {
+        insert "[[package]]\nname = \"anstyle-hyperlink\"\nversion = \"1.0.0\"\ndependencies = [\n \"libc\",\n \"percent-encoding\",\n \"snapbox\",\n]\n\n" before "[[package]]\nname = \"anstyle-lossy\"\n"
+        replace "version = \"0.2.177\"\n" => "version = \"0.2.183\"\n"
+        replace "checksum = \"2874a2af47a2325c2001a6e6fad9b16a53b802102b528163885171cf92b15976\"\n" => "checksum = \"b5b646652bf6661599e1da8901b3b9522896f01e736bad5f723fe7a3a27f899d\"\n"
+        insert "[[package]]\nname = \"percent-encoding\"\nversion = \"2.3.2\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220\"\n\n" before "[[package]]\nname = \"ppv-lite86\"\n"
+    }
 }
 
 step "Resolve the Windows dependency edge to windows-sys 0.60.2 in place of 0.48.0." {
-    file "Cargo.lock" changed hunks "-1128 +1143"
+    file "Cargo.lock" changed {
+        replace " \"windows-sys 0.48.0\",\n" => " \"windows-sys 0.60.2\",\n" after "dependencies = [\n"
+    }
 }

@@ -24,13 +24,22 @@ step "Port the punch-o-meter chapter to micro:bit, with board-specific accelerom
 }
 
 step "Select the micro:bit chapter 10 punch-o-meter directory in the CI matrix and drop the earlier chapter 16 entry." {
-    file ".github/workflows/ci.yml" changed hunks "-15,0 +16 -43 +43,0"
+    file ".github/workflows/ci.yml" changed {
+        insert "          - 10-punch-o-meter\n" after "          - 05-led-roulette\n"
+        delete "          - 16-punch-o-meter\n"
+    }
 }
 
 step "Replace the starter-code dump and sample accelerometer readings with an exercise using the I2C chapter and RTT output to investigate gravity on a stationary board." {
-    file "src/10-punch-o-meter/gravity-is-up.md" changed hunks "-7,3 +7,3 -11,20 +11,5"
+    file "src/10-punch-o-meter/gravity-is-up.md" changed {
+        replace "The starter code prints the X, Y and Z components of the acceleration measured by the accelerometer.\nThe values have already been \"scaled\" and have units of `g`s. Where `1 g` is equal to the\nacceleration of the gravity, about `9.8` meters per second squared.\n" => "You should already be able to write a program that continiously prints the accelerometer\ndata on the RTT console from the [I2C chapter](../08-i2c/index.md). Do you observe something\ninteresting even when holding the board parallel to the floor with the LED side facing down?\n"
+        replace "``` rust\n{{#include src/main.rs}}\n```\n\nThe output of this program with the board sitting still will be something like:\n\n``` console\n$ # itmdump console\n(..)\n(0.0, 0.0, 1.078125)\n(0.0, 0.0, 1.078125)\n(0.0, 0.0, 1.171875)\n(0.0, 0.0, 1.03125)\n(0.0, 0.0, 1.078125)\n```\n\nWhich is weird because the board is not moving yet its acceleration is non-zero. What's going on?\nThis must be related to the gravity, right? Because the acceleration of gravity is `1 g`. But the\ngravity pulls objects downwards so the acceleration along the Z axis should be negative not positive\n...\n" => "What you should see like this is that both the X and Y values are rather close to 0, while the\nZ value is at around 1000. Which is weird because the board is not moving yet its acceleration is\nnon-zero. What's going on? This must be related to the gravity, right? Because the acceleration of\ngravity is `1 g` (aha, `1 g` = 1000 from the accelerometer). But the gravity pulls objects downwards\nso the acceleration along the Z axis should be negative not positive\n"
+    }
 }
 
 step "Use rprintln! to report the punch measurement. Point readers to set_accel_scale for higher accelerations and CountDown with nb::Result for measurement intervals." {
-    file "src/10-punch-o-meter/the-challenge.md" changed hunks "-15 +15 -17,0 +18,11"
+    file "src/10-punch-o-meter/the-challenge.md" changed {
+        replace "  can report the value using the `iprintln` macro.\n" => "  can report the value using the `rprintln!` macro.\n"
+        insert "\n> **NOTE** There are two additional APIs that should be useful for this task we haven't discussed yet.\n> First the [`set_accel_scale`] one which you need to measure high g values.\n> Secondly the [`Countdown`] trait from `embedded_hal`. If you decide to use this to keep your measurement\n> intervals you will have to pattern match on the [`nb::Result`] type instead of using the `block!` macro\n  we have seen in previous chapters.\n\n\n[`set_accel_scale`]: https://docs.rs/lsm303agr/0.2.0/lsm303agr/struct.Lsm303agr.html#method.set_accel_scale\n[`Countdown`]: https://docs.rs/embedded-hal/0.2.6/embedded_hal/timer/trait.CountDown.html\n[`nb::Result`]: https://docs.rs/nb/1.0.0/nb/type.Result.html" at end
+    }
 }

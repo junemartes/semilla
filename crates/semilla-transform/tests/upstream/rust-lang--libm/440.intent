@@ -3,9 +3,19 @@ step "Let Cargo choose its usual codegen-unit count in CI and keep single-unit s
 }
 
 step "Remove the global single-codegen-unit RUSTFLAGS override from the CI environment." {
-    file "ci/run.sh" changed hunks "-6,2 +5,0"
+    file "ci/run.sh" changed {
+        delete "# Needed for no-panic to correct detect a lack of panics\nexport RUSTFLAGS=\"${RUSTFLAGS:-} -Ccodegen-units=1\"\n"
+    }
 }
 
 step "Exit after building targets that cannot run tests. For runnable targets, keep the intrinsic, soft-float, bench, release-checked and final no-panic checks on the normal execution path." {
-    file "ci/run.sh" changed hunks "-71,0 +70 -77,2 +76,2 -80,2 +79 -83,3 +81 -87,10 +83,2 -98,3 +86,14 -101,0 +101,2"
+    file "ci/run.sh" changed {
+        insert "    # If we are on targets that can't run tests, verify that we can build.\n" after "if [ \"${BUILD_ONLY:-}\" = \"1\" ]; then\n"
+        replace "else\n    cmd=\"cargo test --all --target $target $extra_flags\"\n" => "    exit\nfi\n"
+        replace "    # Test once without intrinsics\n    $cmd\n" => "# Otherwise, run the test suite.\n"
+        replace "    # Exclude the macros and utile crates from the rest of the tests to save CI\n    # runtime, they shouldn't have anything feature- or opt-level-dependent.\n    cmd=\"$cmd --exclude util --exclude libm-macros\"\n" => "cmd=\"cargo test --all --target $target $extra_flags\"\n"
+        replace "    # Test once with intrinsics enabled\n    $cmd --features unstable-intrinsics\n    $cmd --features unstable-intrinsics --benches\n    \n    # Test the same in release mode, which also increases coverage. Also ensure\n    # the soft float routines are checked.\n    $cmd --profile release-checked \n    $cmd --profile release-checked --features force-soft-floats\n    $cmd --profile release-checked --features unstable-intrinsics\n    $cmd --profile release-checked --features unstable-intrinsics --benches\n" => "# Test once without intrinsics\n$cmd\n"
+        replace "    # Ensure that the routines do not panic.\n    ENSURE_NO_PANIC=1 cargo build -p libm --target \"$target\" --no-default-features --release\nfi\n" => "# Exclude the macros and utile crates from the rest of the tests to save CI\n# runtime, they shouldn't have anything feature- or opt-level-dependent.\ncmd=\"$cmd --exclude util --exclude libm-macros\"\n\n# Test once with intrinsics enabled\n$cmd --features unstable-intrinsics\n$cmd --features unstable-intrinsics --benches\n\n# Test the same in release mode, which also increases coverage. Also ensure\n# the soft float routines are checked.\n$cmd --profile release-checked \n$cmd --profile release-checked --features force-soft-floats\n$cmd --profile release-checked --features unstable-intrinsics\n$cmd --profile release-checked --features unstable-intrinsics --benches\n"
+        insert "# Ensure that the routines do not panic.\nENSURE_NO_PANIC=1 cargo build -p libm --target \"$target\" --no-default-features --release\n" at end
+    }
 }

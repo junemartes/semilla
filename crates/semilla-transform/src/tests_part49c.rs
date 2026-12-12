@@ -145,9 +145,10 @@ fn a_line_counts_under_the_statement_that_shows_it_with_a_sign() {
 /// A move and two independent edits keep the old and new paths and the owning statement
 /// for every signed data line, including an inserted empty line.
 #[test]
-fn the_view_checks_hunk_lines_independently_on_each_side_of_a_move() {
+fn the_view_checks_literal_lines_independently_on_each_side_of_a_move() {
     let lib = Lib::trees(&[("from.md", "old\nkeep\nend\n")], &[("to.md", "new\nkeep\n\nend\n")]);
-    let intent = "file \"from.md\" => \"to.md\"\nfile \"to.md\" changed hunks \"-1 +1\"\nfile \"to.md\" changed hunks \"-2,0 +3\"\n";
+    let intent =
+        "file \"from.md\" => \"to.md\"\nfile \"to.md\" changed \"old\" => \"new\"\nfile \"to.md\" changed { insert \"\\n\" before \"end\\n\" }\n";
     let (verdict, _) = lib.verdict(intent, ViewFold::default());
     let review = verdict.view().unwrap();
     let mut data = review.data(ViewFold::default());
@@ -168,12 +169,12 @@ fn the_view_checks_hunk_lines_independently_on_each_side_of_a_move() {
     assert!(places.foreign.contains(&(2, blank)));
 }
 
-/// A data hunk cannot claim context lines as a deletion or insertion, even when no
+/// A data edit cannot claim context lines as a deletion or insertion, even when no
 /// statement owns the unchanged line.
 #[test]
-fn extra_signed_context_under_a_data_hunk_is_foreign() {
+fn extra_signed_context_under_a_data_edit_is_foreign() {
     let lib = Lib::trees(&[("notes.md", "keep\nold\n")], &[("notes.md", "keep\nnew\n")]);
-    let (verdict, _) = lib.verdict("file \"notes.md\" changed hunks \"-2 +2\"\n", ViewFold::default());
+    let (verdict, _) = lib.verdict("file \"notes.md\" changed \"old\" => \"new\"\n", ViewFold::default());
     let review = verdict.view().unwrap();
     let mut data = review.data(ViewFold::default());
     let stmt = &mut data.steps[0].statements[0];
@@ -198,9 +199,9 @@ fn extra_signed_context_under_a_data_hunk_is_foreign() {
 /// Line endings are visible on the signed lines even when the file moves and the text of
 /// each line, excluding its ending, stays the same.
 #[test]
-fn a_hunk_shows_byte_only_edits_after_a_file_move() {
+fn a_literal_shows_byte_only_edits_after_a_file_move() {
     let lib = Lib::trees(&[("from.md", "intro\r\nword")], &[("to.md", "intro\nword\n")]);
-    let intent = "file \"from.md\" => \"to.md\"\nfile \"to.md\" changed hunks \"-1,2 +1,2\"\n";
+    let intent = "file \"from.md\" => \"to.md\"\nfile \"to.md\" changed { replace \"\\r\\n\" => \"\\n\" insert \"\\n\" at end }\n";
     let (verdict, view) = lib.verdict(intent, ViewFold::default());
     let places = verdict.view_places().unwrap();
     assert!(places.complete(), "{}\n{view}", places.text());

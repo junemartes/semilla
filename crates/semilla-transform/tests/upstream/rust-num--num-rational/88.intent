@@ -6,5 +6,7 @@ file "build.rs" {
 
 step "Publish 0.3.2 and identify the repeated rebuild under --remap-path-prefix as the fix in that release." {
     file "Cargo.toml" changed key "package.version"
-    file "RELEASES.md" changed hunks "-0,0 +1,8"
+    file "RELEASES.md" changed {
+        insert "# Release 0.3.2 (2020-11-06)\n\n- [Fix always rebuilding with --remap-path-prefix][88]\n\n**Contributors**: @Nemo157\n\n[88]: https://github.com/rust-num/num-rational/pull/88\n\n" at start
+    }
 }

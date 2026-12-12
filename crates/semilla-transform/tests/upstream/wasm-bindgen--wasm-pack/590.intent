@@ -10,25 +10,75 @@ step "Reorganize the npm-package tutorial around setup, building and testing and
 }
 
 step "Reorganize the table of contents around getting started, browser tests and building. Update setup and npm prerequisite links and describe each template file in the walkthrough index." {
-    file "docs/src/SUMMARY.md" changed hunks "-6 +5,0 -9,0 +9 -16,3 +16 -24 +22,3"
-    file "docs/src/prerequisites/index.md" changed hunks "-13 +13 -19 +19"
-    file "docs/src/tutorials/npm-browser-packages/getting-started.md" changed hunks "-28 +28"
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/index.md" changed hunks "-12 +12 -14,3 +14,5"
+    file "docs/src/SUMMARY.md" changed {
+        delete "  - [`init` (DEPRECATED)](./commands/init.md)\n"
+        insert "  - [`init` (DEPRECATED)](./commands/init.md)\n" before "- [Tutorials](./tutorials/index.md)\n"
+        replace "      - [Project setup](./tutorials/npm-browser-packages/project-setup/index.md)\n        - [Using a Template](./tutorials/npm-browser-packages/project-setup/using-a-template.md)\n        - [Manual Setup](./tutorials/npm-browser-packages/project-setup/manual-setup.md)\n" => "      - [Manual Setup](./tutorials/npm-browser-packages/getting-started/manual-setup.md)\n"
+        replace "    - [Building your project](./tutorials/npm-browser-packages/template-deep-dive/building-your-project.md)\n" => "      - [`tests/web.rs`](./tutorials/npm-browser-packages/template-deep-dive/tests-web-rs.md)\n    - [Building your project](./tutorials/npm-browser-packages/building-your-project.md)\n    - [Testing your project](./tutorials/npm-browser-packages/testing-your-project.md)\n"
+    }
+    file "docs/src/prerequisites/index.md" changed {
+        replace "Finally, if you're using `wasm-pack` to install to publish to NPM, you'll want\n" => "Finally, if you're using `wasm-pack` to publish to NPM, you'll want\n"
+        replace "[npm]: npm.html\n" => "[npm]: prerequisites/npm.html\n"
+    }
+    file "docs/src/tutorials/npm-browser-packages/getting-started.md" changed "[these instructions]: ../project-setup/manual-setup.html\n" => "[these instructions]: ./getting-started/manual-setup.html\n"
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/index.md" changed {
+        replace "Let's start by taking a look at what the template generated for us. \n" => "Let's start by taking a look at what the template generated for us.\n"
+        replace "- [`Cargo.toml`](./cargo-toml.html)\n- [`src/lib.rs`](./src-lib-rs.html)\n- [`src/utils.rs`](./src-utils-rs.html)\n" => "- [`Cargo.toml` - the Cargo manifest](./cargo-toml.html)\n- [`src/lib.rs` - main library module](./src-lib-rs.html)\n- [`src/utils.rs` - a utility module](./src-utils-rs.html)\n- [`wee_alloc` - a tiny memory allocator](./wee_alloc.html)\n- [`tests/web.rs` - running headless browser tests](./tests-web-rs.html)\n"
+    }
 }
 
 step "Clarify how Cargo dependencies, features and versions work in the template. Explain crate organization and the wasm_bindgen prelude with fewer redundant imports." {
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md" changed hunks "-26,5 +26,4 -32,5 +31,5 -38,2 +37,4 -59 +60 -67,2 +68,3 -72,2 +74,2 -102 +104 -108 +110"
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md" changed hunks "-49 +49 -77 +76,0 -86 +85,5 -94 +97,4"
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md" changed {
+        replace "When `cargo` is told to build a project, or compilation is otherwise done on a Rust project,\nthe Rust compiler will need to link crates together, using a particular method, either\nstaticly or dynamically. The two types of crate that you are likely most familiar with are\n`#[crate_type = \"bin\"]` and `#[crate_type = \"lib\"]`, which are the crate types that largely\nrepresent the difference between Rust application projects and Rust libraries.\n" => "This `[lib]` annotation is typically not needed in Cargo projects, and if you're\nfamiliar with other Rust crates you'll remember that the most common crate types\nare `rlib` (the default) or `bin` for binaries (which don't need a `crate-type`\nannotation).\n"
+        replace "`#[crate_type = \"cdylib\"]` signifies that you'd like the compiler to create a dynamic system\nlibrary. This type of library is suited for situations where you'd like to compile Rust code\nas a dynamic library to be loaded from another language. In our case, we'll be compiling to a\n`.wasm` file, but this output type will create `*.so` files on Linux, `*.dylib` files on\nmacOS, and `*.dll` files on Windows in non-`wasm` circumstances.\n" => "Here though `crate-type = [\"cdylib\"]` typically signifies that you'd like the\ncompiler to create a dynamic system library, but for WebAssembly target it\nsimply means \"create a `*.wasm` file without a `start` function\". On other\nplatforms this output type will create `*.so` file on Linux, `*.dylib` on\nmacOS, and `*.dll` Windows.\n"
+        replace "`#[crate_type = \"rlib\"]` signifies that an intermediate \"Rust library\" file will be produced. \nThis allows tests to use the main crate.\n" => "We also specify `crate-type = [\"rlib\"]` to ensure that our library can be unit\ntested with `wasm-pack test` (which we'll see later). Without this we wouldn't\nbe able to test our library because the `cdylib` crate type is incompatible with\n`wasm-pack`'s style of unit tests.\n"
+        replace "there is no `^` or `~` symbol- it looks like we're locking to the `0.2` version. \n" => "there is no `^` or `~` symbol- it looks like we're locking to the `0.2` version.\n"
+        replace "[`wee_alloc`]: https://github.com/rustwasm/wee_alloc\n[`console_error_panic_hook`]: https://github.com/rustwasm/console_error_panic_hook\n" => "[`wee_alloc`]: https://crates.io/crates/wee_alloc\n[`console_error_panic_hook`]: https://crates.io/crates/console_error_panic_hook\n[`cfg-if`]: https://crates.io/crates/cfg-if\n"
+        replace "very useful for folks developing Rust-`wasm` crates: `console-error-panic-hook` and\n`wee-alloc`.\n" => "very useful for folks developing Rust-`wasm` crates:[ `console_error_panic_hook`] and\n[`wee_alloc`].\n"
+        replace "use this crate later to optionally enable `console_error_panic_hook` or\n" => "use this crate later to optionally enable [`console_error_panic_hook` or\n"
+        replace "To learn more about these features, we discuss them in-depth in the [`src/lib.rs`] and \n" => "To learn more about these features, we discuss them in-depth in the [`src/lib.rs`] and\n"
+    }
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md" changed {
+        replace "## 2. Crate imports\n" => "## 2. Crate Organization\n"
+        delete "        extern crate wee_alloc;\n"
+        replace "During compile time, `cfg_if!` evaluates the `if` statement. This tests whether the feature `wee_alloc` is present in the `[features]` section of `Cargo.toml` (among other possible ways to set it).\n" => "At compile time this will test if the `wee_alloc` feature is enabled for this\ncompilation. If it's enabled we'll configure a global allocator (according to\n[`wee_alloc`'s docs][wee-alloc-docs]), otherwise it'll compile to nothing.\n\n[wee-alloc-docs]: https://docs.rs/wee_alloc/0.4.3/wee_alloc/\n"
+        replace "Many modules contain a prelude, a list of things that should be automatically imported. This allows common features of the module to be conveniently accessed without a lengthy prefix. For example, in this file we can use `#[wasm_bindgen]` only because it is brought into scope by the prelude.\n" => "Many crates contain a prelude, a list of things that are convenient to import\nall at once. This allows common features of the module to be conveniently\naccessed without a lengthy prefix. For example, in this file we can use\n`#[wasm_bindgen]` only because it is brought into scope by the prelude.\n"
+    }
 }
 
 step "Update the panic-hook walkthrough for feature-gated initialization, browser console diagnostics and the call that installs the hook." {
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-utils-rs.md" changed hunks "-25 +24,0 -34,3 +33,4 -39 +38,0 -43 +42,4 -50 +52,5 -54 +60,2 -56 +63,2 -62 +70,6 -64 +77,2 -66 +80,2"
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-utils-rs.md" changed {
+        delete "        extern crate console_error_panic_hook;\n"
+        replace "As described in the preceding section, the macro `cfg_if!` evaluates the `if` statement during compile time. This is possible because it is essentially testing whether `\"console_error_panic_hook\"` is defined in the `[features]` section of `Cargo.toml`, which is available during compile time.\n\nThe entire macro block will either be replaced with the statements in the `if` block or with those in the `else` block. These two cases are now described in turn:\n" => "As described in the preceding section, this invocation of the `cfg_if!`\ntests whether the `console_error_panic_hook` feature is enabled at compile time,\nreplacing with the statements in the `if` block or with those in the `else`\nblock. These two cases are:\n"
+        delete "extern crate console_error_panic_hook;\n" after "```rust\n"
+        replace "Due to the `use` statement, the function `self::console_error_panic_hook::set_once` can now be accessed more conveniently as `set_panic_hook`. Due to `pub`, this function will be publicly accessible outside of the `utils` module as `utils::set_panic_hook`.\n" => "This `use` statement means the function\n`self::console_error_panic_hook::set_once` can now be accessed more conveniently\nas `set_panic_hook`. With `pub`, this function will be accessible\noutside of the `utils` module as `utils::set_panic_hook`.\n"
+        replace "An inline function replaces the function call with the contents of the function during compile time. Here, `set_panic_hook` is defined to be an empty inline function. This allows the use of `set_panic_hook` without any run-time or code-size performance penalty if the feature is not enabled.\n" => "Here, `set_panic_hook` is defined to be an empty inline function. The inline\nannotation here means that whenever the function is called the function call is\nreplaced with the body of the function, which is for `set_panic_hook` nothing!\nThis allows the use of `set_panic_hook` without any run-time or code-size\nperformance penalty if the feature is not enabled.\n"
+        replace "The crate `console_error_panic_hook` enhances error messages in the web browser. This allows you to easily debug WebAssembly code.\n" => "The [crate `console_error_panic_hook`][ceph] allows debugging Rust panic\nmessages in a web browser, making it much easier to debug WebAssembly code.\n"
+        replace "Let's compare error messages before and after enabling the feature:\n" => "Let's compare what happens when Rust code panics before and after enabling the\nfeature:\n"
+        replace "To do this, a panic hook for WebAssembly is provided that logs panics to the developer console via the JavaScript `console.error` function. \n" => "To do this, a [panic hook] is configured that logs panics to the\ndeveloper console via the JavaScript `console.error` function.\n\nNote though that `console_error_panic_hook` is not entirely automatic, so you'll\nneed to make sure that `utils::set_panic_hook()` is called before any of our\ncode runs (and it's safe to run `set_panic_hook` many times).\n"
+        replace "Note that although the template sets up the function, your error messages will not automatically be enhanced. To enable the enhanced errors, call the function `utils::set_panic_hook()` in `lib.rs` when your code first runs. The function may be called multiple times if needed.\n" => "For more details, see the [`console_error_panic_hook`\nrepository](https://github.com/rustwasm/console_error_panic_hook).\n"
+        replace "For more details, see the [`console_error_panic_hook` repository](https://github.com/rustwasm/console_error_panic_hook).\n" => "[ceph]: https://crates.io/crates/console_error_panic_hook\n[panic hook]: https://doc.rust-lang.org/std/panic/fn.set_hook.html\n"
+    }
 }
 
 step "Revise the size versus allocation-speed discussion for wee_alloc and show enabling the allocator with a build feature or in Cargo defaults. Remove the nightly-only instructions." {
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md" changed hunks "-9,3 +9,3 -17 +17,3 -19 +21,4 -28 +32,0 -35,3 +39,3 -39,3 +42,0 -43,7 +44 -52 +47 -54,2 +49,3"
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md" changed {
+        replace "Reducing the size of compiled WebAssembly code is important, since it is often transmitted over the Internet or placed on embedded devices.\n\n*Want to learn more about code sizein the rustwasm toolchain? Check out this [documentation](https://rustwasm.github.io/docs/book/reference/code-size.html).\n" => "WebAssembly code is frequently transmitted over the wire to users, so compiled\ncode size is often important to ensure an application loads quickly and is\nresponsive.\n"
+        replace "`wee_alloc` trades off size for speed. Although it has a tiny code-size footprint, it is relatively slow if additional allocations are needed.\n" => "`wee_alloc` trades off size for speed. It has a tiny code-size\nfootprint, but it is is not competitive in terms of performance with the\ndefault global allocator, for example.\n"
+        replace "For even more details, see the [`wee_alloc` repository](https://github.com/rustwasm/wee_alloc).\n" => "For even more details, see the [`wee_alloc`\nrepository](https://github.com/rustwasm/wee_alloc), or\n[general documentation](https://rustwasm.github.io/docs/book/reference/code-size.html) about\nshrinking code size of WebAssembly binaries.\n"
+        delete "        extern crate wee_alloc;\n"
+        replace "This code block is intended to initialize `wee_alloc` as the global memory allocator, but only if the `wee_alloc` feature is enabled in `Cargo.toml`.\n\nTo do so we need to append `\"wee_alloc\"` to the `default` vector in `Cargo.toml`. Then, the `cfg_if!` block is replaced with the contents of the `if` block, shown above.\n" => "This code block is intended to initialize `wee_alloc` as the global memory\nallocator, but only if the `wee_alloc` feature is enabled at compile time. The\nfeature can be enabled by passing extra options while building:\n"
+        delete "```toml\n[features]\ndefault = [\"console_error_panic_hook\", \"wee_alloc\"]\n"
+        replace "\n## Rust nightly\n\n`wee_alloc` currently relies on features only available in Rust nightly. As such it requires you to use the nightly toolchain for compilation. If you have [Rustup](https://rustup.rs/) set up, you can install the nightly toolchain as follows:\n\n```\nrustup toolchain add nightly\n" => "$ wasm-pack build -- --features wee_alloc\n"
+        replace "To use `wasm-pack` with Rust nightly run:\n" => "or alternatively you could turn it on by default in `Cargo.toml`:\n"
+        replace "```\nrustup run nightly wasm-pack build\n" => "```toml\n[features]\ndefault = [\"console_error_panic_hook\", \"wee_alloc\"]\n"
+    }
 }
 
 step "Point manual setup readers to the getting-started page for the recommended template and remove trailing whitespace in the version explanation." {
-    file "docs/src/tutorials/npm-browser-packages/getting-started/manual-setup.md" changed hunks "-4 +4 -6 +6 -28 +28"
+    file "docs/src/tutorials/npm-browser-packages/getting-started/manual-setup.md" changed {
+        replace "here by mistake, go check out our recommended project start, [Using A Template].\n" => "here by mistake, go check out our [recommended project start][template].\n"
+        replace "[Using A Template]: using-a-template.md\n" => "[template]: ../getting-started.html\n"
+        replace "there is no `^` or `~` symbol- it looks like we're locking to the `0.2` version. \n" => "there is no `^` or `~` symbol- it looks like we're locking to the `0.2` version.\n"
+    }
 }

@@ -35,6 +35,8 @@ pub enum NoteRule {
     OneShape,
     /// A step text repeats or is short for its size.
     StepText,
+    /// A data edit has a possible shared form, a named key or a large body.
+    DataEdit,
     /// A `rename` to the name of an item of the old tree, while the old name stays defined.
     NoRename,
 }
@@ -253,7 +255,7 @@ impl<'a> Notes<'a> {
     }
 
     /// Each note of the file, in the order of the intent lines.
-    pub(crate) fn all(&self) -> Vec<Note> {
+    pub(crate) fn all(&self, trees: (&crate::Files, &crate::Files)) -> Vec<Note> {
         let mut notes: Vec<Note> = [
             self.no_effect(),
             self.moved_comments(),
@@ -261,6 +263,7 @@ impl<'a> Notes<'a> {
             self.hidden_names(),
             self.one_shape(),
             self.step_texts(),
+            self.data_notes(trees),
             self.no_renames(),
         ]
         .into_iter()
@@ -320,7 +323,6 @@ impl<'a> Notes<'a> {
                 op,
                 Op::ChangeFile(_)
                     | Op::BulkText { .. }
-                    | Op::FileHunks { .. }
                     | Op::FileText { .. }
                     | Op::TomlKey { .. }
                     | Op::ModeFile(_)
@@ -363,6 +365,7 @@ impl NoteRule {
             NoteRule::Pasted => "pasted code",
             NoteRule::HiddenName => "hidden name",
             NoteRule::OneShape => "one shape",
+            NoteRule::DataEdit => "data edit",
             NoteRule::StepText => "step text",
             NoteRule::NoRename => "no rename",
         }

@@ -4,21 +4,58 @@ step "Accept generator-based on_setattr hooks that yield the value to assign and
 }
 
 step "Store a lazy generator check alongside the field and hook. Cache the result for hashable callables and inspect unhashable hooks directly. Test all three paths with an ordinary function, a generator and an unhashable callable." {
-    file "src/attr/_compat.py" changed hunks "-7 +7 -103,0 +104,25"
-    file "src/attr/_make.py" changed hunks "-27,0 +28 -1174 +1178,5"
-    file "tests/test_compat.py" changed hunks "-10,0 +11,2 -65,0 +68,33"
+    file "src/attr/_compat.py" changed {
+        replace "from typing import _GenericAlias\n" => "from typing import Callable, _GenericAlias\n"
+        insert "\n\n_IS_GENERATOR_RESULTS = {}\n\n\ndef _lazy_is_generator(f: Callable) -> Callable[[], bool]:\n    \"\"\"\n    Return a caching closure over callable f that returns whether f is a\n    generator function.\n\n    Not thread-safe but doesn't matter.\n    \"\"\"\n\n    def is_gen() -> bool:\n        import inspect\n\n        try:\n            if f not in _IS_GENERATOR_RESULTS:\n                _IS_GENERATOR_RESULTS[f] = inspect.isgeneratorfunction(f)\n        except TypeError:  # f is not hashable\n            return inspect.isgeneratorfunction(f)\n\n        return _IS_GENERATOR_RESULTS[f]\n\n    return is_gen\n" at end
+    }
+    file "src/attr/_make.py" changed {
+        insert "    _lazy_is_generator,\n" after "    _get_annotations,\n"
+        replace "                sa_attrs[a.name] = a, on_setattr\n" => "                sa_attrs[a.name] = (\n                    a,\n                    on_setattr,\n                    _lazy_is_generator(on_setattr),\n                )\n"
+    }
+    file "tests/test_compat.py" changed {
+        insert "from attr._compat import _IS_GENERATOR_RESULTS, _lazy_is_generator\n\n" after "import attr\n\n"
+        insert "\n\nclass TestLazyIsGenerator:\n    def test_is_generator(self):\n        \"\"\"\n        Returns True for generator functions and caches the result.\n        \"\"\"\n\n        def gen():\n            yield 1\n\n        assert _lazy_is_generator(gen)()\n        assert _IS_GENERATOR_RESULTS[gen] is True\n\n    def test_is_not_generator(self):\n        \"\"\"\n        Returns False for non-generator functions and caches the result.\n        \"\"\"\n\n        def non_gen():\n            return 1\n\n        assert not _lazy_is_generator(non_gen)()\n        assert _IS_GENERATOR_RESULTS[non_gen] is False\n\n    def test_not_hashable(self):\n        \"\"\"\n        If the user somehow manages to create a non-hashable function,\n        the result is not hashed but the result is correct.\n        \"\"\"\n        non_hashable = {}\n\n        assert not _lazy_is_generator(non_hashable)()\n" at end
+    }
 }
 
 step "On assignment, take the first yielded value, store it and resume the generator. Reject a second yield and keep hooks out of initialization. Ordinary hooks continue returning the value to store." {
-    file "src/attr/_make.py" changed hunks "-1187 +1195 -1189,3 +1197 -1192,0 +1199,16 -1194,0 +1217,2"
-    file "tests/test_setattr.py" changed hunks "-50,0 +51,45 -148,0 +194,139"
+    file "src/attr/_make.py" changed {
+        replace "                a, hook = sa_attrs[name]\n" => "                a, hook, is_gen = sa_attrs[name]\n"
+        replace "                nval = val\n            else:\n                nval = hook(self, a, val)\n" => "                _OBJ_SETATTR(self, name, val)\n"
+        insert "                return\n\n            if is_gen():\n                gen = hook(self, a, val)\n                nval = next(gen)\n                _OBJ_SETATTR(self, name, nval)\n                try:\n                    next(gen)\n                except StopIteration:\n                    return\n\n                gen.close()\n                msg = \"Generator on_setattr hook yielded more than once.\"\n                raise RuntimeError(msg)\n\n            nval = hook(self, a, val)\n" before "            _OBJ_SETATTR(self, name, nval)\n"
+        insert "            return\n\n" before "        self._cls_dict[\"__attrs_own_setattr__\"] = True\n"
+    }
+    file "tests/test_setattr.py" changed {
+        insert "    def test_change_with_generator_hook(self):\n        \"\"\"\n        The value yielded by a generator hook overwrites the value.\n        \"\"\"\n\n        def hook(instance, attrib, value):\n            yield \"yielded!\"\n\n        @attr.s\n        class Hooked:\n            x = attr.ib(on_setattr=hook)\n\n        h = Hooked(\"x\")\n\n        assert \"x\" == h.x\n\n        h.x = \"xxx\"\n\n        assert \"yielded!\" == h.x\n\n    def test_generator_hook_executes_after_yielding(self):\n        \"\"\"\n        Generator post-yield code runs after the value is set on the instance.\n        \"\"\"\n        calls = []\n\n        def hook(instance, attrib, value):\n            calls.append((\"pre\", instance.x))\n            yield value\n            calls.append((\"post\", instance.x))\n\n        @attr.s\n        class Hooked:\n            x = attr.ib(on_setattr=hook)\n\n        h = Hooked(\"x\")\n\n        assert \"x\" == h.x\n        assert [] == calls\n\n        h.x = \"xxx\"\n\n        assert [(\"pre\", \"x\"), (\"post\", \"xxx\")] == calls\n        assert \"xxx\" == h.x\n\n" before "    def test_frozen_attribute(self):\n"
+        insert "    def test_generator_hook_not_called_in_init(self):\n        \"\"\"\n        Generator hooks are not invoked during __init__, same as regular hooks.\n        \"\"\"\n\n        def hook(instance, attrib, value):\n            yield \"hooked\"\n\n        @attr.s\n        class Hooked:\n            x = attr.ib(on_setattr=hook)\n\n        h = Hooked(\"x\")\n\n        assert \"x\" == h.x\n\n        h.x = \"xxx\"\n\n        assert \"hooked\" == h.x\n\n    def test_generator_hook_with_define(self):\n        \"\"\"\n        Generator hooks work with attrs.define.\n        \"\"\"\n\n        def hook(instance, attrib, value):\n            yield value.upper()\n\n        @attr.define\n        class C:\n            x: str = attr.field(on_setattr=hook)\n\n        c = C(\"hello\")\n\n        assert \"hello\" == c.x\n\n        c.x = \"world\"\n\n        assert \"WORLD\" == c.x\n\n    def test_generator_hook_class_level(self):\n        \"\"\"\n        Generator hooks work as class-level on_setattr.\n        \"\"\"\n\n        call_count = 0\n\n        def hook(instance, attrib, value):\n            nonlocal call_count\n            call_count += 1\n            yield value\n\n        @attr.s(on_setattr=hook)\n        class C:\n            x = attr.ib()\n            y = attr.ib()\n\n        c = C(1, 2)\n\n        assert 1 == c.x\n        assert 2 == c.y\n\n        c.x = 10\n        assert 1 == call_count\n\n        c.y = 20\n        assert 2 == call_count\n\n    def test_generator_pre_yield_exception(self):\n        \"\"\"\n        If a generator raises before yielding, the value is not set.\n        \"\"\"\n\n        def hook(instance, attrib, value):\n            raise ValueError(\"bad value\")\n            yield\n\n        @attr.s\n        class C:\n            x = attr.ib(on_setattr=hook)\n\n        c = C(\"original\")\n\n        with pytest.raises(ValueError, match=\"bad value\"):\n            c.x = \"new\"\n\n        assert \"original\" == c.x\n\n    def test_generator_post_yield_exception(self):\n        \"\"\"\n        If a generator raises after yielding, the value is already set and\n        the exception propagates.\n        \"\"\"\n\n        def hook(instance, attrib, value):\n            yield value\n            raise RuntimeError(\"post-yield failure\")\n\n        @attr.s\n        class C:\n            x = attr.ib(on_setattr=hook)\n\n        c = C(\"original\")\n\n        with pytest.raises(RuntimeError, match=\"post-yield failure\"):\n            c.x = \"new\"\n\n        assert \"new\" == c.x\n\n    def test_generator_yields_multiple_times(self):\n        \"\"\"\n        Yielding more than once raises an error and closes the generator.\n        \"\"\"\n        cleaned_up = False\n\n        def hook(instance, attrib, value):\n            nonlocal cleaned_up\n\n            try:\n                yield \"first\"\n                yield \"second\"\n            finally:\n                cleaned_up = True\n\n        @attr.s\n        class C:\n            x = attr.ib(on_setattr=hook)\n\n        c = C(\"old\")\n\n        with pytest.raises(\n            RuntimeError,\n            match=\"Generator on_setattr hook yielded more than once\",\n        ):\n            c.x = \"new\"\n\n        assert \"first\" == c.x\n        assert cleaned_up is True\n\n" before "    def test_make_class(self):\n"
+    }
 }
 
 step "Document the one-yield setter contract for define and field, show how to run code on both sides of assignment, and include a generator-valued hook in the stubs and type-checking example. Adjust the spacing around the initialization examples." {
-    file "docs/examples.md" changed hunks "-499,0 +500,24"
-    file "docs/init.md" changed hunks "-387 +386,0 -388,0 +388"
-    file "src/attr/_make.py" changed hunks "-160,0 +162,3"
-    file "src/attr/_next_gen.py" changed hunks "-110,0 +111,4 -331,0 +336,3 -572 +579 -575,0 +583,4 -590,0 +602,3"
-    file "src/attrs/__init__.pyi" changed hunks "-9,0 +10 -59 +60,4"
-    file "typing-examples/baseline.py" changed hunks "-10 +10 -132,0 +133,6 -145,0 +152"
+    file "docs/examples.md" changed {
+        insert "\n## Running Custom Code Before/After Setting Attributes\n\nIf your `__setattr__` hook needs to run custom code before **and** after setting attributes, you can pass a generator to the `on_setattr` argument:\n\n```{doctest}\n>>> from typing import Generator\n>>> def gen_hook(instance: Any, attribute: attr.Attribute[int], value: Any) -> Generator[int]:\n...     print(f\"value coming in: {value!r}\")\n...     new_value = int(value) * 2 + 286\n...     yield new_value\n...     print(f\"set {attribute.name} to {new_value!r}\")\n>>> @define\n... class C:\n...     x: int = field(on_setattr=gen_hook)\n>>> c = C(42)  # doesn't run on __init__\n>>> c.x = \"67\"\nvalue coming in: '67'\nset x to 420\n>>> c.x\n420\n```\n\n\n" before "(metadata)=\n"
+    }
+    file "docs/init.md" changed {
+        delete "\n" before "Or as a decorator\n"
+        insert "\n" after "Or as a decorator\n"
+    }
+    file "src/attr/_make.py" changed {
+        insert "    .. versionchanged:: 26.2.0\n       *on_setattr* hooks can now be generator functions to run code before and\n       after an attribute is set.\n" after "       None.\n"
+    }
+    file "src/attr/_next_gen.py" changed {
+        insert "            If the callable is a generator, it may yield exactly once and runs\n            before and after the assignment and its yield value is used as the\n            new value.\n\n" before "            If a list of callables is passed, they're automatically wrapped in\n"
+        insert "    .. versionchanged:: 26.2.0\n       *on_setattr* hooks can now be generator functions that yield exactly\n       once.\n" after "       Added *force_kw_only* to go back to the previous *kw_only* behavior.\n"
+        replace "            None, the *on_setattr* value from `attr.s` is used. Set to\n" => "            None, the *on_setattr* value from `attrs.define` is used. Set to\n"
+        insert "            May be a generator function that yields exactly once and runs\n            before and after the assignment and its yield value is used as the\n            new value.\n\n" before "        alias (str | None):\n"
+        insert "    .. versionchanged:: 26.2.0\n       *on_setattr* hooks can now be generator functions that yield exactly\n       once.\n" after "       None.\n"
+    }
+    file "src/attrs/__init__.pyi" changed {
+        insert "    Generator,\n" after "    TypeVar,\n"
+        replace "_OnSetAttrType = Callable[[Any, \"Attribute[Any]\", Any], Any]\n" => "_OnSetAttrType = (\n    Callable[[Any, \"Attribute[Any]\", Any], Any]\n    | Callable[[Any, \"Attribute[Any]\", Any], Generator[Any]]\n)\n"
+    }
+    file "typing-examples/baseline.py" changed {
+        replace "from typing import Any\n" => "from typing import Any, Generator\n"
+        insert "def gen_on_setattr_hook(\n    instance: Any, attribute: attrs.Attribute[Any], new_value: Any\n) -> Generator[int]:\n    yield 42\n\n\n" before "@attrs.define(on_setattr=attrs.setters.validate)\n"
+        insert "    f: int = attrs.field(on_setattr=gen_on_setattr_hook)\n" before "\n\n@attrs.define(eq=True, order=True)\n"
+    }
 }

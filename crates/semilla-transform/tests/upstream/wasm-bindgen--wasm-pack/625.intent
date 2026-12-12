@@ -1,4 +1,4 @@
-step "Run Binaryen's wasm-opt by default for release and profiling builds, and allow each Cargo profile to disable it or supply custom optimizer arguments." {
+step "Show the full child command on failure both for direct execution and for captured output." {
     file "src/child.rs" {
         in fn run { replace { (
             "failed to execute `{}`: exited with {}",
@@ -21,6 +21,9 @@ step "Run Binaryen's wasm-opt by default for release and profiling builds, and a
             command,
         ) } }
     }
+}
+
+step "Run wasm-opt by default in release and profiling builds. Let profiles disable it or set arguments. Skip the optimizer if its platform is unsupported or the missing tool cannot be installed in offline mode." {
     file "src/command/build.rs" {
         add { use crate::wasm_opt; }
         in impl { Build } { in fn get_process_steps { replace { [
@@ -117,5 +120,9 @@ step "Run Binaryen's wasm-opt by default for release and profiling builds, and a
 }
 
 step "Show wasm-opt disabled in dev and invoked with -O in profiling and release metadata. Document how to disable it or pass explicit options such as -Os." {
-    file "docs/src/cargo-toml-configuration.md" changed hunks "-11,0 +12,11 -19,0 +31,3 -24,0 +39,3"
+    file "docs/src/cargo-toml-configuration.md" changed {
+        insert "[package.metadata.wasm-pack.profile.dev]\n# Should `wasm-opt` be used to further optimize the wasm binary generated after\n# the Rust compiler has finished? Using `wasm-opt` can often further decrease\n# binary size or do clever tricks that haven't made their way into LLVM yet.\n#\n# Configuration can be set to `false` if you want to disable it (as is the\n# default for the dev profile), or it can be an array of strings which are\n# explicit arguments to pass to `wasm-opt`. For example `['-Os']` would optimize\n# for size while `['-O4']` would execute very expensive optimizations passes\nwasm-opt = false\n\n" after "```toml\n"
+        insert "[package.metadata.wasm-pack.profile.profiling]\nwasm-opt = ['-O']\n\n" before "[package.metadata.wasm-pack.profile.profiling.wasm-bindgen]\n"
+        insert "[package.metadata.wasm-pack.profile.release]\nwasm-opt = ['-O']\n\n" before "[package.metadata.wasm-pack.profile.release.wasm-bindgen]\n"
+    }
 }

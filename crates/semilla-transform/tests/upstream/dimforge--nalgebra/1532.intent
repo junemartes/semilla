@@ -15,5 +15,7 @@ step "Skip rescaling the zero matrix during Schur decomposition so it terminates
 }
 
 step "Record the zero-matrix Schur infinite-loop fix in the changelog." {
-    file "CHANGELOG.md" changed hunks "-21,0 +22,4"
+    file "CHANGELOG.md" changed {
+        insert "### Fixed\n\n- Fix infinite loop when attempting to take the Schur decomposition of a 0 matrix.\n\n" before "## [0.33.2] (29 October 2024)\n"
+    }
 }

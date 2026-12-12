@@ -13,7 +13,14 @@ step "Use rkyv to access archived data in place and explain how to validate the 
 }
 
 step "Include the encoding recipe in the workspace, accept rkyv and deserialization terms in spell-checking, and link both in-memory access and reading an archive from a file in the encoding index." {
-    file "Cargo.toml" changed hunks "-2 +2"
-    file "ci/dictionary.txt" changed hunks "-106,0 +107 -111,0 +113 -317,0 +320"
-    file "src/encoding.md" changed hunks "-19,0 +20,2 -35,0 +38,2"
+    file "Cargo.toml" changed "members = [\"crates/algorithms/*\", \"crates/compression/*\", \"crates/concurrency/*\", \"crates/configuration/*\", \"crates/development_tools/build_tools/*\", \"crates/development_tools/debugging/tracing\", \"crates/file/*\", \"crates/multimedia/*\", \"crates/parsing/*\", \"crates/safety_critical/*\", \"crates/wasm\", \"crates/web\", \"xtask\"]\n" => "members = [\"crates/algorithms/*\", \"crates/compression/*\", \"crates/concurrency/*\", \"crates/configuration/*\", \"crates/development_tools/build_tools/*\", \"crates/development_tools/debugging/tracing\", \"crates/encoding/*\", \"crates/file/*\", \"crates/multimedia/*\", \"crates/parsing/*\", \"crates/safety_critical/*\", \"crates/wasm\", \"crates/web\", \"xtask\"]\n"
+    file "ci/dictionary.txt" changed {
+        insert "Deserialization\n" after "Deref\n"
+        insert "deserializing\n" before "dest\n"
+        insert "rkyv\n" before "rodio\n"
+    }
+    file "src/encoding.md" changed {
+        insert "| [Access serialized data without deserializing it][ex-rkyv-zero-copy] | [![rkyv-badge]][rkyv] | [![cat-encoding-badge]][cat-encoding] |\n| [Read an archive from a file][ex-rkyv-file] | [![rkyv-badge]][rkyv] | [![cat-encoding-badge]][cat-encoding] |\n" after "| [Read and write integers in little-endian byte order][ex-byteorder-le] | [![byteorder-badge]][byteorder] | [![cat-encoding-badge]][cat-encoding] |\n"
+        insert "[ex-rkyv-zero-copy]: encoding/rkyv.html#access-serialized-data-without-deserializing-it\n[ex-rkyv-file]: encoding/rkyv.html#read-an-archive-from-a-file\n" after "[ex-byteorder-le]: encoding/complex.html#read-and-write-integers-in-little-endian-byte-order\n"
+    }
 }

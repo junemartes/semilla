@@ -6,7 +6,15 @@ step "Generate IndexMap and IndexSet values through optional arbitrary and quick
 }
 
 step "Expose arbitrary and quickcheck as optional dependencies without default features, include both in the documented feature set, run separate stable CI jobs and announce Arbitrary support for both ordered collections." {
-    file ".github/workflows/ci.yml" changed hunks "-22 +22,3 -26,0 +29,2"
-    file "Cargo.toml" changed hunks "-17,0 +18,2 -54 +56"
-    file "RELEASES.md" changed hunks "-19,0 +20,3"
+    file ".github/workflows/ci.yml" changed {
+        replace "            features: serde\n" => "            features: arbitrary\n          - rust: stable\n            features: quickcheck\n"
+        insert "          - rust: stable\n            features: serde\n" after "            features: rustc-rayon\n"
+    }
+    file "Cargo.toml" changed {
+        insert "arbitrary = { version = \"1.0\", optional = true, default-features = false }\nquickcheck = { version = \"1.0\", optional = true, default-features = false }\n" after "[dependencies]\n"
+        replace "features = [\"serde\", \"rayon\"]\n" => "features = [\"arbitrary\", \"quickcheck\", \"serde\", \"rayon\"]\n"
+    }
+    file "RELEASES.md" changed {
+        insert "  - `IndexMap` and `IndexSet` both implement `arbitrary::Arbitrary<'_>` and\n    `quickcheck::Arbitrary` if those optional dependency features are enabled.\n\n" before "  - The `hashbrown` dependency has been updated to version 0.13.\n"
+    }
 }

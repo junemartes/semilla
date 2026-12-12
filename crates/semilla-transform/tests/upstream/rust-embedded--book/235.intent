@@ -9,5 +9,7 @@ step "Describe GPIO ownership and type-state conventions that HALs can use to ex
 }
 
 step "Add a Design Patterns section to the contents and index the HAL checklist, naming, interoperability, predictability and GPIO chapters under it." {
-    file "src/SUMMARY.md" changed hunks "-41,0 +42,7"
+    file "src/SUMMARY.md" changed {
+        insert "- [Design Patterns](./design-patterns/index.md)\n    - [HALs](./design-patterns/hal/index.md)\n        - [Checklist](./design-patterns/hal/checklist.md)\n        - [Naming](./design-patterns/hal/naming.md)\n        - [Interoperability](./design-patterns/hal/interoperability.md)\n        - [Predictability](./design-patterns/hal/predictability.md)\n        - [GPIO](./design-patterns/hal/gpio.md)\n" after "- [Collections](./collections/index.md)\n"
+    }
 }

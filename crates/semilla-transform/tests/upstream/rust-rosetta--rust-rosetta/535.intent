@@ -3,9 +3,11 @@ step "Demonstrate evolutionary search by mutating candidate strings and selectin
 }
 
 step "Credit Thibault Barbie among the package authors." {
-    file "Cargo.toml" changed hunks "-67 +67,2"
+    file "Cargo.toml" changed "    \"Andrey Tonkih, https://github.com/xosmig\"\n" => "    \"Andrey Tonkih, https://github.com/xosmig\",\n    \"Thibault Barbie, https://github.com/thibaultbarbie\"\n"
 }
 
 step "Register src/evolutionary_algorithm.rs as the evolutionary_algorithm executable and link its Rosetta Code task." {
-    file "Cargo.toml" changed hunks "-693,0 +695,6"
+    file "Cargo.toml" changed {
+        insert "[[bin]]\n# http://rosettacode.org/wiki/Evolutionary_algorithm\nname = \"evolutionary_algorithm\"\npath = \"src/evolutionary_algorithm.rs\"\n\n\n" after "path = \"src/events.rs\"\n\n"
+    }
 }

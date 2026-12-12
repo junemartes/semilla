@@ -1,5 +1,8 @@
 step "Replace the serde compiler plugin with serde_derive behind the existing eders feature." {
-    file "Cargo.toml" changed hunks "-32 +32 -41 +41"
+    file "Cargo.toml" changed {
+        replace "eders = [\"serde\", \"serde_macros\"]\n" => "eders = [\"serde\", \"serde_derive\"]\n"
+        replace "serde_macros = { version = \"0.8\", optional = true }\n" => "serde_derive = { version = \"0.8\", optional = true }\n"
+    }
     file "src/lib.rs" {
         remove { #![cfg_attr(feature = "eders", feature(plugin, custom_derive))]
 #![cfg_attr(feature = "eders", plugin(serde_macros))] }

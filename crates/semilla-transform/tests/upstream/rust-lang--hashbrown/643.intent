@@ -13,10 +13,16 @@ step "Wrap the default hash builder and its hasher in opaque types so callers ca
     }
 }
 
-step "Bump hashbrown from 0.15.5 to 0.16.0 and document the public re-export of Equivalent." {
-    file "Cargo.toml" changed hunks "-3 +3 -32,0 +33"
+step "Bump hashbrown from 0.15.5 to 0.16.0." {
+    file "Cargo.toml" changed key "package.version"
 }
 
-step "Forward the nightly feature to foldhash when the optional dependency is enabled." {
-    file "Cargo.toml" changed hunks "-49 +50"
+step "Document that the Equivalent re-export makes equivalent a public dependency." {
+    file "Cargo.toml" changed {
+        insert "# NB: this is a public dependency because `Equivalent` is re-exported!\n" after "# Equivalent trait which can be shared with other hash table implementations.\n"
+    }
+}
+
+step "Enable foldhash's nightly support when both nightly and the optional dependency are enabled." {
+    file "Cargo.toml" changed key "features.nightly"
 }

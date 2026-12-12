@@ -23,6 +23,12 @@ step "Demonstrate SQLite queries and pooling with SQLx and entity persistence wi
 }
 
 step "Index SQLx pool, typed query and checked-query recipes alongside SeaORM examples and define their reusable crate links and badges." {
-    file "src/database.md" changed hunks "-9,0 +10,5 -15,0 +21,5"
-    file "src/links.md" changed hunks "-141,0 +142,2 -149,0 +152,2"
+    file "src/database.md" changed {
+        insert "| [Connect to SQLite pool and simple query][ex-sqlx-sqlite-pool] | [![sqlx-badge]][sqlx] | [![cat-database-badge]][cat-database] |\n| [Connect to Pg Pool and query typed rows][ex-sqlx-postgres-pool-typed-rows] | [![sqlx-badge]][sqlx] | [![cat-database-badge]][cat-database] |\n| [Compile-time checked queries][ex-sqlx-checked-queries] | [![sqlx-badge]][sqlx] | [![cat-database-badge]][cat-database] |\n| [Transactions in SQLx][ex-sqlx-transactions-sqlx] | [![sqlx-badge]][sqlx] | [![cat-database-badge]][cat-database] |\n| [Simple ORM pattern][ex-sea_orm-simple-orm] | [![sea_orm-badge]][sea_orm] | [![cat-database-badge]][cat-database] |\n" after "| [Aggregate data][ex-postgres-aggregate-data] | [![postgres-badge]][postgres] | [![cat-database-badge]][cat-database] |\n"
+        insert "[ex-sqlx-sqlite-pool]: database/sqlx.html#connect-to-sqlite-and-query-data\n[ex-sqlx-postgres-pool-typed-rows]: database/sqlx.html#connect-to-postgres-and-query-typed-rows\n[ex-sqlx-checked-queries]: database/sqlx.html#compile-time-checked-queries\n[ex-sqlx-transactions-sqlx]: database/sqlx.html#transactions-with-sqlx\n[ex-sea_orm-simple-orm]: database/sea_orm.html#simple-orm-pattern\n" after "[ex-postgres-aggregate-data]: database/postgres.html#aggregate-data\n"
+    }
+    file "src/links.md" changed {
+        insert "[sea_orm-badge]: https://img.shields.io/crates/v/sea_orm.svg?label=sea_orm\n[sea_orm]: https://docs.rs/sea_orm/*/sea_orm\n" after "[same_file]: https://docs.rs/same-file/\n"
+        insert "[sqlx-badge]: https://img.shields.io/crates/v/sqlx.svg?label=sqlx\n[sqlx]: https://docs.rs/sqlx/*/sqlx\n" after "[serde]: https://docs.rs/serde/\n"
+    }
 }

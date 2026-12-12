@@ -5,5 +5,9 @@ step "Use a single dereference to call inherent pin methods in the migration gui
 }
 
 step "Change the migration text and both InputPin methods to call the inherent is_high and is_low through (*self), removing the extra reference in (&*self)." {
-    file "docs/migrating-from-0.2-to-1.0.md" changed hunks "-343 +343 -361,2 +361,2 -366 +366"
+    file "docs/migrating-from-0.2-to-1.0.md" changed {
+        replace "you might need to do `&*self` to call them from the trait methods. Otherwise Rust will resolve the\n" => "you might need to do `*self` to call them from the trait methods. Otherwise Rust will resolve the\n"
+        replace "        // Needs `&*self` so that the inherent `is_high` is picked.\n        Ok((&*self).is_high())\n" => "        // Needs `*self` so that the inherent `is_high` is picked.\n        Ok((*self).is_high())\n"
+        replace "        Ok((&*self).is_low())\n" => "        Ok((*self).is_low())\n"
+    }
 }

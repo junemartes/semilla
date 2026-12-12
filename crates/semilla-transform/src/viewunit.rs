@@ -331,11 +331,11 @@ impl View<'_> {
     /// The diff of a file that is not Rust that a statement names.
     pub(crate) fn not_rust(&mut self, stmt: &Stmt, indent: usize) {
         let (path, to) = match &stmt.op {
-            Op::FileHunks { .. } | Op::BulkText { .. } | Op::FileText { .. } | Op::TomlKey { .. } => return self.data_lines(stmt.id, indent),
+            Op::BulkText { .. } | Op::FileText { .. } | Op::TomlKey { .. } => return self.data_lines(stmt.id, indent),
             Op::ModeFile(path) => {
                 let moved = &self.review.pairs.renames;
                 let to = moved.get(path).unwrap_or(path);
-                let from = crate::datalines::Hunk::old_path(moved, to);
+                let from = crate::datalines::DataView::old_path(moved, to);
                 self.files.insert(from.to_owned());
                 let link = |mode: Option<&crate::modes::Mode>| matches!(mode, Some(crate::modes::Mode::Link(_)));
                 if link(self.review.old.modes.get(from)) != link(self.review.new.modes.get(to)) && !self.review.pairs.data_lines.contains_key(to) {

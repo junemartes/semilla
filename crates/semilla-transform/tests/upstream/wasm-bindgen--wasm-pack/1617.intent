@@ -1,12 +1,24 @@
 step "Check the npm package version against the release tag before publishing any artifacts." {
-    file ".github/workflows/release.yml" changed hunks "-135,0 +136,12"
+    file ".github/workflows/release.yml" changed {
+        insert "      # The npm package downloads its binary by this version, and npm is\n      # published last, after the crate and release can no longer change.\n      - name: Check npm package version\n        shell: bash\n        run: |\n          set -euo pipefail\n          version=$(jq -r .version npm/package.json)\n          if [ \"v$version\" != \"$GITHUB_REF_NAME\" ]; then\n            echo \"::error::npm/package.json is at $version, but the tag is $GITHUB_REF_NAME\"\n            exit 1\n          fi\n\n" before "      - name: Read release notes\n"
+    }
 }
 
 step "Use one approved job to publish the crate and finalize the GitHub release. Check crates.io before retrying publication, grant contents write access and disable checkout credential persistence." {
-    file ".github/workflows/release.yml" changed hunks "-289,2 +301,3 -292 +305 -296,0 +310 -302,0 +317,2 -306 +322,2 -308,0 +326,7 -310,7 +333,0"
+    file ".github/workflows/release.yml" changed {
+        replace "  # The approval publishes to crates.io first, so the release, which is\n  # immutable once published, stays a draft if that fails.\n" => "  # One approval publishes everything, the crate first, so the release, which\n  # is immutable once published, stays a draft if that fails, and npm last,\n  # since its package downloads the binary from the public release.\n"
+        replace "    name: Publish to crates.io\n" => "    name: Publish\n"
+        insert "      contents: write\n" before "      id-token: write\n"
+        insert "        with:\n          persist-credentials: false\n" after "    steps:\n      - uses: actions/checkout@v4\n"
+        replace "      - run: cargo publish\n" => "      # Skipped when a re-run of a later step finds it already published.\n      - shell: bash\n"
+        insert "        run: |\n          if curl -fsS -o /dev/null -A \"wasm-pack release (github.com/wasm-bindgen/wasm-pack)\" \\\n              \"https://crates.io/api/v1/crates/wasm-pack/${GITHUB_REF_NAME#v}\"; then\n            echo \"wasm-pack ${GITHUB_REF_NAME#v} is already published\"\n          else\n            cargo publish\n          fi\n" after "          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}\n"
+        delete "  finalize:\n    name: Publish GitHub Release\n    needs: publish\n    permissions:\n      contents: write\n    runs-on: ubuntu-latest\n    steps:\n"
+    }
 }
 
 step "Publish the npm package after the public binary release using Node 24, npm 11.6.2 and trusted publishing. Remove the manual npm publish step from the checklist." {
-    file ".github/workflows/release.yml" changed hunks "-319,0 +337,10"
-    file "RELEASE_CHECKLIST.md" changed hunks "-27,3 +27,2"
+    file ".github/workflows/release.yml" changed {
+        insert "\n      - uses: actions/setup-node@v4\n        with:\n          node-version: '24'\n          registry-url: 'https://registry.npmjs.org'\n      # Trusted publishing needs npm 11.5.1 or later.\n      - run: npm install -g npm@11.6.2\n      - name: Publish to npm\n        working-directory: npm\n        run: npm publish --access public\n" at end
+    }
+    file "RELEASE_CHECKLIST.md" changed "  marks it as the latest. Releases are immutable once published.\n1. Publish the npm package from `npm/` with `npm publish`, which downloads its\n  binary from the now public GitHub release.\n" => "  marks it as the latest, then publishes the npm package, which downloads its\n  binary from the now public release. Releases are immutable once published.\n"
 }

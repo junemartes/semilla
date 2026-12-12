@@ -3,5 +3,7 @@ step "Fuzz DateTime parsing with independently variable input and format strings
 }
 
 step "Register fuzz_format as a fuzz binary and point it at fuzz_targets/fuzz_format.rs." {
-    file "fuzz/Cargo.toml" changed hunks "-24,0 +25,4"
+    file "fuzz/Cargo.toml" changed {
+        insert "\n[[bin]]\nname = \"fuzz_format\"\npath = \"fuzz_targets/fuzz_format.rs\"\n" at end
+    }
 }

@@ -22,5 +22,8 @@ step "Exercise abandoned select operations on bounded, unbounded and rendezvous 
 }
 
 step "Run the select integration test with the existing Miri array and golang tests, and identify detached threads in select as another reason to ignore leaks." {
-    file "ci/miri.sh" changed hunks "-21 +21 -24 +24,4"
+    file "ci/miri.sh" changed {
+        replace "    # -Zmiri-ignore-leaks is needed because we use detached threads in tests in tests/golang.rs: https://github.com/rust-lang/miri/issues/1371\n" => "    # -Zmiri-ignore-leaks is needed because we use detached threads in tests in tests/{golang,select}.rs: https://github.com/rust-lang/miri/issues/1371\n"
+        replace "      -p crossbeam-channel --test golang --test array 2>&1 | ts -i '%.s  '\n" => "      -p crossbeam-channel \\\n      --test array \\\n      --test golang \\\n      --test select 2>&1 | ts -i '%.s  '\n"
+    }
 }

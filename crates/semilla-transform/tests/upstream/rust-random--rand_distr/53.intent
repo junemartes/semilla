@@ -5,5 +5,8 @@ step "Add a fuzz target that constructs distributions from generated parameters 
 }
 
 step "Record parameter fuzzing under Unreleased testing and link the note about detecting panics and invalid output to PR 53." {
-    file "CHANGELOG.md" changed hunks "-6,0 +7,5 -158,0 +164"
+    file "CHANGELOG.md" changed {
+        insert "## Unreleased\n\n### Testing\n- Added a parameter fuzzing script to search for panics and invalid output ([#53])\n\n" before "## [0.6.0] — 2026-02-10\n"
+        insert "[#53]: https://github.com/rust-random/rand_distr/pull/53\n" after "[#48]: https://github.com/rust-random/rand_distr/pull/48\n"
+    }
 }

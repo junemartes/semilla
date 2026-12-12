@@ -1,11 +1,30 @@
 step "Generate the example from knurling-rs/app-template and provide the LM3S6965 memory.x layout needed for linking." {
-    file "src/start/qemu.md" changed hunks "-33 +33 -137,0 +138,41 -159,0 +201 -162,0 +205"
+    file "src/start/qemu.md" changed {
+        replace "cargo generate --git https://github.com/rust-embedded/cortex-m-quickstart\n" => "cargo generate --git https://github.com/knurling-rs/app-template\n"
+        insert "First of all we will need the memory layout for the target microcontroller, the\nLM3S6965 in our case. Otherwise the build will fail to link the image. Create a\nfile named `memory.x` at the root of the project and paste the following content:\n\n```text\nMEMORY\n{\n  /* NOTE 1 K = 1 KiBi = 1024 bytes */\n  /* TODO Adjust these memory regions to match your device memory layout */\n  /* These values correspond to the LM3S6965, one of the few devices QEMU can emulate */\n  FLASH : ORIGIN = 0x00000000, LENGTH = 256K\n  RAM : ORIGIN = 0x20000000, LENGTH = 64K\n}\n\n/* This is where the call stack will be allocated. */\n/* The stack is of the full descending type. */\n/* You may want to use this variable to locate the call stack and static\n   variables in different memory regions. Below is shown the default value */\n/* _stack_start = ORIGIN(RAM) + LENGTH(RAM); */\n\n/* You can use this symbol to customize the location of the .text section */\n/* If omitted the .text section will be placed right after the .vector_table\n   section */\n/* This is required only on microcontrollers that store some configuration right\n   after the vector table */\n/* _stext = ORIGIN(FLASH) + 0x400; */\n\n/* Example of putting non-initialized variables into custom RAM locations. */\n/* This assumes you have defined a region RAM2 above, and in the Rust\n   sources added the attribute `#[link_section = \".ram2bss\"]` to the data\n   you want to place there. */\n/* Note that the section will not be zero-initialized by the runtime! */\n/* SECTIONS {\n     .ram2bss (NOLOAD) : ALIGN(4) {\n       *(.ram2bss);\n       . = ALIGN(4);\n     } > RAM2\n   } INSERT AFTER .bss;\n*/\n```\n\n" before "The next step is to *cross* compile the program for the Cortex-M3 architecture.\n"
+        insert "\n" after "if you haven't done it yet:\n"
+        insert "\n" before " Since the `thumbv7m-none-eabi` compilation target has been set as the default in \n"
+    }
 }
 
 step "Describe the template default of defmt over RTT and show how to switch the dependency and import to defmt-semihosting for QEMU." {
-    file "src/start/qemu.md" changed hunks "-314 +357,2 -316 +360 -318,2 +362,2 -321,2 +365,3 -324 +369 -326,13 +371,3 -341,3 +376"
+    file "src/start/qemu.md" changed {
+        replace "`hello` example which actually does something.\n" => "`hello` example which actually does something. By default, this example uses `[defmt]`\nand RTT to print text.\n"
+        replace "For convenience here's the source code of `examples/hello.rs`:\n" => "[defmt]: https://defmt.ferrous-systems.com/\n"
+        replace "```rust,ignore\n//! Prints \"Hello, world!\" on the host console using semihosting\n" => "> **NOTE** `defmt` is a third-party dependency (i.e. non-core) widely used in the\n> Embedded Rust ecosystem.\n"
+        replace "#![no_main]\n#![no_std]\n" => "In order to read and decode the messages produced by `defmt` in the host, we need to\nswitch the RTT transport output to semihosting. When using real hardware this requires\na debug session but when using QEMU this Just Works.\n"
+        replace "use panic_halt as _;\n" => "Let's switch the dependencies:\n" after "#![no_std]\n\n"
+        replace "use cortex_m_rt::entry;\nuse cortex_m_semihosting::{debug, hprintln};\n\n#[entry]\nfn main() -> ! {\n    hprintln!(\"Hello, world!\").unwrap();\n\n    // exit QEMU\n    // NOTE do not run this on hardware; it can corrupt OpenOCD state\n    debug::exit(debug::EXIT_SUCCESS);\n\n    loop {}\n}\n" => "```console\ncargo remove defmt-rtt\ncargo add defmt-semihosting\n"
+        replace "This program uses something called semihosting to print text to the *host*\nconsole. When using real hardware this requires a debug session but when using\nQEMU this Just Works.\n" => "Open `src/lib.rs` and replace `use defmt_rtt as _;` by `use defmt_semihosting as _;`\n"
+    }
 }
 
 step "Build hello as a binary, use its new target path and show how qemu-run decodes the semihosted defmt messages." {
-    file "src/start/qemu.md" changed hunks "-345 +378 -348 +381 -352 +385 -354 +387 -362 +395,12"
+    file "src/start/qemu.md" changed {
+        replace "Let's start by compiling the example:\n" => "Now we can build the example:\n"
+        replace "cargo build --example hello\n" => "cargo build --bin hello\n"
+        replace "`target/thumbv7m-none-eabi/debug/examples/hello`.\n" => "`target/thumbv7m-none-eabi/debug/hello`.\n"
+        replace "To run this binary on QEMU run the following command:\n" => "To run this binary on QEMU, the following command would be usually enough:\n"
+        replace "  -kernel target/thumbv7m-none-eabi/debug/examples/hello\n" => "  -kernel target/thumbv7m-none-eabi/debug/hello\n```\n\nIn our case, since we use `defmt`, the host will not be able to decode the output. Instead, we\nwill need a tool by Ferrous Systems named [`qemu-run`]:\n\n[`qemu-run`]: https://github.com/knurling-rs/defmt/tree/main/qemu-run/\n\n```console\ngit clone git@github.com:knurling-rs/defmt.git\ncd defmt/qemu-run/\ncargo run -- --machine lm3s6965evb ../qemu-rs/target/thumbv7m-none-eabi/debug/hello\n" after "  -semihosting-config enable=on,target=native \\\n"
+    }
 }
