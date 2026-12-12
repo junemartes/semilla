@@ -82,6 +82,9 @@ impl Review {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatementReview {
     pub number: usize,
+    /// Position in the review of the intent file. Zero for older stored reviews.
+    #[serde(default, skip_serializing_if = "crate::report::is_zero")]
+    pub intent_step: usize,
     /// The sentence of the step, on the first statement of a step with a sentence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,

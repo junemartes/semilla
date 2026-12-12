@@ -19,6 +19,7 @@ pub mod front;
 pub mod frontnames;
 pub mod macros;
 pub mod matcher;
+pub mod methodflow;
 pub mod namerec;
 pub mod names;
 mod num;

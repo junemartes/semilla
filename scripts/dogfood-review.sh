@@ -19,6 +19,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 cp -- "$3" "$scratch/change.intent"
 printf 'pr\t.\t%s\t%s\tchange.intent\topen\n' "$old" "$new" > "$scratch/list.tsv"
 bin=${SEMILLA_TRANSFORM_BIN:-"$root/target/release/spike-transform"}
+"$bin" check-intents "$scratch/change.intent"
 if ! "$bin" set "$scratch/list.tsv" --git-dir "$git_dir" --cache "$scratch/trees" --deny-warnings --timeout 900 --view no --out "$scratch/result"; then
     # The set summary names one failed property. The strict check gives every open warning
     # with its statement and its two source locations.
@@ -31,6 +32,7 @@ if ! awk '$1 == "pr" && $2 == "EQUAL" { passed = 1 } END { exit !passed }' "$scr
     echo "The PR needs an EQUAL replay." >&2
     exit 1
 fi
+"$bin" notes "$scratch/trees/tree-v2/$old" "$scratch/trees/tree-v2/$new" "$scratch/change.intent"
 if (( $# == 4 )); then
     "$bin" review "$scratch/trees/tree-v2/$old" "$scratch/trees/tree-v2/$new" "$scratch/change.intent" > "$scratch/review"
     cp -- "$scratch/review" "$4"

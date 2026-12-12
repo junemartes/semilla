@@ -4,7 +4,7 @@ step "Prepare a release PR with structured release metadata and check the genera
     add file ".github/release/prompt.md"
     add file ".github/workflows/release-pr.yml"
 }
-step "Tag a merged release PR, publish the GitHub release and revise the release checklist." {
+step "After a successful Tests run on a push to master in the upstream repository, tag the tested commit only if its Cargo version changed and the tag is absent. Use the app token so the tag starts the release workflow." {
     add file ".github/workflows/release-tag.yml"
 }
 

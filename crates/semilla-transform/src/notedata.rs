@@ -48,6 +48,16 @@ impl Notes<'_> {
         let mut repeated = BTreeMap::new();
         let mut notes = Vec::new();
         self.stmts.values().for_each(|stated| {
+            if let Op::ChangeFile(path) | Op::MoveFile { to: path, changed: true, .. } = &stated.stmt.op {
+                let from = DataView::old_path(&self.pairs.renames, path);
+                if !old.non_utf8.contains(from) && !new.non_utf8.contains(path) {
+                    notes.push(self.note(
+                        NoteRule::DataEdit,
+                        stated.stmt.id,
+                        format!("explain the changes inside {path:?} with a checked replacement, key or move"),
+                    ));
+                }
+            }
             let Op::FileText { path, edits } = &stated.stmt.op else { return };
             let id = stated.stmt.id;
             let source = DataView::old_path(&self.pairs.renames, path);

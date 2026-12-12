@@ -28,14 +28,48 @@ use crate::similar::Similar;
 use crate::stmttokens::StmtTokens;
 
 /// The kinds of whole items that get a warning; a whole file gets one too.
-pub(crate) const SCOPE_KINDS: [SyntaxKind; 6] = [
+pub(crate) const SCOPE_KINDS: [SyntaxKind; 8] = [
     SyntaxKind::FN,
     SyntaxKind::STRUCT,
     SyntaxKind::ENUM,
     SyntaxKind::TRAIT,
     SyntaxKind::IMPL,
     SyntaxKind::UNION,
+    SyntaxKind::MACRO_RULES,
+    SyntaxKind::MACRO_DEF,
 ];
+
+impl Similar {
+    /// A match by name or place alone says nothing about whether the
+    /// compared item was removed or added. Identify its revision instead.
+    fn words(&self, class: usize) -> (&'static str, &'static str) {
+        match (self.added, class) {
+            (true, 2) => ("added", "old"),
+            (false, 2) => ("removed", "new"),
+            (true, _) => ("added", "removed"),
+            (false, _) => ("removed", "added"),
+        }
+    }
+
+    /// The text of a thing and its best candidate of a class with the similarity.
+    pub(crate) fn head(&self, class: usize) -> Option<String> {
+        let best = self.best[class].as_ref()?;
+        let (word, other) = self.words(class);
+        let place = ["in the same place", "at a different place", "of the same name or place"][class];
+        Some(format!(
+            "the {word} {} (\"{}\" line {}, {} tokens) is {} % similar to the {other} {} (\"{}\" line {}, {} tokens, {place})",
+            self.label,
+            self.at.0,
+            self.at.1,
+            self.tokens,
+            self.percent(class)?,
+            best.label,
+            best.at.0,
+            best.at.1,
+            best.tokens,
+        ))
+    }
+}
 
 /// The state of a warning.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +90,8 @@ pub struct Warning {
     pub line: usize,
     /// True for an added thing.
     pub added: bool,
+    /// Descriptions of the two items in the comparison.
+    words: (&'static str, &'static str),
     /// True for a run of code that one statement removes and a different one writes again;
     /// false for a whole item or file.
     pub run: bool,
@@ -127,11 +163,8 @@ impl Warning {
             WarningState::Open => "warning (open)".to_string(),
             WarningState::Confirmed(reason) => format!("warning (confirmed: {reason:?})"),
         };
-        let (word, other, side) = if self.added {
-            ("added", "removed", "old")
-        } else {
-            ("removed", "added", "new")
-        };
+        let (word, other) = self.words;
+        let side = if self.added { "old" } else { "new" };
         if self.run {
             return format!(
                 "{state}: the code `{}` at {}:{} is {} % similar to the code that statement {} removes at old {}:{}",
@@ -224,6 +257,7 @@ impl StmtTokens<'_> {
                 stmt: thing.stmt,
                 line: lines.get(&thing.stmt).copied().unwrap_or_default(),
                 added: thing.added,
+                words: thing.words(class),
                 run: false,
                 remover: None,
                 thing: thing.label.clone(),
@@ -266,6 +300,7 @@ impl Raw {
                 stmt: moved.writer,
                 line: 0,
                 added: true,
+                words: ("added", "removed"),
                 run: true,
                 remover: Some(remover),
                 thing: moved.shown.clone(),

@@ -41,12 +41,15 @@ TARGET  := KIND NAME | "impl" "{" HEADER "}"      KIND := fn struct enum union t
 SCOPED  := TARGET ("in" (TARGET | "file" STRING))*   (an `in TARGET {` on a later line than the name of `remove`, `replace`, `doc`, a copy, or an extract starts an entry)
 stmt    := "add" TARGET | "add" CODE place? inner? | "add" "comment" STRING place | "add" "file" STRING ("{" entry* "}")?
          | "remove" SCOPED | "remove" CODE | "remove" "file" STRING
-         | "file" STRING "changed" (STRING "=>" STRING | "key" STRING)?
+         | "file" STRING "changed" (STRING "=>" STRING | "key" STRING | "{" edit+ "}")?
          | "replace" SCOPED | "replace" CODE "=>" CODE conditions? inner? | "rewrite" CODE "=>" CODE conditions? except? inner?
          | "move" CODE "to" ("file" STRING)? place inner? | "copy" SCOPED "to" NAME ("in" TARGET)* inner?
          | "move" (CODE | SCOPED) "to" SCOPED inner? | "move" CODE "to" "$" NAME inner? | "move" CODE "=>" CODE "to" SCOPED place? inner?
          | "inline" SCOPED "into" CODE inner? | "inline" "let" NAME | "doc" SCOPED | "wrap" CODE "=>" CODE inner?
          | "rename" NAME "=>" NAME | "comment" STRING "=>" STRING | "text" STRING "=>" STRING
+edit    := ("replace" STRING "=>" STRING | "delete" STRING) anchor? | "insert" STRING anchor | "move" STRING "to" STRING
+anchor  := ("before" | "after") STRING | "at" ("start" | "end")
+
 conditions := "where" condition ("and" condition)*
 condition := "$" NAME (("==" | "!=") CODE | ("in" | "not in") "{" VALUE ("," VALUE)* "}")
 except  := "except" "in" TARGET ("," "in" TARGET)*
@@ -215,6 +218,56 @@ at the same place, or replaced whole by name, is `SIMILAR:` when its similarity 
 The earlier rule rejected equal elements inside a replacement. The numbered parts below
 record that rule's development; the current hole rule supersedes it.
 
+**`semilla intent review --flow --html review.html OLD NEW FILE`** opens the
+offline report in graph mode when you load it in a browser. Each Rust method
+has a complete source graph per revision, with separate graphs for changed
+closures and async blocks. `Verdict::method_graphs` uses the replayed token
+images to match nodes, including across file moves. If a move replaces
+the signature and splits the item, the two body braces carried by the
+same move can still identify the function. It also matches unique
+operations inside the same replacement. A renamed or rewritten node retains
+both labels. Each edge stores its branch label for each revision where it
+exists. The graph models explicit source paths. Macro bodies, calls, implicit
+unwinding and runtime reachability are outside its scope.
+
+The interactive review groups methods by intent step and statement. A
+statement that touches several files appears once. The statement number
+belongs to a recorded revision. `ProjectFlow::statement_files` records paths
+from replay even when the displayed source has no lines for a statement.
+**Group by** also offers a file browser. `Verdict::review_graphs` returns the
+checked graphs and the source syntax of untouched methods in
+edited files. `Files::index_project` adds file status across both trees and
+the Rust bodies in equal files, including files the checker skipped.
+The index contains source syntax in evaluation contexts such as functions,
+closures and async blocks. The browser resolves control flow for an unchanged
+body on first expansion. It caches the result by method object and the layout
+by graph and revision view. Reloading the review releases both caches.
+
+Each label can also record its enclosing statement on that revision.
+`enclosing.parent` indexes the common node array. `enclosing.part` identifies
+the branch, loop body, match arm, guard, condition or value. Follow these
+links to recover the nesting depth. The UI draws a box around each parent
+and its contents. Edges can cross boxes, for example when a `break` jumps
+out of a loop. The combined view uses the new parent when a node survives
+and the old parent when the node disappears. It draws one route for matching
+outcomes that rejoin after a linear sequence of added or removed statements.
+This leaves the stored edges and the two revision views intact.
+
+**`review --flow [--step N] OLD NEW FILE`** adds the old and new Rust control paths
+under the statements that edit them. You can also use `--step N` on its own. The
+filter selects a one-based step in the complete checked review, including groups
+of untitled statements. The view retains the statement numbers and shared line
+marks. The library exposes these options through `Verdict::review_selected`.
+
+`Verdict::control_flow` reads the syntax trees and the token owners from replay.
+A carried keyword, match arm arrow or `?` can connect the sides across files.
+The view tracks conditions, loops, match arms and guards, `let … else`,
+short-circuit operators, `return`, `break`, `continue` and `?`. It also shows an
+exit that gains or loses an enclosing guard or closure. A path gives lexical
+context in that revision. It cannot prove a runtime effect, follow calls or
+inspect macro expansions. The normal review still shows the source edits for
+other languages and for code outside these constructs.
+
 **`review OLD NEW FILE`** prints the view that a reviewer reads. The intent file is the
 mapping; the view is made from it, one rule for each part (see the headers of `review.rs`,
 `viewtext.rs`, `viewplan.rs`, `viewunit.rs`, `viewfold.rs`, `viewmove.rs`, `viewtable.rs`,
@@ -374,9 +427,24 @@ step "Use stable Rust for the compiler check and remove the separate download st
 
 A replacement or deletion must select one occurrence of the old text, including any adjacent anchor. Use `before "text"` or `after "text"` to state that context without claiming it as part of the edit. Use `at start` or `at end` for a file boundary. An insertion always needs a place. Insertions at the same place follow declaration order.
 
+Use a literal move for unchanged text transferred between UTF-8 data files. For example, split a table out of a module and add a header in the new file.
+
+```text
+step "Move the format table into its own module so the importer can reuse it." {
+    file "reader.py" changed {
+        move "FORMATS = ['csv', 'json']\n" to "formats.py"
+    }
+    add file "formats.py"
+}
+```
+
+The exact block must occur once in the old source and once in the new destination. It must leave the source and be new to the destination. Use the final paths after any renames. For an existing destination the move supplies the insertion. For a new destination, `add file` accounts for the complete file, including its new code. Incoming moves cannot overlap. Review shows the source and destination lines alongside the signed edits. Rust moves use syntax and token origins.
+
 The checker collects the edits for each file and checks that all bytes between edits stay equal. The review marks the parts of a shared line under their respective statements. A permission change owns no text. For a rename, record the path change separately and name the destination in the individual content statements. A bulk selector matches the original paths and follows the moves.
 
-For upstream cases the catalog check requires every statement to belong to an explained step. It rejects bare `file "path" changed` and `file "old" => "new" changed`. Historical intents can still use those forms outside the catalog. Line coordinates cannot specify edits.
+The upstream and PR review scripts run `check-intents`. It requires a nonempty intent, an explanation for each step, and at least one statement per step. It rejects bare `file "path" changed` and `file "old" => "new" changed`. Existing mappings remain readable. Ordinary reviews flag unchecked UTF-8 changes. Line coordinates cannot specify edits.
+
+Review notes identify possible transfers between files by looking for unique three-line blocks of at least 48 bytes after trimming, with at least two nonblank lines. This compares literal operands and added or removed data files. Confirm the origin against both revisions. The notes also call attention to one-sentence steps that add or remove at least 100 lines in whole files and to release-note steps that may describe a change as implemented.
 
 Quality notes flag repeated literal substitutions when one selector covers exactly those paths in the same step. They also flag a single TOML value that could use a named key and literal statements with at least 100 lines across their operands. A named key reads its value from the target. Keep an exact replacement when the value itself is a requirement. Read each step against the rendered lines to check its behavior and split independent changes.
 
@@ -3006,7 +3074,7 @@ tokens count for no thing.
 
 ### The scope
 
-A whole item of the kinds `fn`, `struct`, `enum`, `trait`, `impl`, `union`, or a whole file,
+A whole item of the kinds `fn`, `struct`, `enum`, `trait`, `impl`, `union`, `macro_rules!`, `macro`, or a whole file,
 that a statement adds or removes and whose best candidate at a different place (a thing that
 the file removes or adds, or the node with the same name) is more than 50 % similar by M3,
 gets a warning (`warnings.rs`: `SCOPE_KINDS`). The top items of an added or a

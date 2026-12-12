@@ -9,6 +9,8 @@ For a pull request to Semilla itself, write its numbered intent after the implem
 Read the rendered review, revise the intent, and register it against the merged trees.
 Follow the [PR dogfood workflow](../crates/semilla-transform/tests/dogfood/README.md#review-each-pull-request-and-keep-its-final-intent).
 
+Give each step an observable effect. State when it happens, what changes, and relevant failure cases. Keep an announcement separate from the implementation. For a refactor, follow removed code to its new owner and name what stays the same. Check the quality notes for possible moves and for edits hidden by whole files. The [writer guide](../crates/semilla-transform/GUIDE.md) shows how to record the exact transfers.
+
 ## The loop
 
 ```sh
@@ -76,6 +78,11 @@ spike-transform refine --trials 40 OLD_DIR NEW_DIR step.intent refined.intent
 spike-transform check --deny-warnings OLD_DIR NEW_DIR refined.intent
 ```
 
+To inspect control flow, run `semilla intent review --flow OLD_DIR NEW_DIR step.intent`.
+Use `--step 2` to see the second intent step. The checker still replays the whole file.
+Add `--html review.html` to write an offline report with all steps and start at that
+selection. Choose a new output path outside the two source trees.
+
 `check` is deterministic. It can prove a finer form for a `COARSE` answer, but it does not
 try the hole converter or the better forms of quality notes and similarity warnings.
 `refine` tries finer forms, holes for kept code, shared rewrites, and moves that close similarity warnings.
@@ -115,6 +122,17 @@ for the list in the root manifest.
   a file, the terminal shows only the summary lines and the path; `semilla review` with no file
   prints the full review, and `--print` prints it also with a file. `--full` prints each removed
   line too; `--folded` folds large new code.
+- In **Review by statement**, use **Filter diff** to select a recorded step and an
+  intent step within it. In **View**, choose **Control flow graph**. Expand
+  a statement to see its methods across all affected files. Choose **File**
+  under **Group by** to browse folders and search all methods, including
+  unchanged code. **Zoom to** focuses a statement or block. **Changes**
+  overlays both revisions. A branch that only gains or loses straight-line
+  statements has one arrow, with removals in red and additions in green.
+  Nested boxes show which statements contain other statements. **Before**
+  and **After** show the nesting and paths in each revision. Select a node
+  for its enclosing statements and source lines, or use **Flow notes** for
+  the signed paths.
 - `semilla ui` opens the review UI. `semilla verify` checks the session.
 
 For machine-readable session results, use `semilla verify --json`. `semilla verify --final`

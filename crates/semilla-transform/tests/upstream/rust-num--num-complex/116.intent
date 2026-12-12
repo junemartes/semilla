@@ -1,4 +1,4 @@
-step "Return one when the exponent of a complex power is zero, including zero raised to zero, and record the fix for the 0.4.4 release." {
+step "Return one for a zero real or complex exponent, even with a NaN base. Compute other complex powers as exp(exponent × ln(base)) and test zero bases with finite and infinite exponents." {
 file "src/lib.rs" {
   in fn powf { add { if exp.is_zero() {
             return Self::one();

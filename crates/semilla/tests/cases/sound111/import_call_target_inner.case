@@ -79,7 +79,7 @@ step "Move pick to a new trait Pick as a default method that gives 7; the caller
 step "Move pick to a new trait Pick as a default method that gives 7; the caller imports Pick."
   in mod seq
     [1] remove { fn pick(&self) -> u32; }
-        ! warning (open): the removed fn pick is 75 % similar to the added fn pick at new src/lib.rs:5
+        ! warning (open): the removed fn pick is 75 % similar to the new fn pick at new src/lib.rs:5
         - src/lib.rs:3 mod seq > trait Slice > fn pick
         -    3  fn pick(&self) -> u32;
     [2] add trait Pick

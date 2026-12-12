@@ -60,7 +60,7 @@ step "The check finds each hole over a change: a hole of a statement with two si
     }
 }
 
-step "The converter writes a proved form for each statement with a hole over a change; its proof replaces the old trial of the exact forms." {
+step "Use a trial check to prove each converted form for a statement with a hole over a change. Move the checker construction from accepts to proof_trial and run it with Forms::Trial." {
     doc file "crates/semilla-transform/src/convert.rs"
     file "crates/semilla-transform/src/convert.rs" {
         // The uses, the two switches `REFUSE_HOLE_OVER_CHANGE` and `REFUSE_SIMILAR_WHOLE` (both false), `SIMILAR_PERCENT` (50), and `SHOWN`.
@@ -106,6 +106,11 @@ step "The converter writes a proved form for each statement with a hole over a c
         in fn accepted_forms { move { let half = forms.len() / 2; } to fn proved_forms in file "crates/semilla-transform/src/convert.rs" }
         in fn accepted_forms { move { let (a, b) = forms.split_at(half); } to fn proved_forms in file "crates/semilla-transform/src/convert.rs" }
         remove fn accepts
+        in fn accepts {
+            move { let checked = Checker { old: self.old, new: self.new, text: &text, }.run_with(false); } to fn proof_trial in file "crates/semilla-transform/src/convert.rs" {
+                replace { false } => { crate::coarse::Forms::Trial }
+            }
+        }
         in fn accepts { move { checked.refined.is_empty() } to fn proof_trial in file "crates/semilla-transform/src/convert.rs" }
         in fn accepts { move { Refine { text: self.text } } to fn proof_trial in file "crates/semilla-transform/src/convert.rs" }
         in fn accepts { move { Refine { text: &text }.apply(&checked.refined) } to fn proof_trial in file "crates/semilla-transform/src/convert.rs" }

@@ -1,4 +1,4 @@
-step "Implement rand 0.5's Standard distribution for complex values by sampling each coordinate, and exercise the feature in tests and CI." {
+step "Replace the Rand implementation with rand 0.5's Standard distribution, sample each coordinate separately and test complex samples from a seeded generator." {
 add file "src/crand.rs"
 file "src/lib.rs" {
   add mod crand

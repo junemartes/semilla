@@ -151,3 +151,42 @@ fn a_cut_with_a_wrong_count_is_an_error() {
     assert!(error.starts_with("the review by statement is not stored: "), "{error}");
     assert!(Cut::of(&data).and_then(|cut| cut.apply(lines[1..].to_vec())).is_err());
 }
+
+/// A fresh step has no corpus registration. Its live review needs the same
+/// transfer hint and, after revision, the same origin as a standalone check.
+#[test]
+fn the_step_view_distinguishes_a_missing_transfer_from_a_checked_move() {
+    let code = "def project_name(self):\n    name = self.metadata['name']\n    return name\n";
+    let old = semilla_transform::Files::from_texts([("manager.py".into(), code.into())].into());
+    let new = semilla_transform::Files::from_texts([("manager.py".into(), String::new()), ("compat.py".into(), code.into())].into());
+    let review = |edit| {
+        let text = format!("step \"Extract the compatibility helper.\" {{ file \"manager.py\" changed {{ {edit} }} add file \"compat.py\" }}");
+        let verdict = semilla_transform::Mapping {
+            old: &old,
+            new: &new,
+            text: &text,
+        }
+        .check();
+        assert!(verdict.accepted(), "{}", verdict.report());
+        StoredReview { verdict: &verdict }.step_view().unwrap_or_default()
+    };
+    let deletion = review(format!("delete {code:?}"));
+    assert!(deletion.contains("use a move"), "{deletion}");
+    let transfer = review(format!("move {code:?} to \"compat.py\""));
+    assert!(
+        transfer.contains("moved from manager.py:1 to compat.py:1") && !transfer.contains("use a move"),
+        "{transfer}"
+    );
+}
+
+#[test]
+fn all_folds_keep_the_position_of_repeated_step_titles_on_each_statement() {
+    let old = files("fn f() { if a { return 1; } log(); }");
+    let new = files("fn f() { if b { return 2; } save(); }");
+    let text = r#"step "Same." { replace { a } => { b } replace { 1 } => { 2 } } step "Same." { replace { log } => { save } }"#;
+    let verdict = semilla_transform::Mapping { old: &old, new: &new, text }.check();
+    let folds = folds(&StoredReview { verdict: &verdict });
+    for fold in [folds.removed, folds.carried, folds.large] {
+        assert_eq!(fold.statements.iter().map(|stmt| stmt.intent_step).collect::<Vec<_>>(), [1, 1, 2]);
+    }
+}

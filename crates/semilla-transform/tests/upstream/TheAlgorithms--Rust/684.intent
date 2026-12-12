@@ -1,4 +1,4 @@
-step "Track components as forest edges are deleted, reject cycles on construction, and return None for connectivity queries outside the vertex range." {
+step "Track components as forest edges are deleted. Reject cycles on construction, return None for out-of-range queries and panic on deletion of a missing edge." {
     add file "src/graph/decremental_connectivity.rs"
     file "src/graph/mod.rs" {
         add { mod decremental_connectivity; }
@@ -6,7 +6,7 @@ step "Track components as forest edges are deleted, reject cycles on constructio
     }
 }
 
-step "Link the algorithm directory to the new decremental-connectivity implementation." {
+step "Add a directory entry for decremental connectivity. The link points under src/decremental_connectivity even though the implementation lives under src/graph." {
     file "DIRECTORY.md" changed {
         insert "    * [Decremental Connectivity](https://github.com/TheAlgorithms/Rust/blob/master/src/decremental_connectivity/decremental_connectivity.rs)\n" before "    * [Depth First Search](https://github.com/TheAlgorithms/Rust/blob/master/src/graph/depth_first_search.rs)\n"
     }

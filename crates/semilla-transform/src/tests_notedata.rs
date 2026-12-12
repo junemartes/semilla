@@ -45,3 +45,40 @@ fn long_literals_get_an_editorial_note() {
     let text = format!("file \"a\" changed \"old\" => {value:?}");
     assert!(notes(&[("a", "old")], &[("a", &value)], &text).contains("101 lines"));
 }
+
+#[test]
+fn flag_deleted_code_in_another_file_until_the_move_is_checked() {
+    let body = "def project_name(self):\n    name = self.metadata['name']\n    return name\n";
+    let old = &[("manager.py", body)];
+    let new = &[("manager.py", ""), ("compat.py", body)];
+    let change = |op| format!("file \"manager.py\" changed {{ {op} }}\nadd file \"compat.py\"");
+    let deletion = change(format!("delete {body:?}"));
+    let hint = notes(old, new, &deletion);
+    assert!(hint.contains("use a move") && hint.contains("compat.py"), "{hint}");
+    let transfer = change(format!("move {body:?} to \"compat.py\""));
+    assert!(!notes(old, new, &transfer).contains("use a move"));
+    let two = &[("manager.py", ""), ("compat.py", body), ("other.py", body)];
+    assert!(!notes(old, two, &format!("{deletion}\nadd file \"other.py\"")).contains("use a move"));
+}
+
+#[test]
+fn step_notes_distinguish_release_notes_and_large_whole_files() {
+    let note = |text| {
+        notes(
+            &[],
+            &[("changelog.d/23.md", "Fix")],
+            &format!("step {text:?} {{ add file \"changelog.d/23.md\" }}"),
+        )
+    };
+    assert!(note("Fix the parser.").contains("only release notes"));
+    assert!(!note("Announce the parser fix.").contains("only release notes"));
+    let large = "item\n".repeat(100);
+    let add = |title| notes(&[], &[("x", &large)], &format!("step {title:?} {{ add file \"x\" }}"));
+    assert!(add("Add x.").contains("100 lines in whole files"));
+    assert!(!add("Show all items. List one per line.").contains("100 lines in whole files"));
+}
+
+#[test]
+fn unchecked_text_changes_get_a_note_in_ordinary_reviews() {
+    assert!(notes(&[("a", "before")], &[("a", "after")], r#"file "a" changed"#).contains("checked replacement"));
+}

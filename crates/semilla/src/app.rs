@@ -2669,6 +2669,7 @@ impl App {
             graph,
             sources,
         };
+        self.index_projects(&mut data)?;
         // A failed write only costs time: the next command computes the data again.
         let write_span = semilla_core::tasks::span("the write of the review data");
         let _ = crate::background::store_review(self, commit.unwrap_or("session"), &crate::background::changeset_hash(input), &data);

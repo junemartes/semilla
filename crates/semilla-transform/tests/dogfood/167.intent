@@ -118,7 +118,7 @@ step "The new module mapping is the public interface of the check: Mapping (the 
     add file "crates/semilla-transform/src/tests_mapping.rs"
 }
 
-step "The binary spike-transform uses only the public interface Mapping and Verdict." {
+step "Route the binary through Mapping and Verdict. Move inventory construction into Mapping and return its text and count together so the CLI can print the report and set its exit status." {
     file "spikes/transform/src/main.rs" => "crates/semilla-transform/src/main.rs" {
         move { use crate::coarse::Checker; … use crate::review::Review; } to file "crates/semilla-transform/src/mapping.rs" {
             replace { use crate::coarse::Checker; } => { use crate::coarse::{Checked, Checker}; }
@@ -133,12 +133,16 @@ step "The binary spike-transform uses only the public interface Mapping and Verd
             .iter()
             .filter(|(path, text)| old.texts.get(*path) != Some(*text))
             .for_each(|(path, text)| print!("=== {path}\n{text}\n")) } => { mapping.result().iter().for_each(|(path, text)| print!("=== {path}\n{text}\n")) }
-        replace { let (text, count) = Inventory {
+        move { let (text, count) = Inventory {
             result: &outcome.files,
             new: &new,
             side,
         }
-        .text(); } => { let inventory = mapping.inventory(side); }
+        .text(); } => { let inventory = mapping.inventory(side); } to fn inventory in impl { Mapping<'a> } in file "crates/semilla-transform/src/mapping.rs" {
+            add { let outcome = self.apply(); } before { let (text, count) = …; }
+            replace { new: &new } => { new: self.new }
+            add { Inventoried { text, count } } after { let (text, count) = …; }
+        }
         replace { print!("{text}"); } => { print!("{}", inventory.text); }
         replace { Ok(count == 0) } => { Ok(inventory.count == 0) }
         rewrite { checker: &Checker } => { verdict: &Verdict }

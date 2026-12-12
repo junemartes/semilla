@@ -1,4 +1,4 @@
-step "Raise the CI, manifest, and documented compiler minimum to Rust 1.68 and use let-else in compiler detection and span joining." {
+step "Raise the manifest and documented minimum to Rust 1.68 and use let-else in compiler detection and span joining." {
     file "Cargo.toml" changed key "package.rust-version"
     file "README.md" changed "*Version requirement: Quote supports rustc 1.60 and up.*<br>\n" => "*Version requirement: Quote supports rustc 1.68 and up.*<br>\n"
     file "build.rs" {

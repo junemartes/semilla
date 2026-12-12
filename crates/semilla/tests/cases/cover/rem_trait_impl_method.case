@@ -60,7 +60,7 @@ step "Remove the impl method m; the trait default stays."
 
 step "Remove the impl method m; the trait default stays."
   [1] remove fn m in impl { Sides for Sq }
-      ! warning (open): the removed fn m is 60 % similar to the added fn m at new src/lib.rs:5
+      ! warning (open): the removed fn m is 60 % similar to the new fn m at new src/lib.rs:5
       - src/lib.rs:8-11 impl Sides for Sq > fn m
       -    8  /// The new doc.
       -    9  /// One more line.

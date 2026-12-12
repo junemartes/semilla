@@ -88,6 +88,10 @@ removed and added in one place, no equal definition removed and added.
 `lines.txt`, `measure.txt`, `notes.md` (each defect of the tool with its smallest example; each
 edit that the format cannot say or says badly; the time of a check above 10 seconds).
 
+## Describe the observable result
+
+For each step name the input, preconditions, result and relevant failures. Explain side effects such as CI conditions and dependency changes under the statements that own them. Describe release notes as announcements. For a large new file, state its API and boundaries and inspect removed code elsewhere for earlier versions of its contents. Use a move with inner edits for a Rust extraction, or `move "text" to "path"` inside a data file change for an exact transfer. Compare test assertions and link targets to the actual new tree.
+
 ## Read as a reviewer
 
 When the tool accepts the file, save the output of `review` as `review.txt`. Read it against

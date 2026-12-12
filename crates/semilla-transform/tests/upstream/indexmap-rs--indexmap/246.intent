@@ -1,4 +1,4 @@
-step "Generate IndexMap and IndexSet values through optional arbitrary and quickcheck integrations and enable the feature combinations in CI." {
+step "Generate IndexMap and IndexSet values through the optional arbitrary and quickcheck integrations." {
     add file "src/arbitrary.rs"
     file "src/lib.rs" {
         add mod arbitrary

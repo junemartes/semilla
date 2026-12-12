@@ -1,0 +1,162 @@
+//! An overlay of two complete source-level control flow graphs. Each side
+//! contains exactly the nodes and edges that have a value for that revision.
+//! Indices refer to the common node array, even when only one side is visible.
+
+use serde::{Deserialize, Serialize};
+
+use crate::view::{FlowKind, Status};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MethodGraph {
+    pub old: Option<MethodSite>,
+    pub new: Option<MethodSite>,
+    /// Original intent statement numbers in this method.
+    pub statements: Vec<usize>,
+    pub nodes: Vec<MethodNode>,
+    pub edges: Vec<MethodEdge>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MethodSite {
+    pub file: String,
+    pub line: usize,
+    /// The enclosing items disambiguate methods with the same name.
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MethodNode {
+    pub old: Option<NodeLabel>,
+    pub new: Option<NodeLabel>,
+    pub status: Status,
+    pub statements: Vec<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeLabel {
+    pub line: usize,
+    pub text: String,
+    pub kind: FlowKind,
+    /// The lexical parent on this side of the edit, independent of flow edges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enclosing: Option<Enclosing>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Enclosing {
+    /// Index in the overlay node array.
+    pub parent: usize,
+    pub part: Part,
+}
+
+/// Which part of the parent statement contains the operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    Then,
+    Else,
+    Body,
+    Arm,
+    Guard,
+    Condition,
+    Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MethodEdge {
+    pub from: usize,
+    pub to: usize,
+    /// An empty label is fallthrough. None means this edge is absent.
+    pub old: Option<String>,
+    pub new: Option<String>,
+    pub status: Status,
+    pub statements: Vec<usize>,
+}
+
+/// Files in either tree and the syntax of methods outside the checked edits.
+/// No node ids, edges, or layout are assigned until a reader opens a method.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectFlow {
+    pub files: std::collections::BTreeMap<String, Status>,
+    pub context: Vec<MethodSource>,
+    /// Both sides of each statement, including moves with no changed lines.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub statement_files: std::collections::BTreeMap<usize, std::collections::BTreeSet<String>>,
+}
+
+impl ProjectFlow {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.context.is_empty() && self.statement_files.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MethodSource {
+    pub old: MethodSite,
+    pub new: MethodSite,
+    /// Moves and comment edits can leave the flow unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub statements: Vec<usize>,
+    pub body: Vec<Expression>,
+}
+
+/// A compact outline of Rust syntax for the offline viewer. Expressions
+/// retain source order, including operands evaluated before their parent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Expression {
+    pub line: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_line: Option<usize>,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<Self>,
+    #[serde(flatten)]
+    pub form: Syntax,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Syntax {
+    Statement,
+    Return,
+    Break {
+        name: Option<String>,
+    },
+    Continue {
+        name: Option<String>,
+    },
+    Try,
+    Block {
+        name: Option<String>,
+        catches: bool,
+        body: Vec<Expression>,
+    },
+    If {
+        condition: Box<Expression>,
+        yes: Vec<Expression>,
+        no: Vec<Expression>,
+    },
+    LetElse {
+        failure: Vec<Expression>,
+    },
+    Match {
+        arms: Vec<Expression>,
+    },
+    Arm {
+        wildcard: bool,
+        guard: Vec<Expression>,
+        body: Vec<Expression>,
+    },
+    Loop {
+        name: Option<String>,
+        keyword: String,
+        condition: Vec<Expression>,
+        body: Vec<Expression>,
+    },
+    Logical {
+        and: bool,
+        left: Box<Expression>,
+        right: Vec<Expression>,
+    },
+}

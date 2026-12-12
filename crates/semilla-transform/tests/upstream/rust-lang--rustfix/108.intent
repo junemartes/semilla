@@ -1,4 +1,4 @@
-step "Return a solution only if a diagnostic has exactly one replacement, and cover a missing import with competing compiler suggestions." {
+step "Keep one solution for each child diagnostic with exactly one suggested replacement. Skip the child with two competing Display imports and expect no suggestions for that fixture." {
     file "src/lib.rs" {
         in fn collect_suggestions { replace { if replacements.is_empty() {
                 None

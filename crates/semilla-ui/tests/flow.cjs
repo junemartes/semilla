@@ -1,0 +1,76 @@
+// Exercise the review's public entry points up to the ELK layout boundary.
+// The tests need neither a browser nor a copy of the layout engine.
+'use strict';
+const check = require('node:assert/strict');
+global.window = global;
+require('../assets/project-flow.js');
+require('../assets/method-flow.js');
+
+function h(tag, attrs, ...items) {
+  return {
+    tag, value: '', ...attrs, isConnected: true, children: items.flat().filter(Boolean),
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    setAttribute() {}
+  };
+}
+const options = { h, show: String };
+function find(root, cls) {
+  if (!root?.children) return [];
+  return [root, ...root.children.flatMap(child => find(child, cls))].filter(node => node.class === cls);
+}
+
+// The two revisions reuse [1]. Only the first edits both copies of run().
+const method = file => ({ statements: [1], new: { file, name: 'run', line: 1 } });
+const statement = (step, number) => ({ step, number, intent_step: 1, lines: [], head: 'rewrite' });
+const host = h('main');
+projectFlow(host, { 1: { statement_files: { 2: ['notes.md'] } } },
+  { 1: [method('a.rs'), method('b.rs')], 2: [method('c.rs')] },
+  [statement(1, 1), statement(1, 2), statement(2, 1)], null, options);
+check.equal(find(host, 'pf-step').length, 2);
+const panels = find(host, 'pf-statement');
+check.deepEqual(panels.map(panel => panel.dataset.intent), ['1/1', '1/2', '2/1']);
+check.equal(find(host, 'pf-method').length, 0);
+panels.forEach(panel => { panel.open = true; panel.ontoggle(); });
+check.deepEqual(panels.map(panel => find(panel, 'pf-path').map(path => path.children[0])),
+  [['a.rs', 'b.rs'], [], ['c.rs']]);
+check.equal(find(panels[1], 'pf-files')[0].children.at(-1).children[0], 'notes.md');
+
+let layout;
+global.ELK = class {
+  layout(input) { layout = input; return new Promise(() => {}); }
+};
+const node = (status, kind = 'statement') => {
+  const label = { line: 1, text: kind, kind };
+  return { status, old: status === 'added' ? null : label, new: status === 'removed' ? null : label };
+};
+const edge = (from, to, old, next) => ({
+  from, to, old, new: next,
+  status: old === null ? 'added' : next === null ? 'removed' : old === next ? 'same' : 'changed'
+});
+function routes(nodes, edges, mode = 0) {
+  const host = h('section');
+  const graph = { old: {}, new: {}, nodes, edges };
+  const raw = JSON.stringify(graph);
+  methodFlow(host, { graph }, null, options);
+  if (mode) find(host, 'mf-modes')[0].children[mode].onclick();
+  check.equal(JSON.stringify(graph), raw);
+  return layout.edges.map(e => [e.sources[0], e.labels[0]?.text || '', e.targets[0]].join(' ')).sort();
+}
+const branch = node('same', 'branch'), join = node('same');
+const nodes = [branch, node('removed'), node('added'), join, join];
+const edits = [edge(0, 1, 'true', null), edge(1, 3, '', null), edge(0, 3, null, 'true'),
+  edge(0, 4, 'false', null), edge(0, 2, null, 'false'), edge(2, 4, null, '')];
+check.deepEqual(routes(nodes, edits), ['n0 false n2', 'n0 true n1', 'n1  n3', 'n2  n4']);
+check.deepEqual(routes(nodes, edits, 1), ['n0 false n4', 'n0 true n1', 'n1  n3']);
+check.deepEqual(routes(nodes, edits, 2), ['n0 false n2', 'n0 true n3', 'n2  n4']);
+
+// The two branches share a join. Its direct edge switches labels.
+const shared = [edits[0], edits[1], edge(0, 3, 'false', 'true'), edits[4], edge(2, 3, null, '')];
+check.deepEqual(routes(nodes, shared), ['n0 false n2', 'n0 true n1', 'n1  n3', 'n2  n3']);
+// A jump, an inserted decision or a different continuation needs both routes.
+for (const path of [[edge(1, 3, 'return', null)], [edge(1, 4, '', null)],
+  [edge(1, 3, 'true', null), edge(1, 4, 'false', null)]]) {
+  const edges = [edits[0], edits[2], ...path];
+  check.equal(routes(nodes, edges).length, edges.length);
+}

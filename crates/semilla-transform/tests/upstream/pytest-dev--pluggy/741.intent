@@ -1,4 +1,4 @@
-step "Validate hook implementations before mutating registration state so a validation failure does not leave the ordinary registration path half applied." {
+step "Announce that a failed hook validation no longer leaves a plugin partly registered." {
     add file "changelog/733.bugfix.rst"
 }
 

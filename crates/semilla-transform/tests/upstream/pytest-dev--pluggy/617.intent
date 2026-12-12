@@ -1,13 +1,22 @@
-step "Provide distribution metadata through a compatibility facade and exercise plugin distribution discovery in tests." {
+step "Move DistFacade from the plugin manager into _compat and point the documentation there. Keep project_name and directory listing, slot the wrapped distribution, and let missing attributes raise AttributeError instead of returning None." {
     file "docs/conf.py" changed "    (\"py:class\", \"pluggy._manager.DistFacade\"),\n" => "    (\"py:class\", \"pluggy._compat.DistFacade\"),\n"
     add file "src/pluggy/_compat.py"
+    file "src/pluggy/_manager.py" changed {
+        move "class DistFacade:\n" to "src/pluggy/_compat.py"
+        delete "    \"\"\"Emulate a pkg_resources Distribution\"\"\"\n\n"
+        move "    def __init__(self, dist: importlib.metadata.Distribution) -> None:\n        self._dist = dist\n\n    @property\n    def project_name(self) -> str:\n" to "src/pluggy/_compat.py"
+        move "        name: str = self.metadata[\"name\"]\n        return name\n" to "src/pluggy/_compat.py"
+        delete "\n    def __getattr__(self, attr: str, default: Any | None = None) -> Any:\n        return getattr(self._dist, attr, default)\n\n"
+        move "    def __dir__(self) -> list[str]:\n" to "src/pluggy/_compat.py"
+        move "        return sorted(dir(self._dist) + [\"_dist\", \"project_name\"])\n" to "src/pluggy/_compat.py"
+        delete "\n\n" after "        return sorted(dir(self._dist) + [\"_dist\", \"project_name\"])\n"
+    }
 }
 
 step "Store the original distribution with each loaded plugin. Expose it through list_plugin_distributions, wrap it in DistFacade for legacy callers, and verify project name, attribute delegation and identity in the tests." {
     file "src/pluggy/_manager.py" changed {
         delete "    # importtlib.metadata import is slow, defer it.\n"
         insert "    from ._compat import DistFacade\n\n" before "\n_BeforeTrace: TypeAlias = Callable[[str, Sequence[HookImpl], Mapping[str, Any]], None]\n"
-        delete "class DistFacade:\n    \"\"\"Emulate a pkg_resources Distribution\"\"\"\n\n    def __init__(self, dist: importlib.metadata.Distribution) -> None:\n        self._dist = dist\n\n    @property\n    def project_name(self) -> str:\n        name: str = self.metadata[\"name\"]\n        return name\n\n    def __getattr__(self, attr: str, default: Any | None = None) -> Any:\n        return getattr(self._dist, attr, default)\n\n    def __dir__(self) -> list[str]:\n        return sorted(dir(self._dist) + [\"_dist\", \"project_name\"])\n\n\n"
         replace "        self._plugin_distinfo: Final[list[tuple[_Plugin, DistFacade]]] = []\n" => "        self._plugin_distinfo: Final[\n            list[tuple[_Plugin, importlib.metadata.Distribution]]\n        ] = []\n"
         replace "                self._plugin_distinfo.append((plugin, DistFacade(dist)))\n" => "                self._plugin_distinfo.append((plugin, dist))\n"
         replace "        setuptools-registered plugins.\"\"\"\n" => "        setuptools-registered plugins.\n\n        .. note::\n            The distinfo objects are wrapped with :class:`~pluggy._compat.DistFacade`\n            for backward compatibility with the legacy pkg_resources API.\n            Prefer :meth:`list_plugin_distributions` for raw\n            :class:`importlib.metadata.Distribution` objects.\n        \"\"\"\n        from ._compat import DistFacade\n\n        return [(plugin, DistFacade(dist)) for plugin, dist in self._plugin_distinfo]\n\n    def list_plugin_distributions(\n        self,\n    ) -> list[tuple[_Plugin, importlib.metadata.Distribution]]:\n        \"\"\"Return a list of (plugin, distribution) pairs for all plugins\n        loaded via entry points.\n\n        .. versionadded:: 1.7\n        \"\"\"\n"

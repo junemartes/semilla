@@ -1,4 +1,4 @@
-step "Enable the elliptic-curve minimal-versions job again by requiring a compatible tap version with the bits feature and regenerating the lockfile." {
+step "Remove the unconditional skip so the elliptic-curve minimal-versions job runs again." {
     file ".github/workflows/elliptic-curve.yml" changed "    if: false\n" => ""
 }
 

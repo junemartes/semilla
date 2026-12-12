@@ -68,7 +68,7 @@ step "The name has a second definition for a target that is not unix."
       +    4  #[cfg(unix)]
       ! a `cfg` condition is added: #[cfg(unix)] on src/lib.rs impl Slab > fn name
   [2] add { #[cfg(not(unix))] pub fn name … } after { pub fn name … }
-      ! warning (open): the added fn name is 62 % similar to the removed fn name at old src/lib.rs:4
+      ! warning (open): the added fn name is 62 % similar to the old fn name at old src/lib.rs:4
       + src/lib.rs:9-16 impl Slab > fn name
       +    9      /// The name.
       +   10      #[cfg(not(unix))]

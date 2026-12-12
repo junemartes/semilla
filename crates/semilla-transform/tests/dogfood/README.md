@@ -194,6 +194,9 @@ masked.
    From the PR checkout run
    `scripts/dogfood-review.sh "$(git merge-base origin/main HEAD)" HEAD crates/semilla-transform/tests/dogfood/NNN.intent /tmp/NNN.review`.
    CI runs the same check on the prospective merge and its first parent.
+   The script checks step explanations and requires checked edits to existing text files.
+   It prints quality notes for the reviewer. Resolve possible transfers by inspecting
+   both locations and naming any moved code in the intent.
 3. Read `/tmp/NNN.review` against the diff. Each step should explain an observable change or
    the reason for a behavior-preserving refactor. Inspect the origin of moved or copied code
    and check that a changed condition, return value, or test expectation appears under the step

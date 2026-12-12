@@ -1,13 +1,33 @@
-step "Move the logging macros into a module and type-check their arguments with logging disabled, so the thread RNG can use its error directly in the warning." {
+step "Move the five logging macros to log_macros and allow unused macros at module scope. With logging disabled, type-check the format arguments in a closure that never runs." {
     file "src/lib.rs" {
-        remove macro trace
-        remove macro debug
-        remove macro info
-        remove macro warn
-        remove macro error
+        move { #[allow(unused)] macro_rules! trace { … } } to file "src/log_macros.rs" {
+            remove { #[allow(unused)] }
+            replace { { log::trace!($$($$x)*) } } => { log::trace!($$($$x)*); #[cfg(not(feature = "log"))] let _ = || { let _ = format_args!($$($$x)*); }; }
+        }
+        move { #[allow(unused)] macro_rules! debug { … } } to file "src/log_macros.rs" {
+            remove { #[allow(unused)] }
+            replace { { log::debug!($$($$x)*) } } => { log::debug!($$($$x)*) #[cfg(not(feature = "log"))] let _ = || { let _ = format_args!($$($$x)*); }; }
+        }
+        move { #[allow(unused)] macro_rules! info { … } } to file "src/log_macros.rs" {
+            remove { #[allow(unused)] }
+            replace { { log::info!($$($$x)*) } } => { log::info!($$($$x)*); #[cfg(not(feature = "log"))] let _ = || { let _ = format_args!($$($$x)*); }; }
+        }
+        move { #[allow(unused)] macro_rules! warn { … } } to file "src/log_macros.rs" {
+            remove { #[allow(unused)] }
+            replace { { log::warn!($$($$x)*) } } => { log::warn!($$($$x)*); #[cfg(not(feature = "log"))] let _ = || { let _ = format_args!($$($$x)*); }; }
+        }
+        move { #[allow(unused)] macro_rules! error { … } } to file "src/log_macros.rs" {
+            remove { #[allow(unused)] }
+            replace { { log::error!($$($$x)*) } } => { log::error!($$($$x)*); #[cfg(not(feature = "log"))] let _ = || { let _ = format_args!($$($$x)*); }; }
+        }
         add mod log_macros
     }
-    add file "src/log_macros.rs"
+    add file "src/log_macros.rs" {
+        add { #![allow(unused)] }
+    }
+}
+
+step "Capture the reseeding error directly in the thread RNG warning and drop the dummy use." {
     file "src/rngs/thread.rs" {
         in fn reseed_and_generate { remove { warn!("Reseeding RNG failed: {}", e); } }
         in fn reseed_and_generate { remove { let _ = e; } }

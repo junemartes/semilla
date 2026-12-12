@@ -77,6 +77,20 @@ impl App {
         })
     }
 
+    /// Only interactive reports include files outside the checked edits.
+    pub(crate) fn index_projects(&self, data: &mut semilla_ui::UiData) -> Result<()> {
+        data.report.steps.iter_mut().try_for_each(|report| {
+            let Some(tree) = &mut report.tree else { return Ok(()) };
+            let Some(step) = data.changeset.steps.iter().find(|step| step.index == report.step) else {
+                return Ok(());
+            };
+            let old = self.tree_files(&step.tree_before)?;
+            let new = self.tree_files(&step.tree_after)?;
+            old.index_project(&new, &mut tree.project);
+            Ok(())
+        })
+    }
+
     /// The form and the pairs of one step, from the memo of this process or from a new check.
     pub(crate) fn tree_form(&mut self, step: &Step, file: &IntentFile) -> Result<Checked> {
         let key = (step.tree_before.clone(), step.tree_after.clone(), file.text.clone());
@@ -95,11 +109,15 @@ impl App {
         };
         let review = super::treereview::StoredReview { verdict: &verdict };
         let (notes, notes_line) = review.notes();
+        let (method_graphs, project) = verdict.review_graphs().unwrap_or_default();
         let form = TreeForm {
             path: file.path.clone(),
             result: verdict.result_line().to_string(),
             statements: review.numbers(),
             review: review.review(),
+            method_graphs,
+            project,
+            control_flow: verdict.control_flow().unwrap_or_default(),
             notes,
             notes_line,
             frame,

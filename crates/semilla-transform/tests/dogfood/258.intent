@@ -39,7 +39,7 @@ step "The node compare of two expansions goes: its three files and the node part
     }
 }
 
-step "A new module gives one result for each pair of macro calls from the records of the driver, with no node of an expansion." {
+step "Build one result per pair of macro calls from driver records. Move the expansion traversal and definition lookup into Side::chain_definitions so direct edits and paired calls use the same definitions." {
     // result.rs: the made items, the context of the call, the flag "only moves", and the changed definitions of the chain of a pair of calls.
     // The struct Compare of compare.rs and its impl move into result.rs as Results; its fns run and result change.
     file "crates/semilla-verify/src/macros/result.rs" {
@@ -226,9 +226,10 @@ step "A new module gives one result for each pair of macro calls from the record
         move { let definitions: BTreeSet<usize> = …; } => { } to fn chain_definitions in impl { Side<'_> } in file "crates/semilla-verify/src/macros/class.rs" {
             rename definitions => indexes
             add { let record = &self.record; } before { let definitions: BTreeSet<usize> = …; }
-            add { indexes.into_iter().filter_map(|index| record.index.d.get(index)).collect() } after { let definitions: BTreeSet<usize> = …; }
         }
-        replace { definitions.into_iter().filter_map(|index| record.index.d.get(index)) } => { found.chain_definitions(call).into_iter() }
+        move { definitions.into_iter().filter_map(|index| record.index.d.get(index)) } => { found.chain_definitions(call).into_iter() } to fn chain_definitions in impl { Side<'_> } in file "crates/semilla-verify/src/macros/class.rs" {
+            replace { definitions.into_iter().filter_map($lookup) } => { indexes.into_iter().filter_map($lookup).collect() }
+        }
     }
 }
 

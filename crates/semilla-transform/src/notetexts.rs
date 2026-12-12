@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::intent::Op;
 use crate::notes::{Note, NoteRule, Notes};
 
 /// The most statements of a step whose text is one sentence.
@@ -64,6 +65,54 @@ impl Notes<'_> {
                 Notes::step_note(line(*step), text)
             });
         repeated.chain(long).collect()
+    }
+
+    /// One statement can stand for a whole file. Review its scope even in short steps.
+    pub(crate) fn scope_notes(&self, (old, new): (&crate::Files, &crate::Files)) -> Vec<Note> {
+        let mut notes = Vec::new();
+        self.step_stmts().into_iter().for_each(|(step, ids)| {
+            let text = &self.steps[step];
+            let line = self.step_lines[step];
+            let ops = || ids.iter().map(|id| &self.stmts[id].stmt.op);
+            let size = ops()
+                .filter_map(|op| match op {
+                    Op::AddFile { path, body: None } => new.texts.get(path),
+                    Op::RemoveFile(path) => old.texts.get(path),
+                    _ => None,
+                })
+                .map(|body| body.lines().count())
+                .sum::<usize>();
+            if size >= 100 && Self::sentences(text) <= 1 {
+                notes.push(Self::step_note(
+                    line,
+                    format!("{size} lines in whole files. Explain the affected inputs, results, failure cases and any code moved from elsewhere"),
+                ));
+            }
+            let lower = text.to_ascii_lowercase();
+            if ops().all(Self::release_file)
+                && !["announce", "changelog", "release", "news", "document", "record", "note ", "mention"]
+                    .iter()
+                    .any(|word| lower.contains(word))
+            {
+                notes.push(Self::step_note(
+                    line,
+                    "only release notes change. Say what they announce and which step implements it, if any".into(),
+                ));
+            }
+        });
+        notes
+    }
+
+    fn release_file(op: &Op) -> bool {
+        let (Op::AddFile { path, .. } | Op::RemoveFile(path) | Op::FileText { path, .. } | Op::ChangeFile(path)) = op else {
+            return false;
+        };
+        let lower = path.to_ascii_lowercase();
+        let name = lower.rsplit('/').next().unwrap_or_default();
+        matches!(name.split('.').next(), Some("changelog" | "changes" | "news" | "releases"))
+            || lower
+                .split('/')
+                .any(|dir| matches!(dir, "changelog.d" | "changelog" | "news.d" | "changes.d"))
     }
 
     fn step_stmts(&self) -> BTreeMap<usize, Vec<usize>> {

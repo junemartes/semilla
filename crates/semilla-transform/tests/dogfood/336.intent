@@ -1,4 +1,4 @@
-step "The new module `set` holds one list format and one runner for a set of real pull requests; the structs and the git code of the dogfood test move into it with new names." {
+step "Move the dogfood test’s Git operations, row types and Mapping construction into the shared set runner. Build the mapping in RowCheck::check and pass its checked verdict and start time to the result formatter." {
     file "crates/semilla-transform/src/set.rs" {
         doc file "crates/semilla-transform/src/set.rs"
         add { use std::collections::BTreeMap; … use std::path::{Path, PathBuf}; }
@@ -75,6 +75,9 @@ step "The new module `set` holds one list format and one runner for a set of rea
             }
             move { let (old, new) = (load(&old_dir)?, load(&new_dir)?); } to fn check in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs" {
                 rewrite { load(&$dir) } => { load($dir) }
+            }
+            move { let verdict = Mapping { … }.check(); } to fn check in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs" {
+                replace { let verdict = $mapping.check(); } => { let mapping = $mapping; }
             }
             move { let first = verdict.answers().into_iter().next().unwrap_or_default(); } to fn verdict in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs"
             move { let pairs = verdict.pairs().unwrap_or_default(); } to fn property_reason in impl { RowCheck<'_> } in file "crates/semilla-transform/src/set.rs"

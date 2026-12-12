@@ -1,4 +1,4 @@
-step "Accept generator-based on_setattr hooks that yield the value to assign and resume after the assignment." {
+step "Announce generator-based setter hooks and document that generator functions are unsupported in setters.pipe." {
     add file "changelog.d/1592.change.md"
     file "src/attr/setters.py" changed "    Run all *setters* and return the return value of the last one.\n\n" => "    Run all *setters* and return the return value of the last one.\n\n    .. warning::\n       Generator functions are not allowed in ``pipe()``.\n\n"
 }
@@ -18,7 +18,7 @@ step "Store a lazy generator check alongside the field and hook. Cache the resul
     }
 }
 
-step "On assignment, take the first yielded value, store it and resume the generator. Reject a second yield and keep hooks out of initialization. Ordinary hooks continue returning the value to store." {
+step "Store the first yielded value before resuming the hook. A second yield raises RuntimeError after assignment. Skip hooks during initialization and keep the ordinary return-value path." {
     file "src/attr/_make.py" changed {
         replace "                a, hook = sa_attrs[name]\n" => "                a, hook, is_gen = sa_attrs[name]\n"
         replace "                nval = val\n            else:\n                nval = hook(self, a, val)\n" => "                _OBJ_SETATTR(self, name, val)\n"
