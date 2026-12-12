@@ -125,8 +125,10 @@ for the list in the root manifest.
 - In **Review by statement**, use **Filter diff** to select a recorded step and an
   intent step within it. In **View**, choose **Control flow graph** and select a
   method. **Changes** overlays both revisions and dims edits from other steps.
-  **Before** and **After** show the individual graphs. Select a node for its
-  source lines, or use **Flow notes** for the signed paths.
+  Nested boxes show which statements contain other statements. **Before**
+  and **After** show the nesting and paths in each revision. Select a node
+  for its enclosing statements and source lines, or use **Flow notes** for
+  the signed paths.
 - `semilla ui` opens the review UI. `semilla verify` checks the session.
 
 For machine-readable session results, use `semilla verify --json`. `semilla verify --final`

@@ -8,9 +8,11 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
 
+use semilla_core::methodflow::{Enclosing, MethodGraph, MethodNode, MethodSite, NodeLabel, Part};
 use semilla_core::treeform::TreeForm;
 use semilla_core::treejudge::{Judgment, StatementJudgment};
 use semilla_core::treereview::{FoldReview, Folds, OutlineItem, Review, ReviewNote, ReviewRow, RowKind, RowSide, StatementReview};
+use semilla_core::view::{FlowKind, Status};
 use semilla_ui::UiData;
 use semilla_ui::fixture::demo_data;
 
@@ -25,6 +27,33 @@ fn code(side: RowSide, file: &str, line: usize, (print, text): (&str, &str), mar
         line,
         marks: marks.to_vec(),
         ..ReviewRow::default()
+    }
+}
+
+fn method_graph() -> MethodGraph {
+    let added = |kind, text: &str, enclosing| MethodNode {
+        old: None,
+        new: Some(NodeLabel {
+            line: 1,
+            text: text.into(),
+            kind,
+            enclosing,
+        }),
+        status: Status::Added,
+        statements: vec![2],
+    };
+    MethodGraph {
+        new: Some(MethodSite {
+            file: "src/b.rs".into(),
+            name: "fn f".into(),
+            line: 1,
+        }),
+        statements: vec![2],
+        nodes: vec![
+            added(FlowKind::Branch, "if ready", None),
+            added(FlowKind::Statement, "return 2", Some(Enclosing { parent: 0, part: Part::Then })),
+        ],
+        ..Default::default()
     }
 }
 
@@ -84,15 +113,7 @@ fn form() -> TreeForm {
         ..StatementReview::default()
     };
     TreeForm {
-        method_graphs: vec![semilla_core::methodflow::MethodGraph {
-            new: Some(semilla_core::methodflow::MethodSite {
-                file: "src/b.rs".into(),
-                name: "fn f".into(),
-                line: 1,
-            }),
-            statements: vec![2],
-            ..Default::default()
-        }],
+        method_graphs: vec![method_graph()],
         control_flow: [(2, vec!["+ src/b.rs:1  fn f → return 2".into()])].into(),
         frame: "review: 1 files; 2 statements\n\ncontents:\n".into(),
         review: Review::Folds(Box::new(Folds {
@@ -142,6 +163,7 @@ async fn the_changeset_data_gives_each_statement_with_its_lines_and_its_judgment
     let graph = &changeset["method_graphs"]["1"][0];
     assert_eq!(graph["statements"], serde_json::json!([2]));
     assert_eq!(graph["new"]["name"], "fn f");
+    assert_eq!(graph["nodes"][1]["new"]["enclosing"], serde_json::json!({"parent": 0, "part": "then"}));
     let first = &statements[0];
     assert_eq!(
         (first["number"].as_u64(), first["head"].as_str()),
@@ -328,7 +350,10 @@ fn offline_intent_reviews_embed_all_steps_as_inert_data() {
     let report: Value = serde_json::from_str(data).unwrap();
     assert_eq!(report["step"], 2);
     assert_eq!(report["flow"], true);
-    assert_eq!(report["method_graphs"]["1"][0]["statements"][0], 2);
+    let graph = &report["method_graphs"]["1"][0];
+    assert_eq!(graph["statements"][0], 2);
+    assert!(graph["nodes"][0]["new"].get("enclosing").is_none());
+    assert_eq!(graph["nodes"][1]["new"]["enclosing"], serde_json::json!({"parent": 0, "part": "then"}));
     assert!(page.contains("window.methodFlow"));
     assert!(!page.contains("<script src="));
     assert_eq!(report["statements"][0]["control_flow"][0], "</script><script>unexpected()</script>");

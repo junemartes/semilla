@@ -37,6 +37,29 @@ pub struct NodeLabel {
     pub line: usize,
     pub text: String,
     pub kind: FlowKind,
+    /// The lexical parent on this side of the edit, independent of flow edges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enclosing: Option<Enclosing>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Enclosing {
+    /// Index in the overlay node array.
+    pub parent: usize,
+    pub part: Part,
+}
+
+/// Which part of the parent statement contains the operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    Then,
+    Else,
+    Body,
+    Arm,
+    Guard,
+    Condition,
+    Value,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

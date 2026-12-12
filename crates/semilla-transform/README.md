@@ -228,6 +228,14 @@ both labels. Each edge stores its branch label for each revision where it
 exists. The graph models explicit source paths. Macro bodies, calls, implicit
 unwinding and runtime reachability are outside its scope.
 
+Each label can also record its enclosing statement on that revision.
+`enclosing.parent` indexes the common node array. `enclosing.part` identifies
+the branch, loop body, match arm, guard, condition or value. Follow these
+links to recover the nesting depth. The UI draws a box around each parent
+and its contents. Edges can cross boxes, for example when a `break` jumps
+out of a loop. The combined view uses the new parent when a node survives
+and the old parent when the node disappears.
+
 **`review --flow [--step N] OLD NEW FILE`** adds the old and new Rust control paths
 under the statements that edit them. You can also use `--step N` on its own. The
 filter selects a one-based step in the complete checked review, including groups

@@ -1,7 +1,7 @@
 //! Check both projections of method graphs, including fallthrough paths
 //! whose endpoints did not change their source text.
 
-use semilla_core::methodflow::{MethodGraph, MethodNode};
+use semilla_core::methodflow::{Enclosing, MethodGraph, MethodNode, Part};
 use semilla_core::view::Status::{Added, Changed, Removed, Same};
 
 use crate::ViewFold;
@@ -31,6 +31,14 @@ impl Flow {
 
     fn node(&self, label: &str) -> &MethodNode {
         &self.0.nodes[self.id(label)]
+    }
+
+    fn inside(&self, child: &str, part: Part, parent: &str) {
+        let expected = Enclosing {
+            parent: self.id(parent),
+            part,
+        };
+        assert_eq!(self.node(child).new.as_ref().unwrap().enclosing, Some(expected), "{child}");
     }
 
     fn route(&self, from: &str, to: &str, old: Option<&str>, new: Option<&str>) {
@@ -119,6 +127,13 @@ fn the_two_short_circuit_paths_loop_back_or_leave_at_the_named_target() {
     let graph = Flow::added("fn f(){ 'outer: while a && b { loop { if done { break 'outer; } continue 'outer; } } next(); }");
     assert!(graph.0.old.is_none());
     assert!(graph.0.nodes.iter().all(|node| node.status == Added && node.old.is_none()));
+    graph.inside("a", Part::Condition, "'outer: while");
+    graph.inside("&& b", Part::Condition, "a");
+    graph.inside("loop", Part::Body, "'outer: while");
+    graph.inside("if done", Part::Body, "loop");
+    graph.inside("break 'outer", Part::Then, "if done");
+    graph.inside("continue 'outer", Part::Body, "loop");
+    assert_eq!(graph.node("next()").new.as_ref().unwrap().enclosing, None);
     graph.route("a", "&& b", None, Some("true"));
     graph.route("a", "next()", None, Some("false"));
     graph.route("&& b", "loop", None, Some("true"));
@@ -130,6 +145,12 @@ fn the_two_short_circuit_paths_loop_back_or_leave_at_the_named_target() {
 #[test]
 fn let_else_match_guards_and_propagation_have_explicit_successors() {
     let graph = Flow::added("fn f(){ let Some(x) = read() else { return }; match x { Some(y) if ok(y) => work(y)?, _ => fallback() } finish() }");
+    graph.inside("return", Part::Else, "let Some(x) = read() else");
+    graph.inside("Some(y)", Part::Arm, "match x");
+    graph.inside("if ok(y)", Part::Guard, "Some(y)");
+    graph.inside("work(y)?", Part::Body, "Some(y)");
+    graph.inside("_", Part::Arm, "match x");
+    graph.inside("fallback()", Part::Body, "_");
     graph.route("let Some(x) = read() else", "return", None, Some("else"));
     graph.route("return", "Exit", None, Some("return"));
     graph.route("match x", "Some(y)", None, Some(""));
@@ -166,6 +187,8 @@ fn inserted_guards_rewire_unchanged_nodes_and_keep_the_statement_owner() {
     graph.route("if ready", "work()", None, Some("true"));
     graph.route("if ready", "end()", None, Some("false"));
     assert_eq!(graph.node("work()").status, Same);
+    assert_eq!(graph.node("work()").old.as_ref().unwrap().enclosing, None);
+    graph.inside("work()", Part::Then, "if ready");
     assert!(graph.0.edges.iter().filter(|e| e.status != Same).all(|e| e.statements == [1]));
 }
 
@@ -197,4 +220,46 @@ fn separate_closures_on_one_line_have_distinct_graphs_and_local_exits() {
     assert!(!outer.edges.iter().any(|e| e.new.as_deref() == Some("return")));
     assert!(left.edges.iter().any(|e| e.new.as_deref() == Some("return")));
     assert!(right.edges.iter().any(|e| e.new.as_deref() == Some("return")));
+}
+
+#[test]
+fn nested_branches_belong_to_their_consumer_even_when_it_executes_last() {
+    let graph = Flow::added("fn f(){ let x = if ready()? && ok { start(); run() } else if busy { wait() } else { skip() }; end(x); }");
+    graph.inside("if …", Part::Value, "let x = … ;");
+    graph.inside("ready()?", Part::Value, "if …");
+    graph.inside("&& ok", Part::Condition, "if …");
+    graph.inside("start()", Part::Then, "if …");
+    graph.inside("run()", Part::Then, "if …");
+    graph.inside("if busy", Part::Else, "if …");
+    graph.inside("wait()", Part::Then, "if busy");
+    graph.inside("skip()", Part::Else, "if busy");
+    graph.route("run()", "let x = … ;", None, Some(""));
+    assert_eq!(graph.node("end(x)").new.as_ref().unwrap().enclosing, None);
+}
+
+#[test]
+fn removing_a_guard_lifts_its_body_but_keeps_the_old_scope() {
+    let lib = Lib::of("fn f(){ if ready { audit(); work(); } end(); }", "fn f(){ work(); end(); }");
+    let graph = Flow::build(&lib, "replace { if ready { audit(); work(); } } => { work(); }");
+    let old = Some(Enclosing {
+        parent: graph.id("if ready"),
+        part: Part::Then,
+    });
+    assert_eq!(graph.node("work()").old.as_ref().unwrap().enclosing, old);
+    assert_eq!(graph.node("audit()").old.as_ref().unwrap().enclosing, old);
+    assert_eq!(graph.node("work()").new.as_ref().unwrap().enclosing, None);
+    assert_eq!(graph.node("if ready").status, Removed);
+}
+
+#[test]
+fn explicit_blocks_nest_without_creating_a_second_box_for_a_branch_body() {
+    let graph = Flow::added("fn f(){ { start(); 'scope: { if stop { break 'scope; } run(); } end(); } finish(); }");
+    graph.inside("start()", Part::Body, "{ … }");
+    graph.inside("'scope: { … }", Part::Body, "{ … }");
+    graph.inside("if stop", Part::Body, "'scope: { … }");
+    graph.inside("break 'scope", Part::Then, "if stop");
+    graph.inside("run()", Part::Body, "'scope: { … }");
+    graph.inside("end()", Part::Body, "{ … }");
+    graph.route("break 'scope", "end()", None, Some("break"));
+    assert_eq!(graph.node("finish()").new.as_ref().unwrap().enclosing, None);
 }

@@ -1,14 +1,20 @@
 //! Build each block backwards from its continuation. A return, break or
 //! continue chooses its own destination, so it has no fallthrough edge.
 
-use semilla_core::methodflow::NodeLabel;
+use semilla_core::methodflow::{Enclosing, NodeLabel, Part};
 use semilla_core::view::FlowKind::{self, Branch, Entry, Exit, Loop, Statement};
 use semilla_syntax::rs::{
-    AstNode, SyntaxNode,
+    AstNode, SyntaxKind, SyntaxNode,
     ast::{self, Expr, HasLoopBody},
 };
 
 use super::{Graph, Method, Point, Span};
+
+/// The entry may evaluate an operand before it reaches the branch.
+struct Decision {
+    first: usize,
+    head: usize,
+}
 
 struct Frame {
     name: Option<String>,
@@ -52,6 +58,7 @@ impl Builder<'_> {
                 kind,
                 line,
                 text: title.into(),
+                enclosing: None,
             },
             Vec::new(),
         )
@@ -66,6 +73,26 @@ impl Builder<'_> {
 
     fn edge(&mut self, from: usize, to: usize, label: &'static str) {
         self.graph.edges.push((from, to, label));
+    }
+
+    /// Building an expression appends all its points in one run. Inner
+    /// expressions have already assigned their own children. Attach only
+    /// the roots of this run to the enclosing statement.
+    fn enclose(&mut self, parent: usize, part: Part, children: std::ops::Range<usize>) {
+        for node in &mut self.graph.nodes[children] {
+            node.label.enclosing.get_or_insert(Enclosing { parent, part });
+        }
+    }
+
+    fn mark(&self) -> usize {
+        self.graph.nodes.len()
+    }
+
+    fn inside(&mut self, parent: usize, part: Part, build: impl FnOnce(&mut Self) -> usize) -> usize {
+        let start = self.mark();
+        let first = build(self);
+        self.enclose(parent, part, start..self.mark());
+        first
     }
 
     fn span(&self, node: &impl AstNode) -> Span {
@@ -90,21 +117,49 @@ impl Builder<'_> {
                 range
             })
             .collect();
+        self.sections(kind, sections)
+    }
+
+    fn sections(&mut self, kind: FlowKind, sections: Vec<Span>) -> usize {
+        let line = self.method.line(sections[0].0);
         let text = sections
             .iter()
             .map(|&range| self.method.src.flow_label(range))
             .collect::<Vec<_>>()
             .join(" … ");
         let spans = sections.into_iter().filter(|(lo, hi)| lo < hi).collect();
-        let line = self.method.line(start);
         self.push(
             NodeLabel {
                 kind,
                 line,
                 text: text.trim().to_string(),
+                enclosing: None,
             },
             spans,
         )
+    }
+
+    /// A standalone block is itself a statement. In a match arm or an
+    /// initializer, the arm or binding already groups an ordinary block.
+    fn block_expr(&mut self, body: &ast::BlockExpr, next: usize) -> usize {
+        let standalone = body
+            .syntax()
+            .parent()
+            .is_some_and(|parent| matches!(parent.kind(), SyntaxKind::EXPR_STMT | SyntaxKind::STMT_LIST));
+        let Some(list) = body.stmt_list() else { return next };
+        let (start, end) = self.span(body);
+        let (Some(left), Some(right)) = (list.l_curly_token(), list.r_curly_token()) else {
+            return self.block(body, next);
+        };
+        let open = self.method.src.tok_range(&left.into());
+        if !standalone && start == open.0 {
+            return self.block(body, next);
+        }
+        let close = self.method.src.tok_range(&right.into());
+        let header = self.sections(Statement, vec![(start, open.1), (close.0, end)]);
+        let first = self.inside(header, Part::Body, |this| this.block(body, next));
+        self.edge(header, first, "");
+        header
     }
 
     fn block(&mut self, block: &ast::BlockExpr, next: usize) -> usize {
@@ -140,10 +195,10 @@ impl Builder<'_> {
             ast::Stmt::ExprStmt(item) => item.expr().map_or(next, |expr| self.expr(&expr, next)),
             ast::Stmt::LetStmt(item) => {
                 if let Some(other) = item.let_else().and_then(|part| part.block_expr()) {
-                    let failure = self.block(&other, next);
                     let cond = (self.span(item).0, self.span(&other).0);
                     let inputs = item.initializer().map_or_else(Vec::new, |expr| Self::inputs(expr.syntax(), true));
                     let test = self.masked(Branch, cond, &inputs);
+                    let failure = self.inside(test, Part::Else, |this| this.block(&other, next));
                     self.edge(test, next, "match");
                     self.edge(test, failure, "else");
                     return self.evaluate(&inputs, test);
@@ -155,7 +210,7 @@ impl Builder<'_> {
 
     fn expr(&mut self, expr: &Expr, next: usize) -> usize {
         match expr {
-            Expr::BlockExpr(body) if body.async_token().is_none() => self.block(body, next),
+            Expr::BlockExpr(body) if body.async_token().is_none() => self.block_expr(body, next),
             Expr::IfExpr(test) => self.choice(test, next),
             Expr::MatchExpr(test) => self.arms(test, next),
             Expr::WhileExpr(item) => self.while_loop(item, next),
@@ -178,10 +233,14 @@ impl Builder<'_> {
                 self.evaluate(&inputs, test)
             }
             Expr::BinExpr(binary) if Self::logical(binary).is_some() => {
+                let start = self.mark();
                 let rhs = binary.rhs().map_or(next, |value| self.expr(&value, next));
+                let end = self.mark();
                 let (yes, no) = if Self::logical(binary) == Some(true) { (rhs, next) } else { (next, rhs) };
                 let limit = binary.rhs().map_or(self.span(expr).1, |value| self.span(&value).0);
-                self.test(binary.lhs(), (self.span(expr).0, limit), yes, no)
+                let decision = self.test(binary.lhs(), (self.span(expr).0, limit), yes, no);
+                self.enclose(decision.head, Part::Value, start..end);
+                decision.first
             }
             _ => self.linear(expr.syntax(), next, ""),
         }
@@ -196,14 +255,20 @@ impl Builder<'_> {
     }
 
     fn choice(&mut self, item: &ast::IfExpr, next: usize) -> usize {
+        let start = self.mark();
         let yes = item.then_branch().map_or(next, |block| self.block(&block, next));
+        let middle = self.mark();
         let no = item.else_branch().map_or(next, |branch| match branch {
             ast::ElseBranch::Block(block) => self.block(&block, next),
             ast::ElseBranch::IfExpr(nested) => self.choice(&nested, next),
         });
         let Some(condition) = item.condition() else { return next };
         let span = (self.span(item).0, self.span(&condition).1);
-        self.test(Some(condition), span, yes, no)
+        let end = self.mark();
+        let decision = self.test(Some(condition), span, yes, no);
+        self.enclose(decision.head, Part::Then, start..middle);
+        self.enclose(decision.head, Part::Else, middle..end);
+        decision.first
     }
 
     fn logical(item: &ast::BinExpr) -> Option<bool> {
@@ -215,38 +280,48 @@ impl Builder<'_> {
     }
 
     /// The right side of && and || only runs on one of the two paths.
-    fn test(&mut self, expr: Option<Expr>, range: Span, yes: usize, no: usize) -> usize {
+    fn test(&mut self, expr: Option<Expr>, range: Span, yes: usize, no: usize) -> Decision {
         if let Some(Expr::BinExpr(binary)) = &expr
             && let Some(and) = Self::logical(binary)
             && let Some(left) = binary.lhs()
         {
             let mid = self.span(&left).1;
+            let start = self.mark();
             let rhs = self.test(binary.rhs(), (mid, range.1), yes, no);
-            let (a, b) = if and { (rhs, no) } else { (yes, rhs) };
-            return self.test(Some(left), (range.0, mid), a, b);
+            let end = self.mark();
+            let (a, b) = if and { (rhs.first, no) } else { (yes, rhs.first) };
+            let decision = self.test(Some(left), (range.0, mid), a, b);
+            self.enclose(decision.head, Part::Condition, start..end);
+            return decision;
         }
         let inputs = expr.map_or_else(Vec::new, |e| Self::inputs(e.syntax(), true));
         let test = self.masked(Branch, range, &inputs);
         self.edge(test, yes, "true");
         self.edge(test, no, "false");
-        self.evaluate(&inputs, test)
+        Decision {
+            first: self.evaluate(&inputs, test),
+            head: test,
+        }
     }
 
     fn arms(&mut self, item: &ast::MatchExpr, next: usize) -> usize {
         let (Some(value), Some(list)) = (item.expr(), item.match_arm_list()) else {
             return next;
         };
+        let inputs = Self::inputs(value.syntax(), true);
+        let head = self.masked(Statement, (self.span(item).0, self.span(&value).1), &inputs);
+        let start = self.mark();
         let arms = list.arms().collect::<Vec<_>>();
         let first = arms.iter().rev().fold(None, |other, arm| {
-            let body = arm.expr().map_or(next, |expr| self.expr(&expr, next));
             let pat = arm.pat()?;
+            let branch = self.point(Branch, self.span(&pat));
+            let body = self.inside(branch, Part::Body, |this| arm.expr().map_or(next, |expr| this.expr(&expr, next)));
             let yes = if let (Some(guard), Some(no)) = (arm.guard(), other) {
                 let cond = guard.syntax().children().find_map(Expr::cast);
-                self.test(cond, self.span(&guard), body, no)
+                self.inside(branch, Part::Guard, |this| this.test(cond, this.span(&guard), body, no).first)
             } else {
                 body
             };
-            let branch = self.point(Branch, self.span(&pat));
             self.edge(branch, yes, "match");
             if let Some(no) = other
                 && !matches!(pat, ast::Pat::WildcardPat(_))
@@ -255,8 +330,7 @@ impl Builder<'_> {
             }
             Some(branch)
         });
-        let inputs = Self::inputs(value.syntax(), true);
-        let head = self.masked(Statement, (self.span(item).0, self.span(&value).1), &inputs);
+        self.enclose(head, Part::Arm, start..self.mark());
         if let Some(arm) = first {
             self.edge(head, arm, "");
         }
@@ -270,9 +344,9 @@ impl Builder<'_> {
         }
         let Some(body) = item.loop_body() else { return next };
         let head = self.point(Loop, (self.span(item).0, self.span(&condition).0));
-        let inside = self.loop_body(item, &body, next, head);
+        let inside = self.inside(head, Part::Body, |this| this.loop_body(item, &body, next, head));
         let range = self.span(&condition);
-        let test = self.test(Some(condition), range, inside, next);
+        let test = self.inside(head, Part::Condition, |this| this.test(Some(condition), range, inside, next).first);
         self.edge(head, test, "");
         head
     }
@@ -295,7 +369,7 @@ impl Builder<'_> {
         let head = self.masked(Loop, (self.span(item).0, self.span(&body).0), &inputs);
         let first = self.evaluate(&inputs, head);
         let restart = if enter == "item" { head } else { first };
-        let inside = self.loop_body(item, &body, next, restart);
+        let inside = self.inside(head, Part::Body, |this| this.loop_body(item, &body, next, restart));
         self.edge(head, inside, enter);
         if !leave.is_empty() {
             self.edge(head, next, leave);
@@ -311,7 +385,7 @@ impl Builder<'_> {
     }
 
     fn evaluate(&mut self, inputs: &[Expr], next: usize) -> usize {
-        inputs.iter().rev().fold(next, |to, input| self.expr(input, to))
+        self.inside(next, Part::Value, |this| inputs.iter().rev().fold(next, |to, input| this.expr(input, to)))
     }
 
     /// A closure, async block or nested item defines another execution

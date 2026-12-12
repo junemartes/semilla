@@ -32,8 +32,17 @@ With `--html`, `--flow` opens **Control flow graph**. Choose a method and
 switch between **Changes**, **Before** and **After**. The graph includes
 unchanged statements from entry to exit. Green shows additions, dashed
 red shows removals and amber shows changes. Follow the arrows to see which
-paths bypass a statement or reach an exit. Select a node for the source on
-each side and links to the statements that edited it.
+paths bypass a statement or reach an exit.
+
+Blue boxes show which statement contains each operation. For example, an
+`if` inside a loop has its own box within the loop. The labels **then** and
+**else** identify its branches. A `return` stays in its branch even when
+its arrow points to the method exit.
+
+**Changes** uses the new nesting for surviving statements. Removed
+statements keep their old parent. If a call moves under a guard, its label
+shows the change from **top level** to **then**. Select a node to see the
+full path on each side, the source, and links to the intent statements.
 
 Use **Fit** for the whole graph or **Next change** to inspect individual edits.
 **Filter diff** selects the methods touched by an intent step. Other edits

@@ -62,16 +62,28 @@
     return content;
   }
 
-  function describe(node, mode, show) {
+  function partLabel(graph, node, mode, enclosing) {
+    const before = node.old?.enclosing;
+    const moved = before?.parent !== enclosing?.parent || before?.part !== enclosing?.part;
+    if (mode === 'diff' && node.old && node.new && moved) {
+      const part = (at, side) => at ? 'L' + graph.nodes[at.parent][side].line + ' ' + at.part : 'top level';
+      return part(before, 'old') + ' → ' + part(enclosing, 'new') + '  ·  ';
+    }
+    return enclosing ? enclosing.part + '  ·  ' : '';
+  }
+
+  function describe(graph, node, mode, show) {
     const label = mode === 'old' ? node.old : node.new || node.old;
     const kind = label.kind;
     const boundary = kind === 'entry' || kind === 'exit';
     const lines = rows(node, mode, show);
     const line = mode === 'diff' && node.old && node.new && node.old.line !== node.new.line
       ? node.old.line + ' → ' + node.new.line : label.line;
-    const heading = (kind === 'branch' ? 'decision' : kind) + '  ·  L' + line;
+    const enclosing = label.enclosing;
+    const caption = (kind === 'branch' ? 'decision' : kind) + '  ·  L' + line;
+    const heading = partLabel(graph, node, mode, enclosing) + caption;
     const width = boundary ? 92 : Math.max(220, heading.length * 6 + 104, ...lines.map((l) => l.text.length * 7.7 + 34));
-    return { kind, lines, boundary, heading, width, height: boundary ? 34 : 34 + 17 * lines.length };
+    return { kind, lines, boundary, enclosing, caption, heading, width, height: boundary ? 34 : 34 + 17 * lines.length };
   }
 
   function edgeLabel(edge, mode) {
@@ -79,21 +91,81 @@
     return (mode === 'old' ? edge.old : edge.new ?? edge.old) || '';
   }
 
+  // The enclosing statement and its contents share a box. Keep its own
+  // point as an edge endpoint, including when a path leaves the box early.
+  function hierarchy(nodes) {
+    const children = new Map();
+    for (const node of nodes) {
+      const parent = node.enclosing?.parent;
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(node);
+    }
+    function place(node) {
+      const point = { id: 'n' + node.id, width: node.width, height: node.height };
+      const inside = children.get(node.id);
+      if (!inside) return point;
+      // Back edges can push a loop below its own body. An operand such as
+      // read()? in a loop header still has to run before that header.
+      if (node.kind === 'loop' && !inside.some((child) => child.enclosing.part === 'value')) {
+        point.layoutOptions = { 'elk.layered.layering.layerConstraint': 'FIRST' };
+      }
+      return { id: 's' + node.id, children: [point, ...inside.map(place)],
+        layoutOptions: { 'elk.padding': '[top=30,left=20,bottom=18,right=20]' } };
+    }
+    return children.get(undefined).map(place);
+  }
+
+  // ELK positions points relative to their parent and routes relative to
+  // the common ancestor of their endpoints. Draw in one coordinate system.
+  function placeScopes(root, diagram, byId) {
+    const origins = new Map(), points = [];
+    function visit(box, x, y, depth) {
+      x += box.x;
+      y += box.y;
+      if (!box.children) {
+        points.push({ ...box, x, y });
+        return;
+      }
+      origins.set(box.id, { x, y });
+      if (depth) {
+        const owner = byId.get(Number(box.id.slice(1)));
+        const group = svg('g', { class: depth % 2 ? 'mf-scope' : 'mf-scope inset', 'data-owner': owner.id, 'data-depth': depth });
+        group.append(svg('rect', { x, y, width: box.width, height: box.height, rx: 12 }));
+        group.append(svg('text', { x: x + 12, y: y + 18 }, owner.caption));
+        root.append(group);
+      }
+      box.children.forEach((child) => visit(child, x, y, depth + 1));
+    }
+    visit(diagram, 0, 0, 0);
+    return { origins, points };
+  }
+
+  function location(graph, side, label) {
+    const parts = [];
+    let at = label.enclosing;
+    while (at) {
+      const parent = graph.nodes[at.parent][side];
+      parts.unshift('L' + parent.line + ' ' + at.part);
+      at = parent.enclosing;
+    }
+    return graph[side].file + ':' + label.line + (parts.length ? '  ·  ' + parts.join(' › ') : '');
+  }
+
   let layoutEngine;
   async function arrange(graph, mode, show) {
     if (!layoutEngine) layoutEngine = new ELK();
     const visible = (item) => mode === 'diff' || item[mode] != null;
-    const nodes = graph.nodes.map((node, id) => visible(node) ? { id, ...describe(node, mode, show) } : null).filter(Boolean);
+    const nodes = graph.nodes.map((node, id) => visible(node) ? { id, ...describe(graph, node, mode, show) } : null).filter(Boolean);
     const edges = graph.edges.filter(visible);
     const diagram = await layoutEngine.layout({
       id: 'method',
       layoutOptions: {
-        'elk.algorithm': 'layered', 'elk.direction': 'DOWN', 'elk.edgeRouting': 'ORTHOGONAL',
+        'elk.algorithm': 'layered', 'elk.hierarchyHandling': 'INCLUDE_CHILDREN', 'elk.direction': 'DOWN', 'elk.edgeRouting': 'ORTHOGONAL',
         'elk.layered.spacing.nodeNodeBetweenLayers': '32', 'elk.spacing.nodeNode': '32',
         'elk.spacing.edgeNode': '18', 'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
         'elk.padding': '[top=15,left=22,bottom=15,right=22]'
       },
-      children: nodes.map((n) => ({ id: 'n' + n.id, width: n.width, height: n.height })),
+      children: hierarchy(nodes),
       edges: edges.map((e, i) => {
         const label = edgeLabel(e, mode);
         return { id: 'e' + i, sources: ['n' + e.from], targets: ['n' + e.to],
@@ -113,8 +185,9 @@
     root.append(defs);
   }
 
-  function drawEdge(root, edge, layout, muted) {
-    const group = svg('g', { class: 'mf-edge ' + edge.status + (muted ? ' muted' : '') });
+  function drawEdge(root, edge, layout, muted, origin) {
+    const group = svg('g', { transform: 'translate(' + origin.x + ',' + origin.y + ')',
+      class: 'mf-edge ' + edge.status + (muted ? ' muted' : '') });
     for (const section of layout.sections || []) {
       const points = [section.startPoint, ...(section.bendPoints || []), section.endPoint];
       group.append(svg('polyline', { points: points.map((p) => p.x + ',' + p.y).join(' '),
@@ -133,7 +206,7 @@
       transform: 'translate(' + box.x + ',' + box.y + ')',
       class: 'mf-node ' + node.status + ' ' + info.kind + (muted ? ' muted' : ''),
       role: 'button', tabindex: 0, 'data-point': info.id,
-      'aria-label': names[node.status] + ' ' + info.lines.map((l) => l.text).join(' ')
+      'aria-label': names[node.status] + ' ' + info.heading + ' ' + info.lines.map((l) => l.text).join(' ')
     });
     group.append(svg('rect', { width, height, rx: info.boundary ? 17 : 8 }));
     if (!info.boundary) {
@@ -205,7 +278,7 @@
       canvas.querySelectorAll('.selected').forEach((el) => el.classList.remove('selected'));
       group.classList.add('selected');
       const labels = sides.slice(1).filter(([side]) => node[side]).map(([side, name]) =>
-        h('div', {}, h('strong', {}, name + ' · ' + choice.graph[side].file + ':' + node[side].line),
+        h('div', {}, h('strong', {}, name + ' · ' + location(choice.graph, side, node[side])),
           h('code', {}, node[side].text)));
       const links = node.statements.filter((id) => choice.ids.has(id)).map((id) => h('button', {
         onclick: () => {
@@ -233,13 +306,14 @@
         if (current !== generation || !host.contains(canvas)) return;
         const root = svg('svg', { viewBox: '0 0 ' + diagram.width + ' ' + diagram.height, role: 'group', 'aria-label': show(title(graph)) });
         definitions(root);
+        const byId = new Map(nodes.map((n) => [n.id, n]));
+        const { origins, points } = placeScopes(root, diagram, byId);
         diagram.edges.forEach((edge) => {
           const data = edges[Number(edge.id.slice(1))];
-          drawEdge(root, data, edge, muted(data));
+          drawEdge(root, data, edge, muted(data), origins.get(edge.container));
         });
         const changed = [];
-        const byId = new Map(nodes.map((n) => [n.id, n]));
-        diagram.children.forEach((box) => {
+        points.forEach((box) => {
           const id = Number(box.id.slice(1)), node = graph.nodes[id];
           const point = drawPoint(root, node, byId.get(id), box, (g,n) => inspector(choice, g, n), muted(node));
           if (node.status !== 'same' && !muted(node)) changed.push(point);

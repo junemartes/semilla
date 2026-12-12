@@ -38,6 +38,11 @@ impl Graph {
                 id
             });
         });
+        // Old indices already match the overlay. A new child can appear
+        // before its parent, so remap parents after all indices are known.
+        for enclosing in nodes.iter_mut().filter_map(|node| node.new.as_mut()?.enclosing.as_mut()) {
+            enclosing.parent = ids[&enclosing.parent];
+        }
         let edges = Self::routes(&left, &right, &ids, &nodes);
         Some(MethodGraph {
             old: old.map(|method| method.site.clone()),

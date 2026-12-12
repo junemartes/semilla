@@ -492,6 +492,9 @@ details[open] > summary .twisty::before { content: "▾"; }
 .mf-canvas { overflow: auto; height: clamp(330px, 62vh, 810px); border-block: 1px solid var(--border); background: radial-gradient(circle, color-mix(in srgb, var(--border) 72%, transparent) .8px, transparent 1px) 0 0/19px 19px, var(--bg); }
 .mf-canvas svg { display: block; margin-inline: auto; max-width: none; }
 .mf-canvas p { padding: 12px; }
+.mf-scope rect { fill: color-mix(in srgb, var(--moved) 6%, var(--panel)); stroke: color-mix(in srgb, var(--moved) 45%, var(--border)); stroke-width: 1.4; }
+.mf-scope.inset rect { fill: color-mix(in srgb, var(--moved) 12%, var(--panel)); }
+.mf-scope text { fill: var(--moved); font: 600 11px var(--sans); }
 .mf-edge polyline { stroke: var(--ink); fill: none; stroke-width: 2; stroke-linejoin: round; }
 .mf-edge.same polyline { stroke-width: 1.4; }
 .mf-edge.removed polyline, .mf-node.removed rect { stroke-dasharray: 6 3; }
