@@ -1,4 +1,4 @@
-step "Test expression formatting across operator-precedence permutations by reparsing the printer's output and comparing the resulting syntax." {
+step "Enable the syn test features needed to generate, normalize and compare expressions. Reparse pretty-printed precedence permutations and fail on a changed syntax tree or when stripping all parentheses still yields the same tree." {
     file "Cargo.toml" changed "syn = { version = \"2.0.96\", default-features = false, features = [\"parsing\"] }\n" => "syn = { version = \"2.0.96\", default-features = false, features = [\"clone-impls\", \"extra-traits\", \"parsing\", \"printing\", \"visit-mut\"] }\n"
     add file "tests/test_precedence.rs"
 }

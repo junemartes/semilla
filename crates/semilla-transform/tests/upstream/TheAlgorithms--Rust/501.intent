@@ -1,4 +1,4 @@
-step "Implement range updates in a segment tree using lazy propagation." {
+step "Export LazySegmentTree with a caller-supplied merge function. Add a value to each element in a half-open range, defer covered subtrees and return None for a disjoint query." {
     add file "src/data_structures/lazy_segment_tree.rs"
     file "src/data_structures/mod.rs" {
         add { mod lazy_segment_tree; }

@@ -33,7 +33,7 @@ step "Require data authors to supply exact operands and reject coordinate syntax
     }
 }
 
-step "Collect all literal selections before writing a file, including those from a shared selector, so missing operands or overlapping edits cannot leave partial writes." {
+step "Move literal selection from DataFile to Literal and use its placement rule to find each operand. Collect selections before writing, including those from shared selectors, so missing operands and overlaps cannot cause partial writes." {
     file "crates/semilla-transform/src/ops.rs" {
         remove { Op::FileHunks { … } => … }
         replace { Op::FileText { path, from, to } => self.file_text(id, path, from, to), } => { Op::FileText { path, edits } => self.file_text(id, path, edits), }
@@ -41,7 +41,20 @@ step "Collect all literal selections before writing a file, including those from
     }
     file "crates/semilla-transform/src/datafile.rs" {
         add { use crate::intent::Literal; }
-        remove fn literal
+        move fn literal in impl { DataFile<'_> } to impl { Literal } in file "crates/semilla-transform/src/literal.rs" {
+            replace { fn literal(&self, from: &str, to: &str) } => { pub(crate) fn select(&self, path: &str, old: &str) }
+            replace { let (start, _) = $value; } => { let start = $value; }
+            replace { self.old.match_indices(from).next().filter(|(start, _)| !from.is_empty() && self.old.rfind(from) == Some(*start)) } => { match &self.place {
+                Place::Unique => Self::unique(old, &self.from),
+                Place::Before(right) => Self::unique(old, &format!("{}{right}", self.from)),
+                Place::After(left) => Self::unique(old, &format!("{left}{}", self.from)).map(|at| at + left.len()),
+                Place::Start => old.starts_with(&self.from).then_some(0),
+                Place::End => old.strip_suffix(&self.from).map(str::len),
+            } }
+            replace { format!("the old text must occur once in {}", self.path) } => { format!("the old text must occur once in {path} at the stated place") }
+            replace { from.len() } => { self.from.len() }
+            replace { to.to_owned() } => { self.to.clone() }
+        }
         in fn file_text {
             replace { from: &str, to: &str } => { edits: &[Literal] }
             replace { self.literals(id, &[path.to_owned()], from, to) } => { self.literals(id, &[path.to_owned()], edits) }

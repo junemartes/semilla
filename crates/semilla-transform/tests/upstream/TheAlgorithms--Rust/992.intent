@@ -1,8 +1,11 @@
 step "Take positive coin denominations from largest to smallest. Return no coins for a nonpositive amount. Greedy selection can leave a remainder even when exact change exists." {
-    file "DIRECTORY.md" changed "  * Greedy\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\n" => "  * Greedy\n    * [Minimum Coin Change](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/minimum_coin_changes.rs)\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\n"
     add file "src/greedy/minimum_coin_change.rs"
     file "src/greedy/mod.rs" {
         add { mod minimum_coin_change; }
         add { pub use self::minimum_coin_change::find_minimum_change; }
     }
+}
+
+step "List Minimum Coin Change in the directory. The link names minimum_coin_changes.rs, but the added file is minimum_coin_change.rs." {
+    file "DIRECTORY.md" changed "  * Greedy\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\n" => "  * Greedy\n    * [Minimum Coin Change](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/minimum_coin_changes.rs)\n    * [Stable Matching](https://github.com/TheAlgorithms/Rust/blob/master/src/greedy/stable_matching.rs)\n"
 }

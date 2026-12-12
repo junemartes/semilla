@@ -1,24 +1,15 @@
-step "Expose a fixed-capacity NUL-terminated CString with CStr access, checked byte extension, and ufmt writing support." {
+step "Expose a fixed-capacity CString with CStr access and raw-pointer and byte constructors. Capacity includes the terminator. Checked extension accepts bytes with or without a trailing NUL, rejects interior NULs and reports insufficient capacity." {
     file "CHANGELOG.md" changed "- Added `String::uDisplay`.\n- Added `LenT` generic to `Vec<T, N>` and `VecView<T>` to save memory when using a sane capacity value.\n" => "- Added `String::uDisplay`.\n- Added `CString`.\n- Added `LenT` generic to `Vec<T, N>` and `VecView<T>` to save memory when using a sane capacity value.\n"
     add file "src/c_string.rs"
     file "src/lib.rs" {
         add { pub use c_string::CString; }
         add mod c_string
     }
+}
+
+step "Implement ufmt writing by passing the string bytes to checked extension and propagating ExtendError." {
     file "src/ufmt.rs" {
-        remove { use crate::{
-    len_type::LenType,
-    string::{StringInner, StringStorage},
-    vec::{VecInner, VecStorage},
-    CapacityError,
-}; }
-        add { use crate::{
-    c_string::{self, CString},
-    len_type::LenType,
-    string::{StringInner, StringStorage},
-    vec::{VecInner, VecStorage},
-    CapacityError,
-}; }
+        add { c_string::{self, CString}, } before { len_type::LenType }
         add { impl<const N: usize, LenT: LenType> uWrite for CString<N, LenT> … }
     }
 }

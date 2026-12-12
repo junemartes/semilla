@@ -1,4 +1,4 @@
-step "Encrypt or decrypt uppercase Trifid messages in groups of the requested size and return an error for an alphabet of the wrong length or a message symbol outside it." {
+step "Strip whitespace and uppercase the Trifid message and alphabet. Require 27 alphabet bytes and reject missing message symbols. Process groups of the requested size for encryption and decryption. A zero period panics after validation." {
     file "DIRECTORY.md" changed "    * [Transposition](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/transposition.rs)\n    * [Vernam](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/vernam.rs)\n" => "    * [Transposition](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/transposition.rs)\n    * [Trifid](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/trifid.rs)\n    * [Vernam](https://github.com/TheAlgorithms/Rust/blob/master/src/ciphers/vernam.rs)\n"
     file "src/ciphers/mod.rs" {
         add { mod trifid; }

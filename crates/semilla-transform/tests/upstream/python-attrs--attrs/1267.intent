@@ -1,4 +1,4 @@
-step "Let attrs.Converter pass the instance or field definition to a converter alongside its input value. Expose the wrapper in both package namespaces and type stubs." {
+step "Announce that attrs.Converter can receive the instance, field or both, and note the current type-checker limitation." {
     add file "changelog.d/1267.change.md"
 }
 

@@ -1,3 +1,3 @@
-step "Propose a minimum publication age for dependencies selected by Cargo's resolver." {
+step "Propose optional global and per-registry minimum ages for Cargo dependencies. By default skip too-new versions unless already locked and fail resolution if no eligible version remains. Allow an explicit override." {
     add file "text/3923-cargo-min-publish-age.md"
 }
