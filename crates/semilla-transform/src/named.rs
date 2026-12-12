@@ -5,14 +5,19 @@
 use std::collections::BTreeSet;
 
 use crate::pairs::{At, Kind, Pairs, Record};
-use crate::trace::Prov;
+use crate::trace::{Carry, Prov};
 
 impl Pairs {
-    /// The smallest new element that holds each image of old element `o`, when the images
-    /// are in one file.
-    pub(crate) fn image_of(&self, (file, o): &At) -> Option<At> {
+    /// The smallest new element holding the images of the source. When a move
+    /// carries the whole source, an inner move can send a child to another
+    /// helper. Its tokens locate the child, so exclude them from the parent.
+    fn image_of(&self, (file, o): &At, carry: Option<Carry>) -> Option<At> {
         let el = &self.old_els[file].list[*o];
-        let images: Vec<&(String, usize)> = self.map.images[file].0[el.lo..el.hi].iter().flatten().collect();
+        let whole = matches!(carry, Some(Carry::Move(id)) if self.hole_holds(file, *o, |stmt| stmt == id));
+        let belongs = |(target, index): &&(String, usize)| {
+            !whole || !matches!(self.map.toks[target].0[*index], Prov::Old { carry: other @ Carry::Move(_), .. } if Some(other) != carry)
+        };
+        let images: Vec<_> = self.map.images[file].0[el.lo..el.hi].iter().flatten().filter(belongs).collect();
         let (nfile, first) = images.first()?;
         let news = &self.new_els[nfile];
         let holds = |d: &usize| {
@@ -27,11 +32,11 @@ impl Pairs {
 
     /// True if new element `n` is the new side of the old element that holds its old tokens:
     /// that old element is the smallest one that holds each old token of `n`, and `n` is the
-    /// smallest new element that holds each image of it. A statement may write the first
+    /// smallest new element that holds its images under the same move. A statement may write the first
     /// token of `n` (an inner `rewrite` of a moved statement). New code around old code holds
     /// the image of the old element in a child, so it is no such element.
     pub(crate) fn is_image(&self, n: &At) -> bool {
-        self.source_of(n).and_then(|o| self.image_of(&o)).as_ref() == Some(n)
+        self.source_of(n).and_then(|o| self.image_of(&o, self.carry(n))).as_ref() == Some(n)
     }
 
     /// Gives each pair that is not kept at least one statement. A pair names the statements

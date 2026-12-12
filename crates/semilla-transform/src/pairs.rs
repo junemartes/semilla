@@ -391,9 +391,17 @@ impl Pairs {
                 _ => None,
             })
             .collect();
-        let whole =
-            |(_, _, stmt, holes): &crate::trace::Range| movers.contains(stmt) && holes.iter().any(|(lo, hi)| *lo <= el.start && el.end <= *hi);
-        self.map.edits.get(file).is_some_and(|edits| edits.iter().any(whole))
+        self.hole_holds(file, *o, |stmt| movers.contains(&stmt))
+    }
+
+    /// Whether a selected statement has a hole containing the whole element.
+    pub(crate) fn hole_holds(&self, file: &str, o: usize, selected: impl Fn(usize) -> bool) -> bool {
+        let el = &self.old_els[file].list[o];
+        self.map.edits.get(file).is_some_and(|edits| {
+            edits
+                .iter()
+                .any(|(_, _, stmt, holes)| selected(*stmt) && holes.iter().any(|(lo, hi)| *lo <= el.start && el.end <= *hi))
+        })
     }
 
     /// A unit of linked children: a pair, or a group.

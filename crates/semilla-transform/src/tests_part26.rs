@@ -248,3 +248,50 @@ fn a_comment_that_a_move_comment_keeps_at_its_line_is_no_changed_line() {
         assert!(!review.contains("+    2  // First get the tax."), "{review}");
     }
 }
+
+/// PR 352 extracts a loop and then extracts its branch to another function.
+/// Rewriting the loop head must preserve the pair for the loop itself.
+#[test]
+fn a_nested_extraction_keeps_the_rewritten_parent_with_its_own_move() {
+    const BEFORE: &str = "fn run() {
+    start();
+    for text in first(row.name).chain(row.items()) {
+        if enabled(text) { visit(text); }
+    }
+    end();
+}
+";
+    const AFTER: &str = "fn process() {
+    start();
+    first(row.name).chain(row.items()).for_each(|text| {
+        check(text);
+    });
+    end();
+}
+fn check(text: &str) {
+    if enabled(text) { visit(text); }
+}
+";
+    let lib = Lib {
+        old: Files::from_texts(BTreeMap::from([("a.rs".into(), BEFORE.into())])),
+        new: Files::from_texts(BTreeMap::from([
+            ("a.rs".into(), "fn run() { process(); }".into()),
+            ("b.rs".into(), AFTER.into()),
+        ])),
+    };
+    let pairs = lib.pairs(
+        r#"file "a.rs" {
+    move { start(); … end(); } => { process(); } to fn process in file "b.rs" {
+        replace { for text in first($first).chain($items) { $..body } } => { first($first).chain($items).for_each(|text| { $..body }); }
+        move { if enabled(text) { visit(text); } } => { check(text); } to fn check in file "b.rs"
+    }
+}
+"#,
+    );
+    assert!(
+        pairs.contains("moved and changed a.rs:3-5") && pairs.contains("-> b.rs:3-5 fn process"),
+        "{pairs}"
+    );
+    assert!(pairs.contains("moved a.rs:4") && pairs.contains("fn check"), "{pairs}");
+    assert!(!pairs.contains("removed"), "{pairs}");
+}

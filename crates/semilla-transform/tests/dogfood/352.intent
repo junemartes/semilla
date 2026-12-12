@@ -151,7 +151,7 @@ step "Keep reduced regressions for nested imported expressions and joined commen
     add file "crates/semilla-transform/src/tests_imports.rs"
 }
 
-step "Split the core check into compilation, claim, ownership, and report passes while keeping each result and operation in order; move the property-operation registry entry with its helper." {
+step "Split the core check into compilation, claim, ownership, and report passes while keeping each result and operation in order. Move the property-operation registry entry with its helper. Carry the description and site strings into the Unicode pass when converting its loops to iterator calls." {
     file "docs/name-lists.md" changed
     add file "crates/semilla-verify/src/corecheck.rs"
     add file "crates/semilla-verify/src/corecompile.rs"
@@ -349,11 +349,11 @@ step "Split the core check into compilation, claim, ownership, and report passes
                     }
                 }
                 replace { for (index, fact) in report.facts.iter().enumerate() { $..body } } => { report.facts.iter().enumerate().for_each(|(index, fact)| { $..body }); }
-                replace { for text in std::iter::once(fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())) { $..body } } => { std::iter::once(fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())).for_each(|text| { $..body }); }
+                replace { for text in std::iter::once($first).chain($sites) { $..body } } => { std::iter::once($first).chain($sites).for_each(|text| { $..body }); }
                 in stmt { for (fact, literals) in report.facts.iter_mut().zip(literals) { … } } {
                 move { let added … if fact.reason.is_none() { … } } => { self.fact(fact, &literals); } to fn fact in impl { UnicodeFacts<'_> } in file "crates/semilla-verify/src/coreunicode.rs" {
                     add { let step = self.step; } before { let added … }
-                    replace { for text in std::iter::once(fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())).chain(std::iter::once(added.as_str())) { $..body } } => { std::iter::once(fact.description.as_str()).chain(fact.sites.iter().map(|group| group.edit.as_str())).chain(std::iter::once(added.as_str())).for_each(|text| { $..body }); }
+                    replace { for text in std::iter::once($first).chain($sites).chain(std::iter::once(added.as_str())) { $..body } } => { std::iter::once($first).chain($sites).chain(std::iter::once(added.as_str())).for_each(|text| { $..body }); }
                     move { if !names.contains(&name) { names.push(name); } } => { Self::keep_name(&mut names, name); } to fn keep_name in impl { UnicodeFacts<'_> } in file "crates/semilla-verify/src/coreunicode.rs"
                     rewrite { form($arg) } => { Self::form($arg) }
                     replace { for group in &mut fact.sites { $..body } } => { fact.sites.iter_mut().for_each(|group| { $..body }); }
