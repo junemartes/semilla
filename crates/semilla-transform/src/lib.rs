@@ -14,6 +14,7 @@ mod coarse;
 mod conditionparse;
 mod conditions;
 mod convert;
+mod dataedit;
 mod datafile;
 mod datalines;
 mod depth;

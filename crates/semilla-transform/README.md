@@ -346,7 +346,18 @@ The relations between two places:
 
 ### Changes inside UTF-8 data files
 
-A step describes an observable effect. Use `file "Cargo.toml" changed key "package.edition"` for a TOML value or `file "guide.md" changed "old" => "new"` for one unique literal substitution. For several changes in one file, assign each effect its old and new lines. Copy the range pairs from `git diff -U0` on the two revisions. In this example the first step replaces line 4 on both sides. The second inserts two lines after old line 9.
+Give each independent effect a step. For a TOML value, select the key with `file "Cargo.toml" changed key "package.edition"`. A literal replacement selects one unique occurrence in the old file. A bulk replacement selects one such occurrence in **each** matching old file. A separate edit can change another part of the same file.
+
+```text
+step "Switch all examples to the new command." {
+    files under "examples" ending ".txt" changed "old-command" => "new-command"
+}
+step "Give the slow example a longer timeout." {
+    file "examples/slow.txt" changed "timeout=5" => "timeout=30"
+}
+```
+
+For edits without a suitable key or literal, copy the range pairs from `git diff -U0` on the two revisions. In this example the first step replaces line 4 on both sides. The second inserts two lines after old line 9.
 
 ```text
 step "Run the checks for pull requests as well as pushes." {
@@ -357,7 +368,11 @@ step "Install the pinned compiler before running the tests." {
 }
 ```
 
-Each pair gives the old range with `-` and the new range with `+`. The count defaults to one. A zero count marks the gap after the specified line, with zero denoting the start of the file. One statement can own several pairs. The checker applies all selections together, in file order. It rejects overlapping selections, equal lines included on both sides of a selection, and any change left in the gaps. Split a Git hunk that contains retained lines. The rendered review places each selected line under its step. For a rename, record the path change separately and name the destination path in the content statement.
+Each pair gives the old range with `-` and the new range with `+`. The count defaults to one. A zero count marks the gap after the specified line, with zero denoting the start of the file. One statement can own several pairs. Split a Git hunk around retained lines. Adjacent ranges cannot delete and reinsert an unchanged line to claim it as an edit.
+
+The checker collects the selections for each file before comparing the revisions. Selections may appear in any order. They must be disjoint, and the bytes between them must stay equal. A hunk selects complete lines, so use keys or literals for independent edits on one line. The review marks the parts of a shared line under their respective statements. A permission change does not own any text. For a rename, record the path change separately and name the destination in the individual content statements. A bulk selector matches the original paths and follows the moves.
+
+The upstream catalog check rejects bare `file "path" changed` and `file "old" => "new" changed`. Put hunks inside a step with an explanation. The general checker still accepts the two whole-file forms for older intents. The catalog check reads the intent alone. Replay checks the bytes and line placement against both trees. Review the prose against the resulting changes.
 
 Not built:
 

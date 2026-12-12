@@ -102,7 +102,7 @@ pub(crate) struct Eval<'a> {
     pub(crate) edits: Vec<Edit>,
     pub(crate) errors: Vec<String>,
     pub(crate) file_ops: Vec<FileOp>,
-    pub(crate) file_hunks: BTreeMap<String, Vec<crate::datalines::Hunk>>,
+    pub(crate) data_edits: crate::dataedit::DataEdits,
     /// The outer statement of each inner statement.
     pub(crate) parents: BTreeMap<usize, usize>,
     /// The statements that run now, the innermost last.
@@ -173,7 +173,7 @@ impl<'a> Eval<'a> {
             edits: Vec::new(),
             errors: Vec::new(),
             file_ops: Vec::new(),
-            file_hunks: BTreeMap::new(),
+            data_edits: crate::dataedit::DataEdits::default(),
             parents: BTreeMap::new(),
             outer: Vec::new(),
             binds: BTreeMap::new(),

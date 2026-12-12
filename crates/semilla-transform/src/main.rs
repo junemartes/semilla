@@ -444,6 +444,7 @@ impl Command {
         print!("{}", lines.text());
         if let Some(places) = verdict.view_places() {
             print!("{}", places.text());
+            return lines.complete() && places.complete();
         }
         lines.complete()
     }

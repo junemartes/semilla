@@ -97,11 +97,13 @@ file "Cargo.toml" changed key "dependencies.ureq.features"
 file "run.sh" mode   // the mode changes: the executable bit, a file that becomes a link, a new link target
 ```
 
-For a literal file change, give the old and new text in a UTF-8 data file at the same path. The old text must occur exactly once. Applying the substitution must produce the whole new file. Include surrounding text to distinguish repeated values.
+For a literal file change, give the old and new text in an existing UTF-8 data file. For a rename, use the destination path. The old text must occur exactly once. Include surrounding text to distinguish repeated values.
 
-For a change to one existing TOML value, write `changed key "package.edition"`. A dotted TOML key can select a value inside an inline table, such as `dependencies.ureq.features`. The checker reads the two values and substitutes only their source spans. Whitespace, comments, and sibling settings outside the value must stay identical. Use `file "Cargo.toml" added key "package.edition"` or `removed key` when a value appears or disappears. Removing the selected entry from the larger document must reproduce the smaller document.
+For a change to one existing TOML value, write `changed key "package.edition"`. A dotted TOML key can select a value inside an inline table, such as `dependencies.ureq.features`. The checker reads the two values and substitutes only their source spans. State changes to other values, comments, or whitespace separately. Use `file "Cargo.toml" added key "package.edition"` or `removed key` when a value appears or disappears. A key addition or removal includes the assignment and its separator.
 
-Apply one literal substitution across data files with `files under "tests/cases" ending ".case" changed "old" => "new"`. The directory is relative to the tree root and includes subdirectories. At least one old path must match. Every selected file must contain the old text exactly once and the substitution must reproduce its new contents.
+Apply one literal substitution across data files with `files under "tests/cases" ending ".case" changed "old" => "new"`. The directory is relative to the tree root and includes subdirectories. At least one old path must match. Every selected file must contain the old text exactly once. A selector follows files through renames.
+
+Combine keys, literals, bulk replacements and hunks in any order. The selections must cover every change without overlap. A hunk owns whole lines. Use separate steps for independent effects, including a local edit to a file that a bulk rule selects. See [data file examples](README.md#changes-inside-utf-8-data-files).
 
 - A target, and an item of `add`, `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
   after its name: `fn s in impl { D for K } in file "src/b.rs"` (a target scope names the new tree; `add fn c in impl { B }`: the old impl).

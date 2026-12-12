@@ -258,4 +258,4 @@ is honest for these reasons:
 For a new change that makes the same literal substitution in every selected data file, use
 `files under "tests/cases" ending ".case" changed "old" => "new"`. The checker verifies the
 substitution separately in every matching old file, including files in subdirectories.
-Keep individual statements for changes whose substitutions differ.
+Use individual statements for additional edits in any selected file. Give each edit one owner.

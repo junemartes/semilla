@@ -23,7 +23,6 @@ use std::fmt::Write as _;
 
 use crate::datalines::Hunk;
 use crate::holes::Context;
-use crate::intent::{Entry, Op};
 use crate::pairs::Pairs;
 use crate::review::Review;
 use crate::source::Source;
@@ -79,8 +78,14 @@ pub(crate) struct Shown {
 impl ViewPlaces {
     /// Checks the displayed places against token origins and the accepted data hunk coordinates.
     pub(crate) fn of(review: &Review<'_>, data: &ReviewData) -> ViewPlaces {
-        let mut origins = Origins::of(review.pairs, &review.context());
-        let data_stmts = origins.data_hunks(review);
+        let origins = Origins::of(review.pairs, &review.context());
+        let data_stmts: BTreeSet<_> = review
+            .pairs
+            .data_lines
+            .values()
+            .flatten()
+            .flat_map(|(_, _, parts)| parts.iter().map(|p| p.2))
+            .collect();
         let shown = Shown::of(data);
         let foreign = shown
             .iter()
@@ -211,37 +216,33 @@ impl Origins {
             let src = pairs.map.new.get(file)?;
             Some((false, file, src, provs.0.iter().map(made).collect(), provs.1.iter().map(made).collect()))
         });
-        old.chain(new).fold(Origins::default(), |mut origins, (side, file, src, toks, comments)| {
+        let mut origins = old.chain(new).fold(Origins::default(), |mut origins, (side, file, src, toks, comments)| {
             let parts = pairs.map.parts.get(&(side, file.clone())).map_or(&[][..], Vec::as_slice);
             let toks = lines.own(side, file, src, (toks, parts));
             origins.add(side, file, src, (&toks, &comments), parts);
             origins
-        })
+        });
+        for (path, lines) in &pairs.data_lines {
+            origins.data_lines(Hunk::old_path(&pairs.renames, path), path, lines);
+        }
+        origins
     }
 
-    /// Each selected old or new data line has one owner, even when its text is empty.
-    /// The coordinates come from the checked intent independently of the rendered blocks.
-    fn data_hunks(&mut self, review: &Review<'_>) -> BTreeSet<usize> {
-        let mut stmts = Vec::new();
-        Entry::stmts(review.entries, &mut stmts);
-        stmts
-            .into_iter()
-            .filter_map(|stmt| {
-                let Op::FileHunks { path, hunks } = &stmt.op else { return None };
-                let old = Hunk::old_path(&review.pairs.renames, path);
-                let lines = hunks.iter().flat_map(|hunk| {
-                    hunk.old
-                        .clone()
-                        .map(|line| (true, old.to_owned(), line + 1))
-                        .chain(hunk.new.clone().map(|line| (false, path.clone(), line + 1)))
-                });
-                lines.for_each(|line| {
-                    self.spans.entry(line.clone()).or_default().insert(stmt.id);
-                    self.starts.entry(line).or_default().insert(stmt.id);
-                });
-                Some(stmt.id)
-            })
-            .collect()
+    /// The replay records each statement's byte ranges independently of the view.
+    fn data_lines(&mut self, from: &str, path: &str, lines: &crate::datalines::DataLines) {
+        for (old, index, parts) in lines {
+            self.data_line((from, path), *old, *index, parts);
+        }
+    }
+
+    fn data_line(&mut self, (from, path): (&str, &str), old: bool, index: usize, parts: &[Part]) {
+        let key = (old, if old { from } else { path }.to_owned(), index + 1);
+        let owners: BTreeSet<_> = parts.iter().map(|p| p.2).collect();
+        if owners.len() > 1 {
+            self.cols.insert(key.clone(), parts.to_vec());
+        }
+        self.spans.insert(key.clone(), owners.clone());
+        self.starts.insert(key, owners);
     }
 
     /// Adds the statement of each token and each comment unit of one file of a side, and the
