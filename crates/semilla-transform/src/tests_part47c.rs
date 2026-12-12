@@ -279,3 +279,17 @@ fn strict_replay_flags_an_edited_macro_hidden_in_a_new_file() {
         verdict.report()
     );
 }
+
+#[test]
+fn the_review_does_not_claim_that_a_shadowed_macro_was_removed() {
+    let old = files(&[("a.rs", "macro_rules! two { () => { 2 } }")]);
+    let new = files(&[("a.rs", "macro_rules! two { () => { 2 } } macro_rules! two { () => { 3 } }")]);
+    let verdict = Mapping {
+        old: &old,
+        new: &new,
+        text: "add { macro_rules! two { () => { 3 } } } after { macro_rules! two { () => { 2 } } }",
+    }
+    .check();
+    let review = verdict.review().unwrap();
+    assert!(review.contains("similar to the old macro two at old a.rs:1"), "{review}");
+}

@@ -245,30 +245,6 @@ impl Similar {
         self.group == "file" || crate::warnings::SCOPE_KINDS.iter().any(|kind| format!("{kind:?}") == self.kind)
     }
 
-    /// The text of a thing and its best candidate of a class with the similarity.
-    pub(crate) fn head(&self, class: usize) -> Option<String> {
-        let best = self.best[class].as_ref()?;
-        let (word, other) = match (self.added, class) {
-            (true, 2) => ("added", "old"),
-            (false, 2) => ("removed", "new"),
-            (true, _) => ("added", "removed"),
-            (false, _) => ("removed", "added"),
-        };
-        let place = ["in the same place", "at a different place", "of the same name or place"][class];
-        Some(format!(
-            "the {word} {} (\"{}\" line {}, {} tokens) is {} % similar to the {other} {} (\"{}\" line {}, {} tokens, {place})",
-            self.label,
-            self.at.0,
-            self.at.1,
-            self.tokens,
-            self.percent(class)?,
-            best.label,
-            best.at.0,
-            best.at.1,
-            best.tokens,
-        ))
-    }
-
     /// The best candidate at a different place or of the same name (the classes (i-other) and
     /// (ii)) with its class and its similarity in percent; the first class on a tie.
     #[must_use]

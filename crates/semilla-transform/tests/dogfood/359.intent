@@ -498,6 +498,232 @@ step "Document transfer checks and the scope of source control flow. Show how to
     }
 }
 
+step "Share the checker’s descriptions of both items with the review. When a macro shadows another definition, the original is still present. Identify the comparison by revision whenever a match by name or location leaves its removal or addition unproven." {
+    file "crates/semilla-transform/src/warnings.rs" {
+        add impl { Similar }
+        in struct Warning { add { words: (&'static str, &'static str) } }
+        in fn view_line {
+            replace { (word, other, side) } => { (word, other) = self.words; let side }
+            replace { ("added", "removed", $old) } => { $old }
+            replace { ("removed", "added", $new) } => { $new }
+        }
+        in fn raw { add { words: thing.words(class), } after { added: thing.added, } }
+        in fn moved { add { words: ("added", "removed"), } after { added: true, } }
+    }
+    file "crates/semilla-transform/src/similar.rs" {
+        move fn head in impl { Similar } to impl { Similar } in file "crates/semilla-transform/src/warnings.rs" {
+            move { match (self.added, class) { … } } => { self.words(class) } to fn words in impl { Similar } in file "crates/semilla-transform/src/warnings.rs"
+        }
+    }
+    file "crates/semilla-transform/src/tests_part47c.rs" { add fn the_review_does_not_claim_that_a_shadowed_macro_was_removed }
+}
+
+step "Expect an open similarity warning for the shadowing macro. The old definition remains in scope before the second definition changes which macro the call uses." {
+    file "crates/semilla/tests/cases/adverse/macro_def_added_before_use.case" changed {
+        insert ", 1 warning open, 0 confirmed" before "; 0 errors of the intent file; 0 files differ\n  measure: changed"
+        insert "warnings: 1 open, 0 confirmed\n" after "d 0\nflags: none\n"
+        insert "      ! warning (open): the added macro two is 66 % similar to the old macro two at old src/lib.rs:1\n" before "      + src/lib."
+        insert ", 1 warning open, 0 confirmed" before "; 0 errors of the intent file; 0 files differ\n  review: 1 files;"
+        insert "  warnings: 1 open, 0 confirmed\n" before "  contents:\n  st"
+    }
+}
+
+step "Keep legacy whole-file changes accepted in ordinary reviews. Check that the output identifies each unchecked text edit, recommends a checked operation, and counts the notes in both the review and verification results." {
+    file "crates/semilla/tests/cases/adverse/dash_name.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 2 (intent line 4): explain the changes inside \"-x.txt\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 2 fil"
+    }
+    file "crates/semilla/tests/cases/adverse/space_in_name.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 2 (intent line 4): explain the changes inside \"docs/my notes.md\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 2 fil"
+    }
+    file "crates/semilla/tests/cases/adverse/unicode_name.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 2 (intent line 4): explain the changes inside \"docs/ñandú.md\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 2 fil"
+    }
+    file "crates/semilla/tests/cases/compiled/expand_context_env.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 1 (intent line 3): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/compiled/expand_context_read_text.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 1 (intent line 3): explain the changes inside \"notes.txt\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/compiled/expand_reads_file.case" changed {
+        insert "; 2 quality notes" before "\n  measure: chan"
+        insert "quality notes: 2 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 1 (intent line 3): explain the changes inside \"data/a.txt\" with a checked replacement, key or move\n" after "    +    2  two\n"
+        insert "    note: data edit: statement 2 (intent line 4): explain the changes inside \"data/b.txt\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 2 quality notes" before "\n  review: 2 fil"
+    }
+    file "crates/semilla/tests/cases/compiled/feature_breaks_before.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" after "7  nightly = []\n"
+        insert "; 1 quality note" before "\n  review: 2 fil"
+    }
+    file "crates/semilla/tests/cases/compiled/two_test_targets.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"testdata/regression.txt\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/handmade115/package_not_in_graph.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"fixtures/demo/lib.txt\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/judge151/cfg_macro_read_control.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/judge151/feature_selects_function.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/judge151/lib_renamed_control.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/judge151/line_in_format_text_limit.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 2 (intent line 3): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 2 fil"
+    }
+    file "crates/semilla/tests/cases/judge151/line_in_nested_macro.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 2 (intent line 3): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 2 fil"
+    }
+    file "crates/semilla/tests/cases/judge151/option_env_read_control.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/kinds123/doc_test_cfg_doctest_readme.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 1 (intent line 3): explain the changes inside \"README.md\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 1 (intent line 3): explain the changes inside \"README.md\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str_item.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 1 (intent line 3): explain the changes inside \"GAUGE.md\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str_two_items.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 1 (intent line 3): explain the changes inside \"GAUGE.md\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/kinds123/doc_text_include_str_control.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 1 (intent line 3): explain the changes inside \"GAUGE.md\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/kinds123/doc_text_include_str_no_test.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "    note: data edit: statement 1 (intent line 3): explain the changes inside \"GAUGE.md\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/macro147/proc_outside_version_changes.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"pm/Cargo.toml\" with a checked replacement, key or move\n" after "\n           5  \n"
+        insert "; 1 quality note" before "\n  review: 2 fil"
+    }
+    file "crates/semilla/tests/cases/map106p4/causes_build_input_only.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/names/manifest_env_read.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/names/manifest_no_read.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/names/read_text_file.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"notes.txt\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/place150/manifest_version_read.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" after "    5  build = \"build.rs\"\n"
+        insert "; 1 quality note" before "\n  review: 2 fil"
+    }
+    file "crates/semilla/tests/cases/r72/g2_renamed_bin_target.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/r73/include_in_macro_input.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"src/rate.in\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+    file "crates/semilla/tests/cases/sound111/dependency_reexport_path.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"shop/Cargo.toml\" with a checked replacement, key or move\n" before "  in fn eight\n  "
+        insert "; 1 quality note" before "\n  review: 2 fil"
+    }
+    file "crates/semilla/tests/cases/store91/next_configuration.case" changed {
+        insert "; 1 quality note" before "\n  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 0\n  c"
+        insert "quality notes: 1 (a note does not change the result)\n" before "review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0\nflags: none\n\ncontents:\nstep \"The feature fast is on by default.\"\n  [1] \"Cargo.toml\" changed  ("
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"Cargo.toml\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 files; 1 statements (file c"
+    }
+    file "crates/semilla/tests/cases/tree138/included_text.case" changed {
+        insert "; 1 quality note" before "\n  measure: chan"
+        insert "quality notes: 1 (a note does not change the result)\n" after ")\n\nreview view:\n"
+        insert "      note: data edit: statement 1 (intent line 2): explain the changes inside \"src/greeting.txt\" with a checked replacement, key or move\n" before "=== command semi"
+        insert "; 1 quality note" before "\n  review: 1 fil"
+    }
+}
+
 step "Keep the reviewed intent with PR 359. Replay compares the merged tree with its first parent and checks each statement." {
     add file "crates/semilla-transform/tests/dogfood/359.intent"
 }
