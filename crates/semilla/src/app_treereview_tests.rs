@@ -178,3 +178,15 @@ fn the_step_view_distinguishes_a_missing_transfer_from_a_checked_move() {
         "{transfer}"
     );
 }
+
+#[test]
+fn all_folds_keep_the_position_of_repeated_step_titles_on_each_statement() {
+    let old = files("fn f() { if a { return 1; } log(); }");
+    let new = files("fn f() { if b { return 2; } save(); }");
+    let text = r#"step "Same." { replace { a } => { b } replace { 1 } => { 2 } } step "Same." { replace { log } => { save } }"#;
+    let verdict = semilla_transform::Mapping { old: &old, new: &new, text }.check();
+    let folds = folds(&StoredReview { verdict: &verdict });
+    for fold in [folds.removed, folds.carried, folds.large] {
+        assert_eq!(fold.statements.iter().map(|stmt| stmt.intent_step).collect::<Vec<_>>(), [1, 1, 2]);
+    }
+}

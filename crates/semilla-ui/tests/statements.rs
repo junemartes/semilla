@@ -40,6 +40,7 @@ fn form() -> TreeForm {
     let first = StatementReview {
         number: 1,
         step: Some("Use load.".into()),
+        intent_step: 1,
         head: vec!["rename fetch => load".into()],
         summary: "rename fetch => load".into(),
         counts: "changed -1 +1".into(),
@@ -58,6 +59,7 @@ fn form() -> TreeForm {
         ..StatementReview::default()
     };
     let second = StatementReview {
+        intent_step: 2,
         number: 2,
         head: vec!["add file \"src/b.rs\"".into()],
         summary: "add file \"src/b.rs\"".into(),
@@ -82,6 +84,7 @@ fn form() -> TreeForm {
         ..StatementReview::default()
     };
     TreeForm {
+        control_flow: [(2, vec!["+ src/b.rs:1  fn f → return 2".into()])].into(),
         frame: "review: 1 files; 2 statements\n\ncontents:\n".into(),
         review: Review::Folds(Box::new(Folds {
             removed: FoldReview {
@@ -133,6 +136,10 @@ async fn the_changeset_data_gives_each_statement_with_its_lines_and_its_judgment
         (Some(1), Some("rename fetch => load"))
     );
     assert_eq!(first["step_text"], "Use load.");
+    assert_eq!(first["intent_step"], 1);
+    assert_eq!(statements[1]["intent_step"], 2);
+    assert!(first.get("control_flow").is_none());
+    assert_eq!(statements[1]["control_flow"][0], "+ src/b.rs:1  fn f → return 2");
     assert_eq!(first["judgment"], "1 body: 1 with equal compiled code, 0 with a compiled difference");
     let lines = first["lines"].as_array().cloned().unwrap_or_default();
     let line = |k: usize, key: &str| lines[k][key].clone();
@@ -294,4 +301,22 @@ fn the_link_to_the_review_shows_only_with_a_part_that_has_content() {
     let html = semilla_ui::export::render_html(&data);
     assert!(html.contains("<a href=\"#statements\">Review by statement</a>"), "{html}");
     assert!(html.contains(semilla_core::treereview::MISSING), "{html}");
+}
+
+#[test]
+fn offline_intent_reviews_embed_all_steps_as_inert_data() {
+    use semilla_ui::statements::StatementView;
+
+    let mut form = form();
+    form.control_flow.insert(1, vec!["</script><script>unexpected()</script>".into()]);
+    let Review::Folds(folds) = &form.review else { panic!("no statements") };
+    let page = StatementView::intent_html(&form, &folds.removed, true, Some(2)).unwrap();
+    assert!(!page.contains("<script>unexpected()"));
+    let data = page.split_once(r#"id="intent-data">"#).unwrap().1.split_once("</script>").unwrap().0;
+    let report: Value = serde_json::from_str(data).unwrap();
+    assert_eq!(report["step"], 2);
+    assert_eq!(report["flow"], true);
+    assert_eq!(report["statements"][0]["control_flow"][0], "</script><script>unexpected()</script>");
+    assert_eq!(report["statements"][1]["intent_step"], 2);
+    assert!(StatementView::intent_html(&form, &folds.removed, false, Some(3)).is_err());
 }

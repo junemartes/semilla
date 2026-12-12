@@ -13,6 +13,7 @@ mod check;
 mod coarse;
 mod conditionparse;
 mod conditions;
+mod control;
 mod convert;
 mod dataedit;
 mod datafile;
@@ -69,6 +70,7 @@ mod relocate;
 mod renames;
 mod restate;
 mod review;
+mod reviewselect;
 mod scope;
 mod set;
 mod setcompare;
@@ -235,6 +237,7 @@ mod viewunit;
 mod visowner;
 mod warnings;
 
+pub use control::ControlFlow;
 pub use convert::{Converted, IntentSize, TRIAL_SECONDS};
 pub use files::Files;
 pub use holes::HoleOverChange;
@@ -247,6 +250,7 @@ pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
 pub use restate::{Restated, TextEdit};
+pub use reviewselect::ReviewOptions;
 pub use set::{RowResult, SetList, SetOptions, SetRow, Split, Warnings};
 pub use setcompare::{Compared, SetCompare};
 pub use similar::{CLASSES, Candidate, Measure, Similar};
@@ -338,3 +342,6 @@ mod tests_imports;
 
 #[cfg(test)]
 mod tests_conditions;
+
+#[cfg(test)]
+mod tests_control;

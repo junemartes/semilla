@@ -16,7 +16,7 @@ mod result;
 type Handled = Result<ControlFlow<ExitCode, Command>>;
 
 impl App {
-    /// Runs one command and gives its exit code. `semilla mcp` and `semilla intent doc` run
+    /// Runs one command and gives its exit code. `semilla mcp` and `semilla intent` run
     /// before the app opens.
     pub(crate) fn run_command(&mut self, command: Command) -> Result<ExitCode> {
         let command = match self.step_command(command)? {
@@ -102,7 +102,7 @@ impl App {
                 "Run `semilla cache --clean`: it removes each entry of the build code cache that no stored step uses, and the folder of the build check."
             ),
             Command::Cache { clean: true } => self.cache_clean()?,
-            // `semilla mcp` and `semilla intent doc` run before the app opens, and the groups
+            // `semilla mcp` and `semilla intent` run before the app opens, and the groups
             // before this one run each other command.
             _ => unreachable!(),
         }

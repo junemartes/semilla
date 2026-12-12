@@ -8,6 +8,31 @@ spike-transform result|pairs|notes OLD_DIR NEW_DIR FILE  # the result text; the 
 spike-transform review    OLD_DIR NEW_DIR FILE     # each statement with its `//` comments and each line it changes (--full: each removed line too; --folded: large new code folds); a new Rust file: its outline, then each line
 ```
 
+## Review control flow by intent step
+
+```sh
+semilla intent review --flow OLD_DIR NEW_DIR FILE
+semilla intent review --flow --step 2 OLD_DIR NEW_DIR FILE
+semilla intent review --html review.html --flow OLD_DIR NEW_DIR FILE
+```
+
+The first command shows the changed Rust decisions and exits for each statement.
+Read each path from the enclosing function to the changed expression. A minus sign
+marks the old source and a plus sign marks the new source. Check the code below it.
+The paths describe syntax. They cannot establish reachability or expand macros.
+
+The second command filters the diff after the whole intent passes replay. Count
+steps from 1 in file order. A group of statements outside a step counts as one
+untitled step. The numbers in brackets still identify the original statements.
+A line shared with another step keeps its marks. Both commands also work with
+`spike-transform review`. Use `--step` and `--flow` together or separately.
+
+The last command writes a new offline HTML file. The report includes all steps.
+Use **Filter diff** to choose a step and **Control flow** to toggle the paths.
+With `--html`, `--step` and `--flow` set the initial view.
+
+## Check the mapping
+
 Build the binary from the workspace root with
 `cargo build --locked -p semilla-transform --bin spike-transform`. It is in `target/debug/`.
 The commands above check the mapping without compiling the target project. `semilla step`

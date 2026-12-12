@@ -21,6 +21,7 @@ mod buildcode;
 mod commands;
 mod configs;
 mod git;
+mod intent_review;
 mod live;
 mod mcp;
 mod num;
@@ -110,11 +111,11 @@ enum Command {
         #[arg(long = "no-check", hide = true)]
         no_check: bool,
     },
-    /// The tree intent file: `semilla intent doc` prints its guide.
+    /// Read the intent guide or review a mapping between two source trees.
     #[command(display_order = 7)]
     Intent {
         #[command(subcommand)]
-        action: IntentAction,
+        action: intent_review::IntentAction,
     },
     /// Remove the last stored step (the working tree keeps its changes).
     #[command(display_order = 2)]
@@ -274,14 +275,6 @@ enum Command {
     },
     /// Serve the agent tools over MCP (stdio).
     Mcp,
-}
-
-#[derive(Subcommand)]
-enum IntentAction {
-    /// [R137-4] The guide of the tree intent file (`.semilla/intent/step.intent`, a list of
-    /// transformations of the old syntax tree, design 137). Plain text: no network and no
-    /// browser.
-    Doc,
 }
 
 /// Prints the time of a phase to stderr when `SEMILLA_TIMING` is set.
@@ -453,10 +446,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
     if let Some(line) = removed_option(&cli.command) {
         anyhow::bail!("{line}");
     }
-    // [R137-4] The guide of the tree intent file needs no repository.
-    if let Command::Intent { action: IntentAction::Doc } = &cli.command {
-        print!("{}", semilla_transform::GUIDE);
-        return Ok(ExitCode::SUCCESS);
+    if let Command::Intent { action } = &cli.command {
+        return action.run();
     }
     if matches!(cli.command, Command::Mcp) {
         mcp::serve(&dir)?;

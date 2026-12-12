@@ -13,6 +13,10 @@ use semilla_core::treereview::{OutlineItem, ReviewNote, ReviewRow, StatementRevi
 pub struct StatementView {
     pub step: usize,
     pub number: usize,
+    /// One-based position within this stored step's intent file.
+    pub intent_step: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub control_flow: Vec<String>,
     /// The head of the statement: its first line, with no number.
     pub head: String,
     /// The sentence of the step, on the first statement of the step.
@@ -84,6 +88,8 @@ impl StatementView {
         StatementView {
             step,
             number: statement.number,
+            intent_step: statement.intent_step,
+            control_flow: form.control_flow.get(&statement.number).cloned().unwrap_or_default(),
             head: statement.title().to_string(),
             step_text: statement.step.clone(),
             scopes: statement.scopes.clone(),
@@ -94,5 +100,43 @@ impl StatementView {
             details: judgment.map_or_default(semilla_core::treejudge::StatementJudgment::details),
             notes: form.notes_of(Some(statement.number)).map(str::to_string).collect(),
         }
+    }
+}
+
+impl StatementView {
+    /// An offline review of one intent file. It uses the same statement list
+    /// and controls as the live review. The requested step is the initial filter.
+    ///
+    /// # Errors
+    /// The selected step has no statements, or the data cannot be encoded.
+    pub fn intent_html(form: &TreeForm, review: &semilla_core::treereview::FoldReview, flow: bool, step: Option<usize>) -> anyhow::Result<String> {
+        if let Some(number) = step {
+            anyhow::ensure!(
+                review.statements.iter().any(|st| st.intent_step == number),
+                "no intent step {number} in this review"
+            );
+        }
+        let statements: Vec<_> = review.statements.iter().map(|stmt| Self::one(1, form, stmt)).collect();
+        let notes = [StepNotes {
+            step: 1,
+            head: form.notes_line.clone(),
+            notes: form.notes.clone(),
+        }];
+        let data = serde_json::json!({ "statements": statements, "notes": notes, "flow": flow, "step": step });
+        // A '<' in repository text must never close the script element.
+        let json = serde_json::to_string(&data)?.replace('<', "\\u003c");
+        let css = include_str!("../assets/app.css");
+        let script = include_str!("../assets/app.js");
+        Ok(format!(
+            r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Semilla · Intent review</title><style>{css}</style></head>
+<body><main><div class="view" id="intent-review">
+<h1>Intent review</h1>
+<p>Follow Rust decisions and exits from the enclosing function to each edit. Minus marks the old revision and plus marks the new one.</p>
+<noscript>Enable JavaScript to filter this review.</noscript></div></main>
+<script type="application/json" id="intent-data">{json}</script>
+<script>{script}</script></body></html>"#
+        ))
     }
 }

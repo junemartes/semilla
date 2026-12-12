@@ -78,6 +78,11 @@ spike-transform refine --trials 40 OLD_DIR NEW_DIR step.intent refined.intent
 spike-transform check --deny-warnings OLD_DIR NEW_DIR refined.intent
 ```
 
+To inspect control flow, run `semilla intent review --flow OLD_DIR NEW_DIR step.intent`.
+Use `--step 2` to see the second intent step. The checker still replays the whole file.
+Add `--html review.html` to write an offline report with all steps and start at that
+selection. Choose a new output path outside the two source trees.
+
 `check` is deterministic. It can prove a finer form for a `COARSE` answer, but it does not
 try the hole converter or the better forms of quality notes and similarity warnings.
 `refine` tries finer forms, holes for kept code, shared rewrites, and moves that close similarity warnings.
@@ -117,6 +122,9 @@ for the list in the root manifest.
   a file, the terminal shows only the summary lines and the path; `semilla review` with no file
   prints the full review, and `--print` prints it also with a file. `--full` prints each removed
   line too; `--folded` folds large new code.
+- In **Review by statement**, use **Filter diff** to select a recorded step and an
+  intent step within it. **Control flow** shows the old and new Rust conditions
+  and exits. The compiled judgments and whole-function graphs remain separate.
 - `semilla ui` opens the review UI. `semilla verify` checks the session.
 
 For machine-readable session results, use `semilla verify --json`. `semilla verify --final`

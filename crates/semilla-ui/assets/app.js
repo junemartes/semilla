@@ -180,6 +180,8 @@
     view: 'changeset',
     changeset: null,
     factFilter: { category: '', compare: '' },
+    intentStep: '',
+    showControl: false,
     openGroups: null,
     openSubgroups: {},
     tree: null,
@@ -391,19 +393,78 @@
   // [R152-7] The count of the notes of a step and each note on the step come after its head.
   function renderStatements(list, notes) {
     const section = h('section', { class: 'statements' }, h('h3', {}, 'Review by statement'));
+    const key = (st) => st.step + '/' + (st.intent_step || 0);
+    const steps = new Map();
+    for (const st of list) {
+      if (steps.has(key(st))) continue;
+      const title = state.intentFile ? 'Intent step ' + st.intent_step :
+        'Step ' + st.step + (st.intent_step ? ' · Intent ' + st.intent_step : '');
+      steps.set(key(st), title + (st.step_text ? ' — ' + st.step_text : ''));
+    }
+    if (!steps.has(state.intentStep)) state.intentStep = '';
+    const body = h('div', { class: 'intent-body' });
+    const count = h('span', { class: 'note', role: 'status' });
+    const update = () => {
+      const shown = state.intentStep ? list.filter((st) => key(st) === state.intentStep) : list;
+      const controls = shown.filter((st) => (st.control_flow || []).length).length;
+      count.textContent = shown.length + (shown.length === 1 ? ' statement' : ' statements')
+        + (state.showControl ? ' · ' + controls + ' with control changes' : '');
+      const hidden = new Set();
+      if (state.intentStep) {
+        for (const st of list) {
+          if (key(st) === state.intentStep) continue;
+          for (const line of st.lines) {
+            if (line.side === 'new') hidden.add(sourceLine(st, line));
+          }
+        }
+      }
+      body.replaceChildren(statementDiff(shown, notes, state.showControl, hidden));
+    };
+    section.appendChild(h('div', { class: 'intent-tools' },
+      h('label', {}, 'Filter diff ', h('select', {
+        onchange: (event) => { state.intentStep = event.target.value; update(); }
+      }, h('option', { value: '' }, 'All steps'),
+      Array.from(steps, ([value, title]) => h('option', { value, title, selected: state.intentStep === value }, title)))),
+      h('label', {}, h('input', { type: 'checkbox', checked: state.showControl,
+        onchange: (event) => { state.showControl = event.target.checked; update(); } }), ' Control flow'), count));
+    section.appendChild(body);
+    update();
+    return section;
+  }
+
+  // Each recorded step compares a different pair of revisions.
+  function sourceLine(st, line) {
+    return st.step + '/' + line.line + '/' + line.file;
+  }
+
+  function statementDiff(list, notes, showControl, hidden) {
+    const section = document.createDocumentFragment();
     let step = null;
+    let intent = null;
     for (const st of list) {
       if (st.step !== step) {
         step = st.step;
-        section.appendChild(h('h4', {}, 'Step ' + step));
+        intent = null;
+        if (!state.intentFile) section.appendChild(h('h4', {}, 'Step ' + step));
         const own = (notes || []).find((item) => item.step === step);
-        if (own) section.appendChild(h('pre', { class: 'notes' }, [own.head].concat(own.notes.filter((note) => note.statement == null).map((note) => note.text)).join('\n')));
+        if (own && own.head) section.appendChild(h('pre', { class: 'notes' }, [own.head].concat(own.notes.filter((note) => note.statement == null).map((note) => note.text)).join('\n')));
       }
-      const lines = st.lines.map((line) => h('div', {
+      if (st.intent_step && intent !== st.intent_step) {
+        intent = st.intent_step;
+        section.appendChild(h('h4', { class: 'intent-title' }, 'Intent step ' + intent, st.step_text ? ' · ' + st.step_text : ''));
+      }
+      const lines = st.lines.map((line) =>
+        line.side === 'both' && hidden.has(sourceLine(st, line)) ? { kind: 'gap', print: '…' } : line
+      ).filter((line, i, rows) => !i || line.kind !== 'gap' || rows[i - 1].kind !== 'gap').map((line) => h('div', {
         class: 'line' + (line.kind !== 'code' ? ' note' : line.side === 'new' ? ' add' : line.side === 'old' ? ' del' : ''),
         title: line.line ? (line.side === 'old' ? 'old ' : 'new ') + line.file + ':' + line.line : line.target ? 'see [' + line.target + ']' : '',
       }, line.print));
-      const before = (st.step_text ? ['step "' + st.step_text + '"'] : []).concat(st.scopes);
+      const control = showControl && st.control_flow && st.control_flow.length
+        ? h('div', { class: 'intent-control' }, h('strong', {}, 'Control flow'),
+          h('pre', {}, st.control_flow.map((line) => h('div', {
+            class: line.startsWith('- ') ? 'del' : line.startsWith('+ ') ? 'add' : 'note'
+          }, line)))) : null;
+      const before = (!st.intent_step && st.step_text ? ['step "' + st.step_text + '"'] : []).concat(st.scopes);
       const outline = (st.outline || []).map((item) => h('li', {}, item.kind + ' ' + item.name + ' (lines ' + item.first + '-' + item.last + ')' + (item.doc ? ' — ' + item.doc : '')));
       // [R152-8] The lines of a new file are folded at the start; the outline shows its items.
       const code = lines.length ? h('pre', { class: 'source' }, lines) : null;
@@ -415,6 +476,7 @@
             h('span', { class: 'title mono' }, st.head),
             st.judgment ? h('span', { class: 'right chip' }, st.judgment) : null),
           before.length ? h('p', { class: 'why' }, before.join(' · ')) : null,
+          control,
           outline.length ? h('ul', { class: 'outline' }, outline) : null,
           code && st.new_file ? h('details', { class: 'new-file' }, h('summary', null, st.lines.length + ' lines of the new file'), code) : code,
           st.details.length ? h('pre', { class: 'judgment' }, st.details.join('\n')) : null,
@@ -1321,5 +1383,15 @@
   // For the browser console: the state of the UI.
   window.semilla = { state, navigateFlow, openPanel, buildMap };
 
-  start();
+  // A standalone review embeds its checked statements and needs no API.
+  const embedded = $('#intent-data');
+  if (embedded) {
+    const report = JSON.parse(embedded.textContent);
+    state.intentFile = true;
+    state.showControl = report.flow;
+    state.intentStep = report.step ? '1/' + report.step : '';
+    $('#intent-review').appendChild(renderStatements(report.statements, report.notes));
+  } else {
+    start();
+  }
 })();

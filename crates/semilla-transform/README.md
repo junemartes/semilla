@@ -218,6 +218,21 @@ at the same place, or replaced whole by name, is `SIMILAR:` when its similarity 
 The earlier rule rejected equal elements inside a replacement. The numbered parts below
 record that rule's development; the current hole rule supersedes it.
 
+**`review --flow [--step N] OLD NEW FILE`** adds the old and new Rust control paths
+under the statements that edit them. You can also use `--step N` on its own. The
+filter selects a one-based step in the complete checked review, including groups
+of untitled statements. The view retains the statement numbers and shared line
+marks. The library exposes these options through `Verdict::review_selected`.
+
+`Verdict::control_flow` reads the syntax trees and the token owners from replay.
+A carried keyword, match arm arrow or `?` can connect the sides across files.
+The view tracks conditions, loops, match arms and guards, `let … else`,
+short-circuit operators, `return`, `break`, `continue` and `?`. It also shows an
+exit that gains or loses an enclosing guard or closure. A path gives lexical
+context in that revision. It cannot prove a runtime effect, follow calls or
+inspect macro expansions. The normal review still shows the source edits for
+other languages and for code outside these constructs.
+
 **`review OLD NEW FILE`** prints the view that a reviewer reads. The intent file is the
 mapping; the view is made from it, one rule for each part (see the headers of `review.rs`,
 `viewtext.rs`, `viewplan.rs`, `viewunit.rs`, `viewfold.rs`, `viewmove.rs`, `viewtable.rs`,

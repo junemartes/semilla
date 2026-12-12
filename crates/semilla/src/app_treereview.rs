@@ -87,7 +87,7 @@ impl StoredReview<'_, '_> {
     /// The review with the folds of `view`. The print of each statement is the run of lines of
     /// the text of the library (with its escapes) that the print of its data has: the text is
     /// the frame, then each step and each statement in their order.
-    fn fold(&self, view: ViewFold) -> Result<FoldReview, String> {
+    pub(crate) fn fold(&self, view: ViewFold) -> Result<FoldReview, String> {
         let data = self.verdict.review_data(view).ok_or(NO_VIEW)?;
         let text = self.verdict.review_with(view).ok_or(NO_VIEW)?;
         let (statements, after) = Cut::of(&data)?.apply(text.lines().skip(data.frame().lines().count()).collect())?;
@@ -99,10 +99,11 @@ impl StoredReview<'_, '_> {
     }
 
     /// The stored form of one statement with its print.
-    fn statement(statement: &ReviewStatement, print: Vec<String>, step: Option<String>) -> StatementReview {
+    fn statement(statement: &ReviewStatement, print: Vec<String>, step: Option<String>, intent_step: usize) -> StatementReview {
         let lines = StoredReview::rows(statement, &print);
         StatementReview {
             number: statement.number,
+            intent_step,
             step,
             scopes: statement.scopes.iter().map(|scope| scope.trim().to_string()).collect(),
             head: statement.head.clone(),
@@ -266,6 +267,7 @@ impl<'d> Cut<'d> {
         let mut printed = Printed {
             lines: lines.into_iter(),
             before: Vec::new(),
+            intent_step: 0,
             step: None,
         };
         let statements = self.parts.iter().filter_map(|(part, count)| printed.part(part, *count)).collect();
@@ -286,6 +288,7 @@ impl<'d> Cut<'d> {
 struct Printed<'t> {
     lines: std::vec::IntoIter<&'t str>,
     before: Vec<String>,
+    intent_step: usize,
     step: Option<String>,
 }
 
@@ -297,6 +300,8 @@ impl Printed<'_> {
         let lines = self.lines.by_ref().take(count).map(str::to_string);
         match part {
             Part::Step(text) => {
+                // There is one part per review step, including an untitled group.
+                self.intent_step += 1;
                 self.before.extend(lines);
                 if let Some(text) = text {
                     self.step = Some((*text).to_string());
@@ -305,7 +310,7 @@ impl Printed<'_> {
             }
             Part::Statement(statement) => {
                 let print = std::mem::take(&mut self.before).into_iter().chain(lines).collect();
-                Some(StoredReview::statement(statement, print, self.step.take()))
+                Some(StoredReview::statement(statement, print, self.step.take(), self.intent_step))
             }
         }
     }

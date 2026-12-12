@@ -456,3 +456,17 @@ details[open] > summary .twisty::before { content: "▾"; }
 .statements details.statement > summary .gid { font-weight: 700; font-family: var(--mono); }
 .statements details.statement > summary .right { margin-left: auto; }
 .statements details.statement .why { color: var(--muted); margin: 0 0 8px; }
+
+#intent-review .statements { max-width: 90rem; }
+#intent-review h1 { margin: 0; }
+.intent-title { margin: 16px 0 8px; overflow-wrap: anywhere; }
+.statements summary .title { overflow-wrap: anywhere; }
+.intent-tools { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 12px; background: var(--panel-2); border-radius: 6px; }
+.intent-tools label { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; min-width: 0; }
+.intent-tools select { max-width: min(58vw, 42rem); text-overflow: ellipsis; }
+.intent-tools input { accent-color: var(--accent); }
+.intent-control { margin: 8px 0; font-size: .9rem; }
+.intent-control pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+.intent-control pre > div { padding: 3px 8px; }
+.intent-control .add { background: var(--added-bg); }
+.intent-control .del { background: var(--removed-bg); }

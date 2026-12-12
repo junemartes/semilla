@@ -7,7 +7,7 @@
 //!   old file.
 //! - `pairs OLD_DIR NEW_DIR FILE` prints the pairs of the list elements of the two trees that
 //!   an accepted file gives, and the measure of the mapping.
-//! - `review [--full|--folded] OLD_DIR NEW_DIR FILE` prints each step of an accepted file with
+//! - `review [--flow] [--step N] [--full|--folded] OLD_DIR NEW_DIR FILE` prints each step of an accepted file with
 //!   the code that each statement stands for. Each new line prints; removed code above a limit
 //!   folds. `--full` prints each removed line too; `--folded` also folds new code above a limit.
 //! - `nodes OLD_DIR NEW_DIR FILE` prints the image map of an accepted file: each old node with
@@ -77,8 +77,7 @@ struct Command {
     place: Option<(String, usize, usize)>,
     /// The output file of the command `refine`.
     out: Option<PathBuf>,
-    /// The folds of the command `review`.
-    fold: ViewFold,
+    review: semilla_transform::ReviewOptions,
     /// The pairs of the loop file of the command `restate`.
     keys: Option<String>,
     /// The bound in seconds of the trials of the converter in `refine` and `convert`.
@@ -104,7 +103,7 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check [--deny-warnings] OLD_DIR NEW_DIR FILE | spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine [--trials N] OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert [--seconds N] OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform check-intents LIST|FILE.intent | spike-transform compare BASE NEW [--list-changed]"
+            "usage: spike-transform check [--deny-warnings] OLD_DIR NEW_DIR FILE | spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review [--flow] [--step N] [--full|--folded] OLD_DIR NEW_DIR FILE | spike-transform refine [--trials N] OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert [--seconds N] OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform check-intents LIST|FILE.intent | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
@@ -143,10 +142,11 @@ impl Command {
             [name, flag, old, new, intent] if name == "check" && flag == "--deny-warnings" => {
                 Ok(Command::new("check-deny", (old, new), Some(intent)))
             }
-            [name, flag, old, new, intent] if name == "review" && matches!(flag.as_str(), "--full" | "--folded") => Ok(Command {
-                fold: if flag == "--full" { ViewFold::Carried } else { ViewFold::Large },
-                ..Command::new(name, (old, new), Some(intent))
-            }),
+            [name, options @ .., old, new, intent] if name == "review" => {
+                let mut command = Command::new(name, (old, new), Some(intent));
+                command.review_options(options)?;
+                Ok(command)
+            }
             [name, old, new, intent, out] if name == "refine" || name == "convert" || name == "restate" => Ok(Command {
                 out: Some(PathBuf::from(out)),
                 ..Command::new(name, (old, new), Some(intent))
@@ -171,6 +171,32 @@ impl Command {
         }
     }
 
+    fn review_options(&mut self, options: &[String]) -> Result<(), String> {
+        let mut args = options.iter();
+        while let Some(flag) = args.next() {
+            self.review_option(flag, &mut args)?;
+        }
+        Ok(())
+    }
+
+    fn review_option(&mut self, flag: &str, args: &mut std::slice::Iter<'_, String>) -> Result<(), String> {
+        match flag {
+            "--flow" if !self.review.flow => self.review.flow = true,
+            "--step" if self.review.step.is_none() => {
+                self.review.step = Some(
+                    args.next()
+                        .and_then(|value| value.parse().ok())
+                        .ok_or("--step needs a positive intent step number")?,
+                );
+            }
+            "--full" | "--folded" if self.review.fold == ViewFold::default() => {
+                self.review.fold = if flag == "--full" { ViewFold::Carried } else { ViewFold::Large };
+            }
+            _ => return Err(format!("invalid or conflicting review option {flag}")),
+        }
+        Ok(())
+    }
+
     fn new(name: &str, (old, new): (&String, &String), intent: Option<&String>) -> Command {
         Command {
             name: name.to_string(),
@@ -179,7 +205,7 @@ impl Command {
             intent: intent.map(PathBuf::from),
             place: None,
             out: None,
-            fold: ViewFold::default(),
+            review: semilla_transform::ReviewOptions::default(),
             keys: None,
             seconds: semilla_transform::TRIAL_SECONDS,
             trials: semilla_transform::NOTE_TRIALS,
@@ -202,6 +228,15 @@ impl Command {
             "check" => Ok(Command::check(&mapping.check())),
             "check-all-files" => Ok(Command::check(&mapping.check_all_files())),
             "check-deny" => Ok(Command::check(&mapping.check_denying())),
+            "review" if self.review.flow || self.review.step.is_some() => {
+                let verdict = mapping.check();
+                if !verdict.accepted() {
+                    print!("{}", verdict.report());
+                    return Ok(false);
+                }
+                print!("{}", verdict.review_selected(self.review)?);
+                Ok(true)
+            }
             "pairs" | "review" => Ok(self.after_check(&mapping.check())),
             "nodes" => Ok(Command::nodes(&mapping.check())),
             "lines" => Ok(Command::lines(&mapping.check())),
@@ -490,14 +525,14 @@ impl Command {
         let shown = if self.name == "pairs" {
             verdict.pairs_text().zip(verdict.measure()).map(|(pairs, measure)| pairs + &measure)
         } else {
-            verdict.review_with(self.fold)
+            verdict.review_with(self.review.fold)
         };
         let Some(shown) = shown else {
             print!("{}", verdict.report());
             let part = if self.name == "pairs" {
                 verdict.part_pairs_text()
             } else {
-                verdict.part_review_with(self.fold)
+                verdict.part_review_with(self.review.fold)
             };
             if let Some((text, left)) = part {
                 let names: Vec<String> = left.iter().map(|path| format!("\"{path}\"")).collect();
@@ -692,3 +727,7 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests_review_flags.rs"]
+mod tests_review_flags;

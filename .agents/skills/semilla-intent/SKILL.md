@@ -45,6 +45,12 @@ spike-transform check --deny-warnings "$OLD" "$NEW" "$INTENT"
 spike-transform review --full "$OLD" "$NEW" "$INTENT"
 ```
 
+Use `semilla intent review --flow "$OLD" "$NEW" "$INTENT"` to check the edited
+Rust decisions and exits against the step descriptions. Add `--step N` to isolate
+one step by its position, starting at 1. The filter keeps shared line marks.
+With `--html review.html`, the offline report contains all steps and opens at
+the selected one. Check both source revisions for behavior beyond the shown paths.
+
 For a new intent, run `spike-transform check-intents "$INTENT"` with a `.intent` path to catch missing steps and unexplained file changes before replay.
 
 To list gaps, run `spike-transform inventory "$OLD" "$NEW" "$INTENT"`. Omit the intent argument for an initial inventory. Exit status 1 with listed entries means there are changes left to map.

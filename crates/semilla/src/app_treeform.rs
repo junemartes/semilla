@@ -100,6 +100,7 @@ impl App {
             result: verdict.result_line().to_string(),
             statements: review.numbers(),
             review: review.review(),
+            control_flow: verdict.control_flow().unwrap_or_default(),
             notes,
             notes_line,
             frame,
