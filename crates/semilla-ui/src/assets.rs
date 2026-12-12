@@ -35,6 +35,7 @@ pub static ASSETS: &[Asset] = &[
     asset!("/", "text/html; charset=utf-8", "index.html"),
     asset!("/index.html", "text/html; charset=utf-8", "index.html"),
     asset!("/app.js", JS, "app.js"),
+    asset!("/method-flow.js", JS, "method-flow.js"),
     asset!("/app.css", "text/css; charset=utf-8", "app.css"),
     asset!("/favicon.svg", "image/svg+xml", "favicon.svg"),
     asset!("/vendor/mermaid/mermaid.min.js", JS, "vendor/mermaid/mermaid.min.js"),

@@ -122,20 +122,28 @@ impl StatementView {
             head: form.notes_line.clone(),
             notes: form.notes.clone(),
         }];
-        let data = serde_json::json!({ "statements": statements, "notes": notes, "flow": flow, "step": step });
+        let data =
+            serde_json::json!({ "statements": statements, "method_graphs": { "1": form.method_graphs }, "notes": notes, "flow": flow, "step": step });
         // A '<' in repository text must never close the script element.
         let json = serde_json::to_string(&data)?.replace('<', "\\u003c");
         let css = include_str!("../assets/app.css");
         let script = include_str!("../assets/app.js");
+        let graph = include_str!("../assets/method-flow.js");
+        let elk = if form.method_graphs.is_empty() {
+            ""
+        } else {
+            include_str!("../assets/vendor/elkjs/elk.bundled.js")
+        };
         Ok(format!(
             r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Semilla · Intent review</title><style>{css}</style></head>
 <body><main><div class="view" id="intent-review">
 <h1>Intent review</h1>
-<p>Follow Rust decisions and exits from the enclosing function to each edit. Minus marks the old revision and plus marks the new one.</p>
 <noscript>Enable JavaScript to filter this review.</noscript></div></main>
 <script type="application/json" id="intent-data">{json}</script>
+<script>{elk}</script>
+<script>{graph}</script>
 <script>{script}</script></body></html>"#
         ))
     }

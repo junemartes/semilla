@@ -181,7 +181,7 @@
     changeset: null,
     factFilter: { category: '', compare: '' },
     intentStep: '',
-    showControl: false,
+    intentMode: 'diff',
     openGroups: null,
     openSubgroups: {},
     tree: null,
@@ -353,7 +353,7 @@
     if (messages.length) root.appendChild(h('ul', { class: 'messages' }, messages));
     if (cs.lines_text) root.appendChild(h('p', { class: 'facts lines' }, cs.lines_text));
     // [R152-5] The review by statement comes first: each statement with its lines and its judgment.
-    if (cs.statements && cs.statements.length) root.appendChild(renderStatements(cs.statements, cs.review_notes));
+    if (cs.statements && cs.statements.length) root.appendChild(renderStatements(cs.statements, cs.review_notes, cs.method_graphs));
     if (cs.facts && cs.facts.length) {
       // Design 35.6: the scope of each compare result, the count of each category, and the
       // filters of the fact lists.
@@ -391,8 +391,9 @@
   // under it as the library prints them (the side of a line colors it; the file and the number
   // of a line come from its data), the outline of a new file, its judgment, and its notes.
   // [R152-7] The count of the notes of a step and each note on the step come after its head.
-  function renderStatements(list, notes) {
-    const section = h('section', { class: 'statements' }, h('h3', {}, 'Review by statement'));
+  function renderStatements(list, notes, graphs) {
+    const section = h('section', { class: 'statements' }, state.intentFile ? null : h('h3', {}, 'Review by statement'));
+    const graph = h('div', { class: 'method-graphs' });
     const key = (st) => st.step + '/' + (st.intent_step || 0);
     const steps = new Map();
     for (const st of list) {
@@ -408,7 +409,7 @@
       const shown = state.intentStep ? list.filter((st) => key(st) === state.intentStep) : list;
       const controls = shown.filter((st) => (st.control_flow || []).length).length;
       count.textContent = shown.length + (shown.length === 1 ? ' statement' : ' statements')
-        + (state.showControl ? ' · ' + controls + ' with control changes' : '');
+        + (state.intentMode === 'notes' ? ' · ' + controls + ' with control changes' : '');
       const hidden = new Set();
       if (state.intentStep) {
         for (const st of list) {
@@ -418,16 +419,22 @@
           }
         }
       }
-      body.replaceChildren(statementDiff(shown, notes, state.showControl, hidden));
+      body.replaceChildren(statementDiff(shown, notes, state.intentMode === 'notes', hidden));
+      graph.replaceChildren();
+      if (state.intentMode === 'graph') {
+        window.methodFlow(graph, graphs || {}, shown, body, { h, show, filtered: !!state.intentStep, standalone: state.intentFile });
+      }
     };
     section.appendChild(h('div', { class: 'intent-tools' },
       h('label', {}, 'Filter diff ', h('select', {
         onchange: (event) => { state.intentStep = event.target.value; update(); }
       }, h('option', { value: '' }, 'All steps'),
       Array.from(steps, ([value, title]) => h('option', { value, title, selected: state.intentStep === value }, title)))),
-      h('label', {}, h('input', { type: 'checkbox', checked: state.showControl,
-        onchange: (event) => { state.showControl = event.target.checked; update(); } }), ' Control flow'), count));
-    section.appendChild(body);
+      h('label', {}, 'View ', h('select', {
+        onchange: (event) => { state.intentMode = event.target.value; update(); }
+      }, [['diff', 'Source diff'], ['graph', 'Control flow graph'], ['notes', 'Flow notes']].map(([value, name]) =>
+        h('option', { value, selected: state.intentMode === value }, name)))), count));
+    section.append(graph, body);
     update();
     return section;
   }
@@ -469,7 +476,7 @@
       // [R152-8] The lines of a new file are folded at the start; the outline shows its items.
       const code = lines.length ? h('pre', { class: 'source' }, lines) : null;
       section.appendChild(
-        h('details', { class: 'statement', open: true },
+        h('details', { class: 'statement', open: true, dataset: { statement: st.step + '/' + st.number } },
           h('summary', null,
             h('span', { class: 'twisty' }),
             h('span', { class: 'gid' }, '[' + st.number + ']'),
@@ -1388,9 +1395,9 @@
   if (embedded) {
     const report = JSON.parse(embedded.textContent);
     state.intentFile = true;
-    state.showControl = report.flow;
+    state.intentMode = report.flow ? 'graph' : 'diff';
     state.intentStep = report.step ? '1/' + report.step : '';
-    $('#intent-review').appendChild(renderStatements(report.statements, report.notes));
+    $('#intent-review').appendChild(renderStatements(report.statements, report.notes, report.method_graphs));
   } else {
     start();
   }

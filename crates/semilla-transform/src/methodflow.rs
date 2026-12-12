@@ -1,0 +1,207 @@
+//! Full method graphs for a checked intent. The two sides use the same
+//! statement numbers and the same token images as the source diff.
+
+mod build;
+mod overlay;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use semilla_core::methodflow::{MethodGraph, MethodSite};
+use semilla_syntax::rs::{AstNode, SyntaxKind, SyntaxNode, ast};
+
+use crate::Verdict;
+use crate::pairs::{Kind, Pairs};
+use crate::source::Source;
+use crate::trace::{Carry, Map, Prov};
+
+type Span = (usize, usize);
+type Owners = BTreeSet<usize>;
+
+impl Verdict<'_> {
+    /// Complete source graphs of the Rust methods touched by the mapping.
+    /// No graph is available when the full replay fails.
+    #[must_use]
+    pub fn method_graphs(&self) -> Option<Vec<MethodGraph>> {
+        if !self.accepted() {
+            return None;
+        }
+        self.view().map(|view| view.pairs.method_graphs())
+    }
+}
+
+struct Method<'a> {
+    file: &'a str,
+    src: &'a Source,
+    map: &'a Map,
+    old: bool,
+    site: MethodSite,
+    body: ast::Expr,
+    anchor: usize,
+    owners: Owners,
+}
+
+impl Method<'_> {
+    fn span(&self, node: &SyntaxNode) -> Span {
+        self.src.tok_range(&node.clone().into())
+    }
+
+    fn owners(&self, range: Span) -> Owners {
+        self.map.flow_owners(self.file, self.src, self.old, range)
+    }
+
+    /// Closures and async blocks have their own entry and exit. Give a
+    /// changed body its own graph without crossing a nested function.
+    fn contexts(self) -> impl Iterator<Item = Self> {
+        let nested = self
+            .body
+            .syntax()
+            .descendants()
+            .filter_map(|node| {
+                let (anchor, kind, body) = match node.kind() {
+                    SyntaxKind::CLOSURE_EXPR => {
+                        let expression = ast::ClosureExpr::cast(node.clone())?;
+                        (self.span(expression.param_list()?.syntax()).0, "closure", expression.body()?)
+                    }
+                    SyntaxKind::BLOCK_EXPR => {
+                        let expression = ast::BlockExpr::cast(node.clone())?;
+                        (self.src.tok_range(&expression.async_token()?.into()).0, "async block", expression.into())
+                    }
+                    _ => return None,
+                };
+                let function = node.ancestors().find_map(ast::Fn::cast)?;
+                if self.src.tok_range(&function.fn_token()?.into()).0 != self.anchor {
+                    return None;
+                }
+                // Several closures in one iterator chain can share a line.
+                let start = self.src.tokens.toks[anchor].start;
+                let prefix = &self.src.tokens.text[..start];
+                let column = prefix.rsplit_once('\n').map_or(prefix, |(_, tail)| tail).chars().count() + 1;
+                let site = MethodSite {
+                    file: self.file.to_string(),
+                    line: self.line(anchor),
+                    name: format!("{} > {kind} at column {column}", self.site.name),
+                };
+                Some(Self {
+                    site,
+                    anchor,
+                    body,
+                    owners: self.owners(self.span(&node)),
+                    ..self
+                })
+            })
+            .collect::<Vec<_>>();
+        std::iter::once(self).chain(nested)
+    }
+
+    fn line(&self, index: usize) -> usize {
+        self.src.tokens.line(self.src.tokens.toks[index].start)
+    }
+}
+
+/// Each point owns the tokens of its label. An embedded decision owns its
+/// own tokens, so an edit inside it does not mark the outer statement.
+struct Point {
+    label: semilla_core::methodflow::NodeLabel,
+    spans: Vec<Span>,
+    owners: Owners,
+}
+
+#[derive(Default)]
+struct Graph {
+    nodes: Vec<Point>,
+    edges: Vec<(usize, usize, &'static str)>,
+}
+
+impl Pairs {
+    fn methods(&self, old: bool) -> impl Iterator<Item = Method<'_>> {
+        let map = &self.map;
+        let (sources, other, elements) = if old {
+            (&map.old, &map.new, &self.old_els)
+        } else {
+            (&map.new, &map.old, &self.new_els)
+        };
+        elements
+            .iter()
+            .filter(move |(file, _)| other.get(*file).is_none_or(|peer| peer.tokens.text != sources[*file].tokens.text))
+            .flat_map(move |(file, els)| {
+                let src = &sources[file];
+                els.list.iter().enumerate().filter_map(move |(id, el)| {
+                    if el.kind != SyntaxKind::FN {
+                        return None;
+                    }
+                    let function = ast::Fn::cast(el.node.clone()?)?;
+                    let anchor = src.tok_range(&function.fn_token()?.into()).0;
+                    let range = (el.lo, el.hi);
+                    let mut owners = map.flow_owners(file, src, old, range);
+                    if !old {
+                        owners.extend(map.toks[file].0[el.lo..el.hi].iter().filter_map(|source| match source {
+                            Prov::Old {
+                                carry: Carry::Move(id) | Carry::Copy(id),
+                                ..
+                            } => Some(*id),
+                            _ => None,
+                        }));
+                    }
+                    let site = MethodSite {
+                        file: file.clone(),
+                        line: src.tokens.line(src.tokens.toks[anchor].start),
+                        name: els.path(id),
+                    };
+                    Some(Method {
+                        file,
+                        src,
+                        map,
+                        old,
+                        site,
+                        body: function.body()?.into(),
+                        anchor,
+                        owners,
+                    })
+                })
+            })
+            .flat_map(Method::contexts)
+    }
+
+    /// The checked one-to-one item pair can survive a rewrite of the entire
+    /// signature. Copies have a new body and keep the original method intact.
+    fn method_pairs(&self) -> BTreeMap<(&str, usize), (&str, usize)> {
+        self.records
+            .iter()
+            .filter(|record| record.kind != Kind::Copied)
+            .filter_map(|record| {
+                let ([(old, i)], [(new, j)]) = (record.old.as_slice(), record.new.as_slice()) else {
+                    return None;
+                };
+                let left = &self.old_els[old].list[*i];
+                let right = &self.new_els[new].list[*j];
+                let anchor = |src: &Source, el: &crate::elems::El| {
+                    let keyword = ast::Fn::cast(el.node.clone()?)?.fn_token()?;
+                    Some(src.tok_range(&keyword.into()).0)
+                };
+                (left.kind == SyntaxKind::FN && right.kind == SyntaxKind::FN).then_some(())?;
+                Some((
+                    (old.as_str(), anchor(&self.map.old[old], left)?),
+                    (new.as_str(), anchor(&self.map.new[new], right)?),
+                ))
+            })
+            .collect()
+    }
+
+    fn method_graphs(&self) -> Vec<MethodGraph> {
+        let links = self.method_pairs();
+        let mut after: BTreeMap<_, _> = self.methods(false).map(|method| ((method.file, method.anchor), method)).collect();
+        let mut graphs = self
+            .methods(true)
+            .filter_map(|before| {
+                let image = self.map.images[before.file].0[before.anchor]
+                    .as_ref()
+                    .map(|(file, i)| (file.as_str(), *i));
+                let key = image.or_else(|| links.get(&(before.file, before.anchor)).copied());
+                let next = key.and_then(|key| after.remove(&key));
+                Graph::overlay(Some(&before), next.as_ref())
+            })
+            .collect::<Vec<_>>();
+        graphs.extend(after.values().filter_map(|method| Graph::overlay(None, Some(method))));
+        graphs
+    }
+}

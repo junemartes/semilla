@@ -155,6 +155,9 @@ pub struct ChangeSetSummary {
     /// [R152-5] Each statement of each step with a tree intent file, with its lines and its
     /// judgment: the first view of the change set.
     pub statements: Vec<crate::statements::StatementView>,
+    /// Each recorded step compares its own two trees.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub method_graphs: BTreeMap<usize, Vec<semilla_core::methodflow::MethodGraph>>,
     /// [R152-7] The quality notes of each step with notes: the step, the count of the notes, and
     /// each note with its statement.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -373,6 +376,14 @@ pub fn changeset(ctx: &Ctx, review: &ReviewFile) -> ChangeSetSummary {
             .comment_count_line()
             .map(|line| format!("{line}. {}", semilla_core::report::COMMENT_NOTE)),
         statements: crate::statements::StatementView::of(report),
+        method_graphs: report
+            .steps
+            .iter()
+            .filter_map(|step| {
+                let graphs = &step.tree.as_ref()?.method_graphs;
+                (!graphs.is_empty()).then(|| (step.step, graphs.clone()))
+            })
+            .collect(),
         review_notes: crate::statements::StatementView::notes(report),
         groups,
     }

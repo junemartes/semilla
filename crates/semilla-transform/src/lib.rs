@@ -46,6 +46,7 @@ mod lex;
 mod macrosites;
 mod mapcount;
 mod mapping;
+mod methodflow;
 mod modes;
 mod modfile;
 mod moveforms;
@@ -345,3 +346,6 @@ mod tests_conditions;
 
 #[cfg(test)]
 mod tests_control;
+
+#[cfg(test)]
+mod tests_methodflow;

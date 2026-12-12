@@ -1,0 +1,200 @@
+//! Check both projections of method graphs, including fallthrough paths
+//! whose endpoints did not change their source text.
+
+use semilla_core::methodflow::{MethodGraph, MethodNode};
+use semilla_core::view::Status::{Added, Changed, Removed, Same};
+
+use crate::ViewFold;
+use crate::tests_view37::Lib;
+
+struct Flow(MethodGraph);
+
+impl Flow {
+    fn build(lib: &Lib, intent: &str) -> Self {
+        let (verdict, _) = lib.verdict(intent, ViewFold::Removed);
+        let mut graphs = verdict.method_graphs().unwrap();
+        assert_eq!(graphs.len(), 1, "{graphs:#?}");
+        Self(graphs.remove(0))
+    }
+
+    fn added(code: &str) -> Self {
+        Self::build(&Lib::trees(&[], &[("lib.rs", code)]), r#"add file "lib.rs""#)
+    }
+
+    fn id(&self, label: &str) -> usize {
+        self.0
+            .nodes
+            .iter()
+            .position(|node| node.old.iter().chain(&node.new).any(|side| side.text == label))
+            .unwrap_or_else(|| panic!("no node {label} in {:#?}", self.0))
+    }
+
+    fn node(&self, label: &str) -> &MethodNode {
+        &self.0.nodes[self.id(label)]
+    }
+
+    fn route(&self, from: &str, to: &str, old: Option<&str>, new: Option<&str>) {
+        let (i, j) = (self.id(from), self.id(to));
+        assert!(
+            self.0
+                .edges
+                .iter()
+                .any(|e| (e.from, e.to, e.old.as_deref(), e.new.as_deref()) == (i, j, old, new)),
+            "no edge {from} -> {to} with {old:?}, {new:?} in {:#?}",
+            self.0
+        );
+    }
+}
+
+#[test]
+fn a_method_keeps_its_context_and_routes_both_sides_of_early_exits() {
+    let lib = Lib::of(
+        "impl Q { fn run(&self) { trace(); if a { return old; } save(); finish() } } fn untouched() {}",
+        "impl Q { fn run(&self) { trace(); if b { return new; } save()?; finish() } } fn untouched() {}",
+    );
+    let graph = Flow::build(
+        &lib,
+        r#"
+        step "Guard." { replace { a } => { b } }
+        step "Exit." { replace { old } => { new } }
+        step "Save." { replace { save() } => { save()? } }"#,
+    );
+    assert_eq!(graph.0.old.as_ref().unwrap().name, "impl Q > fn run");
+    assert_eq!(graph.0.statements, [1, 2, 3]);
+    assert_eq!(graph.node("trace()").status, Same);
+    assert_eq!(graph.node("if a").statements, [1]);
+    assert_eq!(graph.node("return new").statements, [2]);
+    assert_eq!(graph.node("save()?").status, Changed);
+    assert_eq!(graph.node("save()?").statements, [3]);
+    assert_eq!(graph.node("save()?").old.as_ref().unwrap().text, "save()");
+    graph.route("Entry", "trace()", Some(""), Some(""));
+    graph.route("trace()", "if b", Some(""), Some(""));
+    graph.route("if b", "return new", Some("true"), Some("true"));
+    graph.route("return new", "Exit", Some("return"), Some("return"));
+    graph.route("if b", "save()", Some("false"), Some("false"));
+    graph.route("save()", "finish()", Some(""), Some("success"));
+    graph.route("save()", "Exit", None, Some("residual"));
+    graph.route("finish()", "Exit", Some(""), Some(""));
+    assert_eq!(graph.0.edges.len(), 8);
+}
+
+#[test]
+fn a_replacement_with_a_new_decision_does_not_pair_the_old_statement_with_its_return() {
+    let lib = Lib::of(
+        "fn f(){ begin(); weight += w; next(); }",
+        "fn f(){ begin(); if overflow(w) { return failed; } next(); }",
+    );
+    let graph = Flow::build(&lib, "replace { weight += w; } => { if overflow(w) { return failed; } }");
+    assert_eq!(graph.node("weight += w").status, Removed);
+    assert_eq!(graph.node("if overflow(w)").status, Added);
+    assert_eq!(graph.node("return failed").status, Added);
+    graph.route("begin()", "weight += w", Some(""), None);
+    graph.route("begin()", "if overflow(w)", None, Some(""));
+    graph.route("if overflow(w)", "next()", None, Some("false"));
+    graph.route("return failed", "Exit", None, Some("return"));
+}
+
+#[test]
+fn a_moved_method_has_one_graph_with_the_new_file_and_unchanged_surroundings() {
+    let lib = Lib::trees(
+        &[
+            ("a.rs", "fn stay() {}\nfn f(){ start(); if ok { done(); } }\n"),
+            ("b.rs", "fn other() {}\n"),
+        ],
+        &[
+            ("a.rs", "fn stay() {}\n"),
+            ("b.rs", "fn other() {}\nfn f(){ start(); if !ok { done(); } }\n"),
+        ],
+    );
+    let graph = Flow::build(&lib, r#"file "a.rs" { move { fn f … } to file "b.rs" { replace { ok } => { !ok } } }"#);
+    assert_eq!(graph.0.old.as_ref().unwrap().file, "a.rs");
+    assert_eq!(graph.0.new.as_ref().unwrap().file, "b.rs");
+    assert_eq!(graph.node("start()").status, Same);
+    assert_eq!(graph.node("if !ok").status, Changed);
+    assert_eq!(graph.node("if !ok").statements, [2]);
+}
+
+#[test]
+fn the_two_short_circuit_paths_loop_back_or_leave_at_the_named_target() {
+    let graph = Flow::added("fn f(){ 'outer: while a && b { loop { if done { break 'outer; } continue 'outer; } } next(); }");
+    assert!(graph.0.old.is_none());
+    assert!(graph.0.nodes.iter().all(|node| node.status == Added && node.old.is_none()));
+    graph.route("a", "&& b", None, Some("true"));
+    graph.route("a", "next()", None, Some("false"));
+    graph.route("&& b", "loop", None, Some("true"));
+    graph.route("break 'outer", "next()", None, Some("break"));
+    graph.route("continue 'outer", "'outer: while", None, Some("continue"));
+    graph.route("next()", "Exit", None, Some(""));
+}
+
+#[test]
+fn let_else_match_guards_and_propagation_have_explicit_successors() {
+    let graph = Flow::added("fn f(){ let Some(x) = read() else { return }; match x { Some(y) if ok(y) => work(y)?, _ => fallback() } finish() }");
+    graph.route("let Some(x) = read() else", "return", None, Some("else"));
+    graph.route("return", "Exit", None, Some("return"));
+    graph.route("match x", "Some(y)", None, Some(""));
+    graph.route("Some(y)", "if ok(y)", None, Some("match"));
+    graph.route("if ok(y)", "_", None, Some("false"));
+    graph.route("if ok(y)", "work(y)?", None, Some("true"));
+    graph.route("work(y)?", "Exit", None, Some("residual"));
+    graph.route("work(y)?", "finish()", None, Some("success"));
+    graph.route("fallback()", "finish()", None, Some(""));
+}
+
+#[test]
+fn a_removed_method_keeps_its_entire_graph_and_closure_returns_stay_local() {
+    let lib = Lib::trees(&[("a.rs", "fn gone(){ let get = || { return old; }; last(); }")], &[]);
+    let (verdict, _) = lib.verdict(r#"remove file "a.rs""#, ViewFold::default());
+    let mut graphs = verdict.method_graphs().unwrap();
+    assert_eq!(graphs.len(), 2);
+    let graph = Flow(graphs.remove(0));
+    let closure = Flow(graphs.remove(0));
+    assert!(closure.0.old.as_ref().unwrap().name.contains("closure at column"));
+    closure.route("return old", "Exit", Some("return"), None);
+    assert!(graph.0.new.is_none());
+    assert_eq!(graph.0.nodes.len(), 4);
+    assert!(graph.0.edges.iter().all(|edge| edge.status == Removed && edge.new.is_none()));
+    graph.route("let get = || { return old; };", "last()", Some(""), None);
+}
+
+#[test]
+fn inserted_guards_rewire_unchanged_nodes_and_keep_the_statement_owner() {
+    let lib = Lib::of("fn f(){ start(); work(); end(); }", "fn f(){ start(); if ready { work(); } end(); }");
+    let graph = Flow::build(&lib, "replace { work(); } => { if ready { work(); } }");
+    graph.route("start()", "work()", Some(""), None);
+    graph.route("start()", "if ready", None, Some(""));
+    graph.route("if ready", "work()", None, Some("true"));
+    graph.route("if ready", "end()", None, Some("false"));
+    assert_eq!(graph.node("work()").status, Same);
+    assert!(graph.0.edges.iter().filter(|e| e.status != Same).all(|e| e.statements == [1]));
+}
+
+#[test]
+fn the_bypass_of_a_deleted_statement_belongs_to_the_deletion() {
+    let lib = Lib::of("fn f(){ audit(); if a { stop(); } }", "fn f(){ if b { stop(); } }");
+    let graph = Flow::build(&lib, r#"step "Remove." { remove { audit(); } } step "Guard." { replace { a } => { b } }"#);
+    let incoming = graph
+        .0
+        .edges
+        .iter()
+        .find(|e| e.from == graph.id("Entry") && e.to == graph.id("if b"))
+        .unwrap();
+    assert_eq!(incoming.status, Added);
+    assert_eq!(incoming.statements, [1]);
+    assert_eq!(graph.node("if b").statements, [2]);
+}
+
+#[test]
+fn separate_closures_on_one_line_have_distinct_graphs_and_local_exits() {
+    let source = "fn f(){ run(|| { return 1 }, || { return 2 }); }";
+    let lib = Lib::trees(&[], &[("a.rs", source)]);
+    let (verdict, _) = lib.verdict(r#"add file "a.rs""#, ViewFold::default());
+    let graphs = verdict.method_graphs().unwrap();
+    let [outer, left, right] = graphs.as_slice() else {
+        panic!("{graphs:#?}")
+    };
+    assert_ne!(left.new.as_ref().unwrap().name, right.new.as_ref().unwrap().name);
+    assert!(!outer.edges.iter().any(|e| e.new.as_deref() == Some("return")));
+    assert!(left.edges.iter().any(|e| e.new.as_deref() == Some("return")));
+    assert!(right.edges.iter().any(|e| e.new.as_deref() == Some("return")));
+}

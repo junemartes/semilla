@@ -48,7 +48,8 @@ semilla tag                               # the final check, the result line, an
   tree to the new tree. The rest is deterministic.
 - `semilla intent review --flow OLD NEW FILE` shows the Rust decisions and exits
   changed by each intent statement. Add `--step 2` to focus on the second step or
-  `--html review.html` to explore all steps offline. OLD and NEW are source directories.
+  `--html review.html` to compare full method graphs offline. Choose **Changes**,
+  **Before** or **After**. OLD and NEW are source directories.
 - The step is stored only when the check of the file gives `EQUAL` and the build check passes. A
   step with no tree intent file is rejected with the list of the changed nodes. A rejected step
   stores nothing; the last line is the command to run again.

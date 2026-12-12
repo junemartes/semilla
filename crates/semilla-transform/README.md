@@ -218,6 +218,16 @@ at the same place, or replaced whole by name, is `SIMILAR:` when its similarity 
 The earlier rule rejected equal elements inside a replacement. The numbered parts below
 record that rule's development; the current hole rule supersedes it.
 
+**`semilla intent review --flow --html review.html OLD NEW FILE`** opens the
+offline report in graph mode when you load it in a browser. Each Rust method
+has a complete source graph per revision, with separate graphs for changed
+closures and async blocks. `Verdict::method_graphs` uses the replayed token
+images to match nodes, including across file moves. It also matches unique
+operations inside the same replacement. A renamed or rewritten node retains
+both labels. Each edge stores its branch label for each revision where it
+exists. The graph models explicit source paths. Macro bodies, calls, implicit
+unwinding and runtime reachability are outside its scope.
+
 **`review --flow [--step N] OLD NEW FILE`** adds the old and new Rust control paths
 under the statements that edit them. You can also use `--step N` on its own. The
 filter selects a one-based step in the complete checked review, including groups

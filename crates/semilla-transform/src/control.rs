@@ -116,16 +116,7 @@ impl Point {
 
     fn text(&self, src: &Source) -> String {
         let (lo, hi) = self.span;
-        let mut text = self.label.to_string();
-        let mut end = None;
-        src.tokens.toks[lo..hi].iter().for_each(|tok| {
-            if end.is_some_and(|last| last < tok.start) {
-                text.push(' ');
-            }
-            text.push_str(&tok.text.replace('\n', "\\n"));
-            end = Some(tok.end);
-        });
-        text
+        format!("{}{}", self.label, src.flow_label((lo, hi)))
     }
 
     /// Each enclosing control region has a token that identifies it on both
@@ -266,16 +257,6 @@ impl Changes {
             .iter()
             .filter(move |(file, src)| other.get(*file).is_none_or(|peer| peer.tokens.text != src.tokens.text))
             .flat_map(move |(file, src)| {
-                let parts = map.parts.get(&(old, file.clone())).map_or(&[][..], Vec::as_slice);
-                let writer = move |i: usize| {
-                    if old {
-                        map.deleters.get(file)?.0[i]
-                    } else if let Prov::Made(id) = map.toks.get(file)?.0[i] {
-                        Some(id)
-                    } else {
-                        None
-                    }
-                };
                 src.root
                     .descendants()
                     .flat_map(|node| Point::of(src, &node).into_iter().chain(Point::otherwise(src, &node)))
@@ -287,10 +268,7 @@ impl Changes {
                         } else {
                             point.span
                         };
-                        let start = src.tokens.toks[lo].start;
-                        let end = src.tokens.toks[hi - 1].end;
-                        let partial = parts.iter().filter_map(|&(a, b, id)| (a < end && start < b).then_some(id));
-                        let owners = (lo..hi).filter_map(writer).chain(partial).filter(|id| *id != 0).collect();
+                        let owners = map.flow_owners(file, src, old, (lo, hi));
                         Side { file, src, point, owners }
                     })
             })
@@ -351,5 +329,40 @@ impl Changes {
         for owner in owners {
             out.entry(owner).or_default().extend(lines.iter().cloned());
         }
+    }
+}
+
+impl Source {
+    pub(crate) fn flow_label(&self, (lo, hi): (usize, usize)) -> String {
+        let mut text = String::new();
+        let mut end = None;
+        self.tokens.toks[lo..hi].iter().for_each(|tok| {
+            if end.is_some_and(|last| last < tok.start) {
+                text.push(' ');
+            }
+            text.push_str(&tok.text.replace('\n', "\\n"));
+            end = Some(tok.end);
+        });
+        text
+    }
+}
+
+impl Map {
+    /// Include owners of partial-token writes, for example two edits in one string.
+    pub(crate) fn flow_owners(&self, file: &str, src: &Source, old: bool, (lo, hi): (usize, usize)) -> BTreeSet<usize> {
+        let parts = self.parts.get(&(old, file.to_string())).map_or(&[][..], Vec::as_slice);
+        let writer = move |i: usize| {
+            if old {
+                self.deleters.get(file)?.0[i]
+            } else if let Prov::Made(id) = self.toks.get(file)?.0[i] {
+                Some(id)
+            } else {
+                None
+            }
+        };
+        let start = src.tokens.toks[lo].start;
+        let end = src.tokens.toks[hi - 1].end;
+        let partial = parts.iter().filter_map(|&(a, b, id)| (a < end && start < b).then_some(id));
+        (lo..hi).filter_map(writer).chain(partial).filter(|id| *id != 0).collect()
     }
 }

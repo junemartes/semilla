@@ -470,3 +470,46 @@ details[open] > summary .twisty::before { content: "▾"; }
 .intent-control pre > div { padding: 3px 8px; }
 .intent-control .add { background: var(--added-bg); }
 .intent-control .del { background: var(--removed-bg); }
+
+/* Method graph of a checked intent */
+.method-graphs:not(:empty) { margin-top: 12px; }
+.method-flow { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); min-width: 0; overflow: hidden; }
+.mf-top, .mf-tools, .mf-legend, .mf-zoom, .mf-modes, .mf-detail { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.mf-top, .mf-tools { justify-content: space-between; padding: 10px 14px; gap: 12px; }
+.mf-top label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: min(100%, 16rem); font-weight: 600; }
+.mf-top select { min-width: 0; max-width: 100%; flex: 1; font-family: var(--mono); font-size: 13px; text-overflow: ellipsis; }
+.mf-tools { padding-top: 0; }
+.mf-modes { padding: 3px; border-radius: 7px; background: var(--panel-2); gap: 2px; }
+.mf-modes button { border-color: transparent; background: transparent; }
+.mf-modes button[aria-pressed=true] { color: var(--accent-fg); background: var(--accent); }
+.mf-tools button, .mf-legend { font-size: 12px; }
+.mf-legend span { border-radius: 4px; padding: 3px 8px; }
+.method-flow .same { --ink: var(--muted); --fill: var(--panel-2); }
+.method-flow .added { --ink: var(--added); --fill: var(--added-bg); }
+.method-flow .removed { --ink: var(--removed); --fill: var(--removed-bg); }
+.method-flow .changed { --ink: var(--changed); --fill: var(--changed-bg); }
+.mf-legend span:not(.note) { color: var(--fg); background: var(--fill); border-left: 3px solid var(--ink); }
+.mf-canvas { overflow: auto; height: clamp(330px, 62vh, 810px); border-block: 1px solid var(--border); background: radial-gradient(circle, color-mix(in srgb, var(--border) 72%, transparent) .8px, transparent 1px) 0 0/19px 19px, var(--bg); }
+.mf-canvas svg { display: block; margin-inline: auto; max-width: none; }
+.mf-canvas p { padding: 12px; }
+.mf-edge polyline { stroke: var(--ink); fill: none; stroke-width: 2; stroke-linejoin: round; }
+.mf-edge.same polyline { stroke-width: 1.4; }
+.mf-edge.removed polyline, .mf-node.removed rect { stroke-dasharray: 6 3; }
+.mf-edge rect { fill: var(--fill); }
+.mf-edge text { fill: var(--fg); font: 600 11px var(--sans); }
+.mf-arrow { fill: var(--ink); }
+.mf-canvas .muted { opacity: .46; }
+.mf-node { cursor: pointer; outline: none; }
+.mf-node rect { fill: var(--fill); stroke: var(--ink); stroke-width: 1.7; }
+.mf-node.same rect { fill: var(--panel); stroke: var(--border); }
+.mf-node.same.entry rect, .mf-node.same.exit rect { fill: var(--panel-2); stroke: var(--muted); }
+.mf-node:hover, .mf-node.selected, .mf-node:focus { opacity: 1; }
+.mf-node:hover rect, .mf-node.selected rect, .mf-node:focus rect { stroke: var(--moved); stroke-width: 2.8; }
+.mf-node text { fill: var(--fg); font: 12px var(--mono); }
+.mf-node .mf-kind { fill: var(--ink); font: 600 10.5px var(--sans); }
+.mf-node .old { fill: var(--removed); }
+.mf-node .new { fill: var(--added); }
+.mf-detail { font-size: 12px; padding: 10px 14px; gap: 12px; overflow-wrap: anywhere; color: var(--muted); }
+.mf-detail > div { flex: 1 1 16rem; }
+.mf-detail code { display: block; margin-top: 4px; color: var(--fg); white-space: pre-wrap; max-height: 12rem; overflow: auto; }
+.intent-body .statement { scroll-margin-block: 90px; }

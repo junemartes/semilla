@@ -84,6 +84,15 @@ fn form() -> TreeForm {
         ..StatementReview::default()
     };
     TreeForm {
+        method_graphs: vec![semilla_core::methodflow::MethodGraph {
+            new: Some(semilla_core::methodflow::MethodSite {
+                file: "src/b.rs".into(),
+                name: "fn f".into(),
+                line: 1,
+            }),
+            statements: vec![2],
+            ..Default::default()
+        }],
         control_flow: [(2, vec!["+ src/b.rs:1  fn f → return 2".into()])].into(),
         frame: "review: 1 files; 2 statements\n\ncontents:\n".into(),
         review: Review::Folds(Box::new(Folds {
@@ -130,6 +139,9 @@ async fn the_changeset_data_gives_each_statement_with_its_lines_and_its_judgment
     let changeset: Value = serde_json::from_slice(&body).unwrap();
     let statements = changeset["statements"].as_array().cloned().unwrap_or_default();
     assert_eq!(statements.len(), 2, "{changeset}");
+    let graph = &changeset["method_graphs"]["1"][0];
+    assert_eq!(graph["statements"], serde_json::json!([2]));
+    assert_eq!(graph["new"]["name"], "fn f");
     let first = &statements[0];
     assert_eq!(
         (first["number"].as_u64(), first["head"].as_str()),
@@ -316,6 +328,9 @@ fn offline_intent_reviews_embed_all_steps_as_inert_data() {
     let report: Value = serde_json::from_str(data).unwrap();
     assert_eq!(report["step"], 2);
     assert_eq!(report["flow"], true);
+    assert_eq!(report["method_graphs"]["1"][0]["statements"][0], 2);
+    assert!(page.contains("window.methodFlow"));
+    assert!(!page.contains("<script src="));
     assert_eq!(report["statements"][0]["control_flow"][0], "</script><script>unexpected()</script>");
     assert_eq!(report["statements"][1]["intent_step"], 2);
     assert!(StatementView::intent_html(&form, &folds.removed, false, Some(3)).is_err());

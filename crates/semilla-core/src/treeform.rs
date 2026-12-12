@@ -44,6 +44,9 @@ pub struct TreeForm {
     /// [R152-7] The head line of the notes, as the library prints it: their count.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes_line: String,
+    /// Whole-method control flow on both sides of the intent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub method_graphs: Vec<crate::methodflow::MethodGraph>,
     /// Signed Rust control changes by statement, shared by every fold.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub control_flow: std::collections::BTreeMap<usize, Vec<String>>,

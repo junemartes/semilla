@@ -28,8 +28,17 @@ A line shared with another step keeps its marks. Both commands also work with
 `spike-transform review`. Use `--step` and `--flow` together or separately.
 
 The last command writes a new offline HTML file. The report includes all steps.
-Use **Filter diff** to choose a step and **Control flow** to toggle the paths.
-With `--html`, `--step` and `--flow` set the initial view.
+With `--html`, `--flow` opens **Control flow graph**. Choose a method and
+switch between **Changes**, **Before** and **After**. The graph includes
+unchanged statements from entry to exit. Green shows additions, dashed
+red shows removals and amber shows changes. Follow the arrows to see which
+paths bypass a statement or reach an exit. Select a node for the source on
+each side and links to the statements that edited it.
+
+Use **Fit** for the whole graph or **Next change** to inspect individual edits.
+**Filter diff** selects the methods touched by an intent step. Other edits
+in the same method stay dimmed for context. `--step N` sets the initial filter.
+Choose **Flow notes** for the signed paths or **Source diff** for code alone.
 
 ## Check the mapping
 

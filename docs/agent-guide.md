@@ -123,8 +123,10 @@ for the list in the root manifest.
   prints the full review, and `--print` prints it also with a file. `--full` prints each removed
   line too; `--folded` folds large new code.
 - In **Review by statement**, use **Filter diff** to select a recorded step and an
-  intent step within it. **Control flow** shows the old and new Rust conditions
-  and exits. The compiled judgments and whole-function graphs remain separate.
+  intent step within it. In **View**, choose **Control flow graph** and select a
+  method. **Changes** overlays both revisions and dims edits from other steps.
+  **Before** and **After** show the individual graphs. Select a node for its
+  source lines, or use **Flow notes** for the signed paths.
 - `semilla ui` opens the review UI. `semilla verify` checks the session.
 
 For machine-readable session results, use `semilla verify --json`. `semilla verify --final`

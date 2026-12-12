@@ -20,7 +20,7 @@ pub(crate) enum IntentAction {
     Doc,
     /// Review the checked diff of an intent file against two source directories.
     Review {
-        /// Show changed Rust decisions and exits under each statement.
+        /// Show changed Rust decisions and exits. With --html, open in method graph mode.
         #[arg(long)]
         flow: bool,
         /// Show only this intent step, numbered from 1 in file order.
@@ -86,6 +86,7 @@ impl IntentAction {
             let data = review.fold(fold).map_err(anyhow::Error::msg)?;
             let (notes, notes_line) = review.notes();
             let form = TreeForm {
+                method_graphs: verdict.method_graphs().unwrap_or_default(),
                 control_flow: verdict.control_flow().unwrap_or_default(),
                 notes,
                 notes_line,
