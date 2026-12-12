@@ -1,5 +1,8 @@
 step "Add a template guide to opting into the wee_alloc allocator and link it from the Rust source walkthrough and book navigation." {
-    file "docs/src/SUMMARY.md" changed
-    file "docs/src/tutorial/template-deep-dive/src-lib-rs.md" changed
     add file "docs/src/tutorial/template-deep-dive/wee_alloc.md"
+}
+
+step "Link the dedicated wee_alloc chapter from the template contents and source walkthrough. Remove the inline allocator setup discussion and explain the wasm_bindgen prelude import in its place." {
+    file "docs/src/SUMMARY.md" changed hunks "-18,0 +19"
+    file "docs/src/tutorial/template-deep-dive/src-lib-rs.md" changed hunks "-75,13 +75 -99,2 +86,0 -108,3 +94 -113,9 +97 -123 +99 -125 +101 -127 +102,0"
 }

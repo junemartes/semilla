@@ -1,11 +1,14 @@
 step "Replace the atomic polyfill with portable-atomic in the critical-section and race implementations, updating features, the lockfile, and the 1.19 changelog." {
     file "CHANGELOG.md" changed "\n## 1.18.0\n" => "\n## 1.19.0\n\n- Use `portable-atomic` instead of `atomic-polyfill`, [#251](https://github.com/matklad/once_cell/pull/251).\n\n## 1.18.0\n"
-    file "Cargo.lock.msrv" changed
-    file "Cargo.toml" changed
     file "src/imp_cs.rs" {
         replace { atomic_polyfill } => { portable_atomic }
     }
     file "src/race.rs" {
         replace { atomic_polyfill } => { portable_atomic }
     }
+}
+
+step "Release once_cell 1.19.0 with portable-atomic in the critical-section feature and pin portable-atomic 1.6.0 in the minimum-toolchain lockfile in place of atomic-polyfill." {
+    file "Cargo.lock.msrv" changed hunks "-14,9 +13,0 -55 +46 -57 +47,0 -59,0 +50 -75,0 +67,6"
+    file "Cargo.toml" changed hunks "-3 +3 -24 +24 -51 +51"
 }

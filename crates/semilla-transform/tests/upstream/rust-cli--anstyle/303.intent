@@ -1,5 +1,4 @@
 step "Add a crate for formatting OSC 9;4 terminal progress status and percentage updates." {
-    file "Cargo.lock" changed
     add file "crates/anstyle-progress/CHANGELOG.md"
     add file "crates/anstyle-progress/Cargo.toml"
     add file "crates/anstyle-progress/LICENSE-APACHE"
@@ -10,4 +9,8 @@ step "Add a crate for formatting OSC 9;4 terminal progress status and percentage
 }
 step "Recognize terminal environments that support progress updates and test feature-list detection." {
     add file "crates/anstyle-progress/src/query.rs"
+}
+
+step "Record anstyle-progress 0.0.1 and its snapbox test dependency in the workspace lockfile." {
+    file "Cargo.lock" changed hunks "-151,0 +152,7"
 }

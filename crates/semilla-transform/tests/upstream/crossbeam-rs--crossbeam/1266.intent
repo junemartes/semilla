@@ -1,5 +1,4 @@
 step "Exercise abandoned select operations on bounded, unbounded and rendezvous channels and account for those panic tests in the Miri job." {
-    file "ci/miri.sh" changed
     file "crossbeam-channel/tests/select.rs" {
         replace { {
     any::Any,
@@ -20,4 +19,8 @@ step "Exercise abandoned select operations on bounded, unbounded and rendezvous 
         add fn uncompleted_select_unbounded
         add fn uncompleted_select_zero
     }
+}
+
+step "Run the select integration test with the existing Miri array and golang tests, and identify detached threads in select as another reason to ignore leaks." {
+    file "ci/miri.sh" changed hunks "-21 +21 -24 +24,4"
 }

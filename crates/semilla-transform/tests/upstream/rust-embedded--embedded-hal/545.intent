@@ -1,11 +1,18 @@
 step "Simplify the CI workspace builds and test the documented minimum toolchains for the constituent crates." {
-    file ".github/workflows/test.yml" changed
     remove file "Cargo.stable.toml"
     file "embedded-hal-async/Cargo.toml" changed "rust-version = \"1.65.0\"\n" => "rust-version = \"1.75\"\n"
-    file "embedded-hal-async/README.md" changed
     file "embedded-hal-bus/README.md" changed "\n## License\n" => "\nEnabling the `async` Cargo features requires Rust 1.75 or higher.\n\n## License\n"
     file "embedded-hal/Cargo.toml" changed "rust-version = \"1.56\"\n" => "rust-version = \"1.60\"\n"
     file "embedded-io-adapters/README.md" changed "Enabling any of the `tokio-*` or `futures-*` Cargo features requires Rust nightly newer than\n`nightly-2022-11-22`, due to requiring support for `async fn` in traits (AFIT),\nwhich is not stable yet. Keep in mind Rust nightlies can make backwards-incompatible\nchanges to unstable features at any time.\n" => "Enabling any of the `tokio-*` or `futures-*` Cargo features requires Rust 1.75 or higher.\n"
     file "embedded-io-async/Cargo.toml" changed "edition = \"2021\"\ndescription = \"Async embedded IO traits\"\n" => "edition = \"2021\"\nrust-version = \"1.75\"\ndescription = \"Async embedded IO traits\"\n"
     file "embedded-io-async/README.md" changed "This crate requires Rust nightly newer than `nightly-2022-11-22`, due to requiring support for\n`async fn` in traits (AFIT), which is not stable yet. \n\nKeep in mind Rust nightlies can make backwards-incompatible changes to unstable features\nat any time.\n" => "This crate is guaranteed to compile on stable Rust 1.75 and up. It *might*\ncompile with older versions but that may change in any new patch release.\n\nSee [here](../docs/msrv.md) for details on how the MSRV may be upgraded.\n"
+}
+
+step "Replace the feature and target matrix with explicit beta workspace tests, all-feature tests and a thumbv7m-none-eabi build with async and defmt-03." {
+    file ".github/workflows/test.yml" changed hunks "-16,21 +15,0 -39,4 +18,9 -44,2 +28,12"
+}
+
+step "Test the listed synchronous crates on Rust 1.60 and the all-feature workspace on beta in the job named msrv-1-75. Document stable Rust 1.75 as the async crate minimum." {
+    file ".github/workflows/test.yml" changed hunks "-47 +41,13 -49,2 +55,6"
+    file "embedded-hal-async/README.md" changed hunks "-26,2 +26,2 -29,6 +29"
 }

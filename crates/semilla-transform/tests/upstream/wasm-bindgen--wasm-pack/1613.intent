@@ -6,6 +6,16 @@ step "Prepare a release PR with structured release metadata and check the genera
 }
 step "Tag a merged release PR, publish the GitHub release and revise the release checklist." {
     add file ".github/workflows/release-tag.yml"
-    file ".github/workflows/release.yml" changed
-    file "RELEASE_CHECKLIST.md" changed
+}
+
+step "Read the release heading and notes from the changelog for the version tag, and use them to create a named draft release." {
+    file ".github/workflows/release.yml" changed hunks "-133,0 +134,16 -141 +157,3"
+}
+
+step "Verify the draft contains six platform archives and both Windows installers, then gate publication on approval before allowing downstream jobs to proceed." {
+    file ".github/workflows/release.yml" changed hunks "-252,0 +271,33 -262 +313 -275 +326"
+}
+
+step "Replace the manual release checklist with the release-PR, verification, tagging and publication approval sequence." {
+    file "RELEASE_CHECKLIST.md" changed hunks "-3 +3 -5,42 +5,26"
 }

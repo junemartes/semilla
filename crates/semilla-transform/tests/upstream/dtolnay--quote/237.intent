@@ -1,7 +1,10 @@
 step "Support delimiter spans by joining their two endpoints and raise the proc-macro2 dependency to the version providing DelimSpan." {
-    file "Cargo.toml" changed
     file "src/spanned.rs" {
         add { use proc_macro2::extra::DelimSpan; }
         add impl { Spanned for DelimSpan }
     }
+}
+
+step "Raise the proc-macro2 lower bound from 1.0.40 to 1.0.52 while keeping its default features disabled." {
+    file "Cargo.toml" changed key "dependencies.proc-macro2.version"
 }

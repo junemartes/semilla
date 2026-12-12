@@ -1,7 +1,4 @@
 step "Return one when the exponent of a complex power is zero, including zero raised to zero, and record the fix for the 0.4.4 release." {
-file "Cargo.toml" changed
-file "RELEASES.md" changed
-file "ci/test_full.sh" changed
 file "src/lib.rs" {
   in fn powf { add { if exp.is_zero() {
             return Self::one();
@@ -49,4 +46,17 @@ file "src/lib.rs" {
             }
             assert_eq!(_nan_nani.powf(0.0), _1_0i); } }
 }
+}
+
+step "Release 0.4.4 and link the powc fix for zero to its release note." {
+    file "Cargo.toml" changed key "package.version"
+    file "RELEASES.md" changed hunks "-0,0 +1,8"
+}
+
+step "Restore the missing reference URL for PR 110 in the earlier release notes." {
+    file "RELEASES.md" changed hunks "-6,0 +15,2"
+}
+
+step "Pin quote, proc-macro2, rkyv and bytecheck to compatible releases when CI runs a Rust compiler older than 1.56." {
+    file "ci/test_full.sh" changed hunks "-40,0 +41,8"
 }

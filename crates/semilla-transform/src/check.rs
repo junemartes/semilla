@@ -29,7 +29,7 @@ impl FileDiff {
             (Some(result), Some(new)) if result == new => None,
             (Some(result), Some(new)) if FileDiff::is_rust(path) => FileDiff::rust(result, new),
             (Some(result), Some(new)) => {
-                (result != new).then(|| format!("the file is not Rust code and its bytes differ: name it with `file \"{path}\" changed`"))
+                (result != new).then(|| format!("the file is not Rust code and its bytes differ: explain the change inside \"{path}\" with a checked key, literal replacement, or line hunks"))
             }
             (Some(_), None) => Some("the result has this file and the new tree does not (`remove file`, or `file \"OLD\" => \"NEW\"`)".to_string()),
             (None, Some(_)) => Some("the new tree has this file and the result does not (`add file`)".to_string()),

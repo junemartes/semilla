@@ -1,4 +1,7 @@
 step "Restore CI coverage for x86-64 without SIMD using the built-in bare-metal target and no-SSE Linux tests." {
-    file ".github/workflows/ci.yml" changed
     remove file "src/tests/x86_64-soft_float.json"
+}
+
+step "Build alloc-only memchr for x86_64-unknown-none and run the host tests twice with SIMD features disabled and soft-float enabled, once with defaults and once with alloc only." {
+    file ".github/workflows/ci.yml" changed hunks "-164,0 +165,23"
 }

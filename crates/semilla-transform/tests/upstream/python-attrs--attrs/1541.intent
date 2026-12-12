@@ -1,7 +1,13 @@
 step "Let a field register its converter with decorator syntax and test conversion and type-checker behavior." {
     add file "changelog.d/240.change.md"
     file "docs/init.md" changed "\n## Hooking Yourself Into Initialization\n" => "\nOr as a decorator\n```{doctest}\n>>> from typing import ClassVar\n>>> @define\n... class C:\n...     factor: ClassVar[int] = 5  # ClassVars are ignored by attrs\n...     x: int = field(metadata={\"offset\": 200})\n...     @x.converter\n...     def _convert_x(self, attribute, value):\n...         return int(value) * self.factor + attribute.metadata[\"offset\"]\n>>> C(\"42\")\nC(x=410)\n```\n\n\n## Hooking Yourself Into Initialization\n"
-    file "src/attr/_make.py" changed
-    file "tests/test_make.py" changed
-    file "tests/test_mypy.yml" changed
+}
+
+step "Keep the converter in _converter so converter can serve as a decorator. Wrap the decorated method to receive the instance, field and value, append it to existing conversion, and return the method unchanged." {
+    file "src/attr/_make.py" changed hunks "-2584 +2584 -2705,0 +2706 -2709 +2709,0 -2797 +2797 -2842,0 +2843,20"
+}
+
+step "Test the decorator on a counting attribute and a defined class that uses instance state and field metadata. Add a mypy fixture for decorating a field converter." {
+    file "tests/test_make.py" changed hunks "-138,0 +139,37 -1722,0 +1760,17"
+    file "tests/test_mypy.yml" changed hunks "-714,0 +715,12"
 }

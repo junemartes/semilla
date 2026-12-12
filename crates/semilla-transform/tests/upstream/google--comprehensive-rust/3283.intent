@@ -1,6 +1,12 @@
 step "Teach error-trait compatibility before introducing error conversion and deriving custom errors." {
-    file "src/SUMMARY.md" changed
     add file "src/error-handling/compatibility.md"
-    file "src/error-handling/thiserror.md" changed
-    file "src/error-handling/try-conversions.md" changed
+}
+
+step "Introduce error-type compatibility before the conversion lesson and list dynamic error types separately later in the chapter." {
+    file "src/SUMMARY.md" changed hunks "-226 +226 -227,0 +228"
+}
+
+step "Simplify the conversion example to a unit EmptyUsername variant and remove its hand-written Display and Error implementations. Point out that thiserror can derive Error for single-case structs too." {
+    file "src/error-handling/thiserror.md" changed hunks "-27,0 +28 -57,0 +59,2"
+    file "src/error-handling/try-conversions.md" changed hunks "-51,12 +51 -75 +64"
 }

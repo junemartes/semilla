@@ -1,7 +1,10 @@
 step "Expose whether all four side offsets are zero and release that addition in 0.20.13." {
-    file "Cargo.toml" changed
     file "src/side_offsets.rs" {
         add fn is_zero
         add fn test_is_zero
     }
+}
+
+step "Bump the euclid package version from 0.20.12 to 0.20.13." {
+    file "Cargo.toml" changed key "package.version"
 }

@@ -1,6 +1,7 @@
-step "Define flag difference using intersection with negated bits and distinguish its truncation behavior from complement." {
-    file "spec.md" changed
-}
 step "Limit both native and big-endian Miri CI runs to library tests." {
     file ".github/workflows/rust.yml" changed "        run: cargo +nightly miri test\n      - name: BE\n        run: cargo +nightly miri test --target s390x-unknown-linux-gnu\n" => "        run: cargo +nightly miri test --lib\n      - name: BE\n        run: cargo +nightly miri test --lib --target s390x-unknown-linux-gnu\n"
+}
+
+step "Specify difference as the intersection with the other flag set's negated bits. Explain why explicitly complementing first can truncate bits that direct difference preserves." {
+    file "spec.md" changed hunks "-399,0 +400,4 -410 +414 -415 +419"
 }

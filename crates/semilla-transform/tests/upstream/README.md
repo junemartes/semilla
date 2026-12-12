@@ -9,6 +9,7 @@ From a checkout, use the following commands. The first validates the catalog and
 ```sh
 python3 scripts/upstream-cases.py --check-list
 cargo build --release --locked -p semilla-transform --bin spike-transform
+python3 scripts/upstream-cases.py --check-list --bin target/release/spike-transform
 python3 scripts/upstream-cases.py --jobs 4
 ```
 
@@ -35,7 +36,8 @@ target/release/spike-transform review --folded "$case_cache/tree-v2/$old" "$case
 1. Read the upstream description and original diff. Identify the behavior, supporting edits, tests, and any changes omitted by the description.
 2. Select two commits whose diff matches the full upstream PR. A rebase merge can leave the last commit with a first-parent diff that covers only part of the PR. Check the stable patch ID and the exact added and removed lines before admitting a pair.
 3. Write the numbered intent under `OWNER--PROJECT/` and register it in [list.tsv](list.tsv). Include a separate step for independently meaningful behavior. Prefer a named move, wrap, or shared rewrite when it preserves a relationship visible in the two trees.
-4. Replay with `--only ID --verify-source`, read the rendered review against both revisions, and revise it. Record the author's rationale only when the diff supports it.
+4. For existing data files, use a checked TOML key or literal substitution when it captures the edit. For multiple edits, put the old/new line ranges under steps that explain each independent effect. Record a rename separately from the contents. CI parses the intents and rejects whole-file content copies.
+5. Replay with `--only ID --verify-source`, read the rendered review against both revisions, and revise it. Record the author's rationale only when the diff supports it.
 
 All rows use the open split for tuning. Selection favors bounded changes that could be verified against both revisions. Scores on this corpus measure coverage of those cases. A separate sample would be needed to estimate performance on unseen PRs. A pass establishes replay and mapping coverage. Judging whether an explanation preserves the right relationships still takes editorial review.
 
@@ -63,7 +65,9 @@ The 500 added PRs come from 111 repositories. The largest contributor supplies 3
 
 The median is 113 changed lines and the largest diff is 967. In total, 400 PRs (80%) fall between 50 and 1,000 lines inclusive. Of these, 339 touch multiple files. Excluding common dependency lockfiles still leaves 392 in range. The [per-PR size report](expansion-sizes.tsv) records additions, deletions and file counts. It sums additions and deletions from `git diff -M --numstat` between the registered commits. An edited line counts as one deletion and one addition. Rename detection is enabled, and binary entries contribute no lines. The lockfile column counts files named Cargo.lock, package-lock.json, pnpm-lock.yaml, yarn.lock, poetry.lock, uv.lock, or Pipfile.lock.
 
-Each intent was reviewed against both revisions. Each pinned diff matched its GitHub PR patch. All 2,443 statements replayed with zero false, coarse, or refused statements. Every PR reached its target tree, had zero open warnings, and passed all seven review properties. In 188 intents, at least one operation uses the whole-file form `file "…" changed`. The prose explains the effect, but the operation itself provides no symbol-level mapping for that file. Examples from the editorial review follow.
+Each intent was reviewed against both revisions. Each pinned diff matched its GitHub PR patch. All 2,556 statements replayed with zero false, coarse, or refused statements. Every PR reached its target tree, had zero open warnings, and passed all seven review properties. The initial batch included 188 intents with a whole-file change. Across the full corpus, 224 intents used 494 whole-file updates and 13 renames that also copied the new contents. Those 507 operations now explain the edits inside the files. Fourteen select a TOML key and 493 select old and new lines, grouped by the effect described in each step. The checker verifies line coverage and placement. Editorial review checks that each sentence explains the observed behavior. For example, the Pluggy intent separates the representation of trace arguments from the fallback when formatting raises an exception. The ndarray intent separates the CI workflow rename, its triggers, the test matrix, and the final check. [Pluggy intent](pytest-dev--pluggy/729.intent) · [ndarray intent](rust-ndarray--ndarray/1368.intent)
+
+Examples from the editorial review follow.
 
 - An embedded I/O change adds a cursor over memory and separately raises the workspace's minimum Rust version. The two steps let a reviewer assess the API and toolchain effects individually. [Embedded HAL intent](rust-embedded--embedded-hal/717.intent)
 - A moving-average example adds a test for a three-sample window, but the constructor rejects every positive window. The intent records the panic in both the example and its test. [Moving-average intent](rust-rosetta--rust-rosetta/584.intent)

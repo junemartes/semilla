@@ -1,4 +1,7 @@
 step "Configure the F3 Discovery GDB runner to use the book's shared settings and update the flashing instructions accordingly." {
     file "f3discovery/src/.cargo/config.toml" changed "[target.thumbv7em-none-eabihf]\nrunner = \"arm-none-eabi-gdb -q\"\n# runner = \"gdb-multiarch -q\"\n# runner = \"gdb -q\"\n" => "# default runner starts a GDB sesssion, which requires OpenOCD to be\n# running, e.g.,\n## openocd -f interface/stlink.cfg -f target/stm32f3x.cfg\n# depending on your local GDB, pick one of the following\n[target.thumbv7em-none-eabihf]\nrunner = \"arm-none-eabi-gdb -q -x ../openocd.gdb\"\n# runner = \"gdb-multiarch -q -x ../openocd.gdb\"\n# runner = \"gdb -q -x ../openocd.gdb\"\n"
-    file "f3discovery/src/05-led-roulette/flash-it.md" changed
+}
+
+step "Document starting OpenOCD and passing ../openocd.gdb to the chosen GDB runner. Update the session transcript and explain how cargo run now flashes the device." {
+    file "f3discovery/src/05-led-roulette/flash-it.md" changed hunks "-154,0 +155,4 -156,3 +160,3 -176,5 +180,7 -182,5 +188,5 -207,4 +213,15 -212,6 +229,5 -229,0 +246,5"
 }

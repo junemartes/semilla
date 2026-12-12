@@ -320,6 +320,7 @@ impl<'a> Notes<'a> {
                 op,
                 Op::ChangeFile(_)
                     | Op::BulkText { .. }
+                    | Op::FileHunks { .. }
                     | Op::FileText { .. }
                     | Op::TomlKey { .. }
                     | Op::ModeFile(_)

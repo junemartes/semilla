@@ -1,6 +1,9 @@
 step "Display the current slide number when the table of contents is hidden, and exercise visibility in a browser test." {
-    file "book.toml" changed
     add file "tests/src/slide-number.test.ts"
     add file "theme/css/slide-number.css"
     add file "theme/slide-number.js"
+}
+
+step "Load the slide-number script and stylesheet in the HTML book so the theme can display the active slide." {
+    file "book.toml" changed hunks "-63,0 +64 -70,0 +72"
 }

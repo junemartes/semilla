@@ -1,6 +1,13 @@
 step "Declare bytes under the MIT license in its packaging and README, remove the Apache text and give the retained license its standard filename." {
-    file "Cargo.toml" changed
-    file "LICENSE-MIT" => "LICENSE" changed
+    file "LICENSE-MIT" => "LICENSE"
     remove file "LICENSE-APACHE"
-    file "README.md" changed
+}
+
+step "Change the declared license from MIT/Apache-2.0 to MIT. Link the single LICENSE file and explain that contributions use the same terms unless stated otherwise." {
+    file "Cargo.toml" changed key "package.license"
+    file "README.md" changed hunks "-36 +36 -38,3 +38,7 -42 +45,0"
+}
+
+step "Update the MIT license copyright year for Carl Lerche from 2017 to 2018." {
+    file "LICENSE" changed hunks "-1 +1"
 }

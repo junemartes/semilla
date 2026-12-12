@@ -1,4 +1,7 @@
-step "Build a precompiled Windows ARM64 release and make the npm installer select that binary on Windows ARM64." {
-    file ".github/workflows/release.yml" changed
-    file "npm/binary.js" changed
+step "Build and upload separate Windows ARM64 and AMD64 archives and installers. Keep the existing public wasm-pack-init.exe asset name for AMD64 downloads." {
+    file ".github/workflows/release.yml" changed hunks "-14 +14,2 -42,0 +44,5 -100 +106 -102 +108 -147 +153,6 -150 +161 -155,0 +167 -181 +193,11 -187 +209 -189 +211 -191 +213 -197 +219 -198,0 +221 -200,0 +224,10"
+}
+
+step "Choose the Windows MSVC target from the reported architecture and request wasm-pack.exe for either Windows target." {
+    file "npm/binary.js" changed hunks "-15,2 +14,0 -22,3 +20,3 -36 +34"
 }

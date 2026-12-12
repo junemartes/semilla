@@ -8,8 +8,11 @@ step "Detect CPU features and dispatch array addition to AVX2, NEON or a scalar 
     add file "crates/hardware/simd/Cargo.toml"
     add file "crates/hardware/simd/src/bin/feature_detect.rs"
     add file "crates/hardware/simd/src/bin/simd_add.rs"
-    file "src/hardware.md" changed
     file "src/hardware/processor.md" changed "\n{{#include ../links.md}}\n" => "\n{{#include processor/simd-detect.md}}\n\n{{#include processor/simd-add.md}}\n\n{{#include ../links.md}}\n"
     add file "src/hardware/processor/simd-add.md"
     add file "src/hardware/processor/simd-detect.md"
+}
+
+step "Add two hardware index entries linking to the processor chapter, one for compile-time and runtime SIMD detection and one for SIMD array addition with a scalar fallback." {
+    file "src/hardware.md" changed hunks "-6,0 +7,2 -9,0 +12,2"
 }

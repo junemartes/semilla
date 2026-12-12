@@ -1,6 +1,13 @@
 step "Shuffle the 15-puzzle until its permutation is even, prompt for an available tile move and report the turn count when the board is solved." {
-    file "Cargo.lock" changed
-    file "Cargo.toml" changed
     add file "tasks/15-puzzle-game/Cargo.toml"
     add file "tasks/15-puzzle-game/src/main.rs"
+}
+
+step "Register the 15-puzzle-game workspace member and lock its dependency on rand 0.3.15." {
+    file "Cargo.lock" changed hunks "-15,0 +16,7"
+    file "Cargo.toml" changed hunks "-93,0 +95,3"
+}
+
+step "Credit Kunal Tyagi in the project author list." {
+    file "Cargo.toml" changed hunks "-71,0 +72"
 }

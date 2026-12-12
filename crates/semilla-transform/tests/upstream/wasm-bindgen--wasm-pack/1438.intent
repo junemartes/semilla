@@ -1,5 +1,4 @@
 step "Honor proxy environment variables when downloading crates, checking wasm-pack versions, and finding WebDriver releases" {
-    file "Cargo.lock" changed
     file "Cargo.toml" changed key "dependencies.ureq.features"
     file "src/install/krate.rs" {
         in impl { Krate } { in fn new { replace { ureq::get(&krate_address) } => { ureq::builder()
@@ -25,4 +24,8 @@ step "Honor proxy environment variables when downloading crates, checking wasm-p
         .build()
         .get("https://github.com/mozilla/geckodriver/releases/latest") } }
     }
+}
+
+step "Pin socks 0.3.4 and record it among ureq's resolved dependencies for proxy support." {
+    file "Cargo.lock" changed hunks "-1454,0 +1455,11 -1684,0 +1696"
 }

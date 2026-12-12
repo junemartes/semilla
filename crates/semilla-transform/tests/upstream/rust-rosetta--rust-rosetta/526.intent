@@ -1,5 +1,8 @@
 step "Render a binary tree in the terminal using distinct drawing elements and colors for its branches." {
-    file "Cargo.lock" changed
-    file "Cargo.toml" changed
     add file "src/visualize_a_tree.rs"
+}
+
+step "Register visualize_a_tree as a binary, declare term-painter 0.2 and pin the painter, terminal and platform packages needed to color the output." {
+    file "Cargo.lock" changed hunks "-22,0 +23 -800,0 +802,17"
+    file "Cargo.toml" changed hunks "-85,0 +86 -1957,0 +1959,5"
 }

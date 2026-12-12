@@ -1,8 +1,11 @@
 step "Scan the built cookbook with axe across its themes and provide a Make target to run the accessibility checks locally." {
     file "DEPLOYMENT.md" changed "make help      # Show all available commands\nmake build     # Build the book locally\n" => "make help      # Show all available commands\nmake a11y      # Accessibility checks (axe) over the built book in every theme\nmake build     # Build the book locally\n"
-    file "Makefile" changed
     add file "scripts/a11y/.gitignore"
     add file "scripts/a11y/package-lock.json"
     add file "scripts/a11y/package.json"
     add file "scripts/a11y/run.js"
+}
+
+step "Add a phony a11y Make target that builds the book, installs the accessibility script dependencies with npm ci, and runs its Node checker." {
+    file "Makefile" changed hunks "-1 +1 -29,0 +30,3"
 }

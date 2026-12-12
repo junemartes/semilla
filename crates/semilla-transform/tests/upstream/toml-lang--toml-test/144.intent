@@ -3,11 +3,11 @@ step "Add valid TOML fixtures for comments immediately after literals and specif
     add file "tests/valid/comment/after-literal-no-ws.toml"
 }
 
-step "Reorder object keys in existing expected JSON fixtures." {
-    file "tests/valid/comment/everywhere.json" changed
-    file "tests/valid/float/zero.json" changed
-    file "tests/valid/key/dotted-empty.json" changed
-    file "tests/valid/string/raw-multiline.json" changed
-    file "tests/valid/table/empty-name.json" changed
-    file "tests/valid/table/keyword.json" changed
+step "Reorder keys in the expected JSON for comments, signed zeros, empty keys, raw strings and keyword-named tables while preserving the decoded values." {
+    file "tests/valid/comment/everywhere.json" changed hunks "-7,4 +6,0 -14,0 +11,4"
+    file "tests/valid/float/zero.json" changed hunks "-2,5 +2 -10 +6 -14 +10 -22 +18,5 -26 +26 -28 +28"
+    file "tests/valid/key/dotted-empty.json" changed hunks "-8,6 +7,0 -20,0 +15,6"
+    file "tests/valid/string/raw-multiline.json" changed hunks "-10,4 +9,0 -16,0 +13,4"
+    file "tests/valid/table/empty-name.json" changed hunks "-3,4 +2,0 -11,0 +8,4"
+    file "tests/valid/table/keyword.json" changed hunks "-2 +1,0 -5 +4,2"
 }

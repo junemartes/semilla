@@ -1,7 +1,17 @@
 step "Allow a hook specification to supply defaults for omitted arguments so existing callers need not change when the specification grows." {
     add file "changelog/170.feature.rst"
-    file "docs/index.rst" changed
-    file "src/pluggy/_hooks.py" changed
     file "src/pluggy/_manager.py" changed "        notinspec = set(hookimpl.argnames) - set(hook.spec.argnames)\n" => "        notinspec = set(hookimpl.argnames) - (\n            set(hook.spec.argnames) | set(hook.spec.kwargnames)\n        )\n"
-    file "testing/test_invocations.py" changed
+}
+
+step "Merge hook-specification defaults with supplied keyword arguments before validation and dispatch, including historic and extra calls. Supplied arguments override defaults." {
+    file "src/pluggy/_hooks.py" changed hunks "-507,0 +508,5 -542 +547,2 -545 +551,3 -561,0 +570 -582,0 +592"
+}
+
+step "Store keyword defaults on HookSpec by pairing the unwrapped function defaults with its keyword argument names." {
+    file "src/pluggy/_hooks.py" changed hunks "-731,0 +742 -749,0 +761,2"
+}
+
+step "Document how hosts extend a hook signature without breaking old callers and test the behavior of implementations that opt in to defaulted arguments." {
+    file "docs/index.rst" changed hunks "-565,0 +566,2 -610,0 +613,31"
+    file "testing/test_invocations.py" changed hunks "-369,0 +370,190"
 }

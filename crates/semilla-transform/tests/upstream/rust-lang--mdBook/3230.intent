@@ -1,7 +1,10 @@
 step "Mark the Rust theme with its intended color scheme and test the resulting light-dark CSS selection in a sample book." {
-    file "crates/mdbook-html/front-end/css/variables.css" changed
     file "tests/gui/books/basic/src/SUMMARY.md" changed "- [Chapter 1](./chapter_1.md)\n" => "- [Chapter 1](./chapter_1.md)\n- [Chapter 2](./chapter_2.md)\n"
     add file "tests/gui/books/basic/src/chapter_2.md"
     add file "tests/gui/color-scheme.goml"
     file "tests/gui/help.goml" changed "click: \"*\"\n" => "click: (0, 0)\n"
+}
+
+step "Set the Rust theme's color-scheme variable to light so light-dark() picks its light colors." {
+    file "crates/mdbook-html/front-end/css/variables.css" changed hunks "-303,0 +304,2"
 }

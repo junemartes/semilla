@@ -55,6 +55,7 @@
 //!   for each row (see `tests/dogfood/README.md`). The exit code is 0 only when each row passes.
 //!   The repository `.` of a row is the git folder: `--git-dir`, else `SEMILLA_DOGFOOD_GIT_DIR`,
 //!   else `.git`. `--cache` names a folder for the trees of the commits that stays after the run.
+//! - `check-intents LIST` checks the upstream admission rules without fetching the registered trees.
 //! - `compare BASE NEW [--list-changed]` compares two result files of `set`. The exit code is 0
 //!   only when no row loses its accept, no row is lost, and no property gets worse.
 
@@ -103,7 +104,7 @@ struct Places<'a> {
 impl Command {
     fn parse(args: &[String]) -> Result<Command, String> {
         let usage =
-            "usage: spike-transform check [--deny-warnings] OLD_DIR NEW_DIR FILE | spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine [--trials N] OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert [--seconds N] OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform compare BASE NEW [--list-changed]"
+            "usage: spike-transform check [--deny-warnings] OLD_DIR NEW_DIR FILE | spike-transform check|result|pairs|review|nodes|lines|origins|notes|holes|similar OLD_DIR NEW_DIR FILE | spike-transform review --full|--folded OLD_DIR NEW_DIR FILE | spike-transform refine [--trials N] OLD_DIR NEW_DIR FILE [OUT] | spike-transform convert [--seconds N] OLD_DIR NEW_DIR FILE OUT | spike-transform restate OLD_DIR NEW_DIR FILE OUT [KEYS] | spike-transform origin OLD_DIR NEW_DIR FILE PATH:LINE:COLUMN | spike-transform inventory OLD_DIR NEW_DIR [FILE] | spike-transform set LIST [--only ID] [--split open|validation] [--git-dir DIR] [--cache DIR] [--view yes|no] [--timeout SECONDS] [--out FILE] | spike-transform check-intents LIST | spike-transform compare BASE NEW [--list-changed]"
                 .to_string();
         match args {
             [name, old, new, intent]
@@ -443,6 +444,7 @@ impl Command {
         print!("{}", lines.text());
         if let Some(places) = verdict.view_places() {
             print!("{}", places.text());
+            return lines.complete() && places.complete();
         }
         lines.complete()
     }
@@ -589,6 +591,14 @@ impl SetCommand {
         Ok(results.iter().all(|result| result.passed))
     }
 
+    fn check_intents(args: &[String]) -> Result<bool, String> {
+        let [list] = args else {
+            return Err("usage: spike-transform check-intents LIST".to_string());
+        };
+        SetList::read(list.as_ref())?.check_file_explanations()?;
+        Ok(true)
+    }
+
     /// `compare BASE NEW [--list-changed]`: the report of the two result files.
     fn compare(args: &[String]) -> Result<bool, String> {
         let (base, new, list_changed) = match args {
@@ -665,6 +675,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let outcome = match args.split_first() {
         Some((name, rest)) if name == "set" => SetCommand::parse(rest).and_then(|command| command.run()),
+        Some((name, rest)) if name == "check-intents" => SetCommand::check_intents(rest),
         Some((name, rest)) if name == "compare" => SetCommand::compare(rest),
         _ => Command::parse(&args).and_then(|command| command.run()),
     };

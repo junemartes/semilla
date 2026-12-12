@@ -1,4 +1,7 @@
 step "Move the project changelog into a dedicated releases file and document the changes for 0.6." {
-    file "README.rst" changed
     add file "RELEASES.rst"
+}
+
+step "Replace the release history in the README with a link to RELEASES and state that increases to the minimum Rust version occur on major releases." {
+    file "README.rst" changed hunks "-33 +33,2 -35,372 +36"
 }

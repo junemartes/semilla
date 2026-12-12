@@ -201,7 +201,7 @@ impl Checker<'_> {
     /// `Outcome::apply_as`).
     pub(crate) fn plain_as(&self, again: Option<bool>) -> (Checked, Outcome) {
         let entries = Parser::parse(self.text);
-        let outcome = Outcome::apply_as(self.old, self.new, &entries, again);
+        let mut outcome = Outcome::apply_as(self.old, self.new, &entries, again);
         let (text, equal) = Report {
             outcome: &outcome,
             new: self.new,
@@ -227,7 +227,7 @@ impl Checker<'_> {
             entries: &entries,
         }
         .map();
-        let pairs = Pairs::build(map, (&outcome.renames, &outcome.file_moves));
+        let pairs = Pairs::build(map, std::mem::take(&mut outcome.data_lines), (&outcome.renames, &outcome.file_moves));
         let (pairs, part) = if equal { (Some(pairs), None) } else { (None, Some(pairs)) };
         let checked = Checked {
             text: text.block(),

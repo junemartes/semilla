@@ -1,5 +1,4 @@
 step "Add a crate for rendering terminal hyperlinks from a supplied URL." {
-    file "Cargo.lock" changed
     add file "crates/anstyle-hyperlink/CHANGELOG.md"
     add file "crates/anstyle-hyperlink/Cargo.toml"
     add file "crates/anstyle-hyperlink/LICENSE-APACHE"
@@ -11,4 +10,12 @@ step "Add a crate for rendering terminal hyperlinks from a supplied URL." {
 step "Build file and directory URLs from the local hostname and a percent-encoded path." {
     add file "crates/anstyle-hyperlink/src/file.rs"
     add file "crates/anstyle-hyperlink/src/hostname.rs"
+}
+
+step "Record the new hyperlink crate with libc, percent-encoding and snapbox, pin percent-encoding to 2.3.2 and refresh libc to 0.2.183." {
+    file "Cargo.lock" changed hunks "-98,0 +99,9 -564 +573 -566 +575 -660,0 +670,6"
+}
+
+step "Resolve the Windows dependency edge to windows-sys 0.60.2 in place of 0.48.0." {
+    file "Cargo.lock" changed hunks "-1128 +1143"
 }

@@ -1,4 +1,4 @@
-step "Recommend placing trait bounds on the operations that need them rather than unnecessarily restricting which values a data type can hold." {
-    file "src/checklist.md" changed
-    file "src/future-proofing.md" changed
+step "Link the checklist to C-STRUCT-BOUNDS and show that deriving traits on a generic struct already restricts each generated implementation to suitable type arguments." {
+    file "src/checklist.md" changed hunks "-75,0 +76 -146,0 +148"
+    file "src/future-proofing.md" changed hunks "-71,0 +72,78"
 }

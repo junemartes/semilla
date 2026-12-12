@@ -1,5 +1,12 @@
 step "Enable the elliptic-curve minimal-versions job again by requiring a compatible tap version with the bits feature and regenerating the lockfile." {
     file ".github/workflows/elliptic-curve.yml" changed "    if: false\n" => ""
-    file "Cargo.lock" changed
-    file "elliptic-curve/Cargo.toml" changed
+}
+
+step "Enable the optional tap dependency at version 1.0.1 or later when elliptic-curve enables bits, so the bitvec and wyz combination works with minimal versions. Include the resolved dependencies in the lockfile." {
+    file "elliptic-curve/Cargo.toml" changed hunks "-38,0 +39 -64 +65"
+    file "Cargo.lock" changed hunks "-65 +71 -67 +73 -234 +246 -249,0 +262"
+}
+
+step "Regenerate the minimal-version resolution, selecting older compatible versions of packages such as indexmap, proc-macro2 and syn. Record dtoa and remove the serde_core, memchr and zmij entries." {
+    file "Cargo.lock" changed hunks "-7 +7 -9 +9 -13 +13 -29 +29 -31 +31 -35 +35 -37 +37 -41 +41,7 -43 +49 -53 +59 -55 +61 -59 +65 -61 +67 -108 +114 -110 +116 -126 +132 -128 +134 -132 +138 -134 +140 -138 +144 -140 +146 -173 +179 -175 +181 -181 +187 -198 +204 -200 +206 -229,0 +236,6 -255 +268 -257 +270 -261 +274 -263 +276 -273 +286 -275 +288 -287 +300 -289 +302 -294,6 +306,0 -308 +315 -310 +317 -332 +339 -334 +341 -343 +350 -345 +352 -349 +356 -351 +358 -354 +361 -356 +362,0 -371 +377 -373 +379 -395 +401 -397 +403 -401 +407 -403,7 +409,4 -413 +416 -415 +418 -419 +422 -424 +427 -426 +429 -428 +431,2 -430,0 +435,6 -442 +452 -444 +454 -470 +480 -472 +482 -492 +502 -494 +504 -498 +508 -500 +510 -503 +513 -508 +518 -510 +520 -517 +527 -519 +529 -526 +536 -528 +538 -538 +548 -540 +550 -563 +573 -566 +576 -581 +591 -583 +593 -585 +595 -596 +606 -598 +608 -602,10 +612 -613,4 +614 -620 +618 -622 +620 -626 +624 -631 +629 -633 +631 -634,0 +633 -636 +635 -638,2 +636,0 -644 +641 -646 +643 -648 +645 -689 +686 -691 +688 -695 +692 -700 +697 -702 +699 -717 +714 -719 +716 -723 +720 -725 +722 -729 +726 -731 +728 -743 +740 -745 +742 -747 +744 -788 +785 -795 +792 -797 +794 -829 +826 -845 +842 -898,7 +895 -906 +897"
 }

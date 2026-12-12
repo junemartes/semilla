@@ -4,6 +4,7 @@
 
 mod addfile;
 mod addsite;
+mod admission;
 mod bindings;
 mod bulk;
 mod carried;
@@ -13,7 +14,9 @@ mod coarse;
 mod conditionparse;
 mod conditions;
 mod convert;
+mod dataedit;
 mod datafile;
+mod datalines;
 mod depth;
 mod docs;
 mod edits;

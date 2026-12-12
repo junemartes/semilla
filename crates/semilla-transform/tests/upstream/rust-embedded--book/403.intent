@@ -1,3 +1,11 @@
-step "Update the QEMU tooling and example commands used to run and debug Cortex-M programs." {
-    file "src/start/qemu.md" changed
+step "Generate the example from knurling-rs/app-template and provide the LM3S6965 memory.x layout needed for linking." {
+    file "src/start/qemu.md" changed hunks "-33 +33 -137,0 +138,41 -159,0 +201 -162,0 +205"
+}
+
+step "Describe the template default of defmt over RTT and show how to switch the dependency and import to defmt-semihosting for QEMU." {
+    file "src/start/qemu.md" changed hunks "-314 +357,2 -316 +360 -318,2 +362,2 -321,2 +365,3 -324 +369 -326,13 +371,3 -341,3 +376"
+}
+
+step "Build hello as a binary, use its new target path and show how qemu-run decodes the semihosted defmt messages." {
+    file "src/start/qemu.md" changed hunks "-345 +378 -348 +381 -352 +385 -354 +387 -362 +395,12"
 }

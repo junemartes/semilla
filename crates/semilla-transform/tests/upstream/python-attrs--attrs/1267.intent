@@ -1,14 +1,26 @@
 step "Let attrs.Converter pass the instance or field definition to a converter alongside its input value. Expose the wrapper in both package namespaces and type stubs." {
     add file "changelog.d/1267.change.md"
-    file "docs/api.rst" changed
-    file "docs/init.md" changed
-    file "src/attr/__init__.py" changed
-    file "src/attr/__init__.pyi" changed
-    file "src/attr/_make.py" changed
-    file "src/attrs/__init__.py" changed
-    file "src/attrs/__init__.pyi" changed
-    file "tests/test_annotations.py" changed
-    file "tests/test_converters.py" changed
-    file "tests/test_make.py" changed
-    file "tests/test_mypy.yml" changed
+}
+
+step "Export Converter from attr and attrs. Document and type its takes_self and takes_field combinations and test wrapper pickling and signatures for one-, two- and three-argument converters." {
+    file "docs/api.rst" changed hunks "-632,0 +633,21"
+    file "docs/init.md" changed hunks "-363,0 +364,18"
+    file "src/attr/__init__.py" changed hunks "-17,0 +18 -41,0 +43"
+    file "src/attr/__init__.pyi" changed hunks "-102,0 +103,29 -113 +142 -177 +206 -197 +226 -217 +246"
+    file "src/attr/_make.py" changed hunks "-216,5 +217,11 -3058,0 +3068,103"
+    file "src/attrs/__init__.py" changed hunks "-6,0 +7 -44,0 +46"
+    file "src/attrs/__init__.pyi" changed hunks "-27,0 +28 -96 +97 -116 +117 -136 +137"
+    file "tests/test_converters.py" changed hunks "-6,0 +7 -12 +13 -15,0 +17,45"
+    file "tests/test_mypy.yml" changed hunks "-770 +770 -790,5 +790,5 -797 +797 -818,5 +818,5 -876,0 +877,60"
+}
+
+step "Generate initializer assignments with the correct arguments for each wrapped converter, keeping ordinary callables as one-argument converters. Cover field and instance access when constructing objects." {
+    file "src/attr/_make.py" changed hunks "-2,0 +3,2 -35 +36,0 -2242 +2249 -2266 +2273 -2273 +2280,3 -2278,5 +2287 -2285 +2290 -2296 +2301,3 -2302 +2309 -2304,5 +2311 -2311 +2314,3 -2325 +2330,3 -2331 +2338,6 -2334 +2346 -2337,5 +2349 -2354,13 +2362,13 -2368 +2376,2 -2370,4 +2379 -2375 +2381 -2380,2 +2386,2 -2386 +2392 -2413,0 +2420,5 -2417 +2428 -2422,0 +2434 -2425,2 +2437,2 -2437 +2449 -2442,0 +2455 -2445,2 +2458,2 -2463 +2476 -2466 +2479 -2469,2 +2482,2 -2484 +2497 -2488 +2501 -2497,0 +2511 -2500,2 +2514,2 -2523 +2537 -2526 +2540 -2529,2 +2543,2 -2554 +2566 -2557 +2569 -2559,8 +2571,7 -2568,2 +2579 -2571,2 +2581,2 -2596 +2606 -2598 +2608 -2601 +2611 -2603 +2612,0"
+    file "tests/test_make.py" changed hunks "-1315 +1315 -1326,0 +1327,40"
+}
+
+step "Infer the initializer's input annotation from the converter's first argument and compose ordinary and context-aware functions in pipe. Verify the wrapped pipeline's input and return annotations, identity and error cases." {
+    file "src/attr/_make.py" changed hunks "-2536 +2550 -2538,5 +2552,3 -3199,3 +3311,14 -3208 +3331 -3220 +3343"
+    file "tests/test_annotations.py" changed hunks "-280 +280 -284 +284,3 -288,6 +290,6 -298 +300 -309,2 +311,5 -312 +317 -319 +324 -329 +334"
+    file "tests/test_converters.py" changed hunks "-108 +154 -110 +156,5 -120 +170 -124 +174 -145 +195"
 }

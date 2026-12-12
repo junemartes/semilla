@@ -327,3 +327,38 @@ fn dotted_and_inline_toml_keys_preserve_sibling_spelling() {
         .equal();
     }
 }
+
+#[test]
+fn data_hunks_apply_independent_edits_in_either_step_order() {
+    let old = &[("config.txt", "head\nold\nseparator\ngone\n")];
+    let new = &[("config.txt", "banner\nhead\nnew\nseparator\n")];
+    let check = |intent| Tree { old, new, intent };
+    check(
+        r#"file "config.txt" changed hunks "-0,0 +1 -2 +3"
+file "config.txt" changed hunks "-4 +4,0""#,
+    )
+    .equal();
+    check(
+        r#"file "config.txt" changed hunks "-4 +4,0"
+file "config.txt" changed hunks "-0,0 +1 -2 +3""#,
+    )
+    .equal();
+    check(r#"file "config.txt" changed hunks "-0,0 +1 -2 +3""#).not_equal("unexplained changes");
+    check(r#"file "config.txt" changed hunks "-0,0 +1 -2 +3 -4 +4,0 -4 +4,0""#).not_equal("overlap");
+    check(
+        r#"file "config.txt" changed hunks "-0,0 +1 -2 +3 -4 +4,0"
+file "config.txt" changed"#,
+    )
+    .not_equal("both write");
+    check(r#"file "config.txt" changed hunks "-1,4 +1,4""#).not_equal("unchanged lines");
+    check(r#"file "config.txt" changed hunks "-900 +900""#).not_equal("out of range");
+}
+
+#[test]
+fn data_hunks_preserve_line_endings_and_allow_empty_files() {
+    let check = |old, new, intent| Tree { old, new, intent }.equal();
+    check(&[("a", "x\r\n")], &[("a", "x\n")], r#"file "a" changed hunks "-1 +1""#);
+    check(&[("a", "x")], &[("a", "x\n")], r#"file "a" changed hunks "-1 +1""#);
+    check(&[("a", "")], &[("a", "x")], r#"file "a" changed hunks "-0,0 +1""#);
+    check(&[("a", "x")], &[("a", "")], r#"file "a" changed hunks "-1 +0,0""#);
+}

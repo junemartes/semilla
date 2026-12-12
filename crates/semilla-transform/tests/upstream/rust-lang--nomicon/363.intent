@@ -1,3 +1,7 @@
-step "Update drop checking guidance for generic types with Drop implementations and explain the special may_dangle exception." {
-    file "src/phantom-data.md" changed
+step "Explain that a generic Drop implementation makes the compiler account for its type parameters during drop checking. Show the difference from the older PhantomData ownership argument." {
+    file "src/phantom-data.md" changed hunks "-45 +45,47 -49 +95 -52,0 +99,3 -55,3 +104,13"
+}
+
+step "Work through the standard library Vec exception: may_dangle permits a dangling parameter on drop, while owned elements that need drop glue still require the PhantomData ownership marker." {
+    file "src/phantom-data.md" changed hunks "-59 +118 -61,5 +120,3 -67,3 +124,3 -72 +129,80 -75 +211,5 -78 +217,0 -81,0 +221,4"
 }

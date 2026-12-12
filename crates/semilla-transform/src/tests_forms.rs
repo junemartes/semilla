@@ -143,7 +143,7 @@ fn a_file_that_is_not_rust_is_named_by_a_statement() {
     let new: &[(&str, &str)] = &[("Cargo.toml", "name = \"y\"\n"), ("added.txt", "a\n"), ("src/lib.rs", "fn a() {}\n")];
     let (text, equal) = Tree { old, new, intent: "" }.check();
     assert!(!equal, "{text}");
-    assert!(text.contains("name it with `file \"Cargo.toml\" changed`"), "{text}");
+    assert!(text.contains("explain the change inside \"Cargo.toml\""), "{text}");
     let intent = "step \"Rename the package.\" { file \"Cargo.toml\" changed }\nremove file \"notes.txt\"\nadd file \"added.txt\"";
     let (text, equal) = Tree { old, new, intent }.check();
     assert!(equal, "{text}");

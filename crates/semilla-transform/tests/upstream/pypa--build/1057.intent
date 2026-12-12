@@ -1,11 +1,24 @@
 step "Accept a source-distribution tarball on the command line and use its extracted tree to build a wheel." {
     add file "docs/changelog/311.feature.rst"
     file "docs/explanation/how-it-works.rst" changed "build will fail, alerting you to the problem.\n\n" => "build will fail, alerting you to the problem.\n\nIf the positional argument is a ``.tar.gz`` rather than a directory, the default is **wheel-only**: build checks the\narchive, extracts it into a temporary directory, and runs the wheel build against the extracted source. There is no\nsdist step. The archive already is an sdist, and PEP 517 has no hook for turning one sdist into another, so ``--sdist``\nagainst an sdist errors out.\n\n"
-    file "docs/how-to/basic-usage.rst" changed
     file "docs/reference/cli.rst" changed "independently of each other.\n\n" => "independently of each other.\n\nThe positional ``srcdir`` argument also accepts a ``.tar.gz`` source distribution. Build checks the filename and the\npresence of ``PKG-INFO``, extracts the archive into a temporary directory, and runs the wheel build against the\nextracted source. The default ``--outdir`` is the directory containing the archive. ``--sdist`` errors against an\narchive, since the archive already is an sdist.\n\n"
-    file "docs/tutorial/getting-started.rst" changed
-    file "src/build/__main__.py" changed
-    file "src/build/_compat/tarfile.py" changed
     add file "tests/test_compat_tarfile.py"
-    file "tests/test_main.py" changed
+}
+
+step "Recognize .tar.gz files as build inputs, default to building a wheel alongside the archive, and reject building an sdist from an sdist. Check the archive filename, single top-level directory and PKG-INFO before building from a temporary extraction." {
+    file "src/build/__main__.py" changed hunks "-12,0 +13,2 -16,0 +19 -38,0 +42,2 -42,0 +48,3 -46,0 +55 -324,2 +332,0 -335 +341,0 -338,20 +344,14 -458 +458 -599 +599,29 -616,0 +644 -619,6 +647,22 -626,9 +670,18 -636,5 +689,13"
+}
+
+step "Factor backend configuration resolution into a helper and keep the requirement that --config-json contains an object." {
+    file "src/build/__main__.py" changed hunks "-601 +629,2 -605,2 +633,0 -608,0 +636,6 -610,6 +642,0"
+}
+
+step "Extract with the standard data filter when available. On older Python releases validate archive members and link targets before extraction. Cover valid builds and rejected archives using real tar fixtures." {
+    file "src/build/_compat/tarfile.py" changed hunks "-2,0 +3 -28,0 +30,54 -30,0 +86"
+    file "tests/test_main.py" changed hunks "-12,0 +13 -15,0 +17 -391 +393,3 -883,0 +888,277"
+}
+
+step "Show how to build a wheel directly from its source archive in the usage guide and tutorial, including the default wheel selection." {
+    file "docs/how-to/basic-usage.rst" changed hunks "-78,0 +79,16 -237 +253"
+    file "docs/tutorial/getting-started.rst" changed hunks "-153,0 +154,14"
 }

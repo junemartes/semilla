@@ -1,16 +1,25 @@
-step "Use the Listing preprocessor for examples in the final chapters so their captions, file names and numbering are rendered consistently." {
-    file "src/ch18-01-what-is-oo.md" changed
-    file "src/ch18-02-trait-objects.md" changed
-    file "src/ch18-03-oo-design-patterns.md" changed
-    file "src/ch19-01-all-the-places-for-patterns.md" changed
-    file "src/ch19-02-refutability.md" changed
-    file "src/ch19-03-pattern-syntax.md" changed
-    file "src/ch20-01-unsafe-rust.md" changed
-    file "src/ch20-03-advanced-traits.md" changed
-    file "src/ch20-04-advanced-types.md" changed
-    file "src/ch20-05-advanced-functions-and-closures.md" changed
-    file "src/ch20-06-macros.md" changed
-    file "src/ch21-01-single-threaded.md" changed
-    file "src/ch21-02-multithreaded.md" changed
-    file "src/ch21-03-graceful-shutdown-and-cleanup.md" changed
+step "Wrap the object-oriented chapter's struct, trait-object and state-pattern examples in Listing elements, carrying their file names, numbers and captions into the opening tags." {
+    file "src/ch18-01-what-is-oo.md" changed hunks "-47 +47 -53,3 +53 -62,0 +61,2 -69,2 +69"
+    file "src/ch18-02-trait-objects.md" changed hunks "-69 +69 -75 +75 -83 +83 -89,3 +89 -96 +94 -102,2 +100 -112 +109 -118,2 +115 -139 +135 -145,2 +141 -162 +157 -168,2 +163 -177 +171 -183,2 +177 -211 +204 -217,2 +210"
+    file "src/ch18-03-oo-design-patterns.md" changed hunks "-43 +43 -49,2 +49 -87 +86 -93,3 +92 -120 +117 -126,2 +123 -148 +144 -154,2 +150 -165 +160 -171,2 +166 -225 +219 -231,2 +225 -250 +243 -256,2 +249 -285 +277 -291,2 +283 -386 +377 -391,0 +383,2 -402 +395 -408,2 +401 -438 +430 -444,3 +436 -468 +458 -474,2 +464"
+}
+
+step "Use Listing markup for the pattern chapter's match sites, refutable bindings and pattern syntax, replacing the separate filename and caption spans." {
+    file "src/ch19-01-all-the-places-for-patterns.md" changed hunks "-66 +66 -72,2 +72 -105,0 +105,2 -110,2 +111 -125,0 +126,2 -130,2 +132 -173,0 +175,2 -178,2 +181 -190,0 +193,2 -195,2 +199 -216,0 +220,2 -221,2 +226 -228 +232 -234,2 +238"
+    file "src/ch19-02-refutability.md" changed hunks "-29,0 +30,2 -34,2 +36 -55,0 +57,2 -60,2 +63 -67,0 +70,2 -72,2 +76"
+    file "src/ch19-03-pattern-syntax.md" changed hunks "-32 +32 -38,2 +38 -122 +121 -128,2 +127 -143 +141 -149,2 +147 -165 +162 -171,2 +168 -198 +194 -204,2 +200 -232,0 +228,2 -237 +234 -279 +276 -285 +282 -306,0 +304,2 -311,3 +310 -329,0 +327,2 -334 +333 -349 +348 -355,2 +354 -365,0 +364,2 -370,2 +370 -377,0 +377,2 -382,2 +383 -396,0 +397,2 -401,2 +403 -412 +413 -418,2 +419 -429 +429 -435,2 +435 -461,0 +461,2 -466 +467 -490 +491 -496,2 +497 -517,0 +518,2 -522,2 +524 -557,0 +559,2 -562,2 +565"
+}
+
+step "Convert examples of unsafe Rust, advanced traits, types, closures and macros to Listing elements with the original captions and source file names." {
+    file "src/ch20-01-unsafe-rust.md" changed hunks "-93,0 +94,2 -98 +100 -117,0 +120,2 -122,2 +126 -128,0 +132,2 -133,2 +138 -198,0 +203,2 -203,2 +209 -210,0 +216,2 -215,2 +222 -242,0 +249,2 -247,2 +255 -284,0 +292,2 -289,2 +298 -310 +318 -316,2 +324 -360 +367 -366,2 +373 -386 +392 -392,2 +398 -414,0 +420,2 -419,2 +426"
+    file "src/ch20-03-advanced-traits.md" changed hunks "-27,0 +28,2 -32,2 +34 -46 +47 -51,0 +53,2 -54,0 +58,2 -59,2 +64 -101 +105 -107,2 +111 -147 +150 -153,2 +156 -189 +191 -195,3 +197 -202 +202 -208,2 +208 -218 +217 -224,2 +223 -252 +250 -258,3 +256 -281 +277 -287,3 +283 -304 +298 -310,3 +304 -368 +360 -374,2 +366 -387 +378 -392,0 +384,2 -402 +395 -407,0 +401,2 -434 +429 -440,2 +435"
+    file "src/ch20-04-advanced-types.md" changed hunks "-75,0 +76,2 -80 +82 -85,0 +88,2 -90,2 +94 -149,0 +153,2 -154,2 +159"
+    file "src/ch20-05-advanced-functions-and-closures.md" changed hunks "-25 +25 -31,2 +31"
+    file "src/ch20-06-macros.md" changed hunks "-78 +78 -84,2 +84 -167 +166 -177,2 +176 -205 +203 -211,2 +209 -223 +220 -228,0 +226,2 -272 +271 -277,0 +277,2 -282 +283 -288,2 +289 -323,0 +324,2 -344,2 +346 -371 +372 -377,2 +378"
+}
+
+step "Wrap the server and thread-pool code in the final chapter in Listing elements, including the unnumbered main.rs and lib.rs listings after the shutdown example." {
+    file "src/ch21-01-single-threaded.md" changed hunks "-37 +37 -43,2 +43 -130 +129 -136,2 +135 -276 +274 -282,2 +280 -305 +302 -311,2 +308 -319 +315 -325,2 +321 -359 +354 -365,2 +360 -393 +387 -399,2 +393 -408 +401 -414,2 +407 -432 +424 -438,2 +430"
+    file "src/ch21-02-multithreaded.md" changed hunks "-18 +18 -24,2 +24 -109 +108 -115,2 +114 -135 +133 -141 +139 -174 +172 -179,0 +178,2 -183 +183 -188,0 +189,2 -202 +204 -207,0 +210,2 -258 +262 -263,0 +268,2 -299 +305 -305,2 +311 -351 +356 -357,2 +362 -416 +420 -422,2 +426 -477 +480 -483,2 +486 -494 +496 -500 +502 -528 +530 -534,2 +536 -552 +553 -558,2 +559 -576 +576 -582,2 +582 -664 +663 -670,2 +669"
+    file "src/ch21-03-graceful-shutdown-and-cleanup.md" changed hunks "-25 +25 -31,2 +31 -60 +59 -65,0 +65,2 -77 +78 -82,0 +84,2 -87 +90 -92,0 +96,2 -118 +123 -124,2 +129 -133 +137 -139,2 +143 -145 +148 -151,2 +154 -216 +218 -222 +224,3 -227,0 +232,2"
 }

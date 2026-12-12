@@ -1,10 +1,16 @@
 step "Replace externally rendered badges with searchable crate and category labels generated at build time and add metadata for the search index." {
     file "Cargo.toml" changed "  \"crates/web_scraping\",\n  \"xtask\",\n" => "  \"crates/web_scraping\",\n  \"packages/mdbook-chips\",\n  \"xtask\",\n"
-    file "book.toml" changed
     add file "packages/mdbook-chips/Cargo.toml"
     add file "packages/mdbook-chips/src/chips.rs"
     add file "packages/mdbook-chips/src/main.rs"
     add file "packages/mdbook-chips/src/search_index.rs"
     add file "theme/crate-chips.js"
-    file "theme/custom.css" changed
+}
+
+step "Run the mdbook-chips preprocessor after links and load crate-chips.js with the HTML output." {
+    file "book.toml" changed hunks "-11,0 +12,4 -15,0 +20"
+}
+
+step "Style crate and category labels, including the crate name, copy action and repository link inside a crate chip." {
+    file "theme/custom.css" changed hunks "-57,0 +58,116"
 }

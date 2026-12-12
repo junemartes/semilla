@@ -116,15 +116,17 @@ def replay(args, key):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check-list", action="store_true", help="validate registrations without Git or a built checker")
+    parser.add_argument("--check-list", action="store_true", help="validate registrations without Git; add --bin to check the parsed intent explanations")
     parser.add_argument("--only", metavar="ID", help="replay a single registered PR")
     parser.add_argument("--offline", action="store_true", help="require both commits to be cached")
     parser.add_argument("--verify-source", action="store_true", help="also check the original PR patch using gh api")
     parser.add_argument("--jobs", type=int, default=1, help="maximum number of concurrent replays")
-    parser.add_argument("--bin", default=os.environ.get("SEMILLA_TRANSFORM_BIN", ROOT / "target/release/spike-transform"))
+    parser.add_argument("--bin", help="checker executable for replay or optional intent checks with --check-list")
     args = parser.parse_args()
     rows = catalog()
     if args.check_list:
+        if args.bin:
+            subprocess.run([args.bin, "check-intents", MANIFEST], check=True)
         print(f"{len(rows)} upstream PRs across {len({r[0] for r in rows.values()})} repositories")
         return
     if args.jobs < 1:
@@ -133,6 +135,7 @@ def main():
         if args.only not in rows:
             parser.error(f"unknown PR {args.only}")
         rows = {args.only: rows[args.only]}
+    args.bin = args.bin or os.environ.get("SEMILLA_TRANSFORM_BIN", ROOT / "target/release/spike-transform")
     prepare(rows, args.offline)
 
     def check(key):

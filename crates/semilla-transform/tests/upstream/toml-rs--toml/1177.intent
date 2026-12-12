@@ -1,13 +1,19 @@
 step "Upgrade the conformance data and record duplicate-key and table-redefinition diagnostics for both the toml and toml_edit parsers." {
-    file "Cargo.lock" changed
-    file "crates/toml/Cargo.toml" changed
     add file "crates/toml/tests/snapshots/invalid/table/duplicate-key-11.stderr"
     add file "crates/toml/tests/snapshots/invalid/table/duplicate-key-12.stderr"
-    file "crates/toml/tests/snapshots/invalid/table/redefine-02.stderr" changed
-    file "crates/toml/tests/snapshots/invalid/table/redefine-03.stderr" changed
-    file "crates/toml_edit/Cargo.toml" changed
     add file "crates/toml_edit/tests/snapshots/invalid/table/duplicate-key-11.stderr"
     add file "crates/toml_edit/tests/snapshots/invalid/table/duplicate-key-12.stderr"
-    file "crates/toml_edit/tests/snapshots/invalid/table/redefine-02.stderr" changed
-    file "crates/toml_edit/tests/snapshots/invalid/table/redefine-03.stderr" changed
+}
+
+step "Use toml-test-harness 1.11.0 and toml-test-data 2.11.0 in both parsers, updating the locked conformance and snapshot dependencies." {
+    file "Cargo.lock" changed hunks "-74 +74 -85 +85 -102 +102 -104 +104 -281 +281 -387 +387 -389 +389 -583 +583 -585 +585 -589 +589 -591 +591 -751 +751 -753 +753 -765 +765 -880 +880 -882 +882,4 -886 +889 -888 +891 -908 +911 -910 +913 -927 +930 -937 +940 -988 +991 -990 +993 -997 +1000 -999 +1002 -1190 +1193 -1207,0 +1211,9"
+    file "crates/toml/Cargo.toml" changed hunks "-66,2 +66,2"
+    file "crates/toml_edit/Cargo.toml" changed hunks "-55,2 +55,2"
+}
+
+step "Report the redefined t1.t2 and t1.t2.t3 table headers on fixture line 4, preserving columns 5 and 8 in both parsers' snapshots." {
+    file "crates/toml/tests/snapshots/invalid/table/redefine-02.stderr" changed hunks "-1 +1 -3 +3"
+    file "crates/toml/tests/snapshots/invalid/table/redefine-03.stderr" changed hunks "-1 +1 -3 +3"
+    file "crates/toml_edit/tests/snapshots/invalid/table/redefine-02.stderr" changed hunks "-1 +1 -3 +3"
+    file "crates/toml_edit/tests/snapshots/invalid/table/redefine-03.stderr" changed hunks "-1 +1 -3 +3"
 }

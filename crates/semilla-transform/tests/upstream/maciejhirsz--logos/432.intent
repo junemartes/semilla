@@ -1,5 +1,4 @@
 step "Support fallible skip callbacks by resuming lexing on success and converting errors into lexer errors. Document the return type and test terminated and unterminated comments." {
-    file "book/src/callbacks.md" changed
     file "src/internal.rs" {
         add impl { CallbackResult<'s, (), T> for Result<Skip, E> }
     }
@@ -7,4 +6,8 @@ step "Support fallible skip callbacks by resuming lexing on success and converti
         replace { use logos::{Lexer, Logos as _}; } => { use logos::{Lexer, Logos as _, Skip}; }
         add mod return_result_skip
     }
+}
+
+step "Add Result<Skip, E> to the callback return table and describe the successful skip and converted lexer error outcomes." {
+    file "book/src/callbacks.md" changed hunks "-61,0 +62"
 }

@@ -1,5 +1,4 @@
 step "Run Binaryen's wasm-opt by default for release and profiling builds, and allow each Cargo profile to disable it or supply custom optimizer arguments." {
-    file "docs/src/cargo-toml-configuration.md" changed
     file "src/child.rs" {
         in fn run { replace { (
             "failed to execute `{}`: exited with {}",
@@ -115,4 +114,8 @@ step "Run Binaryen's wasm-opt by default for release and profiling builds, and a
         in impl { Fixture } { add fn install_wasm_opt }
     }
     add file "tests/all/wasm_opt.rs"
+}
+
+step "Show wasm-opt disabled in dev and invoked with -O in profiling and release metadata. Document how to disable it or pass explicit options such as -Os." {
+    file "docs/src/cargo-toml-configuration.md" changed hunks "-11,0 +12,11 -19,0 +31,3 -24,0 +39,3"
 }

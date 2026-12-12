@@ -75,6 +75,7 @@ pub(crate) struct Coarse {
 
 /// The pairs of an accepted intent file.
 pub(crate) struct Pairs {
+    pub(crate) data_lines: crate::datalines::FileLines,
     pub(crate) map: Map,
     pub(crate) old_els: BTreeMap<String, Els>,
     pub(crate) new_els: BTreeMap<String, Els>,
@@ -99,10 +100,15 @@ type Parents = ((String, Option<usize>), (String, Option<usize>));
 
 impl Pairs {
     /// The pairs of a token map, with the new path and the statement of each moved file.
-    pub(crate) fn build(map: Map, (renames, file_moves): (&BTreeMap<String, String>, &BTreeMap<String, usize>)) -> Pairs {
+    pub(crate) fn build(
+        map: Map,
+        data_lines: crate::datalines::FileLines,
+        (renames, file_moves): (&BTreeMap<String, String>, &BTreeMap<String, usize>),
+    ) -> Pairs {
         let old_els = map.old.iter().map(|(path, src)| (path.clone(), Els::of(src))).collect();
         let new_els = map.new.iter().map(|(path, src)| (path.clone(), Els::of(src))).collect();
         let mut pairs = Pairs {
+            data_lines,
             map,
             old_els,
             new_els,

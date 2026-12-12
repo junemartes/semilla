@@ -141,3 +141,78 @@ fn a_line_counts_under_the_statement_that_shows_it_with_a_sign() {
     let view = Lib::of(old, new).view(intent, ViewFold::default());
     assert!(under(&view, 2).contains("+    3  if !places.contains(&place) {"), "{view}");
 }
+
+/// A move and two independent edits keep the old and new paths and the owning statement
+/// for every signed data line, including an inserted empty line.
+#[test]
+fn the_view_checks_hunk_lines_independently_on_each_side_of_a_move() {
+    let lib = Lib::trees(&[("from.md", "old\nkeep\nend\n")], &[("to.md", "new\nkeep\n\nend\n")]);
+    let intent = "file \"from.md\" => \"to.md\"\nfile \"to.md\" changed hunks \"-1 +1\"\nfile \"to.md\" changed hunks \"-2,0 +3\"\n";
+    let (verdict, _) = lib.verdict(intent, ViewFold::default());
+    let review = verdict.view().unwrap();
+    let mut data = review.data(ViewFold::default());
+    let places = crate::ViewPlaces::of(&review, &data);
+    assert!(places.complete(), "{}", places.text());
+    let (_, statements) = data.steps[0].statements.split_at_mut(1);
+    let [replace, insert] = statements else {
+        panic!("expected both data statements")
+    };
+    std::mem::swap(&mut replace.blocks, &mut insert.blocks);
+    let places = crate::ViewPlaces::of(&review, &data);
+    let old = (true, "from.md".to_string(), 1);
+    let new = (false, "to.md".to_string(), 1);
+    let blank = (false, "to.md".to_string(), 3);
+    assert!(places.unshown.contains(&(2, old.clone())) && places.unshown.contains(&(2, new.clone())));
+    assert!(places.unshown.contains(&(3, blank.clone())));
+    assert!(places.foreign.contains(&(3, old)) && places.foreign.contains(&(3, new)));
+    assert!(places.foreign.contains(&(2, blank)));
+}
+
+/// A data hunk cannot claim context lines as a deletion or insertion, even when no
+/// statement owns the unchanged line.
+#[test]
+fn extra_signed_context_under_a_data_hunk_is_foreign() {
+    let lib = Lib::trees(&[("notes.md", "keep\nold\n")], &[("notes.md", "keep\nnew\n")]);
+    let (verdict, _) = lib.verdict("file \"notes.md\" changed hunks \"-2 +2\"\n", ViewFold::default());
+    let review = verdict.view().unwrap();
+    let mut data = review.data(ViewFold::default());
+    let stmt = &mut data.steps[0].statements[0];
+    let lines = &mut stmt.blocks[0].lines;
+    let item = lines
+        .iter_mut()
+        .find_map(|line| match line {
+            crate::ReviewLine::Code {
+                line,
+                side: crate::LineSide::Old,
+                ..
+            } => Some(line),
+            _ => None,
+        })
+        .unwrap();
+    *item = 1;
+    let places = crate::ViewPlaces::of(&review, &data);
+    assert_eq!(places.foreign, [(1, (true, "notes.md".to_owned(), 1))]);
+    assert_eq!(places.unshown, [(1, (true, "notes.md".to_owned(), 2))]);
+}
+
+/// Line endings are visible on the signed lines even when the file moves and the text of
+/// each line, excluding its ending, stays the same.
+#[test]
+fn a_hunk_shows_byte_only_edits_after_a_file_move() {
+    let lib = Lib::trees(&[("from.md", "intro\r\nword")], &[("to.md", "intro\nword\n")]);
+    let intent = "file \"from.md\" => \"to.md\"\nfile \"to.md\" changed hunks \"-1,2 +1,2\"\n";
+    let (verdict, view) = lib.verdict(intent, ViewFold::default());
+    let places = verdict.view_places().unwrap();
+    assert!(places.complete(), "{}\n{view}", places.text());
+    let change = under(&view, 2);
+    for expected in [
+        "-    1  intro",
+        "CRLF line ending",
+        "-    2  word",
+        "No newline at end of file",
+        "+    1  intro",
+        "+    2  word",
+    ] {
+        assert!(change.contains(expected), "{expected}\n{change}");
+    }
+}

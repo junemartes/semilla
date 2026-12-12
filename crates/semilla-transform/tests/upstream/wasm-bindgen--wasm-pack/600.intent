@@ -1,7 +1,4 @@
 step "Consume binary-install 0.0.2 from the registry and remove the vendored installer, its test suite and its separate CI handling." {
-    file ".appveyor.yml" changed
-    file "Cargo.lock" changed
-    file "Cargo.toml" changed
     remove file "binary-install/Cargo.toml"
     remove file "binary-install/README.md"
     remove file "binary-install/src/lib.rs"
@@ -9,4 +6,13 @@ step "Consume binary-install 0.0.2 from the registry and remove the vendored ins
     remove file "binary-install/tests/all/download.rs"
     remove file "binary-install/tests/all/main.rs"
     remove file "binary-install/tests/all/utils/mod.rs"
+}
+
+step "Resolve binary-install 0.0.2 from crates.io instead of the local path and record its registry source and checksum." {
+    file "Cargo.lock" changed hunks "-0,0 +1,2 -89,0 +92 -1276 +1279 -1397,0 +1401"
+    file "Cargo.toml" changed key "dependencies.binary-install"
+}
+
+step "Remove the extra AppVeyor cargo test invocation in the former vendored binary-install directory." {
+    file ".appveyor.yml" changed hunks "-20,3 +19,0"
 }

@@ -1,9 +1,12 @@
 step "Generate IndexMap and IndexSet values through optional arbitrary and quickcheck integrations and enable the feature combinations in CI." {
-    file ".github/workflows/ci.yml" changed
-    file "Cargo.toml" changed
-    file "RELEASES.md" changed
     add file "src/arbitrary.rs"
     file "src/lib.rs" {
         add mod arbitrary
     }
+}
+
+step "Expose arbitrary and quickcheck as optional dependencies without default features, include both in the documented feature set, run separate stable CI jobs and announce Arbitrary support for both ordered collections." {
+    file ".github/workflows/ci.yml" changed hunks "-22 +22,3 -26,0 +29,2"
+    file "Cargo.toml" changed hunks "-17,0 +18,2 -54 +56"
+    file "RELEASES.md" changed hunks "-19,0 +20,3"
 }

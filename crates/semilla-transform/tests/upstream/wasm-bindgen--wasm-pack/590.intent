@@ -1,18 +1,34 @@
 step "Reorganize the npm-package tutorial around setup, building and testing and expand the template walkthrough to cover browser tests." {
-    file "docs/src/SUMMARY.md" changed
-    file "docs/src/prerequisites/index.md" changed
     remove file "docs/src/tutorials/npm-browser-packages/building-your-package.md"
     add file "docs/src/tutorials/npm-browser-packages/building-your-project.md"
-    file "docs/src/tutorials/npm-browser-packages/getting-started.md" changed
-    file "docs/src/tutorials/npm-browser-packages/project-setup/manual-setup.md" => "docs/src/tutorials/npm-browser-packages/getting-started/manual-setup.md" changed
+    file "docs/src/tutorials/npm-browser-packages/project-setup/manual-setup.md" => "docs/src/tutorials/npm-browser-packages/getting-started/manual-setup.md"
     remove file "docs/src/tutorials/npm-browser-packages/project-setup/index.md"
     remove file "docs/src/tutorials/npm-browser-packages/project-setup/using-a-template.md"
     remove file "docs/src/tutorials/npm-browser-packages/template-deep-dive.md"
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md" changed
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/index.md" changed
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md" changed
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-utils-rs.md" changed
     add file "docs/src/tutorials/npm-browser-packages/template-deep-dive/tests-web-rs.md"
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md" changed
     add file "docs/src/tutorials/npm-browser-packages/testing-your-project.md"
+}
+
+step "Reorganize the table of contents around getting started, browser tests and building. Update setup and npm prerequisite links and describe each template file in the walkthrough index." {
+    file "docs/src/SUMMARY.md" changed hunks "-6 +5,0 -9,0 +9 -16,3 +16 -24 +22,3"
+    file "docs/src/prerequisites/index.md" changed hunks "-13 +13 -19 +19"
+    file "docs/src/tutorials/npm-browser-packages/getting-started.md" changed hunks "-28 +28"
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/index.md" changed hunks "-12 +12 -14,3 +14,5"
+}
+
+step "Clarify how Cargo dependencies, features and versions work in the template. Explain crate organization and the wasm_bindgen prelude with fewer redundant imports." {
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md" changed hunks "-26,5 +26,4 -32,5 +31,5 -38,2 +37,4 -59 +60 -67,2 +68,3 -72,2 +74,2 -102 +104 -108 +110"
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md" changed hunks "-49 +49 -77 +76,0 -86 +85,5 -94 +97,4"
+}
+
+step "Update the panic-hook walkthrough for feature-gated initialization, browser console diagnostics and the call that installs the hook." {
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-utils-rs.md" changed hunks "-25 +24,0 -34,3 +33,4 -39 +38,0 -43 +42,4 -50 +52,5 -54 +60,2 -56 +63,2 -62 +70,6 -64 +77,2 -66 +80,2"
+}
+
+step "Revise the size versus allocation-speed discussion for wee_alloc and show enabling the allocator with a build feature or in Cargo defaults. Remove the nightly-only instructions." {
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md" changed hunks "-9,3 +9,3 -17 +17,3 -19 +21,4 -28 +32,0 -35,3 +39,3 -39,3 +42,0 -43,7 +44 -52 +47 -54,2 +49,3"
+}
+
+step "Point manual setup readers to the getting-started page for the recommended template and remove trailing whitespace in the version explanation." {
+    file "docs/src/tutorials/npm-browser-packages/getting-started/manual-setup.md" changed hunks "-4 +4 -6 +6 -28 +28"
 }

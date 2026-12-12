@@ -1,3 +1,7 @@
-step "Label incoming changes automatically from the paths they touch using triagebot's autolabel rules." {
-    file "triagebot.toml" changed
+step "Allow unauthenticated changes to S-* labels and switch between waiting-on-author and waiting-on-review when a reviewer requests changes or the author requests review." {
+    file "triagebot.toml" changed hunks "-0,0 +1,17"
+}
+
+step "Map touched component paths to area labels so triagebot marks work on channels, compatibility, executors, futures and other crates on incoming PRs." {
+    file "triagebot.toml" changed hunks "-2,0 +20,33"
 }

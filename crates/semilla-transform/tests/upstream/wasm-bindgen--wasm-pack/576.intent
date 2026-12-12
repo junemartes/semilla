@@ -1,25 +1,47 @@
 step "Separate npm library packaging from the webpack application tutorial, move the existing pages under npm-browser-packages and link the new walkthrough from the book." {
-    file "README.md" changed
-    file "docs/public/custom.css" changed
-    file "docs/src/SUMMARY.md" changed
     add file "docs/src/tutorials/hybrid-applications-with-webpack/getting-started.md"
     add file "docs/src/tutorials/hybrid-applications-with-webpack/index.md"
     add file "docs/src/tutorials/hybrid-applications-with-webpack/using-your-library.md"
     add file "docs/src/tutorials/index.md"
     add file "docs/src/tutorials/npm-browser-packages/building-your-package.md"
     file "docs/src/tutorial/getting-started.md" => "docs/src/tutorials/npm-browser-packages/getting-started.md"
-    file "docs/src/tutorial/index.md" => "docs/src/tutorials/npm-browser-packages/index.md" changed
+    file "docs/src/tutorial/index.md" => "docs/src/tutorials/npm-browser-packages/index.md"
     file "docs/src/tutorial/packaging-and-publishing.md" => "docs/src/tutorials/npm-browser-packages/packaging-and-publishing.md"
     file "docs/src/project-setup/index.md" => "docs/src/tutorials/npm-browser-packages/project-setup/index.md"
     file "docs/src/project-setup/manual-setup.md" => "docs/src/tutorials/npm-browser-packages/project-setup/manual-setup.md"
     file "docs/src/project-setup/using-a-template.md" => "docs/src/tutorials/npm-browser-packages/project-setup/using-a-template.md"
     file "docs/src/tutorial/template-deep-dive.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive.md"
     add file "docs/src/tutorials/npm-browser-packages/template-deep-dive/building-your-project.md"
-    file "docs/src/tutorial/template-deep-dive/cargo-toml.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md" changed
+    file "docs/src/tutorial/template-deep-dive/cargo-toml.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md"
     file "docs/src/tutorial/template-deep-dive/index.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/index.md"
-    file "docs/src/tutorial/template-deep-dive/src-lib-rs.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md" changed
+    file "docs/src/tutorial/template-deep-dive/src-lib-rs.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md"
     file "docs/src/tutorial/template-deep-dive/src-utils-rs.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-utils-rs.md"
-    file "docs/src/tutorial/template-deep-dive/wee_alloc.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md" changed
+    file "docs/src/tutorial/template-deep-dive/wee_alloc.md" => "docs/src/tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md"
     file "docs/src/tutorial/using-your-library.md" => "docs/src/tutorials/npm-browser-packages/using-your-library.md"
     add file "docs/src/tutorials/standalone-wasm-binaries/index.md"
+}
+
+step "Present npm publication as optional and divide the book navigation into webpack application and browser package tutorials, moving the original setup links under the new structure." {
+    file "README.md" changed hunks "-10,3 +10,4"
+    file "docs/src/SUMMARY.md" changed hunks "-5,3 +4,0 -13,9 +10,17"
+}
+
+step "Move the navigation bar logo down five pixels without changing its left float." {
+    file "docs/public/custom.css" changed hunks "-26,0 +27"
+}
+
+step "Retitle the relocated npm tutorial and explain that its example builds a package for a browser application." {
+    file "docs/src/tutorials/npm-browser-packages/index.md" changed hunks "-1 +1 -3 +3,2"
+}
+
+step "Link the manifest walkthrough to Cargo, wasm-bindgen, dependency version rules, the optional allocator and panic hook, and the two source-file walkthroughs." {
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md" changed hunks "-3 +3 -5,0 +6,2 -43 +45 -47,0 +50,2 -56 +60,4 -58 +65,4 -98,2 +108,5"
+}
+
+step "Locate the exported functions in lib.rs, link the wasm-bindgen and Rust module guides, and remove the old extern crate declarations from the imports walkthrough." {
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md" changed hunks "-14 +14 -42 +42,2 -44 +45 -46,4 +47 -51,3 +49 -73 +69,2"
+}
+
+step "Link the allocator walkthrough to the Rust and WebAssembly guide on code size." {
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md" changed hunks "-10,0 +11,2"
 }

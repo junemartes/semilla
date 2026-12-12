@@ -1,7 +1,15 @@
 step "Replace bors checks with merge-queue CI and cache the dependency registry for Git-protocol runs." {
-    file ".github/workflows/ci.yaml" changed
     file ".github/workflows/master.yaml" changed "      - uses: actions/checkout@v4\n      - uses: dtolnay/rust-toolchain@master\n" => "      - uses: actions/checkout@v4\n      - uses: actions/cache@v4\n        if: startsWith(matrix.rust, '1')\n        with:\n          path: ~/.cargo/registry/index\n          key: cargo-${{ matrix.rust }}-git-index\n      - uses: dtolnay/rust-toolchain@master\n"
-    file ".github/workflows/pr.yaml" changed
     file "Cargo.toml" changed "exclude = [\"/bors.toml\", \"/ci/*\", \"/.github/*\"]\n" => "exclude = [\"/ci/*\", \"/.github/*\"]\n"
     remove file "bors.toml"
+}
+
+step "Run the integration workflow on merge_group instead of staging and trying pushes and expose an aggregate success job in both integration and PR workflows." {
+    file ".github/workflows/ci.yaml" changed hunks "-2,5 +2 -60,0 +66,15"
+    file ".github/workflows/pr.yaml" changed hunks "-29,0 +35,15"
+}
+
+step "Cache the Cargo registry index by Rust version for Git-index toolchains, including the dedicated 1.31 build." {
+    file ".github/workflows/ci.yaml" changed hunks "-23,0 +20,5 -46,0 +48,4"
+    file ".github/workflows/pr.yaml" changed hunks "-14,0 +15,5"
 }

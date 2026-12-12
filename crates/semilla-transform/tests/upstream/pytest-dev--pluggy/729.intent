@@ -1,7 +1,18 @@
 step "Quote ambiguous strings and identify enums and paths in hook traces. Indent multiline values and report errors from formatting a traced object." {
     add file "changelog/729.feature.rst"
-    file "docs/index.rst" changed
-    file "src/pluggy/_tracing.py" changed
     file "testing/test_pluginmanager.py" changed "        \"  he_method1 [hook]\\n      arg: \\\\ud800\\n\",\n" => "        \"  he_method1 [hook]\\n      arg: '\\\\ud800'\\n\",\n"
-    file "testing/test_tracer.py" changed
+}
+
+step "Keep unambiguous strings bare, quote ambiguous values, distinguish enum and path values, and indent multiline output under the traced keyword argument." {
+    file "src/pluggy/_tracing.py" changed hunks "-8,0 +9,2 -45,0 +48,35 -71 +109,9"
+    file "testing/test_tracer.py" changed hunks "-0,0 +1,4 -178,2 +182,2 -183,0 +188,68 -186 +258"
+}
+
+step "Report whether str or repr failed for a traced object. Exercise the fallback for a path-like object whose repr raises." {
+    file "src/pluggy/_tracing.py" changed hunks "-16 +18 -22 +24 -45 +47 -45,0 +83"
+    file "testing/test_tracer.py" changed hunks "-291,0 +364,31"
+}
+
+step "Show a hook trace with keyword arguments followed by a finish line carrying the result and explain how values appear in that output." {
+    file "docs/index.rst" changed hunks "-1057,0 +1058,13"
 }

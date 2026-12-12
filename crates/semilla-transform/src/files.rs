@@ -91,6 +91,7 @@ impl Files {
 /// errors of the file entries.
 #[derive(Debug, Default)]
 pub(crate) struct Outcome {
+    pub(crate) data_lines: crate::datalines::FileLines,
     pub(crate) files: Files,
     pub(crate) stmts: Vec<StmtResult>,
     pub(crate) errors: Vec<String>,
@@ -137,6 +138,7 @@ impl Outcome {
         };
         let mut outcome = Outcome {
             files: old.clone(),
+            data_lines: eval.data_edits.checked,
             stmts: eval.results,
             errors: eval.errors,
             traces: BTreeMap::new(),
@@ -170,6 +172,7 @@ impl Outcome {
         eval.entries(entries, &top);
         eval.run_deferred();
         eval.fill_files();
+        eval.apply_data();
         eval.report_errors(entries);
         eval.use_braces();
         eval.fill_slots();
@@ -466,25 +469,8 @@ impl Trees {
                 .map(|(path, text)| (path.clone(), Source::parse(text)))
                 .collect()
         };
-        let mut statements = Vec::new();
-        Entry::stmts(entries, &mut statements);
-        let data = statements
-            .into_iter()
-            .flat_map(|stmt| match &stmt.op {
-                Op::BulkText { selector, .. } => selector.paths(old.texts.keys()),
-                Op::FileText { path, .. } | Op::TomlKey { path, .. } => vec![path.clone()],
-                _ => Vec::new(),
-            })
-            .filter_map(|path| {
-                let path = &path;
-                if old.non_utf8.contains(path) || new.non_utf8.contains(path) {
-                    return None;
-                }
-                Some((path.clone(), (old.texts.get(path)?.clone(), new.texts.get(path)?.clone())))
-            })
-            .collect();
         let mut trees = Trees {
-            data,
+            data: BTreeMap::new(),
             old: rust(old),
             new: rust(new),
             renames: BTreeMap::new(),
@@ -504,6 +490,7 @@ impl Trees {
         };
         trees.scan(entries);
         trees.folder_moves();
+        trees.load_data(old, new, entries);
         trees
     }
 

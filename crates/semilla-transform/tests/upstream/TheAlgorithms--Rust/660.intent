@@ -7,11 +7,18 @@ step "Identify pangrams that contain the whole English alphabet and distinguish 
     }
 }
 
-step "Check whether the missing English letters exactly match a caller-supplied lowercase set and list both letter checks in the directory." {
+step "Check whether the missing English letters exactly match a caller-supplied lowercase set ." {
     add file "src/string/lipogram.rs"
     file "src/string/mod.rs" {
         add { mod lipogram; }
         add { pub use self::lipogram::is_lipogram; }
     }
-    file "DIRECTORY.md" changed
+}
+
+step "Add the lipogram checker to the string-algorithm directory." {
+    file "DIRECTORY.md" changed hunks "-304,0 +305"
+}
+
+step "Link the pangram checker from the same directory." {
+    file "DIRECTORY.md" changed hunks "-306,0 +308"
 }

@@ -1,13 +1,23 @@
 step "Update the TOML conformance inputs and snapshots in both parsers to cover unclosed arrays at table boundaries." {
-    file "Cargo.lock" changed
-    file "crates/toml/Cargo.toml" changed
-    file "crates/toml/tests/snapshots/invalid/array/no-close-table-01.stderr" changed
-    file "crates/toml/tests/snapshots/invalid/array/no-close-table-02.stderr" changed
     add file "crates/toml/tests/snapshots/invalid/array/no-close-table-03.stderr"
     add file "crates/toml/tests/snapshots/invalid/array/no-close-table-04.stderr"
-    file "crates/toml_edit/Cargo.toml" changed
-    file "crates/toml_edit/tests/snapshots/invalid/array/no-close-table-01.stderr" changed
-    file "crates/toml_edit/tests/snapshots/invalid/array/no-close-table-02.stderr" changed
     add file "crates/toml_edit/tests/snapshots/invalid/array/no-close-table-03.stderr"
     add file "crates/toml_edit/tests/snapshots/invalid/array/no-close-table-04.stderr"
+}
+
+step "Update the conformance dependencies in both parser manifests and lock toml-test-harness 1.10.0 and toml-test-data 2.10.0." {
+    file "Cargo.lock" changed hunks "-988 +988 -990 +990 -997 +997 -999 +999"
+    file "crates/toml/Cargo.toml" changed hunks "-66,2 +66,2"
+    file "crates/toml_edit/Cargo.toml" changed hunks "-55,2 +55,2"
+}
+
+step "Move the unclosed-inline-table diagnostic from column 16 to 32 to match the longer no-close-table fixture keys, with and without a trailing comment." {
+    file "crates/toml/tests/snapshots/invalid/array/no-close-table-01.stderr" changed hunks "-1 +1 -3,2 +3,2 -8 +8 -10,2 +10,2"
+    file "crates/toml/tests/snapshots/invalid/array/no-close-table-02.stderr" changed hunks "-1 +1 -3,2 +3,2 -8 +8 -10,2 +10,2"
+    file "crates/toml_edit/tests/snapshots/invalid/array/no-close-table-01.stderr" changed hunks "-1 +1 -3,2 +3,2"
+    file "crates/toml_edit/tests/snapshots/invalid/array/no-close-table-02.stderr" changed hunks "-1 +1 -3,2 +3,2"
+}
+
+step "Resolve hashbrown 0.17.1 and serde_json 1.0.150 and remove the separate windows-sys 0.61.2 package and version-qualified edges." {
+    file "Cargo.lock" changed hunks "-74 +74 -85 +85 -281 +281 -369 +369 -371 +371 -437 +437 -765 +765 -845 +845 -847 +847 -927 +927 -937 +937 -1190 +1190 -1208,9 +1207,0"
 }

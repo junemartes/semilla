@@ -30,6 +30,17 @@ impl Selector {
             .collect()
     }
 
+    pub(crate) fn destinations<'a>(
+        &self,
+        paths: impl Iterator<Item = &'a String>,
+        renames: &std::collections::BTreeMap<String, String>,
+    ) -> Vec<String> {
+        self.paths(paths)
+            .into_iter()
+            .map(|path| renames.get(&path).cloned().unwrap_or(path))
+            .collect()
+    }
+
     pub(crate) fn paths<'a>(&self, paths: impl Iterator<Item = &'a String>) -> Vec<String> {
         paths
             .filter(|path| path.starts_with(&self.folder) && path.ends_with(&self.suffix))

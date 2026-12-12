@@ -1,0 +1,452 @@
+step "Record the first parent and merged tree for PR 356 so the dogfood set keeps checking the 500-case expansion." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed hunks "-104,0 +105"
+}
+
+step "Require an explanation for changes inside upstream data files. Check the parsed catalog in CI, reject opaque updates and changed renames even inside groups, and require a nonempty step for line selections. Keep the offline catalog check available without a binary." {
+    add file "crates/semilla-transform/src/admission.rs"
+    add file "crates/semilla-transform/src/tests_admission.rs"
+    file "crates/semilla-transform/src/lib.rs" { add mod admission }
+    file "crates/semilla-transform/src/main.rs" {
+        doc file "crates/semilla-transform/src/main.rs"
+        text " | spike-transform compare BASE" => " | spike-transform check-intents LIST | spike-transform compare BASE"
+        add fn check_intents in impl { SetCommand }
+        in fn main { add { Some((name, rest)) if name == "check-intents" => … } }
+    }
+    file ".github/workflows/tests.yml" changed hunks "-74 +74"
+    file "scripts/upstream-cases.py" changed hunks "-119 +119 -124 +124 -127,0 +128,2 -135,0 +138"
+    file "crates/semilla-transform/tests/upstream/README.md" changed hunks "-11,0 +12 -38 +39,2"
+}
+
+step "Let a step select several old and new ranges in Git coordinates. Parse insertions and deletions, reject invalid counts, and direct authors with an unexplained byte difference to keys, literals or line selections." {
+    add file "crates/semilla-transform/src/datalines.rs" unlike { self . review . old . }: "The range renderer indexes the old file contents to print signed lines. The removed selector enumerated path names."
+    file "crates/semilla-transform/src/lib.rs" { add mod datalines }
+    file "crates/semilla-transform/src/intent.rs" {
+        in enum Op { add { FileHunks { … } } }
+        in fn file {
+            replace { if let Some(action) = $..test { $..key } else if changed && self.string(next + 1).is_ok() { $..literal } else $..rest } => { if let Some(action) = $..test { $..key } else if changed && self.is(next + 1, "hunks") { let (ranges, end) = self.string(next + 2)?; let hunks = crate::datalines::Hunk::parse(&ranges)?; (Op::FileHunks { path: path.clone(), hunks }, "file changed".to_string(), end) } else if changed && self.string(next + 1).is_ok() { $..literal } else $..rest }
+        }
+    }
+    file "crates/semilla-transform/src/notes.rs" { replace { | Op::BulkText { .. } } => { | Op::BulkText { .. } | Op::FileHunks { .. } } }
+    file "crates/semilla-transform/src/check.rs" {
+        text "name it with `file \\\"{path}\\\" changed`" => "explain the change inside \\\"{path}\\\" with a checked key, literal replacement, or line hunks"
+    }
+    file "crates/semilla-transform/src/tests_forms.rs" {
+        in fn a_file_that_is_not_rust_is_named_by_a_statement {
+            replace { "name it with `file \"Cargo.toml\" changed`" } => { "explain the change inside \"Cargo.toml\"" }
+        }
+    }
+}
+
+step "Follow file and folder moves before loading data. Resolve each bulk match to its destination, collect all selections by file and statement, and check disjoint edits together in source order. Reject missing changes, retained lines claimed through adjacent ranges and bulk edits that fail at any selected file." {
+    add file "crates/semilla-transform/src/dataedit.rs"
+    file "crates/semilla-transform/src/lib.rs" { add mod dataedit }
+    file "crates/semilla-transform/src/bulk.rs" { add fn destinations }
+    file "crates/semilla-transform/src/eval.rs" {
+        in struct Eval { add { pub(crate) data_edits: … } }
+        in fn new { add { data_edits: … } }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in fn evaluate { add { eval.apply_data(); } }
+        in fn build {
+            move { let mut statements = …; … let data = …; } => { } to fn load_data in impl { Trees } in file "crates/semilla-transform/src/dataedit.rs" {
+                replace { let data = $..expr; } => { self.data = $..expr; }
+                replace { selector.paths($..keys) } => { selector.destinations($..keys, &self.renames) }
+                replace { Op::FileText { path, .. } } => { Op::FileHunks { path, .. } | Op::FileText { path, .. } }
+                wrap { statements.into_iter().flat_map(…) } => { ….collect::<BTreeSet<_>>().into_iter() }
+                replace { let path = &path; } => { let from = Hunk::old_path(&self.renames, &path); }
+                replace { old.non_utf8.contains(path) } => { old.non_utf8.contains(from) }
+                replace { new.non_utf8.contains(path) } => { new.non_utf8.contains(&path) }
+                replace { old.texts.get(path) } => { old.texts.get(from) }
+                replace { new.texts.get(path) } => { new.texts.get(&path) }
+            }
+            in let mut trees { replace { data, } => { data: BTreeMap::new(), } }
+            add { trees.load_data(old, new, entries); }
+        }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn edits_of {
+            add { Op::FileHunks { … } => … }
+            replace { self.file_text($..args) } => { self.file_text(id, $..args) }
+            replace { self.toml_key($..args) } => { self.toml_key(id, $..args) }
+            replace { self.bulk_text($..args) } => { self.bulk_text(id, $..args) }
+        }
+    }
+}
+
+step "Select the bytes of a unique literal or a TOML value instead of writing a file per rule. Keep isolated key separators and comments, locate individual assignments alongside sibling changes, and use the same literal matcher for a single path and a directory." {
+    file "crates/semilla-transform/src/datafile.rs" {
+        add { use crate::dataedit::Selection; }
+        replace { use crate::eval::{Done, Eval, FileOp}; } => { use crate::eval::{Done, Eval}; }
+        remove fn replace
+        rewrite { Result<(FileOp, Done), String> } => { Result<Selection, String> }
+        in fn literal { replace { self.replace($..r, to) } => { Ok(Selection::Replace($..r, to.to_owned())) } }
+        in fn key { replace { self.replace(old, &self.new[new]) } => { Ok(Selection::Pair { old, new, hunk: false }) } }
+        in fn membership {
+            move { let bytes = …; … let at = …; } => { let span = Self::isolated(large, small, start..end, parents).unwrap_or_else(|| Self::assignment(large, start..end, parents)); } to fn isolated in impl { DataFile<'_> } {
+                add { let Range { start, end } = span; } before { let bytes = …; }
+                replace { $..checked.ok_or("the key does not explain the size difference") } => { $..checked }
+                replace { let at = $..find.ok_or_else(|| format!("the selected key does not explain the change to {}", self.path))?; } => { $..find.map(|at| at..at + bytes) }
+            }
+            replace { self.replace(at..at, &large[at..at + bytes]) } => { Ok(Selection::Insert(span)) }
+            replace { self.replace(at..at + bytes, "") } => { Ok(Selection::Replace(span, String::new())) }
+        }
+        add fn assignment
+        replace { impl Eval<'_> } => { impl<'a> Eval<'a> }
+        in fn data_file {
+            replace { fn data_file<'a>(&'a self, path: &'a str) -> Result<DataFile<'a>, String> } => { pub(crate) fn data_file(&self, path: &str) -> Result<&'a (String, String), String> }
+            replace { let (old, new) = $..data?; Ok(DataFile { path, old, new }) } => { $..data }
+        }
+        rewrite { (&mut self, path: &str, $..params) } => { (&mut self, id: usize, path: &str, $..params) }
+        in fn file_text { replace { let (op, done) = self.data_file(path)?.literal(from, to)?; self.file_ops.push(op); Ok(done) } => { self.literals(id, &[path.to_owned()], from, to) } }
+        in fn toml_key {
+            replace { let (op, done) = $keep1.key$keep2?; self.file_ops.push(op); Ok(done) } => { let data = $keep1; let edit = DataFile { path, old: &data.0, new: &data.1, }.key$keep2?; Ok(self.data_edits.select(id, path, vec![edit], data)) }
+        }
+        in fn bulk_text {
+            add { id: usize } after { &mut self }
+            replace { selector.paths($..files) } => { selector.destinations($..files, &self.trees.renames) }
+            move { let writes = …; … Ok((Vec::new(), lines)) } => { self.literals(id, &paths, from, to) } to fn literals in impl { Eval<'a> } {
+                rename local writes => selections
+                replace { |path| $keep1.literal$keep2 } => { |path| { let data = $keep1; let edit = DataFile { path, old: &data.0, new: &data.1, }.literal$keep2?; Ok((path, data, edit)) } }
+                replace { Result<Vec<_>, _> } => { Result<Vec<_>, String> }
+                replace { |(op, (_, lines))| { self.file_ops.push(op); lines } } => { |(path, data, edit)| self.data_edits.select(id, path, vec![edit], data).1 }
+            }
+        }
+    }
+}
+
+step "Carry the accepted byte ranges through evaluation and pairing. Review only checked data lines, retain the original path across renames and keep executable-bit changes separate from text edits. Preserve content when a regular file becomes a link or the reverse." {
+    file "crates/semilla-transform/src/files.rs" {
+        in struct Outcome { add { pub(crate) data_lines: … } }
+        in fn apply_as { add { data_lines: eval.data_edits.checked } }
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        in struct Pairs { add { pub(crate) data_lines: … } }
+        in fn build {
+            add { data_lines: … } after { map: Map }
+            add { data_lines } before { map }
+        }
+    }
+    file "crates/semilla-transform/src/coarse.rs" {
+        in fn plain_as {
+            replace { let outcome = $..init; } => { let mut outcome = $..init; }
+            replace { Pairs::build(map, $..rest) } => { Pairs::build(map, std::mem::take(&mut outcome.data_lines), $..rest) }
+        }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        in fn not_rust {
+            remove { if let Op::BulkText { … } = &stmt.op { … } }
+            add { Op::FileHunks { … } | … => … , Op::ModeFile(path) => … } before { Op::ChangeFile(path) | … => … }
+            replace { Op::ChangeFile(path) | Op::FileText { path, .. } | Op::TomlKey { path, .. } | Op::ModeFile(path) | Op::RemoveFile(path) } => { Op::ChangeFile(path) | Op::RemoveFile(path) }
+        }
+        in fn data_diff {
+            move { self.counts.changed.0 += …; … self.write(&hunks, indent); } => { self.write_data(path, &hunks, indent); } to fn write_data in impl { View<'_> } {
+                replace { self.write(&hunks, indent) } => { self.write(hunks, indent) }
+            }
+        }
+    }
+}
+
+step "Verify each displayed data line against the statement that selected it. Mark separately owned parts of a shared line, detect missing or foreign signed lines including blank ones, and make the lines command fail on incorrect placement." {
+    file "crates/semilla-transform/src/mapping.rs" {
+        in fn view_places { replace { (review.pairs, &review.context()) } => { &review } }
+        in fn view { add { pub(crate) } before { fn view … } }
+    }
+    file "crates/semilla-transform/src/viewprops.rs" {
+        doc file "crates/semilla-transform/src/viewprops.rs"
+        add { use crate::datalines::Hunk; }
+        add { use crate::review::Review; }
+        doc fn of in impl { ViewPlaces }
+        in fn of in impl { ViewPlaces } {
+            replace { (pairs, context): (&Pairs, &Context) } => { review: &Review<'_> }
+            replace { Origins::of(pairs, context) } => { Origins::of(review.pairs, &review.context()) } unlike { ( review . pairs , & … ) }: "Origins takes two arguments from the review. The previous caller passed a single pair to the placement checker."
+            add { let data_stmts: …; }
+            replace { |(_, line)| $..spans || ViewPlaces::has_tokens(pairs, line) } => { |(stmt, line)| data_stmts.contains(stmt) || $..spans || ViewPlaces::has_tokens(review.pairs, line) }
+        }
+        in fn of in impl { Origins } {
+            replace { $keep1.fold($..args) } => { let mut origins = $keep1.fold($..args); }
+            add { for (path, lines) in … { … } origins } at end
+        }
+        add fn data_line
+        add fn data_lines
+    }
+    file "crates/semilla-transform/src/main.rs" { in fn lines { add { return lines.complete() && places.complete(); } } }
+}
+
+step "Exercise mixed edits and duplicate claims in both orders, changes to neighboring keys, malformed partial reviews, moves, permissions and line endings. Corrupt the rendered blocks to check that the placement test catches an incorrect owner." {
+    add file "crates/semilla-transform/src/tests_dataedit.rs"
+    file "crates/semilla-transform/src/tests_part11.rs" {
+        add fn data_hunks_apply_independent_edits_in_either_step_order
+        add fn data_hunks_preserve_line_endings_and_allow_empty_files
+    }
+    file "crates/semilla-transform/src/tests_part49c.rs" {
+        add fn the_view_checks_hunk_lines_independently_on_each_side_of_a_move
+        add fn extra_signed_context_under_a_data_hunk_is_foreign
+        add fn a_hunk_shows_byte_only_edits_after_a_file_move
+    }
+}
+
+step "Show authors how to combine a shared substitution with a local edit, assign distinct effects to ranges and follow a renamed file. Report the scope of the upstream migration and the limits of an automated placement check." {
+    file "crates/semilla-transform/GUIDE.md" changed hunks "-93 +93,2 -99 +100 -101 +102 -103 +104,3 -112 +115"
+    file "crates/semilla-transform/README.md" changed hunks "-346,0 +347,30 -349 +378,0"
+    file "crates/semilla-transform/tests/dogfood/README.md" changed hunks "-261 +261"
+    file "crates/semilla-transform/tests/upstream/README.md" changed hunks "-66 +68,3"
+}
+
+step "Separate path moves from edits to the destination in nine upstream intents. For example, the ndarray workflow now assigns its triggers, test matrix and conclusion job to separate steps." {
+    file "crates/semilla-transform/tests/upstream/dtolnay--cxx/1663.intent" changed hunks "-16 +15,0 -20,2 +19 -22,0 +21,9"
+    file "crates/semilla-transform/tests/upstream/notify-rs--notify/820.intent" changed hunks "-3 +3 -6,0 +7,4"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--discovery/397.intent" changed hunks "-3 +2,0 -10 +9 -15 +14 -25,0 +25,12"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/555.intent" changed hunks "-3,2 +3 -6 +4,0 -8 +5,0 -11,3 +7,0 -15,0 +10,24"
+    file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1368.intent" changed hunks "-2 +2 -4,0 +5,12"
+    file "crates/semilla-transform/tests/upstream/tokio-rs--bytes/216.intent" changed hunks "-2,2 +2 -5 +3,0 -6,0 +5,9"
+    file "crates/semilla-transform/tests/upstream/tokio-rs--slab/49.intent" changed hunks "-2 +2 -4 +3,0 -5,0 +5,8"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/576.intent" changed hunks "-2,3 +1,0 -11 +8 -18 +15 -20 +17 -22 +19 -25,0 +23,25"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/590.intent" changed hunks "-2,2 +1,0 -6,2 +4 -11,4 +7,0 -16 +8,0 -18,0 +11,24"
+}
+
+step "Name the manifest value when a package version, minimum compiler version, dependency or feature selection explains an edit. Give related lockfile and configuration edits their own ranges." {
+    file "crates/semilla-transform/tests/upstream/dtolnay--quote/237.intent" changed hunks "-2 +1,0 -7,0 +7,4"
+    file "crates/semilla-transform/tests/upstream/dtolnay--quote/310.intent" changed hunks "-2 +1,0 -21,0 +21,4"
+    file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/337.intent" changed hunks "-9,4 +9,4 -13,0 +14,4"
+    file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/1137.intent" changed hunks "-2,2 +1,0 -10,0 +9,9"
+    file "crates/semilla-transform/tests/upstream/rust-cli--anstyle/102.intent" changed hunks "-2,2 +1,0 -16,0 +15,5"
+    file "crates/semilla-transform/tests/upstream/rust-num--num-complex/116.intent" changed hunks "-2,3 +1,0 -52,0 +50,13"
+    file "crates/semilla-transform/tests/upstream/rust-num--num-rational/88.intent" changed hunks "-2,2 +1,0 -7,0 +6,5"
+    file "crates/semilla-transform/tests/upstream/rust-random--rand/1727.intent" changed hunks "-2,4 +1,0 -14,0 +11,12"
+    file "crates/semilla-transform/tests/upstream/rustgd--cgmath/488.intent" changed hunks "-2 +1,0 -21,0 +21,4"
+    file "crates/semilla-transform/tests/upstream/rustgd--cgmath/539.intent" changed hunks "-2 +1,0 -19,0 +19,4"
+    file "crates/semilla-transform/tests/upstream/servo--euclid/435.intent" changed hunks "-2 +1,0 -7,0 +7,4"
+    file "crates/semilla-transform/tests/upstream/servo--euclid/486.intent" changed hunks "-2 +1,0 -45,0 +45,4"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/1438.intent" changed hunks "-2 +1,0 -28,0 +28,4"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/600.intent" changed hunks "-2,3 +1,0 -12,0 +10,9"
+}
+
+step "Replace bare updates in existing steps with the exact lines that implement the documented behavior. Keep the affected examples, build checks and fixture expectations with the changes they explain." {
+    file "crates/semilla-transform/tests/upstream/bitflags--bitflags/446.intent" changed hunks "-1,3 +0,0 -6,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/dtolnay--quote/93.intent" changed hunks "-2 +2"
+    file "crates/semilla-transform/tests/upstream/google--comprehensive-rust/3102.intent" changed hunks "-1,5 +1,5"
+    file "crates/semilla-transform/tests/upstream/notify-rs--notify/889.intent" changed hunks "-3 +3"
+    file "crates/semilla-transform/tests/upstream/rust-lang--api-guidelines/118.intent" changed hunks "-1,3 +1,3"
+    file "crates/semilla-transform/tests/upstream/rust-lang--flate2-rs/426.intent" changed hunks "-2 +2"
+    file "crates/semilla-transform/tests/upstream/rust-lang--libm/521.intent" changed hunks "-1,2 +1,2"
+    file "crates/semilla-transform/tests/upstream/rust-lang--mdBook/2875.intent" changed hunks "-1,2 +1,2"
+    file "crates/semilla-transform/tests/upstream/rust-lang--nomicon/292.intent" changed hunks "-1,2 +1,2"
+    file "crates/semilla-transform/tests/upstream/rust-lang--nomicon/413.intent" changed hunks "-1,2 +1,2"
+    file "crates/semilla-transform/tests/upstream/rust-lang--rust-by-example/1912.intent" changed hunks "-1,2 +1,2"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/918.intent" changed hunks "-1,2 +1,2"
+    file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1156.intent" changed hunks "-1,2 +1,2"
+    file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1494.intent" changed hunks "-1,4 +0,0 -16,0 +13,5"
+    file "crates/semilla-transform/tests/upstream/rust-random--rand/1820.intent" changed hunks "-3 +3"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/584.intent" changed hunks "-8 +8"
+    file "crates/semilla-transform/tests/upstream/rust-unofficial--patterns/368.intent" changed hunks "-1,2 +1,2 -4,2 +4,3"
+    file "crates/semilla-transform/tests/upstream/rustgd--cgmath/389.intent" changed hunks "-2 +2"
+    file "crates/semilla-transform/tests/upstream/toml-lang--toml-test/144.intent" changed hunks "-6,7 +6,7"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/1242.intent" changed hunks "-1,4 +1,4"
+}
+
+step "Give data edits in library and example PRs distinct steps for the affected behavior, build configuration, documentation and tests. Preserve the existing Rust transformations." {
+    file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/146.intent" changed hunks "-2 +1,0 -4,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/52.intent" changed hunks "-2 +1,0 -57,0 +57,4"
+    file "crates/semilla-transform/tests/upstream/BurntSushi--memchr/80.intent" changed hunks "-2 +1,0 -7,0 +7,4"
+    file "crates/semilla-transform/tests/upstream/RustCrypto--elliptic-curves/1891.intent" changed hunks "-2,2 +1,0 -43,0 +42,8"
+    file "crates/semilla-transform/tests/upstream/RustCrypto--elliptic-curves/1976.intent" changed hunks "-2,4 +1,0 -7,6 +2,0 -14,2 +3,0 -17,2 +4,0 -20 +5,0 -22 +6,0 -24 +7,0 -45 +27,0 -47 +28,0 -51,0 +33,33"
+    file "crates/semilla-transform/tests/upstream/RustCrypto--hashes/786.intent" changed hunks "-2 +1,0 -27,0 +27,8"
+    file "crates/semilla-transform/tests/upstream/RustCrypto--traits/2414.intent" changed hunks "-3,2 +2,0 -5,0 +4,9"
+    file "crates/semilla-transform/tests/upstream/RustCrypto--traits/40.intent" changed hunks "-3 +2,0 -12,0 +12,4"
+    file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/421.intent" changed hunks "-10,2 +10,2 -12,0 +13,4"
+    file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/660.intent" changed hunks "-10 +10 -16 +15,0 -17,0 +17,8"
+    file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/684.intent" changed hunks "-2 +1,0 -8,0 +8,4"
+    file "crates/semilla-transform/tests/upstream/TheAlgorithms--Rust/695.intent" changed hunks "-2 +1,0 -8,0 +8,4"
+    file "crates/semilla-transform/tests/upstream/chronotope--chrono/1700.intent" changed hunks "-2 +1,0 -4,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/console-rs--console/128.intent" changed hunks "-2 +1,0 -6 +4,0 -8,0 +7,12"
+    file "crates/semilla-transform/tests/upstream/crossbeam-rs--crossbeam/1266.intent" changed hunks "-2 +1,0 -23,0 +23,4"
+    file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1357.intent" changed hunks "-2,2 +1,0 -8,0 +7,8"
+    file "crates/semilla-transform/tests/upstream/dimforge--nalgebra/1532.intent" changed hunks "-2 +1,0 -16,0 +16,4"
+    file "crates/semilla-transform/tests/upstream/dtolnay--cxx/1693.intent" changed hunks "-3,2 +2,0 -5,0 +4,12"
+    file "crates/semilla-transform/tests/upstream/exercism--rust/1480.intent" changed hunks "-6 +5,0 -7,0 +7,4"
+    file "crates/semilla-transform/tests/upstream/google--comprehensive-rust/3283.intent" changed hunks "-2 +1,0 -4,2 +2,0 -6,0 +4,9"
+    file "crates/semilla-transform/tests/upstream/google--comprehensive-rust/3339.intent" changed hunks "-2 +1,0 -6,0 +6,4"
+    file "crates/semilla-transform/tests/upstream/image-rs--imageproc/640.intent" changed hunks "-5,2 +5,2 -7,0 +8,8"
+    file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/246.intent" changed hunks "-2,3 +1,0 -9,0 +7,6"
+    file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/28.intent" changed hunks "-2 +1,0 -8,0 +8,4"
+    file "crates/semilla-transform/tests/upstream/indexmap-rs--indexmap/400.intent" changed hunks "-2,2 +1,0 -10,0 +9,8"
+    file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1000.intent" changed hunks "-4 +3,0 -5,0 +5,4"
+    file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1037.intent" changed hunks "-2 +1,0 -7,0 +7,4"
+    file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1112.intent" changed hunks "-2 +1,0 -13,0 +13,8"
+    file "crates/semilla-transform/tests/upstream/lalrpop--lalrpop/1146.intent" changed hunks "-2 +1,0 -7,0 +7,4"
+    file "crates/semilla-transform/tests/upstream/maciejhirsz--logos/432.intent" changed hunks "-2 +1,0 -10,0 +10,4"
+    file "crates/semilla-transform/tests/upstream/matklad--once_cell/251.intent" changed hunks "-3,2 +2,0 -11,0 +10,5"
+    file "crates/semilla-transform/tests/upstream/petgraph--petgraph/451.intent" changed hunks "-2 +1,0 -4,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/petgraph--petgraph/822.intent" changed hunks "-2 +2 -3,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/petgraph--petgraph/845.intent" changed hunks "-2,2 +1,0 -5,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/rayon-rs--rayon/944.intent" changed hunks "-2,2 +1,0 -6,0 +5,9"
+    file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1180.intent" changed hunks "-3 +2,0 -5,0 +5,4"
+    file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1300.intent" changed hunks "-1,2 +1,2 -3,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1362.intent" changed hunks "-11 +10,0 -18,0 +18,4"
+    file "crates/semilla-transform/tests/upstream/rust-bakery--nom/1609.intent" changed hunks "-2 +1,0 -5,0 +5,4"
+    file "crates/semilla-transform/tests/upstream/rust-cli--anstyle/19.intent" changed hunks "-2 +1,0 -9,0 +9,4"
+    file "crates/semilla-transform/tests/upstream/rust-cli--anstyle/23.intent" changed hunks "-2 +1,0 -9,0 +9,4"
+    file "crates/semilla-transform/tests/upstream/rust-cli--anstyle/299.intent" changed hunks "-2 +1,0 -14,0 +14,8"
+    file "crates/semilla-transform/tests/upstream/rust-cli--anstyle/303.intent" changed hunks "-2 +1,0 -13,0 +13,4"
+    file "crates/semilla-transform/tests/upstream/rust-cli--human-panic/120.intent" changed hunks "-2 +1,0 -4,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/rust-cli--human-panic/190.intent" changed hunks "-2 +1,0 -11,0 +11,4"
+}
+
+step "Group Python source, tests, snapshots and packaging changes by observable effect. In Pluggy 729 the failure step owns both calls to the diagnostic helper, while the formatting step owns quoting and multiline layout." {
+    file "crates/semilla-transform/tests/upstream/Textualize--rich/2977.intent" changed hunks "-2,4 +1,0 -7,0 +4,17"
+    file "crates/semilla-transform/tests/upstream/Textualize--rich/3486.intent" changed hunks "-4 +3,0 -7,3 +5,0 -10,0 +7,20"
+    file "crates/semilla-transform/tests/upstream/Textualize--rich/3768.intent" changed hunks "-3,5 +2,0 -11 +5,0 -12,0 +7,15"
+    file "crates/semilla-transform/tests/upstream/encode--httpx/3139.intent" changed hunks "-4,5 +3,0 -12,2 +6,0 -15,2 +7,0 -17,0 +9,18"
+    file "crates/semilla-transform/tests/upstream/encode--httpx/3371.intent" changed hunks "-1,3 +1,3 -4,0 +5,5"
+    file "crates/semilla-transform/tests/upstream/pallets--click/3808.intent" changed hunks "-4 +3,0 -6,2 +4,0 -8,0 +6,13"
+    file "crates/semilla-transform/tests/upstream/pallets--click/3818.intent" changed hunks "-3,2 +2,0 -6,0 +5,8"
+    file "crates/semilla-transform/tests/upstream/pallets--click/3866.intent" changed hunks "-1,6 +0,0 -9 +2,0 -12,0 +6,18"
+    file "crates/semilla-transform/tests/upstream/pallets--click/3878.intent" changed hunks "-3,3 +2,0 -6,0 +4,6"
+    file "crates/semilla-transform/tests/upstream/pallets--click/3899.intent" changed hunks "-1,2 +1,2 -3,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/pallets--click/3902.intent" changed hunks "-3,5 +2,0 -8,0 +4,11"
+    file "crates/semilla-transform/tests/upstream/pypa--build/1057.intent" changed hunks "-4 +3,0 -6,3 +4,0 -10 +5,0 -11,0 +7,18"
+    file "crates/semilla-transform/tests/upstream/pypa--build/1157.intent" changed hunks "-2,2 +1,0 -6 +3,0 -7,0 +5,12"
+    file "crates/semilla-transform/tests/upstream/pytest-dev--pluggy/617.intent" changed hunks "-4,3 +3,0 -7,0 +5,6"
+    file "crates/semilla-transform/tests/upstream/pytest-dev--pluggy/729.intent" changed hunks "-3,2 +2,0 -6 +3,0 -7,0 +5,14"
+    file "crates/semilla-transform/tests/upstream/pytest-dev--pluggy/732.intent" changed hunks "-3,2 +2,0 -6 +3,0 -7,0 +5,13"
+    file "crates/semilla-transform/tests/upstream/pytest-dev--pluggy/741.intent" changed hunks "-3,2 +2,0 -5,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/python--packaging.python.org/1848.intent" changed hunks "-3 +2,0 -8,0 +8,8"
+    file "crates/semilla-transform/tests/upstream/python--packaging.python.org/2188.intent" changed hunks "-2,2 +1,0 -9,0 +8,8"
+    file "crates/semilla-transform/tests/upstream/python-attrs--attrs/1267.intent" changed hunks "-3,11 +2,0 -14,0 +4,23"
+    file "crates/semilla-transform/tests/upstream/python-attrs--attrs/1454.intent" changed hunks "-3 +2,0 -5,7 +3,0 -13,0 +6,22"
+    file "crates/semilla-transform/tests/upstream/python-attrs--attrs/1541.intent" changed hunks "-4,3 +3,0 -7,0 +5,9"
+    file "crates/semilla-transform/tests/upstream/python-attrs--attrs/1588.intent" changed hunks "-2 +1,0 -5 +3,0 -6,0 +5,13"
+    file "crates/semilla-transform/tests/upstream/python-attrs--attrs/1592.intent" changed hunks "-3,5 +2,0 -9,4 +3,0 -13,0 +5,20"
+}
+
+step "Separate changes to the embedded guides, board examples, feature flags, dependencies and build jobs. Each new explanation points to the exact lines it covers." {
+    file "crates/semilla-transform/tests/upstream/rust-embedded--book/235.intent" changed hunks "-2 +1,0 -10,0 +10,4"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--book/403.intent" changed hunks "-1,2 +1,2 -3,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--critical-section/24.intent" changed hunks "-3 +2,0 -5,0 +5,8"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--discovery/394.intent" changed hunks "-1,3 +1,3 -4,0 +5,4"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--discovery/506.intent" changed hunks "-4 +3,0 -5,0 +5,4"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--discovery/513.intent" changed hunks "-3 +2,0 -4,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/545.intent" changed hunks "-2 +1,0 -5 +3,0 -11,0 +10,9"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/554.intent" changed hunks "-3 +2,0 -4,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/563.intent" changed hunks "-2 +1,0 -6,0 +6,4"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--embedded-hal/717.intent" changed hunks "-3 +2,0 -29,0 +29,8"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--heapless/340.intent" changed hunks "-3 +2,0 -8,0 +8,4"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--heapless/541.intent" changed hunks "-2 +1,0 -4 +2,0 -14,0 +13,8"
+    file "crates/semilla-transform/tests/upstream/rust-embedded--heapless/586.intent" changed hunks "-2 +1,0 -4 +2,0 -9,0 +8,8"
+}
+
+step "Give each revision to a Rust guide or lesson its own explanation, including listing markup, runnable examples and changes to navigation or exercises." {
+    file "crates/semilla-transform/tests/upstream/rust-lang--async-book/236.intent" changed hunks "-4 +3,0 -7,0 +7,8"
+    file "crates/semilla-transform/tests/upstream/rust-lang--async-book/252.intent" changed hunks "-2,5 +1,0 -8 +2,0 -13,0 +8,20"
+    file "crates/semilla-transform/tests/upstream/rust-lang--async-book/259.intent" changed hunks "-1,4 +1,2 -5,0 +4,9"
+    file "crates/semilla-transform/tests/upstream/rust-lang--book/4049.intent" changed hunks "-2,2 +1,0 -8,5 +5,0 -14,0 +8,13"
+    file "crates/semilla-transform/tests/upstream/rust-lang--book/4060.intent" changed hunks "-1,15 +1,4 -16,0 +6,20"
+    file "crates/semilla-transform/tests/upstream/rust-lang--nomicon/340.intent" changed hunks "-1,2 +1,2 -3,0 +4,12"
+    file "crates/semilla-transform/tests/upstream/rust-lang--nomicon/363.intent" changed hunks "-1,2 +1,2 -3,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--nomicon/529.intent" changed hunks "-1,4 +1,2 -5,0 +4,5"
+    file "crates/semilla-transform/tests/upstream/rust-lang--rust-by-example/1934.intent" changed hunks "-1,5 +1,2 -6,0 +4,6"
+    file "crates/semilla-transform/tests/upstream/rust-lang--rust-by-example/2022.intent" changed hunks "-1,2 +1,2 -3,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--rustc-dev-guide/2889.intent" changed hunks "-4 +3,0 -5,0 +5,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--rustc-dev-guide/2995.intent" changed hunks "-4,2 +3,0 -7,5 +4,0 -12,0 +6,23"
+    file "crates/semilla-transform/tests/upstream/rust-lang--rustc-dev-guide/3047.intent" changed hunks "-2 +1,0 -4,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--rustlings/1700.intent" changed hunks "-1,2 +1,2 -3,0 +4,12"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/714.intent" changed hunks "-9,4 +8,0 -13,0 +10,13"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/758.intent" changed hunks "-17 +16,0 -19,2 +17,0 -23,2 +20,3 -25,0 +24,9"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/774.intent" changed hunks "-16 +15,0 -24 +22,0 -25,0 +24,5"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/805.intent" changed hunks "-16 +15,0 -23,0 +23,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/808.intent" changed hunks "-23 +22,0 -24,0 +24,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/830.intent" changed hunks "-2 +1,0 -6 +4,0 -11 +8,0 -19,0 +17,6"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/840.intent" changed hunks "-2 +1,0 -6 +4,0 -11 +8,0 -16,0 +14,6"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/886.intent" changed hunks "-16 +15,0 -27 +25,0 -28,0 +27,5"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/903.intent" changed hunks "-3 +2,0 -9 +7,0 -10,0 +9,8"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/906.intent" changed hunks "-5 +4,0 -7 +5,0 -10 +7,0 -11,0 +9,9"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/907.intent" changed hunks "-3 +2,0 -8,0 +8,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/966.intent" changed hunks "-3 +2,0 -21,0 +21,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/987.intent" changed hunks "-11 +10,0 -15,0 +15,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang-nursery--rust-cookbook/992.intent" changed hunks "-16 +15,0 -17,0 +17,4"
+    file "crates/semilla-transform/tests/upstream/rust-unofficial--patterns/135.intent" changed hunks "-1,2 +1,2 -3,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/rust-unofficial--patterns/280.intent" changed hunks "-1,2 +1,2 -3,0 +4,4"
+}
+
+step "Attribute CI, test inputs, manifests and documentation to their effects in the Rust tooling and library cases. Split the regex workflow by job and keep distinct changes to a shared configuration file visible." {
+    file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/718.intent" changed hunks "-2 +1,0 -11,0 +11,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--backtrace-rs/739.intent" changed hunks "-2 +1,0 -12,0 +12,8"
+    file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2915.intent" changed hunks "-1,2 +1,2 -3,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--futures-rs/2920.intent" changed hunks "-1,2 +1,2 -3,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--glob/151.intent" changed hunks "-2 +1,0 -4,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/rust-lang--hashbrown/643.intent" changed hunks "-2 +1,0 -15,0 +15,8"
+    file "crates/semilla-transform/tests/upstream/rust-lang--libm/440.intent" changed hunks "-3 +2,0 -4,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/rust-lang--libm/441.intent" changed hunks "-1,6 +0,0 -13,0 +8,9"
+    file "crates/semilla-transform/tests/upstream/rust-lang--libm/450.intent" changed hunks "-2 +1,0 -5 +3,0 -6,0 +5,9"
+    file "crates/semilla-transform/tests/upstream/rust-lang--libm/517.intent" changed hunks "-2 +1,0 -6,0 +6,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--log/676.intent" changed hunks "-2,3 +1,0 -13,0 +11,15"
+    file "crates/semilla-transform/tests/upstream/rust-lang--mdBook/2866.intent" changed hunks "-3 +2,0 -8,0 +8,8"
+    file "crates/semilla-transform/tests/upstream/rust-lang--mdBook/2898.intent" changed hunks "-1,5 +1,3 -6,0 +5,5"
+    file "crates/semilla-transform/tests/upstream/rust-lang--mdBook/3074.intent" changed hunks "-1,4 +1,2 -5,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/rust-lang--mdBook/3087.intent" changed hunks "-2 +1,0 -14,0 +14,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--mdBook/3156.intent" changed hunks "-2 +1,0 -5,0 +5,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--mdBook/3230.intent" changed hunks "-2 +1,0 -7,0 +7,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--mdBook/3251.intent" changed hunks "-2,3 +1,0 -6,0 +4,9"
+    file "crates/semilla-transform/tests/upstream/rust-lang--pkg-config-rs/191.intent" changed hunks "-5 +4,0 -12,0 +12,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--pkg-config-rs/66.intent" changed hunks "-3 +2,0 -4,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--regex/1282.intent" changed hunks "-1,2 +1,2 -3,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/rust-lang--regex/1407.intent" changed hunks "-5 +4,0 -6,0 +6,4"
+    file "crates/semilla-transform/tests/upstream/rust-lang--rustfix/49.intent" changed hunks "-2,2 +1,0 -7,2 +4,0 -12 +7,0 -16 +10,0 -17,0 +12,12"
+    file "crates/semilla-transform/tests/upstream/rust-lang--rustfmt/7134.intent" changed hunks "-2 +1,0 -13,0 +13,12"
+    file "crates/semilla-transform/tests/upstream/rust-lang--rustfmt/7253.intent" changed hunks "-2 +1,0 -5,0 +5,4"
+}
+
+step "Keep changes to numeric examples, benchmarks and dependencies separate from their supporting edits. Include the affected lockfile lines for the Rust Rosetta projects." {
+    file "crates/semilla-transform/tests/upstream/rust-ndarray--ndarray/1246.intent" changed hunks "-1,2 +1,2 -3,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/rust-num--num-bigint/46.intent" changed hunks "-2,3 +1,0 -14,0 +12,12"
+    file "crates/semilla-transform/tests/upstream/rust-num--num-bigint/52.intent" changed hunks "-16 +15,0 -17,0 +17,4"
+    file "crates/semilla-transform/tests/upstream/rust-num--num-complex/100.intent" changed hunks "-2,2 +1,0 -7,0 +6,5"
+    file "crates/semilla-transform/tests/upstream/rust-num--num-complex/121.intent" changed hunks "-5,2 +4,0 -8 +5,0 -24,0 +22,9"
+    file "crates/semilla-transform/tests/upstream/rust-num--num-complex/28.intent" changed hunks "-2,4 +1,0 -18,0 +15,10"
+    file "crates/semilla-transform/tests/upstream/rust-num--num-integer/33.intent" changed hunks "-10 +9,0 -11,0 +11,4"
+    file "crates/semilla-transform/tests/upstream/rust-num--num-rational/125.intent" changed hunks "-2 +1,0 -4 +2,0 -7,0 +6,10"
+    file "crates/semilla-transform/tests/upstream/rust-num--num-traits/160.intent" changed hunks "-10 +9,0 -11,0 +11,4"
+    file "crates/semilla-transform/tests/upstream/rust-random--rand/1761.intent" changed hunks "-2 +1,0 -7,0 +7,4"
+    file "crates/semilla-transform/tests/upstream/rust-random--rand/1846.intent" changed hunks "-2 +1,0 -10,0 +10,4"
+    file "crates/semilla-transform/tests/upstream/rust-random--rand_distr/53.intent" changed hunks "-2 +1,0 -6,0 +6,4"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/526.intent" changed hunks "-2,2 +1,0 -5,0 +4,5"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/534.intent" changed hunks "-2,3 +1,0 -6,0 +4,9"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/535.intent" changed hunks "-2 +1,0 -4,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/582.intent" changed hunks "-2,2 +1,0 -7,0 +6,9"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/595.intent" changed hunks "-2,2 +1,0 -6,0 +5,9"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/618.intent" changed hunks "-2 +1,0 -6,0 +6,4"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/621.intent" changed hunks "-3 +2,0 -11,0 +11,8"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/648.intent" changed hunks "-3 +2,0 -6,0 +6,8"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/721.intent" changed hunks "-2,2 +1,0 -6,0 +5,5"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/748.intent" changed hunks "-2 +1,0 -6,0 +6,4"
+    file "crates/semilla-transform/tests/upstream/rust-rosetta--rust-rosetta/787.intent" changed hunks "-2 +1,0 -6,0 +6,4"
+    file "crates/semilla-transform/tests/upstream/servo--euclid/505.intent" changed hunks "-2 +1,0 -7,0 +7,4"
+}
+
+step "Separate edits to crate metadata, test data, workflows, packaging and user documentation in the collection, concurrency, TOML and wasm-pack examples." {
+    file "crates/semilla-transform/tests/upstream/smallvec--smallvec/675.intent" changed hunks "-2,3 +1,0 -6,0 +4,9"
+    file "crates/semilla-transform/tests/upstream/smallvec--smallvec/891.intent" changed hunks "-3,2 +2,0 -8 +5,0 -9,0 +7,13"
+    file "crates/semilla-transform/tests/upstream/tokio-rs--loom/366.intent" changed hunks "-2 +1,0 -8,0 +8,4"
+    file "crates/semilla-transform/tests/upstream/tokio-rs--slab/77.intent" changed hunks "-4 +3,0 -5,0 +5,4"
+    file "crates/semilla-transform/tests/upstream/toml-rs--toml/1143.intent" changed hunks "-2,2 +1,0 -5 +2,0 -7,0 +5,10"
+    file "crates/semilla-transform/tests/upstream/toml-rs--toml/1163.intent" changed hunks "-2,4 +1,0 -8,3 +3,0 -13,0 +7,17"
+    file "crates/semilla-transform/tests/upstream/toml-rs--toml/1177.intent" changed hunks "-2,2 +1,0 -6,3 +3,0 -11,2 +5,0 -13,0 +7,13"
+    file "crates/semilla-transform/tests/upstream/toml-rs--toml/1204.intent" changed hunks "-2,2 +1,0 -6 +3,0 -9,0 +7,6"
+    file "crates/semilla-transform/tests/upstream/toml-rs--toml/1221.intent" changed hunks "-2,2 +1,0 -5 +2,0 -15,0 +13,10"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/1065.intent" changed hunks "-1,2 +1,2 -3,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/1579.intent" changed hunks "-1,7 +1,4 -9,2 +6,4 -11,0 +11,9"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/1606.intent" changed hunks "-1,3 +1,2 -4,0 +4,4"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/1613.intent" changed hunks "-9,2 +8,0 -11,0 +10,12"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/1615.intent" changed hunks "-1,3 +1,2 -4,0 +4,5"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/1617.intent" changed hunks "-1,3 +1,2 -4,0 +4,9"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/490.intent" changed hunks "-1,4 +1,2 -5,0 +4,8"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/542.intent" changed hunks "-2,2 +1,0 -5,0 +4,5"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/569.intent" changed hunks "-2,2 +1,0 -5,0 +4,5"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/625.intent" changed hunks "-2 +1,0 -118,0 +118,4"
+    file "crates/semilla-transform/tests/upstream/wasm-bindgen--wasm-pack/966.intent" changed hunks "-2,2 +1,0 -7,0 +6,5"
+}
+
+
+step "Keep the reviewed intent for PR 357 with the tests so the merged trees can be registered." {
+    add file "crates/semilla-transform/tests/dogfood/357.intent"
+}

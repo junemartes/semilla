@@ -1,8 +1,15 @@
 step "Add a cargo xtask entry point that runs the workspace, lint, documentation and frontend checks and document how to invoke them." {
     add file ".cargo/config.toml"
-    file "CONTRIBUTING.md" changed
     file "Cargo.lock" changed "[[package]]\nname = \"zerocopy\"\n" => "[[package]]\nname = \"xtask\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"zerocopy\"\n"
     add file "crates/xtask/Cargo.toml"
     add file "crates/xtask/README.md"
     add file "crates/xtask/src/main.rs"
+}
+
+step "Explain installing cargo-semver-checks and using cargo xtask test-all to run the contributor checks together or individually." {
+    file "CONTRIBUTING.md" changed hunks "-136,0 +137,15"
+}
+
+step "Update the release checklist so the test and compatibility checks use the documented workflow." {
+    file "CONTRIBUTING.md" changed hunks "-211,6 +226,3"
 }

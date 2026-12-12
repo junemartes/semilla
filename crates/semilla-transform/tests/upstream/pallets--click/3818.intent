@@ -1,6 +1,12 @@
 step "Handle late interrupts during standalone command teardown so an abort reports its message and exits consistently." {
     file "CHANGES.md" changed "- Fix `copy.deepcopy()` and `pickle` on a `Parameter`, `Option` or `Command`. {pr}`3805`\n\n" => "- Fix `copy.deepcopy()` and `pickle` on a `Parameter`, `Option` or `Command`. {pr}`3805`\n- A `KeyboardInterrupt` arriving while `Command.main()` reports an abort or an error,\n  or while it exits, no longer escapes as an unhandled traceback. The command still\n  exits with the intended code; only the message may be lost. {issue}`3802`\n\n"
-    file "docs/exceptions.md" changed
-    file "src/click/core.py" changed
     add file "tests/test_abort_interrupt.py"
+}
+
+step "Centralize abort reporting and defer the standalone message and exit until teardown. Preserve the selected exit code if another EOFError or KeyboardInterrupt arrives while reporting it." {
+    file "src/click/core.py" changed hunks "-101,0 +102,5 -1548,0 +1554,9 -1562,0 +1577,18 -1563,0 +1596 -1565 +1598,5 -1569,2 +1606,2 -1572,5 +1609 -1578,14 +1611,9 -1594,2 +1622,2"
+}
+
+step "Compare command outcomes with and without standalone mode and show how a caller can print a custom abort message while preserving ClickException exit codes." {
+    file "docs/exceptions.md" changed hunks "-22,2 +22 -25 +24,4 -27,8 +29,14 -63,0 +72,18"
 }

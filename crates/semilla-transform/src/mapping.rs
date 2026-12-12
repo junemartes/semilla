@@ -446,7 +446,7 @@ impl Verdict<'_> {
     #[must_use]
     pub fn view_places(&self) -> Option<crate::ViewPlaces> {
         self.view()
-            .map(|review| crate::ViewPlaces::of((review.pairs, &review.context()), &review.data(crate::viewfold::ViewFold::default())))
+            .map(|review| crate::ViewPlaces::of(&review, &review.data(crate::viewfold::ViewFold::default())))
     }
 
     /// The frame of the review view, when the result equals the new tree: its head (the counts
@@ -582,7 +582,7 @@ impl Verdict<'_> {
         !read && text(self.mapping.old).is_some() && text(self.mapping.old) == text(self.mapping.new)
     }
 
-    fn view(&self) -> Option<Review<'_>> {
+    pub(crate) fn view(&self) -> Option<Review<'_>> {
         self.checked.pairs.as_ref().map(|pairs| self.view_of(pairs))
     }
 

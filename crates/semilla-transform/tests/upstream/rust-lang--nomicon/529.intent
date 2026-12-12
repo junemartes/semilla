@@ -1,5 +1,8 @@
-step "Replace examples of Unique with NonNull and ownership markers when explaining destructors and Vec storage." {
-    file "src/destructors.md" changed
-    file "src/phantom-data.md" changed
-    file "src/vec/vec-layout.md" changed
+step "Rewrite each Box destructor example with NonNull<T> and a PhantomData<T> ownership marker. Deallocate by casting the stored pointer directly, including in the guard that handles a panicking destructor." {
+    file "src/destructors.md" changed hunks "-30,2 +29,0 -32,0 +31 -34 +33 -36 +35 -42,2 +41 -50,3 +48,4 -57,2 +55,0 -60 +57,2 -63 +61 -69,2 +67 -82,2 +79 -130,2 +125,0 -133 +127,2 -136 +131 -142,2 +137 -157,2 +151 -177 +170,2"
+}
+
+step "Replace the description of internal Unique with a stable NonNull-plus-PhantomData representation in the ownership and Vec-layout chapters." {
+    file "src/phantom-data.md" changed hunks "-232,2 +232,2 -235,4 +235,6"
+    file "src/vec/vec-layout.md" changed hunks "-23,5 +23,3 -35,5 +33,4"
 }

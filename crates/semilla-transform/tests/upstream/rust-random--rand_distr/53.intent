@@ -1,6 +1,9 @@
 step "Add a fuzz target that constructs distributions from generated parameters and samples successful constructions." {
-    file "CHANGELOG.md" changed
     add file "fuzz/.gitignore"
     add file "fuzz/Cargo.toml"
     add file "fuzz/fuzz_targets/parameter.rs"
+}
+
+step "Record parameter fuzzing under Unreleased testing and link the note about detecting panics and invalid output to PR 53." {
+    file "CHANGELOG.md" changed hunks "-6,0 +7,5 -158,0 +164"
 }

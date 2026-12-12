@@ -1,5 +1,8 @@
 step "Share rustfmt's diff-check implementation between its custom workflow and a preset covering all four combinations of 2021 and 2024 language and style editions." {
-    file ".github/workflows/diff_check.yml" changed
     add file ".github/workflows/diff_check_common.yml"
     add file ".github/workflows/diff_check_preset.yml"
+}
+
+step "Rename the manual diff check to Custom and forward its clone URL, branch and edition inputs to the shared diff-check workflow." {
+    file ".github/workflows/diff_check.yml" changed hunks "-1 +1 -49,38 +49,10"
 }

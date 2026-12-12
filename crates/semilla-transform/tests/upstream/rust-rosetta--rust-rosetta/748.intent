@@ -1,6 +1,9 @@
 step "Compare brute-force and pruned searches for numbers whose sum and positive difference with their digit reversal are both perfect squares." {
-    file "Cargo.lock" changed
     file "Cargo.toml" changed "\n    # http://rosettacode.org/wiki/Read_a_configuration_file\n" => "\n    # http://rosettacode.org/wiki/Rare_numbers\n    \"tasks/rare-numbers\",\n\n    # http://rosettacode.org/wiki/Read_a_configuration_file\n"
     add file "tasks/rare-numbers/Cargo.toml"
     add file "tasks/rare-numbers/src/main.rs"
+}
+
+step "Record rare-numbers 0.1.0 in the lockfile with its dependency on itertools 0.10.0." {
+    file "Cargo.lock" changed hunks "-4314,0 +4315,7"
 }

@@ -2,5 +2,8 @@ step "Resume both forward DFA acceleration paths after the current byte and cove
     file "regex-automata/src/meta/stopat.rs" {
         rewrite { accel::find_fwd(needs, input.haystack(), at) } => { accel::find_fwd(needs, input.haystack(), at + 1) }
     }
-    file "testdata/regression.toml" changed
+}
+
+step "Add byte-oriented regression cases matching ab with forward DFA acceleration. Expect no match for b?a[^a]*a and a full-span match for the optional-space pattern ending in b." {
+    file "testdata/regression.toml" changed hunks "-985,0 +986,18"
 }

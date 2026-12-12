@@ -1,3 +1,11 @@
-step "Separate doc tests from the cross-target test jobs and adjust the CI test invocations." {
-    file ".github/workflows/ci.yml" changed
+step "Separate native builds, documentation and tests from the architecture-specific cross matrix. Install cross in the cross jobs and remove the shared mutable target and Cargo command setup." {
+    file ".github/workflows/ci.yml" changed hunks "-33,12 +32,0 -53,12 +40,0 -86,0 +63,50 -88 +113,0 -99,9 +123,0"
+}
+
+step "Use cross to build the workspace for each target, then run integration and per-crate library tests for that target without running doc tests there." {
+    file ".github/workflows/ci.yml" changed hunks "-109,3 +125 -113,3 +127 -117,3 +129 -121,2 +131 -124 +133 -126 +135"
+}
+
+step "Invoke Miri for regex-automata by package name." {
+    file ".github/workflows/ci.yml" changed hunks "-225 +234"
 }

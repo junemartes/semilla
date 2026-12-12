@@ -1,7 +1,10 @@
 step "Document entropy acquisition failure in make_rng and report the caller's location when it panics." {
-    file "CHANGELOG.md" changed
     file "src/lib.rs" {
         doc fn make_rng
         add { #[track_caller] }
     }
+}
+
+step "Add an unreleased changelog entry for make_rng documenting its panic and the track_caller annotation." {
+    file "CHANGELOG.md" changed hunks "-10,0 +11,3"
 }

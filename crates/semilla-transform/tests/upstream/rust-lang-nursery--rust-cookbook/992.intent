@@ -13,5 +13,8 @@ step "Demonstrate calling libc gethostname from Rust and converting an errno fai
     add file "src/ffi/calling-c.md"
     add file "src/ffi/calling-c/libc-errno.md"
     file "src/intro.md" changed "- [File System](file.md)\n- [Hardware Support](hardware.md)\n" => "- [File System](file.md)\n- [Foreign Function Interface](ffi.md)\n- [Hardware Support](hardware.md)\n"
-    file "src/links.md" changed
+}
+
+step "Define links and badges for the external FFI bindings category and the libc crate used by the hostname example." {
+    file "src/links.md" changed hunks "-35,0 +36,2 -120,0 +123,2"
 }

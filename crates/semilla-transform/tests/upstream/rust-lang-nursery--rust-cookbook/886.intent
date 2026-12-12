@@ -13,7 +13,6 @@ step "Compare Chrono, time and Jiff with runnable recipes for instants, formatti
     add file "crates/datetime/time/src/bin/now.rs"
     add file "crates/datetime/time/src/bin/parse_format.rs"
     file "src/SUMMARY.md" changed "  - [Parsing and Displaying](datetime/parse.md)\n- [Development Tools](development_tools.md)\n" => "  - [Parsing and Displaying](datetime/parse.md)\n  - [Time Zones](datetime/jiff.md)\n  - [Date and Time with time](datetime/time.md)\n- [Development Tools](development_tools.md)\n"
-    file "src/datetime.md" changed
     file "src/datetime/duration.md" changed "\n{{#include duration/checked.md}}\n" => "\n{{#include duration/choosing.md}}\n\n{{#include duration/checked.md}}\n"
     add file "src/datetime/duration/choosing.md"
     add file "src/datetime/jiff.md"
@@ -24,5 +23,9 @@ step "Compare Chrono, time and Jiff with runnable recipes for instants, formatti
     add file "src/datetime/time/duration.md"
     add file "src/datetime/time/now.md"
     add file "src/datetime/time/parse_format.md"
-    file "src/links.md" changed
+}
+
+step "Index the crate-selection guide and Jiff recipes for zoned time, parsing and calendar arithmetic, and add reference links and badges for jiff and time." {
+    file "src/datetime.md" changed hunks "-2,0 +3,2 -14,0 +17,6 -25,0 +34,7"
+    file "src/links.md" changed hunks "-126,0 +127,2 -187,0 +190,2"
 }

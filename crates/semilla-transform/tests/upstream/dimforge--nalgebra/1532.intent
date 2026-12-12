@@ -1,5 +1,4 @@
 step "Skip rescaling the zero matrix during Schur decomposition so it terminates with finite factors." {
-    file "CHANGELOG.md" changed
     file "src/linalg/schur.rs" {
         add { use num_traits::identities::Zero; }
         in fn do_decompose { replace { m.unscale_mut(amax_m.clone()); } => { // if amax_m == 0 (i.e. the matrix is the zero matrix),
@@ -13,4 +12,8 @@ step "Skip rescaling the zero matrix during Schur decomposition so it terminates
         replace { {DMatrix, Matrix3, Matrix4} } => { {DMatrix, Matrix3, Matrix4, Schur} }
         add fn schur_zero
     }
+}
+
+step "Record the zero-matrix Schur infinite-loop fix in the changelog." {
+    file "CHANGELOG.md" changed hunks "-21,0 +22,4"
 }

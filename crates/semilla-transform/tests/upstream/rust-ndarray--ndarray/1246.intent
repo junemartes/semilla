@@ -1,3 +1,11 @@
-step "Clarify the array initialization instructions, terminology and examples in the quick-start guide." {
-    file "README-quick-start.md" changed
+step "Walk through constructing a floating-point array and filling a three-dimensional array with zeros. Explain the missing element-type inference, show explicit Ix3 notation, and point to other initializers." {
+    file "README-quick-start.md" changed hunks "-10 +10 -27 +27 -37,2 +37 -47 +46 -52,2 +51,2 -63 +62 -75 +74 -77,14 +76 -92 +78 -102 +88 -117 +103"
+}
+
+step "Distinguish element-wise operators from matrix multiplication and explain how references let the example reuse both operands." {
+    file "README-quick-start.md" changed hunks "-120,0 +107 -139 +125,0 -141 +127 -146,0 +133,2 -148,0 +137,2"
+}
+
+step "Clarify iteration and shared-view ownership examples, including the difference between cloning an owned array and cloning a view of its data." {
+    file "README-quick-start.md" changed hunks "-240 +230 -253,2 +243,2 -464,4 +453,0 -468,0 +455 -569 +556 -571 +558 -603 +590"
 }

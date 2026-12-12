@@ -5,7 +5,8 @@ use std::ops::Range;
 use toml_edit::{ImDocument, Key};
 
 use crate::check::FileDiff;
-use crate::eval::{Done, Eval, FileOp};
+use crate::dataedit::Selection;
+use crate::eval::{Done, Eval};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum KeyAction {
@@ -32,28 +33,14 @@ struct DataFile<'a> {
 }
 
 impl DataFile<'_> {
-    /// A substitution accounts for every byte in the new file.
-    fn replace(&self, range: Range<usize>, value: &str) -> Result<(FileOp, Done), String> {
-        let line = self.old[..range.start].split('\n').count();
-        let mut text = self.old.to_owned();
-        text.replace_range(range, value);
-        if self.old == self.new || text != self.new {
-            return Err(format!("the replacement does not explain the change to {}", self.path));
-        }
-        Ok((
-            FileOp::Write(self.path.to_owned(), text),
-            (Vec::new(), vec![(self.path.to_owned(), line)]),
-        ))
-    }
-
-    fn literal(&self, from: &str, to: &str) -> Result<(FileOp, Done), String> {
+    fn literal(&self, from: &str, to: &str) -> Result<Selection, String> {
         let (start, _) = self
             .old
             .match_indices(from)
             .next()
             .filter(|(start, _)| !from.is_empty() && self.old.rfind(from) == Some(*start))
             .ok_or_else(|| format!("the old text must occur once in {}", self.path))?;
-        self.replace(start..start + from.len(), to)
+        Ok(Selection::Replace(start..start + from.len(), to.to_owned()))
     }
 
     fn value_span(source: &str, path: &[Key]) -> Option<Range<usize>> {
@@ -61,7 +48,7 @@ impl DataFile<'_> {
         path.iter().try_fold(doc.as_item(), |item, key| item.get(key.get()))?.as_value()?.span()
     }
 
-    fn key(&self, key: &str, action: KeyAction) -> Result<(FileOp, Done), String> {
+    fn key(&self, key: &str, action: KeyAction) -> Result<Selection, String> {
         if !std::path::Path::new(self.path)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
@@ -75,9 +62,9 @@ impl DataFile<'_> {
         let (Some(old), Some(new)) = (Self::value_span(self.old, &path), Self::value_span(self.new, &path)) else {
             return Err(format!("both TOML documents must contain a value for {key} in {}", self.path));
         };
-        self.replace(old, &self.new[new])
+        Ok(Selection::Pair { old, new, hunk: false })
     }
-    fn membership(&self, path: &[Key], action: KeyAction) -> Result<(FileOp, Done), String> {
+    fn membership(&self, path: &[Key], action: KeyAction) -> Result<Selection, String> {
         let (large, small) = match action {
             KeyAction::Add => (self.new, self.old),
             KeyAction::Remove => (self.old, self.new),
@@ -101,15 +88,24 @@ impl DataFile<'_> {
             .and_then(toml_edit::Value::span)
             .ok_or("the TOML key must hold a value")?
             .end;
-        let bytes = large
-            .len()
-            .checked_sub(small.len())
-            .ok_or("the key does not explain the size difference")?;
+        let span = Self::isolated(large, small, start..end, parents).unwrap_or_else(|| Self::assignment(large, start..end, parents));
+        match action {
+            KeyAction::Add => Ok(Selection::Insert(span)),
+            KeyAction::Remove => Ok(Selection::Replace(span, String::new())),
+            KeyAction::Change => unreachable!(),
+        }
+    }
+
+    /// An isolated key can also own surrounding blank lines or the newline
+    /// before a final assignment in a file without a trailing newline.
+    fn isolated(large: &str, small: &str, span: Range<usize>, parents: &[Key]) -> Option<Range<usize>> {
+        let Range { start, end } = span;
+        let bytes = large.len().checked_sub(small.len())?;
         let prefix = large.bytes().zip(small.bytes()).take_while(|(a, b)| a == b).count();
         let suffix = large.bytes().rev().zip(small.bytes().rev()).take_while(|(a, b)| a == b).count();
         // The extra bytes must contain this assignment, its separators and optional end-of-line comment.
         let first = end.saturating_sub(bytes).max(small.len() - suffix);
-        let at = (first..=start.min(prefix))
+        (first..=start.min(prefix))
             .find(|at| {
                 let Some(before) = large.get(*at..start) else { return false };
                 let Some(after) = large.get(end..(*at + bytes)) else { return false };
@@ -119,54 +115,80 @@ impl DataFile<'_> {
                 let tail = after.trim_start_matches([' ', '\t']).trim_start_matches(',').trim_end();
                 (before.is_empty() || named) && (tail.is_empty() || tail.starts_with('#') && !tail.contains(['\n', '\r']))
             })
-            .ok_or_else(|| format!("the selected key does not explain the change to {}", self.path))?;
-        match action {
-            KeyAction::Add => self.replace(at..at, &large[at..at + bytes]),
-            KeyAction::Remove => self.replace(at..at + bytes, ""),
-            KeyAction::Change => unreachable!(),
+            .map(|at| at..at + bytes)
+    }
+
+    /// A standalone assignment owns its indentation and line ending. An inline
+    /// entry owns one comma, and a dotted assignment includes its parent path.
+    fn assignment(text: &str, span: Range<usize>, parents: &[Key]) -> Range<usize> {
+        let start = text[..span.start].rfind('\n').map_or(0, |i| i + 1);
+        let prefix = &text[start..span.start];
+        let tail = &text[span.end..];
+        let after = tail.trim_start_matches([' ', '\t']);
+        let dotted = prefix.trim().strip_suffix('.').and_then(|path| Key::parse(path).ok());
+        if prefix.trim().is_empty() || dotted.is_some_and(|path| parents.ends_with(&path)) {
+            let end = tail.find('\n').map_or(text.len(), |i| span.end + i + 1);
+            return start..end;
         }
+        if let Some(rest) = after.strip_prefix(',') {
+            return span.start..text.len() - rest.trim_start_matches([' ', '\t']).len();
+        }
+        let before = text[..span.start].trim_end_matches([' ', '\t']);
+        before.strip_suffix(',').map_or(span.start, str::len)..span.end
     }
 }
 
-impl Eval<'_> {
-    fn data_file<'a>(&'a self, path: &'a str) -> Result<DataFile<'a>, String> {
+impl<'a> Eval<'a> {
+    pub(crate) fn data_file(&self, path: &str) -> Result<&'a (String, String), String> {
         if FileDiff::is_rust(path) {
             return Err(format!("\"{path}\" is a Rust file: its statements explain its tree"));
         }
-        let (old, new) = self
-            .trees
+        self.trees
             .data
             .get(path)
-            .ok_or_else(|| format!("both trees must contain UTF-8 text at {path}"))?;
-        Ok(DataFile { path, old, new })
+            .ok_or_else(|| format!("both trees must contain UTF-8 text at {path}"))
     }
 
-    pub(crate) fn file_text(&mut self, path: &str, from: &str, to: &str) -> Result<Done, String> {
-        let (op, done) = self.data_file(path)?.literal(from, to)?;
-        self.file_ops.push(op);
-        Ok(done)
+    pub(crate) fn file_text(&mut self, id: usize, path: &str, from: &str, to: &str) -> Result<Done, String> {
+        self.literals(id, &[path.to_owned()], from, to)
     }
 
-    pub(crate) fn toml_key(&mut self, path: &str, key: &str, action: KeyAction) -> Result<Done, String> {
-        let (op, done) = self.data_file(path)?.key(key, action)?;
-        self.file_ops.push(op);
-        Ok(done)
+    pub(crate) fn toml_key(&mut self, id: usize, path: &str, key: &str, action: KeyAction) -> Result<Done, String> {
+        let data = self.data_file(path)?;
+        let edit = DataFile {
+            path,
+            old: &data.0,
+            new: &data.1,
+        }
+        .key(key, action)?;
+        Ok(self.data_edits.select(id, path, vec![edit], data))
     }
-    pub(crate) fn bulk_text(&mut self, selector: &crate::bulk::Selector, from: &str, to: &str) -> Result<Done, String> {
-        let paths = selector.paths(self.trees.old_files.iter());
+
+    pub(crate) fn bulk_text(&mut self, id: usize, selector: &crate::bulk::Selector, from: &str, to: &str) -> Result<Done, String> {
+        let paths = selector.destinations(self.trees.old_files.iter(), &self.trees.renames);
         if paths.is_empty() {
             return Err("the file selector matched no old files".to_string());
         }
-        let writes = paths
+        self.literals(id, &paths, from, to)
+    }
+
+    fn literals(&mut self, id: usize, paths: &[String], from: &str, to: &str) -> Result<Done, String> {
+        let selections = paths
             .iter()
-            .map(|path| self.data_file(path)?.literal(from, to))
-            .collect::<Result<Vec<_>, _>>()?;
-        let lines = writes
-            .into_iter()
-            .flat_map(|(op, (_, lines))| {
-                self.file_ops.push(op);
-                lines
+            .map(|path| {
+                let data = self.data_file(path)?;
+                let edit = DataFile {
+                    path,
+                    old: &data.0,
+                    new: &data.1,
+                }
+                .literal(from, to)?;
+                Ok((path, data, edit))
             })
+            .collect::<Result<Vec<_>, String>>()?;
+        let lines = selections
+            .into_iter()
+            .flat_map(|(path, data, edit)| self.data_edits.select(id, path, vec![edit], data).1)
             .collect();
         Ok((Vec::new(), lines))
     }

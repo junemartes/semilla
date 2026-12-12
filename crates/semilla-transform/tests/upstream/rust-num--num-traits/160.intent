@@ -7,5 +7,8 @@ step "Move the compiler and feature test matrix from Travis to GitHub Actions, c
     file "README.md" changed "[![Travis status](https://travis-ci.org/rust-num/num-traits.svg?branch=master)](https://travis-ci.org/rust-num/num-traits)\n" => "![build status](https://github.com/rust-num/num-traits/workflows/master/badge.svg)\n"
     file "bors.toml" changed "  \"continuous-integration/travis-ci/push\",\n" => "  \"Test (1.8.0)\",\n  \"Test (1.15.0)\",\n  \"Test (1.20.0)\",\n  \"Test (1.26.0)\",\n  \"Test (1.31.0)\",\n  \"Test (stable)\",\n  \"Test (beta)\",\n  \"Test (nightly)\",\n  \"Test (i586)\",\n  \"No Std\",\n  \"Format\",\n"
     file "ci/rustup.sh" changed "# Use rustup to locally run the same suite of tests as .travis.yml.\n# (You should first install/update 1.8.0, stable, beta, and nightly.)\n\nset -ex\n\nexport TRAVIS_RUST_VERSION\nfor TRAVIS_RUST_VERSION in 1.8.0 1.15.0 1.20.0 stable beta nightly; do\n    run=\"rustup run $TRAVIS_RUST_VERSION\"\n    $run $PWD/ci/test_full.sh\n" => "# Use rustup to locally run the same suite of tests as .github/workflows/\n# (You should first install/update all of the versions below.)\n\nset -ex\n\nci=$(dirname $0)\nfor version in 1.8.0 1.15.0 1.20.0 1.26.0 1.31.0 stable beta nightly; do\n    rustup run \"$version\" \"$ci/test_full.sh\"\n"
-    file "ci/test_full.sh" changed
+}
+
+step "Read the installed compiler version directly, require Rust 1.8, and test default and no-default builds. Exercise i128 from 1.26 and libm from 1.27 individually and together with and without std." {
+    file "ci/test_full.sh" changed hunks "-3 +3 -5 +5,2 -7,3 +8,32 -12,2 +42,2 -15,4 +45,4 -20,3 +50,3 -24,4 +54,6"
 }

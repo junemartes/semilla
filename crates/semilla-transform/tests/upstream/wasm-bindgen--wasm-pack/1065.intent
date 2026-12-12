@@ -1,3 +1,11 @@
-step "Cross-build the Linux ARM64 executable and include it among the release artifacts." {
-    file ".github/workflows/release.yml" changed
+step "Drive release builds by target triples. Add aarch64-unknown-linux-musl alongside x86_64 Linux, macOS and Windows, install Linux C cross-compilers and pass the matrix target to Cargo." {
+    file ".github/workflows/release.yml" changed hunks "-14 +14,2 -25 +25,0 -27 +27 -30 +30,4 -33 +36 -52,2 +55,2 -56 +59,4 -59 +65 -62,5 +68,2 -68,3 +71,2 -72,5 +74,3"
+}
+
+step "Stage each executable from the target-specific build directory, package it for its operating system and upload the artifact under its target triple." {
+    file ".github/workflows/release.yml" changed hunks "-81,3 +81 -85,2 +83,2 -88,3 +86,2 -92,2 +89,2 -96,3 +93,3 -100 +96,0 -102,6 +98,2 -112 +104"
+}
+
+step "Download both Linux architectures and each existing platform artifact, then attach the matching archive or installer to the GitHub release." {
+    file ".github/workflows/release.yml" changed hunks "-136,2 +128,7 -139 +136 -142 +139 -144 +141 -147 +144 -149 +146,11 -151 +158 -157 +164 -159 +166 -167 +174 -177 +184 -187 +194"
 }

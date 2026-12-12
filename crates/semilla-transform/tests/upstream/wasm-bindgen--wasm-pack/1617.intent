@@ -1,4 +1,12 @@
-step "Use npm trusted publishing in the release workflow and update the release checklist to reflect how publication is authorized." {
-    file ".github/workflows/release.yml" changed
-    file "RELEASE_CHECKLIST.md" changed
+step "Check the npm package version against the release tag before publishing any artifacts." {
+    file ".github/workflows/release.yml" changed hunks "-135,0 +136,12"
+}
+
+step "Use one approved job to publish the crate and finalize the GitHub release. Check crates.io before retrying publication, grant contents write access and disable checkout credential persistence." {
+    file ".github/workflows/release.yml" changed hunks "-289,2 +301,3 -292 +305 -296,0 +310 -302,0 +317,2 -306 +322,2 -308,0 +326,7 -310,7 +333,0"
+}
+
+step "Publish the npm package after the public binary release using Node 24, npm 11.6.2 and trusted publishing. Remove the manual npm publish step from the checklist." {
+    file ".github/workflows/release.yml" changed hunks "-319,0 +337,10"
+    file "RELEASE_CHECKLIST.md" changed hunks "-27,3 +27,2"
 }

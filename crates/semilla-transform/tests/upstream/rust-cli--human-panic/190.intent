@@ -1,5 +1,4 @@
 step "Include the CPU architecture and long OS version in panic reports using sysinfo, falling back to unknown when the version is unavailable." {
-    file "Cargo.lock" changed
     file "Cargo.toml" changed "os_info = \"3.6.0\"\nbacktrace = \"0.3.69\"\n" => "backtrace = \"0.3.69\"\nsysinfo = { version = \"0.34.2\", default-features = false, features = [\"system\"] }\n"
     file "src/report.rs" {
         in impl { Report } { in fn new { remove { let operating_system = os_info::get().to_string(); } } }
@@ -8,4 +7,8 @@ step "Include the CPU architecture and long OS version in panic reports using sy
             sysinfo::System::long_os_version().unwrap_or_else(|| "unknown".to_owned()); } } }
         in impl { Report } { in fn new { add { let operating_system = format!("{operating_system} [{cpu_arch}]"); } } }
     }
+}
+
+step "Replace os_info with sysinfo 0.34.2 in the panic-report dependency graph, recording its Windows support crates and updating affected windows-sys edges to 0.60.2." {
+    file "Cargo.lock" changed hunks "-142 +142 -199 +198,0 -201,0 +201 -235,6 +234,0 -261,0 +256,18 -283,11 +294,0 -301 +302 -353 +354 -449,0 +451,13 -460 +474 -575,0 +590,44 -581,0 +640,9"
 }

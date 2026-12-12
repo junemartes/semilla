@@ -1,5 +1,12 @@
 step "Retain the MIT license for slab, remove the Apache license text and update the README's licensing instructions." {
-    file "LICENSE-MIT" => "LICENSE" changed
+    file "LICENSE-MIT" => "LICENSE"
     remove file "LICENSE-APACHE"
-    file "README.md" changed
+}
+
+step "Identify MIT as the project license and state that intentionally submitted contributions use the same terms unless their author says otherwise." {
+    file "README.md" changed hunks "-40 +40 -42,3 +42 -46 +44,5"
+}
+
+step "Update the MIT license copyright year for Carl Lerche from 2017 to 2018." {
+    file "LICENSE" changed hunks "-1 +1"
 }

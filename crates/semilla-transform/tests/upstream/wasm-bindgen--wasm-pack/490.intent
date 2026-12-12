@@ -1,5 +1,11 @@
-step "Walk readers through the template's lib.rs and utils.rs and bring the Cargo.toml walkthrough in line with the template." {
-    file "docs/src/tutorial/template-deep-dive/cargo-toml.md" changed
-    file "docs/src/tutorial/template-deep-dive/src-lib-rs.md" changed
-    file "docs/src/tutorial/template-deep-dive/src-utils-rs.md" changed
+step "Update the template manifest walkthrough to build both cdylib and rlib for tests, enable the panic hook by default, and show wasm-bindgen and the optional wee_alloc allocator." {
+    file "docs/src/tutorial/template-deep-dive/cargo-toml.md" changed hunks "-6 +6 -8,3 +8,3 -18 +18 -35,0 +36,3 -55 +58 -58 +61 -62 +65 -64 +67 -68 +71 -71,0 +75 -82 +86,3 -85,4 +91,11 -90 +103,2"
+}
+
+step "Walk through imported and exported wasm_bindgen functions, crate imports, and the optional wee_alloc global allocator." {
+    file "docs/src/tutorial/template-deep-dive/src-lib-rs.md" changed hunks "-3 +3,125"
+}
+
+step "Explain set_panic_hook and how console_error_panic_hook helps diagnose panics in the browser." {
+    file "docs/src/tutorial/template-deep-dive/src-utils-rs.md" changed hunks "-3 +3,64"
 }

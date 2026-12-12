@@ -1,5 +1,4 @@
 step "Combine SIMD comparison masks before finding the matching byte when scanning for two or three needles in forward and reverse order." {
-    file "bench/Cargo.lock" changed
     file "src/x86/avx.rs" {
         in fn forward_pos2 { remove { let i1 = forward_pos(mask1); } }
         in fn forward_pos2 { remove { let i2 = forward_pos(mask2); } }
@@ -54,4 +53,8 @@ step "Combine SIMD comparison masks before finding the matching byte when scanni
     } } => { reverse_pos(mask1 | mask2) } }
         replace fn reverse_pos3
     }
+}
+
+step "Use local memchr 2.2.0 in the benchmark lockfile in place of its previous 2.1.3 workspace pin." {
+    file "bench/Cargo.lock" changed hunks "-174,4 +173,0 -186,0 +183,4 -193 +193"
 }

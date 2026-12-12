@@ -1,7 +1,4 @@
 step "Enable std by default and forward it to the numeric crates, drop the stale rustc_serialize import, and exercise each supported feature with std in CI." {
-file "Cargo.toml" changed
-file "README.md" changed
-file "ci/test_full.sh" changed
 file "src/lib.rs" {
   replace { #![doc(html_root_url = "https://docs.rs/num-bigint/0.1")] } => { #![doc(html_root_url = "https://docs.rs/num-bigint/0.2")]
 
@@ -11,4 +8,16 @@ file "src/lib.rs" {
   remove { #[cfg(feature = "rustc-serialize")]
 extern crate rustc_serialize; }
 }
+}
+
+step "Make std a default feature and forward it to num-integer and num-traits. Disable default features for optional rand and serde, explicitly request serde/std and keep serde_test as a development dependency." {
+    file "Cargo.toml" changed hunks "-38 +37,0 -42,0 +42 -46,0 +47,2 -48,2 +50,2 -55 +57 -56,0 +59"
+}
+
+step "Tell users disabling dependency defaults to enable the required std feature explicitly." {
+    file "README.md" changed hunks "-26,0 +27,5"
+}
+
+step "Build and test each supported feature and their combined set with std explicitly enabled, adding i128 only on the configured newer toolchains." {
+    file "ci/test_full.sh" changed hunks "-6,0 +7,5 -12,2 +17,2 -16,3 +21,3 -21,12 +26,3"
 }

@@ -1,6 +1,6 @@
-step "Label the typestate diagrams with Rust generic syntax matching the serializer types in the examples." {
-    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/complete.md" changed
-    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/property.md" changed
-    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/root.md" changed
-    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/struct.md" changed
+step "Render the root, struct, property and list state transitions with Rust generic type names in angle brackets, including nested Serializer<Property<Struct<S>>> and Serializer<List<S>> states." {
+    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/complete.md" changed hunks "-31,25 +31,25"
+    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/property.md" changed hunks "-30,14 +30,14 -45,2 +45,2 -48,3 +48,3"
+    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/root.md" changed hunks "-29,6 +29,6"
+    file "src/idiomatic/leveraging-the-type-system/typestate-pattern/typestate-generics/struct.md" changed hunks "-28,10 +28,10 -39,3 +39,3"
 }

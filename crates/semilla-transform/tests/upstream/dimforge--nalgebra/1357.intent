@@ -1,8 +1,14 @@
 step "Enable optional conversions to and from glam 0.25 using the existing conversion modules." {
-    file "CHANGELOG.md" changed
-    file "Cargo.toml" changed
     file "src/third_party/glam/mod.rs" {
         add mod v025
     }
     add file "src/third_party/glam/v025/mod.rs"
+}
+
+step "Add the convert-glam025 feature mapped to the optional glam 0.25 dependency under its glam025 alias." {
+    file "Cargo.toml" changed hunks "-50,0 +51 -105,0 +107"
+}
+
+step "Announce the glam 0.25 conversion feature in the changelog." {
+    file "CHANGELOG.md" changed hunks "-24,0 +25"
 }

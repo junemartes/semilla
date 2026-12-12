@@ -1,5 +1,4 @@
 step "Treat empty 2D and 3D boxes as identities for union, delegate rectangle union to its boxes and release 0.22.5." {
-    file "Cargo.toml" changed
     file "src/box2d.rs" {
         doc fn union
         in fn union { add { if other.is_empty() {
@@ -42,4 +41,8 @@ step "Remove array into_iter sum assertions whose meaning changes across Rust ed
         in fn test_sum { remove { assert_eq!(vecs.into_iter().sum::<Vector2DMm<_>>(), sum); } }
         in fn test_sum { remove { assert_eq!(vecs.into_iter().sum::<Vec3>(), sum); } }
     }
+}
+
+step "Set euclid's package version to 0.22.5 for the union change." {
+    file "Cargo.toml" changed key "package.version"
 }

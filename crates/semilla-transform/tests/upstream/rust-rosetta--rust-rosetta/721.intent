@@ -1,6 +1,9 @@
 step "Represent numbers in balanced ternary and exercise conversion and arithmetic." {
-    file "Cargo.lock" changed
-    file "Cargo.toml" changed
     add file "tasks/balanced-ternary/Cargo.toml"
     add file "tasks/balanced-ternary/src/main.rs"
+}
+
+step "Register the balanced-ternary workspace member, record its local 0.1.0 package in the lockfile, and credit Charles Koll in the workspace manifest." {
+    file "Cargo.lock" changed hunks "-382,0 +383,4"
+    file "Cargo.toml" changed hunks "-81 +81,2 -251,0 +253,3"
 }

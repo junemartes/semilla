@@ -1,7 +1,10 @@
 step "Watch build.rs by its relative name under path remapping and record the fix in release 0.3.2." {
-file "Cargo.toml" changed
-file "RELEASES.md" changed
 file "build.rs" {
   in fn main { replace { file!() } => { "build.rs" } }
 }
+}
+
+step "Publish 0.3.2 and identify the repeated rebuild under --remap-path-prefix as the fix in that release." {
+    file "Cargo.toml" changed key "package.version"
+    file "RELEASES.md" changed hunks "-0,0 +1,8"
 }

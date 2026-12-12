@@ -1,7 +1,10 @@
 step "Upgrade the generator to rand 0.9 and select a grammar alternative using its renamed random_range method." {
-    file "Cargo.lock" changed
     file "lalrpop/Cargo.toml" changed "rand = \"0.8\"\nrand_chacha = \"0.3.1\"\n" => "rand = \"0.9\"\nrand_chacha = \"0.9\"\n"
     file "lalrpop/src/generate.rs" {
         in impl { Generator<'_, '_> } { in fn nonterminal { replace { gen_range } => { random_range } } }
     }
+}
+
+step "Lock rand, rand_core and rand_chacha at 0.9.0, pick up getrandom 0.3.0 and its WASI dependencies, and distinguish the 0.7 and 0.8 zerocopy packages in the dependency graph." {
+    file "Cargo.lock" changed hunks "-173 +173 -175 +175 -179,0 +180 -432 +433 -461 +462 -463 +464 -465 +465,0 -467,0 +468 -472 +473 -474 +475 -482 +483 -484 +485 -486,0 +488 -649 +651 -651 +653,4 -751,0 +757,9 -759 +773,10 -771,0 +795,11"
 }

@@ -1,5 +1,15 @@
 step "Update the Bazel module graph for Bazel 9, import the Xcode rules from apple_support, and select Xcode and the macOS SDK at version 26.2 for CI." {
     file "MODULE.bazel" changed "bazel_dep(name = \"bazel_features\", version = \"1.32.0\")\nbazel_dep(name = \"bazel_skylib\", version = \"1.8.2\")\nbazel_dep(name = \"platforms\", version = \"1.0.0\")\nbazel_dep(name = \"rules_cc\", version = \"0.2.8\")\n" => "bazel_dep(name = \"apple_support\", version = \"2.1.0\")\nbazel_dep(name = \"bazel_features\", version = \"1.33.0\")\nbazel_dep(name = \"bazel_skylib\", version = \"1.8.2\")\nbazel_dep(name = \"platforms\", version = \"1.0.0\")\nbazel_dep(name = \"rules_cc\", version = \"0.2.14\")\n"
-    file "MODULE.bazel.lock" changed
-    file "tools/bazel/BUILD.bazel" changed
+}
+
+step "Upgrade the Bazel module lock format from 24 to 26 and refresh registry identities and checksums for the Apple, C++, Java, Python and other rules that Bazel resolves." {
+    file "MODULE.bazel.lock" changed hunks "-2 +2 -12,2 +12,9 -15 +22,3 -16,0 +26 -21,0 +32,2 -23,0 +36 -26 +39,2 -39,0 +54 -42,2 +57,2 -47 +61,0 -48,0 +63,3 -50 +67,2 -51,0 +70,2 -64 +83,0 -66,2 +85,2 -68,0 +88,3 -70 +92,2 -72 +95,3 -74,0 +100,3 -78 +105,0 -80,0 +108 -85,0 +114,6 -88 +121,0 -91 +123,0 -94,2 +125,0 -100 +129,0 -102,2 +131,5 -107,2 +138,0 -110,2 +140,2 -122,0 +153 -124,2 +155,2 -130,0 +162 -132,2 +164,5 -136,0 +172 -138,0 +175,5 -141 +181,0 -143,2 +183,5 -155 +198"
+}
+
+step "Record extension inputs in the updated lock format and add the Python configuration extension's generated repository information." {
+    file "MODULE.bazel.lock" changed hunks "-157,3 +200,3 -207,8 +250,199"
+}
+
+step "Load xcode_config and xcode_version from apple_support and select Xcode 26.2 with macOS SDK 26.2 as the default GitHub Actions configuration." {
+    file "tools/bazel/BUILD.bazel" changed hunks "-0,0 +1,2 -10,3 +12,3 -17,2 +19,2"
 }

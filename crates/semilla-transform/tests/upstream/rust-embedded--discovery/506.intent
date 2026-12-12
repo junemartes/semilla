@@ -1,5 +1,8 @@
 step "Extract the micro:bit LED roulette solution into a flashable Cargo example and include that source in the chapter." {
     file "microbit/src/05-led-roulette/Cargo.toml" changed "\n[features]\n" => "\n[dev-dependencies]\n# Sneak in dependencies for examples which clash with panic-hal when generating\n# docs with rustdoc.\nrtt-target = { version = \"0.3.1\", features = [\"cortex-m\"] }\npanic-rtt-target = { version = \"0.1.2\", features = [\"cortex-m\"] }\n\n[features]\n"
     add file "microbit/src/05-led-roulette/examples/my-solution.rs"
-    file "microbit/src/05-led-roulette/my-solution.md" changed
+}
+
+step "Replace the LED roulette code copied into the chapter with an include of the flashable solution source." {
+    file "microbit/src/05-led-roulette/my-solution.md" changed hunks "-9,44 +9"
 }

@@ -1,14 +1,11 @@
 step "Compress and decompress files with gzip and bzip2 in standalone examples and link the recipes from the compression guide." {
-    file "Cargo.toml" changed
     file "build.rs" {
         add { "./src/compression/bzip2/" }
     }
-    file "ci/dictionary.txt" changed
     add file "crates/compression/bzip2/Cargo.toml"
     add file "crates/compression/bzip2/src/bin/compress.rs"
     add file "crates/compression/bzip2/src/bin/decompress.rs"
     file "src/SUMMARY.md" changed "  - [Working with Tarballs](compression/tar.md)\n- [Concurrency](concurrency.md)\n" => "  - [Working with Tarballs](compression/tar.md)\n  - [Working with Gzip](compression/gzip.md)\n  - [Working with Bzip2](compression/bzip2.md)\n- [Concurrency](concurrency.md)\n"
-    file "src/compression.md" changed
     add file "src/compression/bzip2.md"
     add file "src/compression/bzip2/bzip2-compress.md"
     add file "src/compression/bzip2/bzip2-decompress.md"
@@ -16,4 +13,10 @@ step "Compress and decompress files with gzip and bzip2 in standalone examples a
     add file "src/compression/gzip/gzip-compress.md"
     add file "src/compression/gzip/gzip-decompress.md"
     file "src/links.md" changed "[byteorder]: https://docs.rs/byteorder/\n[cc-badge]: https://img.shields.io/crates/v/cc.svg?label=cc\n" => "[byteorder]: https://docs.rs/byteorder/\n[bzip2-badge]: https://img.shields.io/crates/v/bzip2.svg?label=bzip2\n[bzip2]: https://docs.rs/bzip2/\n[cc-badge]: https://img.shields.io/crates/v/cc.svg?label=cc\n"
+}
+
+step "Include compression example crates in the workspace, accept gzip and bzip in the spelling dictionary and link compression and decompression recipes for both formats." {
+    file "Cargo.toml" changed hunks "-2 +2"
+    file "ci/dictionary.txt" changed hunks "-62,0 +63 -151,0 +153"
+    file "src/compression.md" changed hunks "-7,0 +8,4 -11,0 +16,4"
 }

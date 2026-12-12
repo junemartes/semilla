@@ -1,5 +1,4 @@
 step "Wrap the default hash builder and its hasher in opaque types so callers can use them without taking a dependency on the backend's public type." {
-    file "Cargo.toml" changed
     add file "src/hasher.rs"
     file "src/lib.rs" {
         remove type DefaultHashBuilder
@@ -12,4 +11,12 @@ step "Wrap the default hash builder and its hasher in opaque types so callers ca
         add { pub use crate::hasher::DefaultHashBuilder; }
         add { pub use crate::hasher::DefaultHasher; }
     }
+}
+
+step "Bump hashbrown from 0.15.5 to 0.16.0 and document the public re-export of Equivalent." {
+    file "Cargo.toml" changed hunks "-3 +3 -32,0 +33"
+}
+
+step "Forward the nightly feature to foldhash when the optional dependency is enabled." {
+    file "Cargo.toml" changed hunks "-49 +50"
 }

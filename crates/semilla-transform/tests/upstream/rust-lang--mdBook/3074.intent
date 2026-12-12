@@ -1,5 +1,11 @@
-step "Wait for the observable sidebar and navigation states before asserting GUI results." {
-    file "tests/gui/heading-nav-collapsed.goml" changed
-    file "tests/gui/move-between-pages.goml" changed
-    file "tests/gui/sidebar-scroll.goml" changed
+step "Wait for the expanded heading classes to change after navigation and check the nested heading lists' display state." {
+    file "tests/gui/heading-nav-collapsed.goml" changed hunks "-11,0 +12,2 -17,3 +19,3 -23,3 +25,3 -29,3 +31,3 -32,0 +35 -36,8 +39,6 -51,8 +52,8"
+}
+
+step "Wait for the destination page title after opening a page and after keyboard navigation." {
+    file "tests/gui/move-between-pages.goml" changed hunks "-6 +6 -10 +10 -14 +14 -17 +17 -20 +20 -24 +24 -27 +27 -30 +30 -33 +33 -36 +36 -39 +39 -43 +43"
+}
+
+step "Wait for the active chapter and the sidebar scroll position before comparing positions across page transitions." {
+    file "tests/gui/sidebar-scroll.goml" changed hunks "-10 +10 -14 +14 -24 +24 -33 +33 -37,0 +38 -48 +49 -60 +61 -65 +66"
 }

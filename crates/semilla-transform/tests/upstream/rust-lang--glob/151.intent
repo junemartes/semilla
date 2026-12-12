@@ -1,4 +1,11 @@
 step "Compile the library on the minimum supported Rust version while running the test suite on newer compilers." {
-    file ".github/workflows/rust.yml" changed
     file "Cargo.toml" changed "\n[dev-dependencies]\n# FIXME: Replace it with `tempfile` once we bump up MSRV.\n" => "rust-version = \"1.23.0\"\n\n[dev-dependencies]\n# FIXME: This should be replaced by `tempfile`\n"
+}
+
+step "Run CI on Intel and Arm macOS, Windows 2025 and Ubuntu 24.04 using stable, nightly and the Rust 1.63 compiler required by the test dependencies. Keep a single Ubuntu beta job." {
+    file ".github/workflows/rust.yml" changed hunks "-1 +1 -10,2 +10,2 -16,4 +16,3 -21,5 +20,7 -32 +33,3"
+}
+
+step "Run tests with the selected default toolchain, build separately on Rust 1.23 and require both jobs to succeed before the aggregate status passes." {
+    file ".github/workflows/rust.yml" changed hunks "-34,2 +37,29"
 }

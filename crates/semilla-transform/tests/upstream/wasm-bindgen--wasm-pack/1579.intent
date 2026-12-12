@@ -1,11 +1,19 @@
-step "Install the platform-specific executable without relying on npm binary-install." {
-    file "npm/.gitignore" changed
-    file "npm/binary.js" changed
-    file "npm/install.js" changed
-    file "npm/package.json" changed
-    file "npm/run.js" changed
-    file "npm/yarn.lock" changed
+step "Ignore downloaded binaries and node_modules. Replace binary-install with a platform-aware release-asset downloader that follows redirects, extracts the matching tarball and reports installation failures." {
+    file "npm/.gitignore" changed hunks "-1 +1,2"
+    file "npm/binary.js" changed hunks "-1,2 +1,8 -3,0 +10,4 -5 +15 -13,13 +23 -26,0 +25,4 -31 +33 -34,6 +36,9 -42,3 +47,33 -47,3 +82,19"
+    file "npm/install.js" changed hunks "-4 +4,4"
 }
-step "Publish the npm wrapper from the release workflow." {
-    file ".github/workflows/release.yml" changed
+
+step "Install a missing executable on first run, invoke it with the original arguments, and propagate execution or startup failure from the npm launcher." {
+    file "npm/binary.js" changed hunks "-52,3 +103,14 -55,0 +118,2"
+    file "npm/run.js" changed hunks "-4 +4,4"
+}
+
+step "Whitelist the npm package files, credit the contributor group and require Node 16 or newer. Depend directly on tar and remove binary-install and its transitive dependencies from yarn.lock." {
+    file "npm/package.json" changed hunks "-5,0 +6,6 -25 +31 -31,2 +37,2 -34,3 +40,2"
+    file "npm/yarn.lock" changed hunks "-12,44 +11,0 -61,176 +16,0 -238,3 +18,3 -249,28 +29,4 -284,5 +39,0"
+}
+
+step "Publish the npm package after the upstream release, synchronize the version to the tag and request OIDC permission for provenance." {
+    file ".github/workflows/release.yml" changed hunks "-218,0 +219,32"
 }

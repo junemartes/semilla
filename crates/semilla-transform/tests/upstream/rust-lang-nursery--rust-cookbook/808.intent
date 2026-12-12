@@ -20,5 +20,8 @@ step "Show how to load configuration with config, figment and confy and run the 
     add file "src/configuration/figment.md"
     add file "src/configuration/reload.md"
     file "src/intro.md" changed "{{#include concurrency.md}}\n\n" => "{{#include concurrency.md}}\n\n{{#include configuration.md}}\n\n"
-    file "src/links.md" changed
+}
+
+step "Add crate documentation links and badges for config, confy and figment so the configuration recipes can reference each library." {
+    file "src/links.md" changed hunks "-78,0 +79,4 -88,0 +93,2"
 }

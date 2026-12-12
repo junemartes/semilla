@@ -1,8 +1,18 @@
 step "Document type inference from defaults and test how set and frozenset defaults behave in option parsing and help output." {
     file "CHANGES.md" changed "  exits with the intended code; only the message may be lost. {issue}`3802`\n\n" => "  exits with the intended code; only the message may be lost. {issue}`3802`\n- Document which types are inferred from `default`, and what an unrecognized\n  `type` callable does to a command-line value. {issue}`3036` {pr}`3808`\n\n"
     file "docs/arguments.md" changed "If no type is provided, the type of the default value is used. If no\ndefault value is provided, the type is assumed to be {data}`STRING`.\n" => "If no type is provided, the type of the default value is used if it is\nrecognized, otherwise {data}`STRING` is used. If no default value is\nprovided, the type is assumed to be {data}`STRING`. See\n{ref}`type-inference` for the types that are recognized.\n"
-    file "docs/parameter-types.md" changed
     file "tests/test_defaults.py" changed "        ({\"key\": False}, \"key\", False),\n    ],\n" => "        ({\"key\": False}, \"key\", False),\n        # Falsy containers are returned as-is too.\n        ({\"key\": set()}, \"key\", set()),\n        ({\"key\": frozenset()}, \"key\", frozenset()),\n        ({\"key\": {}}, \"key\", {}),\n    ],\n"
-    file "tests/test_options.py" changed
-    file "tests/test_types.py" changed
+}
+
+step "Document and test that empty sequences and set or dictionary defaults infer STRING. A nonempty sequence uses its first item, and a nested tuple can infer a composite type such as (INT, STRING)." {
+    file "docs/parameter-types.md" changed hunks "-155,0 +156,52"
+    file "tests/test_types.py" changed hunks "-0,0 +1 -7,0 +9 -12,0 +15,2 -332,0 +337,102"
+}
+
+step "Check that a frozenset-valued option splits an environment string into characters and that help prints container defaults through str(). Set and dict flag values infer UNPROCESSED, while container defaults infer STRING." {
+    file "tests/test_options.py" changed hunks "-432,0 +433,17 -596,0 +614,19 -615,0 +652,23 -1427,0 +1487,4"
+}
+
+step "Parameterize the explicit-container flag test over set, frozenset and dict. Assert the populated default without the flag and the empty container when the flag is supplied." {
+    file "tests/test_options.py" changed hunks "-2539,2 +2602,19 -2550,3 +2630,3 -2558 +2638 -2562 +2642"
 }

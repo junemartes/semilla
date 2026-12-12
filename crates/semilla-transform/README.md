@@ -344,9 +344,38 @@ The relations between two places:
   false. The neighbors of an added node compare by tokens. A site of an `add` inside a new
   item is no site; with an anchor, the site is in the new twin of the anchor's item.
 
+### Changes inside UTF-8 data files
+
+Give each independent effect a step. For a TOML value, select the key with `file "Cargo.toml" changed key "package.edition"`. A literal replacement selects one unique occurrence in the old file. A bulk replacement selects one such occurrence in **each** matching old file. A separate edit can change another part of the same file.
+
+```text
+step "Switch all examples to the new command." {
+    files under "examples" ending ".txt" changed "old-command" => "new-command"
+}
+step "Give the slow example a longer timeout." {
+    file "examples/slow.txt" changed "timeout=5" => "timeout=30"
+}
+```
+
+For edits without a suitable key or literal, copy the range pairs from `git diff -U0` on the two revisions. In this example the first step replaces line 4 on both sides. The second inserts two lines after old line 9.
+
+```text
+step "Run the checks for pull requests as well as pushes." {
+    file "ci.yml" changed hunks "-4 +4"
+}
+step "Install the pinned compiler before running the tests." {
+    file "ci.yml" changed hunks "-9,0 +10,2"
+}
+```
+
+Each pair gives the old range with `-` and the new range with `+`. The count defaults to one. A zero count marks the gap after the specified line, with zero denoting the start of the file. One statement can own several pairs. Split a Git hunk around retained lines. Adjacent ranges cannot delete and reinsert an unchanged line to claim it as an edit.
+
+The checker collects the selections for each file before comparing the revisions. Selections may appear in any order. They must be disjoint, and the bytes between them must stay equal. A hunk selects complete lines, so use keys or literals for independent edits on one line. The review marks the parts of a shared line under their respective statements. A permission change does not own any text. For a rename, record the path change separately and name the destination in the individual content statements. A bulk selector matches the original paths and follows the moves.
+
+The upstream catalog check rejects bare `file "path" changed` and `file "old" => "new" changed`. Put hunks inside a step with an explanation. The general checker still accepts the two whole-file forms for older intents. The catalog check reads the intent alone. Replay checks the bytes and line placement against both trees. Review the prose against the resulting changes.
+
 Not built:
 
-- For a non-Rust file, `file "Cargo.toml" changed` names the whole change. The form `file "Cargo.toml" changed "old" => "new"` checks that one unique literal substitution reproduces the complete new contents. For one TOML value, `file "Cargo.toml" changed key "package.edition"` names its dotted path and checks the surrounding bytes.
 - A copy of a new item (`copy` reads an old item).
 - A rule "the more specific statement wins": `except` names the scopes instead, so the order
   of the statements still has no effect.

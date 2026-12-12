@@ -6,8 +6,12 @@ step "Drain one ordered collection into another, updating duplicate map values i
         in impl { IndexSet<T, S> } { add fn append }
     }
 }
-step "Release the append methods in 2.4.0 and document the separate ordermap wrapper." {
-    file "Cargo.toml" changed
-    file "README.md" changed
-    file "RELEASES.md" changed
+
+step "Release indexmap 2.4.0 and document that append drains the source while retaining its capacity for reuse." {
+    file "Cargo.toml" changed key "package.version"
+    file "RELEASES.md" changed hunks "-2,0 +3,5"
+}
+
+step "Direct readers who need stronger ordering guarantees to the ordermap wrapper crate." {
+    file "README.md" changed hunks "-16,0 +17,2"
 }
