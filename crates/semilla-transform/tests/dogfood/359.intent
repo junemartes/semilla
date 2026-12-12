@@ -759,6 +759,12 @@ step "Check the same distinction for functions and methods with matching names. 
     }
 }
 
+step "Register both ways the reviewer recognizes release notes, by file name and by a path component for individual fragments. These lists guide the wording of a step and leave replay unchanged." {
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-transform/src/notetexts.rs` | `fn release_file \"changelog\"` | tool | Semilla recognizes these file names when advising how to describe a step that only changes release notes. The names have no effect on replay. |\n| `crates/semilla-transform/src/notetexts.rs` | `fn release_file \"changelog.d\"` | tool | Semilla also recognizes release note fragments by these path components, even when the file name is a ticket number. The same advisory applies. |\n" after "`, `SIMILAR`) |\n"
+    }
+}
+
 step "Keep the reviewed intent with PR 359. Replay compares the merged tree with its first parent and checks each statement." {
     add file "crates/semilla-transform/tests/dogfood/359.intent"
 }
