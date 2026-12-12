@@ -4,7 +4,7 @@ step "Register PR 358 with its merged tree and first parent so the exact data ed
     }
 }
 
-step "Check a single proposed intent or every entry in a list. Reject missing statements, blank step explanations and unverified changes to existing text files before accepting a PR or catalog entry." {
+step "Check a single proposed intent or every entry in a list. Reject missing statements, blank step explanations and unchecked changes to existing text files before accepting a PR or catalog entry. Print quality notes for the reviewer." {
     file "scripts/dogfood-review.sh" changed {
         insert "\"$bin\" check-intents \"$scratch/change.intent\"\n" after "ike-transform\"}\n"
         insert "\"$bin\" notes \"$scratch/trees/tree-v2/$old\" \"$scratch/trees/tree-v2/$new\" \"$scratch/change.intent\"\n" before "if (( $# == 4 ))"
@@ -22,13 +22,13 @@ step "Check a single proposed intent or every entry in a list. Reject missing st
         text "in the upstream corpus" => "submitted for review"
         in fn check_file_explanations {
             move { std::fs::read_to_string(&path).map_err(…).and_then(…).map_err(…) } => { } to fn check_intent in impl { SetList } {
-                replace { std::fs::read_to_string(&path) } => { std::fs::read_to_string(path) }
+                replace { &path } => { path }
             }
             replace { { let path = $p; $x } } => { Self::check_intent(&$p) }
         }
         in fn check {
             move { entries.iter().try_for_each(…) } => { Self::entries(entries, explained)?; let mut statements = Vec::new(); Entry::stmts(entries, &mut statements); if statements.is_empty() { return Err("include a statement under a step that explains it".into()); } Ok(()) } to fn entries in impl { Admission } {
-                replace { Entry::Step { text, body, .. } => Self::check(body, !text.trim().is_empty()), } => { Entry::Step { text, body, line } => { if text.trim().is_empty() { return Err(format!("intent line {line}: place each statement under a step that explains it")); } Self::check(body, true) } }
+                replace { Entry::Step { $..fields, .. } => $check(body, !$blank), } => { Entry::Step { $..fields, line } => { if $blank { return Err(format!("intent line {line}: place each statement under a step that explains it")); } $check(body, true) } }
                 rewrite { Self::check($x, explained) } => { Self::entries($x, explained) }
             }
         }
@@ -85,7 +85,7 @@ step "Check that a nonempty text move leaves its source and appears exactly once
     }
 }
 
-step "Print source and destination lines for a checked move. Flag possible transfers between files, unchecked text edits, large file additions and steps that describe an announcement as implementation." {
+step "Print source and destination lines for a checked move. Flag possible transfers when a substantial three-line block disappears from one file and appears in another. Also flag unchecked text edits and brief explanations of large whole-file changes. Ask authors to distinguish release notes from implementation." {
     add file "crates/semilla-transform/src/notetransfer.rs"
     file "crates/semilla-transform/src/datalines.rs" {
         add { use crate::intent::{Literal, Op, Stmt}; }
@@ -115,7 +115,7 @@ step "Print source and destination lines for a checked move. Flag possible trans
 
 step "Keep a rewritten parent linked to its own move when an inner extraction sends a child elsewhere. Include macro definitions in the strict check for code added under another file." {
     file "crates/semilla-transform/src/named.rs" {
-        replace { use crate::trace::Prov; } => { use crate::trace::{Carry, Prov}; }
+        replace { use $..module::Prov; } => { use $..module::{Carry, Prov}; }
         doc fn image_of
         in fn image_of {
             remove { pub(crate) }
@@ -130,7 +130,7 @@ step "Keep a rewritten parent linked to its own move when an inner extraction se
     file "crates/semilla-transform/src/pairs.rs" {
         in fn moved_whole {
             move { let whole = …; self.map.edits.get(file).is_some_and(…) } => { self.hole_holds(file, *o, |stmt| movers.contains(&stmt)) } to fn hole_holds in impl { Pairs } {
-                replace { let whole = |(_, _, stmt, holes): &crate::trace::Range| movers.contains(stmt) && $test; self.map.edits.get(file).is_some_and(|edits| edits.iter().any(whole)) } => { self.map.edits.get(file).is_some_and(|edits| { edits.iter().any(|(_, _, stmt, holes)| selected(*stmt) && $test) }) }
+                replace { let whole = |$pattern: &crate::trace::Range| movers.contains(stmt) && $test; $map.is_some_and(|edits| $iter.any(whole)) } => { $map.is_some_and(|edits| { $iter.any(|$pattern| selected(*stmt) && $test) }) }
                 add { let el = &self.old_els[file].list[o]; } before { let whole … }
             }
         }
@@ -143,7 +143,7 @@ step "Keep a rewritten parent linked to its own move when an inner extraction se
     file "crates/semilla-transform/src/tests_part47c.rs" { add fn strict_replay_flags_an_edited_macro_hidden_in_a_new_file }
 }
 
-step "Trace extractions and moved logic in the six historical Semilla reviews so the new owners retain their source statements." {
+step "Trace the source of the inventory, macro expansion, set runner, converter, verification passes and literal selection in six historical Semilla reviews. Keep their extractions attached to the original statements." {
     file "crates/semilla-transform/tests/dogfood/167.intent" changed {
         replace "The binary spike-transform uses only the public interface Mapping and Verdict" => "Route the binary through Mapping and Verdict. Move inventory construction into Mapping and return its text and count together so the CLI can print the report and set its exit status"
         replace "replac" => "mov" before "e { let (text, c"
@@ -287,7 +287,7 @@ step "Distinguish changelog announcements and the Cargo age proposal from code c
     }
 }
 
-step "Compute signed Rust decisions and exits for the statements that change them. Filter by one-based step position only after full replay, preserving shared marks, statement numbers and the requested fold." {
+step "Compute signed Rust decisions and exits for the statements that change them. Accept --flow and --step together or separately. Filter by one-based step position only after full replay. Preserve shared marks, statement numbers and the requested fold. Reject missing steps, invalid flags and conflicting folds." {
     add file "crates/semilla-transform/src/control.rs"
     add file "crates/semilla-transform/src/reviewselect.rs"
     add file "crates/semilla-transform/src/tests_control.rs"
@@ -307,20 +307,20 @@ step "Compute signed Rust decisions and exits for the statements that change the
             }
             replace { fold: ViewFold } => { review: semilla_transform::ReviewOptions } }
         in fn parse {
-            replace { [name, flag, old, new, intent] if name == "review" && matches!(flag.as_str(), "--full" | "--folded") => Ok(Command { fold: if flag == "--full" { ViewFold::Carried } else { ViewFold::Large }, ..$ctor }), } => { [name, options @ .., old, new, intent] if name == "review" => { let mut command = $ctor; command.review_options(options)?; Ok(command) } }
+            replace { [name, flag, $..paths] if $review && matches!(flag.as_str(), "--full" | "--folded") => Ok(Command { fold: if flag == "--full" { ViewFold::Carried } else { ViewFold::Large }, ..$ctor }), } => { [name, options @ .., $..paths] if $review => { let mut command = $ctor; command.review_options(options)?; Ok(command) } }
         }
         add fn review_options
         add { fn review_option … { match flag { … "--full" | "--folded" if … => { self.review.fold = $branch; } … } Ok(()) } } {
             in fn parse { move { if flag == "--full" { ViewFold::Carried } else { ViewFold::Large } } to $branch }
         }
-        in fn new { replace { fold: ViewFold::default() } => { review: semilla_transform::ReviewOptions::default() } }
+        in fn new { replace { fold: ViewFold::$default() } => { review: semilla_transform::ReviewOptions::$default() } }
         in fn run { add { "review" if self.review.flow || self.review.step.is_some() => { … } } }
         in fn after_check { rewrite { self.fold } => { self.review.fold } }
         add mod tests_review_flags
     }
 }
 
-step "Build complete graphs of changed Rust methods, closures and async blocks. Pair carried operations and moved bodies, including rewritten signatures. Keep lexical parents and each revision's exact successors for tests and interactive review." {
+step "Share graph types from semilla-core and build complete source graphs of changed Rust methods, closures and async blocks. Pair carried operations and moved bodies, including rewritten signatures. Keep lexical parents and each revision's exact successors for tests and interactive review." {
     file "Cargo.lock" changed {
         insert " \"semilla-core\",\n" before " \"semilla-syntax\",\n \"toml_"
     }
@@ -385,7 +385,7 @@ step "Run semilla intent review against two directories without opening a sessio
         }
         in fn run {
             comment "The guide of the tree intent file needs no repository" => ""
-            replace { if let Command::Intent { action: IntentAction::Doc } = &cli.command { print!("{}", semilla_transform::GUIDE); return Ok(ExitCode::SUCCESS); } } => { if let Command::Intent { action } = &cli.command { return action.run(); } }
+            replace { if let $kind { action: IntentAction::Doc } = $input { print!("{}", semilla_transform::GUIDE); return Ok(ExitCode::SUCCESS); } } => { if let $kind { action } = $input { return action.run(); } }
         }
     }
     file "crates/semilla/src/intent_review.rs" {
@@ -427,7 +427,7 @@ step "Expose method graphs, file ownership, statement summaries and step numbers
     }
 }
 
-step "Group the graph by intent step and statement across files. Keep file search and the lazy project browser. Nest statements, zoom to changes and show one branch for matching outcomes with linear edits. Preserve distinct jumps and exact Before and After views." {
+step "Group by step and statement across files and dim other edits. Search by method, file or statement. Keep the file browser and cache unchanged graphs on first expansion. Link each graph to its source diff, including shared lines. Nest statements, zoom to changes and draw one branch for matching outcomes with linear edits. Preserve jumps and both revision views. Verify offline assets and let controls wrap on narrow screens." {
     file "crates/semilla-ui/assets/app.js" changed {
         insert "    intentStep: '',\n    intentMode: 'diff',\n    intentGroup: 'statements',\n" before "    openGroups: "
         insert ", cs.method_graphs, cs.projects" after " cs.review_notes"
@@ -498,6 +498,6 @@ step "Document transfer checks and the scope of source control flow. Show how to
     }
 }
 
-step "Keep the reviewed intent with PR 359 so the merged trees can be replayed." {
+step "Keep the reviewed intent with PR 359. Replay compares the merged tree with its first parent and checks each statement." {
     add file "crates/semilla-transform/tests/dogfood/359.intent"
 }
