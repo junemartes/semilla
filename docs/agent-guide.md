@@ -9,6 +9,8 @@ For a pull request to Semilla itself, write its numbered intent after the implem
 Read the rendered review, revise the intent, and register it against the merged trees.
 Follow the [PR dogfood workflow](../crates/semilla-transform/tests/dogfood/README.md#review-each-pull-request-and-keep-its-final-intent).
 
+Give each step an observable effect. State when it happens, what changes, and relevant failure cases. Keep an announcement separate from the implementation. For a refactor, follow removed code to its new owner and name what stays the same. Check the quality notes for possible moves and for edits hidden by whole files. The [writer guide](../crates/semilla-transform/GUIDE.md) shows how to record the exact transfers.
+
 ## The loop
 
 ```sh

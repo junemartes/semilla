@@ -233,9 +233,36 @@ impl Changes<'_> {
 pub(crate) struct DataEdits {
     pending: BTreeMap<String, Vec<Claim>>,
     pub(crate) checked: crate::datalines::FileLines,
+    /// An added file owns its contents. A move can name the origin of each byte once.
+    incoming: BTreeMap<String, Vec<(Range<usize>, usize)>>,
 }
 
 impl DataEdits {
+    pub(crate) fn incoming(&mut self, id: usize, path: &str, range: Range<usize>) {
+        self.incoming.entry(path.to_owned()).or_default().push((range, id));
+    }
+
+    /// Reject both claimants of a byte, including when a long range spans several
+    /// shorter ones. An earlier range can still overlap the next one only if the
+    /// one with the furthest end does too.
+    fn overlaps(&mut self) -> BTreeMap<usize, String> {
+        let mut errors = BTreeMap::new();
+        self.incoming.iter_mut().for_each(|(path, claims)| {
+            claims.sort_by_key(|(range, _)| range.start);
+            claims.iter().fold(None, |furthest, (range, id)| {
+                if let Some((end, other)) = furthest
+                    && range.start < end
+                {
+                    let message = format!("overlapping moves to {path}");
+                    errors.insert(other, message.clone());
+                    errors.insert(*id, message);
+                }
+                furthest.max(Some((range.end, *id)))
+            });
+        });
+        errors
+    }
+
     pub(crate) fn select(&mut self, id: usize, path: &str, selections: Vec<Selection>, data: &(String, String)) -> Done {
         let claims = self.pending.entry(path.to_owned()).or_default();
         let sites = selections
@@ -258,7 +285,13 @@ impl Eval<'_> {
         for (path, claims) in std::mem::take(&mut self.data_edits.pending) {
             self.apply_data_file(path, claims);
         }
-        // A bulk statement that fails in one file cannot write any other file.
+        let mut overlaps = self.data_edits.overlaps();
+        self.results.iter_mut().for_each(|result| {
+            if let Some(error) = overlaps.remove(&result.id) {
+                result.outcome = Outcome::Fail(error);
+            }
+        });
+        // A bulk edit or move that fails in one file cannot write any other file.
         let failed: BTreeSet<_> = self
             .results
             .iter()
@@ -307,7 +340,10 @@ impl Trees {
             .into_iter()
             .flat_map(|stmt| match &stmt.op {
                 Op::BulkText { selector, .. } => selector.destinations(old.texts.keys(), &self.renames),
-                Op::FileText { path, .. } | Op::TomlKey { path, .. } => vec![path.clone()],
+                Op::FileText { path, edits } => std::iter::once(path.clone())
+                    .chain(edits.iter().filter_map(|edit| edit.destination().map(str::to_owned)))
+                    .collect(),
+                Op::TomlKey { path, .. } => vec![path.clone()],
                 _ => Vec::new(),
             })
             .collect::<BTreeSet<_>>()
@@ -317,7 +353,8 @@ impl Trees {
                 if old.non_utf8.contains(from) || new.non_utf8.contains(&path) {
                     return None;
                 }
-                Some((path.clone(), (old.texts.get(from)?.clone(), new.texts.get(&path)?.clone())))
+                let before = old.texts.get(from).cloned().unwrap_or_default();
+                Some((path.clone(), (before, new.texts.get(&path)?.clone())))
             })
             .collect();
     }

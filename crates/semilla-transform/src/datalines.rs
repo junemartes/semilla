@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::intent::{Literal, Op, Stmt};
 use crate::review::View;
 use crate::viewlines::{Line, Spot};
 
@@ -12,14 +13,14 @@ pub(crate) type FileLines = BTreeMap<String, DataLines>;
 
 impl View<'_> {
     /// Partial reviews have only the selections that passed replay.
-    pub(crate) fn data_lines(&mut self, id: usize, indent: usize) {
+    pub(crate) fn data_lines(&mut self, stmt: &Stmt, indent: usize) {
         for (path, lines) in &self.review.pairs.data_lines {
-            self.selected_lines(id, path, lines, indent);
+            self.selected_lines(stmt, path, lines, indent);
         }
     }
 
-    fn selected_lines(&mut self, id: usize, path: &str, lines: &DataLines, indent: usize) {
-        let selected = lines.iter().filter(|(_, _, parts)| parts.iter().any(|part| part.2 == id));
+    fn selected_lines(&mut self, stmt: &Stmt, path: &str, lines: &DataLines, indent: usize) {
+        let selected = lines.iter().filter(|(_, _, parts)| parts.iter().any(|part| part.2 == stmt.id));
         let mut selected = selected.peekable();
         if selected.peek().is_none() {
             return;
@@ -28,12 +29,22 @@ impl View<'_> {
         self.files.insert(from.to_owned());
         let old: Vec<_> = self.review.old.texts[from].split_inclusive('\n').collect();
         let new: Vec<_> = self.review.new.texts[path].split_inclusive('\n').collect();
-        let lines = selected
-            .flat_map(|(before, index, _)| {
-                let (sign, file, raw) = if *before { ('-', from, old[*index]) } else { ('+', path, new[*index]) };
-                DataView::review_lines(*index, sign, file, raw)
-            })
-            .collect::<Vec<_>>();
+        let mut lines = Vec::new();
+        if let Op::FileText { path: source, edits } = &stmt.op
+            && source == path
+        {
+            lines.extend(edits.iter().filter_map(|edit| {
+                let to = edit.destination()?;
+                let line = |text: &str| Literal::unique(text, &edit.from).map(|pos| text[..pos].split('\n').count());
+                let a = line(&self.review.old.texts[from])?;
+                let b = line(&self.review.new.texts[to])?;
+                Some(Line::Note(format!("moved from {from}:{a} to {to}:{b}")))
+            }));
+        }
+        lines.extend(selected.flat_map(|(before, index, _)| {
+            let (sign, file, raw) = if *before { ('-', from, old[*index]) } else { ('+', path, new[*index]) };
+            DataView::review_lines(*index, sign, file, raw)
+        }));
         self.write_data(path, &lines, indent);
     }
 }

@@ -266,6 +266,7 @@ mod noteruns;
 mod notes;
 mod notesteps;
 mod notetexts;
+mod notetransfer;
 #[cfg(test)]
 mod tests_part39;
 #[cfg(test)]

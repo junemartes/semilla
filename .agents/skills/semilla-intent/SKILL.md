@@ -11,6 +11,8 @@ Run session commands from the Rust project's Git worktree. Read `semilla intent 
 
 ## Turn the diff into statements
 
+Read across files before classifying a deletion. Trace moved APIs, macros, tests and expressions to the new owner. Use a Rust move with inner edits or, for unchanged data, `file "a.py" changed { move "text" to "b.py" }`. Also name a new destination with `add file`. Check the review for possible transfers and for large files whose API, defaults or failure cases need explanation. Separate an announcement from its implementation. Verify changed test expectations, side effects and links in the new tree.
+
 Group edits by why they belong together. Give each `step` a sentence a reviewer can check against the code. For a behavior change, name the affected input and outcome. For example, if the capacity check changes from `used > limit` to `used >= limit`, and the branch rejects an item, use this intent.
 
 ```text
@@ -42,6 +44,8 @@ Use `spike-transform` to check two source directories without building the targe
 spike-transform check --deny-warnings "$OLD" "$NEW" "$INTENT"
 spike-transform review --full "$OLD" "$NEW" "$INTENT"
 ```
+
+For a new intent, run `spike-transform check-intents "$INTENT"` with a `.intent` path to catch missing steps and unexplained file changes before replay.
 
 To list gaps, run `spike-transform inventory "$OLD" "$NEW" "$INTENT"`. Omit the intent argument for an initial inventory. Exit status 1 with listed entries means there are changes left to map.
 

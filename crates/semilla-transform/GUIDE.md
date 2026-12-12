@@ -14,9 +14,12 @@ The commands above check the mapping without compiling the target project. `semi
 uses this library and also builds and compares the compiled code.
 
 ```sh
+spike-transform check-intents FILE.intent
 spike-transform check --deny-warnings OLD_DIR NEW_DIR FILE
 spike-transform refine --trials 40 OLD_DIR NEW_DIR FILE OUT
 ```
+
+Run `check-intents` on a proposed `.intent` file or a list of registered intents. It requires statements under explained steps and checked changes to existing files. Run the tree check too. Only the tree check can verify the edits against both revisions.
 
 `check` can prove a finer form for a `COARSE` answer. It does not try the hole converter or
 the better forms of quality notes and similarity warnings. `refine` tries finer forms,
@@ -25,6 +28,12 @@ OUT, or to FILE when OUT is omitted. Its default bound is 40 applies of the inte
 the whole run, not 40 seconds or 40 rounds. A started check finishes even at the bound.
 The final line counts forms written and candidates not tried. Run it again to continue,
 then read the intent and its review. A rejected candidate can be tried again on a later run.
+
+## Explain each effect
+
+Write a step for each independently reviewable effect. State the affected input, the condition and the observed result. Include relevant defaults, limits, failure cases and side effects. Name the APIs and tests introduced by a large file. For a refactor, say what stays the same and where the code goes. Describe a release note as an announcement and put implementation claims with the statements that implement them.
+
+Trace deletions across files, including inside newly added files. Use a Rust move with inner edits for a relocated definition or expression. Use a copy when the original remains. Check the rendered review against both trees, including unexpected behavior, test assertions and link targets. A passing replay checks the transformations. A reviewer still needs to verify the prose.
 
 ## Write only what changes
 
@@ -102,6 +111,8 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 ```
 
 For a literal file change, give the old and new text in an existing UTF-8 data file. For a rename, name the destination path and match the original text. Give a unique replacement directly, or put related edits inside `changed { … }`. Use `replace "old" => "new"`, `delete "old"` and `insert "new"`. Coordinates are invalid.
+
+Inside `file "a.py" changed { … }`, use `move "TABLE = [1, 2]\n" to "b.py"` for a block that leaves one file and appears unchanged in another. It must be unique at both ends. The move inserts the block in an existing destination. For a new destination also write `add file "b.py"`. Explain any new or rewritten parts separately.
 
 For an insertion, append `before "right"`, `after "left"`, `at start` or `at end`. The insertion touches the anchor directly. For a replacement or deletion the same forms can distinguish repeated text. The anchor and old text together must occur once, or the old text must touch the specified file boundary. Anchors use the old file and can overlap other edits. Preserve the exact whitespace and line endings in the operands.
 

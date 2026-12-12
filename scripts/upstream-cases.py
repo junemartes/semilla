@@ -136,6 +136,7 @@ def main():
             parser.error(f"unknown PR {args.only}")
         rows = {args.only: rows[args.only]}
     args.bin = args.bin or os.environ.get("SEMILLA_TRANSFORM_BIN", ROOT / "target/release/spike-transform")
+    subprocess.run([args.bin, "check-intents", MANIFEST], check=True)
     prepare(rows, args.offline)
 
     def check(key):

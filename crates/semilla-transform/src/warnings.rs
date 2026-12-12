@@ -28,13 +28,15 @@ use crate::similar::Similar;
 use crate::stmttokens::StmtTokens;
 
 /// The kinds of whole items that get a warning; a whole file gets one too.
-pub(crate) const SCOPE_KINDS: [SyntaxKind; 6] = [
+pub(crate) const SCOPE_KINDS: [SyntaxKind; 8] = [
     SyntaxKind::FN,
     SyntaxKind::STRUCT,
     SyntaxKind::ENUM,
     SyntaxKind::TRAIT,
     SyntaxKind::IMPL,
     SyntaxKind::UNION,
+    SyntaxKind::MACRO_RULES,
+    SyntaxKind::MACRO_DEF,
 ];
 
 /// The state of a warning.

@@ -264,6 +264,8 @@ impl<'a> Notes<'a> {
             self.one_shape(),
             self.step_texts(),
             self.data_notes(trees),
+            self.transfer_notes(trees),
+            self.scope_notes(trees),
             self.no_renames(),
         ]
         .into_iter()

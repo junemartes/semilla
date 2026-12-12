@@ -46,3 +46,10 @@ fn a_quoted_or_commented_statement_is_data() {
     "#;
     assert_eq!(Admission::check(&Parser::parse(text), false), Ok(()));
 }
+
+#[test]
+fn a_review_needs_statements_even_under_nested_scopes() {
+    for text in ["", "// empty", r#"step "Publish." {}"#, r#"step "Publish." { file "a.rs" {} }"#] {
+        assert!(Admission::check(&Parser::parse(text), false).is_err(), "{text}");
+    }
+}

@@ -41,12 +41,15 @@ TARGET  := KIND NAME | "impl" "{" HEADER "}"      KIND := fn struct enum union t
 SCOPED  := TARGET ("in" (TARGET | "file" STRING))*   (an `in TARGET {` on a later line than the name of `remove`, `replace`, `doc`, a copy, or an extract starts an entry)
 stmt    := "add" TARGET | "add" CODE place? inner? | "add" "comment" STRING place | "add" "file" STRING ("{" entry* "}")?
          | "remove" SCOPED | "remove" CODE | "remove" "file" STRING
-         | "file" STRING "changed" (STRING "=>" STRING | "key" STRING)?
+         | "file" STRING "changed" (STRING "=>" STRING | "key" STRING | "{" edit+ "}")?
          | "replace" SCOPED | "replace" CODE "=>" CODE conditions? inner? | "rewrite" CODE "=>" CODE conditions? except? inner?
          | "move" CODE "to" ("file" STRING)? place inner? | "copy" SCOPED "to" NAME ("in" TARGET)* inner?
          | "move" (CODE | SCOPED) "to" SCOPED inner? | "move" CODE "to" "$" NAME inner? | "move" CODE "=>" CODE "to" SCOPED place? inner?
          | "inline" SCOPED "into" CODE inner? | "inline" "let" NAME | "doc" SCOPED | "wrap" CODE "=>" CODE inner?
          | "rename" NAME "=>" NAME | "comment" STRING "=>" STRING | "text" STRING "=>" STRING
+edit    := ("replace" STRING "=>" STRING | "delete" STRING) anchor? | "insert" STRING anchor | "move" STRING "to" STRING
+anchor  := ("before" | "after") STRING | "at" ("start" | "end")
+
 conditions := "where" condition ("and" condition)*
 condition := "$" NAME (("==" | "!=") CODE | ("in" | "not in") "{" VALUE ("," VALUE)* "}")
 except  := "except" "in" TARGET ("," "in" TARGET)*
@@ -374,9 +377,24 @@ step "Use stable Rust for the compiler check and remove the separate download st
 
 A replacement or deletion must select one occurrence of the old text, including any adjacent anchor. Use `before "text"` or `after "text"` to state that context without claiming it as part of the edit. Use `at start` or `at end` for a file boundary. An insertion always needs a place. Insertions at the same place follow declaration order.
 
+Use a literal move for unchanged text transferred between UTF-8 data files. For example, split a table out of a module and add a header in the new file.
+
+```text
+step "Move the format table into its own module so the importer can reuse it." {
+    file "reader.py" changed {
+        move "FORMATS = ['csv', 'json']\n" to "formats.py"
+    }
+    add file "formats.py"
+}
+```
+
+The exact block must occur once in the old source and once in the new destination. It must leave the source and be new to the destination. Use the final paths after any renames. For an existing destination the move supplies the insertion. For a new destination, `add file` accounts for the complete file, including its new code. Incoming moves cannot overlap. Review shows the source and destination lines alongside the signed edits. Rust moves use syntax and token origins.
+
 The checker collects the edits for each file and checks that all bytes between edits stay equal. The review marks the parts of a shared line under their respective statements. A permission change owns no text. For a rename, record the path change separately and name the destination in the individual content statements. A bulk selector matches the original paths and follows the moves.
 
-For upstream cases the catalog check requires every statement to belong to an explained step. It rejects bare `file "path" changed` and `file "old" => "new" changed`. Historical intents can still use those forms outside the catalog. Line coordinates cannot specify edits.
+The upstream and PR review scripts run `check-intents`. It requires a nonempty intent, an explanation for each step, and at least one statement per step. It rejects bare `file "path" changed` and `file "old" => "new" changed`. Existing mappings remain readable. Ordinary reviews flag unchecked UTF-8 changes. Line coordinates cannot specify edits.
+
+Review notes identify possible transfers between files by looking for unique three-line blocks of at least 48 bytes after trimming, with at least two nonblank lines. This compares literal operands and added or removed data files. Confirm the origin against both revisions. The notes also call attention to one-sentence steps that add or remove at least 100 lines in whole files and to release-note steps that may describe a change as implemented.
 
 Quality notes flag repeated literal substitutions when one selector covers exactly those paths in the same step. They also flag a single TOML value that could use a named key and literal statements with at least 100 lines across their operands. A named key reads its value from the target. Keep an exact replacement when the value itself is a requirement. Read each step against the rendered lines to check its behavior and split independent changes.
 
@@ -3006,7 +3024,7 @@ tokens count for no thing.
 
 ### The scope
 
-A whole item of the kinds `fn`, `struct`, `enum`, `trait`, `impl`, `union`, or a whole file,
+A whole item of the kinds `fn`, `struct`, `enum`, `trait`, `impl`, `union`, `macro_rules!`, `macro`, or a whole file,
 that a statement adds or removes and whose best candidate at a different place (a thing that
 the file removes or adds, or the node with the same name) is more than 50 % similar by M3,
 gets a warning (`warnings.rs`: `SCOPE_KINDS`). The top items of an added or a

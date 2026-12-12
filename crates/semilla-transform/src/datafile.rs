@@ -167,14 +167,42 @@ impl<'a> Eval<'a> {
         if FileDiff::is_rust(path) {
             return Err(format!("\"{path}\" is a Rust file: its statements explain its tree"));
         }
+        let from = crate::datalines::DataView::old_path(&self.trees.renames, path);
         self.trees
             .data
             .get(path)
+            .filter(|_| self.trees.old_files.contains(from))
             .ok_or_else(|| format!("both trees must contain UTF-8 text at {path}"))
     }
 
     pub(crate) fn file_text(&mut self, id: usize, path: &str, edits: &[Literal]) -> Result<Done, String> {
-        self.literals(id, &[path.to_owned()], edits)
+        let source = self.data_file(path)?;
+        let transfers = edits.iter().filter_map(|edit| Some((edit.destination()?, &edit.from)));
+        let moves = transfers
+            .map(|(to, text)| {
+                if to == path || FileDiff::is_rust(to) {
+                    return Err("move needs a different non-Rust destination".to_string());
+                }
+                let dest = self.trees.data.get(to).ok_or_else(|| format!("move needs a UTF-8 destination at {to}"))?;
+                if source.1.contains(text) || dest.0.contains(text) {
+                    return Err(format!("moved text must leave {path} and be new to {to}"));
+                }
+                let at = Literal::unique(&dest.1, text).ok_or_else(|| format!("moved text must occur once in {to}"))?;
+                let old = crate::datalines::DataView::old_path(&self.trees.renames, to);
+                // The unique match bounds the entire range in the destination.
+                Ok((to, at..at + text.len(), self.trees.old_files.contains(old).then_some(dest)))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut done = self.literals(id, &[path.to_owned()], edits)?;
+        done.1.extend(moves.into_iter().flat_map(|(to, range, data)| {
+            if let Some(dest) = data {
+                self.data_edits.select(id, to, vec![Selection::Insert(range)], dest).1
+            } else {
+                self.data_edits.incoming(id, to, range);
+                Vec::new()
+            }
+        }));
+        Ok(done)
     }
 
     pub(crate) fn toml_key(&mut self, id: usize, path: &str, key: &str, action: KeyAction) -> Result<Done, String> {

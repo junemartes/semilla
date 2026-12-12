@@ -14,6 +14,7 @@ pub(crate) struct Literal {
 #[derive(Clone, Debug)]
 enum Place {
     Unique,
+    Move(String),
     Before(String),
     After(String),
     Start,
@@ -25,9 +26,16 @@ impl Literal {
         matches!(self.place, Place::Unique)
     }
 
+    pub(crate) fn destination(&self) -> Option<&str> {
+        match &self.place {
+            Place::Move(path) => Some(path),
+            _ => None,
+        }
+    }
+
     pub(crate) fn select(&self, path: &str, old: &str) -> Result<Selection, String> {
         let start = match &self.place {
-            Place::Unique => Self::unique(old, &self.from),
+            Place::Unique | Place::Move(_) => Self::unique(old, &self.from),
             Place::Before(right) => Self::unique(old, &format!("{}{right}", self.from)),
             Place::After(left) => Self::unique(old, &format!("{left}{}", self.from)).map(|at| at + left.len()),
             Place::Start => old.starts_with(&self.from).then_some(0),
@@ -37,7 +45,7 @@ impl Literal {
         Ok(Selection::Replace(start..start + self.from.len(), self.to.clone()))
     }
 
-    fn unique(old: &str, needle: &str) -> Option<usize> {
+    pub(crate) fn unique(old: &str, needle: &str) -> Option<usize> {
         old.find(needle).filter(|at| !needle.is_empty() && old.rfind(needle) == Some(*at))
     }
 }
@@ -75,6 +83,21 @@ impl Parser {
     }
 
     fn literal_edit(&self, start: usize) -> Parsed<Literal> {
+        if self.is(start, "move") {
+            let (from, next) = self.string(start + 1)?;
+            if from.is_empty() {
+                return Err("move needs nonempty old text".into());
+            }
+            let (path, end) = self.path(self.word(next, "to")?)?;
+            return Ok((
+                Literal {
+                    from,
+                    to: String::new(),
+                    place: Place::Move(path),
+                },
+                end,
+            ));
+        }
         let insert = self.is(start, "insert");
         let (mut edit, next) = if self.is(start, "replace") {
             self.replacement(start + 1)?
@@ -90,7 +113,7 @@ impl Parser {
                 end,
             )
         } else {
-            return Err(format!("expected replace, insert or delete, found {}", self.found(start)));
+            return Err(format!("expected replace, insert, delete or move, found {}", self.found(start)));
         };
         let (place, end) = self.literal_place(next)?;
         if insert && (edit.to.is_empty() || matches!(place, Place::Unique)) {

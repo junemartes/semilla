@@ -173,3 +173,99 @@ fn a_rejected_bulk_selection_has_no_partial_writes() {
     assert!(verdict.report().contains("2 files differ"), "{}", verdict.report());
     assert!(!verdict.part_review().unwrap().0.contains("+    1"));
 }
+
+#[test]
+fn a_move_places_the_same_text_in_an_existing_or_added_file() {
+    const SOURCE: (&str, &str) = ("a", "head\nbody\n");
+    const ONE: &[(&str, &str)] = &[SOURCE];
+    const BOTH: &[(&str, &str)] = &[SOURCE, ("b", "title\n")];
+    let new = &[("a", "head\n"), ("b", "title\nbody\n")];
+    let transfer = r#"file "a" changed { move "body\n" to "b" }"#;
+    let add = r#"file "a" changed { move "body\n" to "b" }
+        add file "b""#;
+    for (old, intent) in [(ONE, add), (BOTH, transfer)] {
+        Tree { old, new, intent }.equal();
+        let trees = Lib::trees(old, new);
+        let (verdict, review) = trees.verdict(intent, ViewFold::default());
+        assert!(verdict.view_places().unwrap().complete(), "{review}");
+        assert!(review.contains("moved from a:2 to b:2"), "{review}");
+        assert!(review.contains("-    2  body") && review.contains("+    2  body"), "{review}");
+    }
+}
+
+#[test]
+fn a_move_checks_both_ends_and_cannot_cover_a_copy() {
+    let old = &[("a", "body\n"), ("b", "")];
+    let intent = r#"file "a" changed { move "body\n" to "b" }"#;
+    for new in [
+        &[("a", ""), ("b", "")],
+        &[("a", ""), ("b", "BODY\n")],
+        &[("a", ""), ("b", "body\nbody\n")],
+    ] {
+        Tree { old, new, intent }.not_equal("occur once in b");
+    }
+    let new = &[("a", ""), ("b", "body\n")];
+    Tree {
+        old: &[("a", "body\nbody\n"), ("b", "")],
+        new,
+        intent,
+    }
+    .not_equal("occur once in a");
+    Tree {
+        old: &[("a", "body\n"), ("b", "body\n")],
+        new,
+        intent,
+    }
+    .not_equal("new to b");
+    Tree {
+        old,
+        new: &[("a", "body\n"), ("b", "body\n")],
+        intent,
+    }
+    .not_equal("must leave a");
+    Tree {
+        old,
+        new: &[("a", "")],
+        intent,
+    }
+    .not_equal("UTF-8 destination");
+    Tree {
+        old,
+        new,
+        intent: r#"file "a" changed { move "body\n" to "a" }"#,
+    }
+    .not_equal("different non-Rust");
+    Tree {
+        old,
+        new,
+        intent: r#"file "a" changed { move "body\n" to "b.rs" }"#,
+    }
+    .not_equal("different non-Rust");
+}
+
+#[test]
+fn moved_bytes_have_one_origin_and_added_files_still_need_an_owner() {
+    let intent = r#"file "a" changed { move "body" to "b" }
+        file "c" changed { move "ody" to "b" }"#;
+    let new = &[("a", ""), ("b", "body"), ("c", "")];
+    Tree {
+        old: &[("a", "body"), ("c", "ody")],
+        new,
+        intent: r#"file "a" changed { move "body" to "b" }
+        file "c" changed { move "ody" to "b" }
+        add file "b""#,
+    }
+    .not_equal("overlap");
+    Tree {
+        old: &[("a", "body"), ("c", "ody"), ("b", "")],
+        new,
+        intent,
+    }
+    .not_equal("overlap");
+    Tree {
+        old: &[("a", "body")],
+        new: &[("a", ""), ("b", "body")],
+        intent: r#"file "a" changed { move "body" to "b" }"#,
+    }
+    .not_equal("b");
+}

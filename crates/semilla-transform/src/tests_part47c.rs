@@ -258,3 +258,24 @@ fn an_edited_copy_in_an_added_file_gets_a_whole_item_warning() {
         .collect();
     assert!(pairs.contains(&("fn new_test", "fn old_test")), "{}", verdict.report());
 }
+
+#[test]
+fn strict_replay_flags_an_edited_macro_hidden_in_a_new_file() {
+    let old = files(&[("a.rs", "macro_rules! log { () => { report(message, severity, context) } }")]);
+    let new = files(&[
+        ("a.rs", ""),
+        ("b.rs", "macro_rules! log { () => { report(message, severity, context, target) } }"),
+    ]);
+    let verdict = Mapping {
+        old: &old,
+        new: &new,
+        text: r#"file "a.rs" { remove macro log } add file "b.rs""#,
+    }
+    .check_denying();
+    assert!(!verdict.accepted(), "{}", verdict.report());
+    assert!(
+        verdict.warnings().iter().any(|w| !w.run && w.thing == "macro log"),
+        "{}",
+        verdict.report()
+    );
+}
