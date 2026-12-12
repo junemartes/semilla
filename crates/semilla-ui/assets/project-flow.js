@@ -1,5 +1,5 @@
-// Browse a pair of project trees by containment. The project and file views
-// use the index only. An expanded method owns its own graph and zoom controls.
+// Review a change by intent, or browse the whole project by file.
+// Only expanded methods need a graph and a layout.
 'use strict';
 
 (function () {
@@ -13,12 +13,45 @@
     if (!entry.old) return 'added';
     if (!entry.new) return 'removed';
     if (entry.old.file !== entry.new.file) return 'moved';
-    return entry.body ? 'same' : 'changed';
+    return entry.body && !entry.statements?.length ? 'same' : 'changed';
   };
   const total = (files) => files.reduce((n, file) => n + file.methods.length, 0);
   const changes = (files) => files.filter((file) => file.status !== 'same').length;
   const directory = (path) => path.slice(0, path.lastIndexOf('/') + 1);
   const leaf = (path) => path.slice(path.lastIndexOf('/') + 1);
+
+  function paths(project, statement) {
+    const files = project?.statement_files?.[statement.number];
+    return new Set(files || statement.lines.map((line) => line.file).filter(Boolean));
+  }
+
+  // Statement numbers restart in each recorded revision. One statement can
+  // span several files, and one method can appear under several statements.
+  function byStep(projects, graphs, shown) {
+    const groups = new Map(), statements = new Map();
+    for (const st of shown) {
+      const key = st.step + '/' + (st.intent_step || 0);
+      if (!groups.has(key)) groups.set(key, { first: st, rows: [] });
+      const row = { st, files: paths(projects[st.step], st), methods: [] };
+      groups.get(key).rows.push(row);
+      if (!statements.has(st.step)) statements.set(st.step, new Map());
+      statements.get(st.step).set(st.number, row);
+    }
+    for (const [step, rows] of statements) {
+      function attach(entry) {
+        for (const id of entry.statements || []) {
+          const row = rows.get(id);
+          if (!row) continue;
+          row.methods.push({ entry, status: statusOf(entry), touched: true });
+          if (entry.old) row.files.add(entry.old.file);
+          if (entry.new) row.files.add(entry.new.file);
+        }
+      }
+      (graphs[step] || []).forEach(attach);
+      (projects[step]?.context || []).forEach(attach);
+    }
+    return [...groups.values()];
+  }
 
   function index(project, graphs, ids, shown) {
     const files = new Map();
@@ -27,23 +60,25 @@
       return files.get(path);
     }
     for (const [path, status] of Object.entries(project?.files || {})) file(path, status);
-    const active = (item) => item.statements.some((id) => ids.has(id));
     for (const entry of [...graphs, ...(project?.context || [])]) {
       const status = statusOf(entry);
       const parent = file(pathOf(entry), status);
-      const touched = !entry.body && active(entry);
+      const selected = (entry.statements || []).filter((id) => ids.has(id));
+      const touched = selected.length > 0;
+      selected.forEach((id) => parent.statements.add(id));
       parent.active ||= touched;
       const method = { entry, status, touched };
       parent.methods.push(method);
       if (status === 'moved') {
         const previous = file(entry.old.file, 'changed');
+        selected.forEach((id) => previous.statements.add(id));
         previous.active ||= touched;
         previous.outgoing.push({ method, parent });
       }
     }
     for (const statement of shown) {
-      for (const row of statement.lines) {
-        const owner = files.get(row.file);
+      for (const path of paths(project, statement)) {
+        const owner = files.get(path);
         if (!owner) continue;
         owner.statements.add(statement.number);
         owner.active = true;
@@ -63,6 +98,11 @@
     if (!steps.length) steps.push(...Object.keys(projects).map(Number));
     const action = (cls, text, onclick, title) => h('button', { type: 'button', class: cls, onclick, title }, text);
     const badge = (status) => h('span', { class: 'pf-badge ' + status }, labels[status]);
+    const byStatement = options.byStatement !== false && shown.length > 0;
+    if (byStatement) {
+      statementView(byStep(projects, graphs, shown));
+      return;
+    }
     const search = h('input', { type: 'search', placeholder: 'Find a file or method…', 'aria-label': 'Search project' });
     const filter = h('select', { 'aria-label': 'Show project files' },
       filtered && h('option', { value: 'step' }, 'This intent step'),
@@ -135,11 +175,11 @@
     }
     // Summaries count operations in the checked diff without opening a
     // method or inspecting any of the deferred bodies.
-    function counts(entries) {
+    function counts(entries, only) {
       const totals = { added: 0, removed: 0, changed: 0 };
       for (const { entry } of entries) {
         for (const node of entry.nodes || []) {
-          if (node.status === 'same' || (filtered && !node.statements.some((id) => ids.has(id)))) continue;
+          if (node.status === 'same' || (only && !node.statements.some((id) => only.has(id)))) continue;
           if (!['entry', 'exit'].includes((node.new || node.old).kind)) totals[node.status]++;
         }
       }
@@ -151,6 +191,90 @@
       return [h('span', { class: 'pf-dot ' + status, title: labels[status], 'aria-label': labels[status] },
         { added: '+', removed: '−', changed: 'Δ', moved: '↗', same: '·' }[status]),
       h('code', { title: nameOf(entry) }, nameOf(entry)), h('span', { class: 'pf-line' }, 'L' + lineOf(entry))];
+    }
+    function sourceLink(revision, id) {
+      return action('pf-link', 'Source diff [' + id + '] ↓', () => {
+        const target = body.querySelector('[data-statement="' + revision + '/' + id + '"]');
+        if (!target) return;
+        target.open = true;
+        target.scrollIntoView({ block: 'center' });
+        target.querySelector('summary').focus({ preventScroll: true });
+      });
+    }
+    function methodPanel(method, revision, selected, open, expanded) {
+      const { entry, touched, status } = method;
+      const only = filtered || byStatement;
+      const path = status === 'moved' ? entry.old.file + ' → ' + entry.new.file : pathOf(entry);
+      const header = h('summary', { title: path }, methodTitle(method),
+        byStatement && h('span', { class: 'pf-path' }, path),
+        counts([method], only ? selected : null),
+        h('span', { class: 'pf-status' }, only && !touched && !entry.body ? 'Other step' : labels[status]));
+      const slot = h('div', { class: 'pf-slot' });
+      const panel = h('details', { class: 'pf-method', open }, header, slot);
+      panel.ontoggle = () => {
+        if (!panel.open) { expanded?.delete(entry); slot.replaceChildren(); return; }
+        if (slot.firstChild || !panel.isConnected) return;
+        expanded?.add(entry);
+        const graph = entry.body ? window.contextGraph(entry) : entry;
+        const active = (item) => item.statements.some((id) => selected.has(id));
+        window.methodFlow(slot, { graph, ids: selected, step: revision, active }, body, { ...options, filtered: only, byStatement });
+      };
+      return panel;
+    }
+
+    function statementPanel({ st, methods, files }) {
+      const selected = new Set([st.number]);
+      const summary = h('summary', { title: st.head }, h('span', { class: 'twisty' }),
+        h('b', {}, '[' + st.number + ']'), h('code', {}, st.summary || st.head),
+        h('span', { class: 'pf-size' }, count(files.size, 'file') + ' · ' + count(methods.length, 'method')),
+        counts(methods, selected));
+      const slot = h('div', { class: 'pf-affected' });
+      const panel = h('details', { class: 'pf-statement', dataset: { intent: st.step + '/' + st.number } }, summary, slot);
+      panel.ontoggle = () => {
+        if (!panel.open) { slot.replaceChildren(); return; }
+        if (slot.firstChild || !panel.isConnected) return;
+        const paths = [...files].map((file) => h('code', {}, file));
+        slot.append(h('div', { class: 'pf-files' }, sourceLink(st.step, st.number), st.counts, paths));
+        for (const method of methods) {
+          slot.append(methodPanel(method, st.step, selected, methods.length === 1 && !method.entry.body));
+        }
+      };
+      return panel;
+    }
+
+    function statementView(groups) {
+      const search = h('input', { type: 'search', placeholder: 'Find a statement, file or method…', 'aria-label': 'Search statements' });
+      const contents = h('div', { class: 'pf-steps' });
+      const status = h('strong', { role: 'status' });
+      const collapse = action('pf-link', 'Collapse all', () => {
+        contents.querySelectorAll('details[open]').forEach((panel) => { panel.open = false; });
+      });
+      host.append(h('section', { class: 'project-flow' },
+        h('div', { class: 'pf-toolbar' }, status, search, collapse), contents));
+      function refresh() {
+        const query = search.value.trim().toLowerCase();
+        const matches = (text) => text && text.toLowerCase().includes(query);
+        const panels = [];
+        for (const { first, rows } of groups) {
+          const title = (options.standalone ? '' : 'Step ' + first.step + ' · ') + 'Intent step ' + (first.intent_step || 1);
+          const items = !query || matches(title) || matches(first.step_text) ? rows : rows.filter(({ st, files, methods }) =>
+            matches('[' + st.number + '] ' + st.head) || matches(st.summary) || [...files].some(matches) ||
+            methods.some(({ entry }) => matches(nameOf(entry))));
+          if (!items.length) continue;
+          const files = new Set(items.flatMap((item) => [...item.files]));
+          const methods = new Set(items.flatMap((item) => item.methods.map((method) => method.entry)));
+          const size = [count(items.length, 'statement'), count(files.size, 'file'), count(methods.size, 'method')];
+          const summary = h('summary', {}, h('span', { class: 'twisty' }), h('b', {}, title),
+            h('strong', {}, first.step_text), h('span', { class: 'pf-size' }, size.join(' · ')));
+          const open = !!query || groups.length <= 4 || !panels.length;
+          panels.push(h('details', { class: 'pf-step', open }, summary, items.map(statementPanel)));
+        }
+        status.textContent = count(panels.length, 'intent step');
+        contents.replaceChildren(...panels);
+        if (!panels.length) contents.append(h('p', { class: 'note' }, 'No statements match this search.'));
+      }
+      search.oninput = refresh;
+      refresh();
     }
     function card(file, query) {
       const path = file.path;
@@ -169,7 +293,7 @@
           badge(file.status)], open(), 'Open ' + path),
         h('div', { class: 'pf-branches' }, methods.slice(0, 3).map((method) =>
           action('pf-preview', methodTitle(method), open(method), 'Expand ' + nameOf(method.entry)))),
-        action('pf-more', [h('span', {}, caption), ...counts(file.methods), h('b', {}, '›')], open(), 'Browse ' + path));
+        action('pf-more', [h('span', {}, caption), ...counts(file.methods, filtered ? ids : null), h('b', {}, '›')], open(), 'Browse ' + path));
     }
     function overview() {
       const query = search.value.trim().toLowerCase();
@@ -215,34 +339,16 @@
       });
       summary.replaceChildren(action('pf-back', '← Back', () => back(file)), badge(file.status), count(file.methods.length, 'method'),
         ...(file.methods.length ? [collapse] : []));
-      const open = (method, slot) => {
-        const graph = method.entry.body ? window.contextGraph(method.entry) : method.entry;
-        const active = (item) => item.statements.some((id) => ids.has(id));
-        window.methodFlow(slot, { graph, ids, step, active }, body, options);
-      };
       file.methods.forEach((method) => {
-        const { entry, touched } = method;
-        const slot = h('div', { class: 'pf-slot' });
-        const status = filtered && !touched && !entry.body ? 'Other step' : labels[method.status];
-        const header = h('summary', {}, methodTitle(method), counts([method]), h('span', { class: 'pf-status' }, status));
-        if (method.status === 'moved') header.title = 'From ' + options.show(entry.old.file) + ':' + entry.old.line;
-        const panel = h('details', { class: 'pf-method', open: method === selected || expanded.has(entry) }, header, slot);
+        const panel = methodPanel(method, step, ids, method === selected || expanded.has(method.entry), expanded);
         targets.set(method, panel);
-        panel.ontoggle = () => {
-          if (!panel.open) { expanded.delete(entry); slot.replaceChildren(); return; }
-          expanded.add(entry);
-          if (!slot.firstChild) open(method, slot);
-        };
         methods.append(panel);
       });
       for (const { method, parent } of file.outgoing) {
         methods.append(action('pf-link pf-move', nameOf(method.entry) + ' → ' + parent.path, () => fileView(parent, method)));
       }
       if (!targets.size && !file.outgoing.length) methods.append(h('p', { class: 'note' }, 'This file has no Rust method bodies.'));
-      const links = [...file.statements].map((id) => action('pf-link', 'Statement [' + id + '] ↓', () => {
-        const target = body.querySelector('[data-statement="' + step + '/' + id + '"]');
-        if (target) { target.open = true; target.scrollIntoView({ block: 'center' }); }
-      }));
+      const links = [...file.statements].map((id) => sourceLink(step, id));
       contents.replaceChildren(methods, h('div', { class: 'pf-links' }, links));
       contents.scrollTop = 0;
       const target = targets.get(selected);

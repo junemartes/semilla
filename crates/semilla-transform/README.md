@@ -222,14 +222,20 @@ record that rule's development; the current hole rule supersedes it.
 offline report in graph mode when you load it in a browser. Each Rust method
 has a complete source graph per revision, with separate graphs for changed
 closures and async blocks. `Verdict::method_graphs` uses the replayed token
-images to match nodes, including across file moves. It also matches unique
+images to match nodes, including across file moves. If a move replaces
+the signature and splits the item, the two body braces carried by the
+same move can still identify the function. It also matches unique
 operations inside the same replacement. A renamed or rewritten node retains
 both labels. Each edge stores its branch label for each revision where it
 exists. The graph models explicit source paths. Macro bodies, calls, implicit
 unwinding and runtime reachability are outside its scope.
 
-The interactive review starts with a project index. `Verdict::review_graphs`
-returns the checked graphs and the source syntax of untouched methods in
+The interactive review groups methods by intent step and statement. A
+statement that touches several files appears once. The statement number
+belongs to a recorded revision. `ProjectFlow::statement_files` records paths
+from replay even when the displayed source has no lines for a statement.
+**Group by** also offers a file browser. `Verdict::review_graphs` returns the
+checked graphs and the source syntax of untouched methods in
 edited files. `Files::index_project` adds file status across both trees and
 the Rust bodies in equal files, including files the checker skipped.
 The index contains source syntax in evaluation contexts such as functions,
@@ -243,7 +249,9 @@ the branch, loop body, match arm, guard, condition or value. Follow these
 links to recover the nesting depth. The UI draws a box around each parent
 and its contents. Edges can cross boxes, for example when a `break` jumps
 out of a loop. The combined view uses the new parent when a node survives
-and the old parent when the node disappears.
+and the old parent when the node disappears. It draws one route for matching
+outcomes that rejoin after a linear sequence of added or removed statements.
+This leaves the stored edges and the two revision views intact.
 
 **`review --flow [--step N] OLD NEW FILE`** adds the old and new Rust control paths
 under the statements that edit them. You can also use `--step N` on its own. The

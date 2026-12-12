@@ -4,6 +4,7 @@
 mod build;
 mod overlay;
 mod project;
+mod statements;
 mod syntax;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,8 +38,10 @@ impl Verdict<'_> {
         if !self.accepted() {
             return None;
         }
+        let view = self.view()?;
         let mut project = ProjectFlow::default();
-        let graphs = self.view()?.pairs.method_graphs(Some(&mut project));
+        let graphs = view.pairs.method_graphs(Some(&mut project));
+        project.statement_files = view.statement_files(&graphs);
         Some((graphs, project))
     }
 }
@@ -95,6 +98,14 @@ impl Method<'_> {
                 })
             })
             .flat_map(Method::contexts)
+    }
+
+    fn function_braces(&self) -> Option<(usize, usize)> {
+        let function = ast::Fn::cast(self.body.syntax().parent()?)?;
+        let body = function.body()?.stmt_list()?;
+        let opening = self.src.tok_range(&body.l_curly_token()?.into()).0;
+        let closing = self.src.tok_range(&body.r_curly_token()?.into()).0;
+        Some((opening, closing))
     }
 
     fn span(&self, node: &SyntaxNode) -> Span {
@@ -207,26 +218,51 @@ impl Pairs {
             .collect()
     }
 
+    /// A move can rewrite the fn token and split an item into several
+    /// records. Require both braces to come from the same move of a body.
+    fn moved_body(&self, method: &Method<'_>) -> Option<(&str, (usize, usize))> {
+        let (open, close) = method.function_braces()?;
+        let sources = &self.map.toks[method.file].0;
+        let origin = |index: usize| match &sources[index] {
+            Prov::Old {
+                file,
+                index,
+                carry: Carry::Move(id),
+            } => Some((file.as_str(), *index, id)),
+            _ => None,
+        };
+        let (file, first, id) = origin(open)?;
+        let (other, last, owner) = origin(close)?;
+        (file == other && id == owner).then_some((file, (first, last)))
+    }
+
     fn method_graphs(&self, mut project: Option<&mut ProjectFlow>) -> Vec<MethodGraph> {
         let links = self.method_pairs();
         let mut after: BTreeMap<_, _> = self.methods(false).map(|method| ((method.file, method.anchor), method)).collect();
+        let moved: BTreeMap<_, _> = after.iter().filter_map(|(&key, method)| Some((self.moved_body(method)?, key))).collect();
         let mut graphs = self
             .methods(true)
-            .filter_map(|before| {
+            .filter_map(|mut before| {
                 let image = self.map.images[before.file].0[before.anchor]
                     .as_ref()
                     .map(|(file, i)| (file.as_str(), *i));
-                let key = image.or_else(|| links.get(&(before.file, before.anchor)).copied());
+                let key = image
+                    .or_else(|| links.get(&(before.file, before.anchor)).copied())
+                    .or_else(|| moved.get(&(before.file, before.function_braces()?)).copied());
                 let next = key.and_then(|key| after.remove(&key));
+                let sites = project.as_ref().map_or_default(|_| self.sites_in(&before, next.as_ref()));
                 if let Some(after) = next.as_ref()
                     && before.owners.is_empty()
                     && after.owners.is_empty()
                 {
                     if let Some(index) = &mut project {
-                        index.context.push(after.outline(Some(&before)));
+                        let mut source = after.outline(Some(&before));
+                        source.statements.extend(sites);
+                        index.context.push(source);
                     }
                     return None;
                 }
+                before.owners.extend(sites);
                 Graph::overlay(&self.map, Some(&before), next.as_ref(), project.is_some())
             })
             .collect::<Vec<_>>();

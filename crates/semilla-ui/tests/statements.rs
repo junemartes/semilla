@@ -114,6 +114,7 @@ fn form() -> TreeForm {
     };
     TreeForm {
         project: semilla_core::methodflow::ProjectFlow {
+            statement_files: [(1, ["src/lib.rs".into(), "src/util.rs".into()].into())].into(),
             files: [("src/lib.rs".into(), Status::Same), ("src/b.rs".into(), Status::Added)].into(),
             ..Default::default()
         },
@@ -165,6 +166,12 @@ async fn the_changeset_data_gives_each_statement_with_its_lines_and_its_judgment
     let statements = changeset["statements"].as_array().cloned().unwrap_or_default();
     assert_eq!(statements.len(), 2, "{changeset}");
     assert_eq!(changeset["projects"]["1"]["files"]["src/lib.rs"], "same");
+    assert_eq!(
+        changeset["projects"]["1"]["statement_files"]["1"],
+        serde_json::json!(["src/lib.rs", "src/util.rs"])
+    );
+    assert_eq!(changeset["statements"][0]["summary"], "rename fetch => load");
+    assert_eq!(changeset["statements"][0]["counts"], "changed -1 +1");
     let graph = &changeset["method_graphs"]["1"][0];
     assert_eq!(graph["statements"], serde_json::json!([2]));
     assert_eq!(graph["new"]["name"], "fn f");
@@ -356,6 +363,12 @@ fn offline_intent_reviews_embed_all_steps_as_inert_data() {
     assert_eq!(report["step"], 2);
     assert_eq!(report["flow"], true);
     assert_eq!(report["projects"]["1"]["files"]["src/lib.rs"], "same");
+    assert_eq!(
+        report["projects"]["1"]["statement_files"]["1"],
+        serde_json::json!(["src/lib.rs", "src/util.rs"])
+    );
+    assert_eq!(report["statements"][0]["summary"], "rename fetch => load");
+    assert_eq!(report["statements"][0]["counts"], "changed -1 +1");
     assert!(page.contains("window.projectFlow") && page.contains("window.contextGraph"));
     let graph = &report["method_graphs"]["1"][0];
     assert_eq!(graph["statements"][0], 2);
@@ -366,4 +379,14 @@ fn offline_intent_reviews_embed_all_steps_as_inert_data() {
     assert_eq!(report["statements"][0]["control_flow"][0], "</script><script>unexpected()</script>");
     assert_eq!(report["statements"][1]["intent_step"], 2);
     assert!(StatementView::intent_html(&form, &folds.removed, false, Some(3)).is_err());
+}
+
+#[test]
+fn graph_view_groups_by_statement_and_combines_only_shared_routes() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/flow.cjs");
+    match std::process::Command::new("node").arg(path).output() {
+        Ok(result) => assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => eprintln!("skip graph view test because Node is unavailable"),
+        Err(error) => panic!("{error}"),
+    }
 }

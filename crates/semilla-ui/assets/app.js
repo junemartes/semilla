@@ -182,6 +182,7 @@
     factFilter: { category: '', compare: '' },
     intentStep: '',
     intentMode: 'diff',
+    intentGroup: 'statements',
     openGroups: null,
     openSubgroups: {},
     tree: null,
@@ -403,6 +404,10 @@
       steps.set(key(st), title + (st.step_text ? ' — ' + st.step_text : ''));
     }
     if (!steps.has(state.intentStep)) state.intentStep = '';
+    const group = h('label', {}, 'Group by ', h('select', {
+      onchange: (event) => { state.intentGroup = event.target.value; update(); }
+    }, [['statements', 'Step and statement'], ['files', 'File']].map(([value, name]) =>
+      h('option', { value, selected: state.intentGroup === value }, name))));
     const body = h('div', { class: 'intent-body' });
     const count = h('span', { class: 'note', role: 'status' });
     const update = () => {
@@ -421,8 +426,11 @@
       }
       body.replaceChildren(statementDiff(shown, notes, state.intentMode === 'notes', hidden));
       graph.replaceChildren();
+      group.hidden = state.intentMode !== 'graph';
       if (state.intentMode === 'graph') {
-        window.projectFlow(graph, projects || {}, graphs || {}, shown, body, { h, show, filtered: !!state.intentStep, standalone: state.intentFile });
+        window.projectFlow(graph, projects || {}, graphs || {}, shown, body, {
+          h, show, filtered: !!state.intentStep, standalone: state.intentFile, byStatement: state.intentGroup === 'statements'
+        });
       }
     };
     section.appendChild(h('div', { class: 'intent-tools' },
@@ -433,7 +441,7 @@
       h('label', {}, 'View ', h('select', {
         onchange: (event) => { state.intentMode = event.target.value; update(); }
       }, [['diff', 'Source diff'], ['graph', 'Control flow graph'], ['notes', 'Flow notes']].map(([value, name]) =>
-        h('option', { value, selected: state.intentMode === value }, name)))), count));
+        h('option', { value, selected: state.intentMode === value }, name)))), group, count));
     section.append(graph, body);
     update();
     return section;

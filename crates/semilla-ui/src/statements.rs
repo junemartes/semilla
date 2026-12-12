@@ -19,6 +19,9 @@ pub struct StatementView {
     pub control_flow: Vec<String>,
     /// The head of the statement: its first line, with no number.
     pub head: String,
+    /// The review contents use a short title and counts even when code is folded.
+    pub summary: String,
+    pub counts: String,
     /// The sentence of the step, on the first statement of the step.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step_text: Option<String>,
@@ -91,6 +94,8 @@ impl StatementView {
             intent_step: statement.intent_step,
             control_flow: form.control_flow.get(&statement.number).cloned().unwrap_or_default(),
             head: statement.title().to_string(),
+            summary: statement.summary.clone(),
+            counts: statement.counts.clone(),
             step_text: statement.step.clone(),
             scopes: statement.scopes.clone(),
             outline: statement.outline.clone(),

@@ -131,12 +131,74 @@
     return graph[side].file + ':' + label.line + (parts.length ? '  ·  ' + parts.join(' › ') : '');
   }
 
+  // Compare like outcomes up to the first shared point. Only a run of
+  // single-entry fallthrough statements can be read as an inline diff.
+  // Keep the original routes for jumps, decisions and changed destinations.
+  function combinedEdges({ nodes, edges }) {
+    const incoming = nodes.map(() => 0), outgoing = nodes.map(() => []);
+    for (const edge of edges) {
+      incoming[edge.to]++;
+      outgoing[edge.from].push(edge);
+    }
+    function run(first, side) {
+      const path = [first];
+      let at = first.to;
+      while (!nodes[at].old || !nodes[at].new) {
+        const next = outgoing[at];
+        if (nodes[at][side]?.kind !== 'statement' || incoming[at] !== 1 ||
+            next.length !== 1 || next[0][side] !== '') return null;
+        path.push(next[0]);
+        at = next[0].to;
+      }
+      return { path, at };
+    }
+    // A direct edge to the join can carry different labels on the two
+    // sides when one branch loses its last statement and another gains one.
+    // Track the two projections separately until both have been considered.
+    const used = { old: new Set(), new: new Set() }, combined = [];
+    function pair(routes, from) {
+      const outcomes = new Map();
+      for (const edge of routes) {
+        for (const side of ['old', 'new']) {
+          const label = edge[side];
+          if (label == null) continue;
+          if (!outcomes.has(label)) outcomes.set(label, { old: [], new: [] });
+          outcomes.get(label)[side].push(edge);
+        }
+      }
+      for (const [label, { old, new: next }] of outcomes) {
+        if (old.length !== 1 || next.length !== 1 || old[0] === next[0]) continue;
+        const left = run(old[0], 'old'), right = run(next[0], 'new');
+        if (!left || !right || left.at !== right.at) continue;
+        left.path.forEach((edge) => used.old.add(edge));
+        right.path.forEach((edge) => used.new.add(edge));
+        let prev = from;
+        for (const edge of [...left.path.slice(0, -1), ...right.path]) {
+          const text = prev === from ? label : '';
+          combined.push({ from: prev, to: edge.to, old: text, new: text, status: 'same', statements: [] });
+          prev = edge.to;
+        }
+      }
+    }
+    outgoing.forEach((routes, from) => {
+      if (routes.length > 1 && nodes[from].old && nodes[from].new) pair(routes, from);
+    });
+    if (!combined.length) return edges;
+    for (const edge of edges) {
+      const old = used.old.has(edge), next = used.new.has(edge);
+      if (!old && !next) combined.push(edge);
+      else if (!old && edge.old != null) combined.push({ ...edge, new: null, status: 'removed' });
+      else if (!next && edge.new != null) combined.push({ ...edge, old: null, status: 'added' });
+    }
+    return combined;
+  }
+
   let layoutEngine;
   async function arrange(graph, mode, show) {
     if (!layoutEngine) layoutEngine = new ELK();
     const visible = (item) => mode === 'diff' || item[mode] != null;
     const nodes = graph.nodes.map((node, id) => visible(node) ? { id, ...describe(graph, node, mode, show) } : null).filter(Boolean);
-    const edges = graph.edges.filter(visible);
+    const edges = mode === 'diff' ? combinedEdges(graph) : graph.edges.filter(visible);
     const diagram = await layoutEngine.layout({
       id: 'method',
       layoutOptions: {
@@ -267,7 +329,7 @@
   }
 
   let serial = 0;
-  window.methodFlow = function (host, choice, body, { h, show, filtered }) {
+  window.methodFlow = function (host, choice, body, { h, show, filtered, byStatement }) {
     const graph = choice.graph, prefix = 'mf-' + ++serial + '-';
     const pick = h('select', { 'aria-label': 'Zoom to statement or block' });
     const canvas = h('div', { class: 'mf-canvas', tabindex: 0, 'aria-label': 'Scrollable method graph' });
@@ -334,7 +396,7 @@
           const number = nodes.filter(({ id }) => graph.nodes[id].status === status && !muted(graph.nodes[id])).length;
           return h('span', { class: status }, names[status] + ' ' + number);
         });
-        legend.replaceChildren(...counts, graph.nodes.some(muted) ? h('span', { class: 'note' }, 'Other steps dimmed') : '');
+        legend.replaceChildren(...counts, graph.nodes.some(muted) ? h('span', { class: 'note' }, byStatement ? 'Other statements dimmed' : 'Other steps dimmed') : '');
         canvas.replaceChildren(root);
         canvas.scrollTo(0, 0);
         focus = viewport(canvas, root, diagram, changed, zoom, fit, next);

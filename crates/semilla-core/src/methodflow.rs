@@ -79,12 +79,15 @@ pub struct MethodEdge {
 pub struct ProjectFlow {
     pub files: std::collections::BTreeMap<String, Status>,
     pub context: Vec<MethodSource>,
+    /// Both sides of each statement, including moves with no changed lines.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub statement_files: std::collections::BTreeMap<usize, std::collections::BTreeSet<String>>,
 }
 
 impl ProjectFlow {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.context.is_empty()
+        self.files.is_empty() && self.context.is_empty() && self.statement_files.is_empty()
     }
 }
 
@@ -92,6 +95,9 @@ impl ProjectFlow {
 pub struct MethodSource {
     pub old: MethodSite,
     pub new: MethodSite,
+    /// Moves and comment edits can leave the flow unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub statements: Vec<usize>,
     pub body: Vec<Expression>,
 }
 

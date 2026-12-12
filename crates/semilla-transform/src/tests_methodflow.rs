@@ -303,4 +303,68 @@ fn a_moved_method_has_one_entry_and_the_old_file_remains_navigable() {
     assert_eq!(project.context.len(), 1);
     assert_eq!(project.context[0].old.file, "a.rs");
     assert_eq!(project.context[0].new.file, "b.rs");
+    assert_eq!(project.context[0].statements, [1]);
+    assert_eq!(project.statement_files[&1], ["a.rs".into(), "b.rs".into()].into());
+}
+
+#[test]
+fn one_rewrite_owns_both_files_and_both_methods_with_the_same_name() {
+    let old = "fn run() { if n > limit { work(); } }";
+    let new = "fn run() { if n >= limit { work(); } }";
+    let lib = Lib::trees(&[("a.rs", old), ("b.rs", old)], &[("a.rs", new), ("b.rs", new)]);
+    let (verdict, _) = lib.verdict("rewrite { n > limit } => { n >= limit }", ViewFold::Removed);
+    let (graphs, project) = verdict.review_graphs().unwrap();
+    assert_eq!(graphs.len(), 2);
+    assert!(graphs.iter().all(|graph| graph.statements == [1]));
+    assert_eq!(project.statement_files[&1], ["a.rs".into(), "b.rs".into()].into());
+}
+
+#[test]
+fn moving_a_comment_preserves_the_method_link_without_building_the_unchanged_flow() {
+    let old = "fn f() {
+    // The place.
+    first();
+    last();
+}
+";
+    let new = "fn f() {
+    first();
+    // The place.
+    last();
+}
+";
+    let lib = Lib::of(old, new);
+    let (verdict, _) = lib.verdict(r#"move comment "The place" to before { last(); }"#, ViewFold::Removed);
+    let (graphs, project) = verdict.review_graphs().unwrap();
+    assert_eq!(graphs, Vec::<MethodGraph>::new());
+    assert_eq!(project.context[0].statements, [1]);
+    assert_eq!(project.statement_files[&1], ["src/lib.rs".into()].into());
+}
+
+#[test]
+fn a_moved_body_with_a_rewritten_signature_and_an_extraction_has_one_graph() {
+    let lib = Lib::trees(
+        &[("a.rs", "impl S { fn run(&self) { first(); extra(); last(); } }"), ("b.rs", "impl S {}")],
+        &[
+            ("a.rs", "impl S {}"),
+            (
+                "b.rs",
+                "impl S { pub fn run(&self) { first(); self.more(); last(); } fn more(&self) { extra(); } }",
+            ),
+        ],
+    );
+    let intent = r#"file "a.rs" { in impl { S } {
+        move fn run to impl { S } in file "b.rs" {
+            replace { fn run } => { pub fn run }
+            move { extra(); } => { self.more(); } to fn more in impl { S } in file "b.rs"
+        }
+    } }"#;
+    let (verdict, _) = lib.verdict(intent, ViewFold::Removed);
+    let (graphs, project) = verdict.review_graphs().unwrap();
+    assert_eq!(project.statement_files[&2], ["a.rs".into(), "b.rs".into()].into());
+    assert_eq!(graphs.len(), 2);
+    let run = graphs.iter().find(|graph| graph.old.is_some()).unwrap();
+    assert_eq!(run.new.as_ref().unwrap().file, "b.rs");
+    assert_eq!(run.statements, [1, 2, 3]);
+    assert_eq!(Flow(run.clone()).node("last()").status, Same);
 }

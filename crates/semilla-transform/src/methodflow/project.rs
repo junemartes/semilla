@@ -55,6 +55,7 @@ impl Method<'_> {
         MethodSource {
             old: before.unwrap_or(self).site.clone(),
             new: self.site.clone(),
+            statements: Vec::new(),
             body,
         }
     }
