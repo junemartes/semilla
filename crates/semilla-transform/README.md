@@ -228,6 +228,15 @@ both labels. Each edge stores its branch label for each revision where it
 exists. The graph models explicit source paths. Macro bodies, calls, implicit
 unwinding and runtime reachability are outside its scope.
 
+The interactive review starts with a project index. `Verdict::review_graphs`
+returns the checked graphs and the source syntax of untouched methods in
+edited files. `Files::index_project` adds file status across both trees and
+the Rust bodies in equal files, including files the checker skipped.
+The index contains source syntax in evaluation contexts such as functions,
+closures and async blocks. The browser resolves control flow for an unchanged
+body on first expansion. It caches the result by method object and the layout
+by graph and revision view. Reloading the review releases both caches.
+
 Each label can also record its enclosing statement on that revision.
 `enclosing.parent` indexes the common node array. `enclosing.part` identifies
 the branch, loop body, match arm, guard, condition or value. Follow these

@@ -10,15 +10,15 @@ use semilla_core::view::Status::{self, Added, Changed, Removed, Same};
 use super::{Graph, Method, Owners, Point};
 
 impl Graph {
-    pub(super) fn overlay(old: Option<&Method<'_>>, new: Option<&Method<'_>>) -> Option<MethodGraph> {
+    pub(super) fn overlay(map: &super::Map, old: Option<&Method<'_>>, new: Option<&Method<'_>>, include_unpaired: bool) -> Option<MethodGraph> {
         let owners: Owners = old.iter().chain(&new).flat_map(|m| m.owners.iter().copied()).collect();
-        if owners.is_empty() {
+        if owners.is_empty() && !include_unpaired {
             return None;
         }
         let left = old.map_or_default(Self::build);
         let right = new.map_or_default(Self::build);
         let pairs = match (old, new) {
-            (Some(before), Some(after)) => left.align(&right, before, after),
+            (Some(before), Some(after)) => left.align(&right, map, before, after),
             _ => BTreeMap::new(),
         };
         let mut nodes: Vec<_> = left
@@ -53,7 +53,7 @@ impl Graph {
         })
     }
 
-    fn align(&self, right: &Self, old: &Method<'_>, new: &Method<'_>) -> BTreeMap<usize, usize> {
+    fn align(&self, right: &Self, map: &super::Map, old: &Method<'_>, new: &Method<'_>) -> BTreeMap<usize, usize> {
         // Entry and exit are the boundaries of the paired method.
         let mut pairs = BTreeMap::from([(0, 0), (1, 1)]);
         let mut taken = BTreeSet::from([0, 1]);
@@ -64,7 +64,7 @@ impl Graph {
             .flat_map(|(j, point)| point.spans.iter().flat_map(move |&(lo, hi)| (lo..hi).map(move |token| (token, j))))
             .collect();
         let mut votes = BTreeMap::new();
-        let images = &old.map.images[old.file].0;
+        let images = &map.images[old.file].0;
         self.nodes.iter().enumerate().for_each(|(i, point)| {
             point
                 .spans

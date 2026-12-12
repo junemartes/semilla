@@ -681,6 +681,9 @@ async fn page_and_assets() {
         ("/", "text/html"),
         ("/index.html", "text/html"),
         ("/app.js", "text/javascript"),
+        ("/method-flow.js", "text/javascript"),
+        ("/context-flow.js", "text/javascript"),
+        ("/project-flow.js", "text/javascript"),
         ("/app.css", "text/css"),
         ("/favicon.svg", "image/svg+xml"),
         ("/vendor/mermaid/mermaid.min.js", "text/javascript"),
@@ -717,6 +720,9 @@ async fn page_works_offline() {
         "/vendor/elkjs/elk.bundled.js",
         "/vendor/cytoscape-elk/cytoscape-elk.js",
         "/vendor/mermaid/mermaid.min.js",
+        "/method-flow.js",
+        "/context-flow.js",
+        "/project-flow.js",
         "/app.js",
     ] {
         assert!(html.contains(&format!("src=\"{script}\"")), "{script}");
@@ -743,13 +749,15 @@ fn page_script_has_no_syntax_errors() {
         eprintln!("skip: node is not on this machine");
         return;
     }
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/app.js");
-    let output = std::process::Command::new("node").arg("--check").arg(script).output().unwrap();
-    assert!(
-        output.status.success(),
-        "node --check app.js:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    for name in ["app.js", "method-flow.js", "context-flow.js", "project-flow.js"] {
+        let output = std::process::Command::new("node").arg("--check").arg(assets.join(name)).output().unwrap();
+        assert!(
+            output.status.success(),
+            "node --check {name}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
 
 #[test]

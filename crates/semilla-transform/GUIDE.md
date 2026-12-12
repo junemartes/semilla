@@ -28,8 +28,22 @@ A line shared with another step keeps its marks. Both commands also work with
 `spike-transform review`. Use `--step` and `--flow` together or separately.
 
 The last command writes a new offline HTML file. The report includes all steps.
-With `--html`, `--flow` opens **Control flow graph**. Choose a method and
-switch between **Changes**, **Before** and **After**. The graph includes
+With `--html`, `--flow` opens **Control flow graph** on the project overview.
+The report includes the paths of both trees and syntax from unchanged Rust
+methods. Take this into account when you share the file.
+
+Browse a folder or search the whole project for a path or method. Each
+folder shows edited files over total files. File boxes show a preview of
+their methods and counts of added, removed and changed operations. Choose
+**Edited files** to narrow the overview. Open a file to see all its methods
+or choose a method directly. **Back** returns to the same results.
+
+Expand or collapse each method separately. The first expansion of an
+unchanged method builds its graph. The page reuses the graph and each
+layout until you close or reload the review. Select **Zoom to** or double
+click a node to focus a statement or block. **Fit** restores the whole graph.
+
+Switch between **Changes**, **Before** and **After**. The graph includes
 unchanged statements from entry to exit. Green shows additions, dashed
 red shows removals and amber shows changes. Follow the arrows to see which
 paths bypass a statement or reach an exit.
@@ -44,9 +58,9 @@ statements keep their old parent. If a call moves under a guard, its label
 shows the change from **top level** to **then**. Select a node to see the
 full path on each side, the source, and links to the intent statements.
 
-Use **Fit** for the whole graph or **Next change** to inspect individual edits.
-**Filter diff** selects the methods touched by an intent step. Other edits
-in the same method stay dimmed for context. `--step N` sets the initial filter.
+Use **Next change** to inspect individual edits. **Filter diff** starts
+the overview on files touched by an intent step. Switch to **All files**
+to browse the rest of the project. Other edits in a method stay dimmed. `--step N` sets the initial filter.
 Choose **Flow notes** for the signed paths or **Source diff** for code alone.
 
 ## Check the mapping

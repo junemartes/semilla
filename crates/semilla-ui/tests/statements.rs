@@ -113,6 +113,10 @@ fn form() -> TreeForm {
         ..StatementReview::default()
     };
     TreeForm {
+        project: semilla_core::methodflow::ProjectFlow {
+            files: [("src/lib.rs".into(), Status::Same), ("src/b.rs".into(), Status::Added)].into(),
+            ..Default::default()
+        },
         method_graphs: vec![method_graph()],
         control_flow: [(2, vec!["+ src/b.rs:1  fn f → return 2".into()])].into(),
         frame: "review: 1 files; 2 statements\n\ncontents:\n".into(),
@@ -160,6 +164,7 @@ async fn the_changeset_data_gives_each_statement_with_its_lines_and_its_judgment
     let changeset: Value = serde_json::from_slice(&body).unwrap();
     let statements = changeset["statements"].as_array().cloned().unwrap_or_default();
     assert_eq!(statements.len(), 2, "{changeset}");
+    assert_eq!(changeset["projects"]["1"]["files"]["src/lib.rs"], "same");
     let graph = &changeset["method_graphs"]["1"][0];
     assert_eq!(graph["statements"], serde_json::json!([2]));
     assert_eq!(graph["new"]["name"], "fn f");
@@ -350,6 +355,8 @@ fn offline_intent_reviews_embed_all_steps_as_inert_data() {
     let report: Value = serde_json::from_str(data).unwrap();
     assert_eq!(report["step"], 2);
     assert_eq!(report["flow"], true);
+    assert_eq!(report["projects"]["1"]["files"]["src/lib.rs"], "same");
+    assert!(page.contains("window.projectFlow") && page.contains("window.contextGraph"));
     let graph = &report["method_graphs"]["1"][0];
     assert_eq!(graph["statements"][0], 2);
     assert!(graph["nodes"][0]["new"].get("enclosing").is_none());

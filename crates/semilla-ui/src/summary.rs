@@ -158,6 +158,8 @@ pub struct ChangeSetSummary {
     /// Each recorded step compares its own two trees.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub method_graphs: BTreeMap<usize, Vec<semilla_core::methodflow::MethodGraph>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub projects: BTreeMap<usize, semilla_core::methodflow::ProjectFlow>,
     /// [R152-7] The quality notes of each step with notes: the step, the count of the notes, and
     /// each note with its statement.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -382,6 +384,14 @@ pub fn changeset(ctx: &Ctx, review: &ReviewFile) -> ChangeSetSummary {
             .filter_map(|step| {
                 let graphs = &step.tree.as_ref()?.method_graphs;
                 (!graphs.is_empty()).then(|| (step.step, graphs.clone()))
+            })
+            .collect(),
+        projects: report
+            .steps
+            .iter()
+            .filter_map(|step| {
+                let project = &step.tree.as_ref()?.project;
+                (!project.is_empty()).then(|| (step.step, project.clone()))
             })
             .collect(),
         review_notes: crate::statements::StatementView::notes(report),

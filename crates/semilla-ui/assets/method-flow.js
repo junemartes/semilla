@@ -19,26 +19,6 @@
     return (a ? b ? '' : '− ' : '+ ') + name + '  ·  ' + site(b || a);
   };
 
-  function methods(graphs, shown) {
-    const selected = new Map();
-    for (const st of shown) {
-      if (!selected.has(st.step)) selected.set(st.step, new Set());
-      selected.get(st.step).add(st.number);
-    }
-    const result = [];
-    for (const [step, ids] of selected) {
-      const active = (item) => item.statements.some((id) => ids.has(id));
-      for (const graph of graphs[step] || []) {
-        if (!active(graph)) continue;
-        const changes = graph.nodes.filter((node) => node.status !== 'same' && active(node));
-        const score = changes.some((n) => [n.old, n.new].some((v) => v && ['branch', 'loop'].includes(v.kind))) ? 1 : 0;
-        result.push({ graph, step, ids, active, score });
-      }
-    }
-    // Start on a method with a changed decision when the step has one.
-    return result.sort((a, b) => b.score - a.score);
-  }
-
   const clip = (text, max) => text.length > max ? text.slice(0, max - 1) + '…' : text;
   function rows(node, mode, show) {
     const content = [];
@@ -175,23 +155,23 @@
     return { diagram, nodes, edges };
   }
 
-  function definitions(root) {
+  function definitions(root, prefix) {
     const defs = svg('defs', {});
     for (const status of Object.keys(names)) {
-      const arrow = svg('marker', { id: 'mf-arrow-' + status, markerUnits: 'userSpaceOnUse', markerWidth: 9, markerHeight: 9, refX: 8, refY: 4.5, orient: 'auto' });
+      const arrow = svg('marker', { id: prefix + status, markerUnits: 'userSpaceOnUse', markerWidth: 9, markerHeight: 9, refX: 8, refY: 4.5, orient: 'auto' });
       arrow.append(svg('path', { d: 'M 0 0 L 9 4.5 L 0 9 Z', class: 'mf-arrow ' + status }));
       defs.append(arrow);
     }
     root.append(defs);
   }
 
-  function drawEdge(root, edge, layout, muted, origin) {
+  function drawEdge(root, edge, layout, muted, origin, prefix) {
     const group = svg('g', { transform: 'translate(' + origin.x + ',' + origin.y + ')',
       class: 'mf-edge ' + edge.status + (muted ? ' muted' : '') });
     for (const section of layout.sections || []) {
       const points = [section.startPoint, ...(section.bendPoints || []), section.endPoint];
       group.append(svg('polyline', { points: points.map((p) => p.x + ',' + p.y).join(' '),
-        'marker-end': 'url(#mf-arrow-' + edge.status + ')' }));
+        'marker-end': 'url(#' + prefix + edge.status + ')' }));
     }
     for (const label of layout.labels || []) {
       group.append(svg('rect', { x: label.x, y: label.y, width: label.width, height: label.height, rx: 5 }));
@@ -234,7 +214,17 @@
     };
     const fitted = () => Math.min(1, (canvas.clientWidth - 2) / layout.width, (canvas.clientHeight - 2) / layout.height);
     const reset = () => size(fitted());
-    zoom.forEach((button, i) => { button.onclick = () => size(Math.min(3, Math.max(.05, factor * (i ? 1.25 : .8)))); });
+    const selected = () => root.querySelector('.mf-node.selected');
+    zoom.forEach((button, i) => { button.onclick = () => {
+      const current = selected();
+      const bounds = root.getBoundingClientRect();
+      const view = canvas.getBoundingClientRect();
+      const x = (view.left + view.width / 2 - bounds.left) / factor;
+      const y = (view.top + view.height / 2 - bounds.top) / factor;
+      size(Math.min(3, Math.max(fitted() / 2, factor * (i ? 1.25 : .8))));
+      if (current) center(current);
+      else canvas.scrollTo(x * factor - view.width / 2, y * factor - view.height / 2);
+    }; });
     fit.onclick = reset;
     next.disabled = !changed.length;
     const center = (point) => {
@@ -256,16 +246,30 @@
       const focus = changed[0] || root.querySelector('.mf-node.entry');
       if (focus) center(focus);
     }
+    return (point) => {
+      const area = point.getBBox();
+      size(Math.min(2, (canvas.clientWidth - 32) / area.width, (canvas.clientHeight - 32) / area.height));
+      center(point);
+    };
   }
 
-  window.methodFlow = function (host, graphs, shown, body, { h, show, filtered, standalone }) {
-    const choices = methods(graphs, shown);
-    if (!choices.length) {
-      host.append(h('p', { class: 'note' }, 'No Rust method graph for this selection.'));
-      return;
-    }
-    const pick = h('select', { 'aria-label': 'Method' }, choices.map(({ graph, step }, i) =>
-      h('option', { value: i }, (standalone ? '' : 'Step ' + step + ' · ') + title(graph))));
+  // Keep the layout promise, including while ELK is working. An identical
+  // body can have different line numbers on each side of an insertion.
+  const layouts = new WeakMap();
+  function layout(graph, mode, show) {
+    if (!layouts.has(graph)) layouts.set(graph, new Map());
+    const cache = layouts.get(graph);
+    if (!cache.has(mode)) cache.set(mode, arrange(graph, mode, show).catch((error) => {
+      cache.delete(mode);
+      throw error;
+    }));
+    return cache.get(mode);
+  }
+
+  let serial = 0;
+  window.methodFlow = function (host, choice, body, { h, show, filtered }) {
+    const graph = choice.graph, prefix = 'mf-' + ++serial + '-';
+    const pick = h('select', { 'aria-label': 'Zoom to statement or block' });
     const canvas = h('div', { class: 'mf-canvas', tabindex: 0, 'aria-label': 'Scrollable method graph' });
     const details = h('div', { class: 'mf-detail', 'aria-live': 'polite' });
     const legend = h('div', { class: 'mf-legend' });
@@ -273,8 +277,8 @@
     const zoom = [button('−', 'Zoom out'), button('+', 'Zoom in')];
     const fit = button('Fit', 'Fit whole method'), next = button('Next change', 'Next changed node');
     const tabs = sides.map(([, label]) => button(label, label));
-    let mode = 'diff', generation = 0;
-    const inspector = (choice, group, node) => {
+    let mode = 'diff', generation = 0, focus;
+    const inspector = (group, node) => {
       canvas.querySelectorAll('.selected').forEach((el) => el.classList.remove('selected'));
       group.classList.add('selected');
       const labels = sides.slice(1).filter(([side]) => node[side]).map(([side, name]) =>
@@ -286,12 +290,19 @@
           if (stmt) { stmt.open = true; stmt.scrollIntoView({ block: 'center' }); stmt.querySelector('summary').focus({ preventScroll: true }); }
         }
       }, 'Statement [' + id + '] ↓'));
-      details.replaceChildren(...labels, ...links);
+      const id = group.dataset.point;
+      pick.value = id;
+      const label = mode === 'old' ? node.old : node.new || node.old;
+      const scope = (key) => canvas.querySelector('.mf-scope[data-owner="' + key + '"]');
+      const area = scope(id) || scope(label.enclosing?.parent);
+      const zoomTo = (target, text) => h('button', { type: 'button', onclick: () => focus(target) }, text);
+      details.replaceChildren(...labels, zoomTo(group, 'Focus statement'),
+        ...(area ? [zoomTo(area, 'Focus block')] : []), ...links);
     };
 
     async function render() {
       const current = ++generation;
-      const choice = choices[pick.selectedIndex], graph = choice.graph;
+      pick.disabled = true;
       if (mode !== 'diff' && !graph[mode]) mode = 'diff';
       tabs.forEach((tab, i) => {
         const side = sides[i][0];
@@ -302,20 +313,21 @@
       canvas.replaceChildren(h('p', { class: 'note' }, 'Drawing method…'));
       details.replaceChildren('Select a node to inspect its source and intent statements.');
       try {
-        const { diagram, nodes, edges } = await arrange(graph, mode, show);
+        const { diagram, nodes, edges } = await layout(graph, mode, show);
         if (current !== generation || !host.contains(canvas)) return;
         const root = svg('svg', { viewBox: '0 0 ' + diagram.width + ' ' + diagram.height, role: 'group', 'aria-label': show(title(graph)) });
-        definitions(root);
+        definitions(root, prefix);
         const byId = new Map(nodes.map((n) => [n.id, n]));
         const { origins, points } = placeScopes(root, diagram, byId);
         diagram.edges.forEach((edge) => {
           const data = edges[Number(edge.id.slice(1))];
-          drawEdge(root, data, edge, muted(data), origins.get(edge.container));
+          drawEdge(root, data, edge, muted(data), origins.get(edge.container), prefix);
         });
         const changed = [];
         points.forEach((box) => {
           const id = Number(box.id.slice(1)), node = graph.nodes[id];
-          const point = drawPoint(root, node, byId.get(id), box, (g,n) => inspector(choice, g, n), muted(node));
+          const point = drawPoint(root, node, byId.get(id), box, inspector, muted(node));
+          point.ondblclick = () => focus(root.querySelector('.mf-scope[data-owner="' + id + '"]') || point);
           if (node.status !== 'same' && !muted(node)) changed.push(point);
         });
         const counts = Object.keys(names).map((status) => {
@@ -325,15 +337,25 @@
         legend.replaceChildren(...counts, graph.nodes.some(muted) ? h('span', { class: 'note' }, 'Other steps dimmed') : '');
         canvas.replaceChildren(root);
         canvas.scrollTo(0, 0);
-        viewport(canvas, root, diagram, changed, zoom, fit, next);
+        focus = viewport(canvas, root, diagram, changed, zoom, fit, next);
+        const label = (id) => mode === 'old' ? graph.nodes[id].old : graph.nodes[id].new || graph.nodes[id].old;
+        const byLine = nodes.filter((n) => !n.boundary).sort((a, b) => label(a.id).line - label(b.id).line);
+        pick.replaceChildren(h('option', { value: '' }, 'Choose a statement or block…'), ...byLine.map(({ id }) =>
+          h('option', { value: id }, 'L' + label(id).line + '  ' + clip(label(id).text, 95))));
+        pick.disabled = !byLine.length;
+        pick.onchange = () => {
+          if (!pick.value) return;
+          const point = root.querySelector('.mf-node[data-point="' + pick.value + '"]');
+          point.dispatchEvent(new Event('click'));
+          focus(root.querySelector('.mf-scope[data-owner="' + pick.value + '"]') || point);
+        };
       } catch (error) {
         if (current === generation) canvas.replaceChildren(h('p', {}, 'Cannot draw this method. ' + error.message + ' Use Flow notes for the text view.'));
       }
     }
     tabs.forEach((tab, i) => { tab.onclick = () => { mode = sides[i][0]; render(); }; });
-    pick.onchange = render;
     host.append(h('section', { class: 'method-flow' },
-      h('div', { class: 'mf-top' }, h('label', {}, 'Method ', pick), h('div', { class: 'mf-modes' }, tabs)),
+      h('div', { class: 'mf-top' }, h('label', {}, 'Zoom to ', pick), h('div', { class: 'mf-modes' }, tabs)),
       h('div', { class: 'mf-tools' }, legend, h('div', { class: 'mf-zoom' }, ...zoom, fit, next)), canvas, details));
     render();
   };

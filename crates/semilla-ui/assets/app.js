@@ -353,7 +353,7 @@
     if (messages.length) root.appendChild(h('ul', { class: 'messages' }, messages));
     if (cs.lines_text) root.appendChild(h('p', { class: 'facts lines' }, cs.lines_text));
     // [R152-5] The review by statement comes first: each statement with its lines and its judgment.
-    if (cs.statements && cs.statements.length) root.appendChild(renderStatements(cs.statements, cs.review_notes, cs.method_graphs));
+    if (cs.statements && cs.statements.length) root.appendChild(renderStatements(cs.statements, cs.review_notes, cs.method_graphs, cs.projects));
     if (cs.facts && cs.facts.length) {
       // Design 35.6: the scope of each compare result, the count of each category, and the
       // filters of the fact lists.
@@ -391,7 +391,7 @@
   // under it as the library prints them (the side of a line colors it; the file and the number
   // of a line come from its data), the outline of a new file, its judgment, and its notes.
   // [R152-7] The count of the notes of a step and each note on the step come after its head.
-  function renderStatements(list, notes, graphs) {
+  function renderStatements(list, notes, graphs, projects) {
     const section = h('section', { class: 'statements' }, state.intentFile ? null : h('h3', {}, 'Review by statement'));
     const graph = h('div', { class: 'method-graphs' });
     const key = (st) => st.step + '/' + (st.intent_step || 0);
@@ -422,7 +422,7 @@
       body.replaceChildren(statementDiff(shown, notes, state.intentMode === 'notes', hidden));
       graph.replaceChildren();
       if (state.intentMode === 'graph') {
-        window.methodFlow(graph, graphs || {}, shown, body, { h, show, filtered: !!state.intentStep, standalone: state.intentFile });
+        window.projectFlow(graph, projects || {}, graphs || {}, shown, body, { h, show, filtered: !!state.intentStep, standalone: state.intentFile });
       }
     };
     section.appendChild(h('div', { class: 'intent-tools' },
@@ -1397,7 +1397,7 @@
     state.intentFile = true;
     state.intentMode = report.flow ? 'graph' : 'diff';
     state.intentStep = report.step ? '1/' + report.step : '';
-    $('#intent-review').appendChild(renderStatements(report.statements, report.notes, report.method_graphs));
+    $('#intent-review').appendChild(renderStatements(report.statements, report.notes, report.method_graphs, report.projects));
   } else {
     start();
   }

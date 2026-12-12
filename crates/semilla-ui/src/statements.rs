@@ -122,14 +122,15 @@ impl StatementView {
             head: form.notes_line.clone(),
             notes: form.notes.clone(),
         }];
-        let data =
-            serde_json::json!({ "statements": statements, "method_graphs": { "1": form.method_graphs }, "notes": notes, "flow": flow, "step": step });
+        let data = serde_json::json!({ "statements": statements, "method_graphs": { "1": form.method_graphs }, "projects": { "1": form.project }, "notes": notes, "flow": flow, "step": step });
         // A '<' in repository text must never close the script element.
         let json = serde_json::to_string(&data)?.replace('<', "\\u003c");
         let css = include_str!("../assets/app.css");
         let script = include_str!("../assets/app.js");
         let graph = include_str!("../assets/method-flow.js");
-        let elk = if form.method_graphs.is_empty() {
+        let context = include_str!("../assets/context-flow.js");
+        let project = include_str!("../assets/project-flow.js");
+        let elk = if form.method_graphs.is_empty() && form.project.context.is_empty() {
             ""
         } else {
             include_str!("../assets/vendor/elkjs/elk.bundled.js")
@@ -144,6 +145,8 @@ impl StatementView {
 <script type="application/json" id="intent-data">{json}</script>
 <script>{elk}</script>
 <script>{graph}</script>
+<script>{context}</script>
+<script>{project}</script>
 <script>{script}</script></body></html>"#
         ))
     }

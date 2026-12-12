@@ -263,3 +263,44 @@ fn explicit_blocks_nest_without_creating_a_second_box_for_a_branch_body() {
     graph.route("break 'scope", "end()", None, Some("break"));
     assert_eq!(graph.node("finish()").new.as_ref().unwrap().enclosing, None);
 }
+
+#[test]
+fn the_index_keeps_unedited_siblings_and_files_that_replay_skips() {
+    let extra = "mod m { fn helper() { let f = || { return 1; }; f() } }";
+    let before = "fn main() { begin(); }\nfn stay() { end(); }";
+    let after = "fn main() { begin();\n    added(); }\nfn stay() { end(); }";
+    let lib = Lib::trees(
+        &[("main.rs", before), ("util.rs", extra), ("README", "notes")],
+        &[("main.rs", after), ("util.rs", extra), ("README", "notes")],
+    );
+    let (verdict, _) = lib.verdict("replace { begin(); } => { begin(); added(); }", ViewFold::default());
+    let (graphs, mut project) = verdict.review_graphs().unwrap();
+    assert_eq!(graphs, verdict.method_graphs().unwrap());
+    assert_eq!(graphs.len(), 1);
+    assert_eq!(project.context.len(), 1);
+    let sibling = &project.context[0];
+    assert_eq!(sibling.new.name, "fn stay");
+    assert_eq!((sibling.old.line, sibling.new.line), (2, 3));
+    assert_eq!(sibling.body[0].old_line, Some(2));
+    verdict.mapping.old.index_project(verdict.mapping.new, &mut project);
+    assert_eq!(project.files["README"], Same);
+    assert_eq!(project.files["main.rs"], Changed);
+    assert_eq!(project.files["util.rs"], Same);
+    assert_eq!(project.context.len(), 3);
+    assert_eq!(project.context[1].new.name, "mod m > fn helper");
+    assert!(project.context[2].old.name.contains("closure at column"));
+}
+
+#[test]
+fn a_moved_method_has_one_entry_and_the_old_file_remains_navigable() {
+    let lib = Lib::trees(&[("a.rs", "fn f(){ work(); }")], &[("b.rs", "fn f(){ work(); }")]);
+    let (verdict, _) = lib.verdict(r#"file "a.rs" => "b.rs" {}"#, ViewFold::default());
+    let (graphs, mut project) = verdict.review_graphs().unwrap();
+    verdict.mapping.old.index_project(verdict.mapping.new, &mut project);
+    assert_eq!(project.files["a.rs"], Removed);
+    assert_eq!(project.files["b.rs"], Added);
+    assert_eq!(graphs, Vec::<MethodGraph>::new());
+    assert_eq!(project.context.len(), 1);
+    assert_eq!(project.context[0].old.file, "a.rs");
+    assert_eq!(project.context[0].new.file, "b.rs");
+}

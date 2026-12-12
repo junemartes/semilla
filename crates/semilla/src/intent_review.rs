@@ -85,8 +85,11 @@ impl IntentAction {
             let review = StoredReview { verdict: &verdict };
             let data = review.fold(fold).map_err(anyhow::Error::msg)?;
             let (notes, notes_line) = review.notes();
+            let (method_graphs, mut project) = verdict.review_graphs().unwrap_or_default();
+            old.index_project(&new, &mut project);
             let form = TreeForm {
-                method_graphs: verdict.method_graphs().unwrap_or_default(),
+                method_graphs,
+                project,
                 control_flow: verdict.control_flow().unwrap_or_default(),
                 notes,
                 notes_line,
@@ -100,5 +103,82 @@ impl IntentAction {
             print!("{}", verdict.review_selected(options).map_err(anyhow::Error::msg)?);
         }
         Ok(ExitCode::SUCCESS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::{Command, Stdio};
+
+    use semilla_core::methodflow::ProjectFlow;
+    use semilla_transform::{Files, Mapping};
+
+    /// The same body can occur as a new method or an unchanged neighbor.
+    /// Both readers must agree on every label, parent and successor.
+    #[test]
+    fn deferred_graphs_match_the_checked_graph_and_reopen_from_cache() {
+        let code = r"
+            fn run() {
+                let Some(x) = read() else { return };
+                'outer: while a && b {
+                    loop { if done { break 'outer; } continue 'outer; }
+                }
+                let y = if ready()? && x { start(); run() } else if busy { wait() } else { skip() };
+                match y { Some(t) if ok(t) => work(t)?, _ => fallback() }
+                for job in queue()? { if skip(job) { continue } save(job); }
+                while has_job()? { process(); }
+                let result = valid() || ready();
+                { start(); 'scope: { if stop { break 'scope; } run(); } end(); }
+                let f = || { if valid() { return 1; } 2 };
+                let g = async { save()?; finish() };
+                done()
+            }
+        ";
+        let old = Files::default();
+        let new = Files::from_texts([("lib.rs".to_string(), code.to_string())].into());
+        let verdict = Mapping {
+            old: &old,
+            new: &new,
+            text: r#"add file "lib.rs""#,
+        }
+        .check();
+        let expected = verdict.method_graphs().unwrap();
+        let mut project = ProjectFlow::default();
+        new.index_project(&new, &mut project);
+        let source = serde_json::to_string(&project).unwrap();
+        assert_eq!(project, serde_json::from_str(&source).unwrap());
+        assert!(!source.contains("\"nodes\"") && !source.contains("\"edges\""));
+        let test = r"
+            const check = require('node:assert/strict');
+            global.window = global;
+            require(process.argv[1]);
+            const [sources, graphs] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+            check.equal(sources.length, 3);
+            check.equal(sources.length, graphs.length);
+            const routes = g => g.edges.map(e => [e.from, e.to, e.new]).sort();
+            sources.forEach((source, i) => {
+              const actual = contextGraph(source), expected = graphs[i];
+              check.strictEqual(contextGraph(source), actual);
+              check.notStrictEqual(contextGraph(JSON.parse(JSON.stringify(source))), actual);
+              check.deepEqual(actual.new, expected.new);
+              check.deepEqual(actual.nodes.map(n => n.new), expected.nodes.map(n => n.new));
+              check.deepEqual(routes(actual), routes(expected));
+              check.ok(actual.nodes.every(n => n.status === 'same' && !n.statements.length));
+            });
+        ";
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../semilla-ui/assets/context-flow.js");
+        let mut command = Command::new("node");
+        command.args(["-e", test, script]).stdin(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!("skip JS comparison because Node is unavailable");
+                return;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        serde_json::to_writer(child.stdin.take().unwrap(), &(&project.context, &expected)).unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     }
 }

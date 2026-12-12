@@ -123,8 +123,11 @@ for the list in the root manifest.
   prints the full review, and `--print` prints it also with a file. `--full` prints each removed
   line too; `--folded` folds large new code.
 - In **Review by statement**, use **Filter diff** to select a recorded step and an
-  intent step within it. In **View**, choose **Control flow graph** and select a
-  method. **Changes** overlays both revisions and dims edits from other steps.
+  intent step within it. In **View**, choose **Control flow graph**. Browse
+  the folders or search for a method. **All files** includes unchanged code.
+  Select a file to expand or collapse its methods. **Zoom to** focuses a
+  statement or block. **Changes** overlays both revisions and dims edits
+  from other steps.
   Nested boxes show which statements contain other statements. **Before**
   and **After** show the nesting and paths in each revision. Select a node
   for its enclosing statements and source lines, or use **Flow notes** for

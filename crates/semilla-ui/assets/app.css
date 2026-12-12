@@ -516,3 +516,74 @@ details[open] > summary .twisty::before { content: "▾"; }
 .mf-detail > div { flex: 1 1 16rem; }
 .mf-detail code { display: block; margin-top: 4px; color: var(--fg); white-space: pre-wrap; max-height: 12rem; overflow: auto; }
 .intent-body .statement { scroll-margin-block: 90px; }
+
+/* The project view nests methods under files, with a separate zoom level for each open method. */
+.project-flow { overflow: hidden; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
+.pf-toolbar, .pf-counts, .pf-trail, .pf-folders, .pf-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pf-toolbar { padding: 14px 16px 8px; }
+.pf-toolbar input { flex: 1 1 12rem; max-width: 22rem; min-width: 0; }
+.pf-trail { flex: 2 1 16rem; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
+.pf-trail strong { color: var(--fg); }
+.pf-link { padding: 2px 3px; border-color: transparent; background: transparent; color: var(--accent); font-weight: 600; }
+.pf-trail .pf-link:first-child { font-size: 16px; }
+.pf-counts { padding: 0 16px 12px; gap: 14px; color: var(--muted); font-size: 13px; }
+.pf-hot, .pf-counts strong { color: var(--fg); font-weight: 600; }
+.pf-content { border-top: 1px solid var(--border); padding: 14px; background: radial-gradient(circle, var(--border) .7px, transparent .9px) 0 0/19px 19px, var(--bg); max-height: max(420px, 76vh); overflow: auto; overflow-anchor: none; }
+.pf-folders { margin-bottom: 14px; }
+.pf-folder { display: flex; gap: 10px; align-items: center; padding: 6px 10px; max-width: 100%; }
+.pf-folder strong { font: 600 12px var(--mono); overflow-wrap: anywhere; }
+.pf-folder span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.pf-folder span.pf-hot { color: var(--accent); }
+.pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 295px), 1fr)); gap: 14px; }
+.pf-card, .pf-method { background: var(--panel); min-width: 0; border-radius: 9px; border: 1px solid var(--border); box-shadow: var(--shadow); }
+.pf-card { display: flex; flex-direction: column; padding: 8px; border-top: 3px solid var(--border); }
+.pf-card.changed { border-top-color: var(--changed); }
+.pf-card.added { border-top-color: var(--added); }
+.pf-card.removed { border-top-color: var(--removed); }
+.pf-card button { display: flex; align-items: center; text-align: left; gap: 8px; border-color: transparent; padding: 4px 6px; min-width: 0; }
+.pf-card button:hover, .pf-method > summary:hover { background: var(--panel-2); }
+.pf-open, .pf-more { justify-content: space-between; }
+.pf-open > span:first-child { display: grid; min-width: 0; font-family: var(--mono); }
+.pf-open small { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.pf-open strong { font-size: 14px; overflow-wrap: anywhere; }
+.pf-badge { border-radius: 5px; font-size: 11px; padding: 2px 7px; color: var(--muted); background: var(--panel-2); white-space: nowrap; }
+.pf-badge.changed { color: var(--fg); background: var(--changed-bg); }
+.pf-badge.added { color: var(--added); background: var(--added-bg); }
+.pf-badge.removed { color: var(--removed); background: var(--removed-bg); }
+.pf-branches { margin: 4px 0 7px 14px; }
+.pf-branches .pf-preview { position: relative; margin-left: 12px; width: calc(100% - 12px); }
+.pf-preview::before { content: ''; position: absolute; left: -13px; bottom: 50%; width: 12px; height: calc(100% + 3px); border-bottom: 1px solid var(--border); border-left: 1px solid var(--border); border-radius: 0 0 0 4px; }
+.pf-preview:first-child::before { height: calc(50% + 4px); }
+.pf-preview code { font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pf-dot { font: bold 15px var(--mono); color: var(--muted); }
+.pf-dot.changed { color: var(--changed); }
+.pf-dot.added { color: var(--added); }
+.pf-dot.removed { color: var(--removed); }
+.pf-dot.moved { color: var(--moved); }
+.pf-line { margin-left: auto; color: var(--muted); font: 11px var(--mono); }
+.pf-card .pf-more { margin-top: auto; background: var(--panel-2); font-size: 12px; }
+.pf-more span:first-child { margin-right: auto; }
+.pf-stat { font: 600 11px var(--mono); white-space: nowrap; }
+.pf-stat.added { color: var(--added); }
+.pf-stat.removed { color: var(--removed); }
+.pf-stat.changed { color: var(--changed); }
+.pf-move { display: block; overflow-wrap: anywhere; text-align: left; }
+.pf-more b { color: var(--accent); font-size: 18px; line-height: 1; }
+.pf-next { display: block; margin: 14px auto 0; }
+.pf-method + .pf-method { margin-top: 7px; }
+.pf-method > summary { display: flex; align-items: center; padding: 10px; cursor: pointer; gap: 10px; border-radius: 8px; }
+.pf-method > summary::before { content: '▸'; color: var(--accent); }
+.pf-method[open] > summary::before { content: '▾'; }
+.pf-method[open] > summary { background: var(--panel-2); }
+.pf-method > summary code { overflow-wrap: anywhere; font-weight: 600; }
+.pf-method .method-flow { border: none; }
+.pf-method .mf-canvas { height: clamp(300px, 48vh, 700px); }
+.pf-status { color: var(--muted); font-size: 12px; }
+.pf-links:not(:empty) { margin-top: 12px; }
+@media (max-width: 640px) {
+  .pf-trail { flex-basis: 100%; }
+  .pf-content { padding: 6px; }
+  .pf-toolbar, .pf-counts { padding-inline: 8px; }
+  .pf-status { display: none; }
+  .pf-method .mf-top, .pf-method .mf-tools { padding-inline: 6px; }
+}

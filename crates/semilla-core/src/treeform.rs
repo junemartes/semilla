@@ -47,6 +47,9 @@ pub struct TreeForm {
     /// Whole-method control flow on both sides of the intent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub method_graphs: Vec<crate::methodflow::MethodGraph>,
+    /// Navigation index for the interactive review of this pair of trees.
+    #[serde(default, skip_serializing_if = "crate::methodflow::ProjectFlow::is_empty")]
+    pub project: crate::methodflow::ProjectFlow,
     /// Signed Rust control changes by statement, shared by every fold.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub control_flow: std::collections::BTreeMap<usize, Vec<String>>,

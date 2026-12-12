@@ -72,3 +72,85 @@ pub struct MethodEdge {
     pub status: Status,
     pub statements: Vec<usize>,
 }
+
+/// Files in either tree and the syntax of methods outside the checked edits.
+/// No node ids, edges, or layout are assigned until a reader opens a method.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectFlow {
+    pub files: std::collections::BTreeMap<String, Status>,
+    pub context: Vec<MethodSource>,
+}
+
+impl ProjectFlow {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.context.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MethodSource {
+    pub old: MethodSite,
+    pub new: MethodSite,
+    pub body: Vec<Expression>,
+}
+
+/// A compact outline of Rust syntax for the offline viewer. Expressions
+/// retain source order, including operands evaluated before their parent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Expression {
+    pub line: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_line: Option<usize>,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<Self>,
+    #[serde(flatten)]
+    pub form: Syntax,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Syntax {
+    Statement,
+    Return,
+    Break {
+        name: Option<String>,
+    },
+    Continue {
+        name: Option<String>,
+    },
+    Try,
+    Block {
+        name: Option<String>,
+        catches: bool,
+        body: Vec<Expression>,
+    },
+    If {
+        condition: Box<Expression>,
+        yes: Vec<Expression>,
+        no: Vec<Expression>,
+    },
+    LetElse {
+        failure: Vec<Expression>,
+    },
+    Match {
+        arms: Vec<Expression>,
+    },
+    Arm {
+        wildcard: bool,
+        guard: Vec<Expression>,
+        body: Vec<Expression>,
+    },
+    Loop {
+        name: Option<String>,
+        keyword: String,
+        condition: Vec<Expression>,
+        body: Vec<Expression>,
+    },
+    Logical {
+        and: bool,
+        left: Box<Expression>,
+        right: Vec<Expression>,
+    },
+}

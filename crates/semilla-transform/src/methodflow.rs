@@ -3,10 +3,12 @@
 
 mod build;
 mod overlay;
+mod project;
+mod syntax;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::methodflow::{MethodGraph, MethodSite};
+use semilla_core::methodflow::{MethodGraph, MethodSite, ProjectFlow};
 use semilla_syntax::rs::{AstNode, SyntaxKind, SyntaxNode, ast};
 
 use crate::Verdict;
@@ -25,14 +27,26 @@ impl Verdict<'_> {
         if !self.accepted() {
             return None;
         }
-        self.view().map(|view| view.pairs.method_graphs())
+        self.view().map(|view| view.pairs.method_graphs(None))
+    }
+
+    /// The edited graphs and the syntax of their unchanged neighbors in
+    /// edited files. Files outside replay enter only the interactive review.
+    #[must_use]
+    pub fn review_graphs(&self) -> Option<(Vec<MethodGraph>, ProjectFlow)> {
+        if !self.accepted() {
+            return None;
+        }
+        let mut project = ProjectFlow::default();
+        let graphs = self.view()?.pairs.method_graphs(Some(&mut project));
+        Some((graphs, project))
     }
 }
 
 struct Method<'a> {
     file: &'a str,
     src: &'a Source,
-    map: &'a Map,
+    map: Option<&'a Map>,
     old: bool,
     site: MethodSite,
     body: ast::Expr,
@@ -41,12 +55,54 @@ struct Method<'a> {
 }
 
 impl Method<'_> {
+    fn in_file<'a>(file: &'a str, src: &'a Source, els: &'a crate::elems::Els, map: Option<&'a Map>, old: bool) -> impl Iterator<Item = Method<'a>> {
+        els.list
+            .iter()
+            .enumerate()
+            .filter_map(move |(id, el)| {
+                if el.kind != SyntaxKind::FN {
+                    return None;
+                }
+                let function = ast::Fn::cast(el.node.clone()?)?;
+                let anchor = src.tok_range(&function.fn_token()?.into()).0;
+                let range = (el.lo, el.hi);
+                let mut owners = map.map_or_default(|trace| trace.flow_owners(file, src, old, range));
+                if let Some(map) = map
+                    && !old
+                {
+                    owners.extend(map.toks[file].0[el.lo..el.hi].iter().filter_map(|source| match source {
+                        Prov::Old {
+                            carry: Carry::Move(id) | Carry::Copy(id),
+                            ..
+                        } => Some(*id),
+                        _ => None,
+                    }));
+                }
+                let site = MethodSite {
+                    file: file.to_string(),
+                    line: src.tokens.line(src.tokens.toks[anchor].start),
+                    name: els.path(id),
+                };
+                Some(Method {
+                    file,
+                    src,
+                    map,
+                    old,
+                    site,
+                    body: function.body()?.into(),
+                    anchor,
+                    owners,
+                })
+            })
+            .flat_map(Method::contexts)
+    }
+
     fn span(&self, node: &SyntaxNode) -> Span {
         self.src.tok_range(&node.clone().into())
     }
 
     fn owners(&self, range: Span) -> Owners {
-        self.map.flow_owners(self.file, self.src, self.old, range)
+        self.map.map_or_default(|map| map.flow_owners(self.file, self.src, self.old, range))
     }
 
     /// Closures and async blocks have their own entry and exit. Give a
@@ -123,43 +179,7 @@ impl Pairs {
         elements
             .iter()
             .filter(move |(file, _)| other.get(*file).is_none_or(|peer| peer.tokens.text != sources[*file].tokens.text))
-            .flat_map(move |(file, els)| {
-                let src = &sources[file];
-                els.list.iter().enumerate().filter_map(move |(id, el)| {
-                    if el.kind != SyntaxKind::FN {
-                        return None;
-                    }
-                    let function = ast::Fn::cast(el.node.clone()?)?;
-                    let anchor = src.tok_range(&function.fn_token()?.into()).0;
-                    let range = (el.lo, el.hi);
-                    let mut owners = map.flow_owners(file, src, old, range);
-                    if !old {
-                        owners.extend(map.toks[file].0[el.lo..el.hi].iter().filter_map(|source| match source {
-                            Prov::Old {
-                                carry: Carry::Move(id) | Carry::Copy(id),
-                                ..
-                            } => Some(*id),
-                            _ => None,
-                        }));
-                    }
-                    let site = MethodSite {
-                        file: file.clone(),
-                        line: src.tokens.line(src.tokens.toks[anchor].start),
-                        name: els.path(id),
-                    };
-                    Some(Method {
-                        file,
-                        src,
-                        map,
-                        old,
-                        site,
-                        body: function.body()?.into(),
-                        anchor,
-                        owners,
-                    })
-                })
-            })
-            .flat_map(Method::contexts)
+            .flat_map(move |(file, els)| Method::in_file(file, &sources[file], els, Some(map), old))
     }
 
     /// The checked one-to-one item pair can survive a rewrite of the entire
@@ -187,7 +207,7 @@ impl Pairs {
             .collect()
     }
 
-    fn method_graphs(&self) -> Vec<MethodGraph> {
+    fn method_graphs(&self, mut project: Option<&mut ProjectFlow>) -> Vec<MethodGraph> {
         let links = self.method_pairs();
         let mut after: BTreeMap<_, _> = self.methods(false).map(|method| ((method.file, method.anchor), method)).collect();
         let mut graphs = self
@@ -198,10 +218,23 @@ impl Pairs {
                     .map(|(file, i)| (file.as_str(), *i));
                 let key = image.or_else(|| links.get(&(before.file, before.anchor)).copied());
                 let next = key.and_then(|key| after.remove(&key));
-                Graph::overlay(Some(&before), next.as_ref())
+                if let Some(after) = next.as_ref()
+                    && before.owners.is_empty()
+                    && after.owners.is_empty()
+                {
+                    if let Some(index) = &mut project {
+                        index.context.push(after.outline(Some(&before)));
+                    }
+                    return None;
+                }
+                Graph::overlay(&self.map, Some(&before), next.as_ref(), project.is_some())
             })
             .collect::<Vec<_>>();
-        graphs.extend(after.values().filter_map(|method| Graph::overlay(None, Some(method))));
+        graphs.extend(
+            after
+                .values()
+                .filter_map(|method| Graph::overlay(&self.map, None, Some(method), project.is_some())),
+        );
         graphs
     }
 }
