@@ -1,7 +1,25 @@
 step "Use a native Ubuntu 24.04 ARM runner for AArch64 Linux, correct PATH and XDG_CONFIG_HOME for its runner account, and run the release-mode workspace tests there as well." {
-    file ".github/workflows/ci.yml" changed hunks "-43,2 +43 -53,0 +53,4 -64,2 +65,0"
+    file ".github/workflows/ci.yml" changed {
+        replace "          - os: ubuntu-latest\n            target: aarch64-unknown-linux-gnu\n" => "          - os: ubuntu-24.04-arm\n"
+        insert "      # https://github.com/orgs/community/discussions/148648#discussioncomment-11867019\n      - name: Workaround for AArch64 Linux runner bug\n        run: for var in PATH XDG_CONFIG_HOME; do sed -Ee \"s/^/${var}=/\" -e 's/(runner)admin/\\1/g' <<< \"${!var}\"; done | tee -a -- \"${GITHUB_ENV}\"\n        if: endsWith(matrix.os, '-arm')\n" after "    runs-on: ${{ matrix.os }}\n    timeout-minutes: 60\n    steps:\n"
+        delete "        # TODO: https://github.com/rust-lang/futures-rs/issues/2451\n        if: matrix.target != 'aarch64-unknown-linux-gnu'\n"
+    }
 }
 
 step "Install stable, nightly and matrix toolchains with the install-rust action, passing each job's cross target or Miri, rust-src or Clippy component to the installer." {
-    file ".github/workflows/ci.yml" changed hunks "-56,2 +59 -80 +80,3 -113 +115,3 -146 +150,3 -159 +165 -181,2 +187,3 -214 +221 -225 +232 -248 +255,3 -275 +284,3 -293 +304,3 -303 +316 -313 +326"
+    file ".github/workflows/ci.yml" changed {
+        replace "        # --no-self-update is necessary because the windows environment cannot self-update rustup.exe.\n        run: rustup update nightly --no-self-update && rustup default nightly\n" => "        uses: taiki-e/github-actions/install-rust@nightly\n"
+        replace "        run: rustup update ${{ matrix.rust }} && rustup default ${{ matrix.rust }}\n" => "        uses: taiki-e/github-actions/install-rust@main\n        with:\n          toolchain: ${{ matrix.rust }}\n" before "      # cargo does not support for --features/--no-default-features with workspace, so use cargo-hack instead.\n"
+        replace "        run: rustup update ${{ matrix.rust }} && rustup default ${{ matrix.rust }}\n" => "        uses: taiki-e/github-actions/install-rust@main\n        with:\n          toolchain: ${{ matrix.rust }}\n" before "      - name: Install cargo-hack\n        uses: taiki-e/install-action@cargo-hack\n      # remove dev-dependencies to avoid https://github.com/rust-lang/cargo/issues/4866\n"
+        replace "        run: rustup update ${{ matrix.rust }} && rustup default ${{ matrix.rust }}\n" => "        uses: taiki-e/github-actions/install-rust@main\n        with:\n          toolchain: ${{ matrix.rust }}\n" before "      - name: Install cargo-hack\n        uses: taiki-e/install-action@cargo-hack\n      - run: cargo hack build --workspace --no-dev-deps\n"
+        replace "        run: rustup update nightly && rustup default nightly\n" => "        uses: taiki-e/github-actions/install-rust@nightly\n" before "      - name: Install cargo-hack\n        uses: taiki-e/install-action@cargo-hack\n      - name: Install cargo-minimal-versions\n"
+        replace "        run: rustup update nightly && rustup default nightly\n      - run: rustup target add ${{ matrix.target }}\n" => "        uses: taiki-e/github-actions/install-rust@nightly\n        with:\n          target: ${{ matrix.target }}\n"
+        replace "        run: rustup update nightly && rustup default nightly\n" => "        uses: taiki-e/github-actions/install-rust@nightly\n" before "      - run: cargo bench --workspace\n"
+        replace "        run: rustup update nightly && rustup default nightly\n" => "        uses: taiki-e/github-actions/install-rust@nightly\n" before "      - name: Install cargo-hack\n        uses: taiki-e/install-action@cargo-hack\n      # Check each specified feature works properly\n"
+        replace "        run: rustup toolchain install nightly --component miri && rustup default nightly\n" => "        uses: taiki-e/github-actions/install-rust@nightly\n        with:\n          component: miri\n"
+        replace "        run: rustup toolchain install nightly --component rust-src && rustup default nightly\n" => "        uses: taiki-e/github-actions/install-rust@nightly\n        with:\n          component: rust-src\n"
+        replace "        run: rustup toolchain install nightly --component clippy && rustup default nightly\n" => "        uses: taiki-e/github-actions/install-rust@nightly\n        with:\n          component: clippy\n"
+        replace "        run: rustup update stable\n" => "        uses: taiki-e/github-actions/install-rust@stable\n"
+        replace "        run: rustup update nightly && rustup default nightly\n" => "        uses: taiki-e/github-actions/install-rust@nightly\n" before "      - run: cargo doc --workspace --no-deps --all-features\n"
+    }
 }

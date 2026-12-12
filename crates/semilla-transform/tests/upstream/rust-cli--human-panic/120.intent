@@ -3,5 +3,16 @@ step "Enable only TOML display support and update the lockfile to cut unused def
 }
 
 step "Refresh the lock to toml 0.8.8 and toml_edit 0.21 with updated serde_spanned and toml_datetime versions for the display-only configuration." {
-    file "Cargo.lock" changed hunks "-274 +274 -276 +276 -334 +334 -336 +336 -346 +346 -348 +348 -355 +355 -357 +357 -363 +362,0 -555,9 +553,0"
+    file "Cargo.lock" changed {
+        replace "version = \"0.6.3\"\n" => "version = \"0.6.4\"\n" after "name = \"serde_spanned\"\n"
+        replace "checksum = \"96426c9936fd7a0124915f9185ea1d20aa9445cc9821142f0a73bc9207a2e186\"\n" => "checksum = \"12022b835073e5b11e90a14f86838ceb1c8fb0325b72416845c487ac0fa95e80\"\n"
+        replace "version = \"0.8.1\"\n" => "version = \"0.8.8\"\n"
+        replace "checksum = \"1bc1433177506450fe920e46a4f9812d0c211f5dd556da10e731a0a3dfa151f0\"\n" => "checksum = \"a1a195ec8c9da26928f773888e0742ca3ca1040c6cd859c919c9f59c1954ab35\"\n"
+        replace "version = \"0.6.3\"\n" => "version = \"0.6.5\"\n" after "name = \"toml_datetime\"\n"
+        replace "checksum = \"7cda73e2f1397b1262d6dfdcef8aafae14d1de7748d66822d3bfeeb6d03e5e4b\"\n" => "checksum = \"3550f4e9685620ac18a50ed434eb3aec30db8ba93b0287467bca5826ea25baf1\"\n"
+        replace "version = \"0.20.1\"\n" => "version = \"0.21.0\"\n"
+        replace "checksum = \"ca676d9ba1a322c1b64eb8045a5ec5c0cfb0c9d08e15e9ff622589ad5221c8fe\"\n" => "checksum = \"d34d383cd00a163b4a5b85053df514d45bc330f6de7737edfe0a93311d1eaa03\"\n"
+        delete " \"winnow\",\n"
+        delete "\n[[package]]\nname = \"winnow\"\nversion = \"0.5.15\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"7c2e3184b9c4e92ad5167ca73039d0c42476302ab603e2fec4487511f38ccefc\"\ndependencies = [\n \"memchr\",\n]\n"
+    }
 }

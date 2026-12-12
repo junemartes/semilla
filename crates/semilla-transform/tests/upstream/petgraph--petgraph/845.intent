@@ -3,9 +3,33 @@ step "Consolidate contributor and CI commands in a justfile and document how to 
 }
 
 step "Install just in the CI jobs and invoke its format, lint, no_std check, short Miri and full Miri recipes." {
-    file ".github/workflows/ci.yml" changed hunks "-76,0 +77 -83 +84 -88,4 +89 -103,0 +102 -111 +110 -120,0 +120 -128,10 +128 -146,0 +138 -150 +142"
+    file ".github/workflows/ci.yml" changed {
+        insert "      - uses: extractions/setup-just@v3\n" before "      - name: Install stable toolchain\n        uses: dtolnay/rust-toolchain@stable\n        with:\n          components: rustfmt, clippy\n\n"
+        replace "        run: cargo fmt -- --check\n" => "        run: just fmt\n"
+        replace "        run: |\n          cargo clippy --all-features \\\n            --lib --bins --examples --tests \\\n            -- -D warnings\n" => "        run: just clippy\n"
+        insert "      - uses: extractions/setup-just@v3\n" after "    name: Check no_std\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: mozilla-actions/sccache-action@v0.0.8\n"
+        replace "        run: cargo check --no-default-features -p petgraph --target wasm32v1-none --features graphmap,serde-1,stable_graph,matrix_graph,generate,unstable\n" => "        run: just check-no-std\n"
+        insert "      - uses: extractions/setup-just@v3\n" before "      - uses: dtolnay/rust-toolchain@nightly\n        with:\n          components: miri\n      - uses: taiki-e/install-action@v2\n"
+        replace "      - run: |\n          cargo miri nextest run -- \\\n            --skip b01_vienna_test \\\n            --skip b07_vienna_test \\\n            --skip generic_graph6_encoder_test_cases \\\n            --skip graph6_for_csr_test_cases \\\n            --skip graph6_for_graph_map_test_cases \\\n            --skip graph6_for_graph_test_cases \\\n            --skip graph6_for_matrix_graph_test_case \\\n            --skip graph6_for_stable_graph_test_cases\n" => "      - run: just miri-fast\n"
+        insert "      - uses: extractions/setup-just@v3\n" before "      - uses: dtolnay/rust-toolchain@nightly\n        with:\n          components: miri\n      - run: cargo miri test"
+        replace "      - run: cargo miri test" => "      - run: just miri"
+    }
 }
 
 step "Teach contributors to install just and use the build, test and lint recipes, and link the tools used in those recipes." {
-    file "CONTRIBUTING.md" changed hunks "-133,3 +133,3 -137 +137 -145 +145 -148,0 +149,27 -153,2 +180,2 -159 +186,34 -161,2 +221,6 -165,3 +229,11 -173 +245 -195,0 +268,3 -197,0 +273,2 -199,0 +277,4 -212 +293,3"
+    file "CONTRIBUTING.md" changed {
+        replace "For running the benchmarks, you will need to switch to the `nightly`\ntoolchain, as features are used which are only available in the\nnightly toolchain. You can do this by running:\n" => "For running the benchmarks, as well as [miri][miri-url], you will\nneed to switch to the `nightly`\ntoolchain. You can do this by running:\n"
+        replace "```bash\n" => "```commandline\n" before "rustup default nightly\n"
+        replace "```bash\n" => "```commandline\n" before "rustup default stable\n"
+        insert "We use [just][just-url] as a command runner\nto simplify the commands you need to run. You can install it using\ncargo:\n\n```commandline\ncargo install just\n```\n\nTo understand which commands are available, and what they do, you can\nrun:\n\n```commandline\njust\n```\n\nor have a look at the [`justfile`](justfile).\n\nTo run a basic test suite, as it is run in CI (using the stable\ntoolchain), you can run:\n\n```commandline\njust ci\n```\n\nWhich will run the (cargo) tests and lints. More detailed commands\nwill be explained in the following sections.\n\n" before "### 🏗️ Building\n"
+        replace "```bash\ncargo build\n" => "```commandline\njust build\n"
+        replace "Testing petgraph is also simple, and can be done by running:\n" => "Testing petgraph is similarly simple:\n\n```commandline\njust test\n```\n\nIn CI, we run the tests on different rust versions and toolchains,\nincluding nightly, as well as our current minimum supported Rust\nversion (MSRV). You can see which versions are tested exactly in\n[`.github/workflows/ci.yml`](.github/workflows/ci.yml).\n\nSimilarly, we also run [cargo miri][miri-url] in CI, which is a tool\nfor detecting undefined behavior in Rust code. This will however\nagain require the nightly toolchain:\n\n```commandline\njust miri\n```\n\nThis might, however, take a long time to run, so consider running\n`miri-fast` instead, which uses [nextest][nextest-url],\na faster test runner, and skips some tests which take very long:\n\n```commandline\njust miri-fast\n```\n\nNextest can again be installed using cargo:\n\n```commandline\ncargo install cargo-nextest --locked\n```\n\n### 🧹 Lints\n"
+        replace "```bash\ncargo test --features all\n" => "We use [clippy][clippy-url] and [rustfmt][rustfmt-url] to ensure that\nthe code is formatted and linted correctly. You can run all linting\nat once by running:\n\n```commandline\njust lint\n"
+        replace "Note the `--features all` flag, which enables all features of\npetgraph. This makes sure that quickcheck tests are also\nrun.\n" => "Or individually, by running:\n\n```commandline\njust fmt\n```\n\nand\n\n```commandline\njust clippy\n```\n"
+        replace "```bash\n" => "```commandline\n" before "cargo bench\n"
+        insert "\n[algo-docs-template]: https://github.com/petgraph/petgraph/blob/master/assets/guide/algodocs.md\n\n" before "[code-of-conduct-url]: https://github.com/rust-lang/rust/blob/master/CODE_OF_CONDUCT.md\n"
+        insert "[clippy-url]: https://github.com/rust-lang/rust-clippy\n\n" before "[discord-url]: https://discord.gg/n2tc79tJ4e\n"
+        insert "[just-url]: https://github.com/casey/just\n\n[rustfmt-url]: https://github.com/rust-lang/rustfmt\n\n" before "[github-discussions-url]: https://github.com/petgraph/petgraph/discussions\n"
+        replace "[algo-docs-template]: https://github.com/petgraph/petgraph/blob/master/assets/guide/algodocs.md\n" => "[miri-url]: https://github.com/rust-lang/miri\n\n[nextest-url]: https://github.com/nextest-rs/nextest\n"
+    }
 }

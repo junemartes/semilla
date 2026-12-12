@@ -7,5 +7,8 @@ step "Scan the built cookbook with axe across its themes and provide a Make targ
 }
 
 step "Add a phony a11y Make target that builds the book, installs the accessibility script dependencies with npm ci, and runs its Node checker." {
-    file "Makefile" changed hunks "-1 +1 -29,0 +30,3"
+    file "Makefile" changed {
+        replace ".PHONY: help build serve test lint fmt fmt-check deploy deploy-skip-tests dev clean install-mdbook\n" => ".PHONY: help build a11y serve test lint fmt fmt-check deploy deploy-skip-tests dev clean install-mdbook\n"
+        insert "a11y: build ## Run accessibility checks (axe) over the built book in every theme\n\tcd scripts/a11y && npm ci && node run.js\n\n" before "test: ## Run all tests\n"
+    }
 }

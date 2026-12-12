@@ -13,5 +13,9 @@ step "Leave shortcuts to focused editors and shadow-DOM controls so typing insid
 }
 
 step "In the global key handler inspect the original event target through composedPath. Leave input, select and textarea keystrokes to the focused control, including controls inside a shadow root." {
-    file "crates/mdbook-html/front-end/js/book.js" changed hunks "-21,0 +22,11 -651,4 +662,6 -656,0 +670"
+    file "crates/mdbook-html/front-end/js/book.js" changed {
+        insert "/**\n * Helper for global keypress handlers so they don't trigger when certain elements are active.\n * @returns {boolean} True if the keypress handler should be skipped.\n */\nfunction mdbook_something_else_has_focus(e) {\n    // Check composedPath in case the event happened from something generated\n    // from the shadowDOM.\n    const target = e.composedPath()[0] || e.target;\n    return /^(?:input|select|textarea)$/i.test(target.nodeName);\n}\n\n" before "(function codeSnippets() {\n"
+        replace "        if (e.altKey || e.ctrlKey || e.metaKey) {\n            return;\n        }\n        if (window.search && window.search.hasFocus()) {\n" => "        if (e.altKey ||\n            e.ctrlKey ||\n            e.metaKey ||\n            window.search && window.search.hasFocus() ||\n            mdbook_something_else_has_focus(e)\n        ) {\n"
+        insert "\n" before "        const html = document.querySelector('html');\n"
+    }
 }

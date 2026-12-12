@@ -22,5 +22,10 @@ step "Implement parsers with nom, winnow and pest and connect the runnable examp
 }
 
 step "Add reusable documentation links and badges for the parser-implementations category and the nom, pest and winnow crates." {
-    file "src/links.md" changed hunks "-43,0 +44,2 -118,0 +121,2 -123,0 +128,2 -185,0 +192,2"
+    file "src/links.md" changed {
+        insert "[cat-parser-implementations-badge]: https://img.shields.io/badge/parser_implementations--x.svg?style=social\n[cat-parser-implementations]: https://crates.io/categories/parser-implementations\n" after "[cat-os]: https://crates.io/categories/os\n"
+        insert "[nom-badge]: https://img.shields.io/crates/v/nom.svg?label=nom\n[nom]: https://docs.rs/nom/\n" after "[no-panic]: https://docs.rs/no-panic/\n"
+        insert "[pest-badge]: https://img.shields.io/crates/v/pest.svg?label=pest\n[pest]: https://docs.rs/pest/\n" before "[postgres-badge]: https://img.shields.io/crates/v/postgres.svg?label=postgres\n"
+        insert "[winnow-badge]: https://img.shields.io/crates/v/winnow.svg?label=winnow\n[winnow]: https://docs.rs/winnow/\n" after "[wasmtime-wasi]: https://docs.rs/wasmtime-wasi/\n"
+    }
 }

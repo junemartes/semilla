@@ -4,5 +4,5 @@ step "Move the slab build and test matrix from Travis to GitHub Actions and poin
 }
 
 step "Replace the Travis build badge with a GitHub Actions CI badge and make both it and the crates.io badge use named Markdown references." {
-    file "README.md" changed hunks "-5,2 +5,7"
+    file "README.md" changed "[![Crates.io](https://img.shields.io/crates/v/slab.svg?maxAge=2592000)](https://crates.io/crates/slab)\n[![Build Status](https://travis-ci.org/carllerche/slab.svg?branch=master)](https://travis-ci.org/carllerche/slab)\n" => "[![Crates.io][crates-badge]][crates-url]\n[![Build Status][ci-badge]][ci-url]\n\n[crates-badge]: https://img.shields.io/crates/v/slab\n[crates-url]: https://crates.io/crates/slab\n[ci-badge]: https://img.shields.io/github/workflow/status/tokio-rs/slab/CI/master\n[ci-url]: https://github.com/tokio-rs/slab/actions\n"
 }

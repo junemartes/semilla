@@ -9,9 +9,13 @@ step "Drain one ordered collection into another, updating duplicate map values i
 
 step "Release indexmap 2.4.0 and document that append drains the source while retaining its capacity for reuse." {
     file "Cargo.toml" changed key "package.version"
-    file "RELEASES.md" changed hunks "-2,0 +3,5"
+    file "RELEASES.md" changed {
+        insert "## 2.4.0\n\n- Added methods `IndexMap::append` and `IndexSet::append`, moving all items from\n  one map or set into another, and leaving the original capacity for reuse.\n\n" before "## 2.3.0\n"
+    }
 }
 
 step "Direct readers who need stronger ordering guarantees to the ordermap wrapper crate." {
-    file "README.md" changed hunks "-16,0 +17,2"
+    file "README.md" changed {
+        insert "The [`ordermap`](https://crates.io/crates/ordermap) crate now exists\nas a wrapper over `indexmap` with stronger ordering properties.\n" after "but it was renamed to `indexmap` to better reflect its features.\n"
+    }
 }

@@ -5,9 +5,13 @@ step "Declare bytes under the MIT license in its packaging and README, remove th
 
 step "Change the declared license from MIT/Apache-2.0 to MIT. Link the single LICENSE file and explain that contributions use the same terms unless stated otherwise." {
     file "Cargo.toml" changed key "package.license"
-    file "README.md" changed hunks "-36 +36 -38,3 +38,7 -42 +45,0"
+    file "README.md" changed {
+        replace "# License\n" => "## License\n"
+        replace "`bytes` is primarily distributed under the terms of both the MIT license and the\nApache License (Version 2.0), with portions covered by various BSD-like\nlicenses.\n" => "This project is licensed under the [MIT license](LICENSE).\n\n### Contribution\n\nUnless you explicitly state otherwise, any contribution intentionally submitted\nfor inclusion in `bytes` by you, shall be licensed as MIT, without any additional\nterms or conditions.\n"
+        delete "See LICENSE-APACHE, and LICENSE-MIT for details.\n"
+    }
 }
 
 step "Update the MIT license copyright year for Carl Lerche from 2017 to 2018." {
-    file "LICENSE" changed hunks "-1 +1"
+    file "LICENSE" changed "Copyright (c) 2017 Carl Lerche\n" => "Copyright (c) 2018 Carl Lerche\n"
 }

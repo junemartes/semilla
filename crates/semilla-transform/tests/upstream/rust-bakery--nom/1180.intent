@@ -4,5 +4,5 @@ step "Document reusable Nom parsers for whitespace, comments, identifiers, strin
 }
 
 step "Add a link from the introductory parser guide to the short Nom recipes and retain the IRC and Gitter help links." {
-    file "doc/making_a_new_parser_from_scratch.md" changed hunks "-12,3 +12,5"
+    file "doc/making_a_new_parser_from_scratch.md" changed "This document is here to help you in getting started with nom. If you need more\nspecific help, please ping `geal` on IRC (mozilla, freenode, geeknode, oftc),\ngo to `#nom` on Mozilla IRC, or on the [Gitter chat room](https://gitter.im/Geal/nom).\n" => "This document is here to help you in getting started with nom. You can also find\n[nom recipes for common short parsing tasks here](nom_recipes.md). If you need\nmore specific help, please ping `geal` on IRC (mozilla, freenode, geeknode,\noftc), go to `#nom` on Mozilla IRC, or on the \n[Gitter chat room](https://gitter.im/Geal/nom).   \n"
 }

@@ -23,5 +23,8 @@ step "Show how to load configuration with config, figment and confy and run the 
 }
 
 step "Add crate documentation links and badges for config, confy and figment so the configuration recipes can reference each library." {
-    file "src/links.md" changed hunks "-78,0 +79,4 -88,0 +93,2"
+    file "src/links.md" changed {
+        insert "[config-badge]: https://img.shields.io/crates/v/config.svg?label=config\n[config]: https://docs.rs/config/\n[confy-badge]: https://img.shields.io/crates/v/confy.svg?label=confy\n[confy]: https://docs.rs/confy/\n" after "[clap]: https://docs.rs/clap/\n"
+        insert "[figment-badge]: https://img.shields.io/crates/v/figment.svg?label=figment\n[figment]: https://docs.rs/figment/\n" after "[error-chain]: https://docs.rs/error-chain/\n"
+    }
 }

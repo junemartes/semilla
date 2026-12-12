@@ -5,10 +5,31 @@ step "Query the Rosetta Code wiki and report one count per returned task by spli
 }
 
 step "Register the count-examples workspace member and lock its reqwest and rustc-serialize dependencies." {
-    file "Cargo.lock" changed hunks "-664,0 +665,9 -3571,0 +3595"
-    file "Cargo.toml" changed hunks "-419 +419 -974,0 +975,3"
+    file "Cargo.lock" changed {
+        insert "[[package]]\nname = \"count-examples\"\nversion = \"0.1.0\"\ndependencies = [\n \"reqwest 0.2.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"rustc-serialize 0.3.22 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"url 1.2.3 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n" before "[[package]]\nname = \"count-in-octal\"\n"
+        insert "\"checksum reqwest 0.2.0 (registry+https://github.com/rust-lang/crates.io-index)\" = \"83186fee0d4dbeb95e610b77b05b05cf5b31703dd375222acb74c3dff4be957c\"\n" after "\"checksum reqwest 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)\" = \"a2191f07cb810765d5dbf55d2e76128aa28ac8ec4975aa8f8d8cf49e8de7776c\"\n"
+    }
+    file "Cargo.toml" changed {
+        replace "    \n" => "\n"
+        insert "    # http://rosettacode.org/wiki/Rosetta_Code/Count_examples\n    \"tasks/rosetta-code/count-examples\",\n\n" before "    # http://rosettacode.org/wiki/Rosetta_Code/Find_bare_lang_tags\n"
+    }
 }
 
 step "Refresh gcc, gleam, hyper and jpeg-decoder versions and their checksums. The HTTP dependency graph now records the updated hyper version and TLS dependencies." {
-    file "Cargo.lock" changed hunks "-259 +259 -457 +457 -1178 +1187 -1316 +1325 -1595 +1604 -1643 +1652 -1732 +1741 -2017 +2026 -2586 +2595,15 -2662 +2685 -3498 +3521 -3510 +3533 -3522 +3545 -3527 +3550"
+    file "Cargo.lock" changed {
+        replace " \"gcc 0.3.39 (registry+https://github.com/rust-lang/crates.io-index)\",\n" => " \"gcc 0.3.40 (registry+https://github.com/rust-lang/crates.io-index)\",\n" after "version = \"0.1.5\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\ndependencies = [\n"
+        replace " \"gleam 0.2.28 (registry+https://github.com/rust-lang/crates.io-index)\",\n" => " \"gleam 0.2.29 (registry+https://github.com/rust-lang/crates.io-index)\",\n"
+        replace "version = \"0.3.39\"\n" => "version = \"0.3.40\"\n"
+        replace "version = \"0.2.28\"\n" => "version = \"0.2.29\"\n"
+        replace "version = \"0.9.13\"\n" => "version = \"0.9.14\"\n"
+        replace " \"jpeg-decoder 0.1.8 (registry+https://github.com/rust-lang/crates.io-index)\",\n" => " \"jpeg-decoder 0.1.9 (registry+https://github.com/rust-lang/crates.io-index)\",\n"
+        replace "version = \"0.1.8\"\n" => "version = \"0.1.9\"\n" after "name = \"jpeg-decoder\"\n"
+        replace " \"gcc 0.3.39 (registry+https://github.com/rust-lang/crates.io-index)\",\n" => " \"gcc 0.3.40 (registry+https://github.com/rust-lang/crates.io-index)\",\n" after "version = \"0.1.7\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\ndependencies = [\n"
+        replace " \"hyper 0.9.13 (registry+https://github.com/rust-lang/crates.io-index)\",\n" => " \"hyper 0.9.14 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"log 0.3.6 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"native-tls 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"serde 0.8.19 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"serde_json 0.8.4 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"serde_urlencoded 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"url 1.2.3 (registry+https://github.com/rust-lang/crates.io-index)\",\n]\n\n[[package]]\nname = \"reqwest\"\nversion = \"0.2.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\ndependencies = [\n \"hyper 0.9.14 (registry+https://github.com/rust-lang/crates.io-index)\",\n"
+        replace " \"gcc 0.3.39 (registry+https://github.com/rust-lang/crates.io-index)\",\n" => " \"gcc 0.3.40 (registry+https://github.com/rust-lang/crates.io-index)\",\n" before " \"libc 0.2.18 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"rand 0.3.15 (registry+https://github.com/rust-lang/crates.io-index)\",\n"
+        replace "\"checksum gcc 0.3.39 (registry+https://github.com/rust-lang/crates.io-index)\" = \"771e4a97ff6f237cf0f7d5f5102f6e28bb9743814b6198d684da5c58b76c11e0\"\n" => "\"checksum gcc 0.3.40 (registry+https://github.com/rust-lang/crates.io-index)\" = \"872db9e59486ef2b14f8e8c10e9ef02de2bccef6363d7f34835dedb386b3d950\"\n"
+        replace "\"checksum gleam 0.2.28 (registry+https://github.com/rust-lang/crates.io-index)\" = \"b0b10e85c0e5fc984464336007e592a9072dcd976aa0687d2b67966bc83322d8\"\n" => "\"checksum gleam 0.2.29 (registry+https://github.com/rust-lang/crates.io-index)\" = \"1b83402229bde9d923f0b92811be017f9df5946ee86f8647367b1e02bcf5c293\"\n"
+        replace "\"checksum hyper 0.9.13 (registry+https://github.com/rust-lang/crates.io-index)\" = \"86ea0c0ff7e6ef09eff72234800ddb48b6263277936e7ecd6ecd3250345d705f\"\n" => "\"checksum hyper 0.9.14 (registry+https://github.com/rust-lang/crates.io-index)\" = \"bcb3fc65554155980167fb821d05c7c66177f92464976c0b676a19d9e03387a7\"\n"
+        replace "\"checksum jpeg-decoder 0.1.8 (registry+https://github.com/rust-lang/crates.io-index)\" = \"4be50b418a1fc5d198588d9a4f682ef808a55db4084dce39d09bb0562525bb8c\"\n" => "\"checksum jpeg-decoder 0.1.9 (registry+https://github.com/rust-lang/crates.io-index)\" = \"d726303fa914eb8ee6f25b414f0a592ae9e2b7e0c169caea952dc6f30f076df6\"\n"
+    }
 }

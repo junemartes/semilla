@@ -21,7 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use crate::datalines::Hunk;
+use crate::datalines::DataView;
 use crate::holes::Context;
 use crate::pairs::Pairs;
 use crate::review::Review;
@@ -223,7 +223,7 @@ impl Origins {
             origins
         });
         for (path, lines) in &pairs.data_lines {
-            origins.data_lines(Hunk::old_path(&pairs.renames, path), path, lines);
+            origins.data_lines(DataView::old_path(&pairs.renames, path), path, lines);
         }
         origins
     }

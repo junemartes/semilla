@@ -1,4 +1,4 @@
-step "Expose a no_std Cursor for seeking, reading and writing memory buffers, with allocation and formatting support available through Cargo features." {
+step "Export Cursor and CursorError for seeking, reading and writing buffers in no_std. Announce the adapter features and Rust 1.83 minimum in the changelog." {
     file "embedded-io-adapters/CHANGELOG.md" changed "\n## 0.7.0 - 2025-09-30\n" => "\n## [Unreleased]\n\n- Add `Cursor` type, an `embedded-io` equivalent of `std::io::Cursor`.\n- Add `alloc` and `defmt` Cargo features.\n- Increased MSRV to 1.83 due to `core::error::Error` & mutable reference in const context.\n\n## 0.7.0 - 2025-09-30\n"
     add file "embedded-io-adapters/src/cursor.rs"
     file "embedded-io-adapters/src/lib.rs" {
@@ -25,12 +25,16 @@ step "Raise workspace crate minimums to Rust 1.83 for mutable references in cons
     file "embedded-io/CHANGELOG.md" changed "\n## 0.7.1 - 2025-09-30\n" => "\n## [Unreleased]\n\n- Increased MSRV to 1.83 due to `core::error::Error` & mutable reference in const context.\n\n## 0.7.1 - 2025-09-30\n"
     file "embedded-io/Cargo.toml" changed "rust-version = \"1.81\"\n" => "rust-version = \"1.83\"\n"
     file "embedded-io/README.md" changed "This crate is guaranteed to compile on stable Rust 1.81 and up. It *might*\n" => "This crate is guaranteed to compile on stable Rust 1.83 and up. It *might*\n"
+    file "embedded-io-adapters/Cargo.toml" changed key "package.rust-version"
 }
 
-step "Raise embedded-io-adapters' manifest minimum to Rust 1.83." {
-    file "embedded-io-adapters/Cargo.toml" changed hunks "-5 +5"
+step "Let embedded-io-adapters users enable allocation independently of std, and make std imply alloc." {
+    file "embedded-io-adapters/Cargo.toml" changed key "features.std"
+    file "embedded-io-adapters/Cargo.toml" added key "features.alloc"
 }
 
-step "Make std imply alloc, forward alloc and defmt support to embedded-io, add the optional defmt dependency and enable it for documented builds." {
-    file "embedded-io-adapters/Cargo.toml" changed hunks "-16 +16,3 -23,0 +26 -28 +31"
+step "Enable the optional defmt dependency and embedded-io formatting through one feature and include it in docs.rs builds." {
+    file "embedded-io-adapters/Cargo.toml" added key "features.defmt"
+    file "embedded-io-adapters/Cargo.toml" added key "dependencies.defmt"
+    file "embedded-io-adapters/Cargo.toml" changed key "package.metadata.docs.rs.features"
 }

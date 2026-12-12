@@ -20,5 +20,8 @@ step "Use AT-SPI to list Linux applications, inspect accessibility trees and aud
 }
 
 step "Install the accessibility tools on the book-test runner and require live accessibility tests through ACCESSIBILITY_LIVE_TESTS." {
-    file ".github/workflows/mdbook-test.yml" changed hunks "-66,0 +67,6 -70,0 +77,2"
+    file ".github/workflows/mdbook-test.yml" changed {
+        insert "      # The accessibility recipes are tested against a real GTK dialog on a virtual display\n      # (crates/accessibility/tests/live.rs).\n      - name: Install the accessibility test tools\n        run: |\n          sudo apt-get update\n          sudo apt-get install -y xvfb dbus at-spi2-core zenity xdotool\n" before "      - name: cargo test workspace crates\n"
+        insert "        env:\n          ACCESSIBILITY_LIVE_TESTS: required\n" after "        # already covered by the `test` job above.\n"
+    }
 }

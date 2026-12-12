@@ -5,5 +5,7 @@ step "Resume both forward DFA acceleration paths after the current byte and cove
 }
 
 step "Add byte-oriented regression cases matching ab with forward DFA acceleration. Expect no match for b?a[^a]*a and a full-span match for the optional-space pattern ending in b." {
-    file "testdata/regression.toml" changed hunks "-985,0 +986,18"
+    file "testdata/regression.toml" changed {
+        insert "\n# See: https://github.com/rust-lang/regex/issues/1406\n[[test]]\nname = \"reverse-inner-full-dfa-accel-false-positive\"\nregex = 'b?a[^a]*a'\nhaystack = \"ab\"\nmatches = []\nunicode = false\nutf8 = false\n\n# See: https://github.com/rust-lang/regex/issues/1406\n[[test]]\nname = \"reverse-inner-full-dfa-accel-false-negative\"\nregex = ' ?a[^a]*b'\nhaystack = \"ab\"\nmatches = [[0, 2]]\nunicode = false\nutf8 = false\n" at end
+    }
 }

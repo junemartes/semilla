@@ -1,7 +1,11 @@
 step "Allow unauthenticated changes to S-* labels and switch between waiting-on-author and waiting-on-review when a reviewer requests changes or the author requests review." {
-    file "triagebot.toml" changed hunks "-0,0 +1,17"
+    file "triagebot.toml" changed {
+        insert "[relabel]\nallow-unauthenticated = [\n    \"S-*\",\n]\n\n[review-submitted]\n# This label is added when a \"request changes\" review is submitted.\nreviewed_label = \"S-waiting-on-author\"\n# These labels are removed when a \"request changes\" review is submitted.\nreview_labels = [\"S-waiting-on-review\"]\n\n[review-requested]\n# Those labels are removed when PR author requests a review from an assignee\nremove_labels = [\"S-waiting-on-author\"]\n# Those labels are added when PR author requests a review from an assignee\nadd_labels = [\"S-waiting-on-review\"]\n\n" at start
+    }
 }
 
 step "Map touched component paths to area labels so triagebot marks work on channels, compatibility, executors, futures and other crates on incoming PRs." {
-    file "triagebot.toml" changed hunks "-2,0 +20,33"
+    file "triagebot.toml" changed {
+        insert "\n[autolabel.\"A-channel\"]\ntrigger_files = [\"futures-channel/src\"]\n\n[autolabel.\"A-compat\"]\ntrigger_files = [\"futures-util/src/compat\"]\n\n[autolabel.\"A-executor\"]\ntrigger_files = [\"futures-executor/src\"]\n\n[autolabel.\"A-future\"]\ntrigger_files = [\"futures-core/src/future.rs\", \"futures-util/src/future\"]\n\n[autolabel.\"A-io\"]\ntrigger_files = [\"futures-io/src\", \"futures-util/src/io\"]\n\n[autolabel.\"A-lock\"]\ntrigger_files = [\"futures-util/src/lock\"]\n\n[autolabel.\"A-macro\"]\ntrigger_files = [\"futures-macro/src\", \"futures-util/src/async_await\"]\n\n[autolabel.\"A-sink\"]\ntrigger_files = [\"futures-sink/src\", \"futures-util/src/sink\"]\n\n[autolabel.\"A-stream\"]\ntrigger_files = [\"futures-core/src/stream.rs\", \"futures-util/src/stream\"]\n\n[autolabel.\"A-task\"]\ntrigger_files = [\"futures-core/src/task\", \"futures-task/src\", \"futures-util/src/task\"]\n\n[autolabel.\"S-waiting-on-review\"]\nnew_pr = true\n" at end
+    }
 }

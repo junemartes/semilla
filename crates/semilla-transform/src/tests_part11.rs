@@ -329,36 +329,48 @@ fn dotted_and_inline_toml_keys_preserve_sibling_spelling() {
 }
 
 #[test]
-fn data_hunks_apply_independent_edits_in_either_step_order() {
+fn literal_edits_apply_in_either_step_order() {
     let old = &[("config.txt", "head\nold\nseparator\ngone\n")];
     let new = &[("config.txt", "banner\nhead\nnew\nseparator\n")];
     let check = |intent| Tree { old, new, intent };
     check(
-        r#"file "config.txt" changed hunks "-0,0 +1 -2 +3"
-file "config.txt" changed hunks "-4 +4,0""#,
+        r#"file "config.txt" changed { insert "banner\n" at start replace "old" => "new" }
+file "config.txt" changed { delete "gone\n" at end }"#,
     )
     .equal();
     check(
-        r#"file "config.txt" changed hunks "-4 +4,0"
-file "config.txt" changed hunks "-0,0 +1 -2 +3""#,
+        r#"file "config.txt" changed { delete "gone\n" at end }
+file "config.txt" changed { insert "banner\n" at start replace "old" => "new" }"#,
     )
     .equal();
-    check(r#"file "config.txt" changed hunks "-0,0 +1 -2 +3""#).not_equal("unexplained changes");
-    check(r#"file "config.txt" changed hunks "-0,0 +1 -2 +3 -4 +4,0 -4 +4,0""#).not_equal("overlap");
+    check(r#"file "config.txt" changed { insert "banner\n" at start replace "old" => "new" }"#).not_equal("unexplained changes");
+    check(r#"file "config.txt" changed { insert "banner\n" at start replace "old" => "new" delete "gone\n" delete "gone\n" }"#).not_equal("overlap");
     check(
-        r#"file "config.txt" changed hunks "-0,0 +1 -2 +3 -4 +4,0"
+        r#"file "config.txt" changed { insert "banner\n" at start replace "old" => "new" delete "gone\n" }
 file "config.txt" changed"#,
     )
     .not_equal("both write");
-    check(r#"file "config.txt" changed hunks "-1,4 +1,4""#).not_equal("unchanged lines");
-    check(r#"file "config.txt" changed hunks "-900 +900""#).not_equal("out of range");
 }
 
 #[test]
-fn data_hunks_preserve_line_endings_and_allow_empty_files() {
+fn literal_edits_preserve_line_endings_and_allow_empty_files() {
     let check = |old, new, intent| Tree { old, new, intent }.equal();
-    check(&[("a", "x\r\n")], &[("a", "x\n")], r#"file "a" changed hunks "-1 +1""#);
-    check(&[("a", "x")], &[("a", "x\n")], r#"file "a" changed hunks "-1 +1""#);
-    check(&[("a", "")], &[("a", "x")], r#"file "a" changed hunks "-0,0 +1""#);
-    check(&[("a", "x")], &[("a", "")], r#"file "a" changed hunks "-1 +0,0""#);
+    check(&[("a", "x\r\n")], &[("a", "x\n")], r#"file "a" changed { delete "\r" before "\n" }"#);
+    check(&[("a", "x")], &[("a", "x\n")], r#"file "a" changed { insert "\n" after "x" }"#);
+    check(&[("a", "")], &[("a", "x")], r#"file "a" changed { insert "x" at start }"#);
+    check(&[("a", "x")], &[("a", "")], r#"file "a" changed { delete "x" }"#);
+}
+
+#[test]
+fn an_anchor_selects_one_old_occurrence_and_the_new_bytes_must_match() {
+    let check = |intent| Tree {
+        old: &[("a", "a=old b=old")],
+        new: &[("a", "a=old b=new")],
+        intent,
+    };
+    check(r#"file "a" changed { replace "old" => "new" after "b=" }"#).equal();
+    check(r#"file "a" changed { replace "old" => "new" at end }"#).equal();
+    check(r#"file "a" changed { replace "old" => "new" after "=" }"#).not_equal("occur once");
+    check(r#"file "a" changed { replace "old" => "bad" after "b=" }"#).not_equal("does not explain");
+    check(r#"file "a" changed { insert "new" }"#).not_equal("insert needs");
 }

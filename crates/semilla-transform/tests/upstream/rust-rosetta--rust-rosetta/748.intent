@@ -5,5 +5,7 @@ step "Compare brute-force and pruned searches for numbers whose sum and positive
 }
 
 step "Record rare-numbers 0.1.0 in the lockfile with its dependency on itertools 0.10.0." {
-    file "Cargo.lock" changed hunks "-4314,0 +4315,7"
+    file "Cargo.lock" changed {
+        insert "[[package]]\nname = \"rare-numbers\"\nversion = \"0.1.0\"\ndependencies = [\n \"itertools 0.10.0\",\n]\n\n" before "[[package]]\nname = \"rational\"\n"
+    }
 }

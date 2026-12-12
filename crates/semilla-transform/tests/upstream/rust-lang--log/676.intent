@@ -10,16 +10,54 @@ step "Check the supported feature combinations at the minimum Rust version, repl
 }
 
 step "Raise the minimum Rust version from 1.60 to 1.61, announce it in the changelog and exercise the feature powerset and max-level executable in CI. Use checkout v4, install cargo-hack with stable and treat rustdoc warnings as errors for the documented feature set." {
-    file ".github/workflows/main.yml" changed hunks "-3,0 +4 -5 +6 -13 +13,0 -37,2 +37,2 -42,2 +42,2 -81,2 +66,2 -88 +73,3 -94,2 +81,2 -110,2 +97,2 -126,2 +113,2 -129,5 +116,6 -139,2 +127,2"
-    file "CHANGELOG.md" changed hunks "-4,0 +5,3"
-    file "Cargo.toml" changed hunks "-16 +16"
+    file ".github/workflows/main.yml" changed {
+        insert "# Ensure only read permission is granted\n" before "permissions:\n"
+        replace "  contents: read #  to fetch code (actions/checkout)\n" => "  contents: read\n"
+        delete "        build: [stable, beta, nightly, macos, win32, win64, mingw]\n"
+        replace "    - uses: actions/checkout@master\n    - name: Install Rust\n" => "    - uses: actions/checkout@v4\n    - name: Install toolchain\n" after "            rust: stable-x86_64-pc-windows-gnu\n    steps:\n"
+        replace "        cargo install cargo-hack\n    - run: cargo hack test --feature-powerset --lib --exclude-features max_level_off,max_level_error,max_level_warn,max_level_info,max_level_debug,max_level_trace,release_max_level_off,release_max_level_error,release_max_level_warn,release_max_level_info,release_max_level_debug,release_max_level_trace\n" => "        cargo +stable install cargo-hack --locked\n    - run: cargo hack test --feature-powerset --exclude-features max_level_off,max_level_error,max_level_warn,max_level_info,max_level_debug,max_level_trace,release_max_level_off,release_max_level_error,release_max_level_warn,release_max_level_info,release_max_level_debug,release_max_level_trace\n"
+        replace "    - uses: actions/checkout@master\n    - name: Install Rust\n" => "    - uses: actions/checkout@v4\n    - name: Install toolchain\n" after "    name: Check Documentation\n    runs-on: ubuntu-latest\n    steps:\n"
+        replace "      run: RUSTDOCFLAGS=\"-D warnings\" cargo doc --verbose --features std,serde,sval,sval_ref,value-bag,kv,kv_std,kv_sval,kv_serde\n" => "      env:\n        RUSTDOCFLAGS: \"-D warnings\"\n      run: cargo doc --verbose --features std,serde,sval,sval_ref,value-bag,kv,kv_std,kv_sval,kv_serde\n"
+        replace "      - uses: actions/checkout@master\n      - name: Install Rust\n" => "      - uses: actions/checkout@v4\n      - name: Install toolchain\n" after "    name: Feature check\n    runs-on: ubuntu-latest\n    steps:\n"
+        replace "      - uses: actions/checkout@master\n      - name: Install Rust\n" => "      - uses: actions/checkout@v4\n      - name: Install toolchain\n" after "    name: Minimal versions\n    runs-on: ubuntu-latest\n    steps:\n"
+        replace "      - uses: actions/checkout@master\n      - name: Install Rust\n" => "      - uses: actions/checkout@v4\n      - name: Install toolchain\n" before "        run: |\n          rustup update 1.60.0 --no-self-update\n"
+        replace "          rustup update 1.60.0 --no-self-update\n          rustup default 1.60.0\n      - run: |\n          cargo test --verbose --manifest-path tests/Cargo.toml\n          cargo test --verbose --manifest-path tests/Cargo.toml --features kv\n" => "          rustup update 1.61.0 --no-self-update\n          rustup default 1.61.0\n          cargo +stable install cargo-hack --locked\n      - run: cargo hack test --feature-powerset --exclude-features max_level_off,max_level_error,max_level_warn,max_level_info,max_level_debug,max_level_trace,release_max_level_off,release_max_level_error,release_max_level_warn,release_max_level_info,release_max_level_debug,release_max_level_trace\n      - run: cargo run --verbose --manifest-path test_max_level_features/Cargo.toml\n      - run: cargo run --verbose --manifest-path test_max_level_features/Cargo.toml --release\n"
+        replace "      - uses: actions/checkout@master\n      - name: Install Rust\n" => "      - uses: actions/checkout@v4\n      - name: Install toolchain\n" before "        run: |\n          rustup update stable --no-self-update\n"
+    }
+    file "CHANGELOG.md" changed {
+        insert "### Notable Changes\n* MSRV is bumped to 1.61.0 in https://github.com/rust-lang/log/pull/676\n\n" before "## [0.4.27] - 2025-03-24\n"
+    }
+    file "Cargo.toml" changed "rust-version = \"1.60.0\"\n" => "rust-version = \"1.61.0\"\n"
 }
 
 step "Consolidate formatting and Clippy checks, retire the two explicit integration-test targets, and raise sval to 2.14.1 and spell out the serde_json and serde_test development version constraints." {
-    file ".github/workflows/main.yml" changed hunks "-47,2 +47,2 -51,2 +51,2 -56,3 +56 -61,12 +58,0 -75 +60,0"
-    file "Cargo.toml" changed hunks "-22,10 +21,0 -63 +53 -69,2 +59,2 -75 +65"
+    file ".github/workflows/main.yml" changed {
+        replace "  rustfmt:\n    name: Rustfmt\n" => "  check:\n    name: Check Format and Clippy\n"
+        replace "    - uses: actions/checkout@master\n    - name: Install Rust\n" => "    - uses: actions/checkout@v4\n    - name: Install toolchain\n" after "    name: Rustfmt\n    runs-on: ubuntu-latest\n    steps:\n"
+        replace "        rustup component add rustfmt\n      # log repo does not use Cargo workspaces, so `cargo fmt` will not check all the code\n      # perhaps this should be changed in the future\n" => "        rustup component add clippy rustfmt\n"
+        delete "    - run: cargo fmt --manifest-path tests/Cargo.toml -- --check\n\n  clippy:\n    name: Clippy\n    runs-on: ubuntu-latest\n    steps:\n    - uses: actions/checkout@master\n    - name: Install Rust\n      run: |\n        rustup update stable --no-self-update\n        rustup default stable\n        rustup component add clippy\n"
+        delete "    - run: cargo clippy --verbose --manifest-path tests/Cargo.toml\n"
+    }
+    file "Cargo.toml" changed {
+        delete "[[test]]\nname = \"integration\"\npath = \"tests/integration.rs\"\nharness = false\n\n[[test]]\nname = \"macros\"\npath = \"tests/macros.rs\"\nharness = true\n\n"
+        replace "sval = { version = \"2.1\", optional = true, default-features = false }\n" => "sval = { version = \"2.14.1\", optional = true, default-features = false }\n"
+        replace "serde_json = \"1.0\"\nserde_test = \"1.0\"\n" => "serde_json = { version = \"1.0\" }\nserde_test = { version = \"1.0\" }\n"
+        replace "# NOTE: log doesn't actually depent on this crate. However, our dependencies,\n" => "# NOTE: log doesn't actually depend on this crate. However, our dependencies,\n"
+    }
 }
 
 step "Nest the historical change and contributor headings under their release sections." {
-    file "CHANGELOG.md" changed hunks "-7 +10 -15,0 +19 -18 +22 -27 +31 -35 +39 -43 +47 -54 +58 -67 +71 -78 +82 -87 +91 -107 +111"
+    file "CHANGELOG.md" changed {
+        replace "## What's Changed\n" => "### What's Changed\n" before "* A few minor lint fixes by @nyurik in https://github.com/rust-lang/log/pull/671\n"
+        insert "\n" before "## [0.4.26] - 2025-02-18\n"
+        replace "## What's Changed\n" => "### What's Changed\n" before "* Derive `Clone` for `kv::Value` by @SpriteOvO in https://github.com/rust-lang/log/pull/668\n"
+        replace "## What's Changed\n" => "### What's Changed\n" before "* Revert loosening of kv cargo features by @KodrAus in https://github.com/rust-lang/log/pull/662\n"
+        replace "## What's Changed\n" => "### What's Changed\n" before "* Fix up kv feature activation by @KodrAus in https://github.com/rust-lang/log/pull/659\n"
+        replace "## What's Changed\n" => "### What's Changed\n" before "* Fix some typos by @Kleinmarb in https://github.com/rust-lang/log/pull/637\n"
+        replace "## New Contributors\n" => "### New Contributors\n" before "* @Kleinmarb made their first contribution in https://github.com/rust-lang/log/pull/637\n"
+        replace "## What's Changed\n" => "### What's Changed\n" before "* Add some clarifications to the library docs by @KodrAus in https://github.com/rust-lang/log/pull/620\n"
+        replace "## New Contributors\n" => "### New Contributors\n" before "* @chrivers made their first contribution in https://github.com/rust-lang/log/pull/621\n"
+        replace "## What's Changed\n" => "### What's Changed\n" before "* Minor clippy nits by @nyurik in https://github.com/rust-lang/log/pull/578\n"
+        replace "## New Contributors\n" => "### New Contributors\n" before "* @nyurik made their first contribution in https://github.com/rust-lang/log/pull/578\n"
+    }
 }

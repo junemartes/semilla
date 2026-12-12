@@ -6,5 +6,8 @@ step "Teach how Rust methods use receivers, register the concept and provide fur
 }
 
 step "Associate the methods slug with the exercise and add the Methods concept with its UUID to the track configuration." {
-    file "config.json" changed hunks "-109,0 +110 -1584,0 +1586,5"
+    file "config.json" changed {
+        insert "          \"methods\",\n" before "          \"structs\"\n        ],\n        \"prerequisites\": [\n"
+        insert "    {\n      \"uuid\": \"1991fcd2-ee16-4fea-9fd9-041e0ff64f19\",\n      \"slug\": \"methods\",\n      \"name\": \"Methods\"\n    },\n" after "      \"name\": \"Match Basics\"\n    },\n"
+    }
 }

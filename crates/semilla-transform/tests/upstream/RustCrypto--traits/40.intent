@@ -11,5 +11,8 @@ step "Introduce a no_std crate defining interfaces for authenticated encryption 
 }
 
 step "Exclude aead from the existing workspace release and cross-target jobs, and run a separate release test for that crate on Rust 1.36." {
-    file ".travis.yml" changed hunks "-8 +8,3 -26 +28"
+    file ".travis.yml" changed {
+        replace "      script: cargo test --verbose --all --release\n" => "      script: cargo test --verbose --all --exclude aead --release\n    - rust: 1.36.0\n      script: cargo test --verbose --package aead --release\n" after "    - rust: 1.21.0\n"
+        replace "      script: xargo build --no-default-features --verbose --target $TARGET\n" => "      script: xargo build --exclude aead --no-default-features --verbose --target $TARGET\n"
+    }
 }

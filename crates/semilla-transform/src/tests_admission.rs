@@ -11,14 +11,28 @@ fn the_catalog_checks_whole_file_operations_inside_groups() {
 }
 
 #[test]
-fn data_hunks_belong_to_a_step_with_an_explanation() {
-    let hunk = r#"file "a.md" changed hunks "-1 +1""#;
-    for text in [hunk.to_owned(), format!("step \"   \" {{ {hunk} }}")] {
-        let err = Admission::check(&Parser::parse(&text), false).unwrap_err();
-        assert!(err.contains("under a step that explains them"), "{err}");
+fn each_statement_needs_an_explanation() {
+    for stmt in [
+        r#"file "a.md" changed "a" => "b""#,
+        r#"file "a.md" changed { delete "old" }"#,
+        r#"files under "d" ending ".md" changed "a" => "b""#,
+        r#"file "a.toml" changed key "package.version""#,
+        r#"add file "a.txt""#,
+        r#"file "a.rs" { add fn main }"#,
+    ] {
+        for text in [stmt.to_owned(), format!("step \"   \" {{ {stmt} }}")] {
+            let err = Admission::check(&Parser::parse(&text), false).unwrap_err();
+            assert!(err.contains("under a step"), "{err}");
+        }
+        let explained = format!("step \"Publish the example.\" {{ {stmt} }}");
+        assert_eq!(Admission::check(&Parser::parse(&explained), false), Ok(()));
     }
-    let explained = format!("step \"Replace the retired command in the example.\" {{ {hunk} }}");
-    assert_eq!(Admission::check(&Parser::parse(&explained), false), Ok(()));
+}
+
+#[test]
+fn coordinates_do_not_explain_a_file_edit() {
+    let bad = r#"step "Change the command." { file "a" changed hunks "-1 +1" }"#;
+    assert!(Admission::check(&Parser::parse(bad), false).is_err());
 }
 
 #[test]

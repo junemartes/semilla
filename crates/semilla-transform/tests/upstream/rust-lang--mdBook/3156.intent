@@ -4,5 +4,7 @@ step "Make crates.io publication resumable by checking each crate version before
 }
 
 step "Remove the inline crates.io publication job from deploy.yml, including its registry authentication and workspace-wide cargo publish command. Publication now lives in its dedicated workflow." {
-    file ".github/workflows/deploy.yml" changed hunks "-51,18 +50,0"
+    file ".github/workflows/deploy.yml" changed {
+        delete "  publish:\n    name: Publish to crates.io\n    runs-on: ubuntu-latest\n    permissions:\n      # Required for OIDC token exchange\n      id-token: write\n    environment: publish\n    steps:\n      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0\n      - name: Install Rust (rustup)\n        run: rustup update stable --no-self-update && rustup default stable\n      - name: Authenticate with crates.io\n        id: auth\n        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18  # v1.0.5\n      - name: Publish\n        env:\n          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}\n        run: cargo publish --workspace --no-verify\n"
+    }
 }

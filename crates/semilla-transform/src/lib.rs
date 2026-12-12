@@ -260,6 +260,7 @@ pub use warnings::{Warning, WarningState};
 pub const GUIDE: &str = include_str!("../GUIDE.md");
 
 mod notecomment;
+mod notedata;
 mod notenames;
 mod noteruns;
 mod notes;

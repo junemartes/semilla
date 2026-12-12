@@ -3,5 +3,7 @@ step "Restore CI coverage for x86-64 without SIMD using the built-in bare-metal 
 }
 
 step "Build alloc-only memchr for x86_64-unknown-none and run the host tests twice with SIMD features disabled and soft-float enabled, once with defaults and once with alloc only." {
-    file ".github/workflows/ci.yml" changed hunks "-164,0 +165,23"
+    file ".github/workflows/ci.yml" changed {
+        insert "  # This job uses a target to build the memchr crate on x86-64 but *without*\n  # SSE/AVX target features. This is relevant for virtually all OS kernels.\n  build-for-x86-64-but-non-sse-target:\n    runs-on: ubuntu-latest\n    steps:\n    - name: Checkout repository\n      uses: actions/checkout@v3\n    - name: Install Rust\n      uses: dtolnay/rust-toolchain@master\n      with:\n        toolchain: stable\n        targets: x86_64-unknown-none\n    - name: Build for x86_64-unknown-none with only 'alloc' enabled\n      run: cargo build --verbose --no-default-features --features alloc --target x86_64-unknown-none\n    - name: Run tests for x86_64-unknown-linux-gnu without SSE\n      run: cargo test --verbose\n      env:\n        RUSTFLAGS: -C target-feature=-mmx,-sse,-sse2,-sse3,-ssse3,-sse4.1,-sse4.2,-3dnow,-3dnowa,-avx,-avx2,+soft-float\n    - name: Run tests for x86_64-unknown-linux-gnu without SSE with only 'alloc' enabled\n      run: cargo test --verbose --no-default-features --features alloc\n      env:\n        RUSTFLAGS: -C target-feature=-mmx,-sse,-sse2,-sse3,-ssse3,-sse4.1,-sse4.2,-3dnow,-3dnowa,-avx,-avx2,+soft-float\n\n" before "  # This job runs a stripped down version of CI to test the MSRV. The specific\n"
+    }
 }

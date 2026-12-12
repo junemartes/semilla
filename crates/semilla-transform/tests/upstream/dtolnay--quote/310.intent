@@ -20,5 +20,8 @@ step "Raise the CI, manifest, and documented compiler minimum to Rust 1.68 and u
 }
 
 step "Replace the 1.60 CI job with Rust 1.68 and apply the existing minimum-version exception to the new job." {
-    file ".github/workflows/ci.yml" changed hunks "-27 +27 -40 +40"
+    file ".github/workflows/ci.yml" changed {
+        replace "        rust: [nightly, stable, beta, 1.76.0, 1.60.0]\n" => "        rust: [nightly, stable, beta, 1.76.0, 1.68.0]\n"
+        replace "        if: matrix.rust != '1.60.0'\n" => "        if: matrix.rust != '1.68.0'\n"
+    }
 }

@@ -3,9 +3,15 @@ step "Compile the library on the minimum supported Rust version while running th
 }
 
 step "Run CI on Intel and Arm macOS, Windows 2025 and Ubuntu 24.04 using stable, nightly and the Rust 1.63 compiler required by the test dependencies. Keep a single Ubuntu beta job." {
-    file ".github/workflows/rust.yml" changed hunks "-1 +1 -10,2 +10,2 -16,4 +16,3 -21,5 +20,7 -32 +33,3"
+    file ".github/workflows/rust.yml" changed {
+        replace "name: Continuous integration\n" => "name: CI\n"
+        replace "  os_tests:\n    name: \"Tests / OS: ${{ matrix.os }} - ${{ matrix.channel }}\"\n" => "  test:\n    name: Tests\n"
+        replace "        - stable\n        - beta\n        - nightly\n        - 1.23.0\n" => "          - stable\n          - nightly\n          - 1.63.0 # MSRV of test dependencies\n"
+        replace "        # FIXME: compiling with 1.23 on macOS 12 fails to linL\n        # archive member 'rust.metadata.bin' with length 40821 is not mach-o or llvm bitcode file\n        - macos-11\n        - windows-2022\n        - ubuntu-22.04\n" => "          - macos-13 # x86 MacOS\n          - macos-15 # Arm MacOS\n          - windows-2025\n          - ubuntu-24.04\n        include:\n          - channel: beta\n            os: ubuntu-24.04\n"
+        replace "      run: rustup update ${{ matrix.channel }} --no-self-update\n" => "      run: |\n        rustup default ${{ matrix.channel }}\n        rustup update --no-self-update\n"
+    }
 }
 
 step "Run tests with the selected default toolchain, build separately on Rust 1.23 and require both jobs to succeed before the aggregate status passes." {
-    file ".github/workflows/rust.yml" changed hunks "-34,2 +37,29"
+    file ".github/workflows/rust.yml" changed "    - name: Tests\n      run: cargo +${{ matrix.channel }} test --all\n" => "    - run: cargo test --all\n\n  msrv:\n    name: Check building with the MSRV\n    runs-on: ubuntu-24.04\n    steps:\n    - name: Checkout repository\n      uses: actions/checkout@v4\n\n    - name: Update rust\n      run: |\n        rustup default 1.23.0\n        rustup update --no-self-update\n\n    - run: cargo build\n\n  success:\n    needs:\n      - test\n      - msrv\n    runs-on: ubuntu-latest\n    # GitHub branch protection is exceedingly silly and treats \"jobs skipped because a dependency\n    # failed\" as success. So we have to do some contortions to ensure the job fails if any of its\n    # dependencies fails.\n    if: always() # make sure this is never \"skipped\"\n    steps:\n      # Manually check the status of all dependencies. `if: failure()` does not work.\n      - name: check if any dependency failed\n        run: jq --exit-status 'all(.result == \"success\")' <<< '${{ toJson(needs) }}'\n"
 }

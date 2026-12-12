@@ -3,6 +3,10 @@ step "Consolidate the Rust prerequisites in the opening prerequisites page and r
 }
 
 step "Start setup by checking wasm-pack -V and rustc -V (at least 1.30.0). Move Rust instructions into the prerequisites overview and mark npm optional in the contents." {
-    file "docs/src/SUMMARY.md" changed hunks "-4,2 +4"
-    file "docs/src/prerequisites/index.md" changed hunks "-3 +3,2 -5,2 +6 -8,3 +8,12"
+    file "docs/src/SUMMARY.md" changed "  - [Rust](./prerequisites/rust.md)\n  - [npm](./prerequisites/npm.md)\n" => "  - [npm (optional)](./prerequisites/npm.md)\n"
+    file "docs/src/prerequisites/index.md" changed {
+        replace "To run `wasm-pack` you'll need to have both Rust and npm installed and configured.\n" => "First you'll want to [install the `wasm-pack` CLI][wasm-pack], and `wasm-pack\n-V` should print the version that you just installed.\n"
+        replace "- [Rust](/wasm-pack/book/prerequisites/rust.html)\n- [npm](/wasm-pack/book/prerequisites/npm.html)\n" => "[wasm-pack]: https://rustwasm.github.io/wasm-pack/installer/\n"
+        replace "In the future, we intend to rewrite the npm registry client bits so that the need\nfor a Node runtime is eliminated. If you're excited about that work- you should\nreach out to the maintainers and get involved!\n" => "Next, since `wasm-pack` is a build tool, you'll want to make sure you have\n[Rust][rust] installed. Make sure `rustc -V` prints out at least 1.30.0.\n\n[rust]: https://www.rust-lang.org/tools/install\n\nFinally, if you're using `wasm-pack` to install to publish to NPM, you'll want\nto [install and configure `npm`][npm]. In the future, we intend to rewrite the\nnpm registry client bits so that the need for a Node runtime is eliminated. If\nyou're excited about that work- you should reach out to the maintainers and get\ninvolved!\n\n[npm]: npm.html\n"
+    }
 }

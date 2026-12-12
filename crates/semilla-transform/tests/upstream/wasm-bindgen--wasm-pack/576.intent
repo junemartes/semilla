@@ -22,26 +22,51 @@ step "Separate npm library packaging from the webpack application tutorial, move
 }
 
 step "Present npm publication as optional and divide the book navigation into webpack application and browser package tutorials, moving the original setup links under the new structure." {
-    file "README.md" changed hunks "-10,3 +10,4"
-    file "docs/src/SUMMARY.md" changed hunks "-5,3 +4,0 -13,9 +10,17"
+    file "README.md" changed "browser or with Node.js. `wasm-pack` helps you build and publish rust-generated\nWebAssembly to the npm registry to be used alongside any other javascript\npackage in workflows that you already use, such as [webpack] or [greenkeeper].\n" => "browser or with Node.js. `wasm-pack` helps you build rust-generated\nWebAssembly packages that you could publish to the npm registry, or otherwise use\nalongside any javascript packages in workflows that you already use, such as [webpack]\nor [greenkeeper].\n"
+    file "docs/src/SUMMARY.md" changed {
+        delete "- [Project Setup](./project-setup/index.md)\n  - [Using a Template](./project-setup/using-a-template.md)\n  - [Manual Setup](./project-setup/manual-setup.md)\n"
+        replace "- [Tutorial](./tutorial/index.md)\n  - [Getting Started](./tutorial/getting-started.md)\n  - [Template Deep Dive](./tutorial/template-deep-dive/index.md)\n    - [`Cargo.toml`](./tutorial/template-deep-dive/cargo-toml.md)\n    - [`src/lib.rs`](./tutorial/template-deep-dive/src-lib-rs.md)\n    - [`src/utils.rs`](./tutorial/template-deep-dive/src-utils-rs.md)\n    - [`wee_alloc`](./tutorial/template-deep-dive/wee_alloc.md)\n  - [Packaging and Publishing](./tutorial/packaging-and-publishing.md)\n  - [Using your Library](./tutorial/using-your-library.md)\n" => "- [Tutorials](./tutorials/index.md)\n  - [Hybrid applications with Webpack](./tutorials/hybrid-applications-with-webpack/index.md)\n    - [Getting started](./tutorials/hybrid-applications-with-webpack/getting-started.md)\n    - [Using your library](./tutorials/hybrid-applications-with-webpack/using-your-library.md)\n  - [npm browser packages](./tutorials/npm-browser-packages/index.md)\n    - [Getting started](./tutorials/npm-browser-packages/getting-started.md)\n      - [Project setup](./tutorials/npm-browser-packages/project-setup/index.md)\n        - [Using a Template](./tutorials/npm-browser-packages/project-setup/using-a-template.md)\n        - [Manual Setup](./tutorials/npm-browser-packages/project-setup/manual-setup.md)\n    - [Template deep dive](./tutorials/npm-browser-packages/template-deep-dive/index.md)\n      - [`Cargo.toml`](./tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md)\n      - [`src/lib.rs`](./tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md)\n      - [`src/utils.rs`](./tutorials/npm-browser-packages/template-deep-dive/src-utils-rs.md)\n      - [`wee_alloc`](./tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md)\n    - [Building your project](./tutorials/npm-browser-packages/template-deep-dive/building-your-project.md)\n    - [Packaging and publishing](./tutorials/npm-browser-packages/packaging-and-publishing.md)\n    - [Using your library](./tutorials/npm-browser-packages/using-your-library.md)\n"
+    }
 }
 
 step "Move the navigation bar logo down five pixels without changing its left float." {
-    file "docs/public/custom.css" changed hunks "-26,0 +27"
+    file "docs/public/custom.css" changed {
+        insert "  bottom: -5px;\n" after "  float: left;\n  margin-bottom: 0;\n"
+    }
 }
 
 step "Retitle the relocated npm tutorial and explain that its example builds a package for a browser application." {
-    file "docs/src/tutorials/npm-browser-packages/index.md" changed hunks "-1 +1 -3 +3,2"
+    file "docs/src/tutorials/npm-browser-packages/index.md" changed {
+        replace "# Tutorial\n" => "# npm Browser Package Tutorial\n"
+        replace "The goal of this tutorial is to introduce you to the `wasm-pack` workflow.\n" => "The goal of this tutorial is to introduce you to the `wasm-pack` workflow by building a small npm\npackage designed to be used in a browser application.\n"
+    }
 }
 
 step "Link the manifest walkthrough to Cargo, wasm-bindgen, dependency version rules, the optional allocator and panic hook, and the two source-file walkthroughs." {
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md" changed hunks "-3 +3 -5,0 +6,2 -43 +45 -47,0 +50,2 -56 +60,4 -58 +65,4 -98,2 +108,5"
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/cargo-toml.md" changed {
+        replace "`Cargo.toml` is the manifest file for Rust's package manager, `cargo`. This file contains\n" => "`Cargo.toml` is the manifest file for Rust's package manager, [`cargo`]. This file contains\n"
+        insert "[`cargo`]: https://doc.rust-lang.org/cargo/\n\n" before "There's a bunch of metadata that the template gives us, but there are three key parts to discuss:\n"
+        replace "`wasm-bindgen` is our most important dependency. This package allows us to use the\n" => "[`wasm-bindgen`] is our most important dependency. This package allows us to use the\n"
+        insert "[`wasm-bindgen`]: https://rustwasm.github.io/docs/wasm-bindgen/\n\n" after "attribute.\n\n"
+        replace "However, that's not the case! In Rust, the `^` is implied.\n" => "However, that's not the case! In Rust, the `^` is implied. You can read more about this in the\n[cargo documentation on specifying dependencies].\n\n[cargo documentation on specifying dependencies]: https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html\n"
+        replace "## 3. `[features]` and `wee_alloc`, `console_error_panic_hook` dependencies\n" => "## 3. `[features]` and [`wee_alloc`], [`console_error_panic_hook`] dependencies\n\n[`wee_alloc`]: https://github.com/rustwasm/wee_alloc\n[`console_error_panic_hook`]: https://github.com/rustwasm/console_error_panic_hook\n"
+        replace "To learn more about these features, we discuss them in-depth in the `src/lib.rs` and \n`src/utils.rs` sections.\n" => "To learn more about these features, we discuss them in-depth in the [`src/lib.rs`] and \n[`src/utils.rs`] sections.\n\n[`src/lib.rs`]: src-lib-rs.html\n[`src/utils.rs`]: src-utils-rs.html\n"
+    }
 }
 
 step "Locate the exported functions in lib.rs, link the wasm-bindgen and Rust module guides, and remove the old extern crate declarations from the imports walkthrough." {
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md" changed hunks "-14 +14 -42 +42,2 -44 +45 -46,4 +47 -51,3 +49 -73 +69,2"
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/src-lib-rs.md" changed {
+        replace "We'll start with the most important part of `lib.rs` -- the two `#[wasm_bindgen]` functions. In many cases, this is the only part of `lib.rs` you will need to modify.\n" => "We'll start with the most important part of `lib.rs` -- the two `#[wasm_bindgen]` functions (which you can find at the bottom of the file). In many cases, this is the only part of `lib.rs` you will need to modify.\n"
+        replace "This is all you need to know to interface with JavaScript! If you are curious about the rest, read on.\n" => "This is all you need to know to interface with JavaScript, at least to start! You can learn a bunch more by reading the\n[`wasm-bindgen` documentation]!\n"
+        replace "## 2. Crate imports\n" => "[`wasm-bindgen` documentation]: https://rustwasm.github.io/docs/wasm-bindgen/\n"
+        replace "```rust\nextern crate cfg_if;\nextern crate wasm_bindgen;\n```\n" => "If you are curious about the rest, read on.\n"
+        replace "In `Cargo.toml`, we included the crates `cfg_if` and `wasm_bindgen` as project dependencies.\n\nHere, we explicitly declare that these crates will be used in `lib.rs`.\n" => "## 2. Crate imports\n"
+        replace "`use` allows us to conveniently refer to parts of a crate or module. For example, suppose the crate `cfg_if` contains a function `func`. It is always possible to call this function directly by writing `cfg_if::func()`. However, this is often tedious to write. If we first specify `use cfg_if::func;`, then `func` can be called by just writing `func()` instead.\n" => "`use` allows us to conveniently refer to parts of a crate or module. For example, suppose the crate `cfg_if` contains a function `func`. It is always possible to call this function directly by writing `cfg_if::func()`. However, this is often tedious to write. If we first specify `use cfg_if::func;`, then `func` can be called by just writing `func()` instead. You can learn more about how Rust let's you\nwrite modular code in [this chapter of the book](https://doc.rust-lang.org/book/ch07-02-modules-and-use-to-control-scope-and-privacy.html).\n"
+    }
 }
 
 step "Link the allocator walkthrough to the Rust and WebAssembly guide on code size." {
-    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md" changed hunks "-10,0 +11,2"
+    file "docs/src/tutorials/npm-browser-packages/template-deep-dive/wee_alloc.md" changed {
+        insert "*Want to learn more about code sizein the rustwasm toolchain? Check out this [documentation](https://rustwasm.github.io/docs/book/reference/code-size.html).\n\n" before "> `wee_alloc` is a tiny allocator designed for WebAssembly that has a (pre-compression) code-size footprint of only a single kilobyte.\n"
+    }
 }

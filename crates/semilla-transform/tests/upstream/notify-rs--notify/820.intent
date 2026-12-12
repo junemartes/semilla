@@ -6,5 +6,5 @@ step "Document migration to notify 9, including the minimum Rust version and wat
 }
 
 step "Terminate the final notify-debouncer-mini reference in the relocated upgrade guide with a newline." {
-    file "docs/UPGRADING_V4_TO_V5.md" changed hunks "-31 +31"
+    file "docs/UPGRADING_V4_TO_V5.md" changed "[notify-debouncer-mini]: https://crates.io/crates/notify-debouncer-mini" => "[notify-debouncer-mini]: https://crates.io/crates/notify-debouncer-mini\n"
 }

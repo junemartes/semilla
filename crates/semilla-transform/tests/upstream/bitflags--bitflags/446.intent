@@ -3,5 +3,9 @@ step "Limit both native and big-endian Miri CI runs to library tests." {
 }
 
 step "Specify difference as the intersection with the other flag set's negated bits. Explain why explicitly complementing first can truncate bits that direct difference preserves." {
-    file "spec.md" changed hunks "-399,0 +400,4 -410 +414 -415 +419"
+    file "spec.md" changed {
+        insert "The complement is the only operation that explicitly truncates its result, because it doesn't accept a second flags value as input and so is likely to set unknown bits.\n\n----\n\n" before "The following are examples of the complement of a flags value:\n"
+        replace "The bitwise union (`|`) of the bits in one flags value and the bitwise negation (`!`) of the bits in another.\n" => "The bitwise intersection (`&`) of the bits in one flags value and the bitwise negation (`!`) of the bits in another.\n"
+        replace "The former will truncate the result, where difference will not.\n" => "The former will truncate the result in the complement, where difference will not.\n"
+    }
 }

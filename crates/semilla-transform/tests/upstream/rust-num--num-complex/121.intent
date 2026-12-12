@@ -21,10 +21,20 @@ step "Use Cargo's namespaced features to require Rust 1.60, and update the adver
 }
 
 step "Set edition 2021 and rust-version 1.60, expose optional dependencies through dep: features and update the advertised minimum compiler in the badge and README." {
-    file "Cargo.toml" changed hunks "-14 +14,2 -53,0 +55,5"
-    file "README.md" changed hunks "-5 +5 -40 +40"
+    file "Cargo.toml" changed {
+        replace "edition = \"2018\"\n" => "edition = \"2021\"\nrust-version = \"1.60\"\n"
+        insert "bytecheck = [\"dep:bytecheck\"]\nbytemuck = [\"dep:bytemuck\"]\nrand = [\"dep:rand\"]\nrkyv = [\"dep:rkyv\"]\nserde = [\"dep:serde\"]\n" at end
+    }
+    file "README.md" changed {
+        replace "[![minimum rustc 1.31](https://img.shields.io/badge/rustc-1.31+-red.svg)](https://rust-lang.github.io/rfcs/2495-min-rust-version.html)\n" => "[![minimum rustc 1.60](https://img.shields.io/badge/rustc-1.60+-red.svg)](https://rust-lang.github.io/rfcs/2495-min-rust-version.html)\n"
+        replace "The `num-complex` crate is tested for rustc 1.31 and greater.\n" => "The `num-complex` crate is tested for rustc 1.60 and greater.\n"
+    }
 }
 
 step "Set the CI minimum to 1.60, enable supported optional features together and drop dependency downgrades used only by older compilers." {
-    file "ci/test_full.sh" changed hunks "-6 +6 -30,4 +30 -38,12 +34,0"
+    file "ci/test_full.sh" changed {
+        replace "MSRV=1.31\n" => "MSRV=1.60\n"
+        replace "FEATURES=(libm serde)\ncheck_version 1.34 && FEATURES+=(bytemuck)\ncheck_version 1.36 && FEATURES+=(rand)\ncheck_version 1.54 && FEATURES+=(rkyv/size_64 bytecheck)\n" => "FEATURES=(bytecheck bytemuck libm rand rkyv/size_64 serde)\n"
+        delete "# libm 0.2.6 started using {float}::EPSILON\ncheck_version 1.43 || cargo update -p libm --precise 0.2.5\n\n# Some crates moved to Rust 1.56 / 2021\ncheck_version 1.56 || (\n  cargo update -p serde --precise 1.0.185\n  cargo update -p quote --precise 1.0.30\n  cargo update -p proc-macro2 --precise 1.0.65\n  cargo update -p rkyv --precise 0.7.40\n  cargo update -p bytecheck --precise 0.6.9\n)\n\n"
+    }
 }

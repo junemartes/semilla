@@ -1,7 +1,8 @@
-step "Adopt codespan-reporting 0.13.1 across Cargo, Buck and Bazel so the generator can pass a dynamically sized diagnostic writer directly." {
-    file "gen/build/Cargo.toml" changed "codespan-reporting = \"0.13\"\n" => "codespan-reporting = \"0.13.1\"\n"
-    file "gen/cmd/Cargo.toml" changed "codespan-reporting = \"0.13\"\n" => "codespan-reporting = \"0.13.1\"\n"
-    file "gen/lib/Cargo.toml" changed "codespan-reporting = \"0.13\"\n" => "codespan-reporting = \"0.13.1\"\n"
+step "Require codespan-reporting 0.13.1 in the build, command and library crates under gen." {
+    files under "gen" ending "Cargo.toml" changed "codespan-reporting = \"0.13\"\n" => "codespan-reporting = \"0.13.1\"\n"
+}
+
+step "Accept a dynamic WriteStyle writer and pass it directly to the diagnostic renderer." {
     file "gen/src/error.rs" {
         replace { {ColorChoice, StandardStream, WriteColor} } => { {ColorChoice, StandardStream} }
         replace { {self, Config} } => { {self, Config, WriteStyle} }
@@ -13,6 +14,9 @@ step "Adopt codespan-reporting 0.13.1 across Cargo, Buck and Bazel so the genera
 ) } => { (stderr: &mut dyn WriteStyle, path: &Path, source: &str, error: syn::Error) } }
         in fn display_syn_error { replace { (&mut stderr, &config, &files, &diagnostic) } => { (stderr, &config, &files, &diagnostic) } }
     }
+}
+
+step "Pin the third-party copy of codespan-reporting to 0.13.1 and update the Bazel aliases and build file name." {
     file "third-party/Cargo.lock" changed "version = \"0.13.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"ba7a06c0b31fff5ff2e1e7d37dbf940864e2a974b336e1a2938d10af6e8fb283\"\n" => "version = \"0.13.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681\"\n"
     file "third-party/Cargo.toml" changed "codespan-reporting = \"0.13\"\n" => "codespan-reporting = \"0.13.1\"\n"
     file "third-party/bazel/BUILD.bazel" changed "    name = \"codespan-reporting-0.13.0\",\n    actual = \"@vendor__codespan-reporting-0.13.0//:codespan_reporting\",\n    tags = [\"manual\"],\n)\n\nalias(\n    name = \"codespan-reporting\",\n    actual = \"@vendor__codespan-reporting-0.13.0//:codespan_reporting\",\n" => "    name = \"codespan-reporting-0.13.1\",\n    actual = \"@vendor__codespan-reporting-0.13.1//:codespan_reporting\",\n    tags = [\"manual\"],\n)\n\nalias(\n    name = \"codespan-reporting\",\n    actual = \"@vendor__codespan-reporting-0.13.1//:codespan_reporting\",\n"
@@ -20,10 +24,20 @@ step "Adopt codespan-reporting 0.13.1 across Cargo, Buck and Bazel so the genera
 }
 
 step "Update the Buck and Bazel codespan-reporting vendor target, source URL, archive checksum, extraction prefix and build references together from 0.13.0 to 0.13.1." {
-    file "third-party/BUCK" changed hunks "-130 +130 -135,4 +135,4 -143,2 +143,2 -146 +146"
-    file "third-party/bazel/defs.bzl" changed hunks "-300 +300 -477,2 +477,2 -480,3 +480,3 -688 +688"
+    file "third-party/BUCK" changed {
+        replace "    actual = \":codespan-reporting-0.13.0\",\n" => "    actual = \":codespan-reporting-0.13.1\",\n"
+        replace "    name = \"codespan-reporting-0.13.0.crate\",\n    sha256 = \"ba7a06c0b31fff5ff2e1e7d37dbf940864e2a974b336e1a2938d10af6e8fb283\",\n    strip_prefix = \"codespan-reporting-0.13.0\",\n    urls = [\"https://static.crates.io/crates/codespan-reporting/0.13.0/download\"],\n" => "    name = \"codespan-reporting-0.13.1.crate\",\n    sha256 = \"af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681\",\n    strip_prefix = \"codespan-reporting-0.13.1\",\n    urls = [\"https://static.crates.io/crates/codespan-reporting/0.13.1/download\"],\n"
+        replace "    name = \"codespan-reporting-0.13.0\",\n    srcs = [\":codespan-reporting-0.13.0.crate\"],\n" => "    name = \"codespan-reporting-0.13.1\",\n    srcs = [\":codespan-reporting-0.13.1.crate\"],\n"
+        replace "    crate_root = \"codespan-reporting-0.13.0.crate/src/lib.rs\",\n" => "    crate_root = \"codespan-reporting-0.13.1.crate/src/lib.rs\",\n"
+    }
+    file "third-party/bazel/defs.bzl" changed {
+        replace "            \"codespan-reporting\": Label(\"@vendor//:codespan-reporting-0.13.0\"),\n" => "            \"codespan-reporting\": Label(\"@vendor//:codespan-reporting-0.13.1\"),\n"
+        replace "        name = \"vendor__codespan-reporting-0.13.0\",\n        sha256 = \"ba7a06c0b31fff5ff2e1e7d37dbf940864e2a974b336e1a2938d10af6e8fb283\",\n" => "        name = \"vendor__codespan-reporting-0.13.1\",\n        sha256 = \"af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681\",\n"
+        replace "        urls = [\"https://static.crates.io/crates/codespan-reporting/0.13.0/download\"],\n        strip_prefix = \"codespan-reporting-0.13.0\",\n        build_file = Label(\"//third-party/bazel:BUILD.codespan-reporting-0.13.0.bazel\"),\n" => "        urls = [\"https://static.crates.io/crates/codespan-reporting/0.13.1/download\"],\n        strip_prefix = \"codespan-reporting-0.13.1\",\n        build_file = Label(\"//third-party/bazel:BUILD.codespan-reporting-0.13.1.bazel\"),\n"
+        replace "        struct(repo = \"vendor__codespan-reporting-0.13.0\", is_dev_dep = False),\n" => "        struct(repo = \"vendor__codespan-reporting-0.13.1\", is_dev_dep = False),\n"
+    }
 }
 
 step "Change codespan-reporting from 0.13.0 to 0.13.1 inside the renamed Bazel rust_library target." {
-    file "third-party/bazel/BUILD.codespan-reporting-0.13.1.bazel" changed hunks "-100 +100"
+    file "third-party/bazel/BUILD.codespan-reporting-0.13.1.bazel" changed "    version = \"0.13.0\",\n" => "    version = \"0.13.1\",\n"
 }

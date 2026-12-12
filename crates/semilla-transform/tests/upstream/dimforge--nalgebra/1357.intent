@@ -6,9 +6,14 @@ step "Enable optional conversions to and from glam 0.25 using the existing conve
 }
 
 step "Add the convert-glam025 feature mapped to the optional glam 0.25 dependency under its glam025 alias." {
-    file "Cargo.toml" changed hunks "-50,0 +51 -105,0 +107"
+    file "Cargo.toml" changed {
+        insert "convert-glam025 = [ \"glam025\" ]\n" after "convert-glam024 = [ \"glam024\" ]\n"
+        insert "glam025        = { package = \"glam\", version = \"0.25\", optional = true }\n" before "rayon          = { version = \"1.6\", optional = true }\n"
+    }
 }
 
 step "Announce the glam 0.25 conversion feature in the changelog." {
-    file "CHANGELOG.md" changed hunks "-24,0 +25"
+    file "CHANGELOG.md" changed {
+        insert "- Add the `glam-0.25` feature to enable conversion from/to types from `glam` v0.25.\n" before "- Add the `lerp` method to points.\n"
+    }
 }

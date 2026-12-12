@@ -11,13 +11,27 @@ extern crate rustc_serialize; }
 }
 
 step "Make std a default feature and forward it to num-integer and num-traits. Disable default features for optional rand and serde, explicitly request serde/std and keep serde_test as a development dependency." {
-    file "Cargo.toml" changed hunks "-38 +37,0 -42,0 +42 -46,0 +47,2 -48,2 +50,2 -55 +57 -56,0 +59"
+    file "Cargo.toml" changed {
+        delete "features = [\"std\"]\n"
+        insert "default-features = false\n" before "\n[dependencies.serde]\n"
+        insert "default-features = false\nfeatures = [\"std\"]\n" after "version = \"1.0\"\n"
+        replace "[dev-dependencies]\nserde_test = \"1.0\"\n" => "[dev-dependencies.serde_test]\nversion = \"1.0\"\n"
+        replace "default = []\n" => "default = [\"std\"]\n"
+        insert "std = [\"num-integer/std\", \"num-traits/std\"]\n" at end
+    }
 }
 
 step "Tell users disabling dependency defaults to enable the required std feature explicitly." {
-    file "README.md" changed hunks "-26,0 +27,5"
+    file "README.md" changed {
+        insert "The `std` crate feature is mandatory and enabled by default.  If you depend on\n`num-bigint` with `default-features = false`, you must manually enable the\n`std` feature yourself.  In the future, we hope to support `#![no_std]` with\nthe `alloc` crate when `std` is not enabled.\n\n" before "Implementations for `i128` and `u128` are only available with Rust 1.26 and\n"
+    }
 }
 
 step "Build and test each supported feature and their combined set with std explicitly enabled, adding i128 only on the configured newer toolchains." {
-    file "ci/test_full.sh" changed hunks "-6,0 +7,5 -12,2 +17,2 -16,3 +21,3 -21,12 +26,3"
+    file "ci/test_full.sh" changed {
+        insert "FEATURES=\"rand serde\"\nif [[ \"$TRAVIS_RUST_VERSION\" =~ ^(nightly|beta|stable)$ ]]; then\n  FEATURES=\"$FEATURES i128\"\nfi\n\n" before "# num-bigint should build and test everywhere.\n"
+        replace "cargo build --no-default-features\ncargo test --no-default-features\n" => "cargo build --no-default-features --features=\"std\"\ncargo test --no-default-features --features=\"std\"\n"
+        replace "for feature in rand serde; do\n  cargo build --verbose --no-default-features --features=\"$feature\"\n  cargo test --verbose --no-default-features --features=\"$feature\"\n" => "for feature in $FEATURES; do\n  cargo build --verbose --no-default-features --features=\"std $feature\"\n  cargo test --verbose --no-default-features --features=\"std $feature\"\n"
+        replace "# test `i128` and all features together\nif [[ \"$TRAVIS_RUST_VERSION\" =~ ^(nightly|beta|stable)$ ]]; then\n  cargo build --verbose --features=i128\n  cargo test --verbose --features=i128\n\n  cargo build --all-features\n  cargo test --all-features\nelse\n  # all except `i128`\n  cargo build --features=\"rand serde\"\n  cargo test --features=\"rand serde\"\nfi\n" => "# test all supported features together\ncargo build --features=\"std $FEATURES\"\ncargo test --features=\"std $FEATURES\"\n"
+    }
 }

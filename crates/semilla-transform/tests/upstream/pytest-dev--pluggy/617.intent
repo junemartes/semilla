@@ -4,7 +4,23 @@ step "Provide distribution metadata through a compatibility facade and exercise 
 }
 
 step "Store the original distribution with each loaded plugin. Expose it through list_plugin_distributions, wrap it in DistFacade for legacy callers, and verify project name, attribute delegation and identity in the tests." {
-    file "src/pluggy/_manager.py" changed hunks "-32 +31,0 -34,0 +34,2 -65,18 +65,0 -104 +87,3 -421 +406 -427 +412,20"
-    file "testing/test_details.py" changed hunks "-200 +200 -207,0 +208,25"
-    file "testing/test_pluginmanager.py" changed hunks "-6,0 +7 -586 +587,3 -601 +604,2 -617,2 +621,2 -620,0 +625,3"
+    file "src/pluggy/_manager.py" changed {
+        delete "    # importtlib.metadata import is slow, defer it.\n"
+        insert "    from ._compat import DistFacade\n\n" before "\n_BeforeTrace: TypeAlias = Callable[[str, Sequence[HookImpl], Mapping[str, Any]], None]\n"
+        delete "class DistFacade:\n    \"\"\"Emulate a pkg_resources Distribution\"\"\"\n\n    def __init__(self, dist: importlib.metadata.Distribution) -> None:\n        self._dist = dist\n\n    @property\n    def project_name(self) -> str:\n        name: str = self.metadata[\"name\"]\n        return name\n\n    def __getattr__(self, attr: str, default: Any | None = None) -> Any:\n        return getattr(self._dist, attr, default)\n\n    def __dir__(self) -> list[str]:\n        return sorted(dir(self._dist) + [\"_dist\", \"project_name\"])\n\n\n"
+        replace "        self._plugin_distinfo: Final[list[tuple[_Plugin, DistFacade]]] = []\n" => "        self._plugin_distinfo: Final[\n            list[tuple[_Plugin, importlib.metadata.Distribution]]\n        ] = []\n"
+        replace "                self._plugin_distinfo.append((plugin, DistFacade(dist)))\n" => "                self._plugin_distinfo.append((plugin, dist))\n"
+        replace "        setuptools-registered plugins.\"\"\"\n" => "        setuptools-registered plugins.\n\n        .. note::\n            The distinfo objects are wrapped with :class:`~pluggy._compat.DistFacade`\n            for backward compatibility with the legacy pkg_resources API.\n            Prefer :meth:`list_plugin_distributions` for raw\n            :class:`importlib.metadata.Distribution` objects.\n        \"\"\"\n        from ._compat import DistFacade\n\n        return [(plugin, DistFacade(dist)) for plugin, dist in self._plugin_distinfo]\n\n    def list_plugin_distributions(\n        self,\n    ) -> list[tuple[_Plugin, importlib.metadata.Distribution]]:\n        \"\"\"Return a list of (plugin, distribution) pairs for all plugins\n        loaded via entry points.\n\n        .. versionadded:: 1.7\n        \"\"\"\n"
+    }
+    file "testing/test_details.py" changed {
+        replace "    from pluggy._manager import DistFacade\n" => "    from pluggy._compat import DistFacade\n"
+        insert "def test_dist_facade_project_name_and_delegation() -> None:\n    from pluggy._compat import DistFacade\n\n    dist = distribution(\"pluggy\")\n    fc = DistFacade(dist)\n    assert fc.project_name == dist.metadata[\"name\"]\n    assert fc.version == dist.version\n    assert fc._dist is dist\n    with pytest.raises(AttributeError):\n        _ = fc.definitely_missing_attribute\n\n\ndef test_dist_facade_identity_equality_and_hash() -> None:\n    from pluggy._compat import DistFacade\n\n    dist = distribution(\"pluggy\")\n    fc1 = DistFacade(dist)\n    fc2 = DistFacade(dist)\n    assert fc1 == fc1\n    assert fc1 is not fc2\n    assert fc1 != fc2\n    assert hash(fc1) == hash(fc1)\n    assert {fc1: \"ok\"}[fc1] == \"ok\"\n\n\n" before "def test_hookimpl_disallow_invalid_combination() -> None:\n"
+    }
+    file "testing/test_pluginmanager.py" changed {
+        insert "from typing import cast\n" after "from typing import Any\n"
+        replace "def test_load_setuptools_instantiation(monkeypatch, pm: PluginManager) -> None:\n" => "def test_load_setuptools_instantiation(\n    monkeypatch: pytest.MonkeyPatch, pm: PluginManager\n) -> None:\n"
+        replace "    dist = Distribution()\n" => "    # Cast mock Distribution to satisfy mypy type checking\n    dist = cast(importlib.metadata.Distribution, Distribution())\n"
+        replace "    assert ret[0][1]._dist == dist  # type: ignore[comparison-overlap]\n    num = pm.load_setuptools_entrypoints(\"hello\")  # type:ignore[unreachable]\n" => "    assert ret[0][1]._dist == dist\n    num = pm.load_setuptools_entrypoints(\"hello\")\n"
+        insert "    ret_distributions = pm.list_plugin_distributions()\n    assert ret_distributions == [(plugin, dist)]\n\n" after "    assert num == 0  # no plugin loaded by this call\n\n"
+    }
 }

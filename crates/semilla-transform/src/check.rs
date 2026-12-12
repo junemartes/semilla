@@ -28,9 +28,9 @@ impl FileDiff {
             // Equal bytes are equal tokens and comments: no parse is necessary.
             (Some(result), Some(new)) if result == new => None,
             (Some(result), Some(new)) if FileDiff::is_rust(path) => FileDiff::rust(result, new),
-            (Some(result), Some(new)) => {
-                (result != new).then(|| format!("the file is not Rust code and its bytes differ: explain the change inside \"{path}\" with a checked key, literal replacement, or line hunks"))
-            }
+            (Some(result), Some(new)) => (result != new).then(|| {
+                format!("the file is not Rust code and its bytes differ: explain the change inside \"{path}\" with a checked key or exact text edit")
+            }),
             (Some(_), None) => Some("the result has this file and the new tree does not (`remove file`, or `file \"OLD\" => \"NEW\"`)".to_string()),
             (None, Some(_)) => Some("the new tree has this file and the result does not (`add file`)".to_string()),
             (None, None) => None,

@@ -27,5 +27,8 @@ step "Honor proxy environment variables when downloading crates, checking wasm-p
 }
 
 step "Pin socks 0.3.4 and record it among ureq's resolved dependencies for proxy support." {
-    file "Cargo.lock" changed hunks "-1454,0 +1455,11 -1684,0 +1696"
+    file "Cargo.lock" changed {
+        insert "[[package]]\nname = \"socks\"\nversion = \"0.3.4\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"f0c3dbbd9ae980613c6dd8e28a9407b50509d3803b57624d5dfe8315218cd58b\"\ndependencies = [\n \"byteorder\",\n \"libc\",\n \"winapi\",\n]\n\n" before "[[package]]\nname = \"spin\"\n"
+        insert " \"socks\",\n" before " \"url\",\n"
+    }
 }

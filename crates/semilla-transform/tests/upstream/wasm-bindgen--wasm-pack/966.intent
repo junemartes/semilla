@@ -5,6 +5,27 @@ step "Import the serial test attribute through serial_test and remove the direct
 }
 
 step "Use serial_test 0.3 for both the test API and its re-exported derive attribute. Pin it and its transitive derive crate to 0.3.2 and drop older proc-macro2, quote, syn and unicode-xid versions from the lockfile." {
-    file "Cargo.lock" changed hunks "-540,3 +540,3 -1326,3 +1326,3 -1338,2 +1338,2 -1343,9 +1342,0 -1358 +1349 -1377,9 +1367,0 -1392 +1374 -1790,3 +1772,3 -1829 +1811 -1831 +1813 -1833,0 +1816,2 -1838 +1822 -1840 +1824 -1842,2 +1826,3 -1923,14 +1908,3 -1945,3 +1919,3 -1956,4 +1930,4 -2052,3 +2026,3 -2293,6 +2266,0 -2426 +2393,0"
-    file "Cargo.toml" changed hunks "-44,2 +44"
+    file "Cargo.lock" changed {
+        replace " \"proc-macro2 1.0.27\",\n \"quote 1.0.9\",\n \"syn 1.0.73\",\n" => " \"proc-macro2\",\n \"quote\",\n \"syn\",\n" before " \"synstructure\",\n"
+        replace " \"proc-macro2 1.0.27\",\n \"quote 1.0.9\",\n \"syn 1.0.73\",\n" => " \"proc-macro2\",\n \"quote\",\n \"syn\",\n" before " \"version_check\",\n"
+        replace " \"proc-macro2 1.0.27\",\n \"quote 1.0.9\",\n" => " \"proc-macro2\",\n \"quote\",\n" before " \"version_check\",\n"
+        delete "[[package]]\nname = \"proc-macro2\"\nversion = \"0.4.30\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"cf3d2011ab5c909338f7887f4fc896d35932e29146c12c8d01da6b22a80ba759\"\ndependencies = [\n \"unicode-xid 0.1.0\",\n]\n\n"
+        replace " \"unicode-xid 0.2.2\",\n" => " \"unicode-xid\",\n" after "dependencies = [\n"
+        delete "[[package]]\nname = \"quote\"\nversion = \"0.6.13\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"6ce23b6b870e8f94f81fb0a363d65d86675884b34a09043c81e5562f11c1f8e1\"\ndependencies = [\n \"proc-macro2 0.4.30\",\n]\n\n"
+        replace " \"proc-macro2 1.0.27\",\n" => " \"proc-macro2\",\n" before "]\n"
+        replace " \"proc-macro2 1.0.27\",\n \"quote 1.0.9\",\n \"syn 1.0.73\",\n" => " \"proc-macro2\",\n \"quote\",\n \"syn\",\n" after "checksum = \"963a7dbc9895aeac7ac90e74f34a5d5261828f79df35cbed41e10189d3804d43\"\ndependencies = [\n"
+        replace "version = \"0.2.0\"\n" => "version = \"0.3.2\"\n" after "name = \"serial_test\"\n"
+        replace "checksum = \"50bfbc39343545618d97869d77f38ed43e48dd77432717dbc7ed39d797f3ecbe\"\n" => "checksum = \"f74862f16557830c73deefde614c906f8af0157e064b64f156e32a0b12d7114c\"\n"
+        insert " \"parking_lot 0.9.0\",\n \"serial_test_derive\",\n" after "checksum = \"50bfbc39343545618d97869d77f38ed43e48dd77432717dbc7ed39d797f3ecbe\"\ndependencies = [\n \"lazy_static 1.4.0\",\n"
+        replace "version = \"0.2.0\"\n" => "version = \"0.3.2\"\n" after "name = \"serial_test_derive\"\n"
+        replace "checksum = \"89dd85be2e2ad75b041c9df2892ac078fa6e0b90024028b2b9fb4125b7530f01\"\n" => "checksum = \"3c188479c8b700998829c168d7a4c21032660b0dd2ed87a0b166c85811750740\"\n"
+        replace " \"quote 0.6.13\",\n \"syn 0.15.44\",\n" => " \"proc-macro2\",\n \"quote\",\n \"syn\",\n"
+        replace " \"proc-macro2 1.0.27\",\n \"quote 1.0.9\",\n \"syn 1.0.73\",\n]\n\n[[package]]\nname = \"syn\"\nversion = \"0.15.44\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"9ca4b3b69a77cbe1ffc9e198781b7acb0c7365a883670e8f1c1bc66fba79a5c5\"\ndependencies = [\n \"proc-macro2 0.4.30\",\n \"quote 0.6.13\",\n \"unicode-xid 0.1.0\",\n" => " \"proc-macro2\",\n \"quote\",\n \"syn\",\n"
+        replace " \"proc-macro2 1.0.27\",\n \"quote 1.0.9\",\n \"unicode-xid 0.2.2\",\n" => " \"proc-macro2\",\n \"quote\",\n \"unicode-xid\",\n"
+        replace " \"proc-macro2 1.0.27\",\n \"quote 1.0.9\",\n \"syn 1.0.73\",\n \"unicode-xid 0.2.2\",\n" => " \"proc-macro2\",\n \"quote\",\n \"syn\",\n \"unicode-xid\",\n"
+        replace " \"proc-macro2 1.0.27\",\n \"quote 1.0.9\",\n \"syn 1.0.73\",\n" => " \"proc-macro2\",\n \"quote\",\n \"syn\",\n" after "checksum = \"8a36768c0fbf1bb15eca10defa29526bda730a2376c2ab4393ccfa16fb1a318d\"\ndependencies = [\n"
+        delete "[[package]]\nname = \"unicode-xid\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"fc72304796d0818e357ead4e000d19c9c174ab23dc11093ac919054d20a6a7fc\"\n\n"
+        delete " \"serial_test_derive\",\n"
+    }
+    file "Cargo.toml" changed "serial_test = \"0.2\"\nserial_test_derive = \"0.2\"\n" => "serial_test = \"0.3\"\n"
 }

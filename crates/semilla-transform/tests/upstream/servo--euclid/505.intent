@@ -6,5 +6,8 @@ step "Implement Arbitrary manually for Angle so the feature builds without std a
 }
 
 step "Add stable matrix entries for arbitrary and bytemuck and remove the separate bytemuck-only cargo check." {
-    file ".github/workflows/main.yml" changed hunks "-21,0 +22,4 -43,3 +46,0"
+    file ".github/workflows/main.yml" changed {
+        insert "          - version: stable\n            features: --features bytemuck\n          - version: stable\n            features: --features arbitrary\n" after "            features: --features mint\n"
+        delete "      - name: bytemuck\n        run: cargo check --features bytemuck\n\n"
+    }
 }

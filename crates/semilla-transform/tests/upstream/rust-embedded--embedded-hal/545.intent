@@ -9,10 +9,20 @@ step "Simplify the CI workspace builds and test the documented minimum toolchain
 }
 
 step "Replace the feature and target matrix with explicit beta workspace tests, all-feature tests and a thumbv7m-none-eabi build with async and defmt-03." {
-    file ".github/workflows/test.yml" changed hunks "-16,21 +15,0 -39,4 +18,9 -44,2 +28,12"
+    file ".github/workflows/test.yml" changed {
+        delete "    strategy:\n      matrix:\n        rust:\n          - stable\n          - 1.60.0  # MSRV\n          - nightly\n        target:\n          - x86_64-unknown-linux-gnu\n          - thumbv7m-none-eabi\n        features:\n          - ''\n        include:\n          - rust: stable\n            target: x86_64-unknown-linux-gnu\n            features: std\n          - rust: stable\n            target: x86_64-unknown-linux-gnu\n            features: alloc\n          - rust: nightly\n            target: x86_64-unknown-linux-gnu\n            features: std,tokio-1,futures-03,defmt-03\n"
+        replace "      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ matrix.rust }}\n          target: ${{ matrix.target }}\n" => "      - uses: dtolnay/rust-toolchain@beta\n      - run: cargo test --workspace\n  \n  test-all-features:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v3\n      - uses: dtolnay/rust-toolchain@beta\n      - run: cargo test --workspace --all-features\n"
+        replace "      - run: mv Cargo.stable.toml Cargo.toml\n        if: matrix.rust != 'nightly'\n" => "  build-nostd:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v3\n      - uses: dtolnay/rust-toolchain@beta\n        with:\n          target: thumbv7m-none-eabi\n      - run: >\n          cargo build\n          --workspace\n          --target thumbv7m-none-eabi\n          --features async,defmt-03\n"
+    }
 }
 
 step "Test the listed synchronous crates on Rust 1.60 and the all-feature workspace on beta in the job named msrv-1-75. Document stable Rust 1.75 as the async crate minimum." {
-    file ".github/workflows/test.yml" changed hunks "-47 +41,13 -49,2 +55,6"
-    file "embedded-hal-async/README.md" changed hunks "-26,2 +26,2 -29,6 +29"
+    file ".github/workflows/test.yml" changed {
+        replace "      - run: cargo check --target=${{ matrix.target }} --features=${{ matrix.features }}\n" => "  msrv-1-60:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v3\n      - uses: dtolnay/rust-toolchain@1.60\n      - run: >\n          cargo test\n          -p embedded-hal:1.0.0-rc.2\n          -p embedded-hal-bus\n          -p embedded-hal-nb\n          -p embedded-io\n          -p embedded-io-adapters\n          -p embedded-can\n"
+        replace "      - run: cargo test --target=${{ matrix.target }} --features=${{ matrix.features }}\n        if: contains(matrix.target, 'linux')\n" => "  msrv-1-75:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v3\n      - uses: dtolnay/rust-toolchain@beta\n      - run: cargo test --workspace --all-features\n"
+    }
+    file "embedded-hal-async/README.md" changed {
+        replace "This crate requires Rust nightly newer than `nightly-2022-11-22`, due to requiring support for\n`async fn` in traits (AFIT), which is not stable yet.\n" => "This crate is guaranteed to compile on stable Rust 1.75 and up. It *might*\ncompile with older versions but that may change in any new patch release.\n"
+        replace "Keep in mind Rust nightlies can make backwards-incompatible changes to unstable features\nat any time. If this happens, we might do changes that increase the minimum required nightly\nversion in any patch release.\n\nWhen AFIT becomes stable, MSRV will be bumped to the Rust version that stabilizes it, after which\npoint the [standard MSRV bump policy](../docs/msrv.md) will apply.\n" => "See [here](../docs/msrv.md) for details on how the MSRV may be upgraded.\n"
+    }
 }

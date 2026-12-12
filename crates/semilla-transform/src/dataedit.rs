@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 
-use crate::datalines::{DataLines, Hunk};
+use crate::datalines::{DataLines, DataView};
 use crate::eval::{Done, Eval, FileOp, Outcome, Trees};
 use crate::files::Files;
 use crate::intent::{Entry, Op};
@@ -13,7 +13,7 @@ use crate::viewlines::LineDiff;
 pub(crate) enum Selection {
     Replace(Range<usize>, String),
     Insert(Range<usize>),
-    Pair { old: Range<usize>, new: Range<usize>, hunk: bool },
+    Pair { old: Range<usize>, new: Range<usize> },
 }
 
 struct Claim {
@@ -25,7 +25,6 @@ struct Span {
     id: usize,
     old: Range<usize>,
     new: Range<usize>,
-    hunk: bool,
 }
 
 /// Byte offsets of line boundaries, including the end of the last line.
@@ -48,12 +47,11 @@ impl<'a> Lines<'a> {
         Self { text, offsets }
     }
 
-    fn bytes(&self, lines: &Range<usize>) -> Result<Range<usize>, String> {
-        let offset = |index| self.offsets.get(index).copied().ok_or("hunk out of range".to_string());
-        Ok(offset(lines.start)?..offset(lines.end)?)
-    }
-
     fn line(&self, byte: usize) -> usize {
+        // Appending to an unterminated last line edits that line.
+        if byte == self.text.len() && !self.text.is_empty() && !self.text.ends_with('\n') {
+            return self.offsets.len() - 2;
+        }
         self.offsets.partition_point(|start| *start <= byte) - 1
     }
 
@@ -72,7 +70,7 @@ impl<'a> Lines<'a> {
 impl Claim {
     fn start(&self) -> (usize, usize) {
         match &self.selection {
-            Selection::Replace(old, _) => (old.start, usize::MAX),
+            Selection::Replace(old, _) => (old.start, if old.is_empty() { 0 } else { usize::MAX }),
             Selection::Pair { old, new, .. } => (old.start, new.start),
             Selection::Insert(new) => (usize::MAX, new.start),
         }
@@ -80,22 +78,22 @@ impl Claim {
 
     fn resolve(self, at: (usize, usize), new_text: &str) -> Option<Span> {
         let offset = |pos: usize, left, right: usize| right.checked_add(pos.checked_sub(left)?);
-        let (old, new, hunk) = match self.selection {
+        let (old, new) = match self.selection {
             Selection::Replace(old, value) => {
                 let start = offset(old.start, at.0, at.1)?;
                 let new = start..start.checked_add(value.len())?;
                 if new_text.get(new.clone())? != value {
                     return None;
                 }
-                (old, new, false)
+                (old, new)
             }
             Selection::Insert(new) => {
                 let start = offset(new.start, at.1, at.0)?;
-                (start..start, new, false)
+                (start..start, new)
             }
-            Selection::Pair { old, new, hunk } => (old, new, hunk),
+            Selection::Pair { old, new } => (old, new),
         };
-        Some(Span { id: self.id, old, new, hunk })
+        Some(Span { id: self.id, old, new })
     }
 }
 
@@ -187,7 +185,7 @@ impl Changes<'_> {
             let old = sign == '-';
             let index = if old { a.start } else { b.start } + number;
             if sign == ' ' && (claimed.contains(&(true, before)) || claimed.contains(&(false, index))) {
-                return Err("split the hunk around unchanged lines".into());
+                return Err("do not delete and reinsert unchanged lines".into());
             }
             before += usize::from(sign != '+');
             if sign != ' ' {
@@ -224,7 +222,7 @@ impl Changes<'_> {
                     .entry(key)
                     .or_default()
                     .push((range.start.max(base) - base, range.end.min(end) - base, span.id));
-                if span.hunk {
+                if (span.old.is_empty() || span.new.is_empty()) && range.start <= base && end <= range.end {
                     claimed.insert(key);
                 }
             });
@@ -299,23 +297,6 @@ impl Eval<'_> {
             }),
         }
     }
-
-    pub(crate) fn file_hunks(&mut self, id: usize, path: &str, hunks: &[Hunk]) -> Result<Done, String> {
-        let data = self.data_file(path)?;
-        let old = Lines::new(&data.0);
-        let new = Lines::new(&data.1);
-        let edits = hunks
-            .iter()
-            .map(|h| {
-                Ok(Selection::Pair {
-                    old: old.bytes(&h.old)?,
-                    new: new.bytes(&h.new)?,
-                    hunk: true,
-                })
-            })
-            .collect::<Result<_, String>>()?;
-        Ok(self.data_edits.select(id, path, edits, data))
-    }
 }
 
 impl Trees {
@@ -326,13 +307,13 @@ impl Trees {
             .into_iter()
             .flat_map(|stmt| match &stmt.op {
                 Op::BulkText { selector, .. } => selector.destinations(old.texts.keys(), &self.renames),
-                Op::FileHunks { path, .. } | Op::FileText { path, .. } | Op::TomlKey { path, .. } => vec![path.clone()],
+                Op::FileText { path, .. } | Op::TomlKey { path, .. } => vec![path.clone()],
                 _ => Vec::new(),
             })
             .collect::<BTreeSet<_>>()
             .into_iter()
             .filter_map(|path| {
-                let from = Hunk::old_path(&self.renames, &path);
+                let from = DataView::old_path(&self.renames, &path);
                 if old.non_utf8.contains(from) || new.non_utf8.contains(&path) {
                     return None;
                 }

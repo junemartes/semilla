@@ -5,11 +5,21 @@ step "Replace bors checks with merge-queue CI and cache the dependency registry 
 }
 
 step "Run the integration workflow on merge_group instead of staging and trying pushes and expose an aggregate success job in both integration and PR workflows." {
-    file ".github/workflows/ci.yaml" changed hunks "-2,5 +2 -60,0 +66,15"
-    file ".github/workflows/pr.yaml" changed hunks "-29,0 +35,15"
+    file ".github/workflows/ci.yaml" changed {
+        replace "on:\n  push:\n    branches:\n      - staging\n      - trying\n" => "on: merge_group\n"
+        insert "\n  # One job that \"summarizes\" the success state of this pipeline. This can then be added to branch\n  # protection, rather than having to add each job separately.\n  success:\n    name: Success\n    runs-on: ubuntu-latest\n    needs: [test, no_std_131, no_std_stable, fmt]\n    # Github branch protection is exceedingly silly and treats \"jobs skipped because a dependency\n    # failed\" as success. So we have to do some contortions to ensure the job fails if any of its\n    # dependencies fails.\n    if: always() # make sure this is never \"skipped\"\n    steps:\n      # Manually check the status of all dependencies. `if: failure()` does not work.\n      - name: check if any dependency failed\n        run: jq --exit-status 'all(.result == \"success\")' <<< '${{ toJson(needs) }}'\n" at end
+    }
+    file ".github/workflows/pr.yaml" changed {
+        insert "\n  # One job that \"summarizes\" the success state of this pipeline. This can then be added to branch\n  # protection, rather than having to add each job separately.\n  success:\n    name: Success\n    runs-on: ubuntu-latest\n    needs: [test, fmt]\n    # Github branch protection is exceedingly silly and treats \"jobs skipped because a dependency\n    # failed\" as success. So we have to do some contortions to ensure the job fails if any of its\n    # dependencies fails.\n    if: always() # make sure this is never \"skipped\"\n    steps:\n      # Manually check the status of all dependencies. `if: failure()` does not work.\n      - name: check if any dependency failed\n        run: jq --exit-status 'all(.result == \"success\")' <<< '${{ toJson(needs) }}'\n" at end
+    }
 }
 
 step "Cache the Cargo registry index by Rust version for Git-index toolchains, including the dedicated 1.31 build." {
-    file ".github/workflows/ci.yaml" changed hunks "-23,0 +20,5 -46,0 +48,4"
-    file ".github/workflows/pr.yaml" changed hunks "-14,0 +15,5"
+    file ".github/workflows/ci.yaml" changed {
+        insert "      - uses: actions/cache@v4\n        if: startsWith(matrix.rust, '1')\n        with:\n          path: ~/.cargo/registry/index\n          key: cargo-${{ matrix.rust }}-git-index\n" before "      - uses: dtolnay/rust-toolchain@master\n"
+        insert "      - uses: actions/cache@v4\n        with:\n          path: ~/.cargo/registry/index\n          key: cargo-1.31.0-git-index\n" before "      - uses: dtolnay/rust-toolchain@1.31.0\n"
+    }
+    file ".github/workflows/pr.yaml" changed {
+        insert "      - uses: actions/cache@v4\n        if: startsWith(matrix.rust, '1')\n        with:\n          path: ~/.cargo/registry/index\n          key: cargo-${{ matrix.rust }}-git-index\n" before "      - uses: dtolnay/rust-toolchain@master\n"
+    }
 }

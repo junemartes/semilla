@@ -9,5 +9,7 @@ step "Return Overflow when updating integer weights would exceed the weight type
 }
 
 step "Record the old debug panic and release wraparound for integer weight updates in the changelog and document the new Overflow result." {
-    file "CHANGELOG.md" changed hunks "-10,0 +11,7"
+    file "CHANGELOG.md" changed {
+        insert "## [Unreleased]\n\n### Fixes\n- Fix `WeightedIndex::update_weights` panic (debug) or silent wrap (release) when the sum of integer weights overflows; return `Error::Overflow` instead ([#1846])\n\n[#1846]: https://github.com/rust-random/rand/pull/1846\n\n" before "## [0.10.4] — 2026-11-15\n"
+    }
 }

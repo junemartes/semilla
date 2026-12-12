@@ -4,10 +4,32 @@ step "Add valid TOML fixtures for comments immediately after literals and specif
 }
 
 step "Reorder keys in the expected JSON for comments, signed zeros, empty keys, raw strings and keyword-named tables while preserving the decoded values." {
-    file "tests/valid/comment/everywhere.json" changed hunks "-7,4 +6,0 -14,0 +11,4"
-    file "tests/valid/float/zero.json" changed hunks "-2,5 +2 -10 +6 -14 +10 -22 +18,5 -26 +26 -28 +28"
-    file "tests/valid/key/dotted-empty.json" changed hunks "-8,6 +7,0 -20,0 +15,6"
-    file "tests/valid/string/raw-multiline.json" changed hunks "-10,4 +9,0 -16,0 +13,4"
-    file "tests/valid/table/empty-name.json" changed hunks "-3,4 +2,0 -11,0 +8,4"
-    file "tests/valid/table/keyword.json" changed hunks "-2 +1,0 -5 +4,2"
+    file "tests/valid/comment/everywhere.json" changed {
+        delete "    \"dt\": {\n      \"type\": \"datetime\",\n      \"value\": \"1979-05-27T07:32:12-07:00\"\n    },\n"
+        insert "    \"dt\": {\n      \"type\": \"datetime\",\n      \"value\": \"1979-05-27T07:32:12-07:00\"\n    },\n" before "    \"more\": [\n"
+    }
+    file "tests/valid/float/zero.json" changed {
+        replace "  \"zero\": {\n    \"type\": \"float\",\n    \"value\": \"0\"\n  },\n  \"signed-pos\": {\n" => "  \"exponent\": {\n"
+        replace "  \"signed-neg\": {\n" => "  \"exponent-signed-neg\": {\n"
+        replace "  \"exponent\": {\n" => "  \"exponent-signed-pos\": {\n"
+        replace "  \"exponent-signed-pos\": {\n" => "  \"signed-neg\": {\n    \"type\": \"float\",\n    \"value\": \"-0\"\n  },\n  \"signed-pos\": {\n"
+        replace "  \"exponent-signed-neg\": {\n" => "  \"zero\": {\n"
+        replace "    \"value\": \"-0\"\n" => "    \"value\": \"0\"\n" before "  }\n"
+    }
+    file "tests/valid/key/dotted-empty.json" changed {
+        delete "  \"x\": {\n    \"\": {\n      \"type\": \"string\",\n      \"value\": \"x.empty\"\n    }\n  },\n"
+        insert "  },\n  \"x\": {\n    \"\": {\n      \"type\": \"string\",\n      \"value\": \"x.empty\"\n    }\n" before "  }\n}\n"
+    }
+    file "tests/valid/string/raw-multiline.json" changed {
+        delete "  \"oneline\": {\n    \"type\": \"string\",\n    \"value\": \"This string has a ' quote character.\"\n  },\n"
+        insert "  },\n  \"oneline\": {\n    \"type\": \"string\",\n    \"value\": \"This string has a ' quote character.\"\n" before "  }\n"
+    }
+    file "tests/valid/table/empty-name.json" changed {
+        delete "    \"x\": {\n      \"type\": \"integer\",\n      \"value\": \"1\"\n    },\n"
+        insert "    },\n    \"x\": {\n      \"type\": \"integer\",\n      \"value\": \"1\"\n" before "    }\n  },\n"
+    }
+    file "tests/valid/table/keyword.json" changed {
+        delete "  \"true\": {},\n"
+        replace "  \"nan\": {}\n" => "  \"nan\": {},\n  \"true\": {}\n"
+    }
 }

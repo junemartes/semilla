@@ -4,6 +4,11 @@ step "Represent numbers in balanced ternary and exercise conversion and arithmet
 }
 
 step "Register the balanced-ternary workspace member, record its local 0.1.0 package in the lockfile, and credit Charles Koll in the workspace manifest." {
-    file "Cargo.lock" changed hunks "-382,0 +383,4"
-    file "Cargo.toml" changed hunks "-81 +81,2 -251,0 +253,3"
+    file "Cargo.lock" changed {
+        insert "[[package]]\nname = \"balanced-ternary\"\nversion = \"0.1.0\"\n\n" before "[[package]]\nname = \"base64\"\n"
+    }
+    file "Cargo.toml" changed {
+        replace "    \"Bruno Chenoll, https://github.com/Bechma\"\n" => "    \"Bruno Chenoll, https://github.com/Bechma\",\n    \"Charles Koll, https://github.com/kollch\"\n"
+        insert "    # http://rosettacode.org/wiki/Balanced_ternary\n    \"tasks/balanced-ternary\",\n\n" before "    # http://rosettacode.org/wiki/Benford%27s_law\n"
+    }
 }

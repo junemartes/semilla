@@ -3,10 +3,15 @@ step "Give keyboard users a focusable shortcut past book navigation and test tha
 }
 
 step "Put a Skip to content link before navigation, reveal it on keyboard focus, and make its main-content target programmatically focusable." {
-    file "crates/mdbook-html/front-end/css/chrome.css" changed hunks "-796,0 +797,19"
-    file "crates/mdbook-html/front-end/templates/index.hbs" changed hunks "-68,0 +69 -217 +218"
+    file "crates/mdbook-html/front-end/css/chrome.css" changed {
+        insert "\n/* Skip navigation link for keyboard users (WCAG 2.4.1) */\n#bypass-block {\n    position: absolute;\n    left: 0;\n    top: -100%;\n    z-index: 1000;\n    padding: 0.5rem 1rem;\n    background-color: var(--theme-popup-bg);\n    color: var(--sidebar-active);\n    text-decoration: none;\n    font-weight: 500;\n    border-bottom-right-radius: 4px;\n    outline: 2px solid var(--sidebar-active);\n}\n\n#bypass-block:focus {\n    top: 0;\n}\n" at end
+    }
+    file "crates/mdbook-html/front-end/templates/index.hbs" changed {
+        insert "    <a id=\"bypass-block\" href=\"#mdbook-content\">Skip to content</a>\n" after "    <body>\n"
+        replace "                <div id=\"mdbook-content\" class=\"content\">\n" => "                <div id=\"mdbook-content\" class=\"content\" tabindex=\"-1\">\n"
+    }
 }
 
 step "Scroll the sidebar's active entry by adjusting the scrollbox position so Chromium keeps the skip link in keyboard navigation order." {
-    file "crates/mdbook-html/front-end/templates/toc.js.hbs" changed hunks "-76 +76,7"
+    file "crates/mdbook-html/front-end/templates/toc.js.hbs" changed "                activeSection.scrollIntoView({ block: 'center' });\n" => "                // Avoid `scrollIntoView`, which can change Chromium's tab\n                // navigation starting point and skip the bypass link.\n                const activeRect = activeSection.getBoundingClientRect();\n                const sidebarRect = this.getBoundingClientRect();\n                const currentOffset = activeRect.top - sidebarRect.top;\n                const targetOffset = (this.clientHeight - activeRect.height) / 2;\n                this.scrollTop += currentOffset - targetOffset;\n"
 }

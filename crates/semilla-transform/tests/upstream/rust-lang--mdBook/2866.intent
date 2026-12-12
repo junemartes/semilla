@@ -7,9 +7,11 @@ step "Add a cargo xtask entry point that runs the workspace, lint, documentation
 }
 
 step "Explain installing cargo-semver-checks and using cargo xtask test-all to run the contributor checks together or individually." {
-    file "CONTRIBUTING.md" changed hunks "-136,0 +137,15"
+    file "CONTRIBUTING.md" changed {
+        insert "- `cargo +stable semver-checks` — Verifies that no SemVer breaking changes have been made. You must install [`cargo-semver-checks`](https://crates.io/crates/cargo-semver-checks) first.\n\nTo help simplify running all these commands, you can run the following cargo command:\n\n```sh\ncargo xtask test-all\n```\n\nIt is useful to run all tests before submitting a PR. While developing I recommend to run some subset of that command based on what you are working on. There are individual arguments for each one. For example:\n\n```sh\ncargo xtask test-workspace clippy doc eslint fmt gui semver-checks\n```\n\nWhile developing, remove any of those arguments that are not relevant to what you are changing, or are really slow.\n" after "- `cargo fmt --check` — Verifies that everything is formatted correctly.\n"
+    }
 }
 
 step "Update the release checklist so the test and compatibility checks use the documented workflow." {
-    file "CONTRIBUTING.md" changed hunks "-211,6 +226,3"
+    file "CONTRIBUTING.md" changed "    2. Run `cargo test` to verify that everything is passing, and to update `Cargo.lock`.\n    3. Double-check for any SemVer breaking changes.\n       Try [`cargo-semver-checks`](https://crates.io/crates/cargo-semver-checks), though beware that the current version of mdBook isn't properly adhering to SemVer due to the lack of `#[non_exhaustive]` and other issues. See https://github.com/rust-lang/mdBook/issues/1835.\n    4. Update `CHANGELOG.md` with any changes that users may be interested in.\n    5. Update `continuous-integration.md` to update the version number for the installation instructions.\n    6. Commit the changes, and open a PR.\n" => "    2. Run `cargo xtask test-all` to verify that everything is passing, and to update `Cargo.lock`.\n    3. Update `CHANGELOG.md` with any changes that users may be interested in.\n    4. Commit the changes, and open a PR.\n"
 }

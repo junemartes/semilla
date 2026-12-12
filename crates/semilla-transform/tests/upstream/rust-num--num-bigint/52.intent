@@ -16,5 +16,7 @@ file "benches/gcd.rs" {
 }
 
 step "Compile all-feature benchmarks without running them when Travis selects the nightly toolchain." {
-    file "ci/test_full.sh" changed hunks "-31,0 +32,5"
+    file "ci/test_full.sh" changed {
+        insert "\n# make sure benchmarks can be built\nif [[ \"$TRAVIS_RUST_VERSION\" == \"nightly\" ]]; then\n  cargo bench --all-features --no-run\nfi\n" at end
+    }
 }

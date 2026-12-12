@@ -6,5 +6,7 @@ step "Mark the Rust theme with its intended color scheme and test the resulting 
 }
 
 step "Set the Rust theme's color-scheme variable to light so light-dark() picks its light colors." {
-    file "crates/mdbook-html/front-end/css/variables.css" changed hunks "-303,0 +304,2"
+    file "crates/mdbook-html/front-end/css/variables.css" changed {
+        insert "    --color-scheme: light;\n\n" after "    --search-mark-bg: #e69f67;\n\n"
+    }
 }

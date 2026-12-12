@@ -1,9 +1,52 @@
-step "Make the doctests callable from the Playground Test action by using playground::add, div and try_div, and update the displayed doctest crate name." {
-    file "src/testing/doc_testing.md" changed hunks "-14 +14,2 -17 +18 -31 +32 -41 +42 -61 +62 -87 +88"
+step "Refer to playground in the doctest source, examples and displayed crate name so add, div and try_div can run through the Playground Test action." {
+    file "src/testing/doc_testing.md" changed {
+        replace "/// and `extern crate <cratename>`. Assume we're testing `doccomments` crate:\n" => "/// and `extern crate <cratename>`. Assume we're testing a `playground` library\n/// crate or using the Playground's Test action:\n"
+        replace "/// let result = doccomments::add(2, 3);\n" => "/// let result = playground::add(2, 3);\n"
+        replace "/// let result = doccomments::div(10, 2);\n" => "/// let result = playground::div(10, 2);\n"
+        replace "/// doccomments::div(10, 0);\n" => "/// playground::div(10, 0);\n"
+        replace "   Doc-tests doccomments\n" => "   Doc-tests playground\n"
+        replace "/// let res = doccomments::try_div(10, 2)?;\n" => "/// let res = playground::try_div(10, 2)?;\n"
+    }
 }
 
-step "Refresh the source message IDs in the Spanish, Japanese and Chinese catalogs. Change the crate name in the Japanese and Chinese translated code examples too." {
-    file "po/es.po" changed hunks "-14224,2 +14224,2 -14228 +14228 -14243 +14243 -14253 +14253 -14288 +14288"
-    file "po/ja.po" changed hunks "-16188,2 +16188,2 -16192 +16192 -16201 +16201 -16204 +16204 -16218 +16218 -16228 +16228 -16239 +16239 -16249 +16249 -16294 +16294 -16308 +16308"
-    file "po/zh.po" changed hunks "-15457,2 +15457,2 -15461 +15461 -15469 +15469 -15472 +15472 -15486 +15486 -15496 +15496 -15506 +15506 -15516 +15516 -15552 +15552 -15566 +15566"
+step "Explain the Playground Test action in the shared English introduction in all three catalogs." {
+    files under "po" ending ".po" changed "Assume we're testing `doccomments` \"\n\"crate:\\n\"" => "Assume we're testing a `playground` library\\n\"\n\"/// crate or using the Playground's Test action:\\n\""
+}
+
+step "Use playground for the four calls in the English source messages in Spanish, Japanese and Chinese catalogs." {
+    file "po/es.po" changed {
+        replace "\"/// let result = doccomments::add(2, 3);\\n\"\n" => "\"/// let result = playground::add(2, 3);\\n\"\n"
+        replace "\"/// let result = doccomments::div(10, 2);\\n\"\n" => "\"/// let result = playground::div(10, 2);\\n\"\n"
+        replace "\"/// doccomments::div(10, 0);\\n\"\n" => "\"/// playground::div(10, 0);\\n\"\n"
+        replace "\"/// let res = doccomments::try_div(10, 2)?;\\n\"\n" => "\"/// let res = playground::try_div(10, 2)?;\\n\"\n"
+    }
+    file "po/ja.po" changed {
+        replace "\"/// let result = doccomments::add(2, 3);\\n\"\n" => "\"/// let result = playground::add(2, 3);\\n\"\n" after "\"crate:\\n\"\n\"///\\n\"\n\"/// ```\\n\"\n"
+        replace "\"/// let result = doccomments::div(10, 2);\\n\"\n" => "\"/// let result = playground::div(10, 2);\\n\"\n" after "\"/// The next function divides two numbers.\\n\"\n\"///\\n\"\n\"/// # Examples\\n\"\n\"///\\n\"\n\"/// ```\\n\"\n"
+        replace "\"/// doccomments::div(10, 0);\\n\"\n" => "\"/// playground::div(10, 0);\\n\"\n" after "\"/// // panics on division by zero\\n\"\n"
+        replace "\"/// let res = doccomments::try_div(10, 2)?;\\n\"\n" => "\"/// let res = playground::try_div(10, 2)?;\\n\"\n" after "\"shown in doc\\n\"\n"
+    }
+    file "po/zh.po" changed {
+        replace "\"/// let result = doccomments::add(2, 3);\\n\"\n" => "\"/// let result = playground::add(2, 3);\\n\"\n" after "\"crate:\\n\"\n\"///\\n\"\n\"/// ```\\n\"\n"
+        replace "\"/// let result = doccomments::div(10, 2);\\n\"\n" => "\"/// let result = playground::div(10, 2);\\n\"\n" after "\"/// # Examples\\n\"\n\"///\\n\"\n\"/// ```\\n\"\n"
+        replace "\"/// doccomments::div(10, 0);\\n\"\n" => "\"/// playground::div(10, 0);\\n\"\n" after "\"/// // panics on division by zero\\n\"\n"
+        replace "\"/// let res = doccomments::try_div(10, 2)?;\\n\"\n" => "\"/// let res = playground::try_div(10, 2)?;\\n\"\n" after "\"in doc\\n\"\n"
+    }
+}
+
+step "Change the crate name in the Japanese and Chinese translations and their four translated examples." {
+    file "po/ja.po" changed {
+        replace "\"/// `doccomments`クレートをテストしたいときには、次のように記述します。\\n\"\n" => "\"/// `playground`クレートをテストしたいときには、次のように記述します。\\n\"\n"
+        replace "\"/// let result = doccomments::add(2, 3);\\n\"\n" => "\"/// let result = playground::add(2, 3);\\n\"\n" before "\"/// assert_eq!(result, 5);\\n\"\n\"/// ```\\n\"\n\n"
+        replace "\"/// let result = doccomments::div(10, 2);\\n\"\n" => "\"/// let result = playground::div(10, 2);\\n\"\n" after "\"/// 次の関数は除算を実行します。\\n\"\n\"///\\n\"\n\"/// # Examples\\n\"\n\"///\\n\"\n\"/// ```\\n\"\n"
+        replace "\"/// doccomments::div(10, 0);\\n\"\n" => "\"/// playground::div(10, 0);\\n\"\n" after "\"/// // ゼロで除算するとパニックします\\n\"\n"
+        replace "\"/// let res = doccomments::try_div(10, 2)?;\\n\"\n" => "\"/// let res = playground::try_div(10, 2)?;\\n\"\n" before "\"/// # Ok(()) // try_mainから値を返します\\n\"\n"
+    }
+    file "po/zh.po" changed {
+        replace "\"/// 假设我们正在测试 `doccomments` crate：\\n\"\n" => "\"/// 假设我们正在测试 `playground` crate：\\n\"\n"
+        replace "\"/// let result = doccomments::add(2, 3);\\n\"\n" => "\"/// let result = playground::add(2, 3);\\n\"\n" before "\"/// assert_eq!(result, 5);\\n\"\n\"/// ```\\n\"\n\n"
+        replace "\"/// let result = doccomments::div(10, 2);\\n\"\n" => "\"/// let result = playground::div(10, 2);\\n\"\n" after "\"/// # 示例\\n\"\n\"///\\n\"\n\"/// ```\\n\"\n"
+        replace "\"/// doccomments::div(10, 0);\\n\"\n" => "\"/// playground::div(10, 0);\\n\"\n" after "\"/// // 除以零会触发异常\\n\"\n"
+        replace "\"/// let res = doccomments::try_div(10, 2)?;\\n\"\n" => "\"/// let res = playground::try_div(10, 2)?;\\n\"\n" before "\"/// # Ok(()) // 从 try_main 返回\\n\"\n"
+    }
 }

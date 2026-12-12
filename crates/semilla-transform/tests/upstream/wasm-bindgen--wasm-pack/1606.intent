@@ -1,7 +1,26 @@
 step "Build and upload separate Windows ARM64 and AMD64 archives and installers. Keep the existing public wasm-pack-init.exe asset name for AMD64 downloads." {
-    file ".github/workflows/release.yml" changed hunks "-14 +14,2 -42,0 +44,5 -100 +106 -102 +108 -147 +153,6 -150 +161 -155,0 +167 -181 +193,11 -187 +209 -189 +211 -191 +213 -197 +219 -198,0 +221 -200,0 +224,10"
+    file ".github/workflows/release.yml" changed {
+        replace "  WINDOWS_TARGET: x86_64-pc-windows-msvc\n" => "  WINDOWS_AMD64_TARGET: x86_64-pc-windows-msvc\n  WINDOWS_ARM64_TARGET: aarch64-pc-windows-msvc\n"
+        insert "            arch: amd64\n            os: windows-latest\n            rust: stable\n          - target: aarch64-pc-windows-msvc\n            arch: arm64\n" before "            os: windows-latest\n"
+        replace "          cp ./target/${{ matrix.target }}/release/${{ env.RELEASE_BIN }}.exe wasm-pack-init.exe\n" => "          cp ./target/${{ matrix.target }}/release/${{ env.RELEASE_BIN }}.exe wasm-pack-init-${{ matrix.arch }}.exe\n"
+        replace "          mv wasm-pack-init.exe ${{ env.RELEASE_DIR }}\n" => "          mv wasm-pack-init-${{ matrix.arch }}.exe ${{ env.RELEASE_DIR }}\n"
+        replace "      - name: Download Windows tarball\n" => "      - name: Download Windows amd64 tarball\n        uses: actions/download-artifact@v4.1.7\n        with:\n          name: ${{ env.WINDOWS_AMD64_TARGET }}\n\n      - name: Download Windows arm64 tarball\n"
+        replace "          name: ${{ env.WINDOWS_TARGET }}\n" => "          name: ${{ env.WINDOWS_ARM64_TARGET }}\n"
+        insert "\n" before "      - name: Download AMD64 MacOS tarball\n"
+        replace "      - name: Release Windows tarball\n" => "      - name: Release Windows amd64 tarball\n        uses: actions/upload-release-asset@v1\n        env:\n          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n        with:\n          upload_url: ${{ steps.create_release.outputs.upload_url }}\n          asset_path: ./wasm-pack-${{ steps.get_version.outputs.VERSION }}-${{ env.WINDOWS_AMD64_TARGET }}.tar.gz\n          asset_content_type: application/gzip\n          asset_name: wasm-pack-${{ steps.get_version.outputs.VERSION }}-${{ env.WINDOWS_AMD64_TARGET }}.tar.gz\n\n      - name: Release Windows arm64 tarball\n"
+        replace "          asset_path: ./wasm-pack-${{ steps.get_version.outputs.VERSION }}-${{ env.WINDOWS_TARGET }}.tar.gz\n" => "          asset_path: ./wasm-pack-${{ steps.get_version.outputs.VERSION }}-${{ env.WINDOWS_ARM64_TARGET }}.tar.gz\n"
+        replace "          asset_name: wasm-pack-${{ steps.get_version.outputs.VERSION }}-${{ env.WINDOWS_TARGET }}.tar.gz\n" => "          asset_name: wasm-pack-${{ steps.get_version.outputs.VERSION }}-${{ env.WINDOWS_ARM64_TARGET }}.tar.gz\n"
+        replace "      - name: Release Windows init exe\n" => "      - name: Release Windows init amd64 exe\n"
+        replace "          asset_path: ./wasm-pack-init.exe\n" => "          asset_path: ./wasm-pack-init-amd64.exe\n"
+        insert "          # don't change the file name for the 0 people that install via some script that hardcodes this file name\n" before "          asset_name: wasm-pack-init.exe\n"
+        insert "      - name: Release Windows init ARM64 exe\n        uses: actions/upload-release-asset@v1\n        env:\n          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n        with:\n          upload_url: ${{ steps.create_release.outputs.upload_url }}\n          asset_path: ./wasm-pack-init-arm64.exe\n          asset_content_type: application/vnd.microsoft.portable-executable\n          asset_name: wasm-pack-init-arm64.exe\n\n" before "      - name: Release AMD64 MacOS tarball\n"
+    }
 }
 
 step "Choose the Windows MSVC target from the reported architecture and request wasm-pack.exe for either Windows target." {
-    file "npm/binary.js" changed hunks "-15,2 +14,0 -22,3 +20,3 -36 +34"
+    file "npm/binary.js" changed {
+        delete "const WINDOWS_TARGET = \"x86_64-pc-windows-msvc\";\n\n"
+        replace "  if ((type === \"Windows_NT\" || type.startsWith(\"MINGW32_NT-\")) && arch === \"x64\") {\n    return WINDOWS_TARGET;\n  }\n" => "  const isWindows = (type === \"Windows_NT\" || type.startsWith(\"MINGW32_NT-\"));\n  if (isWindows && arch === \"x64\") return \"x86_64-pc-windows-msvc\";\n  if (isWindows && arch === \"arm64\") return \"aarch64-pc-windows-msvc\";\n"
+        replace "  const binaryName = platform === WINDOWS_TARGET ? \"wasm-pack.exe\" : \"wasm-pack\";\n" => "  const binaryName = platform.endsWith(\"-pc-windows-msvc\") ? \"wasm-pack.exe\" : \"wasm-pack\";\n"
+    }
 }

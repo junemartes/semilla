@@ -9,6 +9,16 @@ step "Replace the atomic polyfill with portable-atomic in the critical-section a
 }
 
 step "Release once_cell 1.19.0 with portable-atomic in the critical-section feature and pin portable-atomic 1.6.0 in the minimum-toolchain lockfile in place of atomic-polyfill." {
-    file "Cargo.lock.msrv" changed hunks "-14,9 +13,0 -55 +46 -57 +47,0 -59,0 +50 -75,0 +67,6"
-    file "Cargo.toml" changed hunks "-3 +3 -24 +24 -51 +51"
+    file "Cargo.lock.msrv" changed {
+        delete "[[package]]\nname = \"atomic-polyfill\"\nversion = \"1.0.2\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"c314e70d181aa6053b26e3f7fbf86d1dfff84f816a6175b967666b3506ef7289\"\ndependencies = [\n \"critical-section\",\n]\n\n"
+        replace "version = \"1.18.0\"\n" => "version = \"1.19.0\"\n"
+        delete " \"atomic-polyfill\",\n"
+        insert " \"portable-atomic\",\n" before " \"regex\",\n"
+        insert "[[package]]\nname = \"portable-atomic\"\nversion = \"1.6.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"7170ef9988bc169ba16dd36a7fa041e5c4cbeb6a35b76d4c03daded371eae7c0\"\n\n" before "[[package]]\nname = \"redox_syscall\"\n"
+    }
+    file "Cargo.toml" changed {
+        replace "version = \"1.18.0\"\n" => "version = \"1.19.0\"\n"
+        replace "atomic-polyfill = { version = \"1\", optional = true }\n" => "portable-atomic = { version = \"1\", optional = true }\n"
+        replace "critical-section = [\"dep:critical-section\", \"dep:atomic-polyfill\" ]\n" => "critical-section = [\"dep:critical-section\", \"portable-atomic\" ]\n"
+    }
 }

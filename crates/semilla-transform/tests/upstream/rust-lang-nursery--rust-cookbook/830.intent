@@ -16,7 +16,13 @@ step "Compress and decompress files with gzip and bzip2 in standalone examples a
 }
 
 step "Include compression example crates in the workspace, accept gzip and bzip in the spelling dictionary and link compression and decompression recipes for both formats." {
-    file "Cargo.toml" changed hunks "-2 +2"
-    file "ci/dictionary.txt" changed hunks "-62,0 +63 -151,0 +153"
-    file "src/compression.md" changed hunks "-7,0 +8,4 -11,0 +16,4"
+    file "Cargo.toml" changed "members = [\"crates/algorithms/*\", \"crates/concurrency/*\", \"crates/configuration/*\", \"crates/development_tools/build_tools/*\", \"crates/development_tools/debugging/tracing\", \"crates/file/*\", \"crates/multimedia/*\", \"crates/parsing/*\", \"crates/safety_critical/*\", \"crates/wasm\", \"crates/web\", \"xtask\"]\n" => "members = [\"crates/algorithms/*\", \"crates/compression/*\", \"crates/concurrency/*\", \"crates/configuration/*\", \"crates/development_tools/build_tools/*\", \"crates/development_tools/debugging/tracing\", \"crates/file/*\", \"crates/multimedia/*\", \"crates/parsing/*\", \"crates/safety_critical/*\", \"crates/wasm\", \"crates/web\", \"xtask\"]\n"
+    file "ci/dictionary.txt" changed {
+        insert "bzip\n" after "bytestring\n"
+        insert "gzip\n" after "Guybrush\n"
+    }
+    file "src/compression.md" changed {
+        insert "| [Decompress a gzip file][ex-gzip-decompress] | [![flate2-badge]][flate2] | [![cat-compression-badge]][cat-compression] |\n| [Compress a file with gzip][ex-gzip-compress] | [![flate2-badge]][flate2] | [![cat-compression-badge]][cat-compression] |\n| [Decompress a bzip2 file][ex-bzip2-decompress] | [![bzip2-badge]][bzip2] | [![cat-compression-badge]][cat-compression] |\n| [Compress a file with bzip2][ex-bzip2-compress] | [![bzip2-badge]][bzip2] | [![cat-compression-badge]][cat-compression] |\n" after "| [Decompress a tarball while removing a prefix from the paths][ex-tar-strip-prefix] | [![flate2-badge]][flate2] [![tar-badge]][tar] | [![cat-compression-badge]][cat-compression] |\n"
+        insert "[ex-gzip-decompress]: compression/gzip.html#decompress-a-gzip-file\n[ex-gzip-compress]: compression/gzip.html#compress-a-file-with-gzip\n[ex-bzip2-decompress]: compression/bzip2.html#decompress-a-bzip2-file\n[ex-bzip2-compress]: compression/bzip2.html#compress-a-file-with-bzip2\n" after "[ex-tar-strip-prefix]: compression/tar.html#decompress-a-tarball-while-removing-a-prefix-from-the-paths\n"
+    }
 }

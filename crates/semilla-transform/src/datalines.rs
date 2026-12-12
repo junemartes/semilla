@@ -1,54 +1,11 @@
-//! Checked line replacements in UTF-8 data files. Coordinates use Git's zero-context
-//! unified diff convention. The gap between any two selections must be byte-identical.
+//! Signed data lines and their owners after replay.
 
 use std::collections::BTreeMap;
-use std::ops::Range;
 
 use crate::review::View;
 use crate::viewlines::{Line, Spot};
 
-#[derive(Clone, Debug)]
-pub(crate) struct Hunk {
-    pub(crate) old: Range<usize>,
-    pub(crate) new: Range<usize>,
-}
-
-impl Hunk {
-    pub(crate) fn parse(text: &str) -> Result<Vec<Self>, String> {
-        let coords: Vec<_> = text.split_whitespace().collect();
-        let (pairs, rest) = coords.as_chunks::<2>();
-        if pairs.is_empty() || !rest.is_empty() {
-            return Err("hunks expects pairs of unified diff coordinates, for example -4,2 +4,1".into());
-        }
-        pairs
-            .iter()
-            .map(|pair| {
-                let old = Self::span(pair[0], '-')?;
-                let new = Self::span(pair[1], '+')?;
-                if old.is_empty() && new.is_empty() {
-                    return Err("a hunk must remove or add at least one line".into());
-                }
-                Ok(Self { old, new })
-            })
-            .collect()
-    }
-
-    fn span(coord: &str, sign: char) -> Result<Range<usize>, String> {
-        let invalid = || format!("invalid {sign} hunk coordinate {coord:?}");
-        let coord = coord.strip_prefix(sign).ok_or_else(invalid)?;
-        let (start, count) = coord.split_once(',').unwrap_or((coord, "1"));
-        let number = |word: &str| {
-            word.bytes()
-                .all(|b| b.is_ascii_digit())
-                .then(|| word.parse::<usize>().ok())
-                .flatten()
-                .ok_or_else(invalid)
-        };
-        let count = number(count)?;
-        let start = number(start)?.checked_sub(usize::from(count > 0)).ok_or_else(invalid)?;
-        Ok(start..start.checked_add(count).ok_or_else(invalid)?)
-    }
-}
+pub(crate) struct DataView;
 
 pub(crate) type DataLines = Vec<(bool, usize, Vec<crate::tokparts::Part>)>;
 pub(crate) type FileLines = BTreeMap<String, DataLines>;
@@ -67,21 +24,21 @@ impl View<'_> {
         if selected.peek().is_none() {
             return;
         }
-        let from = Hunk::old_path(&self.review.pairs.renames, path);
+        let from = DataView::old_path(&self.review.pairs.renames, path);
         self.files.insert(from.to_owned());
         let old: Vec<_> = self.review.old.texts[from].split_inclusive('\n').collect();
         let new: Vec<_> = self.review.new.texts[path].split_inclusive('\n').collect();
         let lines = selected
             .flat_map(|(before, index, _)| {
                 let (sign, file, raw) = if *before { ('-', from, old[*index]) } else { ('+', path, new[*index]) };
-                Hunk::review_lines(*index, sign, file, raw)
+                DataView::review_lines(*index, sign, file, raw)
             })
             .collect::<Vec<_>>();
         self.write_data(path, &lines, indent);
     }
 }
 
-impl Hunk {
+impl DataView {
     fn review_lines(i: usize, sign: char, file: &str, raw: &str) -> impl Iterator<Item = Line> {
         let line = raw.trim_end_matches('\n');
         let content = Line::Code(

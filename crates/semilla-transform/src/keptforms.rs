@@ -327,7 +327,7 @@ impl Checker<'_> {
             .filter(|found| accepted.iter().any(|(form, _)| form.0 == found.form.0))
             .cloned()
             .collect();
-        let mut with_kept = notes.with_kept(notes.all(), (&proved, true));
+        let mut with_kept = notes.with_kept(notes.all(stmt_tokens.trees), (&proved, true));
         with_kept.sort_by_key(|note| std::cmp::Reverse(refine.removed(&note.trial)));
         with_kept.into_iter().map(|note| self.tried(note, &proof, spend)).collect()
     }

@@ -5,5 +5,8 @@ step "Display the current slide number when the table of contents is hidden, and
 }
 
 step "Load the slide-number script and stylesheet in the HTML book so the theme can display the active slide." {
-    file "book.toml" changed hunks "-63,0 +64 -70,0 +72"
+    file "book.toml" changed {
+        insert "  \"theme/slide-number.js\",\n" after "  \"theme/redbox.js\",\n"
+        insert "  \"theme/css/slide-number.css\",\n" after "  \"theme/css/rtl.css\",\n"
+    }
 }

@@ -10,5 +10,13 @@ step "Move the compiler and feature test matrix from Travis to GitHub Actions, c
 }
 
 step "Read the installed compiler version directly, require Rust 1.8, and test default and no-default builds. Exercise i128 from 1.26 and libm from 1.27 individually and together with and without std." {
-    file "ci/test_full.sh" changed hunks "-3 +3 -5 +5,2 -7,3 +8,32 -12,2 +42,2 -15,4 +45,4 -20,3 +50,3 -24,4 +54,6"
+    file "ci/test_full.sh" changed {
+        replace "set -ex\n" => "set -e\n"
+        replace "echo Testing num-traits on rustc ${TRAVIS_RUST_VERSION}\n" => "CRATE=num-traits\nMSRV=1.8\n"
+        replace "# num-traits should build and test everywhere.\ncargo build --verbose\ncargo test --verbose\n" => "get_rust_version() {\n  local array=($(rustc --version));\n  echo \"${array[1]}\";\n  return 0;\n}\nRUST_VERSION=$(get_rust_version)\n\ncheck_version() {\n  IFS=. read -ra rust <<< \"$RUST_VERSION\"\n  IFS=. read -ra want <<< \"$1\"\n  [[ \"${rust[0]}\" -gt \"${want[0]}\" ||\n   ( \"${rust[0]}\" -eq \"${want[0]}\" &&\n     \"${rust[1]}\" -ge \"${want[1]}\" )\n  ]]\n}\n\necho \"Testing $CRATE on rustc $RUST_VERSION\"\nif ! check_version $MSRV ; then\n  echo \"The minimum for $CRATE is rustc $MSRV\"\n  exit 1\nfi\n\nFEATURES=()\ncheck_version 1.26 && FEATURES+=(i128)\ncheck_version 1.27 && FEATURES+=(libm)\necho \"Testing supported features: ${FEATURES[*]}\"\n\nset -x\n\n# test the default\ncargo build\ncargo test\n"
+        replace "cargo build --verbose --no-default-features\ncargo test --verbose --no-default-features\n" => "cargo build --no-default-features\ncargo test --no-default-features\n"
+        replace "if [[ \"$TRAVIS_RUST_VERSION\" =~ ^(nightly|beta|stable)$ ]]; then\n    # test `i128`\n    cargo build --verbose --features=i128\n    cargo test --verbose --features=i128\n" => "# test each isolated feature, with and without std\nfor feature in ${FEATURES[*]}; do\n  cargo build --no-default-features --features=\"std $feature\"\n  cargo test --no-default-features --features=\"std $feature\"\n"
+        replace "    # test with std and libm (libm build fails on Rust 1.26 and earlier)\n    cargo build --verbose --features \"libm\"\n    cargo test --verbose --features \"libm\"\n" => "  cargo build --no-default-features --features=\"$feature\"\n  cargo test --no-default-features --features=\"$feature\"\ndone\n"
+        replace "    # test `no_std` with libm (libm build fails on Rust 1.26 and earlier)\n    cargo build --verbose --no-default-features --features \"libm\"\n    cargo test --verbose --no-default-features --features \"libm\"\nfi\n" => "# test all supported features, with and without std\ncargo build --features=\"std ${FEATURES[*]}\"\ncargo test --features=\"std ${FEATURES[*]}\"\n\ncargo build --features=\"${FEATURES[*]}\"\ncargo test --features=\"${FEATURES[*]}\"\n"
+    }
 }

@@ -1,3 +1,6 @@
 step "Check a build with optional features disabled on Rust 1.56.1 so CI exercises the published minimum compiler." {
-    file ".github/workflows/main.yml" changed hunks "-85 +84,0 -101,0 +101,14"
+    file ".github/workflows/main.yml" changed {
+        delete "      # If this is changed to pass tests, then set `rust-version` in `Cargo.toml` to the same version.\n"
+        insert "\n  # Minimum Rust compiler to build `flate2` with no optional features\n  minimum-build:\n    name: Minimum Rust compiler\n    runs-on: ubuntu-latest\n    env:\n      # If this is changed to pass tests, then set `rust-version` in `Cargo.toml` to the same version.\n      version: 1.56.1\n    steps:\n      - uses: actions/checkout@v4\n      - name: Install Rust (rustup)\n        run: rustup update ${version} --no-self-update && rustup default ${version}\n        shell: bash\n      - run: cargo build\n" at end
+    }
 }

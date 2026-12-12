@@ -10,5 +10,18 @@ step "Update the symbolization dependencies together and use ruzstd’s relocate
 }
 
 step "Resolve addr2line 0.25, gimli 0.32, object 0.37.1 and ruzstd 0.8.1 together and refresh the memchr and miniz_oxide pins and checksums." {
-    file "Cargo.lock" changed hunks "-7 +7 -9 +9 -90 +90 -92 +92 -112 +112 -114 +114 -118 +118 -120 +120 -127 +127 -129 +129 -160 +160 -162 +162"
+    file "Cargo.lock" changed {
+        replace "version = \"0.24.1\"\n" => "version = \"0.25.0\"\n"
+        replace "checksum = \"f5fb1d8e4442bd405fdfd1dacb42792696b0cf9cb15882e5d097b742a676d375\"\n" => "checksum = \"9acbfca36652500c911ddb767ed433e3ed99b032b5d935be73c6923662db1d43\"\n"
+        replace "version = \"0.31.0\"\n" => "version = \"0.32.0\"\n"
+        replace "checksum = \"32085ea23f3234fc7846555e85283ba4de91e21016dc0455a16286d87a292d64\"\n" => "checksum = \"93563d740bc9ef04104f9ed6f86f1e3275c2cdafb95664e26584b9ca807a8ffe\"\n"
+        replace "version = \"2.7.4\"\n" => "version = \"2.7.5\"\n"
+        replace "checksum = \"78ca9ab1a0babb1e7d5695e3530886289c18cf2f87ec19a575a0abdce112e3a3\"\n" => "checksum = \"32a282da65faaf38286cf3be983213fcf1d2e2a58700e808f83f4ea9a4804bc0\"\n"
+        replace "version = \"0.8.0\"\n" => "version = \"0.8.9\"\n"
+        replace "checksum = \"e2d80299ef12ff69b16a84bb182e3b9df68b5a91574d3d4fa6e41b65deec4df1\"\n" => "checksum = \"1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316\"\n"
+        replace "version = \"0.36.4\"\n" => "version = \"0.37.1\"\n"
+        replace "checksum = \"084f1a5821ac4c651660a94a7153d27ac9d8a53736203f58b31945ded098070a\"\n" => "checksum = \"03fd943161069e1768b4b3d050890ba48730e590f57e56d4aa04e7e090e61b4a\"\n"
+        replace "version = \"0.7.3\"\n" => "version = \"0.8.1\"\n"
+        replace "checksum = \"fad02996bfc73da3e301efe90b1837be9ed8f4a462b6ed410aa35d00381de89f\"\n" => "checksum = \"3640bec8aad418d7d03c72ea2de10d5c646a598f9883c7babc160d91e3c1b26c\"\n"
+    }
 }
