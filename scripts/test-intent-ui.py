@@ -54,7 +54,7 @@ class BrowserCase(IntentLibrary):
 
 
 class ReviewUI(BrowserCase):
-    source = """pub struct Café { name: String, open: bool, tables: usize }
+    source = """pub struct Café { name: String, open: bool, tables: usize, customer_relationship_identifier_for_membership: usize }
 impl Café {
     fn run(&self) -> bool {
         if self.open && self.tables > 0 {
@@ -85,6 +85,12 @@ impl Café {
                 return columns.size === (innerWidth > 1000 ? 3 : 1) && box.scrollWidth <= box.clientWidth + 1;
             }""")
             expect(panel.locator(".st-code")).to_be_visible()
+            field = panel.locator(".sg-node code").filter(has_text="customer_relationship")
+            expect(field).to_be_visible()
+            self.assertTrue(field.evaluate("e => e.scrollWidth <= e.clientWidth + 1"))
+            self.assertTrue(panel.locator(".sg-node").evaluate_all("""cards => cards.every((card, i) =>
+                cards.slice(i + 1).every(other => card.offsetLeft !== other.offsetLeft ||
+                    card.offsetTop + card.offsetHeight <= other.offsetTop))"""))
             self.fits(page)
 
         panel.locator(".gf-toggle").click()
@@ -191,7 +197,8 @@ class GraphUI(BrowserCase):
     before = {"lib.rs": original, "other.rs": "fn check(){ if n > 0 { ok(); } }\n",
               "nested/same.rs": "fn caller(){ collect(); }\nfn untouched(){ run(|| { if ok { return 1; } 2 }); }\n"}
     source = original.replace("value: él", "item: id,\n            value: él")
-    extra = {"other.rs": "fn check(){ if n >= 0 { ok(); } }\n", "notes.md": "Hello\n"}
+    long_line = "prefix_" + "abcdefghij" * 25 + "_end"
+    extra = {"other.rs": "fn check(){ if n >= 0 { ok(); } }\n", "notes.md": long_line + "\n"}
     intent = '''step "Add an item and accept zero." {
     in fn collect { add { item: id, } before { value: él } }
     rewrite { n > 0 } => { n >= 0 }
@@ -217,6 +224,15 @@ step "Add notes." {
         self.assertIn("+" + " " * (header.index("Some") + 3) + "item: id,", preview)
         self.assertEqual(sum("value: él" in row for row in preview), 1)
         self.assertFalse(any(row.startswith("− ") for row in preview))
+        self.assertIn("xs.iter()", "".join(preview))
+        self.assertIn("}).collect()", "".join(preview))
+        self.assertTrue(method.locator(".mf-node.changed").evaluate("""node => {
+            const box = node.querySelector('rect').getBoundingClientRect();
+            return Array.from(node.querySelectorAll('text')).every(text => {
+                const b = text.getBoundingClientRect();
+                return box.left <= b.left && b.right <= box.right && box.top <= b.top && b.bottom <= box.bottom;
+            });
+        }"""))
         method.locator(".mf-node.changed > rect").click()
         expect(method.locator(".mf-detail mark")).to_have_text("item: id,")
         method.locator(".mf-callback").click()
@@ -257,6 +273,22 @@ step "Add notes." {
         expect(page.locator("details.statement")).to_have_count(3)
         find.fill("notes.md")
         expect(page.locator(".rm-card.current")).to_contain_text("notes.md")
+        page.locator(".rm-canvas").evaluate("e => e.scrollIntoView({block: 'center'})")
+        find.fill(self.long_line)
+        line = page.locator(".rm-card.current code")
+        expect(line).to_have_text(self.long_line)
+        expect(line).to_be_in_viewport()
+        for width, height in [(360, 680), (1280, 800), (360, 680)]:
+            page.set_viewport_size({"width": width, "height": height})
+            self.assertTrue(page.locator(".rm-card").evaluate_all("""cards => {
+                const sorted = cards.sort((a, b) => a.offsetTop - b.offsetTop);
+                return sorted.every((card, i) => {
+                    const parts = card.querySelectorAll('.rm-label, strong, code, span');
+                    return [...parts].every(el => el.scrollWidth <= el.clientWidth + 1 &&
+                        el.scrollHeight <= el.clientHeight + 1) &&
+                        (!i || sorted[i - 1].offsetTop + sorted[i - 1].offsetHeight <= card.offsetTop);
+                });
+            }"""))
         page.get_by_role("combobox", name="Group by", exact=True).select_option("project")
         expect(page.locator(".rm-info")).to_contain_text("4 files")
         page.locator(".rm-map .gf-toggle").click()

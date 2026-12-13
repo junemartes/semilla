@@ -49,39 +49,30 @@
   // the indentation of the original lines after trimming their common margin.
   function wrap({ pieces, side }, margin) {
     const chars = pieces.flatMap(p => Array.from(p.text, text => ({ text, edit: p.edit }))).slice(margin);
-    const edit = chars.findIndex(ch => ch.edit);
-    if (edit > 80) {
-      const start = edit - 32;
-      const boundary = chars.slice(start, edit).findIndex(c => /[\s.(,]/.test(c.text));
-      chars.splice(0, start + boundary + 1, { text: '…' });
-    }
     const indent = Math.max(0, chars.findIndex(ch => ch.text !== ' '));
     const output = [];
     let prefix = side === 'old' ? '− ' : side === 'new' ? '+ ' : '  ';
-    while (chars.length) {
-      const limit = 42 - prefix.length;
-      let length = Math.min(chars.length, limit);
-      if (length < chars.length) {
-        const part = chars.slice(0, length);
+    let offset = 0;
+    do {
+      const part = chars.slice(offset, offset + 42 - prefix.length);
+      let length = part.length;
+      if (offset + length < chars.length) {
         const boundary = part.findLastIndex(c => /[\s.(,]/.test(c.text));
         if (boundary > 8) length = boundary + 1;
-        if (chars[length - 1].edit && chars[length].edit) {
+        if (part[length - 1].edit && chars[offset + length].edit) {
           const start = part.slice(0, length).findLastIndex(c => !c.edit) + 1;
           if (start) length = start;
         }
       }
       const parts = [{ text: prefix, sign: !!side && !output.length }];
-      for (const ch of chars.splice(0, length)) {
+      for (const ch of part.slice(0, length)) {
         if (parts.at(-1).edit === ch.edit && !parts.at(-1).sign) parts.at(-1).text += ch.text;
         else parts.push(ch);
       }
       output.push({ pieces: parts, text: value(parts), side });
-      if (output.length >= 5 && chars.length) {
-        output.push({ text: '  …', side: 'mf-gap' });
-        break;
-      }
+      offset += length;
       prefix = ' '.repeat(Math.min(14, 6 + indent));
-    }
+    } while (offset < chars.length);
     return output;
   }
 
@@ -90,18 +81,11 @@
     const pair = mode === 'diff' && node.status === 'changed';
     const rows = pair ? unified(lines(node.old, show), lines(node.new, show)) :
       lines(node[side], show).map(pieces => ({ pieces, side: marked(pieces) ? side : '' }));
-    const first = rows.findIndex(row => row.side);
-    const start = Math.max(0, first - 1);
-    const windowRows = rows.slice(start, start + (first < 0 ? 4 : 6));
-    const margin = Math.min(...windowRows.map(r => value(r.pieces).search(/\S/)).filter(n => n >= 0), 32);
-    const result = windowRows.flatMap(row => wrap(row, margin));
-    const focus = result.findIndex(row => row.pieces?.some(p => p.edit));
-    const from = Math.max(0, focus - 2);
-    const visible = result.slice(from, from + (first < 0 ? 4 : 8));
-    const gap = () => ({ text: '  …', side: 'mf-gap' });
-    if (start + windowRows.length < rows.length || from + visible.length < result.length) visible.push(gap());
-    if (start || from) visible.unshift(gap());
-    return visible;
+    const margin = rows.reduce((least, row) => {
+      const indent = value(row.pieces).search(/\S/);
+      return indent < 0 ? least : Math.min(least, indent);
+    }, 32);
+    return rows.flatMap(row => wrap(row, margin));
   }
 
   // Retain the library's printed gutter (line number and statement marks).

@@ -253,7 +253,7 @@
     function statementPanel({ st, methods, files }) {
       const selected = new Set([st.number]);
       const summary = h('summary', { title: st.head }, h('span', { class: 'twisty' }),
-        h('b', {}, '[' + st.number + ']'), h('code', {}, st.summary || st.head),
+        h('b', {}, '[' + st.number + ']'), h('code', {}, st.head || st.summary),
         h('span', { class: 'pf-size' }, count(files.size, 'file') + ' · ' + count(methods.length, 'method')),
         counts(methods, selected));
       const slot = h('div', { class: 'pf-affected' });

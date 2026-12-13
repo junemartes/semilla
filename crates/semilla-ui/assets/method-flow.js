@@ -19,7 +19,18 @@
     return (a ? b ? '' : '− ' : '+ ') + name + '  ·  ' + site(b || a);
   };
 
-  const clip = (text, max) => text.length > max ? text.slice(0, max - 1) + '…' : text;
+  // ELK needs the final box sizes before it routes the edges. Measure in
+  // the graph fonts, including fallback glyphs for non-ASCII source.
+  function measure(font) {
+    const context = document.createElement('canvas').getContext('2d');
+    context.font = font;
+    return text => Math.ceil(context.measureText(text).width);
+  }
+  function chunks(text, length) {
+    const chars = Array.from(text), result = [];
+    for (let i = 0; i < chars.length; i += length) result.push(chars.slice(i, i + length).join(''));
+    return result;
+  }
   function rows(node, mode, show) {
     if (['entry', 'exit'].includes((node.new || node.old).kind)) return [{ text: (node.new || node.old).text }];
     const content = window.flowCode.preview(node, mode, show);
@@ -31,8 +42,7 @@
       for (const chain of side === 'old' ? before : after) {
         if (!chain.includes(' → ')) continue;
         const prefix = changed ? (side === 'old' ? '− ' : '+ ') : '';
-        const chars = Array.from(prefix + chain);
-        while (chars.length) content.push({ text: chars.splice(0, 42).join(''), side: 'mf-chain' });
+        for (const text of chunks(prefix + chain, 42)) content.push({ text, side: 'mf-chain' });
       }
     }
     return content;
@@ -48,7 +58,7 @@
     return enclosing ? enclosing.part + '  ·  ' : '';
   }
 
-  function describe(graph, node, mode, show, resolve) {
+  function describe(graph, node, mode, show, resolve, codeWidth, titleWidth) {
     const label = mode === 'old' ? node.old : node.new || node.old;
     const kind = label.kind;
     const boundary = kind === 'entry' || kind === 'exit';
@@ -58,9 +68,21 @@
     const enclosing = label.enclosing;
     const caption = (kind === 'branch' ? 'decision' : kind) + '  ·  L' + line;
     const heading = partLabel(graph, node, mode, enclosing) + caption;
-    const callbacks = node.callbacks || resolve(graph, node, mode);
-    const width = boundary ? 92 : Math.max(callbacks.length ? 300 : 220, heading.length * 6 + 104, ...lines.map((l) => l.text.length * 7.7 + 34));
-    return { kind, lines, callbacks, boundary, enclosing, caption, heading, width, height: boundary ? 34 : 34 + 17 * lines.length + callbacks.length * 38 };
+    const header = (kind === 'branch' ? '◇ ' : kind === 'loop' ? '↻ ' : '') + heading;
+    const status = node.status === 'same' ? '' : names[node.status];
+    let width = Math.max(220, 40 + titleWidth(header) + titleWidth(status));
+    let height = 34 + 17 * lines.length;
+    for (const row of lines) width = Math.max(width, 32 + codeWidth(row.text));
+    const callbacks = (node.callbacks || resolve(graph, node, mode)).map(({ entry, name, line }) => {
+      const caption = show(name) + ' · L' + line + ' · ' + window.flowData.change(entry).replace('Statement edit · ', '');
+      const rows = chunks(caption, 37);
+      const button = { entry, caption, rows, y: height, height: 32 + 17 * (rows.length - 1) };
+      for (const text of rows) width = Math.max(width, 300, 36 + codeWidth('▸ ' + text));
+      height += button.height + 6;
+      return button;
+    });
+    return { kind, lines, callbacks, boundary, enclosing, caption, heading, header, status,
+      width: boundary ? 92 : width, height: boundary ? 34 : height };
   }
 
   function edgeLabel(edge, mode) {
@@ -132,7 +154,11 @@
   async function arrange(graph, mode, show, resolve) {
     if (!layoutEngine) layoutEngine = new ELK();
     const visible = (item) => mode === 'diff' || item[mode] != null;
-    const nodes = graph.nodes.map((node, id) => visible(node) ? { id, ...describe(graph, node, mode, show, resolve) } : null).filter(Boolean);
+    const style = getComputedStyle(document.documentElement);
+    const codeWidth = measure('bold 12px ' + style.getPropertyValue('--mono'));
+    const titleWidth = measure('600 10.5px ' + style.getPropertyValue('--sans'));
+    const nodes = graph.nodes.flatMap((node, id) => visible(node)
+      ? [{ id, ...describe(graph, node, mode, show, resolve, codeWidth, titleWidth) }] : []);
     const edges = mode === 'diff' ? window.flowData.combinedEdges(graph) : graph.edges.filter(visible);
     const diagram = await layoutEngine.layout({
       id: 'method',
@@ -177,7 +203,7 @@
     root.append(group);
   }
 
-  function drawPoint(root, node, info, box, select, muted, toggle, opened, show) {
+  function drawPoint(root, node, info, box, select, muted, toggle, opened) {
     const { width, height } = box;
     const group = svg('g', {
       transform: 'translate(' + box.x + ',' + box.y + ')',
@@ -187,9 +213,8 @@
     });
     group.append(svg('rect', { width, height, rx: info.boundary ? 17 : 8 }));
     if (!info.boundary) {
-      const prefix = info.kind === 'branch' ? '◇ ' : info.kind === 'loop' ? '↻ ' : '';
-      group.append(svg('text', { class: 'mf-kind', x: 12, y: 17 }, prefix + info.heading));
-      if (node.status !== 'same') group.append(svg('text', { class: 'mf-kind', x: width - 12, y: 17, 'text-anchor': 'end' }, names[node.status]));
+      group.append(svg('text', { class: 'mf-kind', x: 12, y: 17 }, info.header));
+      if (info.status) group.append(svg('text', { class: 'mf-kind', x: width - 12, y: 17, 'text-anchor': 'end' }, info.status));
     }
     info.lines.forEach((row, i) => {
       const line = svg('text', { x: info.boundary ? width / 2 : 12, y: info.boundary ? 22 : 36 + i * 17,
@@ -199,14 +224,14 @@
       } else line.textContent = row.text;
       group.append(line);
     });
-    info.callbacks.forEach(({ entry, name, line }, i) => {
+    info.callbacks.forEach(({ entry, caption, rows, y, height }) => {
       const open = opened.has(entry);
-      const caption = show(name) + ' · L' + line + ' · ' + window.flowData.change(entry).replace('Statement edit · ', '');
       const button = svg('g', { role: 'button', class: 'mf-callback', tabindex: 0,
-        transform: 'translate(8,' + (height - (info.callbacks.length - i) * 38) + ')',
+        transform: 'translate(8,' + y + ')',
         'aria-label': (open ? 'Hide ' : 'Show ') + caption, 'aria-expanded': open });
-      button.append(svg('rect', { width: width - 16, height: 32, rx: 5 }));
-      button.append(svg('text', { x: 8, y: 20 }, (open ? '▾ ' : '▸ ') + clip(caption, 37)));
+      button.append(svg('rect', { width: width - 16, height, rx: 5 }));
+      rows.forEach((text, i) => button.append(svg('text', { x: 8, y: 20 + i * 17 },
+        (i ? '  ' : open ? '▾ ' : '▸ ') + text)));
       const activate = (event) => {
         event.stopPropagation();
         event.preventDefault();
@@ -234,6 +259,12 @@
       root.setAttribute('height', layout.height * scale);
     });
     const { center, size, fitted } = view;
+    // A tall statement can extend beyond the viewport on both sides.
+    // Bring its first edit into view even when that edit is near the end.
+    function showChange(point) {
+      const edit = point.getBoundingClientRect().height > canvas.clientHeight && point.querySelector('.mf-edit');
+      center(edit || point);
+    }
     zoom.forEach((button, i) => { button.onclick = () => view.zoom(i ? 1.25 : .8); });
     fit.onclick = view.fit;
     next.disabled = !changed.length;
@@ -242,7 +273,7 @@
     next.onclick = () => {
       index = (index + 1) % changed.length;
       size(Math.max(view.scale(), 1));
-      center(changed[index]);
+      showChange(changed[index]);
       changed[index].dispatchEvent(new Event('click'));
     };
     // Keep the first edit visible when a full fit would make labels too small.
@@ -253,7 +284,7 @@
       } else {
         size(Math.max(.65, view.widthScale()));
         const focus = changed[0] || root.querySelector('.mf-node.entry');
-        if (focus) center(focus);
+        if (focus) showChange(focus);
       }
     });
     return (point) => {
@@ -369,7 +400,7 @@
         const changed = [];
         points.forEach((box) => {
           const id = Number(box.id.slice(1)), node = graph.nodes[id];
-          const point = drawPoint(root, node, byId.get(id), box, inspector, muted(node), toggle, opened, show);
+          const point = drawPoint(root, node, byId.get(id), box, inspector, muted(node), toggle, opened);
           point.ondblclick = () => focus(root.querySelector('.mf-scope[data-owner="' + id + '"]') || point);
           if (node.status !== 'same' && !muted(node)) changed.push(point);
         });
@@ -389,7 +420,7 @@
         const label = (id) => mode === 'old' ? graph.nodes[id].old : graph.nodes[id].new || graph.nodes[id].old;
         const byLine = nodes.filter((n) => !n.boundary).sort((a, b) => label(a.id).line - label(b.id).line);
         pick.replaceChildren(h('option', { value: '' }, 'Choose a statement or block…'), ...byLine.map(({ id }) =>
-          h('option', { value: id }, 'L' + label(id).line + '  ' + clip(label(id).text, 95))));
+          h('option', { value: id }, 'L' + label(id).line + '  ' + label(id).text)));
         pick.disabled = !byLine.length;
         pick.onchange = () => {
           if (!pick.value) return;

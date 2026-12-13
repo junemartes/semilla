@@ -469,7 +469,7 @@ details[open] > summary .twisty::before { content: "▾"; }
 .intent-body .statement:focus-within { outline: 2px solid var(--accent); }
 .intent-body .statement .pf-link { margin-block: 4px; }
 .intent-title { margin: 16px 0 8px; overflow-wrap: anywhere; }
-.statements summary .title { overflow-wrap: anywhere; }
+.statements summary .title { white-space: pre-wrap; overflow-wrap: anywhere; }
 .intent-tools { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 12px; background: var(--panel-2); border-radius: 6px; }
 .intent-tools label { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; min-width: 0; }
 .intent-tools select { max-width: min(58vw, 42rem); text-overflow: ellipsis; }
@@ -568,7 +568,7 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
 .pf-branches .pf-preview { position: relative; margin-left: 12px; width: calc(100% - 12px); }
 .pf-preview::before { content: ''; position: absolute; left: -13px; bottom: 50%; width: 12px; height: calc(100% + 3px); border-bottom: 1px solid var(--border); border-left: 1px solid var(--border); border-radius: 0 0 0 4px; }
 .pf-preview:first-child::before { height: calc(50% + 4px); }
-.pf-preview code { font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pf-preview code { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 .pf-dot { font: bold 15px var(--mono); color: var(--muted); }
 .pf-dot.changed { color: var(--changed); }
 .pf-dot.added { color: var(--added); }
@@ -613,7 +613,7 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
 .pf-step > summary b, .pf-statement > summary b { font-size: 13px; white-space: nowrap; color: var(--accent); }
 .pf-statement > summary { padding-left: 32px; border-top: 1px solid var(--border); }
 .pf-statement > summary:hover, .pf-statement[open] > summary { background: color-mix(in srgb, var(--accent) 5%, var(--panel)); }
-.pf-statement > summary code { font-size: 13px; overflow-wrap: anywhere; }
+.pf-statement > summary code { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pf-size { margin-left: auto; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .pf-affected { padding: 0 14px 14px; }
 .pf-files { padding-inline: 0; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
@@ -667,8 +667,8 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
 .sg-stage { position: relative; overflow: clip; margin-inline: auto; }
 .sg-world { transform-origin: 0 0; }
 .sg-world svg { position: absolute; inset: 0; stroke: var(--muted); fill: none; stroke-width: 1.4; }
-.sg-node { position: absolute; border-radius: 9px; padding: 7px 12px; box-shadow: var(--shadow); border-left: 4px solid var(--border); }
-.sg-node code, .sg-node small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sg-node { position: absolute; min-height: 80px; border-radius: 9px; padding: 7px 12px; box-shadow: var(--shadow); border-left: 4px solid var(--border); }
+.sg-node code, .sg-node small { overflow-wrap: anywhere; }
 .sg-node code { font-weight: 650; color: var(--fg); }
 .sg-node small { color: var(--muted); }
 .sg-node.added { border-left-color: var(--added); }
@@ -731,7 +731,7 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
   .mf-full .mf-zoom { width: 100%; justify-content: center; }
 }
 
-/* The small preview and the full source use the same checked token marks. */
+/* The graph and the source use the same checked token marks. */
 .mf-node .mf-edit { font-weight: bold; text-decoration: underline; }
 .mf-node .mf-chain { fill: var(--moved); font-weight: 600; }
 .mf-node .mf-callback rect { fill: var(--panel-2); stroke: var(--border); }
@@ -745,7 +745,7 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
 .rm-canvas { height: min(58dvh, 590px); }
 .rm-stage { position: relative; overflow: hidden; }
 .rm-world { position: absolute; transform-origin: 0 0; }
-.rm-card { position: absolute; display: flex; align-items: center; gap: 6px; width: 300px; height: 68px; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--muted); border-radius: 9px; box-shadow: var(--shadow); }
+.rm-card { position: absolute; display: flex; align-items: center; gap: 6px; width: 300px; min-height: 68px; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--muted); border-radius: 9px; box-shadow: var(--shadow); }
 .rm-card.added { border-left-color: var(--added); }
 .rm-card.changed { border-left-color: var(--changed); }
 .rm-card.removed { border-left-color: var(--removed); }
@@ -753,13 +753,13 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
 .rm-card.current { outline: 2px solid var(--accent); }
 .rm-card .rm-label { min-width: 0; flex: 1; text-align: left; background: transparent; padding: 6px 10px; border: 0; color: var(--fg); }
 .rm-label:hover strong { color: var(--accent); }
-.rm-label span, .rm-label strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rm-label span, .rm-label strong { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rm-label span { font-size: 12px; color: var(--muted); }
 .rm-label strong { font: 600 14px/1.6 var(--mono); }
-.rm-card .rm-fold { width: 42px; height: 42px; margin-right: 8px; font-size: 18px; }
+.rm-card .rm-fold { flex: none; width: 42px; height: 42px; margin-right: 8px; font-size: 18px; }
 .rm-edge, .rm-rail { position: absolute; border-left: 2px solid var(--muted); pointer-events: none; z-index: -1; }
 .rm-edge { right: 100%; bottom: 50%; border-bottom: 2px solid var(--muted); border-bottom-left-radius: 9px; }
-.rm-rail { top: 50%; height: 84px; }
+.rm-rail { top: 50%; height: var(--rail); }
 .rm-trail, .rm-info { padding: 10px 14px; overflow-wrap: anywhere; }
 .rm-trail { background: var(--panel-2); }
 .rm-info .pf-links { padding: 0; margin-bottom: 8px; }
@@ -776,7 +776,6 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
 .mf-node text { white-space: pre; }
 .mf-node .old .mf-edit, .mf-node .old .mf-sign { fill: var(--removed); }
 .mf-node .new .mf-edit, .mf-node .new .mf-sign { fill: var(--added); }
-.mf-node .mf-gap { fill: var(--muted); }
 .source .line:has(mark) { background: transparent; }
 .source .line.add mark, .rm-card.added mark { color: var(--added); background: var(--added-bg); }
 .source .line.del mark, .rm-card.removed mark { color: var(--removed); background: var(--removed-bg); }

@@ -23,7 +23,7 @@
     const canvas = h('div', { class: 'sg-canvas rm-canvas', tabindex: 0, 'aria-label': root.label }, stage);
     const trail = h('nav', { class: 'rm-trail', 'aria-label': 'Selected path' });
     const details = h('div', { class: 'rm-info' });
-    const layout = {}, pitch = 84, width = 300;
+    const layout = {}, gap = 16, width = 300;
     let visible, selected = root, matches = [], match = 0, frame;
     const zoom = (label, factor) => action('', label, () => view.zoom(factor), factor > 1 ? 'Zoom in' : 'Zoom out');
     function reset(expand) {
@@ -64,8 +64,28 @@
       visit(root, 0);
       const indent = Math.min(140, Math.max(38, (canvas.clientWidth - width - 32) / Math.max(1, depth)));
       layout.width = width + depth * indent + 32;
-      layout.height = pitch * visible.length + 16;
       layout.indent = indent;
+      positions();
+    }
+    function positions() {
+      let top = gap / 2;
+      for (const node of visible) {
+        node.top = top;
+        node.height ??= 68;
+        node.middle = top + node.height / 2;
+        top += node.height + gap;
+      }
+      layout.height = top;
+    }
+    // Locate the row at a graph coordinate without scanning a large project on scroll.
+    function rowAt(y) {
+      let lo = 0, hi = visible.length;
+      while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (visible[mid].top <= y) lo = mid;
+        else hi = mid;
+      }
+      return lo;
     }
     function card(node) {
       const current = node === selected;
@@ -84,28 +104,26 @@
       return h('div', { class: 'rm-card ' + node.status + (node.partial ? ' partial' : '') + (current ? ' current' : ''), dataset: { row: node.row } },
         label, fold || null);
     }
+    // Match the rounded scroll extent. A fractional remainder can consume
+    // the first swipe at the bottom instead of scrolling the review.
+    function sizeStage(scale) {
+      stage.style.height = Math.round(layout.height * scale) + 'px';
+    }
     const rendered = new Map();
     function paint(scale, offset = canvas.scrollTop - parseFloat(stage.style.marginTop || 0)) {
-      const top = Math.max(0, Math.floor(offset / scale / pitch) - 5);
-      const end = Math.min(visible.length, Math.ceil((offset + canvas.clientHeight) / scale / pitch) + 5);
-      const rows = new Set(visible.slice(top, end));
+      const first = rowAt(offset / scale), last = rowAt((offset + canvas.clientHeight) / scale);
+      const rows = new Set(visible.slice(Math.max(0, first - 5), last + 6));
       for (const [node, el] of rendered) {
         if (rows.has(node)) continue;
         el.remove();
         rendered.delete(node);
       }
+      const fresh = [];
       for (const node of rows) {
         if (rendered.has(node)) continue;
         const el = card(node);
-        const x = node.depth * layout.indent + 16;
-        el.style.left = x + 'px';
-        el.style.top = (node.row * pitch + 8) + 'px';
-        if (node.parent) {
-          const join = h('i', { class: 'rm-edge' });
-          join.style.width = (layout.indent - 15) + 'px';
-          join.style.height = ((node.row - node.parent.row) * pitch - 34) + 'px';
-          el.append(join);
-        }
+        el.style.left = (node.depth * layout.indent + 16) + 'px';
+        if (node.parent) el.append(h('i', { class: 'rm-edge' }));
         // Keep the trunk visible when the next sibling is off screen.
         for (let at = node; at.parent; at = at.parent) {
           if (at.parent.children.at(-1) === at) continue;
@@ -115,11 +133,41 @@
         }
         world.append(el);
         rendered.set(node, el);
+        fresh.push(node);
+      }
+      if (!fresh.length) return;
+      // Measure just the new cards in one layout pass. Keep the first visible
+      // row in place if a card above it takes more room than expected.
+      const anchor = visible[first].top;
+      const bottom = offset > 0 && offset + canvas.clientHeight >= layout.height * scale - 1;
+      let changed = false;
+      for (const node of fresh) {
+        const height = rendered.get(node).offsetHeight;
+        if (height === node.height) continue;
+        node.height = height;
+        changed = true;
+      }
+      if (changed) {
+        positions();
+        sizeStage(scale);
+        if (bottom) canvas.scrollTop = canvas.scrollHeight;
+        else canvas.scrollTop += (visible[first].top - anchor) * scale;
+      }
+      for (const node of changed ? rows : fresh) {
+        const el = rendered.get(node);
+        el.style.top = node.top + 'px';
+        const next = visible[node.row + 1];
+        el.style.setProperty('--rail', (next ? next.middle - node.middle : 0) + 'px');
+        if (node.parent) {
+          const join = el.querySelector('.rm-edge');
+          join.style.width = (layout.indent - 15) + 'px';
+          join.style.height = (node.middle - node.parent.top - node.parent.height) + 'px';
+        }
       }
     }
     function resize(scale, offset) {
       stage.style.width = layout.width * scale + 'px';
-      stage.style.height = layout.height * scale + 'px';
+      sizeStage(scale);
       world.style.transform = 'scale(' + scale + ')';
       paint(scale, offset);
     }
@@ -143,9 +191,12 @@
       trail.replaceChildren(...parents, h('strong', {}, node.label));
       rebuild();
       view.size(Math.max(.75, view.scale()));
-      canvas.scrollTo((node.depth * layout.indent + width / 2 + 16) * view.scale() - canvas.clientWidth / 2,
-        (node.row * pitch + 42) * view.scale() - canvas.clientHeight / 2);
-      paint(view.scale());
+      // Measure the destination before centering it. Start at the first
+      // line of a statement that is taller than the viewport.
+      const scale = view.scale();
+      const top = () => node.top * scale - Math.max(8, (canvas.clientHeight - node.height * scale) / 2);
+      paint(scale, top());
+      canvas.scrollTo((node.depth * layout.indent + width / 2 + 16) * scale - canvas.clientWidth / 2, top());
       details.replaceChildren();
       inspect(node, details, select, activate);
     }
@@ -230,27 +281,16 @@
     }, false);
   };
 
-  // Keep every changed line in the graph, including long lines and
-  // non-Rust edits. Split by code point before laying out fixed-height rows.
+  // Each source line remains a single searchable card, even when it wraps.
   function sourceNodes(file, lines, targets, source, show) {
     for (const line of lines) {
       if (!['old', 'new'].includes(line.side)) continue;
       const parts = window.flowData.fragments({ text: line.text || '', edits: line.changed }, show);
-      const chars = parts.flatMap(part => Array.from(part.text, text => ({ text, edit: part.edit })));
-      for (let i = 0; i < Math.max(1, chars.length); i += 72) {
-        const chunk = chars.slice(i, i + 72);
-        const node = branch(chunk.map(ch => ch.text).join(''), 'L' + line.line + (i ? ' continued' : ''),
-          line.side === 'old' ? 'removed' : 'added');
-        node.code = [];
-        for (const ch of chunk) {
-          const last = node.code.at(-1);
-          if (last && last.edit === ch.edit) last.text += ch.text;
-          else node.code.push(ch);
-        }
-        node.partial = !!line.changed?.length;
-        file.children.push(node);
-        targets.set(node, source);
-      }
+      const node = branch(parts.map(p => p.text).join(''), 'L' + line.line, line.side === 'old' ? 'removed' : 'added');
+      node.code = parts;
+      node.partial = !!line.changed?.length;
+      file.children.push(node);
+      targets.set(node, source);
     }
   }
 
@@ -278,7 +318,7 @@
       let source;
       for (const { st, files, methods } of rows) {
         source = sources.get(st.step + '/' + st.number);
-        const statement = branch(st.summary || st.head, '[' + st.number + '] ' + st.counts, 'changed');
+        const statement = branch(st.head || st.summary, '[' + st.number + '] ' + st.counts, 'changed');
         step.children.push(statement);
         targets.set(statement, source);
         if (!targets.has(step)) targets.set(step, source);

@@ -190,3 +190,16 @@ fn all_folds_keep_the_position_of_repeated_step_titles_on_each_statement() {
         assert_eq!(fold.statements.iter().map(|stmt| stmt.intent_step).collect::<Vec<_>>(), [1, 1, 2]);
     }
 }
+
+#[test]
+fn the_view_keeps_every_line_of_a_statement_heading() {
+    let source = StatementReview {
+        number: 1,
+        head: vec!["add {".to_owned(), "    let x = compute();".to_owned(), "}".to_owned()],
+        summary: "add { … }".to_owned(),
+        ..StatementReview::default()
+    };
+    let view = crate::StatementView::one(1, &semilla_core::treeform::TreeForm::default(), &source);
+    assert_eq!(view.head, "add {\n    let x = compute();\n}");
+    assert_eq!(view.summary, source.summary);
+}

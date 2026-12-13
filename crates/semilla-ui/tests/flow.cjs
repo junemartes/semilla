@@ -40,6 +40,11 @@ check.deepEqual(panels.map(panel => find(panel, 'pf-path').map(path => path.chil
   [['a.rs', 'b.rs'], [], ['c.rs']]);
 check.equal(find(panels[1], 'pf-files')[0].children.at(-1).children[0], 'notes.md');
 
+// Supply font metrics for graph sizing without a browser.
+global.getComputedStyle = () => ({ getPropertyValue: () => 'monospace' });
+global.document = {
+  createElement: () => ({ getContext: () => ({ measureText: text => ({ width: text.length * 8 }) }) })
+};
 let layout;
 global.ELK = class {
   layout(input) { layout = input; return new Promise(() => {}); }
@@ -91,6 +96,7 @@ global.document = {
 function element(tag, attrs, ...items) {
   const item = h(tag, attrs, ...items);
   item.style = {};
+  item.offsetHeight = 80;
   item.prepend = child => item.children.unshift(child);
   item.classList = { add(cls) { item.class += ' ' + cls; } };
   if (tag === 'select') item.value = item.children[0].value;
@@ -165,5 +171,24 @@ check.equal(flowChange(nodes, [...edits, edge(0, 3, null, 'return')]), 'Control 
   const prefix = 'some().'.repeat(60);
   const rename = text => ({ text: prefix + text, edits: [[prefix.length, prefix.length + text.length]] });
   const renamed = flowCode.preview({ status: 'changed', old: rename('before'), new: rename('after') }, 'diff', String);
-  check.deepEqual(renamed.flatMap(row => row.pieces?.filter(p => p.edit).map(p => p.text) || []), ['before', 'after']);
+  check.deepEqual(renamed.flatMap(row => row.pieces.filter(p => p.edit).map(p => p.text)), ['before', 'after']);
+  const code = rows => rows.map(row => row.text.trimStart().replace(/^[+−] /, '')).join('');
+  check.equal(code(renamed), prefix + 'before' + prefix + 'after');
+  const first = 'let start = build();';
+  const last = 'finish(start);';
+  const body = [first, '', ...Array.from({ length: 20 }, (_, i) => 'call(' + i + ');'), last];
+  const changed = side => {
+    const text = body.join('\n').replace('call(10)', side);
+    const start = text.indexOf(side);
+    return { text, edits: [[start, start + side.length]] };
+  };
+  const full = { status: 'changed', old: changed('before()'), new: changed('after()') };
+  for (const mode of ['old', 'new', 'diff']) {
+    const rows = flowCode.preview(full, mode, String);
+    check.equal(rows.length, body.length + Number(mode === 'diff'));
+    check.equal(rows[0].text.trim(), first);
+    check.equal(rows[1].text.trim(), '');
+    check.equal(rows.at(-1).text.trim(), last);
+    check.equal(rows.some(row => row.text.includes('…')), false);
+  }
 }
