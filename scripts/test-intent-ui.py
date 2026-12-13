@@ -82,6 +82,18 @@ impl Café {
             expect(panel.locator(".st-code")).to_be_visible()
             self.fits(page)
 
+        panel.locator(".gf-toggle").click()
+        page.set_viewport_size({"width": 568, "height": 300})
+        link = panel.get_by_role("button", name="Source diff").first
+        expect(link).to_be_in_viewport(ratio=0.9)
+        link.click()
+        expect(page.locator(".gf-full")).to_have_count(0)
+        expect(page.locator("body")).not_to_have_css("overflow", "hidden")
+        back = page.get_by_role("button", name="Back to graph")
+        expect(back).to_be_in_viewport()
+        back.click()
+        expect(link).to_be_in_viewport()
+
     def file_view(self, page):
         page.get_by_role("combobox", name="Group by", exact=True).select_option("files")
         page.get_by_label("Search project").fill("run")
@@ -283,6 +295,61 @@ step "Add notes." {
         method.get_by_role("button", name="Flow", exact=True).click()
         expect(method.locator(".mf-node.entry")).to_have_count(2)
         self.fits(page)
+
+    def test_touch_scroll_and_pinch(self):
+        # Chromium exposes real multi-touch input through CDP. A synthetic
+        # DOM event cannot exercise native scrolling or pointer capture.
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            page = browser.new_page(viewport={"width": 390, "height": 720}, is_mobile=True, has_touch=True)
+            self.open_review(page)
+            cdp = page.context.new_cdp_session(page)
+
+            def gesture(canvas, pinch=False):
+                box = canvas.bounding_box()
+                x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                for i in range(13):
+                    points = [{"x": x, "y": y - i * 10, "id": 0}]
+                    if pinch:
+                        points = [{"x": x + side * (32 + 5 * i), "y": y, "id": finger}
+                                  for finger, side in enumerate((-1, 1))]
+                    cdp.send("Input.dispatchTouchEvent", {"type": "touchMove" if i else "touchStart",
+                                                          "touchPoints": points})
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+            page.get_by_role("combobox", name="Group by", exact=True).select_option("steps")
+            canvas = page.locator(".rm-canvas")
+            canvas.evaluate("e => e.scrollIntoView({block: 'center'})")
+            view = page.evaluate("scrollY")
+            gesture(canvas)
+            page.wait_for_function("() => document.querySelector('.rm-canvas').scrollTop > 80", timeout=3000)
+            self.assertEqual(page.evaluate("scrollY"), view)
+            canvas.evaluate("e => e.scrollTop = e.scrollHeight")
+            gesture(canvas)
+            page.wait_for_function("start => scrollY > start + 80", arg=view, timeout=3000)
+
+            page.locator(".gf-toggle").click()
+            stage = canvas.locator(".rm-stage")
+            width = stage.bounding_box()["width"]
+            gesture(canvas, pinch=True)
+            self.assertGreater(stage.bounding_box()["width"], width * 1.5)
+            page.locator(".gf-toggle").click()
+
+            page.get_by_role("combobox", name="Group by", exact=True).select_option("statements")
+            page.locator(".pf-statement > summary").first.click()
+            method = page.locator(".pf-method").first
+            method.locator("summary").click()
+            canvas = method.locator(".mf-canvas")
+            canvas.locator("svg").wait_for()
+            method.get_by_role("button", name="Fit whole method").click()
+            canvas.evaluate("e => e.scrollIntoView({block: 'center'})")
+            view = page.evaluate("scrollY")
+            gesture(canvas)
+            page.wait_for_function("start => scrollY > start + 80", arg=view, timeout=3000)
+            page.set_viewport_size({"width": 720, "height": 390})
+            page.wait_for_function("""() => {
+                const canvas = document.querySelector('.mf-canvas');
+                return canvas.scrollHeight === canvas.clientHeight;
+            }""", timeout=3000)
 
     def test_follow_source_calls_callers_and_edges(self):
         self.exercise(self.follow, 390, 720)

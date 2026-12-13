@@ -1,5 +1,5 @@
 // Panning uses the scroll position so keyboard and pointer navigation agree.
-// A gesture belongs to the canvas. Scrolling outside it still moves the page.
+// One finger scrolls natively, including momentum and handoff to the page at an edge.
 'use strict';
 // A revision can replace the diagram inside the same canvas. Read its current
 // handler on the next frame because changing columns can also change the height.
@@ -51,6 +51,11 @@ window.graphViewport = function (canvas, root, layout, resize, arrange, minimum 
     if (!from) return;
     const to = pos(event);
     if (!dragging && pointers.size < 2 && span(from, to) < 5) return;
+    if (event.pointerType === 'touch' && pointers.size === 1) {
+      // A swipe across a fitted diagram scrolls the page. Keep fitting on rotation.
+      if (canvas.scrollWidth > canvas.clientWidth || canvas.scrollHeight > canvas.clientHeight) automatic = null;
+      return;
+    }
     automatic = null;
     dragging = true;
     canvas.classList.add('panning');
@@ -60,7 +65,12 @@ window.graphViewport = function (canvas, root, layout, resize, arrange, minimum 
     else canvas.scrollBy(from.x - to.x, from.y - to.y);
     pointers.set(event.pointerId, to);
   };
-  canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
+  // Taking capture for a pinch releases the original node. Its event
+  // bubbles to the canvas while both fingers are still down.
+  canvas.onlostpointercapture = (e) => {
+    if (e.target === canvas) canvas.onpointerup(e);
+  };
+  canvas.onpointerup = canvas.onpointercancel = (e) => {
     pointers.delete(e.pointerId);
     if (!pointers.size) canvas.classList.remove('panning');
   };
@@ -99,6 +109,7 @@ window.graphViewport = function (canvas, root, layout, resize, arrange, minimum 
 window.jumpToDiff = function (origin, body, revision, number, h) {
   const target = body.querySelector('[data-statement="' + revision + '/' + number + '"]');
   if (!target) return;
+  origin.closest('.gf-full')?.querySelector('.gf-toggle').click();
   body.querySelector('.pf-return')?.remove();
   const back = h('button', { type: 'button', class: 'pf-link pf-return', onclick: () => {
     origin.scrollIntoView({ block: 'center' });

@@ -484,7 +484,6 @@ details[open] > summary .twisty::before { content: "▾"; }
 html:has(#intent-review), body:has(#intent-review) { height: auto; -webkit-text-size-adjust: 100%; }
 body:has(#intent-review), main:has(> #intent-review) { display: block; }
 #intent-review.view { overflow: visible; }
-html:has(.mf-full:not([hidden])) { overflow: hidden; }
 #intent-review .statement .gid { white-space: nowrap; }
 
 /* Method graph of a checked intent */
@@ -636,7 +635,7 @@ html:has(.mf-full:not([hidden])) { overflow: hidden; }
 
 /* The relationship map and method diagram share pointer and keyboard controls. */
 .method-graphs, .pf-method, .st-panel { scroll-margin-block: 102px; }
-.mf-canvas, .sg-canvas { touch-action: none; user-select: none; cursor: grab; }
+.mf-canvas, .sg-canvas { touch-action: pan-x pan-y; user-select: none; cursor: grab; }
 .mf-canvas.panning, .sg-canvas.panning { cursor: grabbing; }
 .mf-canvas:focus-visible, .sg-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pf-method .method-flow.mf-full:not([hidden]) { position: fixed; inset: 0; z-index: 20; border-radius: 0; display: flex; flex-direction: column; background: var(--panel); height: 100dvh; }
@@ -830,10 +829,12 @@ html:has(.mf-full:not([hidden])) { overflow: hidden; }
   position: fixed; inset: 0; z-index: 18; height: 100dvh; width: 100%;
   display: flex; flex-direction: column; border-radius: 0; background: var(--panel); overflow: auto;
 }
+/* The panel scrolls on short screens. Keep its links and details large enough to touch. */
+.gf-full > :is(.sg-refs, .sg-details, .rm-trail, .rm-info) { flex-shrink: 0; }
 .gf-full > .sg-canvas { flex: 1 0 42%; max-height: none; }
 .gf-full > :is(.rm-info, .sg-details) { max-height: 36dvh; overflow: auto; }
 .gf-full > .rm-trail { max-height: 15dvh; overflow: auto; }
-body:has(.gf-full, .mf-full:not([hidden])) { overflow: hidden; }
+:is(html, body):has(.gf-full, .mf-full:not([hidden])) { overflow: hidden; }
 .sym-browser .mc-row { grid-template-columns: 3.8em minmax(0, 1fr); }
 .sym-browser .mc-call { color: inherit; text-decoration-color: var(--moved); }
 .sym-browser .mc-call:hover, .sym-browser .mc-call:focus { background: var(--panel-2); color: var(--moved); }
