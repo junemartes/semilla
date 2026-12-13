@@ -33,6 +33,11 @@ class BrowserCase(IntentLibrary):
         for selector in ("html", "#intent-review", ".intent-tools", ".method-graphs"):
             self.assertTrue(page.locator(selector).evaluate("e => e.scrollWidth <= e.clientWidth + 1"), selector)
 
+    def check_zoom(self, before, after, point, ratio):
+        self.assertAlmostEqual(after["width"], before["width"] * ratio, delta=1)
+        for axis, focus in zip(("x", "y"), point):
+            self.assertAlmostEqual(after[axis] + (focus - before[axis]) * ratio, focus, delta=1)
+
     def exercise(self, case, width, height):
         mobile = width < 600
         with sync_playwright() as pw:
@@ -49,7 +54,7 @@ class BrowserCase(IntentLibrary):
 
 
 class ReviewUI(BrowserCase):
-    source = """pub struct Café { name: String, open: bool, tables: usize }
+    source = """pub struct Café { name: String, open: bool, tables: usize, customer_relationship_identifier_for_membership: usize }
 impl Café {
     fn run(&self) -> bool {
         if self.open && self.tables > 0 {
@@ -80,7 +85,25 @@ impl Café {
                 return columns.size === (innerWidth > 1000 ? 3 : 1) && box.scrollWidth <= box.clientWidth + 1;
             }""")
             expect(panel.locator(".st-code")).to_be_visible()
+            field = panel.locator(".sg-node code").filter(has_text="customer_relationship")
+            expect(field).to_be_visible()
+            self.assertTrue(field.evaluate("e => e.scrollWidth <= e.clientWidth + 1"))
+            self.assertTrue(panel.locator(".sg-node").evaluate_all("""cards => cards.every((card, i) =>
+                cards.slice(i + 1).every(other => card.offsetLeft !== other.offsetLeft ||
+                    card.offsetTop + card.offsetHeight <= other.offsetTop))"""))
             self.fits(page)
+
+        panel.locator(".gf-toggle").click()
+        page.set_viewport_size({"width": 568, "height": 300})
+        link = panel.get_by_role("button", name="Source diff").first
+        expect(link).to_be_in_viewport(ratio=0.9)
+        link.click()
+        expect(page.locator(".gf-full")).to_have_count(0)
+        expect(page.locator("body")).not_to_have_css("overflow", "hidden")
+        back = page.get_by_role("button", name="Back to graph")
+        expect(back).to_be_in_viewport()
+        back.click()
+        expect(link).to_be_in_viewport()
 
     def file_view(self, page):
         page.get_by_role("combobox", name="Group by", exact=True).select_option("files")
@@ -114,17 +137,31 @@ impl Café {
             expect(section.get_by_role("button", name="Restore method size")).to_be_in_viewport()
             self.fits(page)
         graph = section.locator("svg")
-        before = graph.bounding_box()["width"]
+        box = section.locator(".mf-canvas").bounding_box()
+        center = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        before = graph.bounding_box()
+        section.get_by_role("button", name="Zoom out").click()
+        self.check_zoom(before, graph.bounding_box(), center, .8)
         section.get_by_role("button", name="Zoom in").click()
-        zoomed = graph.bounding_box()["width"]
-        self.assertGreater(zoomed, before)
-        page.set_viewport_size({"width": 375, "height": 650})
-        expect(section).to_have_css("width", "375px")
-        self.assertAlmostEqual(graph.bounding_box()["width"], zoomed, delta=1)
+        self.check_zoom(before, graph.bounding_box(), center, 1)
+        section.get_by_role("button", name="Zoom in").click()
+        zoomed = graph.bounding_box()
+        self.assertGreater(zoomed["width"], before["width"])
+        for width, height in [(844, 320), (375, 650)]:
+            page.set_viewport_size({"width": width, "height": height})
+            expect(section).to_have_css("width", f"{width}px")
+            page.wait_for_function("""([x, y]) => {
+                const canvas = document.querySelector('.mf-full .mf-canvas');
+                const view = canvas.getBoundingClientRect();
+                const graph = canvas.querySelector('svg').getBoundingClientRect();
+                return Math.abs(view.x + view.width / 2 - graph.x - x) < 1 &&
+                    Math.abs(view.y + view.height / 2 - graph.y - y) < 1;
+            }""", arg=[center[0] - zoomed["x"], center[1] - zoomed["y"]], timeout=3000)
+            self.assertAlmostEqual(graph.bounding_box()["width"], zoomed["width"], delta=1)
         section.get_by_role("button", name="Next changed node").click()
         expect(section.locator(".mf-node.selected")).to_be_in_viewport()
         section.get_by_role("button", name="Restore method size").click()
-        page.locator(".pf-method > summary").click()
+        page.get_by_role("button", name="Hide graph").click()
         expect(page.locator(".mf-canvas")).to_have_count(0)
         page.locator(".pf-files").get_by_role("button", name="Source diff").click()
         back = page.get_by_role("button", name="Back to graph")
@@ -145,6 +182,213 @@ impl Café {
         self.exercise(self.file_view, 320, 550)
 
 
+class StatementUI(BrowserCase):
+    before = {"lib.rs": """pub(crate) fn launch() { run(); }
+
+impl From {
+    fn run() { work(); }
+}
+impl To {}
+"""}
+    source = """pub fn launch() { run(); }
+
+impl From {}
+impl To {
+    fn run() { work(); }
+}
+"""
+    intent = '''step "Expose the entry point." {
+    replace { pub(crate) } => { pub }
+}
+step "Move run." {
+    in impl { From } { move fn run to impl { To } }
+}
+'''
+
+    def statements(self, page):
+        panels = page.locator(".pf-statement")
+        expect(panels).to_have_count(2)
+        expect(panels.locator(".pf-owner")).to_have_text(["fn launch", "fn run"])
+        expect(panels.first.locator(".pf-source")).to_have_text("Lines -1")
+        expect(panels.last.locator(".pf-source")).to_contain_text("Moved")
+        for panel in panels.all():
+            panel.locator("summary").tap()
+            expect(panel.locator(".mf-legend")).to_contain_text("No operation edits")
+            expect(panel.locator(".mf-legend")).not_to_contain_text(re.compile("Added 0|Changed 0|Removed 0"))
+            expect(panel.locator(".mf-legend .same")).to_have_text("Unchanged 1")
+            panel.get_by_role("button", name="Hide graph").tap()
+            expect(panel.locator(".mf-canvas")).to_have_count(0)
+            panel.get_by_role("button", name="Show graph").tap()
+            expect(panel.locator(".mf-canvas svg")).to_be_visible()
+        page.get_by_role("button", name="Collapse all").click()
+        expect(page.locator(".pf-statement[open]")).to_have_count(0)
+        expect(page.locator(".pf-step > header")).to_have_count(2)
+        self.fits(page)
+
+    def test_move_and_visibility_edit_have_the_same_unchanged_graph(self):
+        self.exercise(self.statements, 375, 750)
+
+
+class PlaceUI(BrowserCase):
+    original = """fn first() {
+    start();
+    do_it();
+    end();
+}
+
+fn second() {
+    other();
+    prepare();
+    do_it();
+    cleanup();
+    done();
+}
+"""
+    third = """impl Third {
+    fn third() {
+        ready();
+        do_it();
+        finished();
+    }
+}
+"""
+    before = {"lib.rs": original, "other.rs": third}
+    source = original.replace("do_it", "proceed").replace("prepare", "setup")
+    extra = {"other.rs": third.replace("do_it", "proceed")}
+    intent = '''step "Redirect all three calls." {
+    rewrite { do_it } => { proceed }
+}
+step "Change setup." {
+    replace { prepare } => { setup }
+}
+'''
+
+    def places(self, page):
+        panel = page.locator('[data-intent="1/1"]')
+        expect(panel.locator("summary").first).to_contain_text("3 places")
+        panel.locator("summary").first.click()
+        expect(page.locator("details.pf-step")).to_have_count(0)
+        expect(panel.locator("details")).to_have_count(0)
+        picker = panel.get_by_role("combobox", name="Affected method")
+        expect(picker.locator("option")).to_have_count(3)
+        expect(panel.locator(".mf-canvas svg")).to_have_count(1)
+        for index, name in [(0, "fn first"), (2, "fn third"), (1, "fn second")]:
+            picker.select_option(str(index))
+            expect(panel.locator(".mc-title")).to_contain_text(name)
+            expect(panel.locator(".source-place")).to_contain_text(name)
+            expect(panel.locator(".mf-canvas svg")).to_have_count(1)
+        link = panel.get_by_role("button", name="Source diff · Place 2")
+        link.click()
+        body = page.locator('[data-statement="1/1"]')
+        places = body.locator(".source-place")
+        expect(places).to_have_count(3)
+        second = places.nth(1)
+        expect(second.locator(".place-bar")).to_be_in_viewport()
+        expect(second.locator(".place-focus")).to_contain_text("proceed();")
+        expect(second.locator("pre")).to_contain_text("setup();")
+        expect(second.locator("pre")).not_to_contain_text("start();")
+        second.get_by_role("button", name="Before", exact=True).click()
+        expect(second.locator(".place-focus")).to_contain_text("do_it();")
+        expect(second.locator("pre")).to_contain_text("prepare();")
+        second.get_by_role("button", name="More context").click()
+        expect(second.locator("pre")).to_contain_text("fn second()")
+        second.get_by_role("button", name="Next", exact=True).click()
+        expect(places.last.locator(".place-bar")).to_be_in_viewport()
+        expect(places.last.locator("pre")).to_contain_text("ready();")
+        expect(places.first.locator(".line.add mark")).to_have_text("proceed")
+        expect(places.first.locator(".line.del mark")).to_have_text("do_it")
+        body.get_by_role("button", name="Back to graph").click()
+        expect(link).to_be_in_viewport()
+        self.fits(page)
+
+        page.get_by_role("combobox", name="Filter diff", exact=True).select_option("1/1")
+        expect(second.locator("pre")).not_to_contain_text("setup();")
+        second.get_by_role("button", name="Before", exact=True).click()
+        expect(second.locator("pre")).not_to_contain_text("prepare();")
+        page.get_by_role("combobox", name="Group by", exact=True).select_option("steps")
+        page.get_by_role("searchbox", name="Search graph").fill("Place 2")
+        match = page.locator(".rm-card.current")
+        expect(match).to_contain_text("fn second")
+        match.locator(".rm-label").click()
+        expect(second.locator(".place-bar")).to_be_in_viewport()
+        page.get_by_role("button", name="Back to step graph").click()
+        expect(page.locator(".rm-map .pf-toolbar")).to_be_in_viewport()
+        self.fits(page)
+
+    def test_follow_each_occurrence_of_a_rewrite(self):
+        self.exercise(self.places, 320, 600)
+
+
+class NearbyUI(BrowserCase):
+    original = """fn process() {
+    let calls = before();
+    let mut walk = events();
+    while let Some(event) = walk.next() {
+        calls.walk(event, || walk.skip());
+    }
+    finish();
+    flush();
+    keep();
+    more();
+    still_more();
+    done();
+}
+
+fn other() {
+    separate();
+}
+"""
+    before = {"lib.rs": original}
+    source = (original.replace("before()", "prepare()").replace("events()", "preorder()")
+              .replace("skip()", "skip_subtree()").replace("done()", "completed()")
+              .replace("separate()", "unrelated()"))
+    intent = '''step "Prepare and walk." {
+    replace { before() } => { prepare() }
+    replace { events() } => { preorder() }
+    replace { walk.skip() } => { walk.skip_subtree() }
+    replace { done() } => { completed() }
+    replace { separate() } => { unrelated() }
+}
+'''
+
+    def nearby(self, page):
+        panels = page.locator(".pf-statement")
+        expect(panels).to_have_count(3)
+        panel = panels.first
+        expect(panel.locator("summary").first).to_contain_text("[1] [2] [3]")
+        panel.locator("summary").first.click()
+        expect(panel.locator(".source-place")).to_have_count(1)
+        expect(panel.locator(".source-place .line.add mark")).to_have_text(["prepare", "preorder", "skip_subtree"])
+        expect(panel.locator(".source-place")).to_contain_text("while let Some(event)")
+        expect(panel.locator(".source-place")).not_to_contain_text("completed()")
+        expect(panel.locator(".pf-method")).to_have_count(1)
+        expect(panel.locator("details")).to_have_count(0)
+        method = panel.locator(".method-flow")
+        expect(method.locator(".mc-title")).to_contain_text("fn process")
+        expect(method.locator(".mf-node.loop")).to_have_count(1)
+        expect(method.locator(".mf-block.changed")).to_contain_text("L2–3")
+        method.get_by_role("button", name="After", exact=True).click()
+        context = method.locator(".mc-nearby")
+        expect(context).to_contain_text("while let Some(event)")
+        expect(context.locator(".target")).to_contain_text("calls.walk(event, || walk.skip_subtree());")
+        method.locator(".mf-node.compact").filter(has_text="preorder").click()
+        expect(context.locator(".target")).to_contain_text("preorder()")
+        method.get_by_role("button", name="Before", exact=True).click()
+        expect(context).to_contain_text("walk.skip()")
+        expect(context).not_to_contain_text("skip_subtree")
+        method.locator(".mf-node.compact").filter(has_text="events").click()
+        method.get_by_role("button", name="Statement [2]").click()
+        expect(page.locator("details.statement").first.locator(".source-place")).to_be_in_viewport()
+        page.get_by_role("button", name="Back to graph").click()
+        expect(method.locator(".mf-detail")).to_be_in_viewport()
+        page.get_by_role("searchbox", name="Search statements").fill("[3]")
+        expect(page.locator(".pf-statement")).to_have_count(1)
+        self.fits(page)
+
+    def test_group_by_source_and_follow_a_callback_in_its_method(self):
+        self.exercise(self.nearby, 375, 700)
+
+
 class GraphUI(BrowserCase):
     original = """fn collect() {
     xs.iter().enumerate().filter_map(|(id, él)| {
@@ -160,7 +404,8 @@ class GraphUI(BrowserCase):
     before = {"lib.rs": original, "other.rs": "fn check(){ if n > 0 { ok(); } }\n",
               "nested/same.rs": "fn caller(){ collect(); }\nfn untouched(){ run(|| { if ok { return 1; } 2 }); }\n"}
     source = original.replace("value: él", "item: id,\n            value: él")
-    extra = {"other.rs": "fn check(){ if n >= 0 { ok(); } }\n", "notes.md": "Hello\n"}
+    long_line = "prefix_" + "abcdefghij" * 25 + "_end"
+    extra = {"other.rs": "fn check(){ if n >= 0 { ok(); } }\n", "notes.md": long_line + "\n"}
     intent = '''step "Add an item and accept zero." {
     in fn collect { add { item: id, } before { value: él } }
     rewrite { n > 0 } => { n >= 0 }
@@ -174,7 +419,7 @@ step "Add notes." {
         page.locator(".pf-statement").first.locator("summary").first.click()
         method = page.locator(".pf-method").first
         expect(method.locator(".pf-flow")).to_contain_text("flow unchanged")
-        method.locator("summary").click()
+        method = method.locator(".method-flow")
         expect(method.locator(".mc-title")).to_contain_text("fn collect")
         expect(method.locator(".mc-title")).to_contain_text("lib.rs:1")
         expect(method.locator(".mf-node.entry")).to_have_count(2)
@@ -186,6 +431,15 @@ step "Add notes." {
         self.assertIn("+" + " " * (header.index("Some") + 3) + "item: id,", preview)
         self.assertEqual(sum("value: él" in row for row in preview), 1)
         self.assertFalse(any(row.startswith("− ") for row in preview))
+        self.assertIn("xs.iter()", "".join(preview))
+        self.assertIn("}).collect()", "".join(preview))
+        self.assertTrue(method.locator(".mf-node.changed").evaluate("""node => {
+            const box = node.querySelector('rect').getBoundingClientRect();
+            return Array.from(node.querySelectorAll('text')).every(text => {
+                const b = text.getBoundingClientRect();
+                return box.left <= b.left && b.right <= box.right && box.top <= b.top && b.bottom <= box.bottom;
+            });
+        }"""))
         method.locator(".mf-node.changed > rect").click()
         expect(method.locator(".mf-detail mark")).to_have_text("item: id,")
         method.locator(".mf-callback").click()
@@ -208,7 +462,8 @@ step "Add notes." {
         page.keyboard.press("Escape")
         expect(page.locator(".gf-full")).to_have_count(0)
         expect(page.locator("details.statement")).to_have_count(2)
-        expect(page.locator(".rm-flows .pf-method")).to_have_count(3)
+        expect(page.locator(".rm-flows .pf-method")).to_have_count(2)
+        expect(page.locator(".rm-flows .pf-nested")).to_have_text("1 callback")
         expect(page.locator(".rm-flows .pf-flow").last).to_have_text("Control flow changed")
         expect(page.locator(".rm-map")).to_contain_text("other.rs")
         find = page.get_by_role("searchbox", name="Search graph")
@@ -226,6 +481,22 @@ step "Add notes." {
         expect(page.locator("details.statement")).to_have_count(3)
         find.fill("notes.md")
         expect(page.locator(".rm-card.current")).to_contain_text("notes.md")
+        page.locator(".rm-canvas").evaluate("e => e.scrollIntoView({block: 'center'})")
+        find.fill(self.long_line)
+        line = page.locator(".rm-card.current code")
+        expect(line).to_have_text(self.long_line)
+        expect(line).to_be_in_viewport()
+        for width, height in [(360, 680), (1280, 800), (360, 680)]:
+            page.set_viewport_size({"width": width, "height": height})
+            self.assertTrue(page.locator(".rm-card").evaluate_all("""cards => {
+                const sorted = cards.sort((a, b) => a.offsetTop - b.offsetTop);
+                return sorted.every((card, i) => {
+                    const parts = card.querySelectorAll('.rm-label, strong, code, span');
+                    return [...parts].every(el => el.scrollWidth <= el.clientWidth + 1 &&
+                        el.scrollHeight <= el.clientHeight + 1) &&
+                        (!i || sorted[i - 1].offsetTop + sorted[i - 1].offsetHeight <= card.offsetTop);
+                });
+            }"""))
         page.get_by_role("combobox", name="Group by", exact=True).select_option("project")
         expect(page.locator(".rm-info")).to_contain_text("4 files")
         page.locator(".rm-map .gf-toggle").click()
@@ -245,7 +516,6 @@ step "Add notes." {
 
     def follow(self, page):
         page.locator(".pf-statement").first.locator("summary").first.click()
-        page.locator(".pf-method").first.locator("summary").click()
         method = page.locator(".pf-method").first.locator(".method-flow:visible")
         expect(method.locator(".mf-node.entry")).to_have_count(2)
         if os.environ.get("SEMILLA_RUST_ANALYZER"):
@@ -283,6 +553,66 @@ step "Add notes." {
         method.get_by_role("button", name="Flow", exact=True).click()
         expect(method.locator(".mf-node.entry")).to_have_count(2)
         self.fits(page)
+
+    def test_touch_scroll_and_pinch(self):
+        # Chromium exposes real multi-touch input through CDP. A synthetic
+        # DOM event cannot exercise native scrolling or pointer capture.
+        with sync_playwright() as pw, pw.chromium.launch() as browser:
+            page = browser.new_page(viewport={"width": 390, "height": 720}, is_mobile=True, has_touch=True)
+            self.open_review(page)
+            cdp = page.context.new_cdp_session(page)
+
+            def gesture(canvas, pinch=None):
+                box = canvas.bounding_box()
+                x, y = box["x"] + box["width"] * .63, box["y"] + box["height"] * .58
+                for i in range(13):
+                    points = [{"x": x, "y": y - i * 10, "id": 0}]
+                    if pinch:
+                        radius = pinch[0] + (pinch[1] - pinch[0]) * i / 12
+                        points = [{"x": x + side * radius, "y": y, "id": finger}
+                                  for finger, side in enumerate((-1, 1))]
+                    cdp.send("Input.dispatchTouchEvent", {"type": "touchMove" if i else "touchStart",
+                                                          "touchPoints": points})
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+                return x, y
+
+            page.get_by_role("combobox", name="Group by", exact=True).select_option("steps")
+            canvas = page.locator(".rm-canvas")
+            canvas.evaluate("e => e.scrollIntoView({block: 'center'})")
+            view = page.evaluate("scrollY")
+            gesture(canvas)
+            page.wait_for_function("() => document.querySelector('.rm-canvas').scrollTop > 80", timeout=3000)
+            self.assertEqual(page.evaluate("scrollY"), view)
+            canvas.evaluate("e => e.scrollTop = e.scrollHeight")
+            gesture(canvas)
+            page.wait_for_function("start => scrollY > start + 80", arg=view, timeout=3000)
+
+            page.locator(".gf-toggle").click()
+            stage = canvas.locator(".rm-stage")
+            # Pinch at the bottom of the map, then reverse at the same off-center point.
+            canvas.evaluate("e => e.scrollTop = e.scrollHeight")
+            before = stage.bounding_box()
+            point = gesture(canvas, (90, 54))
+            self.check_zoom(before, stage.bounding_box(), point, .6)
+            point = gesture(canvas, (54, 90))
+            self.check_zoom(before, stage.bounding_box(), point, 1)
+            page.locator(".gf-toggle").click()
+
+            page.get_by_role("combobox", name="Group by", exact=True).select_option("statements")
+            page.locator(".pf-statement > summary").first.click()
+            method = page.locator(".pf-method").first
+            canvas = method.locator(".mf-canvas")
+            canvas.locator("svg").wait_for()
+            method.get_by_role("button", name="Fit whole method").click()
+            canvas.evaluate("e => e.scrollIntoView({block: 'center'})")
+            view = page.evaluate("scrollY")
+            gesture(canvas)
+            page.wait_for_function("start => scrollY > start + 80", arg=view, timeout=3000)
+            page.set_viewport_size({"width": 720, "height": 390})
+            page.wait_for_function("""() => {
+                const canvas = document.querySelector('.mf-canvas');
+                return canvas.scrollHeight === canvas.clientHeight;
+            }""", timeout=3000)
 
     def test_follow_source_calls_callers_and_edges(self):
         self.exercise(self.follow, 390, 720)

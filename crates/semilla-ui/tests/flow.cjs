@@ -6,6 +6,7 @@ global.window = global;
 require('../assets/project-flow.js');
 require('../assets/flow-detail.js');
 require('../assets/flow-code.js');
+require('../assets/review-places.js');
 require('../assets/review-map.js');
 require('../assets/method-context.js');
 require('../assets/method-flow.js');
@@ -35,11 +36,46 @@ check.equal(find(host, 'pf-step').length, 2);
 const panels = find(host, 'pf-statement');
 check.deepEqual(panels.map(panel => panel.dataset.intent), ['1/1', '1/2', '2/1']);
 check.equal(find(host, 'pf-method').length, 0);
+check.ok(find(host, 'pf-step').every(step => step.tag === 'section'));
+const visits = [], review = window.methodReview;
+window.methodReview = (_, entry) => visits.push(entry.new.file);
 panels.forEach(panel => { panel.open = true; panel.ontoggle(); });
-check.deepEqual(panels.map(panel => find(panel, 'pf-path').map(path => path.children[0])),
-  [['a.rs', 'b.rs'], [], ['c.rs']]);
+check.deepEqual(visits, ['a.rs', 'c.rs']);
+check.equal(find(panels[0], 'pf-method')[0].tag, 'section');
+const picker = find(panels[0], 'pf-method')[0].children[0];
+picker.value = '1';
+picker.onchange();
+check.deepEqual(visits, ['a.rs', 'c.rs', 'b.rs']);
+window.methodReview = review;
 check.equal(find(panels[1], 'pf-files')[0].children.at(-1).children[0], 'notes.md');
 
+// A move needs evidence in this statement, even inside a moved file.
+const summary = (head, counts, lines = []) => reviewPlaces.sourceSummary({ head, counts, lines });
+check.equal(summary('file "a.rs" => "b.rs" {', 'no own lines'), 'File moved');
+check.equal(summary('rewrite { pub(crate) } => { pub }', 'changed -3 +3'), 'Lines -3 +3');
+check.equal(summary('move fn run', 'moved 22'), 'Moved 22 lines');
+check.equal(summary('add fn run', 'new 1, moved 4'), 'Added 1 line · Moved 4 lines');
+check.equal(summary('move { x }', 'see [2]'), 'Moved · See [2]');
+check.equal(summary('copy fn run', 'copied 2'), 'Copied 2 lines');
+check.equal(summary('add fn run', 'new 1', [{ kind: 'place', text: 'moved a.rs -> b.rs' }]), 'Moved · Added 1 line');
+check.equal(summary('add fn run', 'changed -0 +1'), 'Lines +1');
+check.equal(flowData.operation({ new: { kind: 'exit' } }), false);
+check.equal(flowData.operation({ old: { kind: 'statement' } }), true);
+
+// A single source selector is safe only when each location identifies
+// exactly one method on both sides, regardless of graph ordering.
+const affected = [method('a.rs'), method('b.rs')].map(entry => ({ entry: { ...entry,
+  old: { ...entry.new, item: 1 }, new: { ...entry.new, item: 2 } } }));
+const spot = (file, old = file) => ({ sites: [{ file, old: false, method: 2 }, { file: old, old: true, method: 1 }] });
+check.deepEqual(reviewPlaces.pairedMethods([spot('b.rs'), spot('a.rs')], affected), [...affected].reverse());
+check.equal(reviewPlaces.pairedMethods([spot('a.rs'), spot('a.rs')], affected), undefined);
+check.equal(reviewPlaces.pairedMethods([spot('a.rs', 'b.rs'), spot('b.rs')], affected), undefined);
+
+// Supply font metrics for graph sizing without a browser.
+global.getComputedStyle = () => ({ getPropertyValue: () => 'monospace' });
+global.document = {
+  createElement: () => ({ getContext: () => ({ measureText: text => ({ width: text.length * 8 }) }) })
+};
 let layout;
 global.ELK = class {
   layout(input) { layout = input; return new Promise(() => {}); }
@@ -91,6 +127,7 @@ global.document = {
 function element(tag, attrs, ...items) {
   const item = h(tag, attrs, ...items);
   item.style = {};
+  item.offsetHeight = 80;
   item.prepend = child => item.children.unshift(child);
   item.classList = { add(cls) { item.class += ' ' + cls; } };
   if (tag === 'select') item.value = item.children[0].value;
@@ -165,5 +202,79 @@ check.equal(flowChange(nodes, [...edits, edge(0, 3, null, 'return')]), 'Control 
   const prefix = 'some().'.repeat(60);
   const rename = text => ({ text: prefix + text, edits: [[prefix.length, prefix.length + text.length]] });
   const renamed = flowCode.preview({ status: 'changed', old: rename('before'), new: rename('after') }, 'diff', String);
-  check.deepEqual(renamed.flatMap(row => row.pieces?.filter(p => p.edit).map(p => p.text) || []), ['before', 'after']);
+  check.deepEqual(renamed.flatMap(row => row.pieces.filter(p => p.edit).map(p => p.text)), ['before', 'after']);
+  const code = rows => rows.map(row => row.text.trimStart().replace(/^[+−] /, '')).join('');
+  check.equal(code(renamed), prefix + 'before' + prefix + 'after');
+  const first = 'let start = build();';
+  const last = 'finish(start);';
+  const body = [first, '', ...Array.from({ length: 20 }, (_, i) => 'call(' + i + ');'), last];
+  const changed = side => {
+    const text = body.join('\n').replace('call(10)', side);
+    const start = text.indexOf(side);
+    return { text, edits: [[start, start + side.length]] };
+  };
+  const full = { status: 'changed', old: changed('before()'), new: changed('after()') };
+  for (const mode of ['old', 'new', 'diff']) {
+    const rows = flowCode.preview(full, mode, String);
+    check.equal(rows.length, body.length + Number(mode === 'diff'));
+    check.equal(rows[0].text.trim(), first);
+    check.equal(rows[1].text.trim(), '');
+    check.equal(rows.at(-1).text.trim(), last);
+    check.equal(rows.some(row => row.text.includes('…')), false);
+  }
+}
+
+// The next printed block can continue past a heading, and an older report
+// can lack structured sites. Both still have exact code coordinates.
+{
+  const header = { kind: 'place', side: 'new', print: '+ a.rs:1',
+    sites: [{ file: 'a.rs', old: false, first: 1, last: 1 }] };
+  const code = line => ({ kind: 'code', file: 'a.rs', side: 'new', line, text: 'line ' + line });
+  const note = { kind: 'note', print: 'review note' };
+  const st = { lines: [note, header, code(1), code(2), { kind: 'place', print: '+ a.rs:3' }, code(3)] };
+  const { intro, places } = reviewPlaces.group(st);
+  check.deepEqual(intro, [note]);
+  check.deepEqual(places.map(p => p.sites[0].label), ['After L1–2', 'After L3']);
+  check.equal(places[1].sites[0].context.line(2), 'line 2');
+  check.equal(header.sites[0].last, 1);
+  check.equal(reviewPlaces.group({ lines: [header, code(1)] }).places, undefined);
+}
+
+// Only straight runs share a frame. A branch, a join, and the next scope
+// retain their own endpoints and never change the underlying routes.
+{
+  const points = [2, 3, 4, 5, 6, 14].map((line, id) => ({
+    id, line, last: line, kind: 'statement', callbacks: [], status: 'same', width: 220, height: 51
+  }));
+  const edges = [0, 1, 2, 3, 4].map(i => edge(i, i + 1, '', ''));
+  points[3].enclosing = { parent: 2, part: 'then' };
+  const path = flowData.blocks(points, edges);
+  check.deepEqual(path.layout.map(p => p.id), [0, 2, 3, 4, 5]);
+  check.deepEqual(path.groups.get(0).map(p => p.id), [0, 1]);
+  check.equal(flowData.blocks(points, edges.concat(edge(5, 1, '', ''))).layout.length, 6);
+  check.equal(flowData.blocks(points, edges.concat(edge(0, 5, 'true', 'true'))).layout.length, 6);
+}
+
+{
+  const file = 'lib.rs';
+  const site = (old, n) => ({ old, file, first: n, last: n });
+  const place = n => ({ kind: 'place', sites: [site(true, n), site(false, n)] });
+  const item = name => ({ file, id: 1, name: 'fn run', line: 1, end: 9,
+    function: { first: 1, text: ['fn run() {', name, name, 'mid();', 'next();', '', '', name, '}'].join('\n') } });
+  const project = { items: [{ old: item('old();'), new: item('new();') }] };
+  const code = (side, line, changed) => ({ kind: 'code', side, file, line, text: side + '();', changed });
+  const checked = { ...statement(1, 1), lines: [place(2), code('old', 2, [[0, 3]]), code('new', 2, [[0, 3]]),
+    place(3), { kind: 'same' }] };
+  const folded = reviewPlaces.group(checked, project);
+  check.equal(folded.places.length, 1);
+  check.deepEqual(folded.places[0].lines.map(row => [row.side, row.line]), [['old', 2], ['new', 2], ['old', 3], ['new', 3]]);
+  const row = (n, line, edits) => reviewPlaces.group({ ...statement(1, n), lines: [place(line),
+    code('old', line, edits), code('new', line, edits)] }, project);
+  const a = row(1, 2, [[0, 1]]), b = row(2, 2, [[2, 3]]);
+  const together = reviewPlaces.sections([a, b]);
+  check.deepEqual(together[0].lines.map(line => line.changed), [[[0, 1], [2, 3]], [[0, 1], [2, 3]]]);
+  check.deepEqual(a.lines[1].changed, [[0, 1]]);
+  check.equal(reviewPlaces.sections([a, { ...b, intent_step: 2 }]).length, 2);
+  check.equal(reviewPlaces.sections([a, { ...b, step: 2 }]).length, 2);
+  check.equal(reviewPlaces.sections([a, row(2, 8, [[2, 3]])]).length, 2);
 }

@@ -243,7 +243,7 @@
       }
       if (document.body.dataset.intentKey) window.syntaxInspector(details, choice, h);
       const visible = links.slice(0, relatedLimit);
-      const width = 228, height = 80, gap = 18, pitch = height + 12;
+      const width = 228, gap = 18;
       const layout = {};
       const world = h('div', { class: 'sg-world' });
       stage.replaceChildren(world);
@@ -255,7 +255,7 @@
         const button = action('sg-node ' + item.status, [
           h('span', {}, label, badge(item.status)), h('code', {}, display(other)), h('small', {}, short(other.file) + ':' + other.line)
         ], () => item === choice ? view.center(button) : choose(item), title);
-        Object.assign(button.style, { width: width + 'px', height: height + 'px' });
+        button.style.width = width + 'px';
         if (item === choice) button.classList.add('current');
         world.append(button);
         return button;
@@ -270,7 +270,16 @@
       function arrange() {
         const cols = Math.max(1, Math.min(3, cards.length, Math.floor((box.clientWidth - 32) / (width + gap))));
         layout.width = cols * (width + gap) + 32;
-        layout.height = 126 + Math.ceil(cards.length / cols) * pitch;
+        // Measure before moving any cards. A row clears its tallest label.
+        const origin = 10 + current.offsetHeight;
+        const heights = cards.map(({ button }) => button.offsetHeight);
+        const tops = [];
+        layout.height = origin + 30;
+        for (let i = 0; i < heights.length; i += cols) {
+          tops.push(layout.height);
+          layout.height += Math.max(...heights.slice(i, i + cols)) + 12;
+        }
+        layout.height += 6;
         world.style.width = layout.width + 'px';
         world.style.height = layout.height + 'px';
         wires.setAttribute('width', layout.width);
@@ -280,10 +289,10 @@
         current.style.left = (cx - width / 2) + 'px';
         current.style.top = '10px';
         cards.forEach(({ button, path }, i) => {
-          const x = 26 + (i % cols) * (width + gap), y = 120 + Math.floor(i / cols) * pitch;
+          const x = 26 + (i % cols) * (width + gap), y = tops[Math.floor(i / cols)];
           button.style.left = x + 'px';
           button.style.top = y + 'px';
-          path.setAttribute('d', 'M' + cx + ' 90 V104 H' + (x - 10) + ' V' + (y + height / 2) + ' h10');
+          path.setAttribute('d', 'M' + cx + ' ' + origin + ' v14 H' + (x - 10) + ' V' + (y + heights[i] / 2) + ' h10');
         });
       }
       arrange();

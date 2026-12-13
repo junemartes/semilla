@@ -17,7 +17,7 @@ pub struct StatementView {
     pub intent_step: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub control_flow: Vec<String>,
-    /// The head of the statement: its first line, with no number.
+    /// All lines of the checked statement heading, without its number.
     pub head: String,
     /// The review contents use a short title and counts even when code is folded.
     pub summary: String,
@@ -93,7 +93,7 @@ impl StatementView {
             number: statement.number,
             intent_step: statement.intent_step,
             control_flow: form.control_flow.get(&statement.number).cloned().unwrap_or_default(),
-            head: statement.title().to_string(),
+            head: statement.head.join("\n"),
             summary: statement.summary.clone(),
             counts: statement.counts.clone(),
             step_text: statement.step.clone(),

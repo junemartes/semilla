@@ -84,7 +84,7 @@ impl View<'_> {
     /// lines are equal token for token to those of an earlier place of the statement prints its
     /// place and a note in place of the lines; the note counts them.
     fn same_site(&mut self, record: &Record, stmt: usize, lines: Vec<Line>, indent: usize) -> Vec<Line> {
-        let place = self.pair_place(record);
+        let place = self.pair_place(record, PlaceKind::Changed);
         let text = place.text();
         let key: Vec<(char, String)> = lines
             .iter()
@@ -177,28 +177,43 @@ impl View<'_> {
         self.flagged.push((stmt, flag));
     }
 
-    /// `FILE:LINES PATH` of a run of elements of one side, by the path of the named items.
-    pub(crate) fn place(&self, run: &[At], old: bool) -> String {
+    /// Keep the coordinates together with the label. A folded block may have no code lines.
+    fn site(&self, run: &[At], old: bool) -> (String, Option<semilla_core::treejudge::Lines>) {
         let span = self.span(run, old);
         let (Some((lo, _)), Some((hi, _)), Some((file, i))) = (span.first(), span.last(), run.first()) else {
-            return "-".to_string();
+            return ("-".to_string(), None);
         };
         let lines = if lo == hi { lo.to_string() } else { format!("{lo}-{hi}") };
-        format!("{file}:{lines} {}", self.flags.item_path((file, *i), old))
+        let label = format!("{file}:{lines} {}", self.flags.item_path((file, *i), old));
+        let site = semilla_core::treejudge::Lines {
+            old,
+            file: file.clone(),
+            first: *lo,
+            last: *hi,
+        };
+        (label, Some(site))
     }
 
-    /// The two places of a pair: one path when the two sides have the same file and path.
-    fn pair_place(&self, record: &Record) -> ReviewPlace {
+    pub(crate) fn place(&self, run: &[At], old: bool) -> String {
+        self.site(run, old).0
+    }
+
+    pub(crate) fn pair_place(&self, record: &Record, kind: PlaceKind) -> ReviewPlace {
+        let (old, before) = self.site(&record.old, true);
+        let (new, after) = self.site(&record.new, false);
         ReviewPlace {
-            kind: PlaceKind::Changed,
-            old: Some(self.place(&record.old, true)),
-            new: Some(self.place(&record.new, false)),
+            kind,
+            old: Some(old),
+            new: Some(new),
+            sites: before.into_iter().chain(after).collect(),
         }
     }
 
     /// Writes the place line of new (`+`) or removed (`-`) code.
-    fn side_place(&mut self, run: &[At], old: bool, indent: usize) {
-        let place = ReviewPlace::side(self.place(run, old), old);
+    pub(crate) fn side_place(&mut self, run: &[At], old: bool, indent: usize) {
+        let (label, site) = self.site(run, old);
+        let mut place = ReviewPlace::side(label, old);
+        place.sites.extend(site);
         self.out.place(indent, place);
     }
 
@@ -373,6 +388,7 @@ impl View<'_> {
         self.counts.changed.1 += hunks.iter().filter(|line| line.is_change('+')).count();
         let place = ReviewPlace {
             kind: PlaceKind::File,
+            sites: Vec::new(),
             old: None,
             new: Some(path.to_owned()),
         };
