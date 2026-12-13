@@ -838,3 +838,42 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
 .sym-browser .mc-call { color: inherit; text-decoration-color: var(--moved); }
 .sym-browser .mc-call:hover, .sym-browser .mc-call:focus { background: var(--panel-2); color: var(--moved); }
 .sym-browser > div > strong { display: block; font-family: var(--mono); overflow-wrap: anywhere; }
+
+/* Each visit to a file retains its own source location and surrounding code. */
+.pf-places { display: grid; gap: 6px; margin-bottom: 12px; }
+.pf-place { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 10px; text-align: left; padding: 8px; }
+.pf-place:hover { border-color: var(--accent); }
+.pf-place b, .place-bar b { font: 600 13px var(--sans); color: var(--accent); }
+.place-path { display: block; min-width: 0; overflow-wrap: anywhere; font: 12px/1.6 var(--mono); color: var(--muted); }
+.place-path + .place-path { margin-top: 6px; }
+.place-path strong { display: block; color: var(--fg); font-size: 13px; }
+.place-range { display: inline-block; color: var(--fg); margin-right: 10px; font: 600 12px var(--sans); }
+.source.places { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow: visible; background: none; }
+.source-place, .pf-return, .places > .pf-link { scroll-margin-block: 100px; }
+.source-place { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.source-place:focus { outline: 2px solid var(--accent); }
+.source-place > .place-path { margin-inline: 10px; }
+.place-bar, .place-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; }
+.place-bar { border-bottom: 1px solid var(--border); background: var(--panel-2); border-radius: 8px 8px 0 0; margin-bottom: 6px; }
+.place-bar b { margin-right: auto; }
+.place-controls { font: 12px var(--sans); color: var(--muted); }
+.place-path + pre { margin-top: 6px; }
+.place-bar button, .place-controls button { font: 600 12px var(--sans); padding: 4px 8px; }
+.place-controls button[aria-pressed=true] { color: var(--accent-fg); background: var(--accent); border-color: var(--accent); }
+.source-place pre { background: var(--code-bg); border-radius: 0 0 8px 8px; margin: 0; padding-block: 8px; font: 12.5px/1.55 var(--mono); }
+.source-place pre .line, .place-near, .place-focus { white-space: pre-wrap; overflow-wrap: anywhere; }
+.place-row { display: grid; grid-template-columns: 5ch minmax(0, 1fr); gap: 1.5ch; padding-inline: 10px; }
+.place-near { color: var(--muted); }
+.place-focus { background: var(--panel); }
+.place-number { text-align: right; user-select: none; }
+.place-number small { display: block; font-size: 10px; }
+.source .place-row.line:has(mark) { background: transparent; }
+.place-row mark { font-weight: bold; text-decoration: underline; }
+.place-row.add .place-number { color: var(--added); }
+.place-row.del .place-number { color: var(--removed); }
+.places > .pf-link { justify-self: start; }
+@media (max-width: 780px) {
+  .source-place, .pf-return, .places > .pf-link { scroll-margin-block: 10px; }
+  .place-bar button, .place-controls button { min-height: 36px; }
+  .pf-place { gap: 6px; }
+}

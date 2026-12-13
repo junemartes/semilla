@@ -163,12 +163,14 @@ impl StoredReview<'_, '_> {
     /// block: the print of a row is that line with no indent. The library gives no public print
     /// of one line of a block with its escapes: the library must give a print of one block.
     fn rows(statement: &ReviewStatement, print: &[String]) -> Vec<ReviewRow> {
+        let multiple = statement.blocks.iter().filter_map(|block| block.place.as_ref()).nth(1).is_some();
         let rows: Vec<(usize, ReviewRow)> = statement
             .blocks
             .iter()
             .flat_map(|block| {
                 let place = block.place.as_ref().map(|place| ReviewRow {
                     kind: RowKind::Place,
+                    sites: if multiple { place.sites.clone() } else { Vec::new() },
                     text: place.text(),
                     side: match place.kind {
                         PlaceKind::Removed => Some(RowSide::Old),

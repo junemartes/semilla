@@ -423,7 +423,8 @@
     let dispose;
     const update = (focus) => {
       dispose?.();
-      const shown = state.intentStep ? list.filter((st) => key(st) === state.intentStep) : list;
+      const shown = (state.intentStep ? list.filter((st) => key(st) === state.intentStep) : list)
+        .map(st => window.reviewPlaces.group(st, projects?.[st.step]));
       const controls = shown.filter((st) => (st.control_flow || []).length).length;
       count.textContent = shown.length + (shown.length === 1 ? ' statement' : ' statements')
         + (state.intentMode === 'notes' ? ' · ' + controls + ' with control changes' : '');
@@ -431,8 +432,15 @@
       if (state.intentStep) {
         for (const st of list) {
           if (key(st) === state.intentStep) continue;
+          let sites;
           for (const line of st.lines) {
-            if (line.side === 'new') hidden.add(sourceLine(st, line));
+            if (line.kind === 'place') sites = line.sites;
+            if (line.kind === 'code' && line.side !== 'both') hidden.add(sourceLine(st.step, line.side === 'old', line.file, line.line));
+            if (line.kind === 'same' && sites) {
+              for (const site of sites) {
+                for (let n = site.first; n <= site.last; n++) hidden.add(sourceLine(st.step, site.old, site.file, n));
+              }
+            }
           }
         }
       }
@@ -461,8 +469,8 @@
   }
 
   // Each recorded step compares a different pair of revisions.
-  function sourceLine(st, line) {
-    return st.step + '/' + line.line + '/' + line.file;
+  function sourceLine(step, old, file, line) {
+    return step + '/' + old + '/' + line + '/' + file;
   }
 
   function statementDiff(list, notes, showControl, hidden) {
@@ -481,12 +489,14 @@
         intent = st.intent_step;
         section.appendChild(h('h4', { class: 'intent-title' }, 'Intent step ' + intent, st.step_text ? ' · ' + st.step_text : ''));
       }
-      const lines = st.lines.map((line) =>
-        line.side === 'both' && hidden.has(sourceLine(st, line)) ? { kind: 'gap', print: '…' } : line
-      ).filter((line, i, rows) => !i || line.kind !== 'gap' || rows[i - 1].kind !== 'gap').map((line) => h('div', {
+      const omitted = (old, file, n) => hidden.has(sourceLine(st.step, old, file, n));
+      const visible = rows => rows.map((line) =>
+        line.side === 'both' && omitted(false, line.file, line.line) ? { kind: 'gap', print: '…' } : line
+      ).filter((line, i, rows) => !i || line.kind !== 'gap' || rows[i - 1].kind !== 'gap');
+      const render = line => h('div', {
         class: 'line' + (line.kind !== 'code' ? ' note' : line.side === 'new' ? ' add' : line.side === 'old' ? ' del' : ''),
         title: line.line ? (line.side === 'old' ? 'old ' : 'new ') + line.file + ':' + line.line : line.target ? 'see [' + line.target + ']' : '',
-      }, line.kind === 'code' ? window.flowCode.source(line, h) : line.print));
+      }, line.kind === 'code' ? window.flowCode.source(line, h) : line.print);
       const control = showControl && st.control_flow && st.control_flow.length
         ? h('div', { class: 'intent-control' }, h('strong', {}, 'Control flow'),
           h('pre', {}, st.control_flow.map((line) => h('div', {
@@ -495,13 +505,16 @@
       const before = (!st.intent_step && st.step_text ? ['step "' + st.step_text + '"'] : []).concat(st.scopes);
       const outline = (st.outline || []).map((item) => h('li', {}, item.kind + ' ' + item.name + ' (lines ' + item.first + '-' + item.last + ')' + (item.doc ? ' — ' + item.doc : '')));
       // [R152-8] The lines of a new file are folded at the start; the outline shows its items.
-      const code = lines.length ? h('pre', { class: 'source' }, lines) : null;
+      const code = st.places ? h('div', { class: 'source places' }, visible(st.intro).map(render),
+        st.places.map(place => window.reviewPlaces.card(place, st.places.length, visible(place.lines), omitted, h, render)))
+        : st.lines.length ? h('pre', { class: 'source' }, visible(st.lines).map(render)) : null;
       section.appendChild(
         h('details', { class: 'statement', open: true, dataset: { statement: st.step + '/' + st.number } },
           h('summary', null,
             h('span', { class: 'twisty' }),
             h('span', { class: 'gid' }, '[' + st.number + ']'),
             h('span', { class: 'title mono' }, st.head),
+            st.places && h('span', { class: 'pf-size' }, st.places.length + ' places'),
             st.judgment ? h('span', { class: 'right chip' }, st.judgment) : null),
           before.length ? h('p', { class: 'why' }, before.join(' · ')) : null,
           control,

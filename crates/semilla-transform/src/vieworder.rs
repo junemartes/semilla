@@ -163,12 +163,19 @@ impl ReviewPlace {
     /// The place of lines of code of one file with the kind of the place before them: the
     /// first and the last line of each side.
     fn of_lines(kind: PlaceKind, file: &str, keys: &[SideLine]) -> ReviewPlace {
-        let side = |old: bool| {
+        let mut sites = Vec::new();
+        let mut side = |old: bool| {
             let numbers: Vec<usize> = keys.iter().filter(|key| key.0 == old && key.1 == file).map(|key| key.2).collect();
             let (lo, hi) = (numbers.iter().min()?, numbers.iter().max()?);
+            sites.push(semilla_core::treejudge::Lines {
+                old,
+                file: file.to_string(),
+                first: *lo,
+                last: *hi,
+            });
             Some(if lo == hi { format!("{file}:{lo}") } else { format!("{file}:{lo}-{hi}") })
         };
-        match kind {
+        let mut place = match kind {
             PlaceKind::Added | PlaceKind::Removed => ReviewPlace::side(
                 side(kind == PlaceKind::Removed).unwrap_or_else(|| file.to_string()),
                 kind == PlaceKind::Removed,
@@ -177,7 +184,10 @@ impl ReviewPlace {
                 kind: PlaceKind::Changed,
                 old: side(true),
                 new: side(false),
+                sites: Vec::new(),
             },
-        }
+        };
+        place.sites = sites;
+        place
     }
 }

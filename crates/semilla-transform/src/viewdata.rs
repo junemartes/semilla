@@ -112,6 +112,8 @@ pub enum PlaceKind {
 pub struct ReviewPlace {
     /// The kind of the place.
     pub kind: PlaceKind,
+    /// Source coordinates, including sides whose code is folded or printed elsewhere.
+    pub sites: Vec<semilla_core::treejudge::Lines>,
     /// The place on the old side.
     pub old: Option<String>,
     /// The place on the new side (for a file that is not Rust: its path).
@@ -451,7 +453,12 @@ impl ReviewPlace {
         } else {
             (PlaceKind::Added, None, Some(at))
         };
-        ReviewPlace { kind, old, new }
+        ReviewPlace {
+            kind,
+            old,
+            new,
+            sites: Vec::new(),
+        }
     }
 
     /// The text of the place line with no indent.

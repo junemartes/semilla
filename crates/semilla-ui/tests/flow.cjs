@@ -6,6 +6,7 @@ global.window = global;
 require('../assets/project-flow.js');
 require('../assets/flow-detail.js');
 require('../assets/flow-code.js');
+require('../assets/review-places.js');
 require('../assets/review-map.js');
 require('../assets/method-context.js');
 require('../assets/method-flow.js');
@@ -191,4 +192,20 @@ check.equal(flowChange(nodes, [...edits, edge(0, 3, null, 'return')]), 'Control 
     check.equal(rows.at(-1).text.trim(), last);
     check.equal(rows.some(row => row.text.includes('…')), false);
   }
+}
+
+// The next printed block can continue past a heading, and an older report
+// can lack structured sites. Both still have exact code coordinates.
+{
+  const header = { kind: 'place', side: 'new', print: '+ a.rs:1',
+    sites: [{ file: 'a.rs', old: false, first: 1, last: 1 }] };
+  const code = line => ({ kind: 'code', file: 'a.rs', side: 'new', line, text: 'line ' + line });
+  const note = { kind: 'note', print: 'review note' };
+  const st = { lines: [note, header, code(1), code(2), { kind: 'place', print: '+ a.rs:3' }, code(3)] };
+  const { intro, places } = reviewPlaces.group(st);
+  check.deepEqual(intro, [note]);
+  check.deepEqual(places.map(p => p.sites[0].label), ['After L1–2', 'After L3']);
+  check.equal(places[1].sites[0].context.line(2), 'line 2');
+  check.equal(header.sites[0].last, 1);
+  check.equal(reviewPlaces.group({ lines: [header, code(1)] }).places, undefined);
 }

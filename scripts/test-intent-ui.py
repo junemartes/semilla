@@ -182,6 +182,90 @@ impl Café {
         self.exercise(self.file_view, 320, 550)
 
 
+class PlaceUI(BrowserCase):
+    original = """fn first() {
+    start();
+    do_it();
+    end();
+}
+
+fn second() {
+    other();
+    prepare();
+    do_it();
+    cleanup();
+    done();
+}
+"""
+    third = """impl Third {
+    fn third() {
+        ready();
+        do_it();
+        finished();
+    }
+}
+"""
+    before = {"lib.rs": original, "other.rs": third}
+    source = original.replace("do_it", "proceed").replace("prepare", "setup")
+    extra = {"other.rs": third.replace("do_it", "proceed")}
+    intent = '''step "Redirect all three calls." {
+    rewrite { do_it } => { proceed }
+}
+step "Change setup." {
+    replace { prepare } => { setup }
+}
+'''
+
+    def places(self, page):
+        panel = page.locator('[data-intent="1/1"]')
+        expect(panel.locator("summary").first).to_contain_text("3 places")
+        panel.locator("summary").first.click()
+        links = panel.locator(".pf-place")
+        expect(links).to_have_count(3)
+        expect(links.first).to_contain_text("fn first")
+        expect(links.nth(1)).to_contain_text("fn second")
+        expect(links.last).to_contain_text("impl Third › fn third")
+        links.nth(1).click()
+        body = page.locator('[data-statement="1/1"]')
+        places = body.locator(".source-place")
+        expect(places).to_have_count(3)
+        second = places.nth(1)
+        expect(second.locator(".place-bar")).to_be_in_viewport()
+        expect(second.locator(".place-focus")).to_contain_text("proceed();")
+        expect(second.locator("pre")).to_contain_text("setup();")
+        expect(second.locator("pre")).not_to_contain_text("start();")
+        second.get_by_role("button", name="Before", exact=True).click()
+        expect(second.locator(".place-focus")).to_contain_text("do_it();")
+        expect(second.locator("pre")).to_contain_text("prepare();")
+        second.get_by_role("button", name="More context").click()
+        expect(second.locator("pre")).to_contain_text("fn second()")
+        second.get_by_role("button", name="Next", exact=True).click()
+        expect(places.last.locator(".place-bar")).to_be_in_viewport()
+        expect(places.last.locator("pre")).to_contain_text("ready();")
+        expect(places.first.locator(".line.add mark")).to_have_text("proceed")
+        expect(places.first.locator(".line.del mark")).to_have_text("do_it")
+        body.get_by_role("button", name="Back to graph").click()
+        expect(links.nth(1)).to_be_in_viewport()
+        self.fits(page)
+
+        page.get_by_role("combobox", name="Filter diff", exact=True).select_option("1/1")
+        expect(second.locator("pre")).not_to_contain_text("setup();")
+        second.get_by_role("button", name="Before", exact=True).click()
+        expect(second.locator("pre")).not_to_contain_text("prepare();")
+        page.get_by_role("combobox", name="Group by", exact=True).select_option("steps")
+        page.get_by_role("searchbox", name="Search graph").fill("Place 2")
+        match = page.locator(".rm-card.current")
+        expect(match).to_contain_text("fn second")
+        match.locator(".rm-label").click()
+        expect(second.locator(".place-bar")).to_be_in_viewport()
+        page.get_by_role("button", name="Back to step graph").click()
+        expect(page.locator(".rm-map .pf-toolbar")).to_be_in_viewport()
+        self.fits(page)
+
+    def test_follow_each_occurrence_of_a_rewrite(self):
+        self.exercise(self.places, 320, 600)
+
+
 class GraphUI(BrowserCase):
     original = """fn collect() {
     xs.iter().enumerate().filter_map(|(id, él)| {

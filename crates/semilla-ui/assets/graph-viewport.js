@@ -138,7 +138,7 @@ window.graphViewport = function (canvas, root, layout, resize, arrange, minimum 
 };
 
 // Keep the diagram and its current zoom intact while reading the source.
-window.jumpToDiff = function (origin, body, revision, number, h) {
+window.jumpToDiff = function (origin, body, revision, number, h, place) {
   const target = body.querySelector('[data-statement="' + revision + '/' + number + '"]');
   if (!target) return;
   origin.closest('.gf-full')?.querySelector('.gf-toggle').click();
@@ -149,9 +149,11 @@ window.jumpToDiff = function (origin, body, revision, number, h) {
     back.remove();
   } }, '↑ Back to graph');
   target.open = true;
-  target.querySelector('summary').after(back);
   target.querySelector('.new-file')?.setAttribute('open', '');
-  target.scrollIntoView({ block: 'start' });
+  const location = place && target.querySelector('[data-place="' + place + '"]');
+  if (location) location.before(back);
+  else target.querySelector('summary').after(back);
+  (location ? back : target).scrollIntoView({ block: 'start' });
   back.focus({ preventScroll: true });
 };
 

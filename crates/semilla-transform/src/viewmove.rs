@@ -41,15 +41,12 @@ impl View<'_> {
         let moved = record.kind == crate::pairs::Kind::Moved;
         let paths = (self.flags.place(&record.old[0], true), self.flags.place(&record.new[0], false));
         if self.last_move.as_ref() != Some(&(stmt, paths.clone())) {
-            let place = crate::viewdata::ReviewPlace {
-                kind: if moved {
-                    crate::viewdata::PlaceKind::Moved
-                } else {
-                    crate::viewdata::PlaceKind::Copied
-                },
-                old: Some(self.place(&record.old, true)),
-                new: Some(self.place(&record.new, false)),
+            let kind = if moved {
+                crate::viewdata::PlaceKind::Moved
+            } else {
+                crate::viewdata::PlaceKind::Copied
             };
+            let place = self.pair_place(record, kind);
             self.out.place(indent, place);
         }
         self.last_move = Some((stmt, paths));

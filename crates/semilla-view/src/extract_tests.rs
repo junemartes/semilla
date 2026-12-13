@@ -203,3 +203,28 @@ fn the_view_keeps_every_line_of_a_statement_heading() {
     assert_eq!(view.head, "add {\n    let x = compute();\n}");
     assert_eq!(view.summary, source.summary);
 }
+
+#[test]
+fn repeated_places_keep_both_ranges_even_when_their_code_is_folded() {
+    let source = "fn first() {\n    do_it();\n}\nfn second() {\n    do_it();\n}\n";
+    let old = files(source);
+    let new = files(&source.replace("do_it", "proceed"));
+    let text = "step \"Redirect both calls.\" { rewrite { do_it } => { proceed } }\n";
+    let verdict = semilla_transform::Mapping { old: &old, new: &new, text }.check();
+    assert!(verdict.accepted(), "{}", verdict.result_line());
+    let review = folds(&StoredReview { verdict: &verdict });
+    for fold in [review.removed, review.carried, review.large] {
+        let rows = &fold.statements[0].lines;
+        assert!(rows.iter().any(|row| row.kind == RowKind::Same));
+        let ranges = rows
+            .iter()
+            .flat_map(|row| &row.sites)
+            .map(|site| {
+                assert_eq!(site.file, "src/lib.rs");
+                assert_eq!(site.first, site.last);
+                (site.old, site.first)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(ranges, [(true, 2), (false, 2), (true, 5), (false, 5)]);
+    }
+}

@@ -341,7 +341,22 @@
             }
             targets.set(leaf, panels.get(entry));
           }
-          sourceNodes(file, lines, targets, source, options.show);
+          if (!st.places) {
+            sourceNodes(file, lines, targets, source, options.show);
+            continue;
+          }
+          sourceNodes(file, st.intro.filter(line => line.kind === 'code' && line.file === path), targets, source, options.show);
+          for (const place of st.places) {
+            const sites = place.sites.filter(site => site.file === path);
+            const code = place.lines.filter(line => line.kind === 'code' && line.file === path);
+            if (!sites.length && !code.length) continue;
+            const label = sites.map(site => [site.label, site.owner].filter(Boolean).join(' · ')).join(' → ');
+            const node = branch(label || place.heading.print, 'Place ' + place.number, 'changed');
+            const location = source.querySelector('[data-place="' + place.number + '"]');
+            file.children.push(node);
+            targets.set(node, location);
+            sourceNodes(node, code, targets, location, options.show);
+          }
         }
       }
       if (panels.size) source.after(h('div', { class: 'pf-affected rm-flows' }, ...panels.values()));
@@ -351,7 +366,10 @@
       const target = targets.get(node);
       if (!target) return;
       host.querySelector('.gf-full .gf-toggle')?.click();
-      target.open = true;
+      if (target.dataset.place) {
+        target.closest('.statement').open = true;
+        target.closest('.new-file')?.setAttribute('open', '');
+      } else target.open = true;
       target.before(back);
       back.scrollIntoView({ block: 'start' });
     }

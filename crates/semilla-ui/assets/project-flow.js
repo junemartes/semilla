@@ -22,7 +22,12 @@
 
   function paths(project, statement) {
     const files = project?.statement_files?.[statement.number];
-    return new Set(files || statement.lines.map((line) => line.file).filter(Boolean));
+    const paths = new Set(files || statement.lines.map((line) => line.file).filter(Boolean));
+    for (const place of statement.places || []) {
+      for (const site of place.sites) paths.add(site.file);
+      for (const line of place.lines) if (line.file) paths.add(line.file);
+    }
+    return paths;
   }
 
   // Statement numbers restart in each recorded revision. One statement can
@@ -254,15 +259,22 @@
       const selected = new Set([st.number]);
       const summary = h('summary', { title: st.head }, h('span', { class: 'twisty' }),
         h('b', {}, '[' + st.number + ']'), h('code', {}, st.head || st.summary),
-        h('span', { class: 'pf-size' }, count(files.size, 'file') + ' · ' + count(methods.length, 'method')),
+        h('span', { class: 'pf-size' }, st.places && st.places.length + ' places · ',
+          count(files.size, 'file') + ' · ' + count(methods.length, 'method')),
         counts(methods, selected));
       const slot = h('div', { class: 'pf-affected' });
       const panel = h('details', { class: 'pf-statement', dataset: { intent: st.step + '/' + st.number } }, summary, slot);
       panel.ontoggle = () => {
         if (!panel.open) { slot.replaceChildren(); return; }
         if (slot.firstChild || !panel.isConnected) return;
-        const paths = [...files].map((file) => h('code', {}, file));
+        const paths = !st.places && [...files].map((file) => h('code', {}, file));
         slot.append(h('div', { class: 'pf-files' }, sourceLink(st.step, st.number), st.counts, declarations.get(st.step)?.has(st.number) && explore({ step: st.step, number: st.number }), paths));
+        if (st.places) {
+          slot.append(h('nav', { class: 'pf-places', 'aria-label': 'Source locations for statement ' + st.number },
+            st.places.map(place => action('pf-place', [h('b', {}, 'Place ' + place.number),
+              h('span', {}, window.reviewPlaces.title(place, h)), '↓'], event =>
+              window.jumpToDiff(event.currentTarget, body, st.step, st.number, h, place.number)))));
+        }
         for (const method of methods) {
           slot.append(methodPanel(method, st.step, selected, methods.length === 1 && !method.entry.body));
         }
