@@ -404,7 +404,10 @@
         tab.setAttribute('aria-pressed', mode === side);
         tab.disabled = side !== 'diff' && !graph[side];
       });
-      const muted = (item) => filtered && item.status !== 'same' && item.statements.length && !choice.active(item);
+      // Unassigned operations are context in a statement review. Synthetic
+      // endpoints and connecting edges often have no statement of their own.
+      const muted = item => filtered && item.status !== 'same' && !choice.active(item) &&
+        (item.statements.length || (byStatement && window.flowData.operation(item)));
       canvas.replaceChildren(h('p', { class: 'note' }, 'Drawing method…'));
       details.replaceChildren('Select a node to inspect its source and intent statements.');
       try {
@@ -426,11 +429,19 @@
           point.ondblclick = () => focus(root.querySelector('.mf-scope[data-owner="' + id + '"]') || point);
           if (node.status !== 'same' && !muted(node) && !byId.get(id).boundary) changed.push(point);
         });
-        const counts = Object.keys(names).map((status) => {
-          const number = nodes.filter(({ id }) => graph.nodes[id].status === status && !muted(graph.nodes[id])).length;
-          return h('span', { class: status }, names[status] + ' ' + number);
-        });
-        legend.replaceChildren(...counts, graph.nodes.some(muted) ? h('span', { class: 'note' }, byStatement ? 'Other statements dimmed' : 'Other steps dimmed') : '');
+        // Match the statement totals. Entry and exit are synthetic, and
+        // changes assigned to other statements are only here for context.
+        const operations = nodes.filter(n => !n.boundary).map(n => graph.nodes[n.id]).filter(node => !muted(node));
+        const counts = [];
+        for (const status of Object.keys(names)) {
+          const number = operations.filter(node => node.status === status).length;
+          if (number) counts.push(h('span', { class: status }, names[status] + ' ' + number));
+        }
+        if (!changed.length) {
+          const routesChanged = edges.some(edge => edge.status !== 'same' && (!filtered || choice.active(edge)));
+          counts.unshift(h('span', { class: 'note' }, routesChanged ? 'Paths changed' : 'No operation edits'));
+        }
+        legend.replaceChildren(...counts, graph.nodes.some(muted) ? h('span', { class: 'note' }, byStatement ? 'Other changes dimmed' : 'Other steps dimmed') : '');
         canvas.replaceChildren(root);
         canvas.scrollTo(0, 0);
         focus = viewport(canvas, root, diagram, changed, zoom, fit, next, anchor);

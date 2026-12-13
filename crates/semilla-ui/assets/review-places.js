@@ -30,14 +30,17 @@
       if (!owner || item.end - item.line < owner.end - owner.line) owner = item;
     }
     const names = [];
-    let fn;
+    let fn, method;
     for (let item = owner; item; item = items.get(item.parent)) {
-      if (!fn && item.function) names.length = 0;
+      if (!fn && item.function) {
+        names.length = 0;
+        method = item.id;
+      }
       names.unshift(item.name);
       fn ||= item.function;
     }
     const label = rangeLabel(old, first, last);
-    return { ...range, owner: names.join(' › '), label, fn };
+    return { ...range, owner: names.join(' › '), label, fn, method };
   }
 
   // Older reports have code coordinates but no separate ranges on the heading.
@@ -197,12 +200,55 @@
     return result;
   }
 
-  function intents(st, h) {
+  // One selector can drive both views when the checked locations and
+  // methods correspond one-to-one. Keep separate links for ambiguous sites.
+  function pairedMethods(places, methods) {
+    if (!places || places.length < 2 || places.length !== methods.length) return;
+    const key = (old, file, item) => old + '/' + item + '/' + file;
+    const owners = new Map();
+    for (const method of methods) {
+      const { old, new: next } = method.entry;
+      if (old) owners.set(key(true, old.file, old.item), method);
+      if (next) owners.set(key(false, next.file, next.item), method);
+    }
+    const matches = places.map(place => {
+      const found = new Set(place.sites.map(s => owners.get(key(s.old, s.file, s.method))).filter(Boolean));
+      if (found.size === 1) return [...found][0];
+    });
+    if (!matches.includes(undefined) && new Set(matches).size === places.length) return matches;
+  }
+
+  // The checked review counts source lines, independently of method graphs.
+  // A file move can own no lines, and another statement can own a move's text.
+  function sourceSummary(st) {
+    const labels = [];
+    const counts = st.counts || '';
+    if (/^file\s+"(?:[^"\\]|\\.)*"\s*=>\s*"/.test(st.head)) labels.push('File moved');
+    for (const [verb, past] of [['move', 'Moved'], ['copy', 'Copied']]) {
+      const transfer = past.toLowerCase();
+      if (counts.includes(transfer + ' ')) continue;
+      if (st.head?.startsWith(verb + ' ') || st.lines.some(row => row.kind === 'place' && row.text?.startsWith(transfer + ' '))) {
+        labels.push(past);
+      }
+    }
+    const verbs = { moved: 'Moved', copied: 'Copied', new: 'Added', removed: 'Removed' };
+    for (const part of counts.split(', ')) {
+      const [verb, n] = part.split(' ');
+      if (verbs[verb]) labels.push(verbs[verb] + ' ' + n + (n === '1' ? ' line' : ' lines'));
+      else if (verb === 'changed') labels.push('Lines ' + part.slice(8).split(' ').filter(x => Number(x)).join(' '));
+      else if (verb === 'shows') labels.push('Shown here ' + part.slice(6));
+      else if (part && part !== 'no own lines') labels.push(part.replace(/^see /, 'See '));
+    }
+    return labels.join(' · ') || 'No separate line edits';
+  }
+
+  function intents(st, h, compact = false) {
     if (!st.members) return;
-    return h('details', { class: 'place-intents' }, h('summary', {}, 'Intent statements ' + numbers(st)),
-      st.members.map(item => h('div', {}, h('b', {}, '[' + item.number + '] '),
-        h('code', {}, [...item.scopes, item.head].join(' · ')),
-        [item.judgment, ...item.details, ...(item.notes || [])].filter(Boolean).map(note => h('p', {}, note)))));
+    return h('div', { class: 'place-intents' }, st.members.map(item =>
+      h('div', {}, h('b', {}, '[' + item.number + '] '),
+        h('code', {}, compact ? item.head : [...item.scopes, item.head].join(' · ')),
+        h('span', { class: 'pf-source' }, ' · ' + sourceSummary(item)),
+        !compact && [item.judgment, ...item.details, ...(item.notes || [])].filter(Boolean).map(note => h('p', {}, note)))));
   }
 
   function group(st, project) {
@@ -330,5 +376,5 @@
   function lines(st) {
     return st.places ? st.intro.concat(st.places.flatMap(p => p.lines)) : st.lines;
   }
-  window.reviewPlaces = { group, sections, members, numbers, intents, lines, title, card };
+  window.reviewPlaces = { sourceSummary, pairedMethods, group, sections, members, numbers, intents, lines, title, card };
 })();

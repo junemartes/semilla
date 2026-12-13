@@ -161,7 +161,7 @@ impl Café {
         section.get_by_role("button", name="Next changed node").click()
         expect(section.locator(".mf-node.selected")).to_be_in_viewport()
         section.get_by_role("button", name="Restore method size").click()
-        page.locator(".pf-method > summary").click()
+        page.get_by_role("button", name="Hide graph").click()
         expect(page.locator(".mf-canvas")).to_have_count(0)
         page.locator(".pf-files").get_by_role("button", name="Source diff").click()
         back = page.get_by_role("button", name="Back to graph")
@@ -180,6 +180,53 @@ impl Café {
 
     def test_follow_method_from_file_to_declaration_on_phone(self):
         self.exercise(self.file_view, 320, 550)
+
+
+class StatementUI(BrowserCase):
+    before = {"lib.rs": """pub(crate) fn launch() { run(); }
+
+impl From {
+    fn run() { work(); }
+}
+impl To {}
+"""}
+    source = """pub fn launch() { run(); }
+
+impl From {}
+impl To {
+    fn run() { work(); }
+}
+"""
+    intent = '''step "Expose the entry point." {
+    replace { pub(crate) } => { pub }
+}
+step "Move run." {
+    in impl { From } { move fn run to impl { To } }
+}
+'''
+
+    def statements(self, page):
+        panels = page.locator(".pf-statement")
+        expect(panels).to_have_count(2)
+        expect(panels.locator(".pf-owner")).to_have_text(["fn launch", "fn run"])
+        expect(panels.first.locator(".pf-source")).to_have_text("Lines -1")
+        expect(panels.last.locator(".pf-source")).to_contain_text("Moved")
+        for panel in panels.all():
+            panel.locator("summary").tap()
+            expect(panel.locator(".mf-legend")).to_contain_text("No operation edits")
+            expect(panel.locator(".mf-legend")).not_to_contain_text(re.compile("Added 0|Changed 0|Removed 0"))
+            expect(panel.locator(".mf-legend .same")).to_have_text("Unchanged 1")
+            panel.get_by_role("button", name="Hide graph").tap()
+            expect(panel.locator(".mf-canvas")).to_have_count(0)
+            panel.get_by_role("button", name="Show graph").tap()
+            expect(panel.locator(".mf-canvas svg")).to_be_visible()
+        page.get_by_role("button", name="Collapse all").click()
+        expect(page.locator(".pf-statement[open]")).to_have_count(0)
+        expect(page.locator(".pf-step > header")).to_have_count(2)
+        self.fits(page)
+
+    def test_move_and_visibility_edit_have_the_same_unchanged_graph(self):
+        self.exercise(self.statements, 375, 750)
 
 
 class PlaceUI(BrowserCase):
@@ -220,12 +267,18 @@ step "Change setup." {
         panel = page.locator('[data-intent="1/1"]')
         expect(panel.locator("summary").first).to_contain_text("3 places")
         panel.locator("summary").first.click()
-        links = panel.locator(".pf-place")
-        expect(links).to_have_count(3)
-        expect(links.first).to_contain_text("fn first")
-        expect(links.nth(1)).to_contain_text("fn second")
-        expect(links.last).to_contain_text("impl Third › fn third")
-        links.nth(1).click()
+        expect(page.locator("details.pf-step")).to_have_count(0)
+        expect(panel.locator("details")).to_have_count(0)
+        picker = panel.get_by_role("combobox", name="Affected method")
+        expect(picker.locator("option")).to_have_count(3)
+        expect(panel.locator(".mf-canvas svg")).to_have_count(1)
+        for index, name in [(0, "fn first"), (2, "fn third"), (1, "fn second")]:
+            picker.select_option(str(index))
+            expect(panel.locator(".mc-title")).to_contain_text(name)
+            expect(panel.locator(".source-place")).to_contain_text(name)
+            expect(panel.locator(".mf-canvas svg")).to_have_count(1)
+        link = panel.get_by_role("button", name="Source diff · Place 2")
+        link.click()
         body = page.locator('[data-statement="1/1"]')
         places = body.locator(".source-place")
         expect(places).to_have_count(3)
@@ -245,7 +298,7 @@ step "Change setup." {
         expect(places.first.locator(".line.add mark")).to_have_text("proceed")
         expect(places.first.locator(".line.del mark")).to_have_text("do_it")
         body.get_by_role("button", name="Back to graph").click()
-        expect(links.nth(1)).to_be_in_viewport()
+        expect(link).to_be_in_viewport()
         self.fits(page)
 
         page.get_by_role("combobox", name="Filter diff", exact=True).select_option("1/1")
@@ -309,8 +362,8 @@ fn other() {
         expect(panel.locator(".source-place")).to_contain_text("while let Some(event)")
         expect(panel.locator(".source-place")).not_to_contain_text("completed()")
         expect(panel.locator(".pf-method")).to_have_count(1)
-        method = panel.locator(".pf-method")
-        method.locator("summary").click()
+        expect(panel.locator("details")).to_have_count(0)
+        method = panel.locator(".method-flow")
         expect(method.locator(".mc-title")).to_contain_text("fn process")
         expect(method.locator(".mf-node.loop")).to_have_count(1)
         expect(method.locator(".mf-block.changed")).to_contain_text("L2–3")
@@ -366,7 +419,7 @@ step "Add notes." {
         page.locator(".pf-statement").first.locator("summary").first.click()
         method = page.locator(".pf-method").first
         expect(method.locator(".pf-flow")).to_contain_text("flow unchanged")
-        method.locator("summary").click()
+        method = method.locator(".method-flow")
         expect(method.locator(".mc-title")).to_contain_text("fn collect")
         expect(method.locator(".mc-title")).to_contain_text("lib.rs:1")
         expect(method.locator(".mf-node.entry")).to_have_count(2)
@@ -463,7 +516,6 @@ step "Add notes." {
 
     def follow(self, page):
         page.locator(".pf-statement").first.locator("summary").first.click()
-        page.locator(".pf-method").first.locator("summary").click()
         method = page.locator(".pf-method").first.locator(".method-flow:visible")
         expect(method.locator(".mf-node.entry")).to_have_count(2)
         if os.environ.get("SEMILLA_RUST_ANALYZER"):
@@ -549,7 +601,6 @@ step "Add notes." {
             page.get_by_role("combobox", name="Group by", exact=True).select_option("statements")
             page.locator(".pf-statement > summary").first.click()
             method = page.locator(".pf-method").first
-            method.locator("summary").click()
             canvas = method.locator(".mf-canvas")
             canvas.locator("svg").wait_for()
             method.get_by_role("button", name="Fit whole method").click()

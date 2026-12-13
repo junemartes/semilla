@@ -119,6 +119,11 @@
     return combined;
   }
 
+  function operation(item) {
+    const kind = (item.new || item.old)?.kind;
+    return !!kind && kind !== 'entry' && kind !== 'exit';
+  }
+
   function change(entry) {
     if (!entry.old) return 'Body added';
     if (!entry.new) return 'Body removed';
@@ -231,5 +236,5 @@
     return parts;
   }
 
-  window.flowData = { blocks, callbacks, change, combinedEdges, expand, fragments };
+  window.flowData = { blocks, callbacks, change, combinedEdges, expand, fragments, operation };
 })();

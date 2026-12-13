@@ -605,32 +605,34 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
 /* Each statement spans the full review width, including cross-file edits. */
 .intent-tools label[hidden] { display: none; }
 .pf-toolbar > strong { margin-right: auto; }
-.pf-steps { padding: 6px 12px 12px; }
-.pf-step { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.pf-step + .pf-step { margin-top: 10px; }
-.pf-step > summary, .pf-statement > summary, .pf-files { display: flex; padding: 11px 14px; align-items: center; gap: 10px; }
-.pf-step > summary { background: var(--panel-2); overflow-wrap: anywhere; }
-.pf-step > summary b, .pf-statement > summary b { font-size: 13px; white-space: nowrap; color: var(--accent); }
-.pf-statement > summary { padding-left: 32px; border-top: 1px solid var(--border); }
+.pf-step > header, .pf-statement > summary, .pf-files, .pf-switch {
+  display: flex; padding: 10px 14px; align-items: center; gap: 10px;
+}
+.pf-step > header { background: var(--panel-2); overflow-wrap: anywhere; flex-wrap: wrap; }
+.pf-step > header strong { flex: 1 1 20rem; }
+.pf-step > header h4, .pf-statement > summary b { margin: 0; font-size: 13px; white-space: nowrap; color: var(--accent); }
+.pf-statement > summary { align-items: baseline; border-top: 1px solid var(--border); }
 .pf-statement > summary:hover, .pf-statement[open] > summary { background: color-mix(in srgb, var(--accent) 5%, var(--panel)); }
-.pf-statement > summary code { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.pf-size { margin-left: auto; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.pf-description { min-width: 0; }
+.pf-description code { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pf-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; margin-top: 4px; }
+.pf-meta, .pf-source, .pf-size, .pf-files { font-size: 12px; color: var(--muted); }
+.pf-source { color: var(--fg); font-weight: 500; }
+.pf-owner { font-family: var(--mono); overflow-wrap: anywhere; }
+.pf-size { margin-left: auto; }
 .pf-affected { padding: 0 14px 14px; }
-.pf-files { padding-inline: 0; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.pf-affected .source .line { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.pf-files, .pf-switch { padding-inline: 0; flex-wrap: wrap; }
 .pf-files code, .pf-path { font: 12px var(--mono); overflow-wrap: anywhere; color: var(--muted); }
-.pf-affected .pf-method > summary { flex-wrap: wrap; }
-.pf-affected .pf-line { margin-left: 0; }
-.pf-path { margin-left: auto; }
+.pf-affected .pf-method { box-shadow: none; border: 0; }
+.pf-operations { display: inline-flex; gap: 5px; align-items: baseline; }
+.pf-affected .pf-method > select { width: 100%; margin-top: 10px; font: 13px var(--mono); }
+.pf-switch button, .pf-path { margin-left: auto; }
 @media (max-width: 760px) {
-  .pf-steps, .pf-affected { padding-inline: 5px; }
-  .pf-step > summary, .pf-statement > summary { flex-wrap: wrap; gap: 6px; padding: 9px; }
-  .pf-statement > summary { padding-left: 16px; }
-  .pf-step > summary strong { flex-basis: 100%; }
-  .pf-statement > summary code { flex: 1 1 9rem; }
-  .pf-size { flex-basis: 100%; white-space: normal; }
-  .pf-statement .pf-size { padding-left: 20px; }
+  .pf-affected { padding-inline: 6px; }
+  .pf-step > header, .pf-statement > summary { gap: 6px; padding: 9px; }
+  .pf-step > header strong { flex-basis: 100%; }
   .pf-path { order: 1; flex-basis: 100%; padding-left: 20px; }
-  .pf-statement > summary .pf-stat { display: none; }
 }
 
 /* The relationship map and method diagram share pointer and keyboard controls. */
@@ -899,7 +901,6 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
 .mf-node.compact > rect { fill: transparent; stroke: transparent; }
 .mf-node.compact:is(:hover, :focus, .selected) > rect { stroke: var(--moved); stroke-width: 1.8; }
 .place-intents { overflow-wrap: anywhere; font-size: 13px; margin-block: 4px; }
-.place-intents summary { cursor: pointer; color: var(--accent); padding-block: 6px; }
 .place-intents > div { margin-block: 4px; white-space: pre-wrap; }
 .place-intents b { color: var(--accent); }
 .source-place > .place-path:first-child { margin-top: 8px; }

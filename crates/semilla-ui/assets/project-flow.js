@@ -221,7 +221,7 @@
       for (const entry of entries.flatMap(method => [method.entry, ...(method.callbacks || [])])) {
         for (const node of entry.nodes || []) {
           if (node.status === 'same' || (only && !node.statements.some((id) => only.has(id)))) continue;
-          if (!['entry', 'exit'].includes((node.new || node.old).kind)) totals[node.status]++;
+          if (window.flowData.operation(node)) totals[node.status]++;
         }
       }
       return Object.entries(totals).filter(([, n]) => n).map(([key, n]) =>
@@ -233,11 +233,23 @@
         { added: '+', removed: '−', changed: 'Δ', moved: '↗', same: '·' }[status]),
       h('code', { title: nameOf(entry) }, nameOf(entry)), h('span', { class: 'pf-line' }, 'L' + lineOf(entry))];
     }
-    function sourceLink(revision, id, label = '[' + id + ']') {
+    function sourceLink(revision, id, label = '[' + id + ']', place) {
       return action('pf-link', 'Source diff ' + label + ' ↓', (event) => {
-        window.jumpToDiff(event.currentTarget, body, revision, id, h);
+        window.jumpToDiff(event.currentTarget, body, revision, id, h, place);
       });
     }
+    function mount(slot, method, revision, selected) {
+      const { entry } = method;
+      const project = projects[revision] || {}, methods = graphs[revision] || [];
+      const active = (item) => item.statements.some((id) => selected.has(id));
+      const resolve = window.flowData.callbacks(project, methods);
+      const changes = () => (options.sections || shown).filter(st => st.step === revision &&
+        window.reviewPlaces.members(st).some(item => selected.has(item.number))).flatMap(window.reviewPlaces.lines);
+      window.methodReview(slot, entry, { project, graphs: methods, resolve, changes, show: options.show,
+        ids: selected, step: revision, active, callbacks: method.callbacks,
+        omitted: (side, file, line) => options.omitted?.(revision, side, file, line) }, body, { ...options, filtered: filtered || byStatement, byStatement });
+    }
+
     function methodPanel(method, revision, selected, open, expanded) {
       const { entry, touched, status } = method;
       const only = filtered || byStatement;
@@ -255,43 +267,89 @@
         if (slot.firstChild || !panel.isConnected) return;
         expanded?.add(entry);
         if (!options.structure && available) slot.append(explore({ step: revision, entry }));
-        const project = projects[revision] || {}, methods = graphs[revision] || [];
-        const active = (item) => item.statements.some((id) => selected.has(id));
-        const resolve = window.flowData.callbacks(project, methods);
-        const changes = () => (options.sections || shown).filter(st => st.step === revision &&
-          window.reviewPlaces.members(st).some(item => selected.has(item.number))).flatMap(window.reviewPlaces.lines);
-        window.methodReview(slot, entry, { project, graphs: methods, resolve, changes, show: options.show,
-          ids: selected, step: revision, active, callbacks: method.callbacks,
-          omitted: (side, file, line) => options.omitted?.(revision, side, file, line) }, body, { ...options, filtered: only, byStatement });
+        mount(slot, method, revision, selected);
       };
       return panel;
     }
 
+    function sourceTools(st, files, place) {
+      const jump = sourceLink(st.step, st.number, place ? '· Place ' + place.number : window.reviewPlaces.numbers(st), place?.number);
+      const paths = !st.places && !st.region && [...files].map(file => h('code', {}, file));
+      const links = h('div', { class: 'pf-files' }, jump,
+        declarations.get(st.step)?.has(st.number) && explore({ step: st.step, number: st.number }), paths);
+      if (!place && st.places?.length > 1) {
+        return [links, h('nav', { class: 'pf-places', 'aria-label': 'Source locations for statement ' + st.number },
+          st.places.map(place => action('pf-place', [h('b', {}, 'Place ' + place.number),
+            h('span', {}, window.reviewPlaces.title(place, h)), '↓'], event =>
+            window.jumpToDiff(event.currentTarget, body, st.step, st.number, h, place.number))))];
+      }
+      if (st.new_file || !st.lines.length) return [links];
+      const region = place || st.region;
+      const excerpt = region?.lines.some(line => line.kind === 'code');
+      return [links, options.preview(place || excerpt ? { ...st, places: [region] } : st)];
+    }
+
+    // A statement opens directly onto one graph. Other methods (including
+    // unchanged bodies in a moved file) stay unbuilt until selected.
+    function reader(st, files, methods, selected) {
+      const paired = window.reviewPlaces.pairedMethods(st.places, methods);
+      const choices = paired || methods;
+      const source = h('div', {});
+      const slot = h('div', { class: 'pf-slot' });
+      const flow = h('span', { class: 'pf-flow' });
+      const toggle = action('pf-link', 'Hide graph', () => {
+        slot.hidden = !slot.hidden;
+        toggle.textContent = slot.hidden ? 'Show graph' : 'Hide graph';
+        toggle.setAttribute('aria-expanded', String(!slot.hidden));
+        if (slot.hidden) slot.replaceChildren();
+        else mount(slot, current(), st.step, selected);
+      });
+      toggle.setAttribute('aria-expanded', 'true');
+      const picker = choices.length > 1 && h('select', { 'aria-label': 'Affected method', onchange: draw },
+        choices.map(({ entry }, index) => h('option', { value: index },
+          (index + 1) + '/' + choices.length + ' · ' + nameOf(entry) + ' · ' + pathOf(entry) + ':' + lineOf(entry))));
+      const current = () => choices[picker ? Number(picker.value) : 0];
+      function draw() {
+        const method = current();
+        flow.textContent = window.flowData.change(method.entry);
+        if (paired) source.replaceChildren(...sourceTools(st, files, st.places[Number(picker.value)]));
+        slot.replaceChildren();
+        if (!slot.hidden) mount(slot, method, st.step, selected);
+      }
+      if (!paired) source.append(...sourceTools(st, files));
+      const section = h('section', { class: 'pf-method' }, picker, source,
+        h('div', { class: 'pf-switch' }, flow, toggle), slot);
+      draw();
+      return section;
+    }
+
     function statementPanel({ st, methods, files }) {
-      const selected = new Set(window.reviewPlaces.members(st).map(item => item.number));
+      const members = window.reviewPlaces.members(st);
+      const selected = new Set(members.map(item => item.number));
+      const edits = counts(methods, selected);
+      const owner = !st.members && methods.length === 1 && methods[0].entry;
+      const size = [st.places?.length > 1 && st.places.length + ' places',
+        files.size > 1 && count(files.size, 'file'), methods.length > 1 && count(methods.length, 'method')].filter(Boolean);
+      const short = !st.members && st.summary && st.head.length > 120;
+      const title = h('code', {}, short ? st.summary : st.head || st.summary);
       const summary = h('summary', { title: st.head }, h('span', { class: 'twisty' }),
-        h('b', {}, window.reviewPlaces.numbers(st)), h('code', {}, st.head || st.summary),
-        h('span', { class: 'pf-size' }, st.places?.length > 1 && st.places.length + ' places · ',
-          count(files.size, 'file') + ' · ' + count(methods.length, 'method')),
-        counts(methods, selected));
+        h('b', {}, window.reviewPlaces.numbers(st)), h('span', { class: 'pf-description' },
+          title,
+          h('span', { class: 'pf-meta' },
+            !st.members && h('span', { class: 'pf-source' }, window.reviewPlaces.sourceSummary(st)),
+            owner && h('span', { class: 'pf-owner', title: nameOf(owner) }, (owner.new || owner.old).name.split(' > ').at(-1)),
+            size.length > 0 && h('span', {}, size.join(' · ')),
+            h('span', { class: 'pf-operations' }, edits.length ? ['Operations', ...edits] :
+              methods.length ? 'No operation edits' : 'Source only'))));
       const slot = h('div', { class: 'pf-affected' });
       const panel = h('details', { class: 'pf-statement', dataset: { intent: st.step + '/' + st.number } }, summary, slot);
       panel.ontoggle = () => {
+        if (short) title.textContent = options.show(panel.open ? st.head : st.summary);
         if (!panel.open) { slot.replaceChildren(); return; }
         if (slot.firstChild || !panel.isConnected) return;
-        const paths = !st.places && [...files].map((file) => h('code', {}, file));
-        slot.append(h('div', { class: 'pf-files' }, sourceLink(st.step, st.number, window.reviewPlaces.numbers(st)), st.counts, declarations.get(st.step)?.has(st.number) && explore({ step: st.step, number: st.number }), paths));
-        if (st.members) slot.append(window.reviewPlaces.intents(st, h));
-        if (st.places?.length === 1 && !st.new_file) slot.append(options.preview(st));
-        else if (st.places) {
-          slot.append(h('nav', { class: 'pf-places', 'aria-label': 'Source locations for statement ' + st.number },
-            st.places.map(place => action('pf-place', [h('b', {}, 'Place ' + place.number),
-              h('span', {}, window.reviewPlaces.title(place, h)), '↓'], event =>
-              window.jumpToDiff(event.currentTarget, body, st.step, st.number, h, place.number)))));
-        }
-        for (const method of methods) {
-          slot.append(methodPanel(method, st.step, selected, methods.length === 1 && !method.callbacks.length && !method.entry.body));
-        }
+        if (st.members) slot.append(window.reviewPlaces.intents(st, h, true));
+        if (methods.length) slot.append(reader(st, files, methods, selected));
+        else slot.append(...sourceTools(st, files));
       };
       return panel;
     }
@@ -301,7 +359,7 @@
       const contents = h('div', { class: 'pf-steps' });
       const status = h('strong', { role: 'status' });
       const collapse = action('pf-link', 'Collapse all', () => {
-        contents.querySelectorAll('details[open]').forEach((panel) => { panel.open = false; });
+        contents.querySelectorAll('.pf-statement[open]').forEach((panel) => { panel.open = false; });
       });
       host.append(h('section', { class: 'project-flow' },
         h('div', { class: 'pf-toolbar' }, status, search,
@@ -320,15 +378,12 @@
           if (!items.length) continue;
           const files = new Set(items.flatMap((item) => [...item.files]));
           const methods = new Set(items.flatMap((item) => item.methods.map((method) => method.entry)));
-          const size = [count(items.reduce((n, item) => n + window.reviewPlaces.members(item.st).length, 0), 'statement'), count(files.size, 'file'), count(methods.size, 'method')];
-          const summary = h('summary', {}, h('span', { class: 'twisty' }), h('b', {}, title),
+          const size = [count(items.reduce((n, item) => n + window.reviewPlaces.members(item.st).length, 0), 'statement'),
+            files.size && count(files.size, 'file'), methods.size && count(methods.size, 'method')].filter(Boolean);
+          const heading = h('header', {}, h('h4', {}, title),
             h('strong', {}, first.step_text), h('span', { class: 'pf-size' }, size.join(' · ')),
-            action('pf-link', 'Graph this step', (event) => {
-              event.preventDefault();
-              options.navigate('steps', { statement: first });
-            }));
-          const open = !!query || groups.length <= 4 || !panels.length;
-          panels.push(h('details', { class: 'pf-step', open }, summary, items.map(statementPanel)));
+            action('pf-link', 'Graph this step', () => options.navigate('steps', { statement: first })));
+          panels.push(h('section', { class: 'pf-step' }, heading, items.map(statementPanel)));
         }
         status.textContent = count(panels.length, 'intent step');
         contents.replaceChildren(...panels);

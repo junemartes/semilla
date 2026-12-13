@@ -36,10 +36,40 @@ check.equal(find(host, 'pf-step').length, 2);
 const panels = find(host, 'pf-statement');
 check.deepEqual(panels.map(panel => panel.dataset.intent), ['1/1', '1/2', '2/1']);
 check.equal(find(host, 'pf-method').length, 0);
+check.ok(find(host, 'pf-step').every(step => step.tag === 'section'));
+const visits = [], review = window.methodReview;
+window.methodReview = (_, entry) => visits.push(entry.new.file);
 panels.forEach(panel => { panel.open = true; panel.ontoggle(); });
-check.deepEqual(panels.map(panel => find(panel, 'pf-path').map(path => path.children[0])),
-  [['a.rs', 'b.rs'], [], ['c.rs']]);
+check.deepEqual(visits, ['a.rs', 'c.rs']);
+check.equal(find(panels[0], 'pf-method')[0].tag, 'section');
+const picker = find(panels[0], 'pf-method')[0].children[0];
+picker.value = '1';
+picker.onchange();
+check.deepEqual(visits, ['a.rs', 'c.rs', 'b.rs']);
+window.methodReview = review;
 check.equal(find(panels[1], 'pf-files')[0].children.at(-1).children[0], 'notes.md');
+
+// A move needs evidence in this statement, even inside a moved file.
+const summary = (head, counts, lines = []) => reviewPlaces.sourceSummary({ head, counts, lines });
+check.equal(summary('file "a.rs" => "b.rs" {', 'no own lines'), 'File moved');
+check.equal(summary('rewrite { pub(crate) } => { pub }', 'changed -3 +3'), 'Lines -3 +3');
+check.equal(summary('move fn run', 'moved 22'), 'Moved 22 lines');
+check.equal(summary('add fn run', 'new 1, moved 4'), 'Added 1 line · Moved 4 lines');
+check.equal(summary('move { x }', 'see [2]'), 'Moved · See [2]');
+check.equal(summary('copy fn run', 'copied 2'), 'Copied 2 lines');
+check.equal(summary('add fn run', 'new 1', [{ kind: 'place', text: 'moved a.rs -> b.rs' }]), 'Moved · Added 1 line');
+check.equal(summary('add fn run', 'changed -0 +1'), 'Lines +1');
+check.equal(flowData.operation({ new: { kind: 'exit' } }), false);
+check.equal(flowData.operation({ old: { kind: 'statement' } }), true);
+
+// A single source selector is safe only when each location identifies
+// exactly one method on both sides, regardless of graph ordering.
+const affected = [method('a.rs'), method('b.rs')].map(entry => ({ entry: { ...entry,
+  old: { ...entry.new, item: 1 }, new: { ...entry.new, item: 2 } } }));
+const spot = (file, old = file) => ({ sites: [{ file, old: false, method: 2 }, { file: old, old: true, method: 1 }] });
+check.deepEqual(reviewPlaces.pairedMethods([spot('b.rs'), spot('a.rs')], affected), [...affected].reverse());
+check.equal(reviewPlaces.pairedMethods([spot('a.rs'), spot('a.rs')], affected), undefined);
+check.equal(reviewPlaces.pairedMethods([spot('a.rs', 'b.rs'), spot('b.rs')], affected), undefined);
 
 // Supply font metrics for graph sizing without a browser.
 global.getComputedStyle = () => ({ getPropertyValue: () => 'monospace' });
