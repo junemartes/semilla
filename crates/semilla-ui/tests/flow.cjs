@@ -209,3 +209,42 @@ check.equal(flowChange(nodes, [...edits, edge(0, 3, null, 'return')]), 'Control 
   check.equal(header.sites[0].last, 1);
   check.equal(reviewPlaces.group({ lines: [header, code(1)] }).places, undefined);
 }
+
+// Only straight runs share a frame. A branch, a join, and the next scope
+// retain their own endpoints and never change the underlying routes.
+{
+  const points = [2, 3, 4, 5, 6, 14].map((line, id) => ({
+    id, line, last: line, kind: 'statement', callbacks: [], status: 'same', width: 220, height: 51
+  }));
+  const edges = [0, 1, 2, 3, 4].map(i => edge(i, i + 1, '', ''));
+  points[3].enclosing = { parent: 2, part: 'then' };
+  const path = flowData.blocks(points, edges);
+  check.deepEqual(path.layout.map(p => p.id), [0, 2, 3, 4, 5]);
+  check.deepEqual(path.groups.get(0).map(p => p.id), [0, 1]);
+  check.equal(flowData.blocks(points, edges.concat(edge(5, 1, '', ''))).layout.length, 6);
+  check.equal(flowData.blocks(points, edges.concat(edge(0, 5, 'true', 'true'))).layout.length, 6);
+}
+
+{
+  const file = 'lib.rs';
+  const site = (old, n) => ({ old, file, first: n, last: n });
+  const place = n => ({ kind: 'place', sites: [site(true, n), site(false, n)] });
+  const item = name => ({ file, id: 1, name: 'fn run', line: 1, end: 9,
+    function: { first: 1, text: ['fn run() {', name, name, 'mid();', 'next();', '', '', name, '}'].join('\n') } });
+  const project = { items: [{ old: item('old();'), new: item('new();') }] };
+  const code = (side, line, changed) => ({ kind: 'code', side, file, line, text: side + '();', changed });
+  const checked = { ...statement(1, 1), lines: [place(2), code('old', 2, [[0, 3]]), code('new', 2, [[0, 3]]),
+    place(3), { kind: 'same' }] };
+  const folded = reviewPlaces.group(checked, project);
+  check.equal(folded.places.length, 1);
+  check.deepEqual(folded.places[0].lines.map(row => [row.side, row.line]), [['old', 2], ['new', 2], ['old', 3], ['new', 3]]);
+  const row = (n, line, edits) => reviewPlaces.group({ ...statement(1, n), lines: [place(line),
+    code('old', line, edits), code('new', line, edits)] }, project);
+  const a = row(1, 2, [[0, 1]]), b = row(2, 2, [[2, 3]]);
+  const together = reviewPlaces.sections([a, b]);
+  check.deepEqual(together[0].lines.map(line => line.changed), [[[0, 1], [2, 3]], [[0, 1], [2, 3]]]);
+  check.deepEqual(a.lines[1].changed, [[0, 1]]);
+  check.equal(reviewPlaces.sections([a, { ...b, intent_step: 2 }]).length, 2);
+  check.equal(reviewPlaces.sections([a, { ...b, step: 2 }]).length, 2);
+  check.equal(reviewPlaces.sections([a, row(2, 8, [[2, 3]])]).length, 2);
+}

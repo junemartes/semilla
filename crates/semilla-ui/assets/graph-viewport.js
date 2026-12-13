@@ -139,7 +139,7 @@ window.graphViewport = function (canvas, root, layout, resize, arrange, minimum 
 
 // Keep the diagram and its current zoom intact while reading the source.
 window.jumpToDiff = function (origin, body, revision, number, h, place) {
-  const target = body.querySelector('[data-statement="' + revision + '/' + number + '"]');
+  const target = body.querySelector('[data-members~="' + revision + '/' + number + '"]');
   if (!target) return;
   origin.closest('.gf-full')?.querySelector('.gf-toggle').click();
   body.querySelector('.pf-return')?.remove();

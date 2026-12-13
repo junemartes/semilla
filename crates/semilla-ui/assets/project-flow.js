@@ -37,17 +37,26 @@
     for (const st of shown) {
       const key = st.step + '/' + (st.intent_step || 0);
       if (!groups.has(key)) groups.set(key, { first: st, rows: [] });
-      const row = { st, files: paths(projects[st.step], st), methods: [] };
+      const members = window.reviewPlaces.members(st);
+      const files = new Set(members.flatMap(item => [...paths(projects[st.step], item)]));
+      const row = { st, files, methods: [] };
       groups.get(key).rows.push(row);
       if (!statements.has(st.step)) statements.set(st.step, new Map());
-      statements.get(st.step).set(st.number, row);
+      members.forEach(item => statements.get(st.step).set(item.number, row));
     }
     for (const [step, rows] of statements) {
-      function attach(entry) {
-        for (const id of entry.statements || []) {
+      const resolve = window.flowData.callbacks(projects[step] || {}, graphs[step] || []);
+      function attach(target) {
+        const entry = resolve.root(target);
+        for (const id of target.statements || []) {
           const row = rows.get(id);
           if (!row) continue;
-          row.methods.push({ entry, status: statusOf(entry), touched: true });
+          let method = row.methods.find(method => method.entry === entry);
+          if (!method) {
+            method = { entry, status: statusOf(entry), touched: true, callbacks: [] };
+            row.methods.push(method);
+          }
+          if (target !== entry && !method.callbacks.includes(target)) method.callbacks.push(target);
           if (entry.old) row.files.add(entry.old.file);
           if (entry.new) row.files.add(entry.new.file);
         }
@@ -108,7 +117,7 @@
     const declarations = new Map(steps.map((s) => [s, new Set((projects[s]?.items || []).flatMap((i) => i.statements || []))]));
     const explore = (focus) => available && action('pf-link pf-structure', 'Explore structure ↗', () => options.openStructure(focus));
     if (options.group === 'steps') {
-      return window.stepMap(host, body, byStep(projects, graphs, shown), { ...options, action, methodPanel, nameOf });
+      return window.stepMap(host, body, byStep(projects, graphs, options.sections || shown), { ...options, action, methodPanel, nameOf });
     }
     if (options.structure || options.group === 'project') {
       const select = h('select', { 'aria-label': 'Project revision' }, steps.map((step) =>
@@ -132,7 +141,7 @@
       return;
     }
     if (byStatement) {
-      statementView(byStep(projects, graphs, shown));
+      statementView(byStep(projects, graphs, options.sections || shown));
       return;
     }
     const search = h('input', { type: 'search', placeholder: 'Find a file or method…', 'aria-label': 'Search project' });
@@ -209,7 +218,7 @@
     // method or inspecting any of the deferred bodies.
     function counts(entries, only) {
       const totals = { added: 0, removed: 0, changed: 0 };
-      for (const { entry } of entries) {
+      for (const entry of entries.flatMap(method => [method.entry, ...(method.callbacks || [])])) {
         for (const node of entry.nodes || []) {
           if (node.status === 'same' || (only && !node.statements.some((id) => only.has(id)))) continue;
           if (!['entry', 'exit'].includes((node.new || node.old).kind)) totals[node.status]++;
@@ -224,8 +233,8 @@
         { added: '+', removed: '−', changed: 'Δ', moved: '↗', same: '·' }[status]),
       h('code', { title: nameOf(entry) }, nameOf(entry)), h('span', { class: 'pf-line' }, 'L' + lineOf(entry))];
     }
-    function sourceLink(revision, id) {
-      return action('pf-link', 'Source diff [' + id + '] ↓', (event) => {
+    function sourceLink(revision, id, label = '[' + id + ']') {
+      return action('pf-link', 'Source diff ' + label + ' ↓', (event) => {
         window.jumpToDiff(event.currentTarget, body, revision, id, h);
       });
     }
@@ -236,6 +245,7 @@
       const header = h('summary', { title: path }, methodTitle(method),
         byStatement && h('span', { class: 'pf-path' }, path),
         h('span', { class: 'pf-flow' }, window.flowData.change(entry)),
+        method.callbacks?.length ? h('span', { class: 'pf-nested' }, count(method.callbacks.length, 'callback')) : null,
         counts([method], only ? selected : null),
         h('span', { class: 'pf-status' }, only && !touched && !entry.body ? 'Other step' : labels[status]));
       const slot = h('div', { class: 'pf-slot' });
@@ -248,18 +258,20 @@
         const project = projects[revision] || {}, methods = graphs[revision] || [];
         const active = (item) => item.statements.some((id) => selected.has(id));
         const resolve = window.flowData.callbacks(project, methods);
-        const changes = () => shown.filter(st => st.step === revision && selected.has(st.number)).flatMap(st => st.lines);
+        const changes = () => (options.sections || shown).filter(st => st.step === revision &&
+          window.reviewPlaces.members(st).some(item => selected.has(item.number))).flatMap(window.reviewPlaces.lines);
         window.methodReview(slot, entry, { project, graphs: methods, resolve, changes, show: options.show,
-          ids: selected, step: revision, active }, body, { ...options, filtered: only, byStatement });
+          ids: selected, step: revision, active, callbacks: method.callbacks,
+          omitted: (side, file, line) => options.omitted?.(revision, side, file, line) }, body, { ...options, filtered: only, byStatement });
       };
       return panel;
     }
 
     function statementPanel({ st, methods, files }) {
-      const selected = new Set([st.number]);
+      const selected = new Set(window.reviewPlaces.members(st).map(item => item.number));
       const summary = h('summary', { title: st.head }, h('span', { class: 'twisty' }),
-        h('b', {}, '[' + st.number + ']'), h('code', {}, st.head || st.summary),
-        h('span', { class: 'pf-size' }, st.places && st.places.length + ' places · ',
+        h('b', {}, window.reviewPlaces.numbers(st)), h('code', {}, st.head || st.summary),
+        h('span', { class: 'pf-size' }, st.places?.length > 1 && st.places.length + ' places · ',
           count(files.size, 'file') + ' · ' + count(methods.length, 'method')),
         counts(methods, selected));
       const slot = h('div', { class: 'pf-affected' });
@@ -268,15 +280,17 @@
         if (!panel.open) { slot.replaceChildren(); return; }
         if (slot.firstChild || !panel.isConnected) return;
         const paths = !st.places && [...files].map((file) => h('code', {}, file));
-        slot.append(h('div', { class: 'pf-files' }, sourceLink(st.step, st.number), st.counts, declarations.get(st.step)?.has(st.number) && explore({ step: st.step, number: st.number }), paths));
-        if (st.places) {
+        slot.append(h('div', { class: 'pf-files' }, sourceLink(st.step, st.number, window.reviewPlaces.numbers(st)), st.counts, declarations.get(st.step)?.has(st.number) && explore({ step: st.step, number: st.number }), paths));
+        if (st.members) slot.append(window.reviewPlaces.intents(st, h));
+        if (st.places?.length === 1 && !st.new_file) slot.append(options.preview(st));
+        else if (st.places) {
           slot.append(h('nav', { class: 'pf-places', 'aria-label': 'Source locations for statement ' + st.number },
             st.places.map(place => action('pf-place', [h('b', {}, 'Place ' + place.number),
               h('span', {}, window.reviewPlaces.title(place, h)), '↓'], event =>
               window.jumpToDiff(event.currentTarget, body, st.step, st.number, h, place.number)))));
         }
         for (const method of methods) {
-          slot.append(methodPanel(method, st.step, selected, methods.length === 1 && !method.entry.body));
+          slot.append(methodPanel(method, st.step, selected, methods.length === 1 && !method.callbacks.length && !method.entry.body));
         }
       };
       return panel;
@@ -300,12 +314,13 @@
         for (const { first, rows } of groups) {
           const title = (options.standalone ? '' : 'Step ' + first.step + ' · ') + 'Intent step ' + (first.intent_step || 1);
           const items = !query || matches(title) || matches(first.step_text) ? rows : rows.filter(({ st, files, methods }) =>
-            matches('[' + st.number + '] ' + st.head) || matches(st.summary) || [...files].some(matches) ||
+            window.reviewPlaces.members(st).some(item => matches('[' + item.number + '] ' + item.head) || matches(item.summary)) ||
+            [...files].some(matches) ||
             methods.some(({ entry }) => matches(nameOf(entry))));
           if (!items.length) continue;
           const files = new Set(items.flatMap((item) => [...item.files]));
           const methods = new Set(items.flatMap((item) => item.methods.map((method) => method.entry)));
-          const size = [count(items.length, 'statement'), count(files.size, 'file'), count(methods.size, 'method')];
+          const size = [count(items.reduce((n, item) => n + window.reviewPlaces.members(item.st).length, 0), 'statement'), count(files.size, 'file'), count(methods.size, 'method')];
           const summary = h('summary', {}, h('span', { class: 'twisty' }), h('b', {}, title),
             h('strong', {}, first.step_text), h('span', { class: 'pf-size' }, size.join(' · ')),
             action('pf-link', 'Graph this step', (event) => {

@@ -266,6 +266,76 @@ step "Change setup." {
         self.exercise(self.places, 320, 600)
 
 
+class NearbyUI(BrowserCase):
+    original = """fn process() {
+    let calls = before();
+    let mut walk = events();
+    while let Some(event) = walk.next() {
+        calls.walk(event, || walk.skip());
+    }
+    finish();
+    flush();
+    keep();
+    more();
+    still_more();
+    done();
+}
+
+fn other() {
+    separate();
+}
+"""
+    before = {"lib.rs": original}
+    source = (original.replace("before()", "prepare()").replace("events()", "preorder()")
+              .replace("skip()", "skip_subtree()").replace("done()", "completed()")
+              .replace("separate()", "unrelated()"))
+    intent = '''step "Prepare and walk." {
+    replace { before() } => { prepare() }
+    replace { events() } => { preorder() }
+    replace { walk.skip() } => { walk.skip_subtree() }
+    replace { done() } => { completed() }
+    replace { separate() } => { unrelated() }
+}
+'''
+
+    def nearby(self, page):
+        panels = page.locator(".pf-statement")
+        expect(panels).to_have_count(3)
+        panel = panels.first
+        expect(panel.locator("summary").first).to_contain_text("[1] [2] [3]")
+        panel.locator("summary").first.click()
+        expect(panel.locator(".source-place")).to_have_count(1)
+        expect(panel.locator(".source-place .line.add mark")).to_have_text(["prepare", "preorder", "skip_subtree"])
+        expect(panel.locator(".source-place")).to_contain_text("while let Some(event)")
+        expect(panel.locator(".source-place")).not_to_contain_text("completed()")
+        expect(panel.locator(".pf-method")).to_have_count(1)
+        method = panel.locator(".pf-method")
+        method.locator("summary").click()
+        expect(method.locator(".mc-title")).to_contain_text("fn process")
+        expect(method.locator(".mf-node.loop")).to_have_count(1)
+        expect(method.locator(".mf-block.changed")).to_contain_text("L2–3")
+        method.get_by_role("button", name="After", exact=True).click()
+        context = method.locator(".mc-nearby")
+        expect(context).to_contain_text("while let Some(event)")
+        expect(context.locator(".target")).to_contain_text("calls.walk(event, || walk.skip_subtree());")
+        method.locator(".mf-node.compact").filter(has_text="preorder").click()
+        expect(context.locator(".target")).to_contain_text("preorder()")
+        method.get_by_role("button", name="Before", exact=True).click()
+        expect(context).to_contain_text("walk.skip()")
+        expect(context).not_to_contain_text("skip_subtree")
+        method.locator(".mf-node.compact").filter(has_text="events").click()
+        method.get_by_role("button", name="Statement [2]").click()
+        expect(page.locator("details.statement").first.locator(".source-place")).to_be_in_viewport()
+        page.get_by_role("button", name="Back to graph").click()
+        expect(method.locator(".mf-detail")).to_be_in_viewport()
+        page.get_by_role("searchbox", name="Search statements").fill("[3]")
+        expect(page.locator(".pf-statement")).to_have_count(1)
+        self.fits(page)
+
+    def test_group_by_source_and_follow_a_callback_in_its_method(self):
+        self.exercise(self.nearby, 375, 700)
+
+
 class GraphUI(BrowserCase):
     original = """fn collect() {
     xs.iter().enumerate().filter_map(|(id, él)| {
@@ -339,7 +409,8 @@ step "Add notes." {
         page.keyboard.press("Escape")
         expect(page.locator(".gf-full")).to_have_count(0)
         expect(page.locator("details.statement")).to_have_count(2)
-        expect(page.locator(".rm-flows .pf-method")).to_have_count(3)
+        expect(page.locator(".rm-flows .pf-method")).to_have_count(2)
+        expect(page.locator(".rm-flows .pf-nested")).to_have_text("1 callback")
         expect(page.locator(".rm-flows .pf-flow").last).to_have_text("Control flow changed")
         expect(page.locator(".rm-map")).to_contain_text("other.rs")
         find = page.get_by_role("searchbox", name="Search graph")

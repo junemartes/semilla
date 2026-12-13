@@ -58,8 +58,15 @@
         if (previous.classList.contains('mf-full') !== expanded) previous.querySelector('.mf-expand').click();
         if (!expanded) previous.querySelector('.mc-head').scrollIntoView({ block: 'center' });
       }
-      const graph = target.body ? window.contextGraph(target) : target;
-      const current = window.methodFlow(host, { ...choice, graph, side, line,
+      const opened = new Set();
+      const root = choice.resolve.root(target, opened);
+      if (!previous) choice.callbacks?.forEach(callback => {
+        choice.resolve.root(callback, opened);
+        // The entire expression of a one-point callback is in the call.
+        if (callback.nodes?.length === 3 && callback.nodes[2].status !== 'changed') opened.delete(callback);
+      });
+      const graph = root.body ? window.contextGraph(root) : root;
+      const current = window.methodFlow(host, { ...choice, graph, opened, side, line,
         back: previous && back, visit: (next, revision, at) => visit(next, current, revision, at)
       }, body, options);
       if (full) current.querySelector('.mf-expand').click();
@@ -73,6 +80,14 @@
     const button = (text, onclick, title, cls) => h('button', { type: 'button', class: cls, onclick, title }, text);
     const name = h('strong', {}), file = h('span', {}), summary = h('span', {});
     const pane = h('div', { class: 'mc-pane', hidden: true });
+    const caption = h('button', { type: 'button', class: 'mc-caption' });
+    const excerpt = h('div', { class: 'mc-excerpt' });
+    const nearby = h('div', { class: 'mc-nearby' }, caption, excerpt);
+    caption.onclick = () => {
+      excerpt.hidden = !excerpt.hidden;
+      caption.setAttribute('aria-expanded', String(!excerpt.hidden));
+    };
+    caption.setAttribute('aria-expanded', 'true');
     const pages = ['Flow', 'Source', 'Links'];
     if (document.body.hasAttribute('data-symbols')) pages.push('Symbols');
     const tabs = pages.map(label => button(label, () => open(label)));
@@ -80,7 +95,7 @@
     const heading = h('div', { class: 'mc-head' },
       h('div', { class: 'mc-title' }, name, file),
       h('div', { class: 'mc-tabs' }, back && button('← Back', back, 'Return to previous function'), tabs, walk, summary));
-    let side, site, page = 'Flow';
+    let side, site, point, mode, page = 'Flow';
 
     function list(title, entries) {
       const group = h('div', { class: 'mc-list' }, h('strong', {}, title + ' · ' + entries.length));
@@ -115,12 +130,12 @@
       pane.scrollTop = 0;
     }
 
-    function listing(index, record, at) {
+    function listing(index, record, at, compact = false) {
       const { fn } = record;
       const encoder = new TextEncoder(), decoder = new TextDecoder();
       const changes = choice.changes().filter(row => row.file === site.file && row.side === side && row.kind === 'code');
       const edits = new Map(changes.map(row => [row.line, row]));
-      const code = h('pre', { class: 'mc-source' });
+      const code = h('pre', { class: compact ? 'mc-lines' : 'mc-source' });
       const calls = new Map();
       for (const call of fn.calls || []) {
         if (!calls.has(call.line)) calls.set(call.line, []);
@@ -133,6 +148,15 @@
       lines.forEach((text, i) => {
         const line = fn.first + i, edit = edits.get(line);
         const bytes = encoder.encode(text);
+        if (compact && Math.abs(line - at) > 2) {
+          offset += bytes.length + 1;
+          return;
+        }
+        if (compact && !edit && choice.omitted?.(side, site.file, line)) {
+          code.append(h('div', { class: 'note' }, '    …'));
+          offset += bytes.length + 1;
+          return;
+        }
         const skip = i ? Math.min(margin, Math.max(0, text.search(/\S/))) : 0;
         const origin = edit ? encoder.encode(edit.text.slice(0, Math.max(0, edit.text.indexOf(text)))).length : 0;
         const ranges = edit?.changed?.map(([lo, hi]) => [lo - origin, hi - origin]) || [];
@@ -166,6 +190,12 @@
         code.append(row);
         offset += bytes.length + 1;
       });
+      if (compact) {
+        excerpt.replaceChildren(code);
+        const row = rows.get(at);
+        if (row) excerpt.scrollTop = row.offsetTop - (excerpt.clientHeight - row.offsetHeight) / 2;
+        return;
+      }
       pane.replaceChildren(h('div', { class: 'mc-path' }, site.file + ' · ' + (side === 'old' ? 'Before' : 'After')), code);
       const focus = rows.get(at) || rows.get(edits.keys().next().value) || rows.get(site.line);
       if (focus) pane.scrollTop = focus.offsetTop - pane.clientHeight / 3;
@@ -179,9 +209,19 @@
       walk.hidden = !flow;
       summary.hidden = !flow;
       tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', pages[i] === label));
-      if (flow) return;
+      nearby.hidden = !flow;
+      if (!flow) excerpt.replaceChildren();
       const index = connections(project, graphs, side);
       const record = index.bodies.get(key(site));
+      if (flow) {
+        const line = point?.[side]?.line || site.line;
+        nearby.hidden = !record;
+        if (record) {
+          caption.textContent = (side === 'old' ? 'Before' : 'After') + ' · L' + line + ' · Nearby source';
+          listing(index, record, line, true);
+        }
+        return;
+      }
       if (!record) {
         pane.textContent = 'Function source unavailable for this review.';
         return;
@@ -191,20 +231,33 @@
           row.line >= record.item.line && row.line <= record.item.end);
         window.symbolBrowser(pane, h, side, site, at || edit?.line || choice.line || site.line, index, visit);
       } else if (label === 'Links') links(index, record, only);
-      else listing(index, record, at);
+      else listing(index, record, at || point?.[side]?.line);
     }
 
-    function update(mode, data) {
-      side = mode === 'old' || !graph.new ? 'old' : 'new';
+    function select(node) {
+      point = node;
+      side = mode === 'old' || !graph.new || (mode === 'diff' && node && !node.new) ? 'old' : 'new';
       site = graph[side];
       name.textContent = choice.show(site.name);
       file.textContent = choice.show(site.file.split('/').at(-1)) + ':' + site.line;
       file.title = choice.show(site.file);
+      open(page);
+    }
+    function update(revision, data) {
+      mode = revision;
+      const visible = data.nodes.filter(n => mode === 'diff' || n[mode]);
+      const candidates = visible.filter(n => !['entry', 'exit'].includes((n.new || n.old).kind));
+      const edits = candidates.filter(n => n.status !== 'same' && choice.active(n));
+      const call = edits.find(n => (n.callbacks || choice.resolve(data, n, mode))
+        .some(c => choice.opened.has(c.entry) || choice.callbacks?.includes(c.entry)));
+      const line = n => (mode === 'old' ? n.old : n.new || n.old).line;
+      const first = (edits.length ? edits : candidates).sort((a, b) => line(a) - line(b))[0];
+      select(visible.includes(point) ? point : call || first);
       const count = data.nodes.filter(n => (mode === 'diff' || n[mode]) &&
         ['branch', 'loop'].includes((n[side] || n.old || n.new).kind)).length;
       summary.textContent = count + (count === 1 ? ' decision' : ' decisions');
-      open(page);
+      return data.nodes.indexOf(point);
     }
-    return { heading, pane, update, source: line => open('Source', line) };
+    return { heading, pane, nearby, update, select, source: line => open('Source', line) };
   };
 })();

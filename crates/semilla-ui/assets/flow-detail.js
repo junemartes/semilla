@@ -33,6 +33,26 @@
       }
       return result;
     }
+    // Only checked bodies are indexed here. Do not construct unchanged graphs
+    // to find their callbacks. A moved closure can have two distinct owners.
+    const parents = new Map();
+    for (const graph of graphs) {
+      for (const node of graph.nodes || []) {
+        for (const { entry } of resolve(graph, node, 'diff')) {
+          if (!parents.has(entry)) parents.set(entry, graph);
+          else if (parents.get(entry) !== graph) parents.set(entry, null);
+        }
+      }
+    }
+    resolve.root = (entry, path) => {
+      const seen = new Set();
+      while (parents.get(entry) && !seen.has(entry)) {
+        seen.add(entry);
+        path?.add(entry);
+        entry = parents.get(entry);
+      }
+      return entry;
+    };
     indexes.set(project, resolve);
     return resolve;
   }
@@ -140,6 +160,55 @@
     return { ...base, nodes, edges };
   }
 
+  // Only contract consecutive fallthrough points for layout. Keep every
+  // original point and edge for selection, source links and route traversal.
+  function blocks(nodes, edges) {
+    const byId = new Map(nodes.map(node => [node.id, node]));
+    const owners = new Set(nodes.map(n => n.enclosing?.parent));
+    const incoming = new Map(), outgoing = new Map();
+    for (const edge of edges) {
+      incoming.set(edge.to, (incoming.get(edge.to) || 0) + 1);
+      outgoing.set(edge.from, (outgoing.get(edge.from) || 0) + 1);
+    }
+    const simple = n => n.kind === 'statement' && !n.callbacks.length && !owners.has(n.id);
+    const next = new Map(), tails = new Set();
+    for (const edge of edges) {
+      if (edge.old || edge.new || outgoing.get(edge.from) !== 1 || incoming.get(edge.to) !== 1) continue;
+      const a = byId.get(edge.from), b = byId.get(edge.to);
+      if (!simple(a) || !simple(b) || a.status !== b.status || a.line > b.line || b.line > a.last + 3) continue;
+      if (a.enclosing?.parent !== b.enclosing?.parent || a.enclosing?.part !== b.enclosing?.part) continue;
+      next.set(a.id, b);
+      tails.add(b.id);
+    }
+    const groups = new Map(), head = new Map(), layout = [];
+    function append(node) {
+      let run = [];
+      while (node && !head.has(node.id)) {
+        if (!run.length || run.length === 6) {
+          run = [];
+          groups.set(node.id, run);
+        }
+        run.push(node);
+        head.set(node.id, run[0].id);
+        node = next.get(node.id);
+      }
+    }
+    nodes.filter(n => !tails.has(n.id)).forEach(append);
+    // A cycle without an external predecessor must retain its closing edge.
+    for (const node of nodes) {
+      if (!head.has(node.id)) {
+        head.set(node.id, node.id);
+        groups.set(node.id, [node]);
+      }
+    }
+    for (const run of groups.values()) {
+      if (run.length === 1) layout.push(run[0]);
+      else layout.push({ ...run[0], width: Math.max(...run.map(n => n.width)) + 8,
+        height: 28 + run.reduce((sum, n) => sum + n.height - 18, 0) });
+    }
+    return { layout, groups, head };
+  }
+
   // Rust supplies UTF-8 byte ranges. Combine adjacent marked tokens, keeping
   // whitespace between them, before splitting text into display lines.
   function fragments(label, show) {
@@ -162,5 +231,5 @@
     return parts;
   }
 
-  window.flowData = { callbacks, change, combinedEdges, expand, fragments };
+  window.flowData = { blocks, callbacks, change, combinedEdges, expand, fragments };
 })();

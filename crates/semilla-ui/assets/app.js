@@ -444,11 +444,14 @@
           }
         }
       }
-      body.replaceChildren(statementDiff(shown, notes, state.intentMode === 'notes', hidden));
+      const sections = window.reviewPlaces.sections(shown);
+      body.replaceChildren(statementDiff(sections, notes, state.intentMode === 'notes', hidden));
       graph.replaceChildren();
       group.hidden = state.intentMode !== 'graph';
       if (state.intentMode === 'graph') {
         dispose = window.projectFlow(graph, projects || {}, graphs || {}, shown, body, {
+          sections, preview: st => statementSource(st, hidden),
+          omitted: (step, side, file, line) => hidden.has(sourceLine(step, side === 'old', file, line)),
           h, show, filtered: !!state.intentStep, standalone: state.intentFile, byStatement: ['statements', 'steps'].includes(state.intentGroup),
           structure: state.intentGroup === 'structure', group: state.intentGroup, navigate, openStructure: (target) => navigate('structure', target), focus
         });
@@ -473,6 +476,20 @@
     return step + '/' + old + '/' + line + '/' + file;
   }
 
+  function statementSource(st, hidden) {
+    const omitted = (old, file, n) => hidden.has(sourceLine(st.step, old, file, n));
+    const visible = rows => rows.map((line) =>
+      line.side === 'both' && omitted(!!line.contextOld, line.file, line.line) ? { kind: 'gap', print: '…' } : line
+    ).filter((line, i, rows) => !i || line.kind !== 'gap' || rows[i - 1].kind !== 'gap');
+    const render = line => h('div', {
+      class: 'line' + (line.kind !== 'code' ? ' note' : line.side === 'new' ? ' add' : line.side === 'old' ? ' del' : ''),
+      title: line.line ? (line.side === 'old' ? 'old ' : 'new ') + line.file + ':' + line.line : line.target ? 'see [' + line.target + ']' : '',
+    }, line.kind === 'code' ? window.flowCode.source(line, h) : line.print);
+    return st.places ? h('div', { class: 'source places' }, visible(st.intro).map(render),
+      st.places.map(place => window.reviewPlaces.card(place, st.places.length, visible(place.lines), omitted, h, render)))
+      : st.lines.length ? h('pre', { class: 'source' }, visible(st.lines).map(render)) : null;
+  }
+
   function statementDiff(list, notes, showControl, hidden) {
     const section = document.createDocumentFragment();
     let step = null;
@@ -489,14 +506,6 @@
         intent = st.intent_step;
         section.appendChild(h('h4', { class: 'intent-title' }, 'Intent step ' + intent, st.step_text ? ' · ' + st.step_text : ''));
       }
-      const omitted = (old, file, n) => hidden.has(sourceLine(st.step, old, file, n));
-      const visible = rows => rows.map((line) =>
-        line.side === 'both' && omitted(false, line.file, line.line) ? { kind: 'gap', print: '…' } : line
-      ).filter((line, i, rows) => !i || line.kind !== 'gap' || rows[i - 1].kind !== 'gap');
-      const render = line => h('div', {
-        class: 'line' + (line.kind !== 'code' ? ' note' : line.side === 'new' ? ' add' : line.side === 'old' ? ' del' : ''),
-        title: line.line ? (line.side === 'old' ? 'old ' : 'new ') + line.file + ':' + line.line : line.target ? 'see [' + line.target + ']' : '',
-      }, line.kind === 'code' ? window.flowCode.source(line, h) : line.print);
       const control = showControl && st.control_flow && st.control_flow.length
         ? h('div', { class: 'intent-control' }, h('strong', {}, 'Control flow'),
           h('pre', {}, st.control_flow.map((line) => h('div', {
@@ -505,17 +514,17 @@
       const before = (!st.intent_step && st.step_text ? ['step "' + st.step_text + '"'] : []).concat(st.scopes);
       const outline = (st.outline || []).map((item) => h('li', {}, item.kind + ' ' + item.name + ' (lines ' + item.first + '-' + item.last + ')' + (item.doc ? ' — ' + item.doc : '')));
       // [R152-8] The lines of a new file are folded at the start; the outline shows its items.
-      const code = st.places ? h('div', { class: 'source places' }, visible(st.intro).map(render),
-        st.places.map(place => window.reviewPlaces.card(place, st.places.length, visible(place.lines), omitted, h, render)))
-        : st.lines.length ? h('pre', { class: 'source' }, visible(st.lines).map(render)) : null;
+      const code = statementSource(st, hidden);
       section.appendChild(
-        h('details', { class: 'statement', open: true, dataset: { statement: st.step + '/' + st.number } },
+        h('details', { class: 'statement', open: true, dataset: { statement: st.step + '/' + st.number,
+          members: window.reviewPlaces.members(st).map(item => item.step + '/' + item.number).join(' ') } },
           h('summary', null,
             h('span', { class: 'twisty' }),
-            h('span', { class: 'gid' }, '[' + st.number + ']'),
+            h('span', { class: 'gid' }, window.reviewPlaces.numbers(st)),
             h('span', { class: 'title mono' }, st.head),
-            st.places && h('span', { class: 'pf-size' }, st.places.length + ' places'),
+            st.places?.length > 1 && h('span', { class: 'pf-size' }, st.places.length + ' places'),
             st.judgment ? h('span', { class: 'right chip' }, st.judgment) : null),
+          window.reviewPlaces.intents(st, h),
           before.length ? h('p', { class: 'why' }, before.join(' · ')) : null,
           control,
           outline.length ? h('ul', { class: 'outline' }, outline) : null,

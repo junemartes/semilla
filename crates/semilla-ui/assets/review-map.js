@@ -314,16 +314,17 @@
       const step = branch(first.step_text || 'Changes', prefix + 'Intent step ' + (first.intent_step || 1));
       root.children.push(step);
       const panels = new Map();
-      const ids = new Set(rows.map(row => row.st.number));
+      const ids = new Set(rows.flatMap(row => window.reviewPlaces.members(row.st).map(st => st.number)));
       let source;
       for (const { st, files, methods } of rows) {
         source = sources.get(st.step + '/' + st.number);
-        const statement = branch(st.head || st.summary, '[' + st.number + '] ' + st.counts, 'changed');
+        const statement = branch(st.head || st.summary, window.reviewPlaces.numbers(st) + ' ' + st.counts, 'changed');
+        if (st.members) statement.search = title(statement) + ' ' + st.members.map(item => item.head).join(' ');
         step.children.push(statement);
         targets.set(statement, source);
         if (!targets.has(step)) targets.set(step, source);
         for (const path of files) {
-          const lines = st.lines.filter(line => line.file === path && line.kind === 'code');
+          const lines = window.reviewPlaces.lines(st).filter(line => line.file === path && line.kind === 'code');
           const added = lines.filter(line => line.side === 'new').length;
           const removed = lines.filter(line => line.side === 'old').length;
           const file = branch(path, 'File · +' + added + ' −' + removed, 'changed');
