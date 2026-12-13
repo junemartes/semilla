@@ -225,7 +225,7 @@
       box.append(stage);
       const minus = action('', '−', () => view.zoom(.8), 'Zoom out'), plus = action('', '+', () => view.zoom(1.25), 'Zoom in');
       const fit = action('', 'Fit', () => view.fit());
-      const tools = h('div', { class: 'sg-tools' }, back, h('span', {}, links.length + ' related'), minus, plus, fit);
+      const tools = h('div', { class: 'sg-tools' }, back, h('span', {}, links.length + ' related'), minus, plus, fit, window.graphScreen(panel, h));
       const details = h('div', { class: 'sg-details' });
       panel.replaceChildren(info, refs, tools, box, details);
       if (links.some(link => link.label.includes('Possible '))) {

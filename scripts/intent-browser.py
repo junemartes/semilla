@@ -8,6 +8,7 @@ import html
 import ipaddress
 import json
 import logging
+import os
 import re
 import subprocess
 import tempfile
@@ -17,6 +18,8 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+
+from intent_symbols import Symbols
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLES = ROOT / "crates/semilla-transform/tests"
@@ -96,10 +99,13 @@ def rows(folder, git_dir, repos):
 class Catalog:
     def __init__(self, binary, cache, entries):
         self.binary, self.cache = binary, cache
+        analyzer = os.environ.get("SEMILLA_RUST_ANALYZER")
+        self.symbols = Symbols(analyzer) if analyzer else None
         self.cache.mkdir(parents=True, exist_ok=True)
         with binary.open("rb") as program:
             revision = hashlib.file_digest(program, "sha256")
         revision.update(Path(__file__).read_bytes())
+        revision.update(b"symbols" if self.symbols else b"syntax")
         revision.update(json.dumps([(e.key, e.title) for e in entries]).encode())
         self.revision = revision.hexdigest()[:16]
         self.entries = {e.key: e for e in entries}
@@ -137,7 +143,8 @@ class Catalog:
                            entry.tree(root, entry.old), entry.tree(root, entry.new), entry.intent]
                 subprocess.run(command, timeout=900, check=True, stdout=subprocess.DEVNULL)
                 title = html.escape(entry.label + " · " + entry.title)
-                page = report.read_text().replace("<body>", '<body data-intent-key="' + entry.key + '">', 1)
+                symbols = " data-symbols" if self.symbols else ""
+                page = report.read_text().replace("<body>", '<body' + symbols + ' data-intent-key="' + entry.key + '">', 1)
                 page = page.replace("<h1>Intent review</h1>", entry.nav(self.neighbours[entry.key]) + "<h1>" + html.escape(entry.title) + "</h1>", 1)
                 page = page.replace("<title>Semilla · Intent review</title>", "<title>" + title + "</title>", 1)
                 compressed = root / "result.gz"
@@ -236,6 +243,15 @@ class Handler(BaseHTTPRequestHandler):
             raise KeyError()
         op, key = parts[1:3]
         entry = catalog.entries[key]
+        if op == "symbols" and len(parts) == 4 and catalog.symbols:
+            if not catalog.syntax_slots.acquire(blocking=False):
+                return self.reply(b"Busy", "text/plain", 503)
+            try:
+                query = parse_qs(url.query)
+                data = catalog.symbols.query(entry, parts[3], query["file"][0], int(query["offset"][0]))
+                return self.reply(json.dumps(data).encode(), "application/json")
+            finally:
+                catalog.syntax_slots.release()
         if op == "syntax" and len(parts) == 4:
             if not catalog.syntax_slots.acquire(blocking=False):
                 return self.reply(b"Busy", "text/plain", 503)

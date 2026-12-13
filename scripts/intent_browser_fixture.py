@@ -47,6 +47,8 @@ class IntentLibrary(unittest.TestCase):
         binary = Path(os.environ.get("SEMILLA_BIN", browser["ROOT"] / "target/release/semilla"))
         self.catalog = browser["Catalog"](binary.resolve(), root / "cache", rows)
         self.addCleanup(self.catalog.workers.shutdown)
+        if self.catalog.symbols:
+            self.addCleanup(self.catalog.symbols.stop)
         server = browser["ThreadingHTTPServer"](("127.0.0.1", 0), browser["Handler"])
         server.catalog = self.catalog
         self.addCleanup(server.server_close)

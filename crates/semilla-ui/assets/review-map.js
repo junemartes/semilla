@@ -44,7 +44,9 @@
     const bar = h('div', { class: 'pf-toolbar' }, search, results, next, allOpen && h('label', {}, code, ' Changed lines'),
       action('', 'Expand all', () => reset(true)), action('', 'Collapse', () => reset(false)),
       zoom('−', .8), zoom('+', 1.25), action('', 'Fit width', () => view.follow(fit)));
-    host.append(h('section', { class: 'project-flow rm-map' }, bar, canvas, trail, details));
+    const panel = h('section', { class: 'project-flow rm-map' }, bar, canvas, trail, details);
+    bar.append(window.graphScreen(panel, h));
+    host.append(panel);
 
     // Assign every expanded node a row. Only the rows near the viewport
     // need DOM nodes, even when expanding tens of thousands of declarations.
@@ -308,6 +310,7 @@
     function jump(node) {
       const target = targets.get(node);
       if (!target) return;
+      host.querySelector('.gf-full .gf-toggle')?.click();
       target.open = true;
       target.before(back);
       back.scrollIntoView({ block: 'start' });

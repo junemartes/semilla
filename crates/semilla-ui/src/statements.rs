@@ -14,6 +14,7 @@ pub fn intent_html(data: &semilla_view::OfflineReview) -> anyhow::Result<String>
     let graph_viewport = include_str!("../assets/graph-viewport.js");
     let structure_flow = include_str!("../assets/structure-flow.js");
     let syntax_tree = include_str!("../assets/syntax-tree.js");
+    let symbols = include_str!("../assets/symbols.js");
     let flow_detail = include_str!("../assets/flow-detail.js");
     let flow_code = include_str!("../assets/flow-code.js");
     let review_map = include_str!("../assets/review-map.js");
@@ -38,6 +39,7 @@ pub fn intent_html(data: &semilla_view::OfflineReview) -> anyhow::Result<String>
 <script>{graph_viewport}</script>
 <script>{structure_flow}</script>
 <script>{syntax_tree}</script>
+<script>{symbols}</script>
 <script>{flow_detail}</script>
 <script>{flow_code}</script>
 <script>{review_map}</script>

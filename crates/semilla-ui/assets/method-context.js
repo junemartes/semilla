@@ -26,14 +26,15 @@
       if (!item?.function) continue;
       const owner = declarations.get(local(site.file, item.parent));
       const name = bare(item.name.replace(/^fn /, ''));
-      const record = { entry, site, name, fn: item.function, owner: owner?.target || owner?.name };
+      const record = { entry, site, name, item, fn: item.function, owner: owner?.target || owner?.name };
       bodies.set(key(site), record);
       add(names, name, record);
       for (const call of record.fn.calls || []) add(callers, bare(call.name), { record, call });
     }
     function possible(from, call, to) {
       const receiver = call.qualifier;
-      if (!receiver || receiver === '.') return true;
+      if (!receiver) return !to.owner || to.owner.startsWith('mod ');
+      if (receiver === '.') return !!to.owner && !to.owner.startsWith('mod ');
       const target = receiver === 'Self' ? from.owner : receiver;
       return !target || !to.owner || bare(to.owner) === bare(target);
     }
@@ -73,6 +74,7 @@
     const name = h('strong', {}), file = h('span', {}), summary = h('span', {});
     const pane = h('div', { class: 'mc-pane', hidden: true });
     const pages = ['Flow', 'Source', 'Links'];
+    if (document.body.hasAttribute('data-symbols')) pages.push('Symbols');
     const tabs = pages.map(label => button(label, () => open(label)));
     const walk = button('Entry', start, 'Start at function entry');
     const heading = h('div', { class: 'mc-head' },
@@ -184,7 +186,11 @@
         pane.textContent = 'Function source unavailable for this review.';
         return;
       }
-      if (label === 'Links') links(index, record, only);
+      if (label === 'Symbols') {
+        const edit = choice.changes().find(row => row.file === site.file && row.side === side &&
+          row.line >= record.item.line && row.line <= record.item.end);
+        window.symbolBrowser(pane, h, side, site, at || edit?.line || choice.line || site.line, index, visit);
+      } else if (label === 'Links') links(index, record, only);
       else listing(index, record, at);
     }
 

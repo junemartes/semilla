@@ -1,4 +1,5 @@
 """Exercise the hosted library and the embedded review in real browsers."""
+import os
 import re
 import unittest
 
@@ -96,7 +97,7 @@ impl Café {
     def method(self, page):
         page.locator(".pf-statement > summary").tap()
         page.locator(".mf-canvas svg").wait_for()
-        page.get_by_role("button", name="Expand method").tap()
+        page.get_by_role("button", name="Full screen method").tap()
         section = page.locator(".mf-full")
         section.get_by_role("button", name="Fit whole method").click()
         for width, height in [(844, 320), (320, 550), (390, 720)]:
@@ -202,7 +203,11 @@ step "Add notes." {
 
     def maps(self, page):
         page.get_by_role("button", name="Graph this step").first.click()
-        expect(page.locator(".statement")).to_have_count(2)
+        page.locator(".rm-map .gf-toggle").click()
+        expect(page.locator(".rm-map")).to_have_css("height", "680px")
+        page.keyboard.press("Escape")
+        expect(page.locator(".gf-full")).to_have_count(0)
+        expect(page.locator("details.statement")).to_have_count(2)
         expect(page.locator(".rm-flows .pf-method")).to_have_count(3)
         expect(page.locator(".rm-flows .pf-flow").last).to_have_text("Control flow changed")
         expect(page.locator(".rm-map")).to_contain_text("other.rs")
@@ -218,11 +223,14 @@ step "Add notes." {
             panel.scroll_into_view_if_needed()
             expect(panel.locator(".mf-canvas svg")).to_be_visible()
         page.get_by_role("combobox", name="Filter diff", exact=True).select_option("")
-        expect(page.locator(".statement")).to_have_count(3)
+        expect(page.locator("details.statement")).to_have_count(3)
         find.fill("notes.md")
         expect(page.locator(".rm-card.current")).to_contain_text("notes.md")
         page.get_by_role("combobox", name="Group by", exact=True).select_option("project")
         expect(page.locator(".rm-info")).to_contain_text("4 files")
+        page.locator(".rm-map .gf-toggle").click()
+        expect(page.locator(".rm-map")).to_have_css("height", "680px")
+        page.locator(".rm-map .gf-toggle").click()
         expect(page.locator(".rm-map .mf-canvas")).to_have_count(0)
         page.get_by_role("button", name="Expand all", exact=True).click()
         expect(page.locator(".rm-map .mf-canvas")).to_have_count(0)
@@ -240,6 +248,14 @@ step "Add notes." {
         page.locator(".pf-method").first.locator("summary").click()
         method = page.locator(".pf-method").first.locator(".method-flow:visible")
         expect(method.locator(".mf-node.entry")).to_have_count(2)
+        if os.environ.get("SEMILLA_RUST_ANALYZER"):
+            method.get_by_role("button", name="Symbols", exact=True).click()
+            method.locator(".sym-browser .mc-call").filter(has_text="value").first.click()
+            expect(method.locator(".sym-browser .mc-list").first).to_contain_text("Definitions · 1", timeout=20000)
+            method.locator(".sym-browser .mc-link").first.click()
+            expect(method.locator(".mc-row.target")).to_contain_text("let value")
+            method.get_by_role("button", name="← Back").click()
+            method.get_by_role("button", name="Flow", exact=True).click()
         method.get_by_role("button", name="Entry", exact=True).click()
         method.locator(".mf-routes button").first.click()
         expect(method.locator(".mf-node.selected")).to_have_class(re.compile("statement"))

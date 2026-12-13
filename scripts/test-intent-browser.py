@@ -1,6 +1,7 @@
 """Run after cargo build --release --locked -p semilla --bin semilla."""
 import gzip
 import json
+import os
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError
@@ -15,6 +16,18 @@ class IntentBrowserTest(IntentLibrary):
         with build_opener(ProxyHandler({})).open(req, timeout=10) as response:
             data = response.read()
             return gzip.decompress(data) if response.headers.get("Content-Encoding") == "gzip" else data
+
+    @unittest.skipUnless(os.environ.get("SEMILLA_RUST_ANALYZER"), "Requires rust-analyzer")
+    def test_pinned_symbol_locations(self):
+        name = self.source.encode().index(b"run")
+        query = "/symbols/1/new?file=lib.rs&offset=" + str(name)
+        location = json.loads(self.get(query))["definitions"][0]
+        self.assertEqual(location["file"], "lib.rs")
+        self.assertEqual(location["column"], self.source.index("run") + 1)
+        for path in [query.replace("/new", "/HEAD"), query.replace("lib.rs", "../lib.rs")]:
+            with self.assertRaises(HTTPError) as error:
+                self.get(path)
+            self.assertEqual(error.exception.code, 404)
 
     def test_pinned_source_and_shared_report(self):
         self.assertEqual(json.loads(self.get("/catalog.json"))[0][:4], ["1", "Semilla #1", "Add <Café>", 1])

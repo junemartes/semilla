@@ -403,14 +403,14 @@
     }
     tabs.forEach((tab, i) => { tab.onclick = () => { mode = sides[i][0]; render(); }; });
     close.onclick = () => { opened.clear(); render(); };
-    const expand = button('Expand', 'Expand method');
+    const expand = button('Full screen', 'Full screen method');
     const section = h('section', { class: 'method-flow' },
       h('div', { class: 'mf-top' }, h('label', {}, 'Zoom to ', pick), h('div', { class: 'mf-modes' }, tabs)),
       h('div', { class: 'mf-tools' }, legend, h('div', { class: 'mf-zoom' }, ...zoom, fit, next, close, expand)), canvas, details);
     expand.onclick = () => {
       const full = section.classList.toggle('mf-full');
-      expand.textContent = full ? 'Restore' : 'Expand';
-      expand.setAttribute('aria-label', full ? 'Restore method size' : 'Expand method');
+      expand.textContent = full ? 'Restore' : 'Full screen';
+      expand.setAttribute('aria-label', full ? 'Restore method size' : 'Full screen method');
       expand.title = expand.getAttribute('aria-label');
       if (full) canvas.focus({ preventScroll: true });
       else {
@@ -419,7 +419,7 @@
       }
     };
     section.onkeydown = (event) => {
-      if (event.key === 'Escape' && section.classList.contains('mf-full')) expand.click();
+      if (event.key === 'Escape' && section.classList.contains('mf-full')) { event.preventDefault(); expand.click(); }
     };
     expand.className = 'mf-expand';
     const context = choice.project && window.methodContext(section, choice, h, () => follow(0));

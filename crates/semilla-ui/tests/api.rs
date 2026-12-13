@@ -690,6 +690,7 @@ async fn page_and_assets() {
         ("/graph-viewport.js", "text/javascript"),
         ("/structure-flow.js", "text/javascript"),
         ("/syntax-tree.js", "text/javascript"),
+        ("/symbols.js", "text/javascript"),
         ("/project-flow.js", "text/javascript"),
         ("/app.css", "text/css"),
         ("/favicon.svg", "image/svg+xml"),
@@ -736,6 +737,7 @@ async fn page_works_offline() {
         "/graph-viewport.js",
         "/structure-flow.js",
         "/syntax-tree.js",
+        "/symbols.js",
         "/project-flow.js",
         "/app.js",
     ] {
@@ -776,6 +778,7 @@ fn page_script_has_no_syntax_errors() {
         "graph-viewport.js",
         "structure-flow.js",
         "syntax-tree.js",
+        "symbols.js",
     ] {
         let output = std::process::Command::new("node").arg("--check").arg(assets.join(name)).output().unwrap();
         assert!(

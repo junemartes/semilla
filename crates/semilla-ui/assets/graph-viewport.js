@@ -111,3 +111,24 @@ window.jumpToDiff = function (origin, body, revision, number, h) {
   target.scrollIntoView({ block: 'start' });
   back.focus({ preventScroll: true });
 };
+
+// A fixed viewport also works in phone browsers without a Fullscreen API.
+window.graphScreen = function (panel, h) {
+  function toggle() {
+    const full = panel.classList.toggle('gf-full');
+    label();
+    if (!full) panel.scrollIntoView({ block: 'nearest' });
+    button.focus({ preventScroll: true });
+  }
+  function label() {
+    const full = !!panel.classList.contains?.('gf-full');
+    button.setAttribute('aria-pressed', full);
+    button.textContent = full ? 'Restore' : 'Full screen';
+  }
+  const button = h('button', { type: 'button', class: 'gf-toggle', onclick: toggle });
+  label();
+  panel.onkeydown = event => {
+    if (event.key === 'Escape' && panel.classList.contains('gf-full') && !event.defaultPrevented) toggle();
+  };
+  return button;
+};

@@ -74,6 +74,8 @@ jobs:
         env:
           SEMILLA_BIN: target/debug/semilla
         run: |
+          rustup component add rust-analyzer
+          export SEMILLA_RUST_ANALYZER="$(rustup which rust-analyzer)"
           python3 -m venv "$RUNNER_TEMP/intent-ui"
           source "$RUNNER_TEMP/intent-ui/bin/activate"
           python -m pip install -r scripts/requirements-ui.txt
