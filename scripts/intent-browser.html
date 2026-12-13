@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Semilla · Intent library</title>
+<style>
+:root{color-scheme:light;--ink:#172e29;--green:#00684f;--fine:#dfe4de;--gray:#566862;--bg:#f7f8f5;--paper:#fff;--selected:#e0f3e8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header{background:#123d34;color:white}
+main,header>div{max-width:1180px;margin:auto;padding-inline:38px}
+header>div,.brand,nav,.tools,.pager,.counts,.meta{display:flex;align-items:center;gap:12px}
+header>div{height:68px;justify-content:space-between}
+.brand{font-size:21px;font-weight:650;letter-spacing:-.7px}
+.brand svg{height:35px;width:35px}
+header small{color:#d7ede5;font-weight:500;letter-spacing:.015em}
+header small:before{content:'';display:inline-block;width:7px;height:7px;margin:0 9px 2px 0;border-radius:50%;background:#a5de93}
+main{padding-block:46px}
+h1{font-size:clamp(29px,4vw,40px);line-height:1.15;letter-spacing:-.045em;margin:0 0 10px}
+p{margin:0;color:var(--gray)}
+.tools{margin:28px 0 18px}
+button,input,select{font:inherit;color:inherit;max-width:100%;min-width:0}
+input,select,button{background:var(--paper);border:1px solid var(--fine);border-radius:8px;padding:10px 14px}
+button,select{cursor:pointer}
+button:hover,a:hover,select:hover{color:var(--green)}
+:focus-visible{outline:3px solid #26997b;outline-offset:3px}
+.tools label{position:relative;flex:1}
+.tools svg{position:absolute;left:14px;top:14px;width:19px;height:19px;color:var(--gray)}
+input{padding-left:42px;width:100%}
+select{max-width:35%;height:45px}
+.counts,.pager{justify-content:space-between;color:var(--gray);font-size:13px}
+nav{gap:4px;padding-block:4px;overflow:auto}
+nav button{padding:7px 12px;border:0;background:transparent;font-weight:600;white-space:nowrap}
+nav button[aria-pressed=true]{color:var(--green);background:var(--selected)}
+#rows{background:var(--paper);border:1px solid var(--fine);border-radius:14px;margin:12px 0 18px;overflow:hidden}
+article{display:grid;grid-template-columns: minmax(0,1fr) max-content;align-items:center;gap:16px;padding-right:24px}
+article+article{border-top:1px solid var(--fine)}
+article:hover{background:color-mix(in srgb,var(--selected) 33%,var(--paper))}
+a{text-decoration:none;color:inherit}
+article>a:first-child{padding:18px 0 19px 24px;min-width:0}
+article>a:first-child:focus-visible{outline-offset:-4px}
+.meta{gap:10px;font-size:12px;color:var(--gray);flex-wrap:wrap}
+.meta b{font-weight:680;letter-spacing:.01em;color:var(--green);overflow-wrap:anywhere}
+.meta span{border-left:1px solid var(--fine);padding-left:10px}
+.meta code{margin-left:auto;font:12px ui-monospace,monospace}
+h2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:16px;font-weight:580;letter-spacing:-.012em;margin:5px 0 0;line-height:1.4}
+.raw{font:13px ui-monospace,monospace;border-radius:6px;color:var(--gray);padding:10px}
+.raw:hover{background:var(--selected)}
+#empty{padding:34px;text-align:center}
+.pager button:disabled{opacity:.42;cursor:default}
+@media(max-width:680px){
+  header>div,main{padding-inline:16px}
+  header>div{height:58px}
+  main{padding-block:28px}
+  .tools,.counts{flex-wrap:wrap;gap:8px}
+  .tools label,select{flex:1 1 100%;max-width:100%;font-size:16px}
+  .tools{margin:20px 0 8px}
+  article{display:block;position:relative;padding:0}
+  article>a:first-child{display:block;padding:18px 14px}
+  .raw{position:absolute;right:5px;top:7px;font-size:12px}
+  .meta{padding-right:60px;gap:6px}
+  .meta code{display:none}
+  h2{font-size:15px;-webkit-line-clamp:3}
+  .counts>span{padding-left:6px}
+  nav button{padding:8px}
+}
+@media(prefers-color-scheme:dark){
+  :root{color-scheme:dark;--ink:#f0f7f2;--green:#8edbc0;--gray:#a4b9b1;--bg:#121d1a;--paper:#192824;--fine:#344740;--selected:#25483d}
+}
+</style>
+</head>
+<body>
+<header><div><div class="brand">
+<svg viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="#a5de93" stroke-width="2.4" stroke-linecap="round"><path d="M18 30V17Q18 6 30 5Q30 17 18 17M18 23Q18 11 5 11Q5 23 18 23"/><circle cx="18" cy="30" r="2" fill="#a5de93"/></svg>
+Semilla</div><small>Intent reviews</small></div></header>
+<main>
+<h1>Intent library</h1>
+<p>Open a change to explore its steps, source diff and control flow.</p>
+<div class="tools">
+<label><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
+<input type="search" aria-label="Search intents" id="search" placeholder="Search title, repo, PR or commit"></label>
+<select id="repo" aria-label="Repository"><option value="">All repositories</option></select>
+</div>
+<div class="counts"><nav aria-label="Collections">
+<button data-kind="all">All</button><button data-kind="own">Semilla</button><button data-kind="up">Upstream</button>
+</nav><span id="stats" role="status">Loading intents…</span></div>
+<section id="rows" aria-label="Reviews"></section>
+<div class="pager"><button id="prev">← Previous</button><span id="page"></span><button id="next">Next →</button></div>
+</main>
+<script>
+'use strict';
+const get = id => document.getElementById(id);
+const query = get('search'), repo = get('repo'), rows = get('rows');
+const state = new URLSearchParams(location.search);
+let kind = state.get('collection') || 'all', page = Number(state.get('page')) || 1;
+const buttons = [...document.querySelectorAll('nav button')], pageSize = 30;
+const el = (tag, text) => {const e=document.createElement(tag);e.textContent=text;return e};
+function card([id,label,title,n,old,next]) {
+  const row=el('article',''), link=el('a',''), raw=el('a','.intent ↗');
+  link.href='/intent/'+encodeURIComponent(id);
+  const meta=el('div','');
+  meta.className='meta';
+  meta.append(el('b',label),el('span',n+' step'+(n===1?'':'s')),el('code',old+' → '+next));
+  link.append(meta,el('h2',title));
+  raw.href='/raw/'+encodeURIComponent(id);
+  raw.className='raw';
+  raw.setAttribute('aria-label','Open intent file for '+label);
+  raw.target='_blank';raw.rel='noopener';
+  row.append(link,raw);
+  return row;
+}
+fetch('/catalog.json').then(r=>r.json()).then(data=>{
+  const repository = r=>r[1].split(' #')[0];
+  const group = r=>repository(r)==='Semilla'?'own':'up';
+  const names = [...new Set(data.map(repository))];
+  const all = data.map(r=>({ row:r, search:r.join(' ').toLowerCase() }));
+  query.value=state.get('q')||'';
+  function loadRepos(value) {
+    repo.replaceChildren(new Option('All repositories',''));
+    for (const name of names) if(kind==='all'||(kind==='own')===(name==='Semilla')) repo.add(new Option(name,name));
+    if(names.includes(value)) repo.value=value;
+  }
+  loadRepos(state.get('repo'));
+  function render() {
+    const words=query.value.trim().toLowerCase().split(/\s+/);
+    const matches=all.filter(({row:r,search})=>(kind==='all'||kind===group(r))&&(!repo.value||repo.value===repository(r))&&words.every(w=>search.includes(w)));
+    const pages=Math.max(1,Math.ceil(matches.length/pageSize));
+    page=Math.min(pages,Math.max(1,Math.floor(page)));
+    const start=(page-1)*pageSize;
+    for(const button of buttons)button.setAttribute('aria-pressed',String(kind===button.dataset.kind));
+    get('stats').textContent=matches.length.toLocaleString()+' intent'+(matches.length===1?'':'s')+' · '+new Set(matches.map(m=>repository(m.row))).size+' repos';
+    rows.replaceChildren(...matches.slice(start,start+pageSize).map(m=>card(m.row)));
+    if (!matches.length) {const msg=el('p','No intents match these filters.');msg.id='empty';rows.append(msg);}
+    get('page').textContent=page+' / '+pages;
+    get('prev').disabled=page===1;get('next').disabled=page===pages;
+    const url=new URLSearchParams();
+    if(query.value)url.set('q',query.value);
+    if(repo.value)url.set('repo',repo.value);
+    if(kind!=='all')url.set('collection',kind);
+    if(page>1)url.set('page',page);
+    history.replaceState(null,'',url.size?'/?'+url:'/');
+  }
+  for(const button of buttons)button.onclick=()=>{kind=button.dataset.kind;loadRepos();page=1;render()};
+  query.oninput=repo.onchange=()=>{page=1;render()};
+  for(const [id,n] of [['prev',-1],['next',1]])get(id).onclick=()=>{page+=n;render();window.scrollTo(0,0)};
+  render();
+}).catch(()=>get('stats').textContent='The catalog could not be loaded. Reload to try again.');
+</script>
+</body></html>

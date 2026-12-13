@@ -683,6 +683,9 @@ async fn page_and_assets() {
         ("/app.js", "text/javascript"),
         ("/method-flow.js", "text/javascript"),
         ("/context-flow.js", "text/javascript"),
+        ("/graph-viewport.js", "text/javascript"),
+        ("/structure-flow.js", "text/javascript"),
+        ("/syntax-tree.js", "text/javascript"),
         ("/project-flow.js", "text/javascript"),
         ("/app.css", "text/css"),
         ("/favicon.svg", "image/svg+xml"),
@@ -722,6 +725,9 @@ async fn page_works_offline() {
         "/vendor/mermaid/mermaid.min.js",
         "/method-flow.js",
         "/context-flow.js",
+        "/graph-viewport.js",
+        "/structure-flow.js",
+        "/syntax-tree.js",
         "/project-flow.js",
         "/app.js",
     ] {
@@ -750,7 +756,15 @@ fn page_script_has_no_syntax_errors() {
         return;
     }
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-    for name in ["app.js", "method-flow.js", "context-flow.js", "project-flow.js"] {
+    for name in [
+        "app.js",
+        "method-flow.js",
+        "context-flow.js",
+        "project-flow.js",
+        "graph-viewport.js",
+        "structure-flow.js",
+        "syntax-tree.js",
+    ] {
         let output = std::process::Command::new("node").arg("--check").arg(assets.join(name)).output().unwrap();
         assert!(
             output.status.success(),

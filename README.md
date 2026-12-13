@@ -50,6 +50,9 @@ semilla tag                               # the final check, the result line, an
   changed by each intent statement. Add `--step 2` to focus on the second step or
   `--html review.html` to compare full method graphs offline. Choose **Changes**,
   **Before** or **After**. OLD and NEW are source directories.
+  Choose **Explore structure** to follow a method to its type, trait or implementation.
+  The [intent library](docs/agent-guide.md#browse-the-intent-library) opens a separate
+  review for each registered pull request and loads individual syntax trees on demand.
 - The step is stored only when the check of the file gives `EQUAL` and the build check passes. A
   step with no tree intent file is rejected with the list of the changed nodes. A rejected step
   stores nothing; the last line is the command to run again.

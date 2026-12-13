@@ -74,3 +74,43 @@ for (const path of [[edge(1, 3, 'return', null)], [edge(1, 4, '', null)],
   const edges = [edits[0], edits[2], ...path];
   check.equal(routes(nodes, edges).length, edges.length);
 }
+
+// Both the method and its receiver can live outside the trait's file.
+// A second, unrelated type with the same name must not acquire the impl.
+require('../assets/structure-flow.js');
+require('../assets/graph-viewport.js');
+global.matchMedia = () => ({ matches: false });
+global.document = {
+  body: { dataset: {} },
+  createElementNS: (_, tag) => element(tag, {})
+};
+function element(tag, attrs, ...items) {
+  const item = h(tag, attrs, ...items);
+  item.style = {};
+  item.prepend = child => item.children.unshift(child);
+  item.classList = { add(cls) { item.class += ' ' + cls; } };
+  if (tag === 'select') item.value = item.children[0].value;
+  return item;
+}
+const item = (file, id, kind, name, extra = {}) => ({
+  status: 'same', new: { file: 'src/' + file + '.rs', id, kind, name, line: id, end: id, ...extra }
+});
+const model = item('model', 0, 'struct', 'struct Cell');
+const read = item('model', 1, 'trait', 'trait Read');
+const signature = item('model', 2, 'fn', 'fn get', { parent: 1 });
+const shadow = item('other', 0, 'struct', 'struct Cell');
+const use = item('lib', 0, 'use', 'model', { imports: [['Local', 'crate::model::Cell'], ['Read', 'crate::model::Read']] });
+const impl = item('lib', 1, 'impl', 'impl Read for Local', { target: 'Local', trait_path: 'Read' });
+const getter = item('lib', 2, 'fn', 'fn get', { parent: 1 });
+const project = { items: [model, read, signature, shadow, use, impl, getter] };
+const entry = { new: { file: 'src/lib.rs', item: 2 } };
+const container = element('div', {});
+const action = (cls, text, onclick) => element('button', { class: cls, onclick }, text);
+structureFlow(container, project, [entry], new Set(), { entry }, {
+  h: element, action, diff: String, badge: String, method: () => element('div', {})
+});
+const related = () => find(container, 'sg-node same');
+const siteOf = (item) => item.children[2].children[0];
+check.deepEqual(related().map(siteOf).sort(), ['lib.rs:1', 'model.rs:0', 'model.rs:1', 'model.rs:2']);
+related().find(node => siteOf(node) === 'model.rs:0').onclick();
+check.deepEqual(related().map(siteOf).sort(), ['lib.rs:1', 'lib.rs:2']);

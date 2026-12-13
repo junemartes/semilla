@@ -132,6 +132,9 @@ impl StatementView {
         let json = serde_json::to_string(&data)?.replace('<', "\\u003c");
         let css = include_str!("../assets/app.css");
         let script = include_str!("../assets/app.js");
+        let graph_viewport = include_str!("../assets/graph-viewport.js");
+        let structure_flow = include_str!("../assets/structure-flow.js");
+        let syntax_tree = include_str!("../assets/syntax-tree.js");
         let graph = include_str!("../assets/method-flow.js");
         let context = include_str!("../assets/context-flow.js");
         let project = include_str!("../assets/project-flow.js");
@@ -149,6 +152,9 @@ impl StatementView {
 <noscript>Enable JavaScript to filter this review.</noscript></div></main>
 <script type="application/json" id="intent-data">{json}</script>
 <script>{elk}</script>
+<script>{graph_viewport}</script>
+<script>{structure_flow}</script>
+<script>{syntax_tree}</script>
 <script>{graph}</script>
 <script>{context}</script>
 <script>{project}</script>

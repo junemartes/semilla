@@ -366,5 +366,63 @@ fn a_moved_body_with_a_rewritten_signature_and_an_extraction_has_one_graph() {
     let run = graphs.iter().find(|graph| graph.old.is_some()).unwrap();
     assert_eq!(run.new.as_ref().unwrap().file, "b.rs");
     assert_eq!(run.statements, [1, 2, 3]);
+    let owner = project
+        .items
+        .iter()
+        .find(|i| i.old.as_ref().is_some_and(|s| s.file == "a.rs" && s.id == run.old.as_ref().unwrap().item))
+        .unwrap();
+    assert_eq!(owner.status, semilla_core::view::Status::Moved);
+    assert_eq!(owner.new.as_ref().unwrap().file, "b.rs");
     assert_eq!(Flow(run.clone()).node("last()").status, Same);
+}
+
+#[test]
+fn the_index_connects_implementations_to_paths_and_keeps_bodyless_items() {
+    let model = "pub struct Boxed<T> { value: T } pub trait Read { type Output; fn read(&self); } enum State { Idle, Ready }";
+    let old = "use crate::model::{Boxed as Cell,Read}; impl<T> Read for Cell<T> { type Output=T; fn read(&self){ before(); } }";
+    let new = old.replace("before()", "after()");
+    let lib = Lib::trees(&[("model.rs", model), ("lib.rs", old)], &[("model.rs", model), ("lib.rs", &new)]);
+    let (verdict, _) = lib.verdict("replace { before() } => { after() }", ViewFold::default());
+    let (graphs, mut project) = verdict.review_graphs().unwrap();
+    verdict.mapping.old.index_project(verdict.mapping.new, &mut project);
+    let at = |file: &str, name: &str| {
+        project
+            .items
+            .iter()
+            .find(|i| i.new.as_ref().is_some_and(|s| s.file == file && s.name == name))
+            .unwrap()
+    };
+    let method = at("lib.rs", "fn read");
+    let implementation = project.items.iter().find_map(|i| i.new.as_ref().filter(|s| s.kind == "impl")).unwrap();
+    assert_eq!(implementation.target.as_deref(), Some("Cell"));
+    assert_eq!(implementation.trait_path.as_deref(), Some("Read"));
+    assert_eq!(method.new.as_ref().unwrap().parent, Some(implementation.id));
+    assert_eq!(method.statements, [1]);
+    assert_eq!(graphs.len(), 1);
+    assert_eq!(graphs[0].new.as_ref().unwrap().item, method.new.as_ref().unwrap().id);
+    let imports = project.items.iter().flat_map(|i| &i.new.as_ref().unwrap().imports).collect::<Vec<_>>();
+    assert_eq!(imports[0], &("Cell".into(), "crate::model::Boxed".into()));
+    assert_eq!(at("model.rs", "fn read").status, Same);
+    assert_eq!(
+        at("model.rs", "field value").new.as_ref().unwrap().parent,
+        Some(at("model.rs", "struct Boxed").new.as_ref().unwrap().id)
+    );
+    assert_eq!(at("model.rs", "variant Ready").status, Same);
+}
+
+#[test]
+fn the_source_impl_links_to_a_move_that_keeps_every_token() {
+    let lib = Lib::trees(
+        &[("a.rs", "impl S { fn run(&self) {} }"), ("b.rs", "impl S {}")],
+        &[("a.rs", "impl S {}"), ("b.rs", "impl S { fn run(&self) {} }")],
+    );
+    let (verdict, _) = lib.verdict(
+        r#"file "a.rs" { move fn run in impl { S } to impl { S } in file "b.rs" }"#,
+        ViewFold::default(),
+    );
+    let (_, project) = verdict.review_graphs().unwrap();
+    assert_eq!(project.items.len(), 3);
+    for declaration in &project.items {
+        assert_eq!(declaration.statements, [1], "{declaration:?}");
+    }
 }

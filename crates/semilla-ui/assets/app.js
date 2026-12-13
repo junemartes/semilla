@@ -406,11 +406,17 @@
     if (!steps.has(state.intentStep)) state.intentStep = '';
     const group = h('label', {}, 'Group by ', h('select', {
       onchange: (event) => { state.intentGroup = event.target.value; update(); }
-    }, [['statements', 'Step and statement'], ['files', 'File']].map(([value, name]) =>
+    }, [['statements', 'Step and statement'], ['structure', 'Structure'], ['files', 'File']].map(([value, name]) =>
       h('option', { value, selected: state.intentGroup === value }, name))));
     const body = h('div', { class: 'intent-body' });
     const count = h('span', { class: 'note', role: 'status' });
-    const update = () => {
+    const openStructure = (focus) => {
+      state.intentGroup = 'structure';
+      group.querySelector('select').value = 'structure';
+      update(focus);
+      graph.scrollIntoView({ block: 'start' });
+    };
+    const update = (focus) => {
       const shown = state.intentStep ? list.filter((st) => key(st) === state.intentStep) : list;
       const controls = shown.filter((st) => (st.control_flow || []).length).length;
       count.textContent = shown.length + (shown.length === 1 ? ' statement' : ' statements')
@@ -429,7 +435,8 @@
       group.hidden = state.intentMode !== 'graph';
       if (state.intentMode === 'graph') {
         window.projectFlow(graph, projects || {}, graphs || {}, shown, body, {
-          h, show, filtered: !!state.intentStep, standalone: state.intentFile, byStatement: state.intentGroup === 'statements'
+          h, show, filtered: !!state.intentStep, standalone: state.intentFile, byStatement: state.intentGroup === 'statements',
+          structure: state.intentGroup === 'structure', openStructure, focus
         });
       }
     };

@@ -99,6 +99,29 @@
     const action = (cls, text, onclick, title) => h('button', { type: 'button', class: cls, onclick, title }, text);
     const badge = (status) => h('span', { class: 'pf-badge ' + status }, labels[status]);
     const byStatement = options.byStatement !== false && shown.length > 0;
+    const available = steps.some((s) => projects[s]?.items?.length);
+    const declarations = new Map(steps.map((s) => [s, new Set((projects[s]?.items || []).flatMap((i) => i.statements || []))]));
+    const explore = (focus) => available && action('pf-link pf-structure', 'Explore structure ↗', () => options.openStructure(focus));
+    if (options.structure) {
+      const select = h('select', { 'aria-label': 'Project revision' }, steps.map((step) =>
+        h('option', { value: step, selected: options.focus?.step === step }, 'Step ' + step)));
+      const slot = h('div', {});
+      if (steps.length > 1) host.append(select);
+      host.append(slot);
+      const open = (focus) => {
+        const revision = Number(select.value);
+        const ids = new Set(shown.filter((st) => st.step === revision).map((st) => st.number));
+        slot.replaceChildren();
+        window.structureFlow(slot, projects[revision] || {}, graphs[revision] || [], ids, focus, {
+          h, action, badge, filtered, diff: (id) => sourceLink(revision, id),
+          method: (entry, open) => methodPanel({ entry, status: statusOf(entry),
+            touched: entry.statements?.some((id) => ids.has(id)) }, revision, ids, open)
+        });
+      };
+      select.onchange = () => open();
+      open(options.focus);
+      return;
+    }
     if (byStatement) {
       statementView(byStep(projects, graphs, shown));
       return;
@@ -113,7 +136,7 @@
     const summary = h('div', { class: 'pf-counts', role: 'status' });
     const contents = h('div', { class: 'pf-content' });
     const frame = h('section', { class: 'project-flow' },
-      h('div', { class: 'pf-toolbar' }, trail, steps.length > 1 && revisions, search, filter),
+      h('div', { class: 'pf-toolbar' }, trail, steps.length > 1 && revisions, search, filter, explore()),
       summary, contents);
     host.append(frame);
     let step, ids, files, folder = '', limit = 24, savedTop = 0, last;
@@ -193,12 +216,8 @@
       h('code', { title: nameOf(entry) }, nameOf(entry)), h('span', { class: 'pf-line' }, 'L' + lineOf(entry))];
     }
     function sourceLink(revision, id) {
-      return action('pf-link', 'Source diff [' + id + '] ↓', () => {
-        const target = body.querySelector('[data-statement="' + revision + '/' + id + '"]');
-        if (!target) return;
-        target.open = true;
-        target.scrollIntoView({ block: 'center' });
-        target.querySelector('summary').focus({ preventScroll: true });
+      return action('pf-link', 'Source diff [' + id + '] ↓', (event) => {
+        window.jumpToDiff(event.currentTarget, body, revision, id, h);
       });
     }
     function methodPanel(method, revision, selected, open, expanded) {
@@ -215,6 +234,7 @@
         if (!panel.open) { expanded?.delete(entry); slot.replaceChildren(); return; }
         if (slot.firstChild || !panel.isConnected) return;
         expanded?.add(entry);
+        if (!options.structure && available) slot.append(explore({ step: revision, entry }));
         const graph = entry.body ? window.contextGraph(entry) : entry;
         const active = (item) => item.statements.some((id) => selected.has(id));
         window.methodFlow(slot, { graph, ids: selected, step: revision, active }, body, { ...options, filtered: only, byStatement });
@@ -234,7 +254,7 @@
         if (!panel.open) { slot.replaceChildren(); return; }
         if (slot.firstChild || !panel.isConnected) return;
         const paths = [...files].map((file) => h('code', {}, file));
-        slot.append(h('div', { class: 'pf-files' }, sourceLink(st.step, st.number), st.counts, paths));
+        slot.append(h('div', { class: 'pf-files' }, sourceLink(st.step, st.number), st.counts, declarations.get(st.step)?.has(st.number) && explore({ step: st.step, number: st.number }), paths));
         for (const method of methods) {
           slot.append(methodPanel(method, st.step, selected, methods.length === 1 && !method.entry.body));
         }
@@ -250,7 +270,7 @@
         contents.querySelectorAll('details[open]').forEach((panel) => { panel.open = false; });
       });
       host.append(h('section', { class: 'project-flow' },
-        h('div', { class: 'pf-toolbar' }, status, search, collapse), contents));
+        h('div', { class: 'pf-toolbar' }, status, search, explore(), collapse), contents));
       function refresh() {
         const query = search.value.trim().toLowerCase();
         const matches = (text) => text && text.toLowerCase().includes(query);
@@ -350,6 +370,10 @@
       if (!targets.size && !file.outgoing.length) methods.append(h('p', { class: 'note' }, 'This file has no Rust method bodies.'));
       const links = [...file.statements].map((id) => sourceLink(step, id));
       contents.replaceChildren(methods, h('div', { class: 'pf-links' }, links));
+      if (/\.rs$/i.test(file.path) && window.syntaxInspector) {
+        const side = { file: file.path };
+        window.syntaxInspector(contents, { old: file.status !== 'added' && side, new: file.status !== 'removed' && side }, h);
+      }
       contents.scrollTop = 0;
       const target = targets.get(selected);
       if (target) {
