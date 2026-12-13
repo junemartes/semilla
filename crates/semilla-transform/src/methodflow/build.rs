@@ -58,6 +58,8 @@ impl Builder<'_> {
                 kind,
                 line,
                 text: title.into(),
+                edits: Vec::new(),
+                chains: Vec::new(),
                 enclosing: None,
             },
             Vec::new(),
@@ -113,12 +115,15 @@ impl Builder<'_> {
     fn sections(&mut self, kind: FlowKind, sections: Vec<Span>) -> usize {
         let line = self.method.line(sections[0].0);
         let text = self.method.caption(&sections);
+        let chains = self.method.calls.in_sections(&sections);
         let spans = sections.into_iter().filter(|(lo, hi)| lo < hi).collect();
         self.push(
             NodeLabel {
                 kind,
                 line,
                 text,
+                chains,
+                edits: Vec::new(),
                 enclosing: None,
             },
             spans,

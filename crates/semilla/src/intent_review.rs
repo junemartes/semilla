@@ -6,11 +6,8 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use clap::Subcommand;
-use semilla_core::treeform::TreeForm;
-use semilla_transform::{Files, Mapping, ReviewOptions, ViewFold};
-use semilla_ui::statements::StatementView;
-
-use crate::app::treereview::StoredReview;
+use semilla_transform::{ReviewOptions, ViewFold};
+use semilla_view::{IntentSource, StoredReview, SyntaxEntry};
 
 #[derive(Subcommand)]
 pub(crate) enum IntentAction {
@@ -44,46 +41,11 @@ pub(crate) enum IntentAction {
     },
 }
 
-/// A preorder stream permits lazy expansion without nesting the JSON
-/// as deeply as the source. A token has a range and no children.
-#[derive(serde::Serialize)]
-struct SyntaxEntry {
-    parent: Option<usize>,
-    kind: String,
-    start: usize,
-    end: usize,
-    token: bool,
-}
-
 impl IntentAction {
-    fn syntax(text: &str) -> Vec<SyntaxEntry> {
-        use semilla_syntax::rs::{Edition, WalkEvent, ast};
-        let root = ast::SourceFile::parse(text, Edition::Edition2021).syntax_node();
-        let mut path = Vec::new();
-        let mut entries = Vec::new();
-        root.preorder_with_tokens().for_each(|event| match event {
-            WalkEvent::Enter(node) => {
-                let parent = path.last().copied();
-                path.push(entries.len());
-                entries.push(SyntaxEntry {
-                    parent,
-                    kind: format!("{:?}", node.kind()),
-                    start: usize::from(node.text_range().start()),
-                    end: usize::from(node.text_range().end()),
-                    token: node.as_token().is_some(),
-                });
-            }
-            WalkEvent::Leave(_) => {
-                path.pop();
-            }
-        });
-        entries
-    }
-
     pub(crate) fn run(&self) -> Result<ExitCode> {
         if matches!(self, Self::Syntax) {
             let text = std::io::read_to_string(std::io::stdin().lock())?;
-            serde_json::to_writer(std::io::stdout().lock(), &Self::syntax(&text))?;
+            serde_json::to_writer(std::io::stdout().lock(), &SyntaxEntry::of(&text))?;
             return Ok(ExitCode::SUCCESS);
         }
         let Self::Review {
@@ -100,15 +62,8 @@ impl IntentAction {
             print!("{}", semilla_transform::GUIDE);
             return Ok(ExitCode::SUCCESS);
         };
-        let load = |path: &PathBuf| Files::load(path).map_err(|error| anyhow::anyhow!("{}: {error}", path.display()));
-        let (old, new) = (load(old)?, load(new)?);
-        let text = std::fs::read_to_string(intent).map_err(|error| anyhow::anyhow!("{}: {error}", intent.display()))?;
-        let verdict = Mapping {
-            old: &old,
-            new: &new,
-            text: &text,
-        }
-        .check();
+        let source = IntentSource::load(old, new, intent).map_err(anyhow::Error::msg)?;
+        let verdict = source.check();
         if !verdict.accepted() {
             print!("{}", verdict.report());
             return Ok(ExitCode::FAILURE);
@@ -125,19 +80,8 @@ impl IntentAction {
         };
         if let Some(path) = html {
             let review = StoredReview { verdict: &verdict };
-            let data = review.fold(fold).map_err(anyhow::Error::msg)?;
-            let (notes, notes_line) = review.notes();
-            let (method_graphs, mut project) = verdict.review_graphs().unwrap_or_default();
-            old.index_project(&new, &mut project);
-            let form = TreeForm {
-                method_graphs,
-                project,
-                control_flow: verdict.control_flow().unwrap_or_default(),
-                notes,
-                notes_line,
-                ..TreeForm::default()
-            };
-            let page = StatementView::intent_html(&form, &data, *flow, *step)?;
+            let data = review.offline(options).map_err(anyhow::Error::msg)?;
+            let page = semilla_ui::statements::intent_html(&data)?;
             let mut file = std::fs::File::create_new(path).with_context(|| format!("create {}", path.display()))?;
             file.write_all(page.as_bytes())?;
             println!("{}", path.display());
@@ -154,19 +98,6 @@ mod tests {
 
     use semilla_core::methodflow::ProjectFlow;
     use semilla_transform::{Files, Mapping};
-
-    #[test]
-    fn syntax_ranges_recover_all_tokens_including_unicode_and_trivia() {
-        let text = "trait Run { fn run(&self); } // café\n";
-        let entries = super::IntentAction::syntax(text);
-        assert!(entries[0].parent.is_none());
-        assert!(entries.iter().skip(1).all(|entry| entry.parent.is_some()));
-        assert!(entries.iter().any(|entry| entry.kind == "TRAIT"));
-        assert_eq!(
-            entries.iter().filter(|e| e.token).map(|e| &text[e.start..e.end]).collect::<String>(),
-            text
-        );
-    }
 
     /// The same body can occur as a new method or an unchanged neighbor.
     /// Both readers must agree on every label, parent and successor.

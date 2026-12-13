@@ -34,6 +34,8 @@ fn method_graph() -> MethodGraph {
     let added = |kind, text: &str, enclosing| MethodNode {
         old: None,
         new: Some(NodeLabel {
+            chains: Vec::new(),
+            edits: Vec::new(),
             line: 1,
             text: text.into(),
             kind,
@@ -44,6 +46,7 @@ fn method_graph() -> MethodGraph {
     };
     MethodGraph {
         new: Some(MethodSite {
+            callback: None,
             item: 1,
             file: "src/b.rs".into(),
             name: "fn f".into(),
@@ -352,12 +355,13 @@ fn the_link_to_the_review_shows_only_with_a_part_that_has_content() {
 
 #[test]
 fn offline_intent_reviews_embed_all_steps_as_inert_data() {
-    use semilla_ui::statements::StatementView;
+    use semilla_view::OfflineReview;
 
     let mut form = form();
     form.control_flow.insert(1, vec!["</script><script>unexpected()</script>".into()]);
     let Review::Folds(folds) = &form.review else { panic!("no statements") };
-    let page = StatementView::intent_html(&form, &folds.removed, true, Some(2)).unwrap();
+    let view = OfflineReview::new(form.clone(), &folds.removed, true, Some(2)).unwrap();
+    let page = semilla_ui::statements::intent_html(&view).unwrap();
     assert!(!page.contains("<script>unexpected()"));
     let data = page.split_once(r#"id="intent-data">"#).unwrap().1.split_once("</script>").unwrap().0;
     let report: Value = serde_json::from_str(data).unwrap();
@@ -379,7 +383,7 @@ fn offline_intent_reviews_embed_all_steps_as_inert_data() {
     assert!(!page.contains("<script src="));
     assert_eq!(report["statements"][0]["control_flow"][0], "</script><script>unexpected()</script>");
     assert_eq!(report["statements"][1]["intent_step"], 2);
-    assert!(StatementView::intent_html(&form, &folds.removed, false, Some(3)).is_err());
+    assert!(OfflineReview::new(form.clone(), &folds.removed, false, Some(3)).is_err());
 }
 
 #[test]

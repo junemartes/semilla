@@ -18,6 +18,9 @@ pub struct MethodGraph {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MethodSite {
+    /// A nested execution context is keyed by its opening token in this file and revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub callback: Option<usize>,
     /// File-local declaration that owns this body or closure.
     #[serde(default)]
     pub item: usize,
@@ -36,7 +39,21 @@ pub struct MethodNode {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallStage {
+    pub name: String,
+    /// The callbacks are separate bodies. No edge runs from their exits to the caller.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub callbacks: Vec<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeLabel {
+    /// Each chain follows receivers in source order. Independent calls have separate chains.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chains: Vec<Vec<CallStage>>,
+    /// Half-open UTF-8 byte ranges of checked edits in the displayed label.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<(usize, usize)>,
     pub line: usize,
     pub text: String,
     pub kind: FlowKind,
@@ -111,6 +128,9 @@ pub struct MethodSource {
 /// retain source order, including operands evaluated before their parent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Expression {
+    /// Each chain follows receivers in source order. Independent calls have separate chains.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chains: Vec<Vec<CallStage>>,
     pub line: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub old_line: Option<usize>,
@@ -179,10 +199,32 @@ pub struct ProjectItem {
     pub statements: Vec<usize>,
 }
 
+/// A named call in a function, including calls inside local callbacks.
+/// The byte offset is relative to the function source.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallSite {
+    pub name: String,
+    pub offset: usize,
+    pub line: usize,
+    /// An explicit path, "Self" for self, or "." for an unknown receiver.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub qualifier: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FunctionSource {
+    pub first: usize,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<CallSite>,
+}
+
 /// Identity is local to one revision and file. The parent is the
 /// enclosing declaration, even for nested items in a function body.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemSite {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub function: Option<FunctionSource>,
     pub file: String,
     pub id: usize,
     #[serde(skip_serializing_if = "Option::is_none")]

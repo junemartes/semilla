@@ -14,12 +14,15 @@
         nodes.forEach((n, i) => {
           if (n.parent !== null) (nodes[n.parent].children ||= []).push(i);
         });
-        return { source, nodes };
+        return { text, source, nodes };
       }).catch(e => { cache.delete(url); throw e; });
       cache.set(url, request);
     }
     return cache.get(url);
   }
+
+  window.syntaxSource = (side, file) => load('/syntax/' + encodeURIComponent(document.body.dataset.intentKey) +
+    '/' + side + '?file=' + encodeURIComponent(file));
 
   window.syntaxInspector = function (host, item, h) {
     const key = document.body.dataset.intentKey;
@@ -31,9 +34,8 @@
     async function open(side) {
       const current = ++generation, s = item[side];
       slot.replaceChildren('Loading ' + s.file + '…');
-      const path = '/syntax/' + encodeURIComponent(key) + '/' + side + '?file=' + encodeURIComponent(s.file);
       try {
-        const { nodes, source } = await load(path);
+        const { nodes, source } = await window.syntaxSource(side, s.file);
         if (!pane.open || generation !== current) return;
         const expected = { field: 'record_field', type: 'type_alias', mod: 'module' }[s.kind] || s.kind;
         const match = nodes.findIndex(n => n.start === s.start && !n.token &&

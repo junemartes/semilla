@@ -10,8 +10,8 @@ use semilla_transform::{LineSide, PlaceKind, ReviewData, ReviewLine, ReviewState
 const NO_VIEW: &str = "the review by statement is not stored: the check gives no review view";
 
 /// The review of one accepted verdict.
-pub(crate) struct StoredReview<'v, 'a> {
-    pub(crate) verdict: &'v Verdict<'a>,
+pub struct StoredReview<'v, 'a> {
+    pub verdict: &'v Verdict<'a>,
 }
 
 /// The print of the library of a part of the view: the lines of [`ReviewData::text`] after
@@ -19,9 +19,35 @@ pub(crate) struct StoredReview<'v, 'a> {
 struct Body(Vec<String>);
 
 impl StoredReview<'_, '_> {
+    /// Graphs, notes and control changes shared by live and offline views.
+    /// Index unchanged files only when an interactive report needs them.
+    #[must_use]
+    pub fn form(&self) -> semilla_core::treeform::TreeForm {
+        let (notes, notes_line) = self.notes();
+        let (method_graphs, project) = self.verdict.review_graphs().unwrap_or_default();
+        semilla_core::treeform::TreeForm {
+            method_graphs,
+            project,
+            control_flow: self.verdict.control_flow().unwrap_or_default(),
+            notes,
+            notes_line,
+            ..semilla_core::treeform::TreeForm::default()
+        }
+    }
+
+    /// # Errors
+    /// The checked intent cannot be rendered or the selected step is absent.
+    pub fn offline(&self, options: semilla_transform::ReviewOptions) -> Result<crate::OfflineReview, String> {
+        let review = self.fold(options.fold)?;
+        let mut form = self.form();
+        self.verdict.index_project(&mut form.project);
+        crate::OfflineReview::new(form, &review, options.flow, options.step)
+    }
+
     /// [R152-1] The review of each fold of the view, or the message of a print of the library
     /// that does not cut into the prints of its statements.
-    pub(crate) fn review(&self) -> Review {
+    #[must_use]
+    pub fn review(&self) -> Review {
         match self.folds() {
             Ok(folds) => Review::Folds(Box::new(folds)),
             Err(message) => Review::NotCut(message),
@@ -37,7 +63,8 @@ impl StoredReview<'_, '_> {
     }
 
     /// The number of each statement of the view, in the order of the numbers.
-    pub(crate) fn numbers(&self) -> Vec<usize> {
+    #[must_use]
+    pub fn numbers(&self) -> Vec<usize> {
         let data = self.verdict.review_data(ViewFold::default()).unwrap_or_default();
         let numbers: std::collections::BTreeSet<usize> = data.steps.iter().flat_map(|step| &step.statements).map(|stmt| stmt.number).collect();
         numbers.into_iter().collect()
@@ -48,7 +75,7 @@ impl StoredReview<'_, '_> {
     /// [`Verdict::notes_text`]: the library must give a print of the head line alone.
     /// The warnings of the similarity print with their statements (the print of a statement of
     /// the library holds them); the head line counts them.
-    pub(crate) fn notes(&self) -> (Vec<ReviewNote>, String) {
+    fn notes(&self) -> (Vec<ReviewNote>, String) {
         let notes = self.verdict.notes().iter().map(|note| ReviewNote {
             statement: note.statement,
             text: note.to_string(),
@@ -68,7 +95,8 @@ impl StoredReview<'_, '_> {
     /// review of the verdict. With no note, the text of [`Verdict::review`].
     ///
     /// [`TreeForm::view_lines`]: semilla_core::treeform::TreeForm::view_lines
-    pub(crate) fn step_view(&self) -> Option<String> {
+    #[must_use]
+    pub fn step_view(&self) -> Option<String> {
         let (notes, notes_line) = self.notes();
         let form = semilla_core::treeform::TreeForm {
             frame: self.verdict.frame()?,
@@ -87,7 +115,7 @@ impl StoredReview<'_, '_> {
     /// The review with the folds of `view`. The print of each statement is the run of lines of
     /// the text of the library (with its escapes) that the print of its data has: the text is
     /// the frame, then each step and each statement in their order.
-    pub(crate) fn fold(&self, view: ViewFold) -> Result<FoldReview, String> {
+    fn fold(&self, view: ViewFold) -> Result<FoldReview, String> {
         let data = self.verdict.review_data(view).ok_or(NO_VIEW)?;
         let text = self.verdict.review_with(view).ok_or(NO_VIEW)?;
         let (statements, after) = Cut::of(&data)?.apply(text.lines().skip(data.frame().lines().count()).collect())?;
@@ -330,5 +358,5 @@ impl Body {
 }
 
 #[cfg(test)]
-#[path = "app_treereview_tests.rs"]
+#[path = "extract_tests.rs"]
 mod tests;

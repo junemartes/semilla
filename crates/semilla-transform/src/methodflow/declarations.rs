@@ -5,10 +5,10 @@ use super::{Kind, Owners, Pairs, Source};
 use crate::elems::{El, Els};
 use crate::pairs::At;
 use crate::trace::{Carry, Prov};
-use semilla_core::methodflow::{ItemSite, ProjectItem};
+use semilla_core::methodflow::{CallSite, FunctionSource, ItemSite, ProjectItem};
 use semilla_core::view::Status;
 use semilla_syntax::rs::{
-    AstNode, SyntaxKind,
+    AstNode, SyntaxKind, SyntaxNode,
     ast::{self, HasName},
 };
 use std::collections::BTreeMap;
@@ -48,6 +48,51 @@ impl El {
         vec![(name, parts.join("::"))]
     }
 
+    fn call_site(node: &SyntaxNode, src: &Source, start: usize) -> Option<CallSite> {
+        let (name, qualifier) = if let Some(method) = ast::MethodCallExpr::cast(node.clone()) {
+            let receiver = method.receiver().and_then(|expr| ast::PathExpr::cast(expr.syntax().clone()));
+            let qualifier = if receiver.is_some_and(|path| path.to_string() == "self") {
+                "Self"
+            } else {
+                "."
+            };
+            (method.name_ref()?, qualifier.to_owned())
+        } else {
+            let callee = ast::CallExpr::cast(node.clone())?.expr()?;
+            let path = ast::PathExpr::cast(callee.syntax().clone())?.path()?;
+            (
+                path.segment()?.name_ref()?,
+                path.qualifier().as_ref().and_then(Self::path).unwrap_or_default(),
+            )
+        };
+        let offset = usize::from(name.syntax().text_range().start());
+        Some(CallSite {
+            name: name.to_string(),
+            offset: offset - start,
+            line: src.tokens.line(offset),
+            qualifier,
+        })
+    }
+
+    /// Keep a single source listing per function, including its closures.
+    /// A nested function owns its own call sites. Macro text is opaque.
+    fn function(node: &SyntaxNode, src: &Source, start: usize) -> Option<FunctionSource> {
+        let body = ast::Fn::cast(node.clone())?.body()?;
+        let mut calls = body
+            .syntax()
+            .descendants()
+            .filter(|child| matches!(child.kind(), SyntaxKind::CALL_EXPR | SyntaxKind::METHOD_CALL_EXPR))
+            .filter(|child| child.ancestors().find(|ancestor| ancestor.kind() == SyntaxKind::FN).as_ref() == Some(node))
+            .filter_map(|child| Self::call_site(&child, src, start))
+            .collect::<Vec<_>>();
+        calls.sort_by_key(|call| call.offset);
+        Some(FunctionSource {
+            first: src.tokens.line(start),
+            text: node.text().to_string(),
+            calls,
+        })
+    }
+
     fn site(&self, file: &str, src: &Source, id: usize, parent: Option<usize>) -> Option<ItemSite> {
         let node = self.node.as_ref()?;
         let implementation = ast::Impl::cast(node.clone());
@@ -70,6 +115,7 @@ impl El {
             .or_else(|| ast::Variant::cast(node.clone()).and_then(|variant| variant.name()));
         let name = member.map_or_else(|| self.label.clone(), |name| format!("{kind} {name}"));
         Some(ItemSite {
+            function: Self::function(node, src, start),
             id,
             parent,
             kind,

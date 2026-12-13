@@ -70,6 +70,19 @@ jobs:
       - name: Build
         run: cargo build --workspace --locked
 
+      - name: Test the intent library in Chromium and WebKit
+        env:
+          SEMILLA_BIN: target/debug/semilla
+        run: |
+          rustup component add rust-analyzer
+          export SEMILLA_RUST_ANALYZER="$(rustup which rust-analyzer)"
+          python3 -m venv "$RUNNER_TEMP/intent-ui"
+          source "$RUNNER_TEMP/intent-ui/bin/activate"
+          python -m pip install -r scripts/requirements-ui.txt
+          python -m playwright install --with-deps --only-shell chromium webkit
+          python -B scripts/test-intent-browser.py
+          python -B scripts/test-intent-ui.py
+
       - name: Validate the upstream PR catalog
         run: python3 scripts/upstream-cases.py --check-list --bin target/debug/spike-transform
 

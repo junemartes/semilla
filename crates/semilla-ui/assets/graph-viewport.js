@@ -1,15 +1,28 @@
 // Panning uses the scroll position so keyboard and pointer navigation agree.
 // A gesture belongs to the canvas. Scrolling outside it still moves the page.
 'use strict';
-window.graphViewport = function (canvas, root, layout, resize) {
+// A revision can replace the diagram inside the same canvas. Read its current
+// handler on the next frame because changing columns can also change the height.
+const graphResizes = new WeakMap();
+const graphObserver = window.ResizeObserver && new ResizeObserver(entries => {
+  requestAnimationFrame(() => {
+    for (const { target } of entries) {
+      if (target.isConnected && target.clientWidth && target.clientHeight) graphResizes.get(target)();
+    }
+  });
+});
+
+window.graphViewport = function (canvas, root, layout, resize, arrange, minimum = 0) {
   const hint = 'Drag to pan. Pinch or use Ctrl + scroll to zoom. Press + or − to zoom and 0 to fit.';
   canvas.setAttribute('aria-description', hint);
   canvas.title = hint;
-  let factor = 1, dragging = false;
+  let factor = 1, dragging = false, automatic;
   const pointers = new Map();
-  const fitted = () => Math.min(1, (canvas.clientWidth - 4) / layout.width, (canvas.clientHeight - 4) / layout.height);
+  const widthScale = () => Math.min(1, (canvas.clientWidth - 4) / layout.width);
+  const fitted = () => Math.min(widthScale(), (canvas.clientHeight - 4) / layout.height);
   function size(scale) {
-    factor = Math.min(4, Math.max(fitted() / 2, scale));
+    automatic = null;
+    factor = Math.min(4, Math.max(minimum, fitted() / 2, scale));
     resize(factor);
   }
   function zoom(ratio, at, to) {
@@ -38,6 +51,7 @@ window.graphViewport = function (canvas, root, layout, resize) {
     if (!from) return;
     const to = pos(event);
     if (!dragging && pointers.size < 2 && span(from, to) < 5) return;
+    automatic = null;
     dragging = true;
     canvas.classList.add('panning');
     canvas.setPointerCapture(event.pointerId);
@@ -58,7 +72,18 @@ window.graphViewport = function (canvas, root, layout, resize) {
     event.preventDefault();
     zoom(Math.exp(-event.deltaY * .006), pos(event));
   };
-  const fit = () => { size(fitted()); canvas.scrollTo(0, 0); };
+  // Fit tracks changes to the available space until the reader pans or zooms.
+  function follow(position) {
+    position();
+    automatic = position;
+  }
+  const fit = () => follow(() => { size(fitted()); canvas.scrollTo(0, 0); });
+  graphResizes.set(canvas, () => {
+    arrange?.();
+    if (automatic) follow(automatic);
+    else resize(factor);
+  });
+  graphObserver?.observe(canvas);
   canvas.onkeydown = (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === '+' || event.key === '=') zoom(1.25);
@@ -67,7 +92,7 @@ window.graphViewport = function (canvas, root, layout, resize) {
     else return;
     event.preventDefault();
   };
-  return { zoom, fit, fitted, center, size, scale: () => factor };
+  return { zoom, fit, fitted, widthScale, center, size, follow, scale: () => factor };
 };
 
 // Keep the diagram and its current zoom intact while reading the source.
@@ -85,4 +110,25 @@ window.jumpToDiff = function (origin, body, revision, number, h) {
   target.querySelector('.new-file')?.setAttribute('open', '');
   target.scrollIntoView({ block: 'start' });
   back.focus({ preventScroll: true });
+};
+
+// A fixed viewport also works in phone browsers without a Fullscreen API.
+window.graphScreen = function (panel, h) {
+  function toggle() {
+    const full = panel.classList.toggle('gf-full');
+    label();
+    if (!full) panel.scrollIntoView({ block: 'nearest' });
+    button.focus({ preventScroll: true });
+  }
+  function label() {
+    const full = !!panel.classList.contains?.('gf-full');
+    button.setAttribute('aria-pressed', full);
+    button.textContent = full ? 'Restore' : 'Full screen';
+  }
+  const button = h('button', { type: 'button', class: 'gf-toggle', onclick: toggle });
+  label();
+  panel.onkeydown = event => {
+    if (event.key === 'Escape' && panel.classList.contains('gf-full') && !event.defaultPrevented) toggle();
+  };
+  return button;
 };

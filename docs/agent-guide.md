@@ -128,23 +128,84 @@ To share with devices on your tailnet, use
 on that address. Devices with access to this port can read the pinned sources and
 intents. The server has no separate login.
 
+For definition and reference lookup, install the Rust Analyzer component and
+start the library with its absolute path. This feature needs Python 3.11 or later.
+
+```sh
+rustup component add rust-analyzer
+export SEMILLA_RUST_ANALYZER="$(rustup which rust-analyzer)"
+python3 scripts/intent-browser.py
+```
+
+The first symbol lookup loads the selected Git revision into a temporary directory.
+The library reads Rust sources and describes local crates from their manifests. It
+runs one analyzer at a time and removes the snapshot after five idle minutes or
+when you change revisions. External dependencies, the standard library, generated
+code, conditional compilation and procedural macros can leave results incomplete.
+The browser caches recent lookups. Offline reports still provide source and call links.
+
 ### Navigate the graph
 
 - The graph opens by step and statement. Filter a step to focus on its edits
   across files. Open a method to draw it. Close it to hide the flow.
+- Choose **Graph this step** for one step or **Step graph** for all steps in
+  the filter. Each branch connects a statement to its files, methods and edited
+  source lines. Toggle **Changed lines** for an overview. Select a node to jump
+  to the corresponding source or control flow. **Whole diff** opens the review
+  below the graph, including files without Rust bodies. Methods shared by
+  statements appear once per step in that review.
+- Choose **Full project** to browse the recorded revision. Search reaches
+  declarations inside collapsed folders. Expand a branch with **+** or choose
+  **Expand all**. Selecting a method builds its control flow on demand. The
+  browser reuses the result on subsequent visits.
+- In a method, the call chain follows the receivers in the Rust expression.
+  Select a callback to open its own entry, branches and exit in the enclosing
+  statement. The graph shows source relationships. It cannot determine when
+  an iterator is consumed or how often a closure runs.
+- The method preview preserves indentation around checked edits. Green marks
+  additions and red marks removals. Select a node to see both full labels.
+  A statement edit can preserve all the decisions and exits of the method.
+- The method heading shows the enclosing function and its file. In **Flow**,
+  select a node to trace its incoming and outgoing branches. Open **Source** for
+  surrounding lines and follow a call. **Links** lists possible callers and
+  callees by syntax. Use **Back** to retrace your path.
+- In the library with Rust Analyzer enabled, open **Symbols** and select an
+  identifier. Follow a definition or reference to its source. Select **Before**
+  or **After** to query the corresponding revision.
 - Choose **Explore structure** to find Rust declarations by name, kind, file
   or change. Follow the links between methods, implementations, traits and types.
   These links use source paths and imports. A name match or ambiguity gives a
   **Possible** link. Macro expansion and compiler type resolution are outside this view.
 - Use **Source diff** and **Back to graph** to keep your current zoom. Drag to pan,
-  pinch or use Ctrl and the scroll wheel to zoom, and choose **Expand** for a full
-  screen method. **Next change** centers the next edit. On a focused canvas,
+  pinch or use Ctrl and the scroll wheel to zoom, and choose **Full screen** to use
+  the whole window. **Next change** centers the next edit. On a focused canvas,
   `+` and `-` change the zoom and `0` fits the graph.
 - In the library, **Syntax tree & source** loads just the selected Rust file.
   Open a branch to see its children, select a token to read its source, or use
   the path above the tree to return to a parent. Switch between **Before** and
   **After** for changed items. The command `semilla intent syntax < src/lib.rs`
   prints the same preorder list with parent indices and UTF-8 byte ranges.
+
+### Test the library UI
+
+After building the reviewer, run the browser tests from the repository root.
+They serve two temporary Git revisions on a loopback port. Chromium and WebKit
+open the real report, follow source links and resize open graphs between phone
+and desktop widths. The tests do not need a Tailscale connection or upstream
+repositories.
+
+```sh
+python3 -m venv .semilla/intent-ui
+. .semilla/intent-ui/bin/activate
+python -m pip install -r scripts/requirements-ui.txt
+python -m playwright install --with-deps --only-shell chromium webkit
+python -B scripts/test-intent-browser.py
+python -B scripts/test-intent-ui.py
+```
+
+Set `SEMILLA_BIN=target/debug/semilla` to test a debug build.
+The Playwright install command can request administrator access on Linux to
+install system libraries. Omit `--with-deps` if they are already installed.
 
 ## Build configurations
 

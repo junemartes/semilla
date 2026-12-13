@@ -51,6 +51,18 @@ impl Trees {
         }
     }
 
+    /// A target may be named before the file or folder move that supplies
+    /// its old source. Drop the provisional empty source once all moves are
+    /// known so the new item has just one place in the target search.
+    pub(crate) fn resolve_renamed_targets(&mut self) {
+        for (from, to) in &self.renames {
+            if self.old_files.contains(from) && self.added.remove(to) {
+                self.old.remove(to);
+                self.move_targets.remove(to);
+            }
+        }
+    }
+
     /// An empty old text for each new file that the scopes of a statement name, and the
     /// target files of a move into an item.
     pub(crate) fn scan_paths(&mut self, op: &Op) {

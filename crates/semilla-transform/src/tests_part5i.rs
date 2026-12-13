@@ -68,6 +68,27 @@ fn the_target_of_a_move_takes_a_file_scope() {
     tree("move fn f to impl { S } in file \"src/c.rs\"").not_equal("move: FALSE");
 }
 
+#[test]
+fn a_move_into_a_renamed_file_has_one_target_in_either_order() {
+    let check = |intent| {
+        Tree {
+            old: &[("a.rs", "fn source(){ run(); }"), ("before/b.rs", "fn stay(){}")],
+            new: &[("a.rs", "fn source(){}"), ("after/b.rs", "fn stay(){} fn target(){ run(); }")],
+            intent,
+        }
+        .equal();
+    };
+    check(
+        r#"file "before/b.rs" => "after/b.rs" { add fn target }
+             file "a.rs" { move { run(); } to fn target in file "after/b.rs" }"#,
+    );
+    check(
+        r#"file "a.rs" { move { run(); } to fn target in file "after/b.rs" }
+             folder "before" => "after"
+             file "after/b.rs" { add fn target }"#,
+    );
+}
+
 const RUN_OLD: &str = "pub trait D {\n    fn s(&self, c: bool) -> u8;\n}\n\npub struct P;\npub struct K;\n\nimpl D for P {\n    fn s(&self, c: bool) -> u8 {\n        if c {\n            let a = 1 + 2;\n            let b = a * 3;\n            b + 1\n        } else {\n            0\n        }\n    }\n}\n";
 const RUN_NEW: &str = "pub trait D {\n    fn s(&self, c: bool) -> u8;\n}\n\npub struct P;\npub struct K;\n\nimpl D for P {\n    fn s(&self, c: bool) -> u8 {\n        if c {\n            K.s(c)\n        } else {\n            0\n        }\n    }\n}\n\nimpl D for K {\n    fn s(&self, _c: bool) -> u8 {\n        let a = 1 + 2;\n        let b = a * 3;\n        b + 1\n    }\n}\n";
 

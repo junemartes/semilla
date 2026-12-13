@@ -1,12 +1,57 @@
 //! Source syntax shared by the checked overlay and the deferred method view.
 
-use super::{Method, Span};
+use super::{Method, Point, Span};
+use semilla_core::methodflow::NodeLabel;
 use semilla_syntax::rs::{
     AstNode, SyntaxKind, SyntaxNode,
     ast::{self, Expr},
 };
 
 impl Method<'_> {
+    /// Keep a compact caption for pairing. Once paired, show the original
+    /// source between tokens and record edit offsets in that same text.
+    /// Embedded branches retain their own nodes and a placeholder here.
+    pub(super) fn highlight(&self, point: &Point, label: &mut NodeLabel) {
+        let tokens = &self.src.tokens;
+        let Some(&(lo, _)) = point.spans.first() else { return };
+        let start = tokens.toks[lo].start;
+        let line = tokens.text[..start].rsplit('\n').next().unwrap_or_default();
+        let indent = &line[..line.len() - line.trim_start().len()];
+        let mut text = String::new();
+        if label.text.starts_with("… ") {
+            text.push_str("… ");
+        }
+        let mut previous = start;
+        let ids = point
+            .spans
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &(lo, hi))| (lo..hi).map(move |id| (id, i > 0 && id == lo)));
+        ids.for_each(|(id, masked)| {
+            let token = &tokens.toks[id];
+            let gap = &tokens.text[previous..token.start];
+            if masked {
+                text.push_str(" … ");
+            } else if let Some((_, tail)) = gap.rsplit_once('\n') {
+                text.push('\n');
+                let spaces = &tail[..tail.len() - tail.trim_start().len()];
+                text.push_str(spaces.strip_prefix(indent).unwrap_or(spaces));
+            } else if !gap.is_empty() {
+                text.push(' ');
+            }
+            let from = text.len();
+            text.push_str(&token.text);
+            if !self.owners((id, id + 1)).is_empty() {
+                label.edits.push((from, text.len()));
+            }
+            previous = token.end;
+        });
+        if label.text.ends_with(" …") {
+            text.push_str(" …");
+        }
+        label.text = text;
+    }
+
     pub(super) fn sections(&self, (start, end): Span, inputs: &[Expr]) -> Vec<Span> {
         let mut at = start;
         inputs

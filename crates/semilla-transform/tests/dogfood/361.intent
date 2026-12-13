@@ -1,0 +1,481 @@
+step "Register the first parent and merged revision of PR 360 so later checks replay its reviewed intent." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "360\t.\t875d3c768d783146e228e9fbf4f3ab295130da73\t975570dd924855715ee1b427a62641969226a4e6\t360.intent\topen\n" at end
+    }
+}
+
+step "Let the CLI extract checked reviews through semilla-view and let the frontend consume its data without enabling the checker by default." {
+    add file "crates/semilla-view/Cargo.toml"
+    file "crates/semilla/Cargo.toml" changed {
+        insert "semilla-view = { path = \"../semilla-view\" }\n" before "semilla-verify = { path = \"../semilla-verify\" }\n"
+    }
+    file "crates/semilla-ui/Cargo.toml" changed {
+        insert "semilla-view = { path = \"../semilla-view\", default-features = false }\n" before "anyhow = \"1\"\n"
+    }
+    file "Cargo.lock" changed {
+        insert " \"semilla-view\",\n" after " \"semilla-verify\",\n"
+        insert " \"semilla-view\",\n" after " \"http-body-util\",\n \"semilla-core\",\n"
+        insert "]\n\n[[package]]\nname = \"semilla-view\"\nversion = \"0.1.0\"\ndependencies = [\n \"semilla-core\",\n \"semilla-syntax\",\n \"semilla-transform\",\n \"serde\",\n" after " \"tempfile\",\n \"toml\",\n"
+    }
+}
+
+step "Move the stored review and its tests out of the CLI so live steps and offline pages share notes, graphs and control changes while offline reviews also index untouched files." {
+    file "crates/semilla/src/app_treereview.rs" => "crates/semilla-view/src/extract.rs" {
+        in struct StoredReview { rewrite { pub(crate) } => { pub } }
+        add fn form
+        add fn offline
+        rewrite { pub(crate) fn $f:ident } => { #[must_use] pub fn $f } except in fn notes, in fn fold
+        in fn notes { remove { pub(crate) } }
+        in fn fold { remove { pub(crate) } }
+        text "app_treereview_tests.rs" => "extract_tests.rs"
+    }
+    file "crates/semilla/src/app_treereview_tests.rs" => "crates/semilla-view/src/extract_tests.rs"
+    file "crates/semilla/src/app.rs" { remove mod treereview }
+    file "crates/semilla/src/onestep_tree.rs" {
+        replace { crate::app::treereview::StoredReview } => { semilla_view::StoredReview }
+    }
+    file "crates/semilla/src/app_treeform.rs" {
+        replace { super::treereview::StoredReview } => { semilla_view::StoredReview }
+        move { let (notes, notes_line) = review.notes(); let (method_graphs, project) = verdict.review_graphs().unwrap_or_default(); } to fn form in impl { StoredReview<'_, '_> } in file "crates/semilla-view/src/extract.rs" {
+            replace { review.notes() } => { self.notes() }
+            replace { verdict.review_graphs() } => { self.verdict.review_graphs() }
+        }
+        move { method_graphs, project, control_flow: verdict.control_flow().unwrap_or_default(), notes, notes_line, } to fn form in impl { StoredReview<'_, '_> } in file "crates/semilla-view/src/extract.rs" {
+            replace { verdict.control_flow() } => { self.verdict.control_flow() }
+        }
+        replace { ..TreeForm::default() } => { ..review.form() }
+    }
+    file "crates/semilla-transform/src/methodflow.rs" { add fn index_project }
+    file "crates/semilla-transform/src/tests_methodflow.rs" {
+        rewrite { verdict.mapping.old.index_project(verdict.mapping.new, &mut project) } => { verdict.index_project(&mut project) }
+    }
+}
+
+step "Keep the preorder syntax stream and its Unicode range test together in the view crate so the CLI only reads stdin and serializes entries." {
+    file "crates/semilla/src/intent_review.rs" {
+        move { struct SyntaxEntry … } to file "crates/semilla-view/src/syntax.rs" { add { pub } before { struct SyntaxEntry } }
+        move fn syntax to impl { SyntaxEntry } in file "crates/semilla-view/src/syntax.rs" {
+            replace { fn syntax } => { #[must_use] pub fn of }
+            replace { Vec<SyntaxEntry> } => { Vec<Self> }
+        }
+        move fn syntax_ranges_recover_all_tokens_including_unicode_and_trivia to mod tests in file "crates/semilla-view/src/syntax.rs" {
+            replace { super::IntentAction::syntax } => { super::SyntaxEntry::of }
+        }
+        replace { Self::syntax } => { SyntaxEntry::of }
+    }
+    file "crates/semilla-view/src/syntax.rs" {
+        add impl { SyntaxEntry }
+        add mod tests
+    }
+}
+
+step "Load both trees and the intent once in IntentSource, borrow them for checking and pass the selected fold and step through the shared offline review builder." {
+    doc file "crates/semilla-view/src/input.rs"
+    file "crates/semilla-view/src/input.rs" {
+        add { use std::path::Path; }
+        add { use semilla_transform::{Files, Mapping, Verdict}; }
+        add struct IntentSource
+        add impl { IntentSource }
+    }
+    file "crates/semilla/src/intent_review.rs" {
+        remove { use semilla_core::treeform::TreeForm; }
+        replace { use semilla_transform::{Files, Mapping, ReviewOptions, ViewFold}; } => { use semilla_transform::{ReviewOptions, ViewFold}; }
+        remove { use semilla_ui::statements::StatementView; }
+        replace { use crate::app::treereview::StoredReview; } => { use semilla_view::{IntentSource, StoredReview, SyntaxEntry}; }
+        move { let load = …; } to fn load in impl { IntentSource } in file "crates/semilla-view/src/input.rs" {
+            replace { PathBuf } => { Path }
+            replace { anyhow::anyhow! } => { format! }
+        }
+        move { let (old, new) = (load(old)?, load(new)?); } => { let source = IntentSource::load(old, new, intent).map_err(anyhow::Error::msg)?; } to fn load in impl { IntentSource } in file "crates/semilla-view/src/input.rs"
+        move { let text = std::fs::read_to_string(intent).map_err(|error| anyhow::anyhow!("{}: {error}", intent.display()))?; } to fn load in impl { IntentSource } in file "crates/semilla-view/src/input.rs" {
+            replace { anyhow::anyhow! } => { format! }
+        }
+
+        move { Mapping { old: &old, new: &new, text: &text, }.check() } => { source.check() } to fn check in impl { IntentSource } in file "crates/semilla-view/src/input.rs" {
+            rewrite { &$input } => { &self.$input }
+        }
+        replace { review.fold(fold) } => { review.offline(options) }
+        remove { let (notes, notes_line) = …; let (method_graphs, mut project) = …; old.index_project(&new, &mut project); let form = …; }
+        replace { StatementView::intent_html(&form, &data, *flow, *step) } => { semilla_ui::statements::intent_html(&data) }
+    }
+}
+
+step "Move statement projection and the summary fields into IntentView so both renderers receive the same statements, graph maps and review notes. Flatten the data to preserve the live JSON keys and omit empty maps." {
+    file "crates/semilla-ui/src/statements.rs" {
+        doc file "crates/semilla-ui/src/statements.rs"
+        move { use serde::Serialize; } to file "crates/semilla-view/src/statements.rs"
+        move { use semilla_core::treeform::TreeForm; } to file "crates/semilla-view/src/statements.rs"
+        move { use semilla_core::treereview::{OutlineItem, ReviewNote, ReviewRow, StatementReview}; } to file "crates/semilla-view/src/statements.rs"
+        move { pub struct StatementView … } to file "crates/semilla-view/src/statements.rs"
+        move { pub struct StepNotes … } to file "crates/semilla-view/src/statements.rs"
+        move { impl StatementView { … pub fn of … } } to file "crates/semilla-view/src/statements.rs" {
+            replace { fn one } => { pub(crate) fn one }
+        }
+        add { pub use semilla_view::{StatementView, StepNotes}; } before { impl StatementView { … pub fn intent_html … } }
+    }
+    doc file "crates/semilla-view/src/statements.rs"
+    file "crates/semilla-ui/src/summary.rs" {
+        move { pub statements: … pub review_notes: … } to struct IntentView in file "crates/semilla-view/src/lib.rs" {
+            rewrite { crate::statements::$name:ident } => { $name }
+        }
+        in struct ChangeSetSummary { add { pub intent: semilla_view::IntentView } }
+        move { statements: crate::statements::StatementView::of(report), … review_notes: crate::statements::StatementView::notes(report), } to fn of in file "crates/semilla-view/src/lib.rs" {
+            rewrite { crate::statements::StatementView } => { StatementView }
+        }
+        add { intent: semilla_view::IntentView::of(report) }
+    }
+    add file "crates/semilla-view/src/lib.rs"
+}
+
+step "Validate the requested step in OfflineReview while retaining every step, then embed the prepared data and local graph assets in the HTML renderer with script delimiters escaped." {
+    file "crates/semilla-ui/src/statements.rs" {
+        replace {
+            impl StatementView {
+                /// An offline review of one intent file. It uses the same statement list
+                /// and controls as the live review. The requested step is the initial filter.
+                ///
+                /// # Errors
+                /// The selected step has no statements, or the data cannot be encoded.
+                $..body
+            }
+        } => {
+            /// Render every step, preserving the initial filter and display mode.
+            ///
+            /// # Errors
+            /// Returns an error if the embedded data cannot be encoded.
+            $..body
+        }
+        in fn intent_html {
+            replace { form: &TreeForm, review: &semilla_core::treereview::FoldReview, flow: bool, step: Option<usize> } => { data: &semilla_view::OfflineReview }
+            move { if let Some(number) = step { … } } to fn new in file "crates/semilla-view/src/lib.rs" {
+                replace { if let Some(number) = step { anyhow::ensure!($cond, $msg); } } => { if let Some(number) = step && !$cond { return Err(format!($msg)); } }
+            }
+            move { let statements: Vec<_> = …; let notes = …; } to fn new in file "crates/semilla-view/src/lib.rs" {
+                replace { statements: Vec<_> } => { statements }
+                replace { Self::one(1, form, stmt) } => { StatementView::one(1, &form, stmt) }
+                replace { let notes = [$..notes]; } => { let review_notes = vec![$..notes]; }
+                rewrite { form.$x:ident.clone() } => { form.$x }
+            }
+            remove { let data = …; }
+            replace { serde_json::to_string(&data) } => { serde_json::to_string(data) }
+            add { let symbols = …; let flow_detail = …; let flow_code = …; let review_map = …; let method_context = …; }
+            in let elk {
+                replace { if $condition { $empty } else { $elk } } => { if $condition { $elk } else { $empty } }
+                replace { form.method_graphs.is_empty() && form.project.context.is_empty() } => { data.view.has_methods() }
+            }
+            text "<script>{syntax_tree}</script>" => "<script>{syntax_tree}</script>\n<script>{symbols}</script>\n<script>{flow_detail}</script>\n<script>{flow_code}</script>\n<script>{review_map}</script>\n<script>{method_context}</script>"
+        }
+    }
+    file "crates/semilla-ui/tests/statements.rs" {
+        in fn offline_intent_reviews_embed_all_steps_as_inert_data {
+            replace { use semilla_ui::statements::StatementView; } => { use semilla_view::OfflineReview; }
+            replace { let page = StatementView::intent_html(&$form, $..args).unwrap(); } => { let view = OfflineReview::new($form.clone(), $..args).unwrap(); let page = semilla_ui::statements::intent_html(&view).unwrap(); }
+            replace { StatementView::intent_html(&$form, $..args).is_err() } => { OfflineReview::new($form.clone(), $..args).is_err() }
+        }
+    }
+}
+
+step "Resolve a move into a renamed file only once by dropping its provisional empty source after scanning all file and folder moves, including those declared after the target." {
+    file "crates/semilla-transform/src/files.rs" { in fn build { add { trees.resolve_renamed_targets(); } after { trees.folder_moves(); } } }
+    file "crates/semilla-transform/src/filemoves.rs" { add fn resolve_renamed_targets }
+    file "crates/semilla-transform/src/tests_part5i.rs" { add fn a_move_into_a_renamed_file_has_one_target_in_either_order }
+}
+
+step "Connect each receiver chain to its callbacks by opening token in checked and deferred graphs. Keep independent calls separate and give closures on the same line distinct bodies and local exits. Reserve empty edit ranges until nodes are paired." {
+    file "crates/semilla-core/src/methodflow.rs" {
+        in struct MethodSite { add { pub callback: Option<usize> } }
+        add struct CallStage
+        in struct NodeLabel { add { pub chains: Vec<Vec<CallStage>> } }
+        in struct Expression { add { pub chains: Vec<Vec<CallStage>> } }
+    }
+    add file "crates/semilla-transform/src/methodflow/calls.rs"
+    file "crates/semilla-transform/src/methodflow.rs" {
+        add mod calls
+        in struct Method { add { calls: calls::Calls } }
+        in fn in_file {
+            add { callback: None, } before { item: id, }
+            move { function.body()?.into() } => { body } to let body before { Some(Method { … }) }
+            replace { body: function.body()?.into(), } => { body, }
+            add { calls: calls::Calls::of(src, &body, anchor), }
+        }
+        in fn contexts {
+            add { callback: Some(anchor), } before { item: self.site.item, }
+            add { calls: calls::Calls::of(self.src, &body, anchor), }
+        }
+    }
+    file "crates/semilla-transform/src/methodflow/build.rs" {
+        in fn boundary { add { chains: Vec::new(), } }
+        in fn sections {
+            add { let chains = …; }
+            add { chains, edits: Vec::new(), }
+        }
+    }
+    file "crates/semilla-transform/src/methodflow/project.rs" {
+        in fn source_part { add { chains: self.calls.in_sections(sections), } }
+    }
+    file "crates/semilla-transform/src/tests_methodflow.rs" {
+        in fn separate_closures_on_one_line_have_distinct_graphs_and_local_exits { add { let run = …; … assert_eq!(run[0].callbacks, callbacks); } }
+        in fn the_index_keeps_unedited_siblings_and_files_that_replay_skips { add { let stage = …; assert_eq!(stage.callbacks, …); } }
+    }
+    file "crates/semilla-ui/tests/statements.rs" {
+        in fn method_graph { add { callback: None, } add { chains: Vec::new(), edits: Vec::new(), } before { line: 1, text: text.into(), } }
+    }
+}
+
+step "Move the branch merger into the shared helpers for inline callbacks. Keep one path per outcome and let each method open or close its nested flows." {
+    file "crates/semilla-ui/assets/method-flow.js" changed {
+        move "  // Compare like outcomes up to the first shared point. Only a run of\n  // single-entry fallthrough statements can be read as an inline diff.\n  // Keep the original routes for jumps, decisions and changed destinations.\n  function combinedEdges({ nodes, edges }) {\n    const incoming = nodes.map(() => 0), outgoing = nodes.map(() => []);\n    for (const edge of edges) {\n      incoming[edge.to]++;\n      outgoing[edge.from].push(edge);\n    }\n    function run(first, side) {\n      const path = [first];\n      let at = first.to;\n      while (!nodes[at].old || !nodes[at].new) {\n        const next = outgoing[at];\n        if (nodes[at][side]?.kind !== 'statement' || incoming[at] !== 1 ||\n            next.length !== 1 || next[0][side] !== '') return null;\n        path.push(next[0]);\n        at = next[0].to;\n      }\n      return { path, at };\n    }\n    // A direct edge to the join can carry different labels on the two\n    // sides when one branch loses its last statement and another gains one.\n    // Track the two projections separately until both have been considered.\n    const used = { old: new Set(), new: new Set() }, combined = [];\n    function pair(routes, from) {\n      const outcomes = new Map();\n      for (const edge of routes) {\n        for (const side of ['old', 'new']) {\n          const label = edge[side];\n          if (label == null) continue;\n          if (!outcomes.has(label)) outcomes.set(label, { old: [], new: [] });\n          outcomes.get(label)[side].push(edge);\n        }\n      }\n      for (const [label, { old, new: next }] of outcomes) {\n        if (old.length !== 1 || next.length !== 1 || old[0] === next[0]) continue;\n        const left = run(old[0], 'old'), right = run(next[0], 'new');\n        if (!left || !right || left.at !== right.at) continue;\n        left.path.forEach((edge) => used.old.add(edge));\n        right.path.forEach((edge) => used.new.add(edge));\n        let prev = from;\n        for (const edge of [...left.path.slice(0, -1), ...right.path]) {\n          const text = prev === from ? label : '';\n          combined.push({ from: prev, to: edge.to, old: text, new: text, status: 'same', statements: [] });\n          prev = edge.to;\n        }\n      }\n    }\n    outgoing.forEach((routes, from) => {\n      if (routes.length > 1 && nodes[from].old && nodes[from].new) pair(routes, from);\n    });\n    if (!combined.length) return edges;\n    for (const edge of edges) {\n      const old = used.old.has(edge), next = used.new.has(edge);\n      if (!old && !next) combined.push(edge);\n      else if (!old && edge.old != null) combined.push({ ...edge, new: null, status: 'removed' });\n      else if (!next && edge.new != null) combined.push({ ...edge, old: null, status: 'added' });\n    }\n    return combined;\n  }\n\n" to "crates/semilla-ui/assets/flow-detail.js"
+        replace "    const graph = choice.graph, prefix = 'mf-' + ++serial + '-';\n" => "    let graph = choice.graph;\n    const opened = new Set(), resolve = choice.resolve || (() => []);\n    const prefix = 'mf-' + ++serial + '-';\n"
+        insert "    const close = button('Close callbacks', 'Collapse nested callbacks');\n" before "    const fit = button('Fit', 'Fit whole method'), next = button('Next change', 'Next changed node');\n"
+        replace "    async function render() {\n" => "    function toggle(entry, id) {\n      if (!opened.delete(entry)) opened.add(entry);\n      render(id);\n    }\n    async function render(owner) {\n      graph = window.flowData.expand(choice.graph, opened, mode, resolve);\n"
+        insert "        if (owner != null) {\n          const point = root.querySelector('.mf-node[data-point=\"' + owner + '\"]');\n          const nested = changed.find(el => Number(el.dataset.point) >= choice.graph.nodes.length);\n          if (nested || point) focus(nested || point);\n        }\n" before "        const label = (id) => mode === 'old' ? graph.nodes[id].old : graph.nodes[id].new || graph.nodes[id].old;\n"
+    }
+    add file "crates/semilla-ui/assets/flow-detail.js"
+}
+
+step "Restore indentation and mark checked byte ranges after nodes are paired. Show common lines once and keep both sides of a replacement together. Verify that inserting a field highlights only its tokens and preserves the callback branches." {
+    file "crates/semilla-core/src/methodflow.rs" {
+        in struct NodeLabel { add { pub edits: Vec<(usize, usize)> } }
+    }
+    file "crates/semilla-transform/src/methodflow/build.rs" {
+        in fn boundary { add { edits: Vec::new(), } }
+
+    }
+    file "crates/semilla-transform/src/methodflow/overlay.rs" {
+        in let mut nodes { replace { Self::merge($..args) } => { let mut node = Self::merge($..args); if node.status == Changed && let (Some(a), Some(b), Some(next), Some(left), Some(right)) = (old, new, other, &mut node.old, &mut node.new) { a.highlight(point, left); b.highlight(next, right); } node } }
+    }
+    file "crates/semilla-transform/src/methodflow/syntax.rs" {
+        in use super { add { Point } after { Method } }
+        add { use semilla_core::methodflow::NodeLabel; }
+        add fn highlight
+    }
+    file "crates/semilla-transform/src/tests_methodflow.rs" { add fn an_edit_in_a_callback_keeps_the_pipeline_and_the_local_flow }
+    add file "crates/semilla-ui/assets/flow-code.js"
+}
+
+step "Lay out the indented source preview, chain labels and callback controls together. Style inserted and removed fragments and open a callback from its call." {
+    file "crates/semilla-ui/assets/method-flow.js" changed {
+        replace "    const content = [];\n" => "    if (['entry', 'exit'].includes((node.new || node.old).kind)) return [{ text: (node.new || node.old).text }];\n    const content = window.flowCode.preview(node, mode, show);\n"
+        replace "    for (const side of ['old', 'new']) {\n      if (!node[side] || (mode !== 'diff' && side !== mode)) continue;\n      if (mode === 'diff' && !pair && side === 'old' && node.new) continue;\n      const mark = pair ? (side === 'old' ? '− ' : '+ ') : '';\n      const value = clip(show(node[side].text), 120);\n      // Keep short paths compact. The detail panel has the full label.\n      let rest = value, prefix = mark;\n      while (rest) {\n        const part = rest.slice(0, 40);\n        const boundary = Math.max(part.lastIndexOf(' '), part.lastIndexOf('.'));\n        const length = rest.length > 40 && boundary > 16 ? boundary : part.length;\n        content.push({ text: prefix + rest.slice(0, length), side: pair ? side : '' });\n        rest = rest.slice(length).trimStart();\n        prefix = '  ';\n" => "    const chains = (side) => (node[side]?.chains || []).map(chain => chain.map(stage => show(stage.name)).join(' → '));\n    const before = chains('old'), after = chains('new');\n    const changed = mode === 'diff' && pair && before.join() !== after.join();\n    for (const side of changed ? ['old', 'new'] : [mode === 'old' || !node.new ? 'old' : 'new']) {\n      for (const chain of side === 'old' ? before : after) {\n        if (!chain.includes(' → ')) continue;\n        const prefix = changed ? (side === 'old' ? '− ' : '+ ') : '';\n        const chars = Array.from(prefix + chain);\n        while (chars.length) content.push({ text: chars.splice(0, 42).join(''), side: 'mf-chain' });\n"
+        replace "  function describe(graph, node, mode, show) {\n" => "  function describe(graph, node, mode, show, resolve) {\n"
+        replace "    const width = boundary ? 92 : Math.max(220, heading.length * 6 + 104, ...lines.map((l) => l.text.length * 7.7 + 34));\n    return { kind, lines, boundary, enclosing, caption, heading, width, height: boundary ? 34 : 34 + 17 * lines.length };\n" => "    const callbacks = node.callbacks || resolve(graph, node, mode);\n    const width = boundary ? 92 : Math.max(callbacks.length ? 300 : 220, heading.length * 6 + 104, ...lines.map((l) => l.text.length * 7.7 + 34));\n    return { kind, lines, callbacks, boundary, enclosing, caption, heading, width, height: boundary ? 34 : 34 + 17 * lines.length + callbacks.length * 38 };\n"
+        replace "  async function arrange(graph, mode, show) {\n" => "  async function arrange(graph, mode, show, resolve) {\n"
+        replace "    const nodes = graph.nodes.map((node, id) => visible(node) ? { id, ...describe(graph, node, mode, show) } : null).filter(Boolean);\n    const edges = mode === 'diff' ? combinedEdges(graph) : graph.edges.filter(visible);\n" => "    const nodes = graph.nodes.map((node, id) => visible(node) ? { id, ...describe(graph, node, mode, show, resolve) } : null).filter(Boolean);\n    const edges = mode === 'diff' ? window.flowData.combinedEdges(graph) : graph.edges.filter(visible);\n"
+        replace "  function drawPoint(root, node, info, box, select, muted) {\n" => "  function drawPoint(root, node, info, box, select, muted, toggle, opened, show) {\n"
+        replace "    info.lines.forEach((row, i) => group.append(svg('text', { x: info.boundary ? width / 2 : 12, y: info.boundary ? 22 : 36 + i * 17,\n      'text-anchor': info.boundary ? 'middle' : 'start', class: row.side }, row.text)));\n" => "    info.lines.forEach((row, i) => {\n      const line = svg('text', { x: info.boundary ? width / 2 : 12, y: info.boundary ? 22 : 36 + i * 17,\n        'text-anchor': info.boundary ? 'middle' : 'start', class: row.side, 'xml:space': 'preserve' });\n      if (row.pieces) {\n        for (const piece of row.pieces) line.append(svg('tspan', { class: piece.edit ? 'mf-edit' : piece.sign ? 'mf-sign' : '' }, piece.text));\n      } else line.textContent = row.text;\n      group.append(line);\n    });\n    info.callbacks.forEach(({ entry, name, line }, i) => {\n      const open = opened.has(entry);\n      const caption = show(name) + ' · L' + line + ' · ' + window.flowData.change(entry).replace('Statement edit · ', '');\n      const button = svg('g', { role: 'button', class: 'mf-callback', tabindex: 0,\n        transform: 'translate(8,' + (height - (info.callbacks.length - i) * 38) + ')',\n        'aria-label': (open ? 'Hide ' : 'Show ') + caption, 'aria-expanded': open });\n      button.append(svg('rect', { width: width - 16, height: 32, rx: 5 }));\n      button.append(svg('text', { x: 8, y: 20 }, (open ? '▾ ' : '▸ ') + clip(caption, 37)));\n      const activate = (event) => {\n        event.stopPropagation();\n        event.preventDefault();\n        toggle(entry, info.id);\n      };\n      button.addEventListener('click', activate);\n      button.addEventListener('keydown', (event) => {\n        if (event.key === 'Enter' || event.key === ' ') activate(event);\n      });\n      group.append(button);\n    });\n"
+        replace "  function layout(graph, mode, show) {\n" => "  function layout(graph, mode, show, resolve) {\n"
+        replace "    if (!cache.has(mode)) cache.set(mode, arrange(graph, mode, show).catch((error) => {\n" => "    if (!cache.has(mode)) cache.set(mode, arrange(graph, mode, show, resolve).catch((error) => {\n"
+        replace "          const point = drawPoint(root, node, byId.get(id), box, inspector, muted(node));\n" => "          const point = drawPoint(root, node, byId.get(id), box, inspector, muted(node), toggle, opened, show);\n"
+    }
+}
+
+step "Keep enclosing function source, lines and call offsets, including calls inside callbacks and excluding nested functions. Show the function and decision count above the graph, link possible callers and callees, and let readers return through their history." {
+    file "crates/semilla-core/src/methodflow.rs" {
+        add struct CallSite
+        add struct FunctionSource
+        in struct ItemSite { add { pub function: Option<FunctionSource> } }
+    }
+    file "crates/semilla-transform/src/methodflow/declarations.rs" {
+        in use semilla_core::methodflow { add { CallSite, FunctionSource } before { ItemSite } }
+        in use semilla_syntax::rs { add { SyntaxNode } after { SyntaxKind } }
+        add fn call_site
+        add fn function
+        in fn site { add { function: Self::function(node, src, start), } }
+    }
+    file "crates/semilla-transform/src/tests_methodflow.rs" { add fn function_sources_own_calls_inside_callbacks_but_exclude_nested_functions }
+    add file "crates/semilla-ui/assets/method-context.js"
+}
+
+step "Name the active method and follow its routes, source and call links without losing the path back to the edit." {
+    file "crates/semilla-ui/assets/method-flow.js" changed {
+        replace "    return graph[side].file + ':' + label.line + (parts.length ? '  ·  ' + parts.join(' › ') : '');\n" => "    return (label.file || graph[side].file) + ':' + label.line + (parts.length ? '  ·  ' + parts.join(' › ') : '');\n"
+        replace "    let mode = 'diff', generation = 0, focus;\n" => "    let mode = choice.side || 'diff', generation = 0, focus, routes = [];\n    function follow(id) {\n      const point = canvas.querySelector('.mf-node[data-point=\"' + id + '\"]');\n      if (!point) return;\n      point.dispatchEvent(new Event('click'));\n      focus(point);\n    }\n    function steps(id) {\n      return routes.filter(e => e.to === id || e.from === id).map(edge => {\n        const forward = edge.from === id;\n        const to = forward ? edge.to : edge.from;\n        const node = graph.nodes[to];\n        const at = mode === 'old' ? node.old : node.new || node.old;\n        const place = ['entry', 'exit'].includes(at.kind) ? at.text : 'L' + at.line;\n        const direction = (edgeLabel(edge, mode) || (forward ? 'Next' : 'From'));\n        const side = edge.status === 'removed' ? 'Before · ' : edge.status === 'added' ? 'After · ' : '';\n        return h('button', { type: 'button', title: at.text, onclick: () => follow(to) },\n          side + direction + (forward ? ' → ' : ' ← ') + place);\n      });\n    }\n"
+        replace "        h('div', {}, h('strong', {}, name + ' · ' + location(choice.graph, side, node[side])),\n          h('code', {}, node[side].text)));\n" => "        h('div', {}, h('strong', {}, name + ' · ' + location(graph, side, node[side])),\n          h('code', { class: side }, window.flowData.fragments(node[side], show).map(part =>\n            part.edit ? h('mark', {}, part.text) : part.text))));\n"
+        replace "      details.replaceChildren(...labels, zoomTo(group, 'Focus statement'),\n" => "      const source = context ? [h('button', { type: 'button', onclick: () => context.source(label.line) }, 'Source L' + label.line)] : [];\n      details.replaceChildren(h('nav', { class: 'mf-routes', 'aria-label': 'Follow control flow' }, ...steps(Number(id)), ...source),\n        ...labels, zoomTo(group, 'Focus statement'),\n"
+        replace "        const { diagram, nodes, edges } = await layout(graph, mode, show);\n" => "        const { diagram, nodes, edges } = await layout(graph, mode, show, resolve);\n"
+        insert "        routes = edges;\n" before "        const root = svg('svg', { viewBox: '0 0 ' + diagram.width + ' ' + diagram.height, role: 'group', 'aria-label': show(title(graph)) });\n"
+        replace "    render();\n" => "    render(opened.size ? 0 : null);\n    if (choice.line) context.source(choice.line);\n    return section;\n"
+    }
+}
+
+step "Group all files and methods touched by each step and open the whole diff or a single statement from its graph. Let readers search collapsed folders or expand the full project. Draw visible cards and reuse method graphs built on demand." {
+    add file "crates/semilla-ui/assets/review-map.js"
+    file "crates/semilla-ui/assets/project-flow.js" changed {
+        replace "    if (options.structure) {\n" => "    if (options.group === 'steps') {\n      return window.stepMap(host, body, byStep(projects, graphs, shown), { ...options, action, methodPanel, nameOf });\n    }\n    if (options.structure || options.group === 'project') {\n"
+        replace "        window.structureFlow(slot, projects[revision] || {}, graphs[revision] || [], ids, focus, {\n          h, action, badge, filtered, diff: (id) => sourceLink(revision, id),\n" => "        const render = options.structure ? window.structureFlow : window.projectMap;\n        render(slot, projects[revision] || {}, graphs[revision] || [], ids, focus, {\n          h, action, badge, filtered, revision, diff: (id) => sourceLink(revision, id),\n"
+        insert "        h('span', { class: 'pf-flow' }, window.flowData.change(entry)),\n" before "        counts([method], only ? selected : null),\n"
+        replace "        const graph = entry.body ? window.contextGraph(entry) : entry;\n" => "        const project = projects[revision] || {}, methods = graphs[revision] || [];\n"
+        replace "        window.methodFlow(slot, { graph, ids: selected, step: revision, active }, body, { ...options, filtered: only, byStatement });\n" => "        const resolve = window.flowData.callbacks(project, methods);\n        const changes = () => shown.filter(st => st.step === revision && selected.has(st.number)).flatMap(st => st.lines);\n        window.methodReview(slot, entry, { project, graphs: methods, resolve, changes, show: options.show,\n          ids: selected, step: revision, active }, body, { ...options, filtered: only, byStatement });\n"
+        replace "        h('div', { class: 'pf-toolbar' }, status, search, explore(), collapse), contents));\n" => "        h('div', { class: 'pf-toolbar' }, status, search,\n          action('pf-link', 'Step graph', () => options.navigate('steps')),\n          action('pf-link', 'Full project', () => options.navigate('project')), explore(), collapse), contents));\n"
+        replace "            h('strong', {}, first.step_text), h('span', { class: 'pf-size' }, size.join(' · ')));\n" => "            h('strong', {}, first.step_text), h('span', { class: 'pf-size' }, size.join(' · ')),\n            action('pf-link', 'Graph this step', (event) => {\n              event.preventDefault();\n              options.navigate('steps', { statement: first });\n            }));\n"
+    }
+    file "crates/semilla-ui/assets/structure-flow.js" changed {
+        replace "      return { item, prefix, text };\n" => "      return { item, prefix, text, owner };\n"
+        insert "  window.structureIndex = index;\n" before "  window.structureFlow = function (host, project, graphs, selected, focus, options) {\n"
+        replace "      const tools = h('div', { class: 'sg-tools' }, back, h('span', {}, links.length + ' related'), minus, plus, fit);\n" => "      const tools = h('div', { class: 'sg-tools' }, back, h('span', {}, links.length + ' related'), minus, plus, fit, window.graphScreen(panel, h));\n"
+        replace "      const cols = Math.max(1, Math.min(3, visible.length, Math.floor((box.clientWidth || 760) / (width + gap))));\n      const layout = { width: Math.max(270, cols * (width + gap) + 32), height: 126 + Math.ceil(visible.length / cols) * pitch };\n" => "      const layout = {};\n"
+        delete "      world.style.width = layout.width + 'px';\n      world.style.height = layout.height + 'px';\n"
+        delete "      wires.setAttribute('width', layout.width);\n      wires.setAttribute('height', layout.height);\n"
+        replace "      const cx = layout.width / 2;\n      function card(item, label, x, y) {\n" => "      function card(item, label) {\n"
+        replace "        Object.assign(button.style, { left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px' });\n" => "        Object.assign(button.style, { width: width + 'px', height: height + 'px' });\n"
+        insert "        return button;\n" after "        world.append(button);\n"
+        replace "      card(choice, 'Selected', cx - width / 2, 10);\n      visible.forEach(({ item, label }, i) => {\n        const x = 26 + (i % cols) * (width + gap), y = 120 + Math.floor(i / cols) * pitch;\n" => "      const current = card(choice, 'Selected');\n      const cards = visible.map(({ item, label }) => {\n"
+        delete "        path.setAttribute('d', 'M' + cx + ' 90 V104 H' + (x - 10) + ' V' + (y + height / 2) + ' h10');\n"
+        replace "        card(item, label, x, y);\n" => "        return { button: card(item, label), path };\n"
+        insert "      // Reposition the cards in place. The selected method and syntax tree stay open.\n      function arrange() {\n        const cols = Math.max(1, Math.min(3, cards.length, Math.floor((box.clientWidth - 32) / (width + gap))));\n        layout.width = cols * (width + gap) + 32;\n        layout.height = 126 + Math.ceil(cards.length / cols) * pitch;\n        world.style.width = layout.width + 'px';\n        world.style.height = layout.height + 'px';\n        wires.setAttribute('width', layout.width);\n        wires.setAttribute('height', layout.height);\n        box.style.height = Math.min(435, layout.height + 8) + 'px';\n        const cx = layout.width / 2;\n        current.style.left = (cx - width / 2) + 'px';\n        current.style.top = '10px';\n        cards.forEach(({ button, path }, i) => {\n          const x = 26 + (i % cols) * (width + gap), y = 120 + Math.floor(i / cols) * pitch;\n          button.style.left = x + 'px';\n          button.style.top = y + 'px';\n          path.setAttribute('d', 'M' + cx + ' 90 V104 H' + (x - 10) + ' V' + (y + height / 2) + ' h10');\n        });\n      }\n      arrange();\n" before "      const view = window.graphViewport(box, stage, layout, (k) => {\n"
+        replace "      });\n      box.style.height = Math.min(435, layout.height + 8) + 'px';\n      view.size(1);\n" => "      }, arrange);\n      view.follow(() => view.size(view.widthScale()));\n"
+    }
+    file "crates/semilla-ui/assets/app.js" changed {
+        replace "    }, [['statements', 'Step and statement'], ['structure', 'Structure'], ['files', 'File']].map(([value, name]) =>\n" => "    }, [['statements', 'Step and statement'], ['steps', 'Step graph'], ['project', 'Full project'], ['structure', 'Structure'], ['files', 'File']].map(([value, name]) =>\n"
+        replace "    const openStructure = (focus) => {\n      state.intentGroup = 'structure';\n      group.querySelector('select').value = 'structure';\n" => "    const navigate = (mode, focus) => {\n      state.intentGroup = mode;\n      group.querySelector('select').value = mode;\n      if (focus?.statement) {\n        state.intentStep = key(focus.statement);\n        section.querySelector('.intent-tools select').value = state.intentStep;\n      }\n"
+        insert "    let dispose;\n" before "    const update = (focus) => {\n"
+        insert "      dispose?.();\n" before "      const shown = state.intentStep ? list.filter((st) => key(st) === state.intentStep) : list;\n"
+        replace "        window.projectFlow(graph, projects || {}, graphs || {}, shown, body, {\n          h, show, filtered: !!state.intentStep, standalone: state.intentFile, byStatement: state.intentGroup === 'statements',\n          structure: state.intentGroup === 'structure', openStructure, focus\n" => "        dispose = window.projectFlow(graph, projects || {}, graphs || {}, shown, body, {\n          h, show, filtered: !!state.intentStep, standalone: state.intentFile, byStatement: ['statements', 'steps'].includes(state.intentGroup),\n          structure: state.intentGroup === 'structure', group: state.intentGroup, navigate, openStructure: (target) => navigate('structure', target), focus\n"
+        replace "      }, line.print));\n" => "      }, line.kind === 'code' ? window.flowCode.source(line, h) : line.print));\n"
+        replace "    $('#intent-review').appendChild(renderStatements(report.statements, report.notes, report.method_graphs, report.projects));\n" => "    $('#intent-review').appendChild(renderStatements(report.statements, report.review_notes, report.method_graphs, report.projects));\n"
+    }
+}
+
+step "Carry call chains through the deferred layout and keep each graph readable as the viewport changes. Fit the method on entry or center the next edit. When following a call in full screen, keep only the active method visible and release the scroll lock when it closes. Wrap the library controls, use touch-sized buttons and constrain the source, symbol and project panes on small screens." {
+    file "crates/semilla-ui/assets/method-flow.js" changed {
+        replace "    // Open a large diagram on its first edit. Fit reveals the full shape.\n    if (fitted() >= .72) view.fit();\n    else {\n      size(1);\n      const focus = changed[0] || root.querySelector('.mf-node.entry');\n      if (focus) center(focus);\n    }\n" => "    // Keep the first edit visible when a full fit would make labels too small.\n    view.follow(() => {\n      if (fitted() >= .72) {\n        size(fitted());\n        canvas.scrollTo(0, 0);\n      } else {\n        size(Math.max(.65, view.widthScale()));\n        const focus = changed[0] || root.querySelector('.mf-node.entry');\n        if (focus) center(focus);\n      }\n    });\n"
+        insert "      context?.update(mode, graph);\n      close.hidden = !opened.size;\n" before "      pick.disabled = true;\n"
+        replace "    const expand = button('Expand', 'Expand method');\n" => "    close.onclick = () => { opened.clear(); render(); };\n    const expand = button('Full screen', 'Full screen method');\n"
+        replace "      h('div', { class: 'mf-tools' }, legend, h('div', { class: 'mf-zoom' }, ...zoom, fit, next, expand)), canvas, details);\n" => "      h('div', { class: 'mf-tools' }, legend, h('div', { class: 'mf-zoom' }, ...zoom, fit, next, close, expand)), canvas, details);\n"
+        replace "      expand.textContent = full ? 'Restore' : 'Expand';\n      expand.setAttribute('aria-label', full ? 'Restore method size' : 'Expand method');\n" => "      expand.textContent = full ? 'Restore' : 'Full screen';\n      expand.setAttribute('aria-label', full ? 'Restore method size' : 'Full screen method');\n"
+        replace "      else expand.focus({ preventScroll: true });\n" => "      else {\n        section.scrollIntoView({ block: 'nearest' });\n        expand.focus({ preventScroll: true });\n      }\n"
+        replace "      if (event.key === 'Escape' && section.classList.contains('mf-full')) expand.click();\n" => "      if (event.key === 'Escape' && section.classList.contains('mf-full')) { event.preventDefault(); expand.click(); }\n"
+        insert "    expand.className = 'mf-expand';\n    const context = choice.project && window.methodContext(section, choice, h, () => follow(0));\n    if (context) {\n      canvas.before(context.heading, context.pane);\n      // A checked callback can hold the only decisions in its caller.\n      // Keep other callbacks and all unchanged methods demand-driven.\n      for (const node of graph.nodes) {\n        for (const { entry } of resolve(graph, node, mode)) {\n          if (!entry.body && entry.statements?.some(id => choice.ids.has(id))) opened.add(entry);\n        }\n      }\n    }\n" before "    host.append(section);\n"
+    }
+    file "crates/semilla-ui/assets/context-flow.js" changed {
+        insert "      if (expr.chains) label.chains = expr.chains;\n" before "      const old = expr.old_line ? { ...label, line: expr.old_line } : label;\n"
+        replace "    return { old: source.old, new: source.new, nodes, edges, statements: [] };\n" => "    return { deferred: true, old: source.old, new: source.new, nodes, edges, statements: [] };\n"
+    }
+    file "crates/semilla-ui/assets/graph-viewport.js" changed {
+        replace "window.graphViewport = function (canvas, root, layout, resize) {\n" => "// A revision can replace the diagram inside the same canvas. Read its current\n// handler on the next frame because changing columns can also change the height.\nconst graphResizes = new WeakMap();\nconst graphObserver = window.ResizeObserver && new ResizeObserver(entries => {\n  requestAnimationFrame(() => {\n    for (const { target } of entries) {\n      if (target.isConnected && target.clientWidth && target.clientHeight) graphResizes.get(target)();\n    }\n  });\n});\n\nwindow.graphViewport = function (canvas, root, layout, resize, arrange, minimum = 0) {\n"
+        replace "  let factor = 1, dragging = false;\n" => "  let factor = 1, dragging = false, automatic;\n"
+        replace "  const fitted = () => Math.min(1, (canvas.clientWidth - 4) / layout.width, (canvas.clientHeight - 4) / layout.height);\n" => "  const widthScale = () => Math.min(1, (canvas.clientWidth - 4) / layout.width);\n  const fitted = () => Math.min(widthScale(), (canvas.clientHeight - 4) / layout.height);\n"
+        replace "    factor = Math.min(4, Math.max(fitted() / 2, scale));\n" => "    automatic = null;\n    factor = Math.min(4, Math.max(minimum, fitted() / 2, scale));\n"
+        insert "    automatic = null;\n" before "    dragging = true;\n"
+        replace "  const fit = () => { size(fitted()); canvas.scrollTo(0, 0); };\n" => "  // Fit tracks changes to the available space until the reader pans or zooms.\n  function follow(position) {\n    position();\n    automatic = position;\n  }\n  const fit = () => follow(() => { size(fitted()); canvas.scrollTo(0, 0); });\n  graphResizes.set(canvas, () => {\n    arrange?.();\n    if (automatic) follow(automatic);\n    else resize(factor);\n  });\n  graphObserver?.observe(canvas);\n"
+        replace "  return { zoom, fit, fitted, center, size, scale: () => factor };\n" => "  return { zoom, fit, fitted, widthScale, center, size, follow, scale: () => factor };\n"
+        insert "\n// A fixed viewport also works in phone browsers without a Fullscreen API.\nwindow.graphScreen = function (panel, h) {\n  function toggle() {\n    const full = panel.classList.toggle('gf-full');\n    label();\n    if (!full) panel.scrollIntoView({ block: 'nearest' });\n    button.focus({ preventScroll: true });\n  }\n  function label() {\n    const full = !!panel.classList.contains?.('gf-full');\n    button.setAttribute('aria-pressed', full);\n    button.textContent = full ? 'Restore' : 'Full screen';\n  }\n  const button = h('button', { type: 'button', class: 'gf-toggle', onclick: toggle });\n  label();\n  panel.onkeydown = event => {\n    if (event.key === 'Escape' && panel.classList.contains('gf-full') && !event.defaultPrevented) toggle();\n  };\n  return button;\n};\n" at end
+    }
+    file "crates/semilla-ui/assets/app.css" changed {
+        insert "/* Let the browser scroll standalone reviews as its address bar changes height. */\nhtml:has(#intent-review), body:has(#intent-review) { height: auto; -webkit-text-size-adjust: 100%; }\nbody:has(#intent-review), main:has(> #intent-review) { display: block; }\n#intent-review.view { overflow: visible; }\nhtml:has(.mf-full:not([hidden])) { overflow: hidden; }\n#intent-review .statement .gid { white-space: nowrap; }\n\n" before "/* Method graph of a checked intent */\n"
+        delete ".mf-node .old { fill: var(--removed); }\n.mf-node .new { fill: var(--added); }\n"
+        replace "  .pf-step > summary strong, .pf-statement > summary code { flex: 1 1 9rem; }\n  .pf-size { flex-basis: 100%; padding-left: 20px; }\n" => "  .pf-step > summary strong { flex-basis: 100%; }\n  .pf-statement > summary code { flex: 1 1 9rem; }\n  .pf-size { flex-basis: 100%; white-space: normal; }\n  .pf-statement .pf-size { padding-left: 20px; }\n"
+        replace ".pf-method .method-flow.mf-full { position: fixed; inset: 0; z-index: 20; border-radius: 0; display: flex; flex-direction: column; background: var(--panel); height: 100dvh; }\n" => ".pf-method .method-flow.mf-full:not([hidden]) { position: fixed; inset: 0; z-index: 20; border-radius: 0; display: flex; flex-direction: column; background: var(--panel); height: 100dvh; }\n"
+        replace "  .intent-body .statement { scroll-margin-block: 140px; }\n" => "  #intent-review .intent-tools { position: static; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; }\n  .intent-tools label { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 6px; font-size: 13px; }\n  .intent-tools select { width: 100%; max-width: none; font-weight: 400; }\n  .statements select, .statements input[type=\"search\"] { min-width: 0; max-width: 100%; font-size: 16px; min-height: 36px; padding-block: 2px; }\n  .intent-body .source .line, .st-code { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }\n  .intent-body .statement, .method-graphs, .pf-method, .st-panel, .sg-panel { scroll-margin-block: 10px; }\n"
+        replace "  .sg-panel { scroll-margin-top: 134px; }\n" => "  .mf-top, .mf-tools { gap: 6px; padding-block: 6px; }\n  .mf-tools { padding-top: 0; }\n  .mf-zoom { gap: 4px; }\n  .mf-zoom button { padding-inline: 8px; }\n"
+        replace "  .sg-list { max-height: 170px; }\n" => "  .sg-list { max-height: min(170px, 30dvh); }\n  .sg-canvas { max-height: 52dvh; }\n"
+        delete "  .intent-tools { gap: 6px; padding: 7px; font-size: 12px; }\n  .intent-tools select { max-width: 54vw; }\n  .intent-tools label { gap: 4px; }\n  .method-graphs, .pf-method, .st-panel { scroll-margin-block: 142px; }\n  .sg-finder input, .pf-toolbar input { font-size: 16px; }\n"
+        insert "@media (max-height: 500px) {\n  #intent-review .intent-tools { position: static; }\n  .sg-canvas, .pf-method .mf-canvas { max-height: 70dvh; }\n  .pf-method .mf-full .mf-canvas { max-height: none; }\n  .mf-full .mf-top, .mf-full .mf-tools { gap: 4px; padding: 4px 6px; }\n  .mf-full .mf-tools { padding-top: 0; }\n  .mf-full .mf-detail { padding: 5px 8px; max-height: 20dvh; }\n  .mf-full .mf-legend { display: none; }\n  .mf-full .mf-zoom { width: 100%; justify-content: center; }\n}\n\n/* The small preview and the full source use the same checked token marks. */\n.mf-node .mf-edit { font-weight: bold; text-decoration: underline; }\n.mf-node .mf-chain { fill: var(--moved); font-weight: 600; }\n.mf-node .mf-callback rect { fill: var(--panel-2); stroke: var(--border); }\n.mf-node .mf-callback:hover rect, .mf-node .mf-callback:focus rect { stroke: var(--accent); }\n.mf-node .mf-callback text { fill: var(--accent); font-weight: 600; }\n.mf-detail .old mark { background: var(--removed-bg); color: var(--removed); }\n.mf-detail .new mark { background: var(--added-bg); color: var(--added); }\n.pf-flow { color: var(--muted); font: 12px var(--sans); }\n.pf-method > summary { flex-wrap: wrap; }\n.rm-map { min-width: 0; }\n.rm-canvas { height: min(58dvh, 590px); }\n.rm-stage { position: relative; overflow: hidden; }\n.rm-world { position: absolute; transform-origin: 0 0; }\n.rm-card { position: absolute; display: flex; align-items: center; gap: 6px; width: 300px; height: 68px; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--muted); border-radius: 9px; box-shadow: var(--shadow); }\n.rm-card.added { border-left-color: var(--added); }\n.rm-card.changed { border-left-color: var(--changed); }\n.rm-card.removed { border-left-color: var(--removed); }\n.rm-card.moved { border-left-color: var(--moved); }\n.rm-card.current { outline: 2px solid var(--accent); }\n.rm-card .rm-label { min-width: 0; flex: 1; text-align: left; background: transparent; padding: 6px 10px; border: 0; color: var(--fg); }\n.rm-label:hover strong { color: var(--accent); }\n.rm-label span, .rm-label strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.rm-label span { font-size: 12px; color: var(--muted); }\n.rm-label strong { font: 600 14px/1.6 var(--mono); }\n.rm-card .rm-fold { width: 42px; height: 42px; margin-right: 8px; font-size: 18px; }\n.rm-edge, .rm-rail { position: absolute; border-left: 2px solid var(--muted); pointer-events: none; z-index: -1; }\n.rm-edge { right: 100%; bottom: 50%; border-bottom: 2px solid var(--muted); border-bottom-left-radius: 9px; }\n.rm-rail { top: 50%; height: 84px; }\n.rm-trail, .rm-info { padding: 10px 14px; overflow-wrap: anywhere; }\n.rm-trail { background: var(--panel-2); }\n.rm-info .pf-links { padding: 0; margin-bottom: 8px; }\n.rm-info .pf-method, .rm-flows .pf-method { margin-top: 10px; }\n.rm-flows { padding-inline: 0; }\n.rm-flows .pf-method:not([open]) { min-height: 58px; }\n.rm-code code { display: block; font: 12px/1.35 var(--mono); white-space: pre-wrap; word-break: break-all; }\n.rm-card:has(.rm-code) { border-radius: 5px; }\n.rm-card.added:not(.partial):has(.rm-code) { background: var(--added-bg); }\n.rm-card.removed:not(.partial):has(.rm-code) { background: var(--removed-bg); }\n.rm-card.added .rm-code span { color: var(--added); }\n.rm-card.removed .rm-code span { color: var(--removed); }\n.mf-node.changed > rect { fill: var(--panel); }\n.mf-node text { white-space: pre; }\n.mf-node .old .mf-edit, .mf-node .old .mf-sign { fill: var(--removed); }\n.mf-node .new .mf-edit, .mf-node .new .mf-sign { fill: var(--added); }\n.mf-node .mf-gap { fill: var(--muted); }\n.source .line:has(mark) { background: transparent; }\n.source .line.add mark, .rm-card.added mark { color: var(--added); background: var(--added-bg); }\n.source .line.del mark, .rm-card.removed mark { color: var(--removed); background: var(--removed-bg); }\n\n" at end
+    }
+}
+
+step "Keep the enclosing function and links accessible in short viewports. Lock background scrolling while a graph fills the window and wrap long identifiers in the symbol browser. Let the library filter and selection controls stack on narrow phones." {
+    file "crates/semilla-ui/assets/app.css" changed {
+        insert "/* The current function stays next to the viewport in every display mode. */\n.method-flow[hidden], .mc-reading .mf-canvas, .mc-reading .mf-detail,\n.mc-reading .mf-top > label, .mc-reading .mf-legend, .mc-reading .mf-zoom > :not(.mf-expand) { display: none; }\n.mc-head { background: var(--panel-2); padding: 8px 12px; border-top: 1px solid var(--border); }\n.mc-title, .mc-tabs, .mf-routes { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }\n.mc-title { justify-content: space-between; font: 13px var(--mono); overflow-wrap: anywhere; }\n.mc-title span, .mc-tabs span, .mc-path, .mc-link small { color: var(--muted); font-size: 12px; }\n.mc-tabs { margin-top: 6px; }\n.mc-tabs button, .mf-routes button { font-size: 12px; padding: 6px 9px; }\n.mc-tabs button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: var(--panel); font-weight: 650; }\n.mc-tabs span { margin-left: auto; }\n.mc-pane { position: relative; height: min(60dvh, 620px); overflow: auto; background: var(--bg); padding: 10px; }\n.mf-full .mc-pane { flex: 1; min-height: 0; }\n.mc-path { font-family: var(--mono); overflow-wrap: anywhere; }\n.mc-source { margin: 10px 0 0; padding: 0; white-space: pre-wrap; font: 13px/1.65 var(--mono); }\n.mc-row { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); align-items: baseline; }\n.mc-row > span { color: var(--muted); text-align: right; padding-right: 1em; user-select: none; }\n.mc-row code { overflow-wrap: anywhere; font: inherit; }\n.mc-row.new > span, .mc-row.new mark { color: var(--added); }\n.mc-row.old > span, .mc-row.old mark { color: var(--removed); }\n.mc-row.new mark, .mc-row.new:not(:has(mark)) { background: var(--added-bg); }\n.mc-row.old mark, .mc-row.old:not(:has(mark)) { background: var(--removed-bg); }\n.mc-row.target { box-shadow: inset 3px 0 var(--accent); }\n.mc-row .mc-call { color: var(--moved); text-decoration: underline; text-underline-offset: 3px; border: 0; padding: 0; font: inherit; background: transparent; }\n.mc-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 7px; margin-block: 10px; }\n.mc-list strong { grid-column: 1/-1; }\n.mc-link { display: grid; text-align: left; min-width: 0; gap: 4px; padding: 10px; overflow-wrap: anywhere; }\n.mf-routes { flex-basis: 100%; }\n@media (max-width: 760px) {\n  .mc-head { padding: 7px; }\n  .mc-tabs { gap: 4px; }\n  .mc-tabs button { padding: 7px; min-height: 34px; }\n  .mc-pane { padding-inline: 5px; }\n  .mc-source { font-size: 12px; }\n  .mc-row { grid-template-columns: 3.8em minmax(0, 1fr); }\n}\n@media (max-height: 500px) {\n  .mf-full .mc-head { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 3px 8px; }\n  .mf-full .mc-tabs { margin: 0; flex-wrap: nowrap; }\n  .mf-full .mc-head span { display: none; }\n  .mf-full .mc-title strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n  .mf-full .mc-title { min-width: 0; }\n}\n\n.gf-full:is(.project-flow, .sg-panel) {\n  position: fixed; inset: 0; z-index: 18; height: 100dvh; width: 100%;\n  display: flex; flex-direction: column; border-radius: 0; background: var(--panel); overflow: auto;\n}\n.gf-full > .sg-canvas { flex: 1 0 42%; max-height: none; }\n.gf-full > :is(.rm-info, .sg-details) { max-height: 36dvh; overflow: auto; }\n.gf-full > .rm-trail { max-height: 15dvh; overflow: auto; }\nbody:has(.gf-full, .mf-full:not([hidden])) { overflow: hidden; }\n.sym-browser .mc-row { grid-template-columns: 3.8em minmax(0, 1fr); }\n.sym-browser .mc-call { color: inherit; text-decoration-color: var(--moved); }\n.sym-browser .mc-call:hover, .sym-browser .mc-call:focus { background: var(--panel-2); color: var(--moved); }\n.sym-browser > div > strong { display: block; font-family: var(--mono); overflow-wrap: anywhere; }\n" at end
+    }
+    file "scripts/intent-browser.html" changed {
+        insert "html{-webkit-text-size-adjust:100%}\n" before "body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}\n"
+        replace ".tools label{position:relative;flex:1}\n" => ".tools label{position:relative;flex:1;min-width:0}\n"
+        replace "select{max-width:35%;height:45px}\n" => "select{max-width:35%;min-height:46px;padding-block:0;text-overflow:ellipsis}\n"
+        replace "  .tools label,select{flex:1 1 100%;max-width:100%;font-size:16px}\n" => "  .tools label,select{flex:1 1 100%;width:100%;max-width:100%;font-size:16px}\n  .pager{gap:4px;flex-wrap:wrap}\n  .pager button{padding-inline:10px}\n"
+        replace "  .meta{padding-right:60px;gap:6px}\n" => "  .meta{padding-right:74px;gap:6px}\n"
+    }
+}
+
+step "When enabled, start Rust Analyzer on the selected revision at the first identifier lookup and release it after five idle minutes or a revision change. Read regular Rust files and local crate metadata without running project builds. Page through definitions and uses, cache recent results and offer syntax links when resolution fails." {
+    file "scripts/intent-browser.py" changed {
+        insert "import os\n" before "import re\n"
+        insert "\nfrom intent_symbols import Symbols\n" after "from urllib.parse import parse_qs, urlsplit\n"
+        insert "        analyzer = os.environ.get(\"SEMILLA_RUST_ANALYZER\")\n        self.symbols = Symbols(analyzer) if analyzer else None\n" before "        self.cache.mkdir(parents=True, exist_ok=True)\n"
+        insert "        revision.update(b\"symbols\" if self.symbols else b\"syntax\")\n" before "        revision.update(json.dumps([(e.key, e.title) for e in entries]).encode())\n"
+        replace "                command = [self.binary, \"intent\", \"review\", \"--flow\", \"--folded\", \"--html\", report,\n" => "                command = [self.binary, \"intent\", \"review\", \"--flow\", \"--full\", \"--html\", report,\n"
+        replace "                page = report.read_text().replace(\"<body>\", '<body data-intent-key=\"' + entry.key + '\">', 1)\n" => "                symbols = \" data-symbols\" if self.symbols else \"\"\n                page = report.read_text().replace(\"<body>\", '<body' + symbols + ' data-intent-key=\"' + entry.key + '\">', 1)\n"
+        insert "        if op == \"symbols\" and len(parts) == 4 and catalog.symbols:\n            if not catalog.syntax_slots.acquire(blocking=False):\n                return self.reply(b\"Busy\", \"text/plain\", 503)\n            try:\n                query = parse_qs(url.query)\n                data = catalog.symbols.query(entry, parts[3], query[\"file\"][0], int(query[\"offset\"][0]))\n                return self.reply(json.dumps(data).encode(), \"application/json\")\n            finally:\n                catalog.syntax_slots.release()\n" before "        if op == \"syntax\" and len(parts) == 4:\n"
+    }
+    add file "scripts/intent_symbols.py"
+    add file "crates/semilla-ui/assets/symbols.js"
+    file "crates/semilla-ui/assets/syntax-tree.js" changed {
+        replace "        return { source, nodes };\n" => "        return { text, source, nodes };\n"
+        insert "\n  window.syntaxSource = (side, file) => load('/syntax/' + encodeURIComponent(document.body.dataset.intentKey) +\n    '/' + side + '?file=' + encodeURIComponent(file));\n" before "\n  window.syntaxInspector = function (host, item, h) {\n"
+        delete "      const path = '/syntax/' + encodeURIComponent(key) + '/' + side + '?file=' + encodeURIComponent(s.file);\n"
+        replace "        const { nodes, source } = await load(path);\n" => "        const { nodes, source } = await window.syntaxSource(side, s.file);\n"
+    }
+}
+
+step "Load the graph and symbol modules in the live page and verify their HTTP types, embedded paths and JavaScript syntax alongside the offline assets." {
+    file "crates/semilla-ui/src/assets.rs" {
+        add { asset!("/symbols.js", JS, "symbols.js"), … asset!("/method-context.js", JS, "method-context.js"), }
+    }
+    file "crates/semilla-ui/tests/api.rs" {
+        in fn page_and_assets {
+            add { ("/flow-detail.js", "text/javascript"), … ("/method-context.js", "text/javascript"), }
+            add { ("/symbols.js", "text/javascript"), }
+        }
+        in fn page_works_offline {
+            add { "/flow-detail.js", … "/method-context.js", }
+            add { "/symbols.js", }
+        }
+        in fn page_script_has_no_syntax_errors {
+            add { "flow-detail.js", … "method-context.js", }
+            add { "symbols.js", }
+        }
+    }
+    file "crates/semilla-ui/assets/index.html" changed {
+        insert "<script src=\"/symbols.js\"></script>\n<script src=\"/flow-detail.js\"></script>\n<script src=\"/flow-code.js\"></script>\n<script src=\"/review-map.js\"></script>\n<script src=\"/method-context.js\"></script>\n" before "<script src=\"/method-flow.js\"></script>\n"
+    }
+}
+
+step "Move the temporary Git repository and HTTP server into a fixture shared with Playwright. Check pinned Unicode symbol locations, callback edits, full-screen navigation and scroll restoration across desktop and phone sizes. Run Chromium and WebKit with Rust Analyzer in CI." {
+    add file "scripts/intent_browser_fixture.py"
+    file "scripts/test-intent-browser.py" changed {
+        insert "from intent_browser_fixture import IntentLibrary\n" after "from urllib.request import ProxyHandler, Request, build_opener\n\n"
+        move "browser = runpy.run_path(str(Path(__file__).with_name(\"intent-browser.py\")))\n" to "scripts/intent_browser_fixture.py"
+        replace "unittest.TestCase" => "IntentLibrary"
+        insert "import os\n" after "import json\n"
+        move "import runpy\nimport subprocess\nimport tempfile\nimport threading\n" to "scripts/intent_browser_fixture.py"
+        move "from pathlib import Path\n" to "scripts/intent_browser_fixture.py"
+        move "    def setUp(self):\n        temp = tempfile.TemporaryDirectory()\n        self.addCleanup(temp.cleanup)\n        root = Path(temp.name)\n        repo = root / \"repo\"\n        repo.mkdir()\n\n        def git(*args):\n            return subprocess.check_output(\n                [\"git\", \"-c\", \"user.name=Test\", \"-c\", \"user.email=test@example.invalid\",\n                 \"-c\", \"commit.gpgsign=false\", *args], cwd=repo, text=True\n            ).strip()\n\n        git(\"init\", \"--quiet\")\n" to "scripts/intent_browser_fixture.py"
+        move "        git(\"commit\", \"--allow-empty\", \"-m\", \"Base\")\n" to "scripts/intent_browser_fixture.py"
+        delete "        self.source = \"struct Café; impl Café { fn run(&self) {} }\\n\"\n        (repo / \"lib.rs\").write_text(self.source)\n        git(\"add\", \"lib.rs\")\n"
+        move "        git(\"commit\", \"-m\", \"Add <Café>\")\n" to "scripts/intent_browser_fixture.py"
+        delete "        self.intent = 'step \"Introduce the type and its method.\" { add file \"lib.rs\" }\\n'\n"
+        move "        (root / \"1.intent\").write_text(self.intent)\n        (root / \"list.tsv\").write_text(f\"1\\t.\\t{git('rev-parse', 'HEAD^')}\\t{git('rev-parse', 'HEAD')}\\t1.intent\\topen\\n\")\n        rows = list(browser[\"rows\"](root, repo / \".git\", []))\n" to "scripts/intent_browser_fixture.py"
+        delete "        self.catalog = browser[\"Catalog\"](browser[\"ROOT\"] / \"target/release/semilla\", root / \"cache\", rows)\n"
+        move "        self.addCleanup(self.catalog.workers.shutdown)\n" to "scripts/intent_browser_fixture.py"
+        move "        server = browser[\"ThreadingHTTPServer\"]((\"127.0.0.1\", 0), browser[\"Handler\"])\n        server.catalog = self.catalog\n        self.addCleanup(server.server_close)\n        threading.Thread(target=server.serve_forever, daemon=True).start()\n        self.addCleanup(server.shutdown)\n        self.url = f\"http://127.0.0.1:{server.server_port}\"\n" to "scripts/intent_browser_fixture.py"
+        delete "\n" before "    def get(self, path):\n"
+        insert "\n    @unittest.skipUnless(os.environ.get(\"SEMILLA_RUST_ANALYZER\"), \"Requires rust-analyzer\")\n    def test_pinned_symbol_locations(self):\n        name = self.source.encode().index(b\"run\")\n        query = \"/symbols/1/new?file=lib.rs&offset=\" + str(name)\n        location = json.loads(self.get(query))[\"definitions\"][0]\n        self.assertEqual(location[\"file\"], \"lib.rs\")\n        self.assertEqual(location[\"column\"], self.source.index(\"run\") + 1)\n        for path in [query.replace(\"/new\", \"/HEAD\"), query.replace(\"lib.rs\", \"../lib.rs\")]:\n            with self.assertRaises(HTTPError) as error:\n                self.get(path)\n            self.assertEqual(error.exception.code, 404)\n" after "            return gzip.decompress(data) if response.headers.get(\"Content-Encoding\") == \"gzip\" else data\n"
+    }
+    add file "scripts/requirements-ui.txt"
+    add file "scripts/test-intent-ui.py"
+    file "crates/semilla-ui/tests/flow.cjs" changed {
+        insert "require('../assets/flow-detail.js');\nrequire('../assets/flow-code.js');\nrequire('../assets/review-map.js');\nrequire('../assets/method-context.js');\n" before "require('../assets/method-flow.js');\n"
+        insert "\n// A straight-line edit changes the graph's point count. Its branch routes\n// remain the same. A new jump or a changed condition changes control flow.\nconst flowChange = (nodes, edges) => flowData.change({ old: {}, new: {}, nodes, edges });\ncheck.equal(flowChange(nodes, edits), 'Statement edit · flow unchanged');\ncheck.equal(flowChange([node('changed', 'branch')], []), 'Control flow changed');\ncheck.equal(flowChange(nodes, [...edits, edge(0, 3, null, 'return')]), 'Control flow changed');\n\n// Token ids are local to the side and path. Inlining a closure must leave\n// both source graphs intact and keep the closure return inside that body.\n{\n  const owner = node('same');\n  owner.new.chains = [[{ name: 'run', callbacks: [12, 19] }]];\n  const graph = { new: { file: 'b' }, old: { file: 'b' }, nodes: [owner], edges: [] };\n  const make = (file, callback) => ({\n    old: { file, callback, name: 'closure at column ' + callback, line: 6 },\n    new: { file, callback, name: 'closure at column ' + callback, line: 6 },\n    nodes: [node('same', 'entry'), node('same', 'exit')], edges: [edge(0, 1, 'return', 'return')]\n  });\n  const a = make('b', 12), b = make('b', 19);\n  const resolve = flowData.callbacks({}, [a, b, make('a', 12)]);\n  const raw = JSON.stringify([graph, a, b]);\n  check.deepEqual(resolve(graph, owner, 'diff').map(c => c.line), ['6:12', '6:19']);\n  const result = flowData.expand(graph, new Set([a, b]), 'diff', resolve);\n  check.deepEqual(result.nodes.slice(1).map(n => n.new.enclosing.parent), [0, 0, 0, 0]);\n  check.deepEqual(result.edges, [edge(1, 2, 'return', 'return'), edge(3, 4, 'return', 'return')]);\n  check.equal(JSON.stringify([graph, a, b]), raw);\n}\n\n// Center the preview on the edit. Preserve indentation and the UTF-8 byte\n// offsets of marks, even with multi-byte text before the changed tokens.\n{\n  const header = 'let café = Place {\\n';\n  const base = header + '    file: path,\\n};';\n  const edit = 'item: id,';\n  const label = { text: header + '    ' + edit + '\\n    file: path,\\n};', kind: 'statement' };\n  const at = Buffer.byteLength(header + '    ');\n  label.edits = [[at, at + edit.length]];\n  const method = { old: { text: base }, new: label, status: 'changed' };\n  const preview = flowCode.preview(method, 'diff', String);\n  check.deepEqual(preview.map(row => row.text), ['  let café = Place {', '+     item: id,', '      file: path,', '  };']);\n  check.deepEqual(preview.flatMap(row => row.pieces.filter(p => p.edit).map(p => p.text)), [edit]);\n  check.deepEqual(flowCode.preview({ ...method, new: method.old, old: label }, 'diff', String).map(row => row.side),\n    ['', 'old', '', '']);\n  const prefix = 'some().'.repeat(60);\n  const rename = text => ({ text: prefix + text, edits: [[prefix.length, prefix.length + text.length]] });\n  const renamed = flowCode.preview({ status: 'changed', old: rename('before'), new: rename('after') }, 'diff', String);\n  check.deepEqual(renamed.flatMap(row => row.pieces?.filter(p => p.edit).map(p => p.text) || []), ['before', 'after']);\n}\n" at end
+    }
+    file ".github/workflows/tests.yml" changed {
+        insert "\n      - name: Test the intent library in Chromium and WebKit\n        env:\n          SEMILLA_BIN: target/debug/semilla\n        run: |\n          rustup component add rust-analyzer\n          export SEMILLA_RUST_ANALYZER=\"$(rustup which rust-analyzer)\"\n          python3 -m venv \"$RUNNER_TEMP/intent-ui\"\n          source \"$RUNNER_TEMP/intent-ui/bin/activate\"\n          python -m pip install -r scripts/requirements-ui.txt\n          python -m playwright install --with-deps --only-shell chromium webkit\n          python -B scripts/test-intent-browser.py\n          python -B scripts/test-intent-ui.py\n" before "\n      - name: Validate the upstream PR catalog\n"
+    }
+}
+
+step "Document the crate boundaries, graph controls, local analyzer coverage and how to run the browser tests." {
+    file "README.md" changed {
+        insert "| `semilla-view` | Review inputs, checked statements, syntax and project data shared by live and offline views |\n" before "| `semilla-verify` | The verifier (the trusted core) and the views |\n"
+        replace "| `semilla-ui` | The local review UI |\n" => "| `semilla-ui` | The browser frontend, HTTP API and offline HTML renderer |\n"
+        insert "\nFor intent reviews, `semilla-transform` owns the language, replay and syntax\ncorrespondences. It derives control flow and edit ranges from the checked trees.\n`semilla-view` loads the inputs, uses that verdict to build the review, and exposes\none serializable `IntentView` for both report formats. The CLI enables its\n`extract` feature. The frontend consumes the model with default features disabled\nso it can render stored reports without the checker. The frontend also lays out\ngraphs and materializes unchanged bodies on demand.\n" after "| `semilla` | The command line and the MCP server |\n"
+    }
+    file "docs/agent-guide.md" changed {
+        insert "For definition and reference lookup, install the Rust Analyzer component and\nstart the library with its absolute path. This feature needs Python 3.11 or later.\n\n```sh\nrustup component add rust-analyzer\nexport SEMILLA_RUST_ANALYZER=\"$(rustup which rust-analyzer)\"\npython3 scripts/intent-browser.py\n```\n\nThe first symbol lookup loads the selected Git revision into a temporary directory.\nThe library reads Rust sources and describes local crates from their manifests. It\nruns one analyzer at a time and removes the snapshot after five idle minutes or\nwhen you change revisions. External dependencies, the standard library, generated\ncode, conditional compilation and procedural macros can leave results incomplete.\nThe browser caches recent lookups. Offline reports still provide source and call links.\n\n" before "### Navigate the graph\n"
+        insert "- Choose **Graph this step** for one step or **Step graph** for all steps in\n  the filter. Each branch connects a statement to its files, methods and edited\n  source lines. Toggle **Changed lines** for an overview. Select a node to jump\n  to the corresponding source or control flow. **Whole diff** opens the review\n  below the graph, including files without Rust bodies. Methods shared by\n  statements appear once per step in that review.\n- Choose **Full project** to browse the recorded revision. Search reaches\n  declarations inside collapsed folders. Expand a branch with **+** or choose\n  **Expand all**. Selecting a method builds its control flow on demand. The\n  browser reuses the result on subsequent visits.\n- In a method, the call chain follows the receivers in the Rust expression.\n  Select a callback to open its own entry, branches and exit in the enclosing\n  statement. The graph shows source relationships. It cannot determine when\n  an iterator is consumed or how often a closure runs.\n- The method preview preserves indentation around checked edits. Green marks\n  additions and red marks removals. Select a node to see both full labels.\n  A statement edit can preserve all the decisions and exits of the method.\n- The method heading shows the enclosing function and its file. In **Flow**,\n  select a node to trace its incoming and outgoing branches. Open **Source** for\n  surrounding lines and follow a call. **Links** lists possible callers and\n  callees by syntax. Use **Back** to retrace your path.\n- In the library with Rust Analyzer enabled, open **Symbols** and select an\n  identifier. Follow a definition or reference to its source. Select **Before**\n  or **After** to query the corresponding revision.\n" before "- Choose **Explore structure** to find Rust declarations by name, kind, file\n"
+        replace "  pinch or use Ctrl and the scroll wheel to zoom, and choose **Expand** for a full\n  screen method. **Next change** centers the next edit. On a focused canvas,\n" => "  pinch or use Ctrl and the scroll wheel to zoom, and choose **Full screen** to use\n  the whole window. **Next change** centers the next edit. On a focused canvas,\n"
+        insert "\n### Test the library UI\n\nAfter building the reviewer, run the browser tests from the repository root.\nThey serve two temporary Git revisions on a loopback port. Chromium and WebKit\nopen the real report, follow source links and resize open graphs between phone\nand desktop widths. The tests do not need a Tailscale connection or upstream\nrepositories.\n\n```sh\npython3 -m venv .semilla/intent-ui\n. .semilla/intent-ui/bin/activate\npython -m pip install -r scripts/requirements-ui.txt\npython -m playwright install --with-deps --only-shell chromium webkit\npython -B scripts/test-intent-browser.py\npython -B scripts/test-intent-ui.py\n```\n\nSet `SEMILLA_BIN=target/debug/semilla` to test a debug build.\nThe Playwright install command can request administrator access on Linux to\ninstall system libraries. Omit `--with-deps` if they are already installed.\n" after "  prints the same preorder list with parent indices and UTF-8 byte ranges.\n"
+    }
+}
+
+step "Keep the reviewed intent for PR 361 with the changes it checks. Record the view and test transfers, graph behavior and renamed destination case so a later replay checks their coverage." {
+    add file "crates/semilla-transform/tests/dogfood/361.intent"
+}

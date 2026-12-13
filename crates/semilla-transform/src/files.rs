@@ -490,6 +490,7 @@ impl Trees {
         };
         trees.scan(entries);
         trees.folder_moves();
+        trees.resolve_renamed_targets();
         trees.load_data(old, new, entries);
         trees
     }

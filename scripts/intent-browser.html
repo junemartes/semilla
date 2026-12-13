@@ -7,6 +7,7 @@
 <style>
 :root{color-scheme:light;--ink:#172e29;--green:#00684f;--fine:#dfe4de;--gray:#566862;--bg:#f7f8f5;--paper:#fff;--selected:#e0f3e8}
 *{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
 header{background:#123d34;color:white}
 main,header>div{max-width:1180px;margin:auto;padding-inline:38px}
@@ -25,10 +26,10 @@ input,select,button{background:var(--paper);border:1px solid var(--fine);border-
 button,select{cursor:pointer}
 button:hover,a:hover,select:hover{color:var(--green)}
 :focus-visible{outline:3px solid #26997b;outline-offset:3px}
-.tools label{position:relative;flex:1}
+.tools label{position:relative;flex:1;min-width:0}
 .tools svg{position:absolute;left:14px;top:14px;width:19px;height:19px;color:var(--gray)}
 input{padding-left:42px;width:100%}
-select{max-width:35%;height:45px}
+select{max-width:35%;min-height:46px;padding-block:0;text-overflow:ellipsis}
 .counts,.pager{justify-content:space-between;color:var(--gray);font-size:13px}
 nav{gap:4px;padding-block:4px;overflow:auto}
 nav button{padding:7px 12px;border:0;background:transparent;font-weight:600;white-space:nowrap}
@@ -54,12 +55,14 @@ h2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow
   header>div{height:58px}
   main{padding-block:28px}
   .tools,.counts{flex-wrap:wrap;gap:8px}
-  .tools label,select{flex:1 1 100%;max-width:100%;font-size:16px}
+  .tools label,select{flex:1 1 100%;width:100%;max-width:100%;font-size:16px}
+  .pager{gap:4px;flex-wrap:wrap}
+  .pager button{padding-inline:10px}
   .tools{margin:20px 0 8px}
   article{display:block;position:relative;padding:0}
   article>a:first-child{display:block;padding:18px 14px}
   .raw{position:absolute;right:5px;top:7px;font-size:12px}
-  .meta{padding-right:60px;gap:6px}
+  .meta{padding-right:74px;gap:6px}
   .meta code{display:none}
   h2{font-size:15px;-webkit-line-clamp:3}
   .counts>span{padding-left:6px}
