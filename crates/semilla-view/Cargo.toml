@@ -1,0 +1,17 @@
+[package]
+name = "semilla-view"
+description = "Semilla intent reviews and the shared data model for interactive reports."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = ["extract"]
+extract = ["dep:semilla-transform", "dep:semilla-syntax"]
+
+[dependencies]
+semilla-core = { path = "../semilla-core" }
+semilla-transform = { path = "../semilla-transform", optional = true }
+semilla-syntax = { path = "../semilla-syntax", optional = true }
+serde = { version = "1", features = ["derive"] }

@@ -107,22 +107,15 @@ impl App {
         let (true, Some(frame), Some(pairs)) = (verdict.accepted(), verdict.frame(), verdict.pairs()) else {
             return Err(TreeStep::not_valid(step, file, &verdict));
         };
-        let review = super::treereview::StoredReview { verdict: &verdict };
-        let (notes, notes_line) = review.notes();
-        let (method_graphs, project) = verdict.review_graphs().unwrap_or_default();
+        let review = semilla_view::StoredReview { verdict: &verdict };
         let form = TreeForm {
             path: file.path.clone(),
             result: verdict.result_line().to_string(),
             statements: review.numbers(),
             review: review.review(),
-            method_graphs,
-            project,
-            control_flow: verdict.control_flow().unwrap_or_default(),
-            notes,
-            notes_line,
             frame,
             items: TreeStep::items(&pairs),
-            ..TreeForm::default()
+            ..review.form()
         };
         let all = TreeStep::with_copies(pairs.iter().map(TreeStep::all_places).collect());
         let changed = self.repo.changed_files(&step.tree_before, &step.tree_after)?;

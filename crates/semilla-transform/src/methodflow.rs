@@ -22,6 +22,11 @@ type Span = (usize, usize);
 type Owners = BTreeSet<usize>;
 
 impl Verdict<'_> {
+    /// Complete a review with the untouched files of the same two trees.
+    pub fn index_project(&self, project: &mut ProjectFlow) {
+        self.mapping.old.index_project(self.mapping.new, project);
+    }
+
     /// Complete source graphs of the Rust methods touched by the mapping.
     /// No graph is available when the full replay fails.
     #[must_use]

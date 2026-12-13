@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 semilla-core = { path = "../semilla-core" }
+semilla-view = { path = "../semilla-view", default-features = false }
 anyhow = "1"
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }

@@ -1412,7 +1412,7 @@
     state.intentFile = true;
     state.intentMode = report.flow ? 'graph' : 'diff';
     state.intentStep = report.step ? '1/' + report.step : '';
-    $('#intent-review').appendChild(renderStatements(report.statements, report.notes, report.method_graphs, report.projects));
+    $('#intent-review').appendChild(renderStatements(report.statements, report.review_notes, report.method_graphs, report.projects));
   } else {
     start();
   }

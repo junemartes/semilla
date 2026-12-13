@@ -984,6 +984,7 @@ dependencies = [
  "semilla-transform",
  "semilla-ui",
  "semilla-verify",
+ "semilla-view",
  "serde",
  "serde_json",
  "tempfile",
@@ -1069,6 +1070,7 @@ dependencies = [
  "axum",
  "http-body-util",
  "semilla-core",
+ "semilla-view",
  "serde",
  "serde_json",
  "sha2",
@@ -1087,6 +1089,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "semilla-view"
+version = "0.1.0"
+dependencies = [
+ "semilla-core",
+ "semilla-syntax",
+ "semilla-transform",
+ "serde",
 ]
 
 [[package]]

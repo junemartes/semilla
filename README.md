@@ -240,9 +240,18 @@ Semilla adds the cover rule (each changed line is in a statement), proofs from t
 | `semilla-normal` | Runs the driver on a workspace, and compares bodies (N0 to N3) |
 | `semilla-smt` | The equivalence of two versions of a body on the MIR, with Z3 |
 | `semilla-transform` | The tree intent file: its parse, its check against the two syntax trees, and its guide |
+| `semilla-view` | Review inputs, checked statements, syntax and project data shared by live and offline views |
 | `semilla-verify` | The verifier (the trusted core) and the views |
-| `semilla-ui` | The local review UI |
+| `semilla-ui` | The browser frontend, HTTP API and offline HTML renderer |
 | `semilla` | The command line and the MCP server |
+
+For intent reviews, `semilla-transform` owns the language, replay and syntax
+correspondences. It derives control flow and edit ranges from the checked trees.
+`semilla-view` loads the inputs, uses that verdict to build the review, and exposes
+one serializable `IntentView` for both report formats. The CLI enables its
+`extract` feature. The frontend consumes the model with default features disabled
+so it can render stored reports without the checker. The frontend also lays out
+graphs and materializes unchanged bodies on demand.
 
 `spikes/s1` is the normalization spike: before/after cases and negative controls for the normal forms.
 
