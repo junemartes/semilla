@@ -132,6 +132,23 @@ intents. The server has no separate login.
 
 - The graph opens by step and statement. Filter a step to focus on its edits
   across files. Open a method to draw it. Close it to hide the flow.
+- Choose **Graph this step** for one step or **Step graph** for all steps in
+  the filter. Each branch connects a statement to its files, methods and edited
+  source lines. Toggle **Changed lines** for an overview. Select a node to jump
+  to the corresponding source or control flow. **Whole diff** opens the review
+  below the graph, including files without Rust bodies. Methods shared by
+  statements appear once per step in that review.
+- Choose **Full project** to browse the recorded revision. Search reaches
+  declarations inside collapsed folders. Expand a branch with **+** or choose
+  **Expand all**. Selecting a method builds its control flow on demand. The
+  browser reuses the result on subsequent visits.
+- In a method, the call chain follows the receivers in the Rust expression.
+  Select a callback to open its own entry, branches and exit in the enclosing
+  statement. The graph shows source relationships. It cannot determine when
+  an iterator is consumed or how often a closure runs.
+- The method preview preserves indentation around checked edits. Green marks
+  additions and red marks removals. Select a node to see both full labels.
+  A statement edit can preserve all the decisions and exits of the method.
 - Choose **Explore structure** to find Rust declarations by name, kind, file
   or change. Follow the links between methods, implementations, traits and types.
   These links use source paths and imports. A name match or ambiguity gives a

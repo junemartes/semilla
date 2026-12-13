@@ -216,6 +216,10 @@ fn separate_closures_on_one_line_have_distinct_graphs_and_local_exits() {
     let [outer, left, right] = graphs.as_slice() else {
         panic!("{graphs:#?}")
     };
+    let run = outer.nodes.iter().find_map(|n| n.new.as_ref()?.chains.first()).unwrap();
+    let callbacks = [left, right].map(|g| g.new.as_ref().unwrap().callback.unwrap());
+    assert_eq!(run[0].name, "run");
+    assert_eq!(run[0].callbacks, callbacks);
     assert_ne!(left.new.as_ref().unwrap().name, right.new.as_ref().unwrap().name);
     assert!(!outer.edges.iter().any(|e| e.new.as_deref() == Some("return")));
     assert!(left.edges.iter().any(|e| e.new.as_deref() == Some("return")));
@@ -282,13 +286,15 @@ fn the_index_keeps_unedited_siblings_and_files_that_replay_skips() {
     assert_eq!(sibling.new.name, "fn stay");
     assert_eq!((sibling.old.line, sibling.new.line), (2, 3));
     assert_eq!(sibling.body[0].old_line, Some(2));
-    verdict.mapping.old.index_project(verdict.mapping.new, &mut project);
+    verdict.index_project(&mut project);
     assert_eq!(project.files["README"], Same);
     assert_eq!(project.files["main.rs"], Changed);
     assert_eq!(project.files["util.rs"], Same);
     assert_eq!(project.context.len(), 3);
     assert_eq!(project.context[1].new.name, "mod m > fn helper");
     assert!(project.context[2].old.name.contains("closure at column"));
+    let stage = &project.context[1].body[0].chains[0][0];
+    assert_eq!(stage.callbacks, [project.context[2].new.callback.unwrap()]);
 }
 
 #[test]
@@ -296,7 +302,7 @@ fn a_moved_method_has_one_entry_and_the_old_file_remains_navigable() {
     let lib = Lib::trees(&[("a.rs", "fn f(){ work(); }")], &[("b.rs", "fn f(){ work(); }")]);
     let (verdict, _) = lib.verdict(r#"file "a.rs" => "b.rs" {}"#, ViewFold::default());
     let (graphs, mut project) = verdict.review_graphs().unwrap();
-    verdict.mapping.old.index_project(verdict.mapping.new, &mut project);
+    verdict.index_project(&mut project);
     assert_eq!(project.files["a.rs"], Removed);
     assert_eq!(project.files["b.rs"], Added);
     assert_eq!(graphs, Vec::<MethodGraph>::new());
@@ -384,7 +390,7 @@ fn the_index_connects_implementations_to_paths_and_keeps_bodyless_items() {
     let lib = Lib::trees(&[("model.rs", model), ("lib.rs", old)], &[("model.rs", model), ("lib.rs", &new)]);
     let (verdict, _) = lib.verdict("replace { before() } => { after() }", ViewFold::default());
     let (graphs, mut project) = verdict.review_graphs().unwrap();
-    verdict.mapping.old.index_project(verdict.mapping.new, &mut project);
+    verdict.index_project(&mut project);
     let at = |file: &str, name: &str| {
         project
             .items
@@ -425,4 +431,24 @@ fn the_source_impl_links_to_a_move_that_keeps_every_token() {
     for declaration in &project.items {
         assert_eq!(declaration.statements, [1], "{declaration:?}");
     }
+}
+
+#[test]
+fn an_edit_in_a_callback_keeps_the_pipeline_and_the_local_flow() {
+    let old = "fn f(){ xs.iter().enumerate().filter_map(|(id, él)| { if !él.ok {return None;} Some(S {value: él}) }).collect(); }";
+    let new = old.replace("value: él", "item: id, value: él");
+    let lib = Lib::trees(&[("a.rs", old)], &[("a.rs", &new)]);
+    let (verdict, _) = lib.verdict("in fn f { add { item: id, } before { value: él } }", ViewFold::default());
+    let graphs = verdict.method_graphs().unwrap();
+    let [outer, closure] = graphs.as_slice() else { panic!("{graphs:#?}") };
+    let label = outer.nodes.iter().find(|n| n.status == Changed).unwrap().new.as_ref().unwrap();
+    let chain = &label.chains[0];
+    assert_eq!(
+        chain.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        ["iter", "enumerate", "filter_map", "collect"]
+    );
+    assert_eq!(chain[2].callbacks, [closure.new.as_ref().unwrap().callback.unwrap()]);
+    let edits = label.edits.iter().map(|&(lo, hi)| &label.text[lo..hi]).collect::<String>();
+    assert_eq!(edits, "item:id,");
+    assert!(closure.edges.iter().all(|edge| edge.status == Same));
 }

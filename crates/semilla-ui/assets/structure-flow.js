@@ -140,13 +140,14 @@
       const s = site(item), owner = (item.new ? next : old).parent(s);
       const prefix = owner ? display(site(owner)) + ' › ' : '';
       const text = [prefix, s.name, s.file, item.old?.name, item.old?.file].join(' ').toLowerCase();
-      return { item, prefix, text };
+      return { item, prefix, text, owner };
     });
     const data = { records, methods, owners, relations };
     indexes.set(project, data);
     return data;
   }
 
+  window.structureIndex = index;
   window.structureFlow = function (host, project, graphs, selected, focus, options) {
     const { h, action, badge, method, diff } = options;
     const { records, methods, owners, relations } = index(project, graphs);

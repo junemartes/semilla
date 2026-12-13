@@ -4,6 +4,9 @@
 const check = require('node:assert/strict');
 global.window = global;
 require('../assets/project-flow.js');
+require('../assets/flow-detail.js');
+require('../assets/flow-code.js');
+require('../assets/review-map.js');
 require('../assets/method-flow.js');
 
 function h(tag, attrs, ...items) {
@@ -114,3 +117,52 @@ const siteOf = (item) => item.children[2].children[0];
 check.deepEqual(related().map(siteOf).sort(), ['lib.rs:1', 'model.rs:0', 'model.rs:1', 'model.rs:2']);
 related().find(node => siteOf(node) === 'model.rs:0').onclick();
 check.deepEqual(related().map(siteOf).sort(), ['lib.rs:1', 'lib.rs:2']);
+
+// A straight-line edit changes the graph's point count. Its branch routes
+// remain the same. A new jump or a changed condition changes control flow.
+const flowChange = (nodes, edges) => flowData.change({ old: {}, new: {}, nodes, edges });
+check.equal(flowChange(nodes, edits), 'Statement edit · flow unchanged');
+check.equal(flowChange([node('changed', 'branch')], []), 'Control flow changed');
+check.equal(flowChange(nodes, [...edits, edge(0, 3, null, 'return')]), 'Control flow changed');
+
+// Token ids are local to the side and path. Inlining a closure must leave
+// both source graphs intact and keep the closure return inside that body.
+{
+  const owner = node('same');
+  owner.new.chains = [[{ name: 'run', callbacks: [12, 19] }]];
+  const graph = { new: { file: 'b' }, old: { file: 'b' }, nodes: [owner], edges: [] };
+  const make = (file, callback) => ({
+    old: { file, callback, name: 'closure at column ' + callback, line: 6 },
+    new: { file, callback, name: 'closure at column ' + callback, line: 6 },
+    nodes: [node('same', 'entry'), node('same', 'exit')], edges: [edge(0, 1, 'return', 'return')]
+  });
+  const a = make('b', 12), b = make('b', 19);
+  const resolve = flowData.callbacks({}, [a, b, make('a', 12)]);
+  const raw = JSON.stringify([graph, a, b]);
+  check.deepEqual(resolve(graph, owner, 'diff').map(c => c.line), ['6:12', '6:19']);
+  const result = flowData.expand(graph, new Set([a, b]), 'diff', resolve);
+  check.deepEqual(result.nodes.slice(1).map(n => n.new.enclosing.parent), [0, 0, 0, 0]);
+  check.deepEqual(result.edges, [edge(1, 2, 'return', 'return'), edge(3, 4, 'return', 'return')]);
+  check.equal(JSON.stringify([graph, a, b]), raw);
+}
+
+// Center the preview on the edit. Preserve indentation and the UTF-8 byte
+// offsets of marks, even with multi-byte text before the changed tokens.
+{
+  const header = 'let café = Place {\n';
+  const base = header + '    file: path,\n};';
+  const edit = 'item: id,';
+  const label = { text: header + '    ' + edit + '\n    file: path,\n};', kind: 'statement' };
+  const at = Buffer.byteLength(header + '    ');
+  label.edits = [[at, at + edit.length]];
+  const method = { old: { text: base }, new: label, status: 'changed' };
+  const preview = flowCode.preview(method, 'diff', String);
+  check.deepEqual(preview.map(row => row.text), ['  let café = Place {', '+     item: id,', '      file: path,', '  };']);
+  check.deepEqual(preview.flatMap(row => row.pieces.filter(p => p.edit).map(p => p.text)), [edit]);
+  check.deepEqual(flowCode.preview({ ...method, new: method.old, old: label }, 'diff', String).map(row => row.side),
+    ['', 'old', '', '']);
+  const prefix = 'some().'.repeat(60);
+  const rename = text => ({ text: prefix + text, edits: [[prefix.length, prefix.length + text.length]] });
+  const renamed = flowCode.preview({ status: 'changed', old: rename('before'), new: rename('after') }, 'diff', String);
+  check.deepEqual(renamed.flatMap(row => row.pieces?.filter(p => p.edit).map(p => p.text) || []), ['before', 'after']);
+}

@@ -21,22 +21,18 @@
 
   const clip = (text, max) => text.length > max ? text.slice(0, max - 1) + '…' : text;
   function rows(node, mode, show) {
-    const content = [];
+    if (['entry', 'exit'].includes((node.new || node.old).kind)) return [{ text: (node.new || node.old).text }];
+    const content = window.flowCode.preview(node, mode, show);
     const pair = mode === 'diff' && node.status === 'changed';
-    for (const side of ['old', 'new']) {
-      if (!node[side] || (mode !== 'diff' && side !== mode)) continue;
-      if (mode === 'diff' && !pair && side === 'old' && node.new) continue;
-      const mark = pair ? (side === 'old' ? '− ' : '+ ') : '';
-      const value = clip(show(node[side].text), 120);
-      // Keep short paths compact. The detail panel has the full label.
-      let rest = value, prefix = mark;
-      while (rest) {
-        const part = rest.slice(0, 40);
-        const boundary = Math.max(part.lastIndexOf(' '), part.lastIndexOf('.'));
-        const length = rest.length > 40 && boundary > 16 ? boundary : part.length;
-        content.push({ text: prefix + rest.slice(0, length), side: pair ? side : '' });
-        rest = rest.slice(length).trimStart();
-        prefix = '  ';
+    const chains = (side) => (node[side]?.chains || []).map(chain => chain.map(stage => show(stage.name)).join(' → '));
+    const before = chains('old'), after = chains('new');
+    const changed = mode === 'diff' && pair && before.join() !== after.join();
+    for (const side of changed ? ['old', 'new'] : [mode === 'old' || !node.new ? 'old' : 'new']) {
+      for (const chain of side === 'old' ? before : after) {
+        if (!chain.includes(' → ')) continue;
+        const prefix = changed ? (side === 'old' ? '− ' : '+ ') : '';
+        const chars = Array.from(prefix + chain);
+        while (chars.length) content.push({ text: chars.splice(0, 42).join(''), side: 'mf-chain' });
       }
     }
     return content;
@@ -52,7 +48,7 @@
     return enclosing ? enclosing.part + '  ·  ' : '';
   }
 
-  function describe(graph, node, mode, show) {
+  function describe(graph, node, mode, show, resolve) {
     const label = mode === 'old' ? node.old : node.new || node.old;
     const kind = label.kind;
     const boundary = kind === 'entry' || kind === 'exit';
@@ -62,8 +58,9 @@
     const enclosing = label.enclosing;
     const caption = (kind === 'branch' ? 'decision' : kind) + '  ·  L' + line;
     const heading = partLabel(graph, node, mode, enclosing) + caption;
-    const width = boundary ? 92 : Math.max(220, heading.length * 6 + 104, ...lines.map((l) => l.text.length * 7.7 + 34));
-    return { kind, lines, boundary, enclosing, caption, heading, width, height: boundary ? 34 : 34 + 17 * lines.length };
+    const callbacks = node.callbacks || resolve(graph, node, mode);
+    const width = boundary ? 92 : Math.max(callbacks.length ? 300 : 220, heading.length * 6 + 104, ...lines.map((l) => l.text.length * 7.7 + 34));
+    return { kind, lines, callbacks, boundary, enclosing, caption, heading, width, height: boundary ? 34 : 34 + 17 * lines.length + callbacks.length * 38 };
   }
 
   function edgeLabel(edge, mode) {
@@ -128,77 +125,15 @@
       parts.unshift('L' + parent.line + ' ' + at.part);
       at = parent.enclosing;
     }
-    return graph[side].file + ':' + label.line + (parts.length ? '  ·  ' + parts.join(' › ') : '');
-  }
-
-  // Compare like outcomes up to the first shared point. Only a run of
-  // single-entry fallthrough statements can be read as an inline diff.
-  // Keep the original routes for jumps, decisions and changed destinations.
-  function combinedEdges({ nodes, edges }) {
-    const incoming = nodes.map(() => 0), outgoing = nodes.map(() => []);
-    for (const edge of edges) {
-      incoming[edge.to]++;
-      outgoing[edge.from].push(edge);
-    }
-    function run(first, side) {
-      const path = [first];
-      let at = first.to;
-      while (!nodes[at].old || !nodes[at].new) {
-        const next = outgoing[at];
-        if (nodes[at][side]?.kind !== 'statement' || incoming[at] !== 1 ||
-            next.length !== 1 || next[0][side] !== '') return null;
-        path.push(next[0]);
-        at = next[0].to;
-      }
-      return { path, at };
-    }
-    // A direct edge to the join can carry different labels on the two
-    // sides when one branch loses its last statement and another gains one.
-    // Track the two projections separately until both have been considered.
-    const used = { old: new Set(), new: new Set() }, combined = [];
-    function pair(routes, from) {
-      const outcomes = new Map();
-      for (const edge of routes) {
-        for (const side of ['old', 'new']) {
-          const label = edge[side];
-          if (label == null) continue;
-          if (!outcomes.has(label)) outcomes.set(label, { old: [], new: [] });
-          outcomes.get(label)[side].push(edge);
-        }
-      }
-      for (const [label, { old, new: next }] of outcomes) {
-        if (old.length !== 1 || next.length !== 1 || old[0] === next[0]) continue;
-        const left = run(old[0], 'old'), right = run(next[0], 'new');
-        if (!left || !right || left.at !== right.at) continue;
-        left.path.forEach((edge) => used.old.add(edge));
-        right.path.forEach((edge) => used.new.add(edge));
-        let prev = from;
-        for (const edge of [...left.path.slice(0, -1), ...right.path]) {
-          const text = prev === from ? label : '';
-          combined.push({ from: prev, to: edge.to, old: text, new: text, status: 'same', statements: [] });
-          prev = edge.to;
-        }
-      }
-    }
-    outgoing.forEach((routes, from) => {
-      if (routes.length > 1 && nodes[from].old && nodes[from].new) pair(routes, from);
-    });
-    if (!combined.length) return edges;
-    for (const edge of edges) {
-      const old = used.old.has(edge), next = used.new.has(edge);
-      if (!old && !next) combined.push(edge);
-      else if (!old && edge.old != null) combined.push({ ...edge, new: null, status: 'removed' });
-      else if (!next && edge.new != null) combined.push({ ...edge, old: null, status: 'added' });
-    }
-    return combined;
+    return (label.file || graph[side].file) + ':' + label.line + (parts.length ? '  ·  ' + parts.join(' › ') : '');
   }
 
   let layoutEngine;
-  async function arrange(graph, mode, show) {
+  async function arrange(graph, mode, show, resolve) {
     if (!layoutEngine) layoutEngine = new ELK();
     const visible = (item) => mode === 'diff' || item[mode] != null;
-    const nodes = graph.nodes.map((node, id) => visible(node) ? { id, ...describe(graph, node, mode, show) } : null).filter(Boolean);
-    const edges = mode === 'diff' ? combinedEdges(graph) : graph.edges.filter(visible);
+    const nodes = graph.nodes.map((node, id) => visible(node) ? { id, ...describe(graph, node, mode, show, resolve) } : null).filter(Boolean);
+    const edges = mode === 'diff' ? window.flowData.combinedEdges(graph) : graph.edges.filter(visible);
     const diagram = await layoutEngine.layout({
       id: 'method',
       layoutOptions: {
@@ -242,7 +177,7 @@
     root.append(group);
   }
 
-  function drawPoint(root, node, info, box, select, muted) {
+  function drawPoint(root, node, info, box, select, muted, toggle, opened, show) {
     const { width, height } = box;
     const group = svg('g', {
       transform: 'translate(' + box.x + ',' + box.y + ')',
@@ -256,8 +191,33 @@
       group.append(svg('text', { class: 'mf-kind', x: 12, y: 17 }, prefix + info.heading));
       if (node.status !== 'same') group.append(svg('text', { class: 'mf-kind', x: width - 12, y: 17, 'text-anchor': 'end' }, names[node.status]));
     }
-    info.lines.forEach((row, i) => group.append(svg('text', { x: info.boundary ? width / 2 : 12, y: info.boundary ? 22 : 36 + i * 17,
-      'text-anchor': info.boundary ? 'middle' : 'start', class: row.side }, row.text)));
+    info.lines.forEach((row, i) => {
+      const line = svg('text', { x: info.boundary ? width / 2 : 12, y: info.boundary ? 22 : 36 + i * 17,
+        'text-anchor': info.boundary ? 'middle' : 'start', class: row.side, 'xml:space': 'preserve' });
+      if (row.pieces) {
+        for (const piece of row.pieces) line.append(svg('tspan', { class: piece.edit ? 'mf-edit' : piece.sign ? 'mf-sign' : '' }, piece.text));
+      } else line.textContent = row.text;
+      group.append(line);
+    });
+    info.callbacks.forEach(({ entry, name, line }, i) => {
+      const open = opened.has(entry);
+      const caption = show(name) + ' · L' + line + ' · ' + window.flowData.change(entry).replace('Statement edit · ', '');
+      const button = svg('g', { role: 'button', class: 'mf-callback', tabindex: 0,
+        transform: 'translate(8,' + (height - (info.callbacks.length - i) * 38) + ')',
+        'aria-label': (open ? 'Hide ' : 'Show ') + caption, 'aria-expanded': open });
+      button.append(svg('rect', { width: width - 16, height: 32, rx: 5 }));
+      button.append(svg('text', { x: 8, y: 20 }, (open ? '▾ ' : '▸ ') + clip(caption, 37)));
+      const activate = (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        toggle(entry, info.id);
+      };
+      button.addEventListener('click', activate);
+      button.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') activate(event);
+      });
+      group.append(button);
+    });
     group.addEventListener('click', () => select(group, node));
     group.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(group, node); }
@@ -306,10 +266,10 @@
   // Keep the layout promise, including while ELK is working. An identical
   // body can have different line numbers on each side of an insertion.
   const layouts = new WeakMap();
-  function layout(graph, mode, show) {
+  function layout(graph, mode, show, resolve) {
     if (!layouts.has(graph)) layouts.set(graph, new Map());
     const cache = layouts.get(graph);
-    if (!cache.has(mode)) cache.set(mode, arrange(graph, mode, show).catch((error) => {
+    if (!cache.has(mode)) cache.set(mode, arrange(graph, mode, show, resolve).catch((error) => {
       cache.delete(mode);
       throw error;
     }));
@@ -318,13 +278,16 @@
 
   let serial = 0;
   window.methodFlow = function (host, choice, body, { h, show, filtered, byStatement }) {
-    const graph = choice.graph, prefix = 'mf-' + ++serial + '-';
+    let graph = choice.graph;
+    const opened = new Set(), resolve = choice.resolve || (() => []);
+    const prefix = 'mf-' + ++serial + '-';
     const pick = h('select', { 'aria-label': 'Zoom to statement or block' });
     const canvas = h('div', { class: 'mf-canvas', tabindex: 0, 'aria-label': 'Scrollable method graph' });
     const details = h('div', { class: 'mf-detail', 'aria-live': 'polite' });
     const legend = h('div', { class: 'mf-legend' });
     const button = (text, label) => h('button', { type: 'button', title: label, 'aria-label': label }, text);
     const zoom = [button('−', 'Zoom out'), button('+', 'Zoom in')];
+    const close = button('Close callbacks', 'Collapse nested callbacks');
     const fit = button('Fit', 'Fit whole method'), next = button('Next change', 'Next changed node');
     const tabs = sides.map(([, label]) => button(label, label));
     let mode = 'diff', generation = 0, focus;
@@ -332,8 +295,9 @@
       canvas.querySelectorAll('.selected').forEach((el) => el.classList.remove('selected'));
       group.classList.add('selected');
       const labels = sides.slice(1).filter(([side]) => node[side]).map(([side, name]) =>
-        h('div', {}, h('strong', {}, name + ' · ' + location(choice.graph, side, node[side])),
-          h('code', {}, node[side].text)));
+        h('div', {}, h('strong', {}, name + ' · ' + location(graph, side, node[side])),
+          h('code', { class: side }, window.flowData.fragments(node[side], show).map(part =>
+            part.edit ? h('mark', {}, part.text) : part.text))));
       const links = node.statements.filter((id) => choice.ids.has(id)).map((id) => h('button', {
         onclick: (event) => {
           if (section.classList.contains('mf-full')) expand.click();
@@ -350,8 +314,14 @@
         ...(area ? [zoomTo(area, 'Focus block')] : []), ...links);
     };
 
-    async function render() {
+    function toggle(entry, id) {
+      if (!opened.delete(entry)) opened.add(entry);
+      render(id);
+    }
+    async function render(owner) {
+      graph = window.flowData.expand(choice.graph, opened, mode, resolve);
       const current = ++generation;
+      close.hidden = !opened.size;
       pick.disabled = true;
       if (mode !== 'diff' && !graph[mode]) mode = 'diff';
       tabs.forEach((tab, i) => {
@@ -363,7 +333,7 @@
       canvas.replaceChildren(h('p', { class: 'note' }, 'Drawing method…'));
       details.replaceChildren('Select a node to inspect its source and intent statements.');
       try {
-        const { diagram, nodes, edges } = await layout(graph, mode, show);
+        const { diagram, nodes, edges } = await layout(graph, mode, show, resolve);
         if (current !== generation || !host.contains(canvas)) return;
         const root = svg('svg', { viewBox: '0 0 ' + diagram.width + ' ' + diagram.height, role: 'group', 'aria-label': show(title(graph)) });
         definitions(root, prefix);
@@ -376,7 +346,7 @@
         const changed = [];
         points.forEach((box) => {
           const id = Number(box.id.slice(1)), node = graph.nodes[id];
-          const point = drawPoint(root, node, byId.get(id), box, inspector, muted(node));
+          const point = drawPoint(root, node, byId.get(id), box, inspector, muted(node), toggle, opened, show);
           point.ondblclick = () => focus(root.querySelector('.mf-scope[data-owner="' + id + '"]') || point);
           if (node.status !== 'same' && !muted(node)) changed.push(point);
         });
@@ -388,6 +358,11 @@
         canvas.replaceChildren(root);
         canvas.scrollTo(0, 0);
         focus = viewport(canvas, root, diagram, changed, zoom, fit, next);
+        if (owner != null) {
+          const point = root.querySelector('.mf-node[data-point="' + owner + '"]');
+          const nested = changed.find(el => Number(el.dataset.point) >= choice.graph.nodes.length);
+          if (nested || point) focus(nested || point);
+        }
         const label = (id) => mode === 'old' ? graph.nodes[id].old : graph.nodes[id].new || graph.nodes[id].old;
         const byLine = nodes.filter((n) => !n.boundary).sort((a, b) => label(a.id).line - label(b.id).line);
         pick.replaceChildren(h('option', { value: '' }, 'Choose a statement or block…'), ...byLine.map(({ id }) =>
@@ -404,10 +379,11 @@
       }
     }
     tabs.forEach((tab, i) => { tab.onclick = () => { mode = sides[i][0]; render(); }; });
+    close.onclick = () => { opened.clear(); render(); };
     const expand = button('Expand', 'Expand method');
     const section = h('section', { class: 'method-flow' },
       h('div', { class: 'mf-top' }, h('label', {}, 'Zoom to ', pick), h('div', { class: 'mf-modes' }, tabs)),
-      h('div', { class: 'mf-tools' }, legend, h('div', { class: 'mf-zoom' }, ...zoom, fit, next, expand)), canvas, details);
+      h('div', { class: 'mf-tools' }, legend, h('div', { class: 'mf-zoom' }, ...zoom, fit, next, close, expand)), canvas, details);
     expand.onclick = () => {
       const full = section.classList.toggle('mf-full');
       expand.textContent = full ? 'Restore' : 'Expand';

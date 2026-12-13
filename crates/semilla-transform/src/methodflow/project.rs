@@ -77,6 +77,7 @@ impl Method<'_> {
             line,
             old_line: self.original_line(start).filter(|old| *old != line),
             text: self.caption(sections),
+            chains: self.calls.in_sections(sections),
             inputs,
             form,
         }

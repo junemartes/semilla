@@ -102,7 +102,10 @@
     const available = steps.some((s) => projects[s]?.items?.length);
     const declarations = new Map(steps.map((s) => [s, new Set((projects[s]?.items || []).flatMap((i) => i.statements || []))]));
     const explore = (focus) => available && action('pf-link pf-structure', 'Explore structure ↗', () => options.openStructure(focus));
-    if (options.structure) {
+    if (options.group === 'steps') {
+      return window.stepMap(host, body, byStep(projects, graphs, shown), { ...options, action, methodPanel, nameOf });
+    }
+    if (options.structure || options.group === 'project') {
       const select = h('select', { 'aria-label': 'Project revision' }, steps.map((step) =>
         h('option', { value: step, selected: options.focus?.step === step }, 'Step ' + step)));
       const slot = h('div', {});
@@ -112,8 +115,9 @@
         const revision = Number(select.value);
         const ids = new Set(shown.filter((st) => st.step === revision).map((st) => st.number));
         slot.replaceChildren();
-        window.structureFlow(slot, projects[revision] || {}, graphs[revision] || [], ids, focus, {
-          h, action, badge, filtered, diff: (id) => sourceLink(revision, id),
+        const render = options.structure ? window.structureFlow : window.projectMap;
+        render(slot, projects[revision] || {}, graphs[revision] || [], ids, focus, {
+          h, action, badge, filtered, revision, diff: (id) => sourceLink(revision, id),
           method: (entry, open) => methodPanel({ entry, status: statusOf(entry),
             touched: entry.statements?.some((id) => ids.has(id)) }, revision, ids, open)
         });
@@ -226,6 +230,7 @@
       const path = status === 'moved' ? entry.old.file + ' → ' + entry.new.file : pathOf(entry);
       const header = h('summary', { title: path }, methodTitle(method),
         byStatement && h('span', { class: 'pf-path' }, path),
+        h('span', { class: 'pf-flow' }, window.flowData.change(entry)),
         counts([method], only ? selected : null),
         h('span', { class: 'pf-status' }, only && !touched && !entry.body ? 'Other step' : labels[status]));
       const slot = h('div', { class: 'pf-slot' });
@@ -237,7 +242,8 @@
         if (!options.structure && available) slot.append(explore({ step: revision, entry }));
         const graph = entry.body ? window.contextGraph(entry) : entry;
         const active = (item) => item.statements.some((id) => selected.has(id));
-        window.methodFlow(slot, { graph, ids: selected, step: revision, active }, body, { ...options, filtered: only, byStatement });
+        const resolve = window.flowData.callbacks(projects[revision] || {}, graphs[revision] || []);
+        window.methodFlow(slot, { graph, resolve, ids: selected, step: revision, active }, body, { ...options, filtered: only, byStatement });
       };
       return panel;
     }
@@ -270,7 +276,9 @@
         contents.querySelectorAll('details[open]').forEach((panel) => { panel.open = false; });
       });
       host.append(h('section', { class: 'project-flow' },
-        h('div', { class: 'pf-toolbar' }, status, search, explore(), collapse), contents));
+        h('div', { class: 'pf-toolbar' }, status, search,
+          action('pf-link', 'Step graph', () => options.navigate('steps')),
+          action('pf-link', 'Full project', () => options.navigate('project')), explore(), collapse), contents));
       function refresh() {
         const query = search.value.trim().toLowerCase();
         const matches = (text) => text && text.toLowerCase().includes(query);
@@ -285,7 +293,11 @@
           const methods = new Set(items.flatMap((item) => item.methods.map((method) => method.entry)));
           const size = [count(items.length, 'statement'), count(files.size, 'file'), count(methods.size, 'method')];
           const summary = h('summary', {}, h('span', { class: 'twisty' }), h('b', {}, title),
-            h('strong', {}, first.step_text), h('span', { class: 'pf-size' }, size.join(' · ')));
+            h('strong', {}, first.step_text), h('span', { class: 'pf-size' }, size.join(' · ')),
+            action('pf-link', 'Graph this step', (event) => {
+              event.preventDefault();
+              options.navigate('steps', { statement: first });
+            }));
           const open = !!query || groups.length <= 4 || !panels.length;
           panels.push(h('details', { class: 'pf-step', open }, summary, items.map(statementPanel)));
         }

@@ -133,7 +133,7 @@ class Catalog:
             with tempfile.TemporaryDirectory(dir=self.cache) as temp:
                 root = Path(temp)
                 report = root / "report.html"
-                command = [self.binary, "intent", "review", "--flow", "--folded", "--html", report,
+                command = [self.binary, "intent", "review", "--flow", "--full", "--html", report,
                            entry.tree(root, entry.old), entry.tree(root, entry.new), entry.intent]
                 subprocess.run(command, timeout=900, check=True, stdout=subprocess.DEVNULL)
                 title = html.escape(entry.label + " · " + entry.title)

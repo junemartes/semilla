@@ -6,23 +6,7 @@ from playwright.sync_api import expect, sync_playwright
 from intent_browser_fixture import IntentLibrary
 
 
-class ReviewUI(IntentLibrary):
-    source = """pub struct Café { name: String, open: bool, tables: usize }
-impl Café {
-    fn run(&self) -> bool {
-        if self.open && self.tables > 0 {
-            self.name.starts_with("A long string that extends beyond the edge of a narrow phone screen")
-        } else {
-            false
-        }
-    }
-}
-"""
-    intent = '''step "Add a café and check the name only when it is open and there are tables." {
-    add file "lib.rs"
-}
-'''
-
+class BrowserCase(IntentLibrary):
     def open_review(self, page):
         page.goto(self.url)
         expect(page.get_by_role("article")).to_have_count(1)
@@ -39,13 +23,45 @@ impl Café {
         expect(page.get_by_text("No intents match these filters.")).to_be_visible()
         page.get_by_role("searchbox").fill("Café")
         page.locator("article a").first.click()
-        expect(page.locator(".pf-step")).to_be_visible(timeout=20000)
+        expect(page.locator(".pf-step").first).to_be_visible(timeout=20000)
         expect(page.get_by_role("combobox", name="Group by", exact=True)).to_have_value("statements")
 
     def fits(self, page):
         # The document and review can both scroll independently of a graph.
         for selector in ("html", "#intent-review", ".intent-tools", ".method-graphs"):
             self.assertTrue(page.locator(selector).evaluate("e => e.scrollWidth <= e.clientWidth + 1"), selector)
+
+    def exercise(self, case, width, height):
+        mobile = width < 600
+        with sync_playwright() as pw:
+            for engine in (pw.chromium, pw.webkit):
+                with self.subTest(engine=engine.name), engine.launch() as browser:
+                    page = browser.new_page(viewport={"width": width, "height": height},
+                                            is_mobile=mobile, has_touch=mobile)
+                    errors = []
+                    page.on("pageerror", lambda error: errors.append(str(error)))
+                    self.open_review(page)
+                    self.fits(page)
+                    case(page)
+                    self.assertEqual(errors, [])
+
+
+class ReviewUI(BrowserCase):
+    source = """pub struct Café { name: String, open: bool, tables: usize }
+impl Café {
+    fn run(&self) -> bool {
+        if self.open && self.tables > 0 {
+            self.name.starts_with("A long string that extends beyond the edge of a narrow phone screen")
+        } else {
+            false
+        }
+    }
+}
+"""
+    intent = '''step "Add a café and check the name only when it is open and there are tables." {
+    add file "lib.rs"
+}
+'''
 
     def structure(self, page):
         page.get_by_role("combobox", name="Group by", exact=True).select_option("structure")
@@ -117,20 +133,6 @@ impl Café {
         back.click()
         expect(page.locator(".pf-files")).to_be_in_viewport()
 
-    def exercise(self, case, width, height):
-        mobile = width < 600
-        with sync_playwright() as pw:
-            for engine in (pw.chromium, pw.webkit):
-                with self.subTest(engine=engine.name), engine.launch() as browser:
-                    page = browser.new_page(viewport={"width": width, "height": height},
-                                            is_mobile=mobile, has_touch=mobile)
-                    errors = []
-                    page.on("pageerror", lambda error: errors.append(str(error)))
-                    self.open_review(page)
-                    self.fits(page)
-                    case(page)
-                    self.assertEqual(errors, [])
-
     def test_rotate_expanded_method_and_read_source(self):
         self.exercise(self.method, 390, 720)
 
@@ -139,6 +141,99 @@ impl Café {
 
     def test_follow_method_from_file_to_declaration_on_phone(self):
         self.exercise(self.file_view, 320, 550)
+
+
+class GraphUI(BrowserCase):
+    original = """fn collect() {
+    xs.iter().enumerate().filter_map(|(id, él)| {
+        if !él.ok { return None; }
+        let value = él.read_a_value_from_the_long_expression();
+        Some(S {
+            value: él,
+        })
+    }).collect();
+}
+"""
+    before = {"lib.rs": original, "other.rs": "fn check(){ if n > 0 { ok(); } }\n",
+              "nested/same.rs": "fn untouched(){ run(|| { if ok { return 1; } 2 }); }\n"}
+    source = original.replace("value: él", "item: id,\n            value: él")
+    extra = {"other.rs": "fn check(){ if n >= 0 { ok(); } }\n", "notes.md": "Hello\n"}
+    intent = '''step "Add an item and accept zero." {
+    in fn collect { add { item: id, } before { value: él } }
+    rewrite { n > 0 } => { n >= 0 }
+}
+step "Add notes." {
+    add file "notes.md"
+}
+'''
+
+    def nested(self, page):
+        page.locator(".pf-statement").first.locator("summary").first.click()
+        method = page.locator(".pf-method").first
+        expect(method.locator(".pf-flow")).to_contain_text("flow unchanged")
+        method.locator("summary").click()
+        expect(method.locator(".mf-chain")).to_contain_text("iter → enumerate → filter_map → collect")
+        expect(method.locator(".mf-edit")).to_have_text("item: id,")
+        preview = method.locator(".mf-node.changed > text").all_text_contents()
+        header = next(row for row in preview if "Some(S" in row)
+        self.assertIn("+" + " " * (header.index("Some") + 3) + "item: id,", preview)
+        self.assertEqual(sum("value: él" in row for row in preview), 1)
+        self.assertFalse(any(row.startswith("− ") for row in preview))
+        method.locator(".mf-node.changed > rect").click()
+        expect(method.locator(".mf-detail mark")).to_have_text("item: id,")
+        method.locator(".mf-callback").click()
+        expect(method.locator(".mf-node.entry")).to_have_count(2)
+        expect(method.locator(".mf-node.branch")).to_have_count(1)
+        expect(method.locator(".mf-node.exit")).to_have_count(2)
+        method.get_by_role("button", name="Before", exact=True).click()
+        expect(method.locator(".mf-edit")).to_have_count(0)
+        expect(method.locator(".mf-node.entry")).to_have_count(2)
+        method.get_by_role("button", name="After", exact=True).click()
+        expect(method.locator(".mf-edit")).to_have_count(2)
+        method.get_by_role("button", name="Collapse nested callbacks").click()
+        expect(method.locator(".mf-node.entry")).to_have_count(1)
+        self.fits(page)
+
+    def maps(self, page):
+        page.get_by_role("button", name="Graph this step").first.click()
+        expect(page.locator(".statement")).to_have_count(2)
+        expect(page.locator(".rm-flows .pf-method")).to_have_count(3)
+        expect(page.locator(".rm-flows .pf-flow").last).to_have_text("Control flow changed")
+        expect(page.locator(".rm-map")).to_contain_text("other.rs")
+        find = page.get_by_role("searchbox", name="Search graph")
+        find.fill("item: id,")
+        expect(page.locator(".rm-card.current")).to_contain_text("add { item: id, }")
+        page.get_by_role("button", name="Next match").click()
+        expect(page.locator(".rm-card.current .rm-code")).to_contain_text("item: id,")
+        page.get_by_role("checkbox", name="Changed lines").uncheck()
+        expect(page.locator(".rm-code")).to_have_count(0)
+        page.get_by_role("button", name="Whole diff").click()
+        for panel in page.locator(".rm-flows .pf-method").all():
+            panel.scroll_into_view_if_needed()
+            expect(panel.locator(".mf-canvas svg")).to_be_visible()
+        page.get_by_role("combobox", name="Filter diff", exact=True).select_option("")
+        expect(page.locator(".statement")).to_have_count(3)
+        find.fill("notes.md")
+        expect(page.locator(".rm-card.current")).to_contain_text("notes.md")
+        page.get_by_role("combobox", name="Group by", exact=True).select_option("project")
+        expect(page.locator(".rm-info")).to_contain_text("4 files")
+        expect(page.locator(".rm-map .mf-canvas")).to_have_count(0)
+        page.get_by_role("button", name="Expand all", exact=True).click()
+        expect(page.locator(".rm-map .mf-canvas")).to_have_count(0)
+        find.fill("fn untouched")
+        expect(page.locator(".rm-trail")).to_contain_text("nested › same.rs › fn untouched")
+        panel = page.locator(".rm-info .pf-method").first
+        panel.locator(".mf-callback").click()
+        expect(panel.locator(".mf-node.entry")).to_have_count(2)
+        page.get_by_role("button", name="Collapse", exact=True).click()
+        expect(page.locator(".rm-map .mf-canvas")).to_have_count(0)
+        self.fits(page)
+
+    def test_callback_diff_and_local_exits(self):
+        self.exercise(self.nested, 390, 720)
+
+    def test_step_and_project_graphs(self):
+        self.exercise(self.maps, 360, 680)
 
 
 if __name__ == "__main__":

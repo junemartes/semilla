@@ -11,6 +11,8 @@ browser = runpy.run_path(str(Path(__file__).with_name("intent-browser.py")))
 
 
 class IntentLibrary(unittest.TestCase):
+    before = {}
+    extra = {}
     source = "struct Café; impl Café { fn run(&self) {} }\n"
     intent = 'step "Introduce the type and its method." { add file "lib.rs" }\n'
 
@@ -28,9 +30,16 @@ class IntentLibrary(unittest.TestCase):
             ).strip()
 
         git("init", "--quiet")
+        def write(files):
+            for filename, text in files.items():
+                target = repo / filename
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text)
+                git("add", filename)
+
+        write(self.before)
         git("commit", "--allow-empty", "-m", "Base")
-        (repo / "lib.rs").write_text(self.source)
-        git("add", "lib.rs")
+        write({"lib.rs": self.source, **self.extra})
         git("commit", "-m", "Add <Café>")
         (root / "1.intent").write_text(self.intent)
         (root / "list.tsv").write_text(f"1\t.\t{git('rev-parse', 'HEAD^')}\t{git('rev-parse', 'HEAD')}\t1.intent\topen\n")

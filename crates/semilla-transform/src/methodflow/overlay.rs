@@ -27,7 +27,14 @@ impl Graph {
             .enumerate()
             .map(|(i, point)| {
                 let other = pairs.get(&i).map(|j| &right.nodes[*j]);
-                Self::merge(Some(point), other)
+                let mut node = Self::merge(Some(point), other);
+                if node.status == Changed
+                    && let (Some(a), Some(b), Some(next), Some(left), Some(right)) = (old, new, other, &mut node.old, &mut node.new)
+                {
+                    a.highlight(point, left);
+                    b.highlight(next, right);
+                }
+                node
             })
             .collect();
         let mut ids: BTreeMap<_, _> = pairs.iter().map(|(&i, &j)| (j, i)).collect();

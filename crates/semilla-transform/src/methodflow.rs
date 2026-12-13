@@ -2,6 +2,7 @@
 //! statement numbers and the same token images as the source diff.
 
 mod build;
+mod calls;
 mod declarations;
 mod overlay;
 mod project;
@@ -53,6 +54,7 @@ impl Verdict<'_> {
 }
 
 struct Method<'a> {
+    calls: calls::Calls,
     file: &'a str,
     src: &'a Source,
     map: Option<&'a Map>,
@@ -88,18 +90,21 @@ impl Method<'_> {
                     }));
                 }
                 let site = MethodSite {
+                    callback: None,
                     item: id,
                     file: file.to_string(),
                     line: src.tokens.line(src.tokens.toks[anchor].start),
                     name: els.path(id),
                 };
+                let body = function.body()?.into();
                 Some(Method {
+                    calls: calls::Calls::of(src, &body, anchor),
                     file,
                     src,
                     map,
                     old,
                     site,
-                    body: function.body()?.into(),
+                    body,
                     anchor,
                     owners,
                 })
@@ -151,12 +156,14 @@ impl Method<'_> {
                 let prefix = &self.src.tokens.text[..start];
                 let column = prefix.rsplit_once('\n').map_or(prefix, |(_, tail)| tail).chars().count() + 1;
                 let site = MethodSite {
+                    callback: Some(anchor),
                     item: self.site.item,
                     file: self.file.to_string(),
                     line: self.line(anchor),
                     name: format!("{} > {kind} at column {column}", self.site.name),
                 };
                 Some(Self {
+                    calls: calls::Calls::of(self.src, &body, anchor),
                     site,
                     anchor,
                     body,

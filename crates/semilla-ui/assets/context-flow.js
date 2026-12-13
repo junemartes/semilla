@@ -10,6 +10,7 @@
     let residual = 1;
     function point(expr, kind = 'statement') {
       const label = { line: expr.line, text: expr.text, kind };
+      if (expr.chains) label.chains = expr.chains;
       const old = expr.old_line ? { ...label, line: expr.old_line } : label;
       return nodes.push({ old, new: label, status: 'same', statements: [] }) - 1;
     }
@@ -124,7 +125,7 @@
       return evaluate(expr, id);
     }
     edge(entry, block(source.body, exit));
-    return { old: source.old, new: source.new, nodes, edges, statements: [] };
+    return { deferred: true, old: source.old, new: source.new, nodes, edges, statements: [] };
   }
 
   window.contextGraph = (source) => {

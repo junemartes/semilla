@@ -34,6 +34,8 @@ fn method_graph() -> MethodGraph {
     let added = |kind, text: &str, enclosing| MethodNode {
         old: None,
         new: Some(NodeLabel {
+            chains: Vec::new(),
+            edits: Vec::new(),
             line: 1,
             text: text.into(),
             kind,
@@ -44,6 +46,7 @@ fn method_graph() -> MethodGraph {
     };
     MethodGraph {
         new: Some(MethodSite {
+            callback: None,
             item: 1,
             file: "src/b.rs".into(),
             name: "fn f".into(),

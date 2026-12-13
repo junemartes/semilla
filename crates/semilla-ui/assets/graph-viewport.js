@@ -12,7 +12,7 @@ const graphObserver = window.ResizeObserver && new ResizeObserver(entries => {
   });
 });
 
-window.graphViewport = function (canvas, root, layout, resize, arrange) {
+window.graphViewport = function (canvas, root, layout, resize, arrange, minimum = 0) {
   const hint = 'Drag to pan. Pinch or use Ctrl + scroll to zoom. Press + or − to zoom and 0 to fit.';
   canvas.setAttribute('aria-description', hint);
   canvas.title = hint;
@@ -22,7 +22,7 @@ window.graphViewport = function (canvas, root, layout, resize, arrange) {
   const fitted = () => Math.min(widthScale(), (canvas.clientHeight - 4) / layout.height);
   function size(scale) {
     automatic = null;
-    factor = Math.min(4, Math.max(fitted() / 2, scale));
+    factor = Math.min(4, Math.max(minimum, fitted() / 2, scale));
     resize(factor);
   }
   function zoom(ratio, at, to) {

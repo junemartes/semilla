@@ -406,17 +406,23 @@
     if (!steps.has(state.intentStep)) state.intentStep = '';
     const group = h('label', {}, 'Group by ', h('select', {
       onchange: (event) => { state.intentGroup = event.target.value; update(); }
-    }, [['statements', 'Step and statement'], ['structure', 'Structure'], ['files', 'File']].map(([value, name]) =>
+    }, [['statements', 'Step and statement'], ['steps', 'Step graph'], ['project', 'Full project'], ['structure', 'Structure'], ['files', 'File']].map(([value, name]) =>
       h('option', { value, selected: state.intentGroup === value }, name))));
     const body = h('div', { class: 'intent-body' });
     const count = h('span', { class: 'note', role: 'status' });
-    const openStructure = (focus) => {
-      state.intentGroup = 'structure';
-      group.querySelector('select').value = 'structure';
+    const navigate = (mode, focus) => {
+      state.intentGroup = mode;
+      group.querySelector('select').value = mode;
+      if (focus?.statement) {
+        state.intentStep = key(focus.statement);
+        section.querySelector('.intent-tools select').value = state.intentStep;
+      }
       update(focus);
       graph.scrollIntoView({ block: 'start' });
     };
+    let dispose;
     const update = (focus) => {
+      dispose?.();
       const shown = state.intentStep ? list.filter((st) => key(st) === state.intentStep) : list;
       const controls = shown.filter((st) => (st.control_flow || []).length).length;
       count.textContent = shown.length + (shown.length === 1 ? ' statement' : ' statements')
@@ -434,9 +440,9 @@
       graph.replaceChildren();
       group.hidden = state.intentMode !== 'graph';
       if (state.intentMode === 'graph') {
-        window.projectFlow(graph, projects || {}, graphs || {}, shown, body, {
-          h, show, filtered: !!state.intentStep, standalone: state.intentFile, byStatement: state.intentGroup === 'statements',
-          structure: state.intentGroup === 'structure', openStructure, focus
+        dispose = window.projectFlow(graph, projects || {}, graphs || {}, shown, body, {
+          h, show, filtered: !!state.intentStep, standalone: state.intentFile, byStatement: ['statements', 'steps'].includes(state.intentGroup),
+          structure: state.intentGroup === 'structure', group: state.intentGroup, navigate, openStructure: (target) => navigate('structure', target), focus
         });
       }
     };
@@ -480,7 +486,7 @@
       ).filter((line, i, rows) => !i || line.kind !== 'gap' || rows[i - 1].kind !== 'gap').map((line) => h('div', {
         class: 'line' + (line.kind !== 'code' ? ' note' : line.side === 'new' ? ' add' : line.side === 'old' ? ' del' : ''),
         title: line.line ? (line.side === 'old' ? 'old ' : 'new ') + line.file + ':' + line.line : line.target ? 'see [' + line.target + ']' : '',
-      }, line.print));
+      }, line.kind === 'code' ? window.flowCode.source(line, h) : line.print));
       const control = showControl && st.control_flow && st.control_flow.length
         ? h('div', { class: 'intent-control' }, h('strong', {}, 'Control flow'),
           h('pre', {}, st.control_flow.map((line) => h('div', {
