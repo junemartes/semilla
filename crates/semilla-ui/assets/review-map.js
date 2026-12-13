@@ -85,9 +85,9 @@
         label, fold || null);
     }
     const rendered = new Map();
-    function paint(scale) {
-      const top = Math.max(0, Math.floor(canvas.scrollTop / scale / pitch) - 5);
-      const end = Math.min(visible.length, Math.ceil((canvas.scrollTop + canvas.clientHeight) / scale / pitch) + 5);
+    function paint(scale, offset = canvas.scrollTop - parseFloat(stage.style.marginTop || 0)) {
+      const top = Math.max(0, Math.floor(offset / scale / pitch) - 5);
+      const end = Math.min(visible.length, Math.ceil((offset + canvas.clientHeight) / scale / pitch) + 5);
       const rows = new Set(visible.slice(top, end));
       for (const [node, el] of rendered) {
         if (rows.has(node)) continue;
@@ -117,11 +117,11 @@
         rendered.set(node, el);
       }
     }
-    function resize(scale) {
+    function resize(scale, offset) {
       stage.style.width = layout.width * scale + 'px';
       stage.style.height = layout.height * scale + 'px';
       world.style.transform = 'scale(' + scale + ')';
-      paint(scale);
+      paint(scale, offset);
     }
     function rebuild() {
       rendered.clear();

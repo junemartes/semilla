@@ -33,6 +33,11 @@ class BrowserCase(IntentLibrary):
         for selector in ("html", "#intent-review", ".intent-tools", ".method-graphs"):
             self.assertTrue(page.locator(selector).evaluate("e => e.scrollWidth <= e.clientWidth + 1"), selector)
 
+    def check_zoom(self, before, after, point, ratio):
+        self.assertAlmostEqual(after["width"], before["width"] * ratio, delta=1)
+        for axis, focus in zip(("x", "y"), point):
+            self.assertAlmostEqual(after[axis] + (focus - before[axis]) * ratio, focus, delta=1)
+
     def exercise(self, case, width, height):
         mobile = width < 600
         with sync_playwright() as pw:
@@ -126,13 +131,27 @@ impl Café {
             expect(section.get_by_role("button", name="Restore method size")).to_be_in_viewport()
             self.fits(page)
         graph = section.locator("svg")
-        before = graph.bounding_box()["width"]
+        box = section.locator(".mf-canvas").bounding_box()
+        center = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        before = graph.bounding_box()
+        section.get_by_role("button", name="Zoom out").click()
+        self.check_zoom(before, graph.bounding_box(), center, .8)
         section.get_by_role("button", name="Zoom in").click()
-        zoomed = graph.bounding_box()["width"]
-        self.assertGreater(zoomed, before)
-        page.set_viewport_size({"width": 375, "height": 650})
-        expect(section).to_have_css("width", "375px")
-        self.assertAlmostEqual(graph.bounding_box()["width"], zoomed, delta=1)
+        self.check_zoom(before, graph.bounding_box(), center, 1)
+        section.get_by_role("button", name="Zoom in").click()
+        zoomed = graph.bounding_box()
+        self.assertGreater(zoomed["width"], before["width"])
+        for width, height in [(844, 320), (375, 650)]:
+            page.set_viewport_size({"width": width, "height": height})
+            expect(section).to_have_css("width", f"{width}px")
+            page.wait_for_function("""([x, y]) => {
+                const canvas = document.querySelector('.mf-full .mf-canvas');
+                const view = canvas.getBoundingClientRect();
+                const graph = canvas.querySelector('svg').getBoundingClientRect();
+                return Math.abs(view.x + view.width / 2 - graph.x - x) < 1 &&
+                    Math.abs(view.y + view.height / 2 - graph.y - y) < 1;
+            }""", arg=[center[0] - zoomed["x"], center[1] - zoomed["y"]], timeout=3000)
+            self.assertAlmostEqual(graph.bounding_box()["width"], zoomed["width"], delta=1)
         section.get_by_role("button", name="Next changed node").click()
         expect(section.locator(".mf-node.selected")).to_be_in_viewport()
         section.get_by_role("button", name="Restore method size").click()
@@ -304,17 +323,19 @@ step "Add notes." {
             self.open_review(page)
             cdp = page.context.new_cdp_session(page)
 
-            def gesture(canvas, pinch=False):
+            def gesture(canvas, pinch=None):
                 box = canvas.bounding_box()
-                x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                x, y = box["x"] + box["width"] * .63, box["y"] + box["height"] * .58
                 for i in range(13):
                     points = [{"x": x, "y": y - i * 10, "id": 0}]
                     if pinch:
-                        points = [{"x": x + side * (32 + 5 * i), "y": y, "id": finger}
+                        radius = pinch[0] + (pinch[1] - pinch[0]) * i / 12
+                        points = [{"x": x + side * radius, "y": y, "id": finger}
                                   for finger, side in enumerate((-1, 1))]
                     cdp.send("Input.dispatchTouchEvent", {"type": "touchMove" if i else "touchStart",
                                                           "touchPoints": points})
                 cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+                return x, y
 
             page.get_by_role("combobox", name="Group by", exact=True).select_option("steps")
             canvas = page.locator(".rm-canvas")
@@ -329,9 +350,13 @@ step "Add notes." {
 
             page.locator(".gf-toggle").click()
             stage = canvas.locator(".rm-stage")
-            width = stage.bounding_box()["width"]
-            gesture(canvas, pinch=True)
-            self.assertGreater(stage.bounding_box()["width"], width * 1.5)
+            # Pinch at the bottom of the map, then reverse at the same off-center point.
+            canvas.evaluate("e => e.scrollTop = e.scrollHeight")
+            before = stage.bounding_box()
+            point = gesture(canvas, (90, 54))
+            self.check_zoom(before, stage.bounding_box(), point, .6)
+            point = gesture(canvas, (54, 90))
+            self.check_zoom(before, stage.bounding_box(), point, 1)
             page.locator(".gf-toggle").click()
 
             page.get_by_role("combobox", name="Group by", exact=True).select_option("statements")

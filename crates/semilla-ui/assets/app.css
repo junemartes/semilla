@@ -635,7 +635,7 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
 
 /* The relationship map and method diagram share pointer and keyboard controls. */
 .method-graphs, .pf-method, .st-panel { scroll-margin-block: 102px; }
-.mf-canvas, .sg-canvas { touch-action: pan-x pan-y; user-select: none; cursor: grab; }
+.mf-canvas, .sg-canvas { touch-action: pan-x pan-y; overflow-anchor: none; user-select: none; cursor: grab; }
 .mf-canvas.panning, .sg-canvas.panning { cursor: grabbing; }
 .mf-canvas:focus-visible, .sg-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pf-method .method-flow.mf-full:not([hidden]) { position: fixed; inset: 0; z-index: 20; border-radius: 0; display: flex; flex-direction: column; background: var(--panel); height: 100dvh; }
