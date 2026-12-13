@@ -1,4 +1,5 @@
 """Exercise the hosted library and the embedded review in real browsers."""
+import re
 import unittest
 
 from playwright.sync_api import expect, sync_playwright
@@ -148,6 +149,7 @@ class GraphUI(BrowserCase):
     xs.iter().enumerate().filter_map(|(id, él)| {
         if !él.ok { return None; }
         let value = él.read_a_value_from_the_long_expression();
+        untouched();
         Some(S {
             value: él,
         })
@@ -155,7 +157,7 @@ class GraphUI(BrowserCase):
 }
 """
     before = {"lib.rs": original, "other.rs": "fn check(){ if n > 0 { ok(); } }\n",
-              "nested/same.rs": "fn untouched(){ run(|| { if ok { return 1; } 2 }); }\n"}
+              "nested/same.rs": "fn caller(){ collect(); }\nfn untouched(){ run(|| { if ok { return 1; } 2 }); }\n"}
     source = original.replace("value: él", "item: id,\n            value: él")
     extra = {"other.rs": "fn check(){ if n >= 0 { ok(); } }\n", "notes.md": "Hello\n"}
     intent = '''step "Add an item and accept zero." {
@@ -172,6 +174,10 @@ step "Add notes." {
         method = page.locator(".pf-method").first
         expect(method.locator(".pf-flow")).to_contain_text("flow unchanged")
         method.locator("summary").click()
+        expect(method.locator(".mc-title")).to_contain_text("fn collect")
+        expect(method.locator(".mc-title")).to_contain_text("lib.rs:1")
+        expect(method.locator(".mf-node.entry")).to_have_count(2)
+        method.get_by_role("button", name="Collapse nested callbacks").click()
         expect(method.locator(".mf-chain")).to_contain_text("iter → enumerate → filter_map → collect")
         expect(method.locator(".mf-edit")).to_have_text("item: id,")
         preview = method.locator(".mf-node.changed > text").all_text_contents()
@@ -228,6 +234,38 @@ step "Add notes." {
         page.get_by_role("button", name="Collapse", exact=True).click()
         expect(page.locator(".rm-map .mf-canvas")).to_have_count(0)
         self.fits(page)
+
+    def follow(self, page):
+        page.locator(".pf-statement").first.locator("summary").first.click()
+        page.locator(".pf-method").first.locator("summary").click()
+        method = page.locator(".pf-method").first.locator(".method-flow:visible")
+        expect(method.locator(".mf-node.entry")).to_have_count(2)
+        method.get_by_role("button", name="Entry", exact=True).click()
+        method.locator(".mf-routes button").first.click()
+        expect(method.locator(".mf-node.selected")).to_have_class(re.compile("statement"))
+        method.get_by_role("button", name="Source", exact=True).click()
+        expect(method.locator(".mc-source")).to_contain_text("if !él.ok")
+        expect(method.locator(".mc-row.new")).to_contain_text("item: id,")
+        method.get_by_role("button", name="Before", exact=True).click()
+        expect(method.locator(".mc-source")).not_to_contain_text("item: id,")
+        method.get_by_role("button", name="After", exact=True).click()
+        method.locator(".mc-call").filter(has_text="untouched").click()
+        expect(method.locator(".mc-title")).to_contain_text("fn untouched")
+        expect(method.locator(".mf-node.entry")).to_have_count(1)
+        method.get_by_role("button", name="← Back").click()
+        expect(method.locator(".mc-source")).to_be_visible()
+        method.get_by_role("button", name="Links", exact=True).click()
+        expect(method.locator(".mc-list").first).to_contain_text("fn untouched")
+        method.locator(".mc-link").filter(has_text="fn caller").click()
+        expect(method.locator(".mc-title")).to_contain_text("fn caller")
+        expect(method.locator(".mc-row.target")).to_contain_text("collect()")
+        method.get_by_role("button", name="← Back").click()
+        method.get_by_role("button", name="Flow", exact=True).click()
+        expect(method.locator(".mf-node.entry")).to_have_count(2)
+        self.fits(page)
+
+    def test_follow_source_calls_callers_and_edges(self):
+        self.exercise(self.follow, 390, 720)
 
     def test_callback_diff_and_local_exits(self):
         self.exercise(self.nested, 390, 720)

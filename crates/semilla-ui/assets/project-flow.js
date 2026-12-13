@@ -240,10 +240,12 @@
         if (slot.firstChild || !panel.isConnected) return;
         expanded?.add(entry);
         if (!options.structure && available) slot.append(explore({ step: revision, entry }));
-        const graph = entry.body ? window.contextGraph(entry) : entry;
+        const project = projects[revision] || {}, methods = graphs[revision] || [];
         const active = (item) => item.statements.some((id) => selected.has(id));
-        const resolve = window.flowData.callbacks(projects[revision] || {}, graphs[revision] || []);
-        window.methodFlow(slot, { graph, resolve, ids: selected, step: revision, active }, body, { ...options, filtered: only, byStatement });
+        const resolve = window.flowData.callbacks(project, methods);
+        const changes = () => shown.filter(st => st.step === revision && selected.has(st.number)).flatMap(st => st.lines);
+        window.methodReview(slot, entry, { project, graphs: methods, resolve, changes, show: options.show,
+          ids: selected, step: revision, active }, body, { ...options, filtered: only, byStatement });
       };
       return panel;
     }

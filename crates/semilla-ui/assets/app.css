@@ -781,3 +781,47 @@ html:has(.mf-full) { overflow: hidden; }
 .source .line:has(mark) { background: transparent; }
 .source .line.add mark, .rm-card.added mark { color: var(--added); background: var(--added-bg); }
 .source .line.del mark, .rm-card.removed mark { color: var(--removed); background: var(--removed-bg); }
+
+/* The current function stays next to the viewport in every display mode. */
+.method-flow[hidden], .mc-reading .mf-canvas, .mc-reading .mf-detail,
+.mc-reading .mf-top > label, .mc-reading .mf-legend, .mc-reading .mf-zoom > :not(.mf-expand) { display: none; }
+.mc-head { background: var(--panel-2); padding: 8px 12px; border-top: 1px solid var(--border); }
+.mc-title, .mc-tabs, .mf-routes { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mc-title { justify-content: space-between; font: 13px var(--mono); overflow-wrap: anywhere; }
+.mc-title span, .mc-tabs span, .mc-path, .mc-link small { color: var(--muted); font-size: 12px; }
+.mc-tabs { margin-top: 6px; }
+.mc-tabs button, .mf-routes button { font-size: 12px; padding: 6px 9px; }
+.mc-tabs button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: var(--panel); font-weight: 650; }
+.mc-tabs span { margin-left: auto; }
+.mc-pane { position: relative; height: min(60dvh, 620px); overflow: auto; background: var(--bg); padding: 10px; }
+.mf-full .mc-pane { flex: 1; min-height: 0; }
+.mc-path { font-family: var(--mono); overflow-wrap: anywhere; }
+.mc-source { margin: 10px 0 0; padding: 0; white-space: pre-wrap; font: 13px/1.65 var(--mono); }
+.mc-row { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); align-items: baseline; }
+.mc-row > span { color: var(--muted); text-align: right; padding-right: 1em; user-select: none; }
+.mc-row code { overflow-wrap: anywhere; font: inherit; }
+.mc-row.new > span, .mc-row.new mark { color: var(--added); }
+.mc-row.old > span, .mc-row.old mark { color: var(--removed); }
+.mc-row.new mark, .mc-row.new:not(:has(mark)) { background: var(--added-bg); }
+.mc-row.old mark, .mc-row.old:not(:has(mark)) { background: var(--removed-bg); }
+.mc-row.target { box-shadow: inset 3px 0 var(--accent); }
+.mc-row .mc-call { color: var(--moved); text-decoration: underline; text-underline-offset: 3px; border: 0; padding: 0; font: inherit; background: transparent; }
+.mc-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 7px; margin-block: 10px; }
+.mc-list strong { grid-column: 1/-1; }
+.mc-link { display: grid; text-align: left; min-width: 0; gap: 4px; padding: 10px; overflow-wrap: anywhere; }
+.mf-routes { flex-basis: 100%; }
+@media (max-width: 760px) {
+  .mc-head { padding: 7px; }
+  .mc-tabs { gap: 4px; }
+  .mc-tabs button { padding: 7px; min-height: 34px; }
+  .mc-pane { padding-inline: 5px; }
+  .mc-source { font-size: 12px; }
+  .mc-row { grid-template-columns: 3.8em minmax(0, 1fr); }
+}
+@media (max-height: 500px) {
+  .mf-full .mc-head { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 3px 8px; }
+  .mf-full .mc-tabs { margin: 0; flex-wrap: nowrap; }
+  .mf-full .mc-head span { display: none; }
+  .mf-full .mc-title strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mf-full .mc-title { min-width: 0; }
+}

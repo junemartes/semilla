@@ -41,6 +41,7 @@ pub static ASSETS: &[Asset] = &[
     asset!("/flow-detail.js", JS, "flow-detail.js"),
     asset!("/flow-code.js", JS, "flow-code.js"),
     asset!("/review-map.js", JS, "review-map.js"),
+    asset!("/method-context.js", JS, "method-context.js"),
     asset!("/method-flow.js", JS, "method-flow.js"),
     asset!("/context-flow.js", JS, "context-flow.js"),
     asset!("/project-flow.js", JS, "project-flow.js"),

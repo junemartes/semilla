@@ -290,7 +290,26 @@
     const close = button('Close callbacks', 'Collapse nested callbacks');
     const fit = button('Fit', 'Fit whole method'), next = button('Next change', 'Next changed node');
     const tabs = sides.map(([, label]) => button(label, label));
-    let mode = 'diff', generation = 0, focus;
+    let mode = choice.side || 'diff', generation = 0, focus, routes = [];
+    function follow(id) {
+      const point = canvas.querySelector('.mf-node[data-point="' + id + '"]');
+      if (!point) return;
+      point.dispatchEvent(new Event('click'));
+      focus(point);
+    }
+    function steps(id) {
+      return routes.filter(e => e.to === id || e.from === id).map(edge => {
+        const forward = edge.from === id;
+        const to = forward ? edge.to : edge.from;
+        const node = graph.nodes[to];
+        const at = mode === 'old' ? node.old : node.new || node.old;
+        const place = ['entry', 'exit'].includes(at.kind) ? at.text : 'L' + at.line;
+        const direction = (edgeLabel(edge, mode) || (forward ? 'Next' : 'From'));
+        const side = edge.status === 'removed' ? 'Before · ' : edge.status === 'added' ? 'After · ' : '';
+        return h('button', { type: 'button', title: at.text, onclick: () => follow(to) },
+          side + direction + (forward ? ' → ' : ' ← ') + place);
+      });
+    }
     const inspector = (group, node) => {
       canvas.querySelectorAll('.selected').forEach((el) => el.classList.remove('selected'));
       group.classList.add('selected');
@@ -310,7 +329,9 @@
       const scope = (key) => canvas.querySelector('.mf-scope[data-owner="' + key + '"]');
       const area = scope(id) || scope(label.enclosing?.parent);
       const zoomTo = (target, text) => h('button', { type: 'button', onclick: () => focus(target) }, text);
-      details.replaceChildren(...labels, zoomTo(group, 'Focus statement'),
+      const source = context ? [h('button', { type: 'button', onclick: () => context.source(label.line) }, 'Source L' + label.line)] : [];
+      details.replaceChildren(h('nav', { class: 'mf-routes', 'aria-label': 'Follow control flow' }, ...steps(Number(id)), ...source),
+        ...labels, zoomTo(group, 'Focus statement'),
         ...(area ? [zoomTo(area, 'Focus block')] : []), ...links);
     };
 
@@ -321,6 +342,7 @@
     async function render(owner) {
       graph = window.flowData.expand(choice.graph, opened, mode, resolve);
       const current = ++generation;
+      context?.update(mode, graph);
       close.hidden = !opened.size;
       pick.disabled = true;
       if (mode !== 'diff' && !graph[mode]) mode = 'diff';
@@ -335,6 +357,7 @@
       try {
         const { diagram, nodes, edges } = await layout(graph, mode, show, resolve);
         if (current !== generation || !host.contains(canvas)) return;
+        routes = edges;
         const root = svg('svg', { viewBox: '0 0 ' + diagram.width + ' ' + diagram.height, role: 'group', 'aria-label': show(title(graph)) });
         definitions(root, prefix);
         const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -398,7 +421,21 @@
     section.onkeydown = (event) => {
       if (event.key === 'Escape' && section.classList.contains('mf-full')) expand.click();
     };
+    expand.className = 'mf-expand';
+    const context = choice.project && window.methodContext(section, choice, h, () => follow(0));
+    if (context) {
+      canvas.before(context.heading, context.pane);
+      // A checked callback can hold the only decisions in its caller.
+      // Keep other callbacks and all unchanged methods demand-driven.
+      for (const node of graph.nodes) {
+        for (const { entry } of resolve(graph, node, mode)) {
+          if (!entry.body && entry.statements?.some(id => choice.ids.has(id))) opened.add(entry);
+        }
+      }
+    }
     host.append(section);
-    render();
+    render(opened.size ? 0 : null);
+    if (choice.line) context.source(choice.line);
+    return section;
   };
 })();

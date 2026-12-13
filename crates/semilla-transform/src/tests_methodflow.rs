@@ -452,3 +452,27 @@ fn an_edit_in_a_callback_keeps_the_pipeline_and_the_local_flow() {
     assert_eq!(edits, "item:id,");
     assert!(closure.edges.iter().all(|edge| edge.status == Same));
 }
+
+#[test]
+fn function_sources_own_calls_inside_callbacks_but_exclude_nested_functions() {
+    let source = "impl A {\n    pub fn café(&self) {\n        run(|| self.go()); fn inner() { hidden(); } A::end();\n    }\n}";
+    let lib = Lib::trees(&[], &[("a.rs", source)]);
+    let (verdict, _) = lib.verdict(r#"add file "a.rs""#, ViewFold::default());
+    let (_, project) = verdict.review_graphs().unwrap();
+    let function = project
+        .items
+        .iter()
+        .filter_map(|item| item.new.as_ref()?.function.as_ref())
+        .find(|f| f.first == 2)
+        .unwrap();
+    let calls = function
+        .calls
+        .iter()
+        .map(|call| {
+            assert_eq!(call.line, 3);
+            assert_eq!(&function.text[call.offset..call.offset + call.name.len()], call.name);
+            (call.qualifier.as_str(), call.name.as_str())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(calls, [("", "run"), ("Self", "go"), ("A", "end")]);
+}

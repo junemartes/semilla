@@ -199,10 +199,32 @@ pub struct ProjectItem {
     pub statements: Vec<usize>,
 }
 
+/// A named call in a function, including calls inside local callbacks.
+/// The byte offset is relative to the function source.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallSite {
+    pub name: String,
+    pub offset: usize,
+    pub line: usize,
+    /// An explicit path, "Self" for self, or "." for an unknown receiver.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub qualifier: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FunctionSource {
+    pub first: usize,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<CallSite>,
+}
+
 /// Identity is local to one revision and file. The parent is the
 /// enclosing declaration, even for nested items in a function body.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemSite {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub function: Option<FunctionSource>,
     pub file: String,
     pub id: usize,
     #[serde(skip_serializing_if = "Option::is_none")]

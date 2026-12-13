@@ -7,6 +7,7 @@ require('../assets/project-flow.js');
 require('../assets/flow-detail.js');
 require('../assets/flow-code.js');
 require('../assets/review-map.js');
+require('../assets/method-context.js');
 require('../assets/method-flow.js');
 
 function h(tag, attrs, ...items) {
