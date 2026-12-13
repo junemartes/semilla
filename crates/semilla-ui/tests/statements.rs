@@ -44,6 +44,7 @@ fn method_graph() -> MethodGraph {
     };
     MethodGraph {
         new: Some(MethodSite {
+            item: 1,
             file: "src/b.rs".into(),
             name: "fn f".into(),
             line: 1,

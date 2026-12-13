@@ -2,6 +2,7 @@
 //! statement numbers and the same token images as the source diff.
 
 mod build;
+mod declarations;
 mod overlay;
 mod project;
 mod statements;
@@ -82,6 +83,7 @@ impl Method<'_> {
                     }));
                 }
                 let site = MethodSite {
+                    item: id,
                     file: file.to_string(),
                     line: src.tokens.line(src.tokens.toks[anchor].start),
                     name: els.path(id),
@@ -144,6 +146,7 @@ impl Method<'_> {
                 let prefix = &self.src.tokens.text[..start];
                 let column = prefix.rsplit_once('\n').map_or(prefix, |(_, tail)| tail).chars().count() + 1;
                 let site = MethodSite {
+                    item: self.site.item,
                     file: self.file.to_string(),
                     line: self.line(anchor),
                     name: format!("{} > {kind} at column {column}", self.site.name),
@@ -240,6 +243,7 @@ impl Pairs {
         let links = self.method_pairs();
         let mut after: BTreeMap<_, _> = self.methods(false).map(|method| ((method.file, method.anchor), method)).collect();
         let moved: BTreeMap<_, _> = after.iter().filter_map(|(&key, method)| Some((self.moved_body(method)?, key))).collect();
+        let mut functions = BTreeMap::new();
         let mut graphs = self
             .methods(true)
             .filter_map(|mut before| {
@@ -250,6 +254,12 @@ impl Pairs {
                     .or_else(|| links.get(&(before.file, before.anchor)).copied())
                     .or_else(|| moved.get(&(before.file, before.function_braces()?)).copied());
                 let next = key.and_then(|key| after.remove(&key));
+                if project.is_some()
+                    && let Some(method) = &next
+                    && before.function_braces().is_some()
+                {
+                    functions.insert((before.file.to_owned(), before.site.item), (method.file.to_owned(), method.site.item));
+                }
                 let sites = project.as_ref().map_or_default(|_| self.sites_in(&before, next.as_ref()));
                 if let Some(after) = next.as_ref()
                     && before.owners.is_empty()
@@ -271,6 +281,9 @@ impl Pairs {
                 .values()
                 .filter_map(|method| Graph::overlay(&self.map, None, Some(method), project.is_some())),
         );
+        if let Some(index) = project {
+            index.items = self.declarations(&functions);
+        }
         graphs
     }
 }

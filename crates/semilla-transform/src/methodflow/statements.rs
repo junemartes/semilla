@@ -106,19 +106,23 @@ impl Pairs {
         let range = before.body.syntax().text_range();
         let start = usize::from(range.start());
         let end = usize::from(range.end());
-        let mut sites: Owners = self
-            .map
-            .edits
-            .get(before.file)
-            .into_iter()
-            .flatten()
-            .filter_map(|&(a, b, id, _)| (id != 0 && start <= a && b <= end && a < b).then_some(id))
-            .collect();
+        let mut sites = self.edit_sites(before.file, start, end);
         if let Some(after) = after
             && self.renames.get(before.file).is_some_and(|path| path == after.file)
         {
             sites.extend(self.file_moves.get(before.file));
         }
         sites
+    }
+
+    /// Include the source of a move even when it leaves no deleted tokens.
+    pub(super) fn edit_sites(&self, file: &str, start: usize, end: usize) -> Owners {
+        self.map
+            .edits
+            .get(file)
+            .into_iter()
+            .flatten()
+            .filter_map(|&(a, b, id, _)| (id != 0 && start <= a && b <= end && a < b).then_some(id))
+            .collect()
     }
 }

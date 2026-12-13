@@ -268,41 +268,25 @@
 
   // Scroll within the diagram. A focus change must not move the page past the diff.
   function viewport(canvas, root, layout, changed, zoom, fit, next) {
-    let factor = 1, index = -1;
-    const size = (scale) => {
-      factor = scale;
+    let index = -1;
+    const view = window.graphViewport(canvas, root, layout, (scale) => {
       root.setAttribute('width', layout.width * scale);
       root.setAttribute('height', layout.height * scale);
-    };
-    const fitted = () => Math.min(1, (canvas.clientWidth - 2) / layout.width, (canvas.clientHeight - 2) / layout.height);
-    const reset = () => size(fitted());
-    const selected = () => root.querySelector('.mf-node.selected');
-    zoom.forEach((button, i) => { button.onclick = () => {
-      const current = selected();
-      const bounds = root.getBoundingClientRect();
-      const view = canvas.getBoundingClientRect();
-      const x = (view.left + view.width / 2 - bounds.left) / factor;
-      const y = (view.top + view.height / 2 - bounds.top) / factor;
-      size(Math.min(3, Math.max(fitted() / 2, factor * (i ? 1.25 : .8))));
-      if (current) center(current);
-      else canvas.scrollTo(x * factor - view.width / 2, y * factor - view.height / 2);
-    }; });
-    fit.onclick = reset;
+    });
+    const { center, size, fitted } = view;
+    zoom.forEach((button, i) => { button.onclick = () => view.zoom(i ? 1.25 : .8); });
+    fit.onclick = view.fit;
     next.disabled = !changed.length;
-    const center = (point) => {
-      const rect = point.getBoundingClientRect(), view = canvas.getBoundingClientRect();
-      canvas.scrollBy(rect.left - view.left + (rect.width - view.width) / 2, rect.top - view.top + (rect.height - view.height) / 2);
-    };
     const position = (point) => point.transform.baseVal.getItem(0).matrix.f;
     changed.sort((a, b) => position(a) - position(b));
     next.onclick = () => {
       index = (index + 1) % changed.length;
-      size(Math.max(factor, 1));
+      size(Math.max(view.scale(), 1));
       center(changed[index]);
       changed[index].dispatchEvent(new Event('click'));
     };
     // Open a large diagram on its first edit. Fit reveals the full shape.
-    if (fitted() >= .72) reset();
+    if (fitted() >= .72) view.fit();
     else {
       size(1);
       const focus = changed[0] || root.querySelector('.mf-node.entry');
@@ -347,9 +331,9 @@
         h('div', {}, h('strong', {}, name + ' · ' + location(choice.graph, side, node[side])),
           h('code', {}, node[side].text)));
       const links = node.statements.filter((id) => choice.ids.has(id)).map((id) => h('button', {
-        onclick: () => {
-          const stmt = body.querySelector('[data-statement="' + choice.step + '/' + id + '"]');
-          if (stmt) { stmt.open = true; stmt.scrollIntoView({ block: 'center' }); stmt.querySelector('summary').focus({ preventScroll: true }); }
+        onclick: (event) => {
+          if (section.classList.contains('mf-full')) expand.click();
+          window.jumpToDiff(event.currentTarget, body, choice.step, id, h);
         }
       }, 'Statement [' + id + '] ↓'));
       const id = group.dataset.point;
@@ -416,9 +400,22 @@
       }
     }
     tabs.forEach((tab, i) => { tab.onclick = () => { mode = sides[i][0]; render(); }; });
-    host.append(h('section', { class: 'method-flow' },
+    const expand = button('Expand', 'Expand method');
+    const section = h('section', { class: 'method-flow' },
       h('div', { class: 'mf-top' }, h('label', {}, 'Zoom to ', pick), h('div', { class: 'mf-modes' }, tabs)),
-      h('div', { class: 'mf-tools' }, legend, h('div', { class: 'mf-zoom' }, ...zoom, fit, next)), canvas, details));
+      h('div', { class: 'mf-tools' }, legend, h('div', { class: 'mf-zoom' }, ...zoom, fit, next, expand)), canvas, details);
+    expand.onclick = () => {
+      const full = section.classList.toggle('mf-full');
+      expand.textContent = full ? 'Restore' : 'Expand';
+      expand.setAttribute('aria-label', full ? 'Restore method size' : 'Expand method');
+      expand.title = expand.getAttribute('aria-label');
+      if (full) canvas.focus({ preventScroll: true });
+      else expand.focus({ preventScroll: true });
+    };
+    section.onkeydown = (event) => {
+      if (event.key === 'Escape' && section.classList.contains('mf-full')) expand.click();
+    };
+    host.append(section);
     render();
   };
 })();

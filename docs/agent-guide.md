@@ -101,6 +101,51 @@ check of the step. A step that does not build is not stored: correct the code, t
 step again. A target that did not build before the step does not reject the step: the output
 says "no new failure found". `semilla cache --clean` removes the build folder of the check.
 
+## Browse the intent library
+
+From a checkout with the Semilla history and the [upstream repositories](../crates/semilla-transform/tests/upstream/README.md),
+build the reviewer and start the read-only server with Python 3.11 or newer.
+
+```sh
+cargo build --release --locked -p semilla --bin semilla
+python3 scripts/intent-browser.py
+```
+
+Open [the library](http://127.0.0.1:7381/) and search by PR, repository, title or commit.
+Each review has its own URL. **Intent file** opens the exact input. The first visit
+extracts the two pinned trees into a temporary directory and runs the reviewer.
+The server keeps up to 512 MiB of compressed reports. It runs at most two reviews
+at once and never builds the projects under review.
+
+The server reads both `list.tsv` files on startup. The upstream checkout uses
+`crates/semilla-transform/tests/upstream/repositories` by default. Repeat
+`--repos DIRECTORY` to use other directories of bare repositories. The original intent
+remains readable when a commit is missing. Restart after adding catalog entries or
+rebuilding Semilla.
+
+To share with devices on your tailnet, use
+`python3 scripts/intent-browser.py --bind "$(tailscale ip -4)"` and open the same port
+on that address. Devices with access to this port can read the pinned sources and
+intents. The server has no separate login.
+
+### Navigate the graph
+
+- The graph opens by step and statement. Filter a step to focus on its edits
+  across files. Open a method to draw it. Close it to hide the flow.
+- Choose **Explore structure** to find Rust declarations by name, kind, file
+  or change. Follow the links between methods, implementations, traits and types.
+  These links use source paths and imports. A name match or ambiguity gives a
+  **Possible** link. Macro expansion and compiler type resolution are outside this view.
+- Use **Source diff** and **Back to graph** to keep your current zoom. Drag to pan,
+  pinch or use Ctrl and the scroll wheel to zoom, and choose **Expand** for a full
+  screen method. **Next change** centers the next edit. On a focused canvas,
+  `+` and `-` change the zoom and `0` fits the graph.
+- In the library, **Syntax tree & source** loads just the selected Rust file.
+  Open a branch to see its children, select a token to read its source, or use
+  the path above the tree to return to a parent. Switch between **Before** and
+  **After** for changed items. The command `semilla intent syntax < src/lib.rs`
+  prints the same preorder list with parent indices and UTF-8 byte ranges.
+
 ## Build configurations
 
 By default, a step checks `dev` with the default features. `--release`, `--features a,b`,

@@ -38,6 +38,7 @@ impl Files {
         if FileDiff::is_rust(path) && !self.non_utf8.contains(path) {
             let src = Source::parse(text);
             let els = Els::of(&src);
+            project.items.extend(els.unchanged_items(path, &src));
             project
                 .context
                 .extend(Method::in_file(path, &src, &els, None, false).map(|method| method.outline(None)));

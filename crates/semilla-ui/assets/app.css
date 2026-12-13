@@ -457,8 +457,17 @@ details[open] > summary .twisty::before { content: "▾"; }
 .statements details.statement > summary .right { margin-left: auto; }
 .statements details.statement .why { color: var(--muted); margin: 0 0 8px; }
 
-#intent-review .statements { max-width: 90rem; }
-#intent-review h1 { margin: 0; }
+#intent-review h1 { margin: 10px 0 18px; font-size: clamp(19px, 2.2vw, 29px); line-height: 1.24; letter-spacing: -.025em; overflow-wrap: anywhere; }
+#intent-review .ib-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; overflow-wrap: anywhere; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.ib-nav a { color: var(--accent); font-weight: 600; text-decoration: none; }
+.ib-nav a:hover { text-decoration: underline; }
+.ib-nav strong { color: var(--muted); margin-right: auto; }
+#intent-review .statements, #intent-review .ib-nav, #intent-review h1 { max-width: 90rem; margin-inline: auto; }
+.intent-body { overflow-wrap: anywhere; }
+.intent-body .notes, .intent-body .judgment { white-space: pre-wrap; overflow-wrap: anywhere; }
+.intent-body .statement .outline { padding-inline-start: 22px; }
+.intent-body .statement:focus-within { outline: 2px solid var(--accent); }
+.intent-body .statement .pf-link { margin-block: 4px; }
 .intent-title { margin: 16px 0 8px; overflow-wrap: anywhere; }
 .statements summary .title { overflow-wrap: anywhere; }
 .intent-tools { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 12px; background: var(--panel-2); border-radius: 6px; }
@@ -549,6 +558,7 @@ details[open] > summary .twisty::before { content: "▾"; }
 .pf-badge { border-radius: 5px; font-size: 11px; padding: 2px 7px; color: var(--muted); background: var(--panel-2); white-space: nowrap; }
 .pf-badge.changed { color: var(--fg); background: var(--changed-bg); }
 .pf-badge.added { color: var(--added); background: var(--added-bg); }
+.pf-badge.moved { color: var(--moved); background: var(--moved-bg); }
 .pf-badge.removed { color: var(--removed); background: var(--removed-bg); }
 .pf-branches { margin: 4px 0 7px 14px; }
 .pf-branches .pf-preview { position: relative; margin-left: 12px; width: calc(100% - 12px); }
@@ -615,4 +625,88 @@ details[open] > summary .twisty::before { content: "▾"; }
   .pf-size { flex-basis: 100%; padding-left: 20px; }
   .pf-path { order: 1; flex-basis: 100%; padding-left: 20px; }
   .pf-statement > summary .pf-stat { display: none; }
+}
+
+/* The relationship map and method diagram share pointer and keyboard controls. */
+.method-graphs, .pf-method, .st-panel { scroll-margin-block: 102px; }
+.mf-canvas, .sg-canvas { touch-action: none; user-select: none; cursor: grab; }
+.mf-canvas.panning, .sg-canvas.panning { cursor: grabbing; }
+.mf-canvas:focus-visible, .sg-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pf-method .method-flow.mf-full { position: fixed; inset: 0; z-index: 20; border-radius: 0; display: flex; flex-direction: column; background: var(--panel); height: 100dvh; }
+.pf-method .mf-full .mf-canvas { flex: 1; min-height: 0; height: auto; }
+.mf-full .mf-detail { max-height: 23vh; overflow: auto; }
+.pf-slot > .pf-structure { margin: 8px 14px; }
+.sg-browser { display: grid; grid-template-columns: minmax(248px, 26%) minmax(0, 1fr); gap: 14px; margin-block: 12px; }
+.sg-finder, .sg-panel, .st-panel { min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.sg-finder { display: grid; grid-template-columns: 100%; gap: 10px; padding: 12px; align-self: start; }
+.sg-finder > div:nth-child(2) { display: flex; gap: 6px; }
+.sg-finder select { flex: 1; min-width: 0; }
+.sg-finder input { width: 100%; min-width: 0; }
+.sg-finder input, .sg-finder select { padding: 8px; border-radius: 7px; color: var(--fg); border: 1px solid var(--border); background: var(--panel); }
+.sg-list { overflow: auto; max-height: 62vh; }
+.sg-result, .sg-node { text-align: left; min-width: 0; display: grid; gap: 4px; white-space: normal; }
+.sg-result { width: 100%; padding: 10px 8px; border: 0; border-bottom: 1px solid var(--border); }
+.sg-result[aria-pressed="true"], .sg-jump { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); color: var(--accent); }
+.sg-result span, .sg-node span { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.sg-result code, .sg-info code, .sg-info strong, .st-content > code { overflow-wrap: anywhere; }
+.sg-tools, .sg-refs, .sg-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; }
+.sg-info strong { font: 600 15px var(--mono); }
+.sg-info code { color: var(--muted); flex-basis: 100%; }
+.sg-refs { padding-block: 2px; max-height: 130px; overflow: auto; }
+.sg-panel { align-self: start; }
+.sg-hint { flex-basis: 100%; color: var(--muted); }
+.sg-refs:empty, .sg-details:empty { display: none; }
+.sg-tools > span { margin-right: auto; font-size: 12px; color: var(--muted); }
+.sg-canvas { border-block: 1px solid var(--border); background: radial-gradient(circle, var(--border) .8px, transparent .9px) 0 0/19px 19px, var(--bg); overflow: auto; }
+.sg-stage { position: relative; overflow: clip; margin-inline: auto; }
+.sg-world { transform-origin: 0 0; }
+.sg-world svg { position: absolute; inset: 0; stroke: var(--muted); fill: none; stroke-width: 1.4; }
+.sg-node { position: absolute; border-radius: 9px; padding: 7px 12px; box-shadow: var(--shadow); border-left: 4px solid var(--border); }
+.sg-node code, .sg-node small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sg-node code { font-weight: 650; color: var(--fg); }
+.sg-node small { color: var(--muted); }
+.sg-node.added { border-left-color: var(--added); }
+.sg-node.removed { border-left-color: var(--removed); }
+.sg-node.changed { border-left-color: var(--changed); }
+.sg-node.moved { border-left-color: var(--moved); }
+.sg-node.current { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sg-details { padding: 10px; }
+.sg-details .pf-method > summary { flex-wrap: wrap; }
+.st-panel { margin-top: 10px; }
+.st-panel > summary { padding: 12px; font-weight: 600; cursor: pointer; }
+.st-content { padding: 0 10px 10px; }
+.st-content .sg-tools, .st-content .sg-refs { padding-inline: 0; }
+.st-content .sg-tools button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+.st-split { display: grid; grid-template-columns: 42% 58%; border: 1px solid var(--border); margin-top: 8px; }
+.st-tree, .st-code { min-width: 0; max-height: 48vh; overflow: auto; padding: 10px; margin: 0; }
+.st-code { background: var(--code-bg); white-space: pre; tab-size: 4; }
+.st-tree summary, .st-token { font: 12px var(--mono); color: var(--muted); white-space: nowrap; cursor: pointer; text-align: left; padding: 6px; }
+.st-tree b { color: var(--accent); }
+.st-tree details details, .st-token { margin-left: 14px; border: none; border-left: 1px solid var(--border); border-radius: 0; }
+.st-token { display: block; }
+.st-tree summary:hover { background: var(--panel-2); }
+@media (max-width: 780px) {
+  #intent-review.view { padding: 10px 8px 40px; }
+  #intent-review h1 { margin-block: 10px; }
+  #intent-review .ib-nav { font-size: 12px; gap: 8px; }
+  .intent-body .statement { scroll-margin-block: 140px; }
+  .pf-method > summary { flex-wrap: wrap; }
+  .sg-panel { scroll-margin-top: 134px; }
+  .mf-legend { gap: 4px; }
+  .mf-legend span { padding: 2px 4px; }
+  .mf-detail { max-height: 28vh; overflow: auto; }
+  .pf-method .mf-canvas { height: min(390px, 50dvh); }
+  .sg-tools > span { flex: 1; }
+  .sg-browser, .st-split { grid-template-columns: minmax(0, 1fr); }
+  .sg-list { max-height: 170px; }
+  .sg-refs, .sg-info, .sg-tools { padding-inline: 8px; }
+  .sg-tools { gap: 6px; }
+  .sg-details { padding: 5px; }
+  .sg-browser button, .mf-tools button, .mf-modes button, .pf-toolbar button { min-height: 38px; }
+  .st-tree, .st-code { max-height: 32vh; }
+  .intent-tools { gap: 6px; padding: 7px; font-size: 12px; }
+  .intent-tools select { max-width: 54vw; }
+  .intent-tools label { gap: 4px; }
+  .method-graphs, .pf-method, .st-panel { scroll-margin-block: 142px; }
+  .sg-finder input, .pf-toolbar input { font-size: 16px; }
 }
