@@ -1,0 +1,182 @@
+step "Register PR 359 with its merged tree and first parent to replay the checks for intent quality and text moves." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "359\t.\t423642f6af24c87baf8842fe5a8455dde7a6974a\t875d3c768d783146e228e9fbf4f3ab295130da73\t359.intent\topen\n" at end
+    }
+}
+
+step "Give each method and its closures the file-local ID of their declaration. Include paired declaration sites, parents, source coordinates, impl paths, imports, status and statement IDs in a project review. Keep a project with declarations alone and accept older reports with missing IDs or lists." {
+    file "crates/semilla-core/src/methodflow.rs" {
+        in struct MethodSite { add { pub item: usize } }
+        in struct ProjectFlow { add { pub items: Vec<ProjectItem> } }
+        in fn is_empty { add { && self.items.is_empty() } after { self.files.is_empty() } }
+        add struct ProjectItem
+        add struct ItemSite
+    }
+    file "crates/semilla-transform/src/methodflow.rs" {
+        in fn in_file { add { item: id, } before { file: file.to_string(), } }
+        in fn contexts { add { item: self.site.item, } before { file: self.file.to_string(), } }
+    }
+    file "crates/semilla-ui/tests/statements.rs" {
+        in fn method_graph { add { item: 1, } before { file: "src/b.rs".into(), } }
+    }
+}
+
+step "Share the lookup of nonempty source edits inside a byte range between method and declaration reviews so the original impl still owns a statement when a method moves with every token intact. Check that the method and both impls report the same statement." {
+    file "crates/semilla-transform/src/methodflow/statements.rs" {
+        in fn sites_in {
+            move { self.map.edits.get(before.file).into_iter().flatten().filter_map(…).collect() } => { self.edit_sites(before.file, start, end) } to fn edit_sites in impl { Pairs } {
+                replace { before.file } => { file }
+            }
+            remove { : Owners }
+        }
+    }
+    file "crates/semilla-transform/src/tests_methodflow.rs" {
+        add fn the_source_impl_links_to_a_move_that_keeps_every_token
+    }
+}
+
+step "Index Rust items, fields and variants under their nearest enclosing declaration, including trait signatures and items in untouched files. Store an unchanged file once. For changed files prefer matched function bodies, then one-to-one pairs other than copies, then the image of the first token. Mark unpaired sites as added or removed and collect the statements on both sides of moves. Check that a rewritten method still moves from a.rs to b.rs and that a method points to its impl, its graph and its statement. Verify the import alias, trait path, bodyless signature, field parent and unchanged variant." {
+    add file "crates/semilla-transform/src/methodflow/declarations.rs"
+    file "crates/semilla-transform/src/methodflow.rs" {
+        add { mod declarations; }
+        in impl { Pairs } {
+            in fn method_graphs {
+                add { let mut functions = BTreeMap::new(); }
+                add { if project.is_some() && let Some(method) = &next && before.function_braces().is_some() { … } } after { let next = …; }
+                add { if let Some(index) = project { index.items = self.declarations(&functions); } } after { graphs.extend(…); }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/methodflow/project.rs" {
+        in fn index_equal { add { project.items.extend(els.unchanged_items(path, &src)); } }
+    }
+    file "crates/semilla-transform/src/tests_methodflow.rs" {
+        in fn a_moved_body_with_a_rewritten_signature_and_an_extraction_has_one_graph {
+            add { let owner = …; assert_eq!(owner.status, semilla_core::view::Status::Moved); assert_eq!(owner.new.as_ref().unwrap().file, "b.rs"); }
+        }
+        add fn the_index_connects_implementations_to_paths_and_keeps_bodyless_items
+    }
+}
+
+step "Let semilla intent syntax read Rust from stdin and write a flat JSON preorder traversal with a parent index, kind, UTF-8 byte range and token flag. Check that the root alone has no parent and that all tokens reconstruct a trait and its Unicode comment including whitespace." {
+    file "crates/semilla/src/intent_review.rs" {
+        in enum IntentAction { add { Syntax } }
+        add struct SyntaxEntry
+        in impl { IntentAction } {
+            add fn syntax
+            in fn run { add { if matches!(self, Self::Syntax) { … } } }
+        }
+        in mod tests { add fn syntax_ranges_recover_all_tokens_including_unicode_and_trivia }
+    }
+}
+
+step "Serve the viewport, relationship graph and syntax inspector as local scripts and embed them in standalone reviews before the method diagram. Check their JavaScript content types, offline paths and Node syntax." {
+    file "crates/semilla-ui/src/assets.rs" {
+        add { asset!("/graph-viewport.js", JS, "graph-viewport.js"), asset!("/structure-flow.js", JS, "structure-flow.js"), asset!("/syntax-tree.js", JS, "syntax-tree.js"), } before { asset!("/method-flow.js", JS, "method-flow.js"), }
+    }
+    file "crates/semilla-ui/assets/index.html" changed {
+        insert "<script src=\"/graph-viewport.js\"></script>\n<script src=\"/structure-flow.js\"></script>\n<script src=\"/syntax-tree.js\"></script>\n" before "<script src=\"/method-flow.js\">"
+    }
+    file "crates/semilla-ui/src/statements.rs" {
+        in fn intent_html {
+            add { let graph_viewport = include_str!("../assets/graph-viewport.js"); let structure_flow = include_str!("../assets/structure-flow.js"); let syntax_tree = include_str!("../assets/syntax-tree.js"); }
+            text "<script>{graph}</script>" => "<script>{graph_viewport}</script>\n<script>{structure_flow}</script>\n<script>{syntax_tree}</script>\n<script>{graph}</script>"
+        }
+    }
+    file "crates/semilla-ui/tests/api.rs" {
+        in fn page_and_assets {
+            add { ("/graph-viewport.js", "text/javascript"), ("/structure-flow.js", "text/javascript"), ("/syntax-tree.js", "text/javascript"), } before { ("/project-flow.js", "text/javascript"), }
+        }
+        in fn page_works_offline {
+            add { "/graph-viewport.js", "/structure-flow.js", "/syntax-tree.js", } before { "/project-flow.js", }
+        }
+        in fn page_script_has_no_syntax_errors {
+            add { , "graph-viewport.js", "structure-flow.js", "syntax-tree.js", } after { "project-flow.js" }
+        }
+    }
+}
+
+step "Share the centering calculation and viewport between the method and structure diagrams. Drag to pan, pinch or use a modified wheel to zoom around a point, zoom with buttons or keys up to 4× and fit with 0. Keep Next change centered on the selected edit. Expand a method to fill the screen and restore it with Escape or the same button." {
+    add file "crates/semilla-ui/assets/graph-viewport.js"
+    file "crates/semilla-ui/assets/method-flow.js" changed {
+        delete "factor = 1, " before "index = -1;"
+        replace "const size = (scale) => {\n      factor = scale;" => "const view = window.graphViewport(canvas, root, layout, (scale) => {"
+        replace "    };\n    const fitted = () => Math.min(1, (canvas.clientWidth - 2) / layout.width, (canvas.clientHeight - 2) / layout.height);\n    const reset = () => size(fitted());\n    const selected = () => root.querySelector('.mf-node.selected');\n    zoom.forEach((button, i) => { button.onclick = () => {\n      const current = selected();\n      const bounds = root.getBoundingClientRect();\n      const view = canvas.getBoundingClientRect();\n      const x = (view.left + view.width / 2 - bounds.left) / factor;\n      const y = (view.top + view.height / 2 - bounds.top) / factor;\n      size(Math.min(3, Math.max(fitted() / 2, factor * (i ? 1.25 : .8))));\n      if (current) center(current);\n      else canvas.scrollTo(x * factor - view.width / 2, y * factor - view.height / 2);\n    }; });\n    fit.onclick = reset;\n" => "    });\n    const { center, size, fitted } = view;\n    zoom.forEach((button, i) => { button.onclick = () => view.zoom(i ? 1.25 : .8); });\n    fit.onclick = view.fit;\n"
+        delete "    const center = (point) => {\n  "
+        move "    const rect = point.getBoundingClientRect(), view = canvas.getBoundingClientRect();\n" to "crates/semilla-ui/assets/graph-viewport.js"
+        delete "  " before "    canvas.scrollBy(rect.left"
+        move "    canvas.scrollBy(rect.left - view.left + (rect.width - view.width) / 2, rect.top - view.top + (rect.height - view.height) / 2);\n" to "crates/semilla-ui/assets/graph-viewport.js"
+        delete "    };\n" before "    const position = (point)"
+        replace "Math.max(factor, 1)" => "Math.max(view.scale(), 1)"
+        replace "reset();" => "view.fit();" after "if (fitted() >= .72) "
+        replace "host.append(" => "const expand = button('Expand', 'Expand method');\n    const section = " before "h('section', { class: 'method-flow' }"
+        replace "...zoom, fit, next)), canvas, details));" => "...zoom, fit, next, expand)), canvas, details);"
+        insert "    expand.onclick = () => {\n      const full = section.classList.toggle('mf-full');\n      expand.textContent = full ? 'Restore' : 'Expand';\n      expand.setAttribute('aria-label', full ? 'Restore method size' : 'Expand method');\n      expand.title = expand.getAttribute('aria-label');\n      if (full) canvas.focus({ preventScroll: true });\n      else expand.focus({ preventScroll: true });\n    };\n    section.onkeydown = (event) => {\n      if (event.key === 'Escape' && section.classList.contains('mf-full')) expand.click();\n    };\n    host.append(section);\n" after "canvas, details));\n"
+    }
+}
+
+step "Open the statement and any new file from a project or method link. Exit the expanded method and focus a Back to graph button so the reviewer can return to the same control and zoom level." {
+    file "crates/semilla-ui/assets/method-flow.js" changed {
+        replace "        onclick: () => {\n          const stmt = body.querySelector('[data-statement=\"' + choice.step + '/' + id + '\"]');\n          if (stmt) { stmt.open = true; stmt.scrollIntoView({ block: 'center' }); stmt.querySelector('summary').focus({ preventScroll: true }); }\n" => "        onclick: (event) => {\n          if (section.classList.contains('mf-full')) expand.click();\n          window.jumpToDiff(event.currentTarget, body, choice.step, id, h);\n"
+    }
+    file "crates/semilla-ui/assets/project-flow.js" changed {
+        replace "() => {\n        const target = body.querySelector('[data-statement=\"' + revision + '/' + id + '\"]');\n      " => "(event) => {\n        window.jumpToDiff(event.currentTarget, body, revision, id, h);\n"
+        move "  if (!target) return;\n" to "crates/semilla-ui/assets/graph-viewport.js"
+        delete "      " after "if (!target) return;\n"
+        move "  target.open = true;\n" to "crates/semilla-ui/assets/graph-viewport.js"
+        delete "        target.scrollIntoView({ block: 'center' });\n        target.querySelector('summary').focus({ preventScroll: true });\n"
+    }
+}
+
+step "Offer Structure alongside the default step and statement view and the file view. Focus the selected statement or method, search declarations and follow links across both revisions to parents, types, traits, implementations, signatures, source edits and collapsible method flow. Reuse the index for a project and mark ambiguous or name-only matches as possible. Check that the imported alias links to its receiver and trait across files and excludes an unrelated type with the same name." {
+    add file "crates/semilla-ui/assets/structure-flow.js"
+    file "crates/semilla-ui/assets/app.js" changed {
+        insert "['structure', 'Structure'], " before "['files', 'File']"
+        replace "const update = () => {" => "const openStructure = (focus) => {\n      state.intentGroup = 'structure';\n      group.querySelector('select').value = 'structure';\n      update(focus);\n      graph.scrollIntoView({ block: 'start' });\n    };\n    const update = (focus) => {"
+        insert ",\n          structure: state.intentGroup === 'structure', openStructure, focus" after "byStatement: state.intentGroup === 'statements'"
+    }
+    file "crates/semilla-ui/assets/project-flow.js" changed {
+        insert "    const available = steps.some((s) => projects[s]?.items?.length);\n    const declarations = new Map(steps.map((s) => [s, new Set((projects[s]?.items || []).flatMap((i) => i.statements || []))]));\n    const explore = (focus) => available && action('pf-link pf-structure', 'Explore structure ↗', () => options.openStructure(focus));\n    if (options.structure) {\n      const select = h('select', { 'aria-label': 'Project revision' }, steps.map((step) =>\n        h('option', { value: step, selected: options.focus?.step === step }, 'Step ' + step)));\n      const slot = h('div', {});\n      if (steps.length > 1) host.append(select);\n      host.append(slot);\n      const open = (focus) => {\n        const revision = Number(select.value);\n        const ids = new Set(shown.filter((st) => st.step === revision).map((st) => st.number));\n        slot.replaceChildren();\n        window.structureFlow(slot, projects[revision] || {}, graphs[revision] || [], ids, focus, {\n          h, action, badge, filtered, diff: (id) => sourceLink(revision, id),\n          method: (entry, open) => methodPanel({ entry, status: statusOf(entry),\n            touched: entry.statements?.some((id) => ids.has(id)) }, revision, ids, open)\n        });\n      };\n      select.onchange = () => open();\n      open(options.focus);\n      return;\n    }\n" before "    if (byStatement) {"
+        insert ", explore()" after "&& revisions, search, filter"
+        insert "        if (!options.structure && available) slot.append(explore({ step: revision, entry }));\n" after "expanded?.add(entry);\n"
+        insert "declarations.get(st.step)?.has(st.number) && explore({ step: st.step, number: st.number }), " after "sourceLink(st.step, st.number), st.counts, "
+        insert "explore(), " before "collapse), contents));"
+    }
+    file "crates/semilla-ui/tests/flow.cjs" changed {
+        insert "\n// Both the method and its receiver can live outside the trait's file.\n// A second, unrelated type with the same name must not acquire the impl.\nrequire('../assets/structure-flow.js');\nrequire('../assets/graph-viewport.js');\nglobal.matchMedia = () => ({ matches: false });\nglobal.document = {\n  body: { dataset: {} },\n  createElementNS: (_, tag) => element(tag, {})\n};\nfunction element(tag, attrs, ...items) {\n  const item = h(tag, attrs, ...items);\n  item.style = {};\n  item.prepend = child => item.children.unshift(child);\n  item.classList = { add(cls) { item.class += ' ' + cls; } };\n  if (tag === 'select') item.value = item.children[0].value;\n  return item;\n}\nconst item = (file, id, kind, name, extra = {}) => ({\n  status: 'same', new: { file: 'src/' + file + '.rs', id, kind, name, line: id, end: id, ...extra }\n});\nconst model = item('model', 0, 'struct', 'struct Cell');\nconst read = item('model', 1, 'trait', 'trait Read');\nconst signature = item('model', 2, 'fn', 'fn get', { parent: 1 });\nconst shadow = item('other', 0, 'struct', 'struct Cell');\nconst use = item('lib', 0, 'use', 'model', { imports: [['Local', 'crate::model::Cell'], ['Read', 'crate::model::Read']] });\nconst impl = item('lib', 1, 'impl', 'impl Read for Local', { target: 'Local', trait_path: 'Read' });\nconst getter = item('lib', 2, 'fn', 'fn get', { parent: 1 });\nconst project = { items: [model, read, signature, shadow, use, impl, getter] };\nconst entry = { new: { file: 'src/lib.rs', item: 2 } };\nconst container = element('div', {});\nconst action = (cls, text, onclick) => element('button', { class: cls, onclick }, text);\nstructureFlow(container, project, [entry], new Set(), { entry }, {\n  h: element, action, diff: String, badge: String, method: () => element('div', {})\n});\nconst related = () => find(container, 'sg-node same');\nconst siteOf = (item) => item.children[2].children[0];\ncheck.deepEqual(related().map(siteOf).sort(), ['lib.rs:1', 'model.rs:0', 'model.rs:1', 'model.rs:2']);\nrelated().find(node => siteOf(node) === 'model.rs:0').onclick();\ncheck.deepEqual(related().map(siteOf).sort(), ['lib.rs:1', 'lib.rs:2']);\n" at end
+    }
+}
+
+step "Open the hosted syntax inspector from a Rust file or declaration on either available side. Load only the requested file, cache up to six requests, discard failures and ignore stale results. Match a declaration by byte offset and kind or start at the root. Expand children in batches, reveal whitespace on demand and show the selected source range." {
+    add file "crates/semilla-ui/assets/syntax-tree.js"
+    file "crates/semilla-ui/assets/project-flow.js" changed {
+        insert "      if (/\\.rs$/i.test(file.path) && window.syntaxInspector) {\n        const side = { file: file.path };\n        window.syntaxInspector(contents, { old: file.status !== 'added' && side, new: file.status !== 'removed' && side }, h);\n      }\n" after "contents.replaceChildren(methods, h('div', { class: 'pf-links' }, links));\n"
+    }
+}
+
+step "Keep the review title, catalog navigation and long statements readable on small screens. Highlight moves, keyboard focus and the selected object. Give touch gestures to the diagram, make expanded flow fill the screen and stack the declaration and syntax panels on narrow displays." {
+    file "crates/semilla-ui/assets/app.css" changed {
+        replace "#intent-review .statements { max-width: 90rem; }\n#intent-review h1 { margin: 0; }\n" => "#intent-review h1 { margin: 10px 0 18px; font-size: clamp(19px, 2.2vw, 29px); line-height: 1.24; letter-spacing: -.025em; overflow-wrap: anywhere; }\n#intent-review .ib-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; overflow-wrap: anywhere; padding-bottom: 10px; border-bottom: 1px solid var(--border); }\n.ib-nav a { color: var(--accent); font-weight: 600; text-decoration: none; }\n.ib-nav a:hover { text-decoration: underline; }\n.ib-nav strong { color: var(--muted); margin-right: auto; }\n#intent-review .statements, #intent-review .ib-nav, #intent-review h1 { max-width: 90rem; margin-inline: auto; }\n.intent-body { overflow-wrap: anywhere; }\n.intent-body .notes, .intent-body .judgment { white-space: pre-wrap; overflow-wrap: anywhere; }\n.intent-body .statement .outline { padding-inline-start: 22px; }\n.intent-body .statement:focus-within { outline: 2px solid var(--accent); }\n.intent-body .statement .pf-link { margin-block: 4px; }\n"
+        insert ".pf-badge.moved { color: var(--moved); background: var(--moved-bg); }\n" before ".pf-badge.removed {"
+        insert "\n/* The relationship map and method diagram share pointer and keyboard controls. */\n.method-graphs, .pf-method, .st-panel { scroll-margin-block: 102px; }\n.mf-canvas, .sg-canvas { touch-action: none; user-select: none; cursor: grab; }\n.mf-canvas.panning, .sg-canvas.panning { cursor: grabbing; }\n.mf-canvas:focus-visible, .sg-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }\n.pf-method .method-flow.mf-full { position: fixed; inset: 0; z-index: 20; border-radius: 0; display: flex; flex-direction: column; background: var(--panel); height: 100dvh; }\n.pf-method .mf-full .mf-canvas { flex: 1; min-height: 0; height: auto; }\n.mf-full .mf-detail { max-height: 23vh; overflow: auto; }\n.pf-slot > .pf-structure { margin: 8px 14px; }\n.sg-browser { display: grid; grid-template-columns: minmax(248px, 26%) minmax(0, 1fr); gap: 14px; margin-block: 12px; }\n.sg-finder, .sg-panel, .st-panel { min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }\n.sg-finder { display: grid; grid-template-columns: 100%; gap: 10px; padding: 12px; align-self: start; }\n.sg-finder > div:nth-child(2) { display: flex; gap: 6px; }\n.sg-finder select { flex: 1; min-width: 0; }\n.sg-finder input { width: 100%; min-width: 0; }\n.sg-finder input, .sg-finder select { padding: 8px; border-radius: 7px; color: var(--fg); border: 1px solid var(--border); background: var(--panel); }\n.sg-list { overflow: auto; max-height: 62vh; }\n.sg-result, .sg-node { text-align: left; min-width: 0; display: grid; gap: 4px; white-space: normal; }\n.sg-result { width: 100%; padding: 10px 8px; border: 0; border-bottom: 1px solid var(--border); }\n.sg-result[aria-pressed=\"true\"], .sg-jump { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); color: var(--accent); }\n.sg-result span, .sg-node span { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }\n.sg-result code, .sg-info code, .sg-info strong, .st-content > code { overflow-wrap: anywhere; }\n.sg-tools, .sg-refs, .sg-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; }\n.sg-info strong { font: 600 15px var(--mono); }\n.sg-info code { color: var(--muted); flex-basis: 100%; }\n.sg-refs { padding-block: 2px; max-height: 130px; overflow: auto; }\n.sg-panel { align-self: start; }\n.sg-hint { flex-basis: 100%; color: var(--muted); }\n.sg-refs:empty, .sg-details:empty { display: none; }\n.sg-tools > span { margin-right: auto; font-size: 12px; color: var(--muted); }\n.sg-canvas { border-block: 1px solid var(--border); background: radial-gradient(circle, var(--border) .8px, transparent .9px) 0 0/19px 19px, var(--bg); overflow: auto; }\n.sg-stage { position: relative; overflow: clip; margin-inline: auto; }\n.sg-world { transform-origin: 0 0; }\n.sg-world svg { position: absolute; inset: 0; stroke: var(--muted); fill: none; stroke-width: 1.4; }\n.sg-node { position: absolute; border-radius: 9px; padding: 7px 12px; box-shadow: var(--shadow); border-left: 4px solid var(--border); }\n.sg-node code, .sg-node small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.sg-node code { font-weight: 650; color: var(--fg); }\n.sg-node small { color: var(--muted); }\n.sg-node.added { border-left-color: var(--added); }\n.sg-node.removed { border-left-color: var(--removed); }\n.sg-node.changed { border-left-color: var(--changed); }\n.sg-node.moved { border-left-color: var(--moved); }\n.sg-node.current { outline: 2px solid var(--accent); outline-offset: 2px; }\n.sg-details { padding: 10px; }\n.sg-details .pf-method > summary { flex-wrap: wrap; }\n.st-panel { margin-top: 10px; }\n.st-panel > summary { padding: 12px; font-weight: 600; cursor: pointer; }\n.st-content { padding: 0 10px 10px; }\n.st-content .sg-tools, .st-content .sg-refs { padding-inline: 0; }\n.st-content .sg-tools button[aria-pressed=\"true\"] { background: var(--accent); color: var(--accent-fg); }\n.st-split { display: grid; grid-template-columns: 42% 58%; border: 1px solid var(--border); margin-top: 8px; }\n.st-tree, .st-code { min-width: 0; max-height: 48vh; overflow: auto; padding: 10px; margin: 0; }\n.st-code { background: var(--code-bg); white-space: pre; tab-size: 4; }\n.st-tree summary, .st-token { font: 12px var(--mono); color: var(--muted); white-space: nowrap; cursor: pointer; text-align: left; padding: 6px; }\n.st-tree b { color: var(--accent); }\n.st-tree details details, .st-token { margin-left: 14px; border: none; border-left: 1px solid var(--border); border-radius: 0; }\n.st-token { display: block; }\n.st-tree summary:hover { background: var(--panel-2); }\n@media (max-width: 780px) {\n  #intent-review.view { padding: 10px 8px 40px; }\n  #intent-review h1 { margin-block: 10px; }\n  #intent-review .ib-nav { font-size: 12px; gap: 8px; }\n  .intent-body .statement { scroll-margin-block: 140px; }\n  .pf-method > summary { flex-wrap: wrap; }\n  .sg-panel { scroll-margin-top: 134px; }\n  .mf-legend { gap: 4px; }\n  .mf-legend span { padding: 2px 4px; }\n  .mf-detail { max-height: 28vh; overflow: auto; }\n  .pf-method .mf-canvas { height: min(390px, 50dvh); }\n  .sg-tools > span { flex: 1; }\n  .sg-browser, .st-split { grid-template-columns: minmax(0, 1fr); }\n  .sg-list { max-height: 170px; }\n  .sg-refs, .sg-info, .sg-tools { padding-inline: 8px; }\n  .sg-tools { gap: 6px; }\n  .sg-details { padding: 5px; }\n  .sg-browser button, .mf-tools button, .mf-modes button, .pf-toolbar button { min-height: 38px; }\n  .st-tree, .st-code { max-height: 32vh; }\n  .intent-tools { gap: 6px; padding: 7px; font-size: 12px; }\n  .intent-tools select { max-width: 54vw; }\n  .intent-tools label { gap: 4px; }\n  .method-graphs, .pf-method, .st-panel { scroll-margin-block: 142px; }\n  .sg-finder input, .pf-toolbar input { font-size: 16px; }\n}\n" at end
+    }
+}
+
+step "Serve the two pinned catalogs read-only on loopback by default. Search by repository, PR, title or revision, preserve filters and pagination in the URL and open each review or raw intent separately. Share pending reviews, run at most two at once and cache up to 512 MiB of compressed reports. Show a retry on failure while keeping the raw file available. Restrict syntax to a pinned side and a Rust path. Test simultaneous requests, escaped titles, cached output, Unicode source and rejection of unknown keys, invalid sides and parent paths." {
+    add file "scripts/intent-browser.html"
+    add file "scripts/intent-browser.py"
+    add file "scripts/test-intent-browser.py"
+}
+
+step "Point readers to the library from the README. Explain how to start it, who can read the pinned sources, when to restart, how to check uncertain links and how to navigate diagrams and load syntax on demand." {
+    file "README.md" changed {
+        insert "  Choose **Explore structure** to follow a method to its type, trait or implementation.\n  The [intent library](docs/agent-guide.md#browse-the-intent-library) opens a separate\n  review for each registered pull request and loads individual syntax trees on demand.\n" after "**Before** or **After**. OLD and NEW are source directories.\n"
+    }
+    file "docs/agent-guide.md" changed {
+        insert "## Browse the intent library\n\nFrom a checkout with the Semilla history and the [upstream repositories](../crates/semilla-transform/tests/upstream/README.md),\nbuild the reviewer and start the read-only server with Python 3.11 or newer.\n\n```sh\ncargo build --release --locked -p semilla --bin semilla\npython3 scripts/intent-browser.py\n```\n\nOpen [the library](http://127.0.0.1:7381/) and search by PR, repository, title or commit.\nEach review has its own URL. **Intent file** opens the exact input. The first visit\nextracts the two pinned trees into a temporary directory and runs the reviewer.\nThe server keeps up to 512 MiB of compressed reports. It runs at most two reviews\nat once and never builds the projects under review.\n\nThe server reads both `list.tsv` files on startup. The upstream checkout uses\n`crates/semilla-transform/tests/upstream/repositories` by default. Repeat\n`--repos DIRECTORY` to use other directories of bare repositories. The original intent\nremains readable when a commit is missing. Restart after adding catalog entries or\nrebuilding Semilla.\n\nTo share with devices on your tailnet, use\n`python3 scripts/intent-browser.py --bind \"$(tailscale ip -4)\"` and open the same port\non that address. Devices with access to this port can read the pinned sources and\nintents. The server has no separate login.\n\n### Navigate the graph\n\n- The graph opens by step and statement. Filter a step to focus on its edits\n  across files. Open a method to draw it. Close it to hide the flow.\n- Choose **Explore structure** to find Rust declarations by name, kind, file\n  or change. Follow the links between methods, implementations, traits and types.\n  These links use source paths and imports. A name match or ambiguity gives a\n  **Possible** link. Macro expansion and compiler type resolution are outside this view.\n- Use **Source diff** and **Back to graph** to keep your current zoom. Drag to pan,\n  pinch or use Ctrl and the scroll wheel to zoom, and choose **Expand** for a full\n  screen method. **Next change** centers the next edit. On a focused canvas,\n  `+` and `-` change the zoom and `0` fits the graph.\n- In the library, **Syntax tree & source** loads just the selected Rust file.\n  Open a branch to see its children, select a token to read its source, or use\n  the path above the tree to return to a parent. Switch between **Before** and\n  **After** for changed items. The command `semilla intent syntax < src/lib.rs`\n  prints the same preorder list with parent indices and UTF-8 byte ranges.\n\n" before "## Build configurations\n"
+    }
+}
+
+step "Record the declarations, navigation and library changes for PR 360 alongside the code. Replay both trees against these statements to detect omitted edits, including transfers to the shared viewport." {
+    add file "crates/semilla-transform/tests/dogfood/360.intent"
+}
