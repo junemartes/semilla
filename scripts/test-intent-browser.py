@@ -1,52 +1,15 @@
 """Run after cargo build --release --locked -p semilla --bin semilla."""
 import gzip
 import json
-import runpy
-import subprocess
-import tempfile
-import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-browser = runpy.run_path(str(Path(__file__).with_name("intent-browser.py")))
+from intent_browser_fixture import IntentLibrary
 
 
-class IntentBrowserTest(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        root = Path(temp.name)
-        repo = root / "repo"
-        repo.mkdir()
-
-        def git(*args):
-            return subprocess.check_output(
-                ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                 "-c", "commit.gpgsign=false", *args], cwd=repo, text=True
-            ).strip()
-
-        git("init", "--quiet")
-        git("commit", "--allow-empty", "-m", "Base")
-        self.source = "struct Café; impl Café { fn run(&self) {} }\n"
-        (repo / "lib.rs").write_text(self.source)
-        git("add", "lib.rs")
-        git("commit", "-m", "Add <Café>")
-        self.intent = 'step "Introduce the type and its method." { add file "lib.rs" }\n'
-        (root / "1.intent").write_text(self.intent)
-        (root / "list.tsv").write_text(f"1\t.\t{git('rev-parse', 'HEAD^')}\t{git('rev-parse', 'HEAD')}\t1.intent\topen\n")
-        rows = list(browser["rows"](root, repo / ".git", []))
-        self.catalog = browser["Catalog"](browser["ROOT"] / "target/release/semilla", root / "cache", rows)
-        self.addCleanup(self.catalog.workers.shutdown)
-        server = browser["ThreadingHTTPServer"](("127.0.0.1", 0), browser["Handler"])
-        server.catalog = self.catalog
-        self.addCleanup(server.server_close)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.shutdown)
-        self.url = f"http://127.0.0.1:{server.server_port}"
-
+class IntentBrowserTest(IntentLibrary):
     def get(self, path):
         req = Request(self.url + path, headers={"Accept-Encoding": "gzip"})
         with build_opener(ProxyHandler({})).open(req, timeout=10) as response:

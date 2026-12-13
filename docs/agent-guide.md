@@ -146,6 +146,27 @@ intents. The server has no separate login.
   **After** for changed items. The command `semilla intent syntax < src/lib.rs`
   prints the same preorder list with parent indices and UTF-8 byte ranges.
 
+### Test the library UI
+
+After building the reviewer, run the browser tests from the repository root.
+They serve two temporary Git revisions on a loopback port. Chromium and WebKit
+open the real report, follow source links and resize open graphs between phone
+and desktop widths. The tests do not need a Tailscale connection or upstream
+repositories.
+
+```sh
+python3 -m venv .semilla/intent-ui
+. .semilla/intent-ui/bin/activate
+python -m pip install -r scripts/requirements-ui.txt
+python -m playwright install --with-deps --only-shell chromium webkit
+python -B scripts/test-intent-browser.py
+python -B scripts/test-intent-ui.py
+```
+
+Set `SEMILLA_BIN=target/debug/semilla` to test a debug build.
+The Playwright install command can request administrator access on Linux to
+install system libraries. Omit `--with-deps` if they are already installed.
+
 ## Build configurations
 
 By default, a step checks `dev` with the default features. `--release`, `--features a,b`,

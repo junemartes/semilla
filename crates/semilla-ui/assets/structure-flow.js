@@ -243,42 +243,55 @@
       if (document.body.dataset.intentKey) window.syntaxInspector(details, choice, h);
       const visible = links.slice(0, relatedLimit);
       const width = 228, height = 80, gap = 18, pitch = height + 12;
-      const cols = Math.max(1, Math.min(3, visible.length, Math.floor((box.clientWidth || 760) / (width + gap))));
-      const layout = { width: Math.max(270, cols * (width + gap) + 32), height: 126 + Math.ceil(visible.length / cols) * pitch };
+      const layout = {};
       const world = h('div', { class: 'sg-world' });
-      world.style.width = layout.width + 'px';
-      world.style.height = layout.height + 'px';
       stage.replaceChildren(world);
       const wires = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      wires.setAttribute('width', layout.width);
-      wires.setAttribute('height', layout.height);
       world.append(wires);
-      const cx = layout.width / 2;
-      function card(item, label, x, y) {
+      function card(item, label) {
         const other = site(item);
         const title = display(other) + ' · ' + other.file + ':' + other.line;
         const button = action('sg-node ' + item.status, [
           h('span', {}, label, badge(item.status)), h('code', {}, display(other)), h('small', {}, short(other.file) + ':' + other.line)
         ], () => item === choice ? view.center(button) : choose(item), title);
-        Object.assign(button.style, { left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px' });
+        Object.assign(button.style, { width: width + 'px', height: height + 'px' });
         if (item === choice) button.classList.add('current');
         world.append(button);
+        return button;
       }
-      card(choice, 'Selected', cx - width / 2, 10);
-      visible.forEach(({ item, label }, i) => {
-        const x = 26 + (i % cols) * (width + gap), y = 120 + Math.floor(i / cols) * pitch;
+      const current = card(choice, 'Selected');
+      const cards = visible.map(({ item, label }) => {
         const path = document.createElementNS(wires.namespaceURI, 'path');
-        path.setAttribute('d', 'M' + cx + ' 90 V104 H' + (x - 10) + ' V' + (y + height / 2) + ' h10');
         wires.append(path);
-        card(item, label, x, y);
+        return { button: card(item, label), path };
       });
+      // Reposition the cards in place. The selected method and syntax tree stay open.
+      function arrange() {
+        const cols = Math.max(1, Math.min(3, cards.length, Math.floor((box.clientWidth - 32) / (width + gap))));
+        layout.width = cols * (width + gap) + 32;
+        layout.height = 126 + Math.ceil(cards.length / cols) * pitch;
+        world.style.width = layout.width + 'px';
+        world.style.height = layout.height + 'px';
+        wires.setAttribute('width', layout.width);
+        wires.setAttribute('height', layout.height);
+        box.style.height = Math.min(435, layout.height + 8) + 'px';
+        const cx = layout.width / 2;
+        current.style.left = (cx - width / 2) + 'px';
+        current.style.top = '10px';
+        cards.forEach(({ button, path }, i) => {
+          const x = 26 + (i % cols) * (width + gap), y = 120 + Math.floor(i / cols) * pitch;
+          button.style.left = x + 'px';
+          button.style.top = y + 'px';
+          path.setAttribute('d', 'M' + cx + ' 90 V104 H' + (x - 10) + ' V' + (y + height / 2) + ' h10');
+        });
+      }
+      arrange();
       const view = window.graphViewport(box, stage, layout, (k) => {
         stage.style.width = layout.width * k + 'px';
         stage.style.height = layout.height * k + 'px';
         world.style.transform = 'scale(' + k + ')';
-      });
-      box.style.height = Math.min(435, layout.height + 8) + 'px';
-      view.size(1);
+      }, arrange);
+      view.follow(() => view.size(view.widthScale()));
     }
     search.oninput = kind.onchange = filter.onchange = refresh;
     refresh();

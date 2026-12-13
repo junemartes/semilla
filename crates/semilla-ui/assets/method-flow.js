@@ -285,13 +285,17 @@
       center(changed[index]);
       changed[index].dispatchEvent(new Event('click'));
     };
-    // Open a large diagram on its first edit. Fit reveals the full shape.
-    if (fitted() >= .72) view.fit();
-    else {
-      size(1);
-      const focus = changed[0] || root.querySelector('.mf-node.entry');
-      if (focus) center(focus);
-    }
+    // Keep the first edit visible when a full fit would make labels too small.
+    view.follow(() => {
+      if (fitted() >= .72) {
+        size(fitted());
+        canvas.scrollTo(0, 0);
+      } else {
+        size(Math.max(.65, view.widthScale()));
+        const focus = changed[0] || root.querySelector('.mf-node.entry');
+        if (focus) center(focus);
+      }
+    });
     return (point) => {
       const area = point.getBBox();
       size(Math.min(2, (canvas.clientWidth - 32) / area.width, (canvas.clientHeight - 32) / area.height));
@@ -410,7 +414,10 @@
       expand.setAttribute('aria-label', full ? 'Restore method size' : 'Expand method');
       expand.title = expand.getAttribute('aria-label');
       if (full) canvas.focus({ preventScroll: true });
-      else expand.focus({ preventScroll: true });
+      else {
+        section.scrollIntoView({ block: 'nearest' });
+        expand.focus({ preventScroll: true });
+      }
     };
     section.onkeydown = (event) => {
       if (event.key === 'Escape' && section.classList.contains('mf-full')) expand.click();
