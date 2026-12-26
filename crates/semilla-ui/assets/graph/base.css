@@ -1,0 +1,113 @@
+/* The colors, the fonts, and the canvas. */
+:root {
+  color-scheme: light dark;
+  --mark: light-dark(#ffe58a, #d9b13b);
+  --current: light-dark(#ffb21a, #ffc21f);
+  --on-mark: #1b1600;
+  --back: light-dark(#f3f3f6, #0f1014);
+  --card: light-dark(#fff, #1a1c22);
+  --low: light-dark(#f6f6f9, #14161b);
+  --line: light-dark(#dcdce4, #30333c);
+  --ink: light-dark(#15161c, #eceef4);
+  --soft: light-dark(#646978, #9aa0b0);
+  --main: light-dark(#15161c, #f1f2f7);
+  --on-main: light-dark(#fff, #15161c);
+  --added: light-dark(#0d8a43, #4ed486);
+  --added-back: light-dark(#dcf7e5, #123322);
+  --added-strong: light-dark(#a9ebc1, #1a5232);
+  --removed: light-dark(#d02a3c, #ff8088);
+  --removed-back: light-dark(#ffe5e6, #3a191d);
+  --removed-strong: light-dark(#ffc3c6, #6d2630);
+  --moved: light-dark(#2060e0, #82acff);
+  --moved-back: light-dark(#e3ecff, #18264a);
+  --keyword: light-dark(#7527c2, #d0abff);
+  --string: light-dark(#874400, #f0b974);
+  --type: light-dark(#005f6e, #6cd6df);
+  --function: light-dark(#1b45b4, #94baff);
+  --number: light-dark(#a3105f, #ff9fcb);
+  --attribute: light-dark(#5c5200, #d6c667);
+  --comment: light-dark(#535866, #b1b7c5);
+  --wire: light-dark(#a9adba, #5b606e);
+  --grey: light-dark(#747a88, #6d7382);
+  --slate: light-dark(#3d4352, #4b5266);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--back);
+  color: var(--ink);
+  font: 14px/1.35 var(--sans);
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+#world.glide {
+  transition: transform 0.38s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The keyboard shows its place. A dialog and a card take the focus with no sign. */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--current);
+  outline-offset: 1px;
+}
+
+[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
+/* The text of the page while the data loads. */
+.start {
+  margin: 0;
+  padding: 0 14px;
+  color: var(--soft);
+}

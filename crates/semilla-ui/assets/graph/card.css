@@ -1,0 +1,387 @@
+/* The open card, with its users above it and with the items that it uses below it. */
+#focus {
+  position: absolute;
+  width: 374px;
+}
+
+.neighbours {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 30px;
+}
+
+.neighbours.up {
+  padding-bottom: 26px;
+}
+
+.neighbours.down {
+  padding-top: 26px;
+}
+
+.neighbours::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 2px);
+  width: 4px;
+  background: var(--ink);
+  top: 22px;
+  bottom: 0;
+}
+
+.neighbours.down::before {
+  top: 0;
+  bottom: 22px;
+}
+
+.neighbours.closed::before {
+  top: 0;
+  bottom: 0;
+}
+
+.neighbours.up::after,
+.neighbours.down .neighbour::before {
+  content: "";
+  position: absolute;
+  border: 6px solid transparent;
+}
+
+.neighbours.up::after {
+  left: calc(50% - 7px);
+  bottom: 0;
+  border-width: 9px 7px 0;
+  border-top-color: var(--ink);
+}
+
+.neighbours > .caption {
+  grid-column: 1 / -1;
+  justify-self: center;
+  position: relative;
+  z-index: 1;
+  font-weight: 700;
+  font-size: 12.5px;
+  padding: 6px 13px;
+  border-radius: 15px;
+  background: var(--ink);
+  color: var(--back);
+}
+
+.neighbour {
+  position: relative;
+  --c: var(--grey);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  justify-content: center;
+  padding: 8px 10px 9px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line), 0 3px 10px rgba(20, 20, 40, 0.08);
+  border-top: 4px solid var(--c);
+}
+
+.neighbour small {
+  font-size: 11px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
+.neighbour b {
+  font: 700 12.5px/1.25 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.neighbour::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -15px;
+  width: 15px;
+  height: 4px;
+  margin-top: -4px;
+  background: var(--ink);
+}
+
+.neighbour.right::after {
+  right: auto;
+  left: -15px;
+}
+
+.neighbours.down .neighbour::before {
+  top: 50%;
+  margin-top: -8px;
+  right: -7px;
+  border-right-color: var(--ink);
+}
+
+.neighbours.down .neighbour.right::before {
+  right: auto;
+  left: -7px;
+  border-color: transparent;
+  border-left-color: var(--ink);
+}
+
+.new-call {
+  align-self: flex-start;
+  font: 700 11px/1 var(--sans);
+  color: var(--added);
+  background: var(--added-back);
+  padding: 4px 7px;
+  border-radius: 7px;
+}
+
+.card {
+  position: relative;
+  --c: var(--grey);
+  --tone: light-dark(color-mix(in srgb, var(--c) 80%, #15161c), color-mix(in srgb, var(--c) 45%, white));
+  --fork: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 13'%3E\
+%3Cpath d='M1 6.5h12M4 6.5C7 6.5 6 1.5 9 1.5h4M4 6.5c3 0 2 5 5 5h4'\
+ fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line), 0 14px 40px rgba(20, 20, 50, 0.18);
+  overflow: hidden;
+}
+
+.card > header {
+  background: var(--c);
+  color: #fff;
+  padding: 11px 13px 11px;
+}
+
+.card > header .path {
+  display: flex;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.card > header .path a {
+  overflow-wrap: anywhere;
+}
+
+.card > header .path a:first-child {
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.5);
+  text-underline-offset: 3px;
+}
+
+.card > header .path span {
+  margin-left: auto;
+  text-align: right;
+  opacity: 0.85;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.card > header h2 {
+  margin: 9px 0 0;
+  font: 700 18px/1.2 var(--mono);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.full #top,
+.full #results {
+  display: none;
+}
+
+.tools {
+  margin-left: auto;
+  display: flex;
+  gap: 7px;
+}
+
+.full #map {
+  visibility: hidden;
+}
+
+.tool {
+  flex: none;
+  width: 34px;
+  height: 31px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.card > header h2 small {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.75;
+  letter-spacing: 0;
+}
+
+.card > header .title-row {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.card > header .title-row.with-title {
+  flex-wrap: wrap-reverse;
+  row-gap: 9px;
+}
+
+.card > header .title-row.with-title h2 {
+  margin: 0;
+  flex: 1 1 auto;
+}
+
+.card > header h2 .self {
+  margin-left: 7px;
+}
+
+.chip {
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.views {
+  display: flex;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.22);
+  padding: 2px;
+}
+
+.views a {
+  padding: 6px 8.5px;
+  border-radius: 7px;
+  font-weight: 700;
+  font-size: 12.5px;
+  line-height: 1.1;
+}
+
+.views a.on {
+  background: #fff;
+  color: #15161c;
+}
+
+.edge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 25px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--soft);
+  background: var(--low);
+}
+
+.edge.top {
+  border-bottom: 1px solid var(--line);
+}
+
+.edge.bottom {
+  border-top: 1px solid var(--line);
+}
+
+.edge b {
+  color: var(--ink);
+}
+
+.edge.idle {
+  border-color: transparent;
+  font-size: 0;
+  height: 9px;
+}
+
+.card.short .edge {
+  display: none;
+}
+
+.frame {
+  position: relative;
+}
+
+.body {
+  overflow: hidden;
+  position: relative;
+  background: var(--low);
+  padding: 12px 10px 14px;
+}
+
+.body.code {
+  background: var(--card);
+  padding: 8px 0;
+}
+
+.overview {
+  position: absolute;
+  right: 1px;
+  top: 3px;
+  bottom: 3px;
+  width: 4px;
+  pointer-events: none;
+}
+
+.overview i {
+  position: absolute;
+  right: 0;
+  width: 4px;
+  border-radius: 2px;
+  min-height: 4px;
+}
+
+.overview .added {
+  background: var(--added);
+}
+
+.overview .removed {
+  background: var(--removed);
+}
+
+.overview .moved {
+  background: var(--moved);
+}
+
+.overview u {
+  position: absolute;
+  right: 0;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--ink);
+  opacity: 0.18;
+}
+
+.card.short .overview {
+  display: none;
+}
+
+.move-badge {
+  align-self: flex-start;
+  font: 700 11px/1.1 var(--sans);
+  color: var(--moved);
+  background: var(--moved-back);
+  padding: 4px 7px;
+  border-radius: 7px;
+}
+
+.tool.notes-tool {
+  font: 700 16px/1 var(--sans);
+}
+
+.tool.notes-tool.on {
+  background: #fff;
+  color: #222;
+}
+
+.signature {
+  position: relative;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0 7px;
+  max-height: 34vh;
+  overflow: hidden;
+}

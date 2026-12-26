@@ -1,0 +1,233 @@
+/* The parts over the page: the panel, the bubble with a comment, the menu, and a message. */
+#panel {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(10, 10, 20, 0.45);
+  touch-action: none;
+}
+
+#panel.on {
+  display: flex;
+}
+
+#panel > div {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  max-height: 86vh;
+  border-radius: 20px 20px 0 0;
+  background: var(--card);
+  overflow: hidden;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+
+#panel header {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 14px 12px;
+  background: var(--c);
+  color: #fff;
+}
+
+#panel header > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+#panel header b {
+  font: 700 16px/1.25 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+#panel header small {
+  font-size: 12.5px;
+  opacity: 0.9;
+  overflow-wrap: anywhere;
+}
+
+#panel .panel-body {
+  overflow: auto;
+  padding: 10px 0;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+#panel .button {
+  margin: 10px 12px 0;
+  height: 48px;
+}
+
+@media (min-width: 720px) {
+  #panel {
+    align-items: center;
+  }
+  #panel > div {
+    border-radius: 20px;
+  }
+}
+
+#bubble {
+  --tip: light-dark(#fff, #343743);
+  position: fixed;
+  z-index: 25;
+  display: none;
+  box-sizing: border-box;
+  background: var(--tip);
+  color: var(--ink);
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--line), 0 10px 34px rgba(0, 0, 0, 0.32);
+}
+
+#bubble.on {
+  display: block;
+}
+
+#bubble > div {
+  max-height: 46vh;
+  overflow: auto;
+  padding: 9px 3px 10px;
+}
+
+#bubble .joined.prose {
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+#bubble > i {
+  position: absolute;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  transform: rotate(45deg);
+  background: var(--tip);
+  box-shadow: -1px -1px 0 var(--line);
+}
+
+#bubble.above > i {
+  top: auto;
+  bottom: -6px;
+  box-shadow: 1px 1px 0 var(--line);
+}
+
+#panel .panel-body .member {
+  margin: 0 12px;
+}
+
+#menu {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 11, 16, 0.5);
+  display: none;
+  align-items: flex-end;
+}
+
+#menu.on {
+  display: flex;
+}
+
+#menu > div {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  max-height: 82%;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--card);
+  border-radius: 22px 22px 0 0;
+  padding: 16px 14px calc(18px + env(safe-area-inset-bottom));
+}
+
+#menu h3 {
+  margin: 2px 4px 12px;
+  font-size: 23px;
+  letter-spacing: -0.02em;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 3px 11px;
+  padding: 12px 4px;
+  border-top: 1px solid var(--line);
+}
+
+.step i {
+  grid-row: 1 / 3;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-weight: 800;
+  border: 3.5px solid var(--ink);
+}
+
+.step.done i {
+  background: var(--ink);
+  color: var(--card);
+}
+
+.step p {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+
+.step small {
+  color: var(--soft);
+  font-size: 12.5px;
+}
+
+.menu-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 4px 14px;
+}
+
+.menu-note {
+  margin: 0 4px 14px;
+  font-size: 14px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+
+#message {
+  position: fixed;
+  left: 10px;
+  right: 10px;
+  top: calc(68px + env(safe-area-inset-top));
+  z-index: 35;
+  display: none;
+  align-items: center;
+  gap: 12px;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 10px 10px 10px 15px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line), 0 18px 50px rgba(10, 10, 40, 0.3);
+}
+
+#message.on {
+  display: flex;
+}
+
+#message p {
+  flex: 1;
+  margin: 0;
+  font-size: 14.5px;
+}

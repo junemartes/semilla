@@ -1,0 +1,222 @@
+/* A comment is a question mark at its code. A tap shows the text. */
+.note-button {
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 17px;
+  height: 17px;
+  margin: 0 0 0 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+  color: var(--soft);
+  font: 700 11px/17px var(--sans);
+  text-indent: 0;
+  text-align: center;
+  vertical-align: 1px;
+  cursor: pointer;
+}
+
+.note-button::before {
+  content: "?";
+}
+
+.note-button::after {
+  content: "";
+  position: absolute;
+  inset: -8px -10px -8px -4px;
+}
+
+.note-button.added {
+  background: var(--added);
+  color: #fff;
+}
+
+.note-button.removed {
+  background: var(--removed);
+  color: #fff;
+}
+
+.note-button.added.removed {
+  background: linear-gradient(90deg, var(--removed) 50%, var(--added) 50%);
+}
+
+.note-button.on {
+  background: var(--ink);
+  color: var(--card);
+}
+
+h2 .note-button {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+  vertical-align: 3px;
+}
+
+h2 .note-button.on {
+  background: #fff;
+  color: #222;
+}
+
+.prose {
+  font: 13px/1.42 var(--sans);
+  color: var(--soft);
+  white-space: normal;
+  text-indent: 0;
+  padding: 2px 9px 2px calc(9px + var(--inner, 0px) + var(--indent, 0) * 2ch);
+  min-height: 0;
+}
+
+.prose > .line {
+  font: inherit;
+  color: inherit;
+  white-space: normal;
+}
+
+.prose code {
+  font: 11.5px/1.3 var(--mono);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+
+.prose .md-code {
+  font: 0.88em/1.3 var(--mono);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  border-radius: 4px;
+  padding: 1px 3px;
+}
+
+.prose .md-bold,
+.md-bold {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.md-italic {
+  font-style: italic;
+}
+
+.md-struck {
+  text-decoration: line-through;
+}
+
+.prose a[href] {
+  color: var(--function);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.md-target {
+  font: 0.82em/1.3 var(--mono);
+  color: var(--soft);
+  margin-left: 3px;
+}
+
+.prose.heading {
+  font-weight: 700;
+  color: var(--ink);
+  padding-top: 5px;
+}
+
+.prose.level-1 {
+  font-size: 1.12em;
+}
+
+.prose.list-item {
+  padding-left: calc(9px + var(--inner, 0px) + var(--indent, 0) * 2ch + var(--depth) * 18px);
+}
+
+.list-mark {
+  display: inline-block;
+  font-style: normal;
+  min-width: 18px;
+  margin-left: -18px;
+  color: var(--soft);
+}
+
+.prose.code-block > div,
+.prose.table-block > div {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  overflow: hidden;
+  margin: 2px 0;
+}
+
+.prose.code-block > div {
+  padding: 4px 0;
+}
+
+.prose.code-block .line {
+  display: block;
+  min-height: 0;
+  font: 11.5px/1.5 var(--mono);
+  color: var(--ink);
+  white-space: break-spaces;
+  padding: 0 8px 0 calc(8px + 2ch);
+  text-indent: -2ch;
+}
+
+.prose.code-block .list-mark,
+.prose.table-block .list-mark {
+  position: absolute;
+}
+
+.prose.table-block > div {
+  display: table;
+  border-collapse: collapse;
+  max-width: 100%;
+}
+
+.prose.table-block .line {
+  display: table-row;
+}
+
+.cell {
+  display: table-cell;
+  padding: 3px 8px;
+  border-top: 1px solid var(--line);
+  text-indent: 0;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.prose.table-block .line:first-child .cell {
+  border-top: 0;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.prose.rule {
+  border-top: 1px solid var(--line);
+  padding: 0;
+  margin: 6px 9px;
+  height: 0;
+}
+
+.prose.quote,
+.note-gap.quote {
+  border-left: 3px solid var(--line);
+  margin-left: 9px;
+}
+
+.note-gap {
+  height: 5px;
+  overflow: hidden;
+}
+
+.note-gap > .line {
+  display: block;
+  min-height: 0;
+  font-size: 0;
+  padding: 0;
+}
+
+.whole .line .comment,
+.signature .line .comment {
+  font: 13px/1.4 var(--sans);
+  color: var(--soft);
+}

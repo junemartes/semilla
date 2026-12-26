@@ -1,0 +1,269 @@
+/* The map: groups of items that work together. A line goes from an item to each item that it uses. */
+#map {
+  display: flex;
+  gap: 26px;
+  align-items: flex-start;
+  transition: opacity 0.25s;
+}
+
+#map.back {
+  opacity: 0.045;
+  pointer-events: none;
+}
+
+.far #map.back,
+.middle #map.back {
+  opacity: 0.4;
+}
+
+.column {
+  width: 374px;
+  display: flex;
+  flex-direction: column;
+  gap: 38px;
+}
+
+.group > header h2 {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.group > header p {
+  margin: 4px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  font-size: 13px;
+  color: var(--soft);
+}
+
+.far .group > header h2 {
+  transform: scale(1.8);
+  transform-origin: 0 80%;
+  white-space: nowrap;
+}
+
+.far .group > header p {
+  opacity: 0;
+}
+
+.board {
+  position: relative;
+  display: grid;
+  gap: 24px var(--gutter, 14px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  margin-top: 14px;
+}
+
+.board > svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.board path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.board .wire-edge {
+  stroke: var(--back);
+  stroke-width: 8;
+}
+
+.board .wire {
+  stroke: var(--l);
+  stroke-width: 4;
+}
+
+.board polygon,
+.board circle {
+  fill: var(--l);
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  justify-content: center;
+  min-height: 58px;
+  padding: 9px 10px 10px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line), 0 2px 5px rgba(20, 20, 40, 0.05);
+  border-top: 4px solid var(--c);
+}
+
+.tile small {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+
+.tile b {
+  font: 700 12.5px/1.25 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.tile.seen {
+  background: transparent;
+}
+
+.tile.seen b {
+  color: var(--soft);
+}
+
+.group-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--soft);
+}
+
+.group-links a {
+  font: 700 12.5px/1.2 var(--mono);
+  color: var(--ink);
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.wide-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 9px 14px;
+  margin-top: 14px;
+  border-radius: 13px;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--soft);
+  text-align: center;
+}
+
+.wide-button b {
+  color: var(--ink);
+}
+
+.wide-button.alone {
+  margin: 0;
+}
+
+.wide-button.region {
+  justify-content: space-between;
+}
+
+.wide-buttons {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.wide-buttons .wide-button {
+  margin: 0;
+  flex: 1 1 auto;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.wide-buttons:empty {
+  display: none;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.chips a {
+  font: 600 12.5px/1.25 var(--mono);
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line);
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.chips a.on {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.chips h4 {
+  flex-basis: 100%;
+  margin: 9px 0 0;
+  font: 600 12px/1.3 var(--mono);
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+
+/* The size of a change. */
+.size {
+  flex-wrap: wrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 11.5px/1 var(--sans);
+  white-space: nowrap;
+}
+
+.size .size-added {
+  color: var(--added);
+}
+
+.size .size-removed {
+  color: var(--removed);
+}
+
+.size .size-moved {
+  color: var(--moved);
+}
+
+.size i {
+  display: inline-flex;
+  gap: 1.5px;
+}
+
+.size i u {
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+  background: var(--line);
+}
+
+.size i .size-added {
+  background: var(--added);
+}
+
+.size i .size-removed {
+  background: var(--removed);
+}
+
+.size i .size-moved {
+  background: var(--moved);
+}
+
+.no-change {
+  font-size: 11.5px;
+  color: var(--soft);
+}
