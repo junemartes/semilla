@@ -8,10 +8,12 @@ use super::packages::{Module, Packages};
 use super::places::{ItemHomes, Places};
 use super::project::{MemberKind, NewMember, NodeKind, Project, Text};
 use super::review::{Item, ItemKey, Kind, Review};
+use super::trees::Trees;
 
 /// The map while the items of the checked diff go to it.
 pub(super) struct Structure<'a, 'r> {
     packages: &'r Packages<'a>,
+    /// The item of each site.
     items: HashMap<ItemKey<'a>, &'r Item<'a>>,
     files: HashSet<&'a str>,
     /// The full path of each imported name of a file.
@@ -25,12 +27,12 @@ pub(super) struct Structure<'a, 'r> {
 }
 
 impl<'a> Project<'a> {
-    /// The items of the project, and then a member for each line of code that no item has.
-    pub(super) fn of(review: &Review<'a>, packages: &Packages<'a>) -> (Self, Places<'a>) {
+    /// The items of the project, with the places of their lines.
+    pub(super) fn of<'r>(review: &Review<'a>, packages: &Packages<'a>, trees: &'r Trees<'a>) -> (Self, Places<'a, 'r>) {
         let mut structure = Structure::new(review, packages);
         let mut files: BTreeMap<&str, Vec<&Item<'a>>> = BTreeMap::new();
         for item in &review.items {
-            files.entry(item.key().0).or_default().push(item);
+            files.entry(item.file()).or_default().push(item);
         }
         let impls: Vec<&Item<'a>> = files.values().flatten().copied().filter(|item| item.site.kind == Kind::Impl).collect();
         for items in files.values_mut() {
@@ -46,12 +48,8 @@ impl<'a> Project<'a> {
         for item in items {
             structure.add_member(item);
         }
-        let Structure { mut project, homes, .. } = structure;
-        let places = Places::of(review, homes);
-        for code in review.code() {
-            project.member_at(places.of_code(code), code.file, packages);
-        }
-        (project, places)
+        let Structure { project, homes, .. } = structure;
+        (project, Places::of(review, homes, trees))
     }
 }
 
@@ -62,12 +60,12 @@ impl<'a, 'r> Structure<'a, 'r> {
     fn new(review: &'r Review<'a>, packages: &'r Packages<'a>) -> Self {
         let imports = review.items.iter().flat_map(|item| {
             let names = item.site.item.imports.iter();
-            names.map(|(name, full)| ((item.key().0, name.as_str()), full.as_str()))
+            names.map(|(name, full)| ((item.file(), name.as_str()), full.as_str()))
         });
         Structure {
             packages,
-            items: review.items.iter().map(|item| (item.key(), item)).collect(),
-            files: review.items.iter().map(|item| item.key().0).collect(),
+            items: review.items.iter().flat_map(|item| item.keys().map(move |key| (key, item))).collect(),
+            files: review.items.iter().map(Item::file).collect(),
             imports: imports.collect(),
             types: HashMap::new(),
             crate_types: HashMap::new(),
@@ -77,12 +75,12 @@ impl<'a, 'r> Structure<'a, 'r> {
     }
 
     fn add_type(&mut self, item: &Item<'a>) {
-        let (path, name) = (item.key().0, item.site.name());
+        let (path, name) = (item.file(), item.site.name());
         let node = self.project.add_node(path, NodeKind::Item(&item.site.item.kind), name, self.packages);
         let member = NewMember {
             kind: MemberKind::Definition,
             name: "definition".to_string(),
-            text: Text::in_file(item.status),
+            text: Text::of(item.status, Text::InFile),
             ..NewMember::of(item)
         };
         let member = self.project.add_member(node, member, self.packages);
@@ -94,7 +92,7 @@ impl<'a, 'r> Structure<'a, 'r> {
 
     /// An `impl` block goes to the node of its type. Without this node it has its own node.
     fn add_impl(&mut self, item: &Item<'a>) {
-        let path = item.key().0;
+        let path = item.file();
         let target = item.site.item.target.as_deref().unwrap_or_default();
         let found = self.type_of(path, target).or_else(|| self.only_type(path, target));
         let node = found.unwrap_or_else(|| {
@@ -146,7 +144,7 @@ impl<'a, 'r> Structure<'a, 'r> {
     }
 
     fn parent(&self, item: &Item<'a>) -> Option<&'r Item<'a>> {
-        self.items.get(&(item.key().0, item.site.item.parent?)).copied()
+        self.items.get(&item.parent()?).copied()
     }
 
     /// Adds the card of an item that is not a type. An item in a type or in an `impl` block goes
@@ -165,7 +163,7 @@ impl<'a, 'r> Structure<'a, 'r> {
         let modules: String = modules.rev().flat_map(|module| [module.site.name(), " > "]).collect();
         let owner = owner.map(|at| around[at]);
         let node = owner.and_then(|owner| self.homes.nodes.get(&owner.key()).copied());
-        let node = node.unwrap_or_else(|| self.project.file_node(item.key().0, self.packages));
+        let node = node.unwrap_or_else(|| self.project.file_node(item.file(), self.packages));
         let name = if kind == MemberKind::Function {
             item.site.name()
         } else {
@@ -178,8 +176,8 @@ impl<'a, 'r> Structure<'a, 'r> {
                 .filter(|owner| owner.site.kind == Kind::Impl)
                 .map_or("", |owner| &owner.site.item.name),
             text: match &item.site.item.function {
-                Some(function) => Text::Known(&function.text),
-                None if item.site.kind == Kind::Text => Text::in_file(item.status),
+                Some(function) => Text::of(item.status, Text::Known(&function.text)),
+                None if item.site.kind == Kind::Text => Text::of(item.status, Text::InFile),
                 None => Text::ChangedLines,
             },
             ..NewMember::of(item)
@@ -191,15 +189,15 @@ impl<'a, 'r> Structure<'a, 'r> {
 
 impl Text<'_> {
     /// A removed item has no text in the new tree.
-    fn in_file(status: Status) -> Self {
-        if status == Status::Removed { Text::ChangedLines } else { Text::InFile }
+    fn of(status: Status, text: Self) -> Self {
+        if status == Status::Removed { Text::ChangedLines } else { text }
     }
 }
 
 impl<'a> NewMember<'a> {
     fn of(item: &Item<'a>) -> Self {
         NewMember {
-            path: item.key().0,
+            path: item.file(),
             kind: MemberKind::Other,
             name: String::new(),
             lines: [item.site.first, item.site.last],

@@ -43,7 +43,7 @@ impl<'a> Show<'a, '_> {
             names: self.sources.names,
             formats: self.formats,
             path,
-            old: self.flows.old.get(path),
+            old: self.flows.old.get(self.sources.trees.old_path(path)),
             new: self.flows.new.get(path),
             left_out,
         }
@@ -78,19 +78,20 @@ impl<'a> Show<'a, '_> {
             ..row.clone()
         };
         let rows: Vec<Row> = end.rows.iter().map(one_class).collect();
-        let signs = self.signs(end.block.file, left_out).of(&rows);
+        let signs = self.signs(self.sources.trees.new_path(end.block.file), left_out).of(&rows);
         SignedRows(end.rows.iter().cloned().zip(signs).collect())
     }
 
     /// The full text of a file. A changed file has its deleted lines too.
     pub(super) fn file(&self, path: &'a str) -> Vec<Row> {
         let trees = self.sources.trees;
-        let [old, new] = [Side::Old, Side::New].map(|side| trees.lines_of(side, path));
+        let old = trees.lines_of(Side::Old, trees.old_path(path));
+        let new = trees.lines_of(Side::New, path);
         if path.in_library() || old == new {
             return self.file_lines(path, Class::Plain, 0, new);
         }
         let steps = Sequences::new(old, new).steps().into_iter().flat_map(|step| match step {
-            Step::Equal(lines) => self.file_lines(path, Class::Plain, lines.start, &new[lines]),
+            Step::Equal(_, lines) => self.file_lines(path, Class::Plain, lines.start, &new[lines]),
             Step::Change(removed, added) => {
                 let mut rows = self.file_lines(path, Class::Deleted, removed.start, &old[removed]);
                 rows.extend(self.file_lines(path, Class::Added, added.start, &new[added]));

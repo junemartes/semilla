@@ -18,7 +18,7 @@ pub(super) struct CardFlow<'a> {
     pub(super) boxes: Vec<RowBox<'a>>,
     /// The rows with a `return` of an inner function that has no box.
     pub(super) inner_returns: Vec<usize>,
-    /// Each piece of a row: the row, and its characters.
+    /// Each piece of a row: the row, and its characters in units of UTF-16.
     pub(super) pieces: Vec<(usize, Range)>,
 }
 
@@ -206,7 +206,11 @@ impl<'a> CardFlow<'a> {
             entry: numbers.list(entry),
             boxes: numbers.boxes(taken),
             inner_returns: (0..rows.len()).filter(|&row| flow.inner_returns.contains(&rows[row].line)).collect(),
-            pieces: numbers.pieces,
+            pieces: numbers
+                .pieces
+                .into_iter()
+                .map(|(row, range)| (row, rows[row].code.units(range)))
+                .collect(),
         }
     }
 }

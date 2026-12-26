@@ -190,3 +190,51 @@ fn an_argument_goes_to_its_place_in_a_format_string() {
     assert_eq!(signs(&card(vec![string.clone()]), 1), &json!([[10, 0, "f", [[1, 14, 15]]], [12, 3, "g"]]));
     assert_eq!(signs(&card(vec![string, other]), 1), &json!(null));
 }
+
+#[test]
+fn a_sign_counts_the_units_of_the_text_of_the_page() {
+    let sign = Sign {
+        at: 9,
+        size: 3,
+        letter: 'k',
+        word: None,
+    };
+    let function = Function {
+        text: "fn run() {\n    a(\"\u{e9} \u{1f600}\"); end();\n}\n",
+        flow: FileFlow {
+            signs: [(2, vec![sign])].into(),
+            ..FileFlow::default()
+        },
+    };
+    // The word `end` is after 9 characters that are not white space. In the text of the page it
+    // is after 12 units: the face has two units, and there are two spaces.
+    assert_eq!(signs(&function.change().member(0), 1), &json!([[12, 3, "k"]]));
+}
+
+#[test]
+fn a_sign_with_its_end_on_a_row_below_goes_past_the_end_of_its_row() {
+    let names = [
+        "first_long_name",
+        "second_long_name",
+        "third_long_name",
+        "fourth_long_name",
+        "fifth_long_name",
+    ];
+    let line = format!("run({}, {})", names.join(", "), names.join(", "));
+    let sign = Sign {
+        at: 0,
+        size: u32::try_from(line.split_whitespace().map(str::len).sum::<usize>()).unwrap(),
+        letter: 'k',
+        word: None,
+    };
+    let text = format!("fn run() {{\n    {line}\n}}\n");
+    let function = Function {
+        text: &text,
+        flow: FileFlow {
+            signs: [(2, vec![sign])].into(),
+            ..FileFlow::default()
+        },
+    };
+    let card = function.change().member(0);
+    assert_eq!(card[10][1], json!([1, 1, "run(", [[0, 5, "k"]]]));
+}

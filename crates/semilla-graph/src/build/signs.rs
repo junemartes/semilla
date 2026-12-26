@@ -7,9 +7,10 @@ use super::names::Names;
 use super::packages::SourcePath;
 use super::row::{Range, Row, Side};
 use super::text::SourceText;
-use crate::flow::{FileFlow, Spot};
+use crate::flow::{FileFlow, Sign, Spot};
 
-/// What the page shows in place of `size` characters after `at`.
+/// What the page shows in place of `size` characters after `at`. A size that goes past the end
+/// of the row says that the sign has more rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct RowSign<'a> {
     pub(super) at: usize,
@@ -38,6 +39,21 @@ impl RowSign<'_> {
             size: last - first,
             letter,
             more: More::Nothing,
+        }
+    }
+
+    /// The sign of a row with the positions of the page.
+    fn in_units(self, row: &Row, rows: &[Row]) -> Self {
+        let [first, last] = row.code.units([self.at, self.at + self.size]);
+        let units = |(row, range): (usize, Range)| (row, rows[row].code.units(range));
+        RowSign {
+            at: first,
+            size: last - first,
+            more: match self.more {
+                More::Pieces(pieces) => More::Pieces(pieces.into_iter().map(units).collect()),
+                more => more,
+            },
+            ..self
         }
     }
 }
@@ -119,12 +135,22 @@ struct Segment {
     first: usize,
     /// The column of each character that is not white space.
     solid: Vec<usize>,
+    /// The count of the characters of the row.
+    size: usize,
 }
 
 impl Segment {
     fn cell(&self, at: usize) -> Option<Cell> {
         let column = *self.solid.get(at.checked_sub(self.first)?)?;
         Some(Cell { row: self.row, column })
+    }
+
+    /// The characters of a sign from its first character. A sign with its last character on a
+    /// row below goes past the end of this row.
+    fn range(&self, sign: &Sign) -> Option<Range> {
+        let first = self.cell(sign.at as usize)?.column;
+        let end = |size: usize| self.cell(sign.at as usize + size - 1).map_or(self.size + 1, |cell| cell.column + 1);
+        Some([first, if sign.size == 0 { first } else { end(sign.size as usize) }])
     }
 }
 
@@ -159,7 +185,9 @@ impl<'a> Signs<'a, '_> {
         if !self.left_out.has('t') {
             self.hide_types(&mut sheet);
         }
-        sheet.signs
+        let signs = sheet.signs.into_iter().zip(rows);
+        let in_units = |(signs, row): (Vec<RowSign<'a>>, &Row)| signs.into_iter().map(|sign| sign.in_units(row, rows)).collect();
+        signs.map(in_units).collect()
     }
 
     /// The signs of the syntax tree on one row. The row becomes the next segment of its line.
@@ -173,6 +201,7 @@ impl<'a> Signs<'a, '_> {
             row: sheet.signs.len(),
             first: segments.last().map_or(0, |last| last.first + last.solid.len()),
             solid: row.code.text.solid(),
+            size: row.code.size(),
         };
         let start = u32::try_from(segment.first).map(|at| Spot { line, at });
         let patterns = flow.patterns.get(&line).into_iter().flatten();
@@ -180,10 +209,8 @@ impl<'a> Signs<'a, '_> {
         let signs = flow.signs.get(&line).into_iter().flatten().filter(|sign| !self.left_out.has(sign.letter));
         let signs = signs.filter_map(|sign| {
             Some(RowSign {
-                at: segment.cell(sign.at as usize)?.column,
-                size: sign.size as usize,
-                letter: sign.letter,
                 more: sign.word.as_deref().map_or(More::Nothing, More::Word),
+                ..RowSign::on(segment.range(sign)?, sign.letter)
             })
         });
         let signs = splits_pattern.then_some(RowSign::JOIN).into_iter().chain(signs).collect();

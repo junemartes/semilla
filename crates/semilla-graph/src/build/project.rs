@@ -13,7 +13,7 @@ use semilla_core::view::Status;
 
 use super::block::Language;
 use super::packages::{Packages, SourcePath};
-use super::places::Home;
+use super::places::{Home, Spot};
 
 #[derive(Default)]
 pub(super) struct Project<'a> {
@@ -23,8 +23,9 @@ pub(super) struct Project<'a> {
     numbers: HashMap<&'a str, usize>,
     /// The node with the free items of a file.
     pub(super) free: HashMap<usize, usize>,
-    /// The member of a node for the lines that no other member has.
-    others: HashMap<usize, usize>,
+    /// The member for the lines of one file at a node that no other member has. An `impl` block
+    /// can be in a different file than its type.
+    others: HashMap<(usize, &'a str), usize>,
 }
 
 pub(super) struct File<'a> {
@@ -244,33 +245,33 @@ impl<'a> Project<'a> {
     }
 
     /// The member at a place. The first line of a place with no member adds the member.
-    pub(super) fn member_at(&mut self, home: Home, path: &'a str, packages: &Packages<'a>) -> usize {
-        let (node, name) = match home {
+    pub(super) fn member_at(&mut self, spot: Spot<'a>, packages: &Packages<'a>) -> usize {
+        let (node, name) = match spot.home {
             Home::Member(member) => return member,
             Home::Node(node) => (node, "impl lines"),
             Home::File => (
-                self.file_node(path, packages),
-                match Language::of(path) {
+                self.file_node(spot.file, packages),
+                match Language::of(spot.file) {
                     Language::Rust => "file lines",
                     Language::Other => "changes",
                 },
             ),
         };
-        if let Some(&member) = self.others.get(&node) {
+        if let Some(&member) = self.others.get(&(node, spot.file)) {
             return member;
         }
-        let member = self.add_member(node, NewMember::other(path, name), packages);
-        self.others.insert(node, member);
+        let member = self.add_member(node, NewMember::other(spot.file, name), packages);
+        self.others.insert((node, spot.file), member);
         member
     }
 
     /// The member at a place, if the place has one.
-    pub(super) fn known_member(&self, home: Home, path: &str) -> Option<usize> {
-        let node = match home {
+    pub(super) fn known_member(&self, spot: Spot<'a>) -> Option<usize> {
+        let node = match spot.home {
             Home::Member(member) => return Some(member),
             Home::Node(node) => node,
-            Home::File => *self.free.get(self.numbers.get(path)?)?,
+            Home::File => *self.free.get(self.numbers.get(spot.file)?)?,
         };
-        self.others.get(&node).copied()
+        self.others.get(&(node, spot.file)).copied()
     }
 }

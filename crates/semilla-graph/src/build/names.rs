@@ -7,7 +7,7 @@ use super::library::LibraryMembers;
 use super::members::MemberLines;
 use super::packages::SourcePath;
 use super::project::Project;
-use super::row::{Link, Range, Target};
+use super::row::{Link, Range, Side, Target};
 use super::text::SourceText;
 use super::trees::Trees;
 use crate::facts::{Facts, FileNames, Home, Local, Meaning, Name, Place, Symbol};
@@ -358,7 +358,7 @@ impl<'a> Names<'a> {
     /// The links of a line of a member. The text of a function starts at its first token, so
     /// the line of the file gives the positions.
     pub(super) fn links_of_text(&self, trees: &Trees<'a>, path: &str, line: u32, text: &str) -> Vec<(Range, Link)> {
-        let in_file = trees.line(path, line).filter(|in_file| in_file.trim() == text.trim());
+        let in_file = trees.line(Side::New, path, line).filter(|in_file| in_file.trim() == text.trim());
         in_file.map_or_default(|in_file| self.links(path, line, in_file))
     }
 }

@@ -1,15 +1,20 @@
 //! The data of the page of small changes.
 
+mod calls;
 mod change;
+mod hidden;
+mod moves;
+mod order;
 mod signs;
 
-use semilla_core::treejudge::Lines;
+use std::collections::BTreeMap;
+
 use semilla_core::treereview::{ReviewRow, RowKind};
 use semilla_transform::Files;
 use serde_json::json;
 
 use self::change::{CART, Change, LIB};
-use super::cards::Sources;
+use super::cards::{Cards, Record, Sources};
 use super::library::LibraryMembers;
 use super::names::Names;
 use super::packages::Packages;
@@ -79,36 +84,54 @@ fn the_deleted_lines_have_the_order_of_the_file_and_the_notes_are_after_them() {
     assert_eq!(change.member(0)[10], rows);
 }
 
-/// [R155-2]
-#[test]
-fn a_changed_line_with_no_row_is_an_error() {
-    let change = Change::total();
+/// The result of the check after a change of the cards.
+fn check(change: &Change, edit: impl FnOnce(&mut Cards)) -> anyhow::Result<()> {
     let packages = Packages::of(&[&change.old, &change.new]);
-    let review = Review::of(&change.view, 1).unwrap();
-    let (mut project, places) = Project::of(&review, &packages);
+    let moved = BTreeMap::new();
+    let trees = Trees::of(&change.old, &change.new, &change.facts, &moved);
+    let mut review = Review::of(&change.view, 1, &trees)?;
+    let (mut project, places) = Project::of(&review, &packages, &trees);
+    let kept = review.complete(&places, &mut Vec::new());
+    let records = Record::all(&review, &places, &mut project, &packages);
     let library = LibraryMembers::add(&change.facts.library, &mut project, &packages);
     let sources = Sources {
         project: &project,
-        trees: &Trees::of(&change.old, &change.new, &change.facts, &project),
+        trees: &trees,
         names: &Names::of(&change.facts, &change.flows, &project, &library),
+        kept: &kept,
     };
-    let mut cards = sources.cards(&review, &places);
-    sources.check(&review, &places, &cards, &[]).unwrap();
-    cards.get_mut(&TOTAL).unwrap().rows.remove(1);
-    let error = sources.check(&review, &places, &cards, &[]).unwrap_err().to_string();
-    assert_eq!(error, "the page does not show the changed line 5 of the new text of src/lib.rs: total");
+    let mut cards = sources.cards(&records);
+    edit(&mut cards);
+    sources.check(&places, &cards, &[])
 }
 
 /// [R155-2]
 #[test]
-fn a_page_with_a_hidden_line_is_an_error() {
+fn a_changed_line_with_no_row_is_an_error() {
+    let change = Change::total();
+    check(&change, |_| {}).unwrap();
+    let error = check(&change, |cards| {
+        cards.get_mut(&TOTAL).unwrap().rows.remove(1);
+    });
+    assert_eq!(
+        error.unwrap_err().to_string(),
+        "the page does not show the changed line 5 of the new text of src/lib.rs"
+    );
+}
+
+/// [R155-2]
+#[test]
+fn a_line_after_the_end_of_its_file_is_an_error() {
     let mut change = moved();
     // The move goes to the lines 7 and 8, but the new text ends before line 8.
     let text = change.new.text(LIB_PATH).unwrap();
     let (short, _) = text.split_once("\n    two(2);").unwrap();
     change.new = Files::from_texts([(LIB_PATH.to_string(), short.to_string())].into());
     let error = change.source().page().unwrap_err().to_string();
-    assert_eq!(error, "the page does not show the changed line 8 of the new text of src/lib.rs: second");
+    assert_eq!(
+        error,
+        "the page shows the line 8 of the new text of src/lib.rs, but the file ends before it"
+    );
 }
 
 /// [R155-2]
@@ -182,21 +205,6 @@ fn a_name_of_a_field_and_a_variable_has_the_link_of_the_variable() {
 }
 
 #[test]
-fn a_call_that_a_deleted_line_has_is_not_new() {
-    let new_calls = |change: Change| change.with_facts().member(TOTAL)[9].clone();
-    assert_eq!(new_calls(Change::total()), json!([1]));
-    let old = LIB.replacen("    cart.sum()", "    let all = cart.sum();\n    all", 1);
-    let new = LIB.replacen("cart.sum()", "cart.sum() + 1", 1);
-    let intent = "file \"src/lib.rs\" { in fn total { remove { let all = cart.sum(); } rewrite { all } => { cart.sum() + 1 } } }";
-    let change = Change::of(
-        &[(LIB_PATH, &old), ("src/cart.rs", CART)],
-        &[(LIB_PATH, &new), ("src/cart.rs", CART)],
-        intent,
-    );
-    assert_eq!(new_calls(change), json!([]));
-}
-
-#[test]
 fn no_file_of_the_page_names_a_folder_of_the_computer() {
     let change = Change::total().with_facts();
     let page = change.source().page().unwrap();
@@ -232,16 +240,7 @@ fn moved() -> Change {
     let old = "fn first() {\n    one();\n    two(1);\n    end();\n}\n\nfn second() {\n    start();\n}\n";
     let new = "fn first() {\n    end();\n}\n\nfn second() {\n    start();\n    one();\n    two(2);\n}\n";
     let intent = "file \"src/lib.rs\" { move { one(); two(1); } to after { start(); } { replace { two(1) } => { two(2) } } }";
-    let mut change = Change::of(&[(LIB_PATH, old)], &[(LIB_PATH, new)], intent);
-    let block = |old, first, last| Lines {
-        old,
-        file: LIB_PATH.to_string(),
-        first,
-        last,
-    };
-    // The view gives the ranges of a statement with more than one place.
-    change.view.statements[0].lines[0].sites = vec![block(true, 2, 3), block(false, 7, 8)];
-    change
+    Change::of(&[(LIB_PATH, old)], &[(LIB_PATH, new)], intent)
 }
 
 #[test]

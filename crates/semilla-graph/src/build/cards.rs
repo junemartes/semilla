@@ -2,25 +2,27 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use semilla_core::treereview::RowSide;
-use semilla_core::view::Status;
-
 use super::block::{Block, Language};
+use super::compare::KeptLines;
 use super::layout::Laid;
+use super::lines::Lines;
 use super::names::Names;
-use super::places::Places;
+use super::packages::Packages;
+use super::places::{Home, Places, Spot};
 use super::project::Project;
-use super::review::{CodeLine, Line, Review, Statement};
-use super::row::{Class, Code, Paint, Range, Row, Side};
+use super::review::{Change, CodeLine, Line, Review, Statement};
+use super::row::{Class, Code, Paint, Row, Side};
 use super::text::SourceText;
 use super::trees::{MemberText, Trees};
 
 /// A member with a changed line or with the lines around a change.
 pub(super) struct Card {
     pub(super) rows: Vec<Row>,
-    /// The changed lines of the card: the added lines and the deleted lines.
-    changed: [BTreeSet<u32>; 2],
-    /// The counts of the lines that came from an other member, and that went to one.
+    /// The counts of the added lines and of the deleted lines.
+    changed: [usize; 2],
+    /// The lines that came from a different place in no move of the card.
+    pub(super) arrived: BTreeSet<u32>,
+    /// The counts of the lines of the moves to the member and from it.
     pub(super) moved: [usize; 2],
     /// The steps of the intent file that change the member.
     pub(super) steps: BTreeSet<usize>,
@@ -29,8 +31,15 @@ pub(super) struct Card {
 /// The cards by the number of their member.
 pub(super) type Cards = BTreeMap<usize, Card>;
 
-/// A line under a statement, with the step of the statement.
-type Record<'a> = (usize, Line<'a>);
+/// A line under a statement, with its member and the step of the statement.
+pub(super) struct Record<'a> {
+    member: usize,
+    spot: Spot<'a>,
+    /// The place of the statement in the list of the review.
+    statement: usize,
+    step: usize,
+    line: Line<'a>,
+}
 
 /// What the builder of a card reads.
 #[derive(Clone, Copy)]
@@ -38,149 +47,21 @@ pub(super) struct Sources<'a, 'r> {
     pub(super) project: &'r Project<'a>,
     pub(super) trees: &'r Trees<'a>,
     pub(super) names: &'r Names<'a>,
-}
-
-/// The lines of one card, in the order of the statements.
-#[derive(Default)]
-struct Lines<'a> {
-    /// Each line one time: the notes, the deleted lines, and the lines of the new tree.
-    all: Vec<Line<'a>>,
-    /// The place in `all` of each line of the new tree.
-    new: BTreeMap<u32, usize>,
-    old: BTreeSet<u32>,
-    notes: HashSet<String>,
-    /// The deleted lines and the notes before a line of the new tree.
-    before: BTreeMap<u32, Vec<Line<'a>>>,
-    /// The notes after a line of the new tree.
-    after: BTreeMap<u32, Vec<Line<'a>>>,
-    /// The deleted lines and the notes after the last line of the new tree.
-    pending: Vec<Line<'a>>,
-    last: Option<u32>,
-}
-
-/// The notes of the check name a statement by its number. The page has no such numbers.
-trait NoteText {
-    fn note(&self) -> String;
-}
-
-impl NoteText for str {
-    fn note(&self) -> String {
-        let mut parts = self.trim().split(" under [");
-        let first = parts.next().unwrap_or_default().to_string();
-        parts.fold(first, |text, part| {
-            let number = part
-                .split_once(']')
-                .filter(|(number, _)| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()));
-            match number {
-                Some((_, after)) => text + after,
-                None => text + " under [" + part,
-            }
-        })
-    }
-}
-
-impl CodeLine<'_> {
-    /// The changed characters. They count from the first character that is not white space.
-    fn ranges(&self) -> Vec<Range> {
-        let cut = self.text.indent();
-        self.changed
-            .iter()
-            .map(|&(first, last)| [first, last].map(|at| at.saturating_sub(cut)))
-            .collect()
-    }
-}
-
-impl<'a> Lines<'a> {
-    fn add(mut self, line: Line<'a>) -> Self {
-        match line {
-            Line::Code(code) if code.tree() == Side::Old => self.add_old(code),
-            Line::Code(code) => self.add_new(code),
-            Line::Note(text) => self.add_note(text),
-        }
-        self
-    }
-
-    fn add_old(&mut self, code: CodeLine<'a>) {
-        if self.old.insert(code.line) {
-            self.pending.push(Line::Code(code));
-            self.all.push(Line::Code(code));
-        }
-    }
-
-    /// A line can come one time as an added line and one time as a kept line around a different
-    /// change. The added line stays.
-    fn add_new(&mut self, code: CodeLine<'a>) {
-        self.before.entry(code.line).or_default().append(&mut self.pending);
-        self.last = Some(code.line);
-        match self.new.get(&code.line) {
-            None => {
-                self.new.insert(code.line, self.all.len());
-                self.all.push(Line::Code(code));
-            }
-            Some(&at) if code.side == RowSide::New => self.all[at] = Line::Code(code),
-            Some(_) => {}
-        }
-    }
-
-    fn add_note(&mut self, text: &'a str) {
-        if !self.notes.insert(text.note()) {
-            return;
-        }
-        let note = Line::Note(text);
-        self.all.push(note);
-        match self.last {
-            Some(last) if self.pending.is_empty() => self.after.entry(last).or_default().push(note),
-            _ => self.pending.push(note),
-        }
-    }
-
-    fn new_line(&self, line: u32) -> Option<CodeLine<'a>> {
-        match self.all[*self.new.get(&line)?] {
-            Line::Code(code) => Some(code),
-            Line::Note(_) => None,
-        }
-    }
-
-    /// The added lines and the deleted lines.
-    fn changed(&self) -> [BTreeSet<u32>; 2] {
-        let added = self
-            .new
-            .keys()
-            .copied()
-            .filter(|&line| self.new_line(line).is_some_and(|code| code.side == RowSide::New));
-        [added.collect(), self.old.clone()]
-    }
-
-    /// The lines of the new tree that the text of the member does not have.
-    fn outside(&self, text: &MemberText<'a>) -> Vec<(u32, &'a str)> {
-        let known: HashSet<u32> = text.0.iter().map(|&(line, _)| line).collect();
-        let lines = self
-            .new
-            .keys()
-            .filter(|line| !known.contains(line))
-            .filter_map(|&line| self.new_line(line));
-        lines
-            .filter(|code| code.side == RowSide::New)
-            .map(|code| (code.line, code.text))
-            .collect()
-    }
+    pub(super) kept: &'r KeptLines<'a, 'r>,
 }
 
 /// What the rows of one card read.
 struct Writer<'a, 'r> {
     sources: Sources<'a, 'r>,
-    path: &'a str,
+    spot: Spot<'a>,
     language: Language,
-    /// The class of a line that the statements show and do not change. In a new item, such a
-    /// line came from a different place.
-    kept: Class,
 }
 
 impl<'a> Writer<'a, '_> {
     /// The rows with the full text of the member. A deleted line and a note go next to their
     /// line of the new tree.
     fn full(&self, lines: Lines<'a>, mut text: MemberText<'a>) -> Vec<Row> {
-        text.0.extend(lines.outside(&text));
+        text.0.extend(Self::outside(&lines, &text));
         text.0.sort_unstable();
         let texts = text.texts();
         let base = texts
@@ -190,45 +71,49 @@ impl<'a> Writer<'a, '_> {
             .min()
             .unwrap_or(0);
         let laid = Block::lay(&texts, self.language);
-        let end = text.0.last().map_or(0, |&(line, _)| line);
-        let own: Vec<Option<CodeLine<'a>>> = text.0.iter().map(|&(line, _)| lines.new_line(line)).collect();
-        let Lines {
-            mut before,
-            mut after,
-            pending,
-            ..
-        } = lines;
-        let source = text.0.iter().zip(laid).zip(own);
-        let rows = source.flat_map(|((&(line, source), laid), own)| {
-            let mut above = before.remove(&line).unwrap_or_default();
-            above.sort_by_key(|line| line.code().map_or((true, 0), |code| (false, code.line)));
-            let below = after.remove(&line).unwrap_or_default();
-            let [above, below] = [above, below].map(|lines| self.all_removed(&lines, line, base));
-            [above, self.kept(line, source, laid, own), below].into_iter().flatten()
-        });
-        let mut rows: Vec<Row> = rows.collect();
-        let left: Vec<Line<'a>> = before.into_values().chain(after.into_values()).flatten().chain(pending).collect();
-        rows.extend(self.all_removed(&left, end, base));
-        rows
+        let source = text.0.iter().zip(laid);
+        let kept = source.map(|(&(line, source), laid)| self.kept(line, source, laid, lines.new_line(line)));
+        let kept: Vec<Vec<Row>> = kept.collect();
+        let numbers: Vec<u32> = text.0.iter().map(|&(line, _)| line).collect();
+        // The rows after the last line are at the last line.
+        let places = numbers.iter().chain(numbers.last()).copied().chain([0]);
+        let groups = lines.groups(self.spot, &numbers, self.sources.kept).into_iter();
+        let rows = groups
+            .zip(places)
+            .zip(kept.into_iter().chain([Vec::new()]))
+            .flat_map(|((group, place), kept)| {
+                let deleted = group.deleted.iter().flat_map(|code| self.deleted_alone(code, place, base));
+                let [above, below] = [group.above, group.below].map(|notes| notes.into_iter().map(|note| Row::note(note, place)).collect::<Vec<_>>());
+                deleted.chain(above).chain(kept).chain(below).collect::<Vec<_>>()
+            });
+        rows.collect()
     }
 
-    fn all_removed(&self, lines: &[Line<'a>], place: u32, base: usize) -> Vec<Row> {
-        lines.iter().flat_map(|line| self.removed(line, place, base)).collect()
+    /// The new lines that the text of the member does not have.
+    fn outside(lines: &Lines<'a>, text: &MemberText<'a>) -> Vec<(u32, &'a str)> {
+        let known: HashSet<u32> = text.0.iter().map(|&(line, _)| line).collect();
+        let changed = lines.new_lines().filter(|code| code.change != Change::Kept);
+        changed
+            .filter(|code| !known.contains(&code.line))
+            .map(|code| (code.line, code.text))
+            .collect()
     }
 
     /// The rows of one line of the new tree. `shown` is the line under a statement.
-    fn kept(&self, line: u32, text: &'a str, laid: Vec<Laid>, shown: Option<CodeLine<'a>>) -> Vec<Row> {
-        let class = match shown.map(|shown| shown.side) {
-            None => Class::Plain,
-            Some(RowSide::New) => Class::Added,
-            Some(_) => self.kept,
+    fn kept(&self, line: u32, text: &'a str, laid: Vec<Laid>, shown: Option<&CodeLine<'a>>) -> Vec<Row> {
+        let class = match shown.map(|shown| shown.change) {
+            Some(Change::Added) => Class::Added,
+            Some(Change::Arrived) => Class::Moved,
+            _ => Class::Plain,
         };
         let text = text.trim();
-        let changed = shown.filter(|shown| shown.text.trim() == text).map_or_default(|shown| shown.ranges());
-        let links = self.sources.names.links_of_text(self.sources.trees, self.path, line, text);
+        let changed = shown
+            .filter(|shown| shown.text.trim() == text)
+            .map_or(&[][..], |shown| shown.marks.parts());
+        let links = self.sources.names.links_of_text(self.sources.trees, self.spot.file, line, text);
         let paint = Paint {
             text,
-            changed: &changed,
+            changed,
             links: &links,
         };
         let row = |code| Row {
@@ -240,12 +125,8 @@ impl<'a> Writer<'a, '_> {
         paint.rows(laid).into_iter().map(row).collect()
     }
 
-    /// The rows of a deleted line or of a note, next to a line of the new tree.
-    fn removed(&self, line: &Line<'a>, place: u32, base: usize) -> Vec<Row> {
-        let code = match line {
-            Line::Note(text) => return vec![Row::note(text.note(), place)],
-            Line::Code(code) => code,
-        };
+    /// The rows of a deleted line next to a line of the new tree.
+    fn deleted_alone(&self, code: &CodeLine<'a>, place: u32, base: usize) -> Vec<Row> {
         let laid = Block::lay(&[code.text.trim()], self.language).into_iter().flatten().collect();
         let level = match self.language {
             Language::Rust => code.text.indent().saturating_sub(base) / Block::LEVEL,
@@ -257,7 +138,7 @@ impl<'a> Writer<'a, '_> {
     fn deleted(code: &CodeLine<'a>, laid: Vec<Laid>, place: u32, level: usize) -> Vec<Row> {
         let paint = Paint {
             text: code.text.trim(),
-            changed: &code.ranges(),
+            changed: code.marks.parts(),
             links: &[],
         };
         let row = |mut text: Code| {
@@ -273,111 +154,132 @@ impl<'a> Writer<'a, '_> {
     }
 
     /// The rows of a member with no text: only the lines under the statements.
-    fn changed_lines(&self, lines: &Lines<'a>) -> Vec<Row> {
-        let blocks = lines.all.chunk_by(|a, b| a.code().is_some() && b.code().is_some());
+    fn changed_lines(&self, lines: Lines<'a>) -> Vec<Row> {
+        let new: Vec<CodeLine<'a>> = lines.new_lines().cloned().collect();
+        let numbers: Vec<u32> = new.iter().map(|code| code.line).collect();
+        let groups = lines.groups(self.spot, &numbers, self.sources.kept).into_iter();
+        let source = groups.zip(new.into_iter().map(Some).chain([None])).flat_map(|(group, code)| {
+            let [above, below] = [group.above, group.below].map(|notes| notes.into_iter().map(|note| Line::Note(note.into())));
+            let deleted = group.deleted.into_iter().map(Line::Code);
+            deleted.chain(above).chain(code.map(Line::Code)).chain(below).collect::<Vec<_>>()
+        });
+        let source: Vec<Line<'a>> = source.collect();
+        let blocks = source.chunk_by(|a, b| a.code().is_some() && b.code().is_some());
         blocks.flat_map(|block| self.block(block)).collect()
     }
 
     fn block(&self, block: &[Line<'a>]) -> Vec<Row> {
         if let [Line::Note(text)] = block {
-            return vec![Row::note(text.note(), 0)];
+            return vec![Row::note(text.to_string(), 0)];
         }
-        let code: Vec<CodeLine<'a>> = block.iter().filter_map(Line::code).collect();
+        let code: Vec<&CodeLine<'a>> = block.iter().filter_map(Line::code).collect();
         let texts: Vec<&str> = code.iter().map(|code| code.text).collect();
         let laid = Block::lay(&texts, self.language);
-        let rows = code.iter().zip(laid).flat_map(|(code, laid)| match code.tree() {
+        let rows = code.iter().zip(laid).flat_map(|(code, laid)| match code.side() {
             Side::Old => Self::deleted(code, laid, 0, 0),
-            Side::New => self.kept(code.line, code.text, laid, Some(*code)),
+            Side::New => self.kept(code.line, code.text, laid, Some(code)),
         });
         rows.collect()
     }
 }
 
-impl<'a> Line<'a> {
-    fn code(&self) -> Option<CodeLine<'a>> {
-        match self {
-            Line::Code(code) => Some(*code),
-            Line::Note(_) => None,
-        }
+impl<'a> Record<'a> {
+    /// The lines of the statements with their members. A member that the project does not have
+    /// goes to it.
+    pub(super) fn all(review: &Review<'a>, places: &Places<'a, '_>, project: &mut Project<'a>, packages: &Packages<'a>) -> Vec<Self> {
+        let records = review.statements.iter().enumerate().flat_map(|(number, statement)| {
+            let lines = Self::spots(statement, places).into_iter().zip(&statement.lines);
+            lines.filter_map(move |(spot, line)| Some((spot?, number, statement.step, line)))
+        });
+        let records = records.map(|(spot, statement, step, line)| Record {
+            member: project.member_at(spot, packages),
+            spot,
+            statement,
+            step,
+            line: line.clone(),
+        });
+        records.collect()
+    }
+
+    /// The place of each line. A note goes with the line of code before it, and a note at the
+    /// start goes with the first line of code. A statement with no code has its own place.
+    fn spots(statement: &Statement<'a>, places: &Places<'a, '_>) -> Vec<Option<Spot<'a>>> {
+        let spots = || statement.lines.iter().map(|line| line.code().map(|code| places.of_code(code)));
+        let place = || statement.place().map(|(side, file, line)| places.of_line(side, file, line));
+        let first = spots().flatten().next().or_else(place);
+        let spots = spots().scan(first, |last, spot| {
+            *last = spot.or(*last);
+            Some(*last)
+        });
+        spots.collect()
     }
 }
 
 impl<'a> Sources<'a, '_> {
     /// A card for each member with a line under a statement.
-    pub(super) fn cards(self, review: &Review<'a>, places: &Places<'a>) -> Cards {
-        let mut records: BTreeMap<usize, Vec<Record<'a>>> = BTreeMap::new();
-        let lines = review.statements.iter().flat_map(|statement| self.placed(statement, places));
-        for (member, record) in lines {
-            records.entry(member).or_default().push(record);
+    pub(super) fn cards(self, records: &[Record<'a>]) -> Cards {
+        let mut members: BTreeMap<usize, Vec<&Record<'a>>> = BTreeMap::new();
+        for record in records {
+            members.entry(record.member).or_default().push(record);
         }
-        let cards = records.into_iter().map(|(member, records)| (member, self.card(member, &records)));
+        let cards = members
+            .into_iter()
+            .map(|(member, records)| (member, self.card(member, records[0].spot, &records)));
         cards.collect()
-    }
-
-    /// The lines of a statement with their members. A note goes with the line of code before it,
-    /// and a note at the start goes with the first line of code.
-    fn placed(self, statement: &Statement<'a>, places: &Places<'a>) -> Vec<(usize, Record<'a>)> {
-        let members = statement.lines.iter().map(|line| {
-            let code = line.code()?;
-            self.project.known_member(places.of_code(&code), code.file)
-        });
-        let members: Vec<Option<usize>> = members.collect();
-        let first = members.iter().flatten().next().copied();
-        let lines = statement.lines.iter().zip(members).scan(first, |last, (line, member)| {
-            *last = member.or(*last);
-            Some(last.map(|member| (member, (statement.step, *line))))
-        });
-        lines.flatten().collect()
     }
 
     /// The rows of a member with no change. A member with no text has none.
     pub(super) fn plain_rows(self, member: usize) -> Vec<Row> {
-        let path = self.project.path(member);
+        let file = self.project.path(member);
         let writer = Writer {
             sources: self,
-            path,
-            language: Language::of(path),
-            kept: Class::Plain,
+            spot: Spot {
+                home: Home::Member(member),
+                file,
+            },
+            language: Language::of(file),
         };
         let text = self.trees.member(self.project, member);
         text.map_or_default(|text| writer.full(Lines::default(), text))
     }
 
-    fn card(self, member: usize, records: &[Record<'a>]) -> Card {
-        let path = self.project.path(member);
-        let text = self.trees.member(self.project, member);
-        let is_new = text.is_some() && self.project.members[member].status == Status::Added;
+    fn card(self, member: usize, spot: Spot<'a>, records: &[&Record<'a>]) -> Card {
         let writer = Writer {
             sources: self,
-            path,
-            language: Language::of(path),
-            kept: if is_new { Class::Moved } else { Class::Plain },
+            spot,
+            language: Language::of(spot.file),
         };
-        let lines = records.iter().map(|(_, line)| *line).fold(Lines::default(), Lines::add);
-        let is_change = |(_, line): &&Record<'a>| line.code().is_some_and(|code| code.side != RowSide::Both);
-        let changes: BTreeSet<usize> = records.iter().filter(is_change).map(|(step, _)| *step).collect();
-        let all = || records.iter().map(|(step, _)| *step).collect();
+        let statements = records.chunk_by(|a, b| a.statement == b.statement);
+        let lines = statements.fold(Lines::default(), |lines, records| {
+            records.iter().map(|record| &record.line).fold(lines, Lines::add).end_statement()
+        });
+        let is_change = |record: &&&Record<'a>| record.line.code().is_some_and(|code| code.change != Change::Kept);
+        let changes: BTreeSet<usize> = records.iter().filter(is_change).map(|record| record.step).collect();
+        let all = || records.iter().map(|record| record.step).collect();
         Card {
-            changed: lines.changed(),
+            changed: [Change::Added, Change::Removed].map(|change| lines.with(change).len()),
+            arrived: lines.with(Change::Arrived),
             moved: [0, 0],
             steps: if changes.is_empty() { all() } else { changes },
-            rows: match text {
+            rows: match self.trees.member(self.project, member) {
                 Some(text) => writer.full(lines, text),
-                None => writer.changed_lines(&lines),
+                None => writer.changed_lines(lines),
             },
         }
     }
 }
 
 impl Card {
-    /// The count of the changed lines.
+    /// The weight of the change on the map: the count of the changed lines and of the moved
+    /// lines. A card with only a note counts as one line.
     pub(super) fn size(&self) -> usize {
-        self.changed.iter().map(BTreeSet::len).sum()
+        let lines: usize = self.counts().iter().sum();
+        lines.max(usize::from(self.rows.iter().any(|row| row.class == Class::Note)))
     }
 
     /// The added lines, the deleted lines, and the moved lines to the member and from it.
     pub(super) fn counts(&self) -> [usize; 4] {
-        let [added, deleted] = [0, 1].map(|side| self.changed[side].len());
-        [added, deleted, self.moved[0], self.moved[1]]
+        let [added, deleted] = self.changed;
+        [added, deleted, self.moved[0] + self.arrived.len(), self.moved[1]]
     }
 }

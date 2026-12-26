@@ -209,6 +209,19 @@ impl Change {
         self.json("index.json")["members"][number].clone()
     }
 
+    /// The name, the path, and the rows of each card.
+    pub(super) fn cards(&self) -> Vec<(String, String, Value)> {
+        let index = self.json("index.json");
+        let text = |value: &Value| value.as_str().unwrap().to_string();
+        let members = index["members"].as_array().unwrap().iter().filter(|member| !member[10].is_null());
+        members
+            .map(|member| {
+                let file = usize::try_from(member[3].as_u64().unwrap()).unwrap();
+                (text(&member[2]), text(&index["files"][file]["p"]), member[10].clone())
+            })
+            .collect()
+    }
+
     /// The name, the file, and the line of each member, in the order of the numbers.
     pub(super) fn members(&self) -> Vec<(String, u64, u64)> {
         let index = self.json("index.json");

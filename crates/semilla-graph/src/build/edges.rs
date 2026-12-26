@@ -1,12 +1,12 @@
 //! The uses between the members: the calls, the other names, and the names of files.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::cards::{Card, Cards};
 use super::names::Names;
 use super::packages::SourcePath;
 use super::project::{MemberKind, NodeKind, Project};
-use super::row::{Class, Side, Target};
+use super::row::{Class, Row, Side, Target};
 use super::text::{Joins, SourceText, WordChar};
 use super::trees::Trees;
 use crate::facts::Meaning;
@@ -17,7 +17,7 @@ pub(super) struct Uses {
     pub(super) calls: Vec<usize>,
     /// The uses that are not a call.
     pub(super) others: Vec<usize>,
-    /// The calls that only added lines have.
+    /// The calls that only the changed parts of the lines have.
     pub(super) new: Vec<usize>,
 }
 
@@ -51,9 +51,12 @@ impl Edges {
             Uses::add(&mut edges.members[user].others, used);
         }
         for (&member, card) in cards {
+            let in_part = card.lines_in_part();
             let uses = &mut edges.members[member];
             let calls = uses.calls.iter().copied();
-            uses.new = calls.filter(|&call| card.has_new_call(call, &project.members[call].name)).collect();
+            uses.new = calls
+                .filter(|&call| card.has_new_call(call, &project.members[call].name, &in_part))
+                .collect();
         }
         edges
     }
@@ -73,17 +76,27 @@ impl Edges {
 }
 
 impl Card {
-    /// True when only added lines have a call. A call in the text of a deleted line is not new.
-    fn has_new_call(&self, member: usize, name: &str) -> bool {
+    /// The lines of the new tree with a changed part and an unchanged part.
+    fn lines_in_part(&self) -> HashSet<u32> {
+        let added = self.rows.iter().filter(|row| row.class == Class::Added);
+        added
+            .filter(|row| row.code.solid_marks().any(|changed| changed))
+            .map(|row| row.line)
+            .collect()
+    }
+
+    /// True when only the changed parts of the added lines have a call. A call in the text of a
+    /// deleted line is not new. `in_part` has the lines with an unchanged part.
+    fn has_new_call(&self, member: usize, name: &str, in_part: &HashSet<u32>) -> bool {
         let target = Target::Item { member, library: false };
-        let calls = self
-            .rows
-            .iter()
-            .filter(|row| row.code.links().any(|link| link.target == target && !link.definition));
-        let mut classes = calls.map(|row| row.class).peekable();
-        let is_added = classes.peek().is_some() && classes.all(|class| class == Class::Added);
+        let is_new = |row: &Row, changed: bool| row.class == Class::Added && (changed || !in_part.contains(&row.line));
+        let mut calls = self.rows.iter().flat_map(|row| {
+            let calls = row.code.links().filter(|(link, _)| link.target == target && !link.definition);
+            calls.map(|(_, changed)| is_new(row, changed))
+        });
         let name = name.rsplit(" > ").next().unwrap_or_default();
-        is_added
+        calls.next().is_some_and(|is_new| is_new)
+            && calls.all(|is_new| is_new)
             && !self
                 .rows
                 .iter()

@@ -154,8 +154,9 @@ impl Code {
         Code { indent, text, pieces }
     }
 
-    pub(super) fn links(&self) -> impl Iterator<Item = Link> {
-        self.pieces.iter().filter_map(|piece| piece.mark.link)
+    /// Each link, and true for a link in a changed part.
+    pub(super) fn links(&self) -> impl Iterator<Item = (Link, bool)> {
+        self.pieces.iter().filter_map(|piece| Some((piece.mark.link?, piece.mark.changed)))
     }
 
     /// True when a character from the first position to the character before the last position
@@ -171,6 +172,24 @@ impl Code {
 
     pub(super) fn size(&self) -> usize {
         self.pieces.iter().map(|piece| piece.size).sum()
+    }
+
+    /// The positions of some characters as a browser counts them: in units of UTF-16. A position
+    /// after the end of the row stays after it.
+    pub(super) fn units(&self, range: Range) -> Range {
+        if self.text.is_ascii() {
+            return range;
+        }
+        range.map(|position| {
+            let wide = self.text.chars().take(position).filter(|ch| ch.len_utf16() > 1).count();
+            position + wide
+        })
+    }
+
+    /// For each character that is not white space: true for a changed character.
+    pub(super) fn solid_marks(&self) -> impl Iterator<Item = bool> {
+        let marks = self.pieces.iter().flat_map(|piece| std::iter::repeat_n(piece.mark.changed, piece.size));
+        self.text.chars().zip(marks).filter(|(ch, _)| !ch.is_whitespace()).map(|(_, mark)| mark)
     }
 
     /// The text with the signs of the page. `tag` is the element of a changed part.

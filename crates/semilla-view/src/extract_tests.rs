@@ -228,3 +228,20 @@ fn repeated_places_keep_both_ranges_even_when_their_code_is_folded() {
         assert_eq!(ranges, [(true, 2), (false, 2), (true, 5), (false, 5)]);
     }
 }
+
+#[test]
+fn a_move_with_one_place_keeps_its_two_ranges() {
+    let old = files("fn first() {\n    one();\n    end();\n}\nfn second() {\n    start();\n}\n");
+    let new = files("fn first() {\n    end();\n}\nfn second() {\n    start();\n    one();\n}\n");
+    let text = "move { one(); } to after { start(); }\n";
+    let verdict = semilla_transform::Mapping { old: &old, new: &new, text }.check();
+    assert!(verdict.accepted(), "{}", verdict.result_line());
+    let review = folds(&StoredReview { verdict: &verdict });
+    let rows = &review.removed.statements[0].lines;
+    let ranges: Vec<_> = rows
+        .iter()
+        .flat_map(|row| &row.sites)
+        .map(|site| (site.old, site.first, site.last))
+        .collect();
+    assert_eq!(ranges, [(true, 2, 2), (false, 6, 6)]);
+}

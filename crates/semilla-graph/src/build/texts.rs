@@ -86,7 +86,7 @@ impl<'a> Sources<'a, '_> {
         let rows = rows.iter().chain(ends.flat_map(|end| &end.rows));
         let variables: BTreeSet<u32> = rows
             .flat_map(|row| row.code.links())
-            .filter_map(|link| match link.target {
+            .filter_map(|(link, _)| match link.target {
                 Target::Variable(number) => Some(number),
                 _ => None,
             })
@@ -164,7 +164,7 @@ impl<'a> Sources<'a, '_> {
 
     /// The names of a line that are not a function, with their members.
     fn types_on(self, path: &str, line: u32) -> impl Iterator<Item = (&'a str, usize)> {
-        let text = self.trees.line(path, line);
+        let text = self.trees.line(Side::New, path, line);
         self.names.uses.at(path, line).iter().filter_map(move |name| {
             let Meaning::Item(symbol) = name.meaning else { return None };
             let member = self.names.member(symbol)?;

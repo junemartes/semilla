@@ -11,7 +11,8 @@ use std::ops::Range;
 /// One part of the way from the old sequence to the new sequence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Step {
-    Equal(Range<usize>),
+    /// The places of the equal elements in the old sequence and in the new sequence.
+    Equal(Range<usize>, Range<usize>),
     /// The removed elements of the old sequence and the added elements of the new sequence.
     Change(Range<usize>, Range<usize>),
 }
@@ -59,7 +60,7 @@ impl<'a, T: Eq + Hash> Sequences<'a, T> {
             .chain([end])
             .flat_map(|block| {
                 let change = Step::Change(at.old..block.old, at.new..block.new);
-                let equal = Step::Equal(block.new..block.new + block.size);
+                let equal = Step::Equal(block.old..block.old + block.size, block.new..block.new + block.size);
                 at.old = block.old + block.size;
                 at.new = block.new + block.size;
                 [change, equal]
@@ -142,11 +143,33 @@ impl Block {
 }
 
 impl Step {
+    /// The way between two texts whose starts and ends belong together, such as two versions of
+    /// one item: the equal elements at the start and at the end are partners.
+    pub(super) fn between<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<Step> {
+        let start = old.iter().zip(new).take_while(|(old, new)| old == new).count();
+        let (old_rest, new_rest) = (&old[start..], &new[start..]);
+        let end = old_rest
+            .iter()
+            .rev()
+            .zip(new_rest.iter().rev())
+            .take_while(|(old, new)| old == new)
+            .count();
+        let [old_end, new_end] = [old.len() - end, new.len() - end];
+        let middle = Sequences::new(&old[start..old_end], &new[start..new_end]).steps();
+        let moved = |range: Range<usize>| range.start + start..range.end + start;
+        let middle = middle.into_iter().map(|step| match step {
+            Step::Equal(old, new) => Step::Equal(moved(old), moved(new)),
+            Step::Change(old, new) => Step::Change(moved(old), moved(new)),
+        });
+        let ends = [Step::Equal(0..start, 0..start), Step::Equal(old_end..old.len(), new_end..new.len())];
+        let [first, last] = ends;
+        let steps = [first].into_iter().chain(middle).chain([last]);
+        steps.filter(|step| !step.is_empty()).collect()
+    }
+
     fn is_empty(&self) -> bool {
-        match self {
-            Step::Equal(new) => new.is_empty(),
-            Step::Change(old, new) => old.is_empty() && new.is_empty(),
-        }
+        let (Step::Equal(old, new) | Step::Change(old, new)) = self;
+        old.is_empty() && new.is_empty()
     }
 }
 
@@ -163,18 +186,28 @@ mod tests {
     fn the_longest_block_wins_over_an_earlier_short_block() {
         assert_eq!(
             steps("abxcde", "cdeab"),
-            [Step::Change(0..3, 0..0), Step::Equal(0..3), Step::Change(6..6, 3..5)]
+            [Step::Change(0..3, 0..0), Step::Equal(3..6, 0..3), Step::Change(6..6, 3..5)]
         );
     }
 
     #[test]
     fn the_first_of_two_blocks_with_one_length_wins() {
-        assert_eq!(steps("a", "aba"), [Step::Equal(0..1), Step::Change(1..1, 1..3)]);
+        assert_eq!(steps("a", "aba"), [Step::Equal(0..1, 0..1), Step::Change(1..1, 1..3)]);
+    }
+
+    #[test]
+    fn the_ends_of_two_versions_of_one_text_are_partners() {
+        let text = |text: &str| text.chars().collect::<Vec<char>>();
+        assert_eq!(
+            Step::between(&text("a}"), &text("ab}}")),
+            [Step::Equal(0..1, 0..1), Step::Change(1..1, 1..3), Step::Equal(1..2, 3..4)]
+        );
+        assert_eq!(Step::between(&text("aa"), &text("aa")), [Step::Equal(0..2, 0..2)]);
     }
 
     #[test]
     fn two_blocks_with_nothing_between_them_are_one_step() {
-        assert_eq!(steps("aab", "aab"), [Step::Equal(0..3)]);
+        assert_eq!(steps("aab", "aab"), [Step::Equal(0..3, 0..3)]);
         assert_eq!(steps("", ""), []);
     }
 }
