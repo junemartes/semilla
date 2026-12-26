@@ -17977,7 +17977,7 @@ change on a phone. The view has less text than the source and shows the control 
 
 1. [R155-1] The crate `semilla-graph` makes the page data from the checked diff
    (`semilla_view::IntentView`), the texts of the two trees, and the facts of rust-analyzer. It
-   has no effect on the check and reads no file.
+   has no effect on the check. Only the module `facts` reads files and starts a program.
 2. [R155-2] The view shows each changed line of the diff. A hidden part of the flow view that
    has a change shows. The Code view and the File view show the exact text.
 3. [R155-3] The syntax tree gives the boxes and the signs. rust-analyzer gives the names, the
@@ -17994,13 +17994,24 @@ change on a phone. The view has less text than the source and shows the control 
 ### 155.2 The facts
 
 1. [R155-5] Semilla starts the program `rust-analyzer` as a child process and speaks its
-   protocol. The setting `SEMILLA_RUST_ANALYZER` names the program. Without it, Semilla uses
-   the component of the tool chain of the project, then the program of the search path.
+   protocol. Semilla finds the program in this order:
+   - the program that the setting `SEMILLA_RUST_ANALYZER` names;
+   - the component of the tool chain of the check build: the program in the `bin` folder of the
+     tool chain, not the proxy of rustup;
+   - the program of the search path, if it answers `--version`.
+
+   With no program, the facts are a clear error, and the page shows the view with no facts. The
+   child gets the tool chain of the check build, so `cargo`, `rustc`, and the library source
+   agree with the program. A child that ends gives an error at once.
 2. [R155-6] rust-analyzer loads the project, so it runs `cargo metadata`, the build scripts, and
-   the macros of the project. It runs in the sandbox of a check build. On a machine with no full
-   sandbox, it runs with no build script and no procedural macro, and the page says so.
-3. [R155-7] The facts depend only on the two trees, the version of rust-analyzer, and the
-   version of the format. Semilla stores them by these values and reads them again.
+   the macros of the project. It runs in the sandbox of a check build, on a copy of the trees, with
+   no network. With `--no-build-code`, and on a machine with no full sandbox, it runs with no
+   build script and no procedural macro. The copy has no settings file of rust-analyzer, because
+   such a file can name a program. No process of rust-analyzer stays after Semilla.
+3. [R155-7] The facts depend only on the two trees, the version of rust-analyzer, the version of
+   the format, and whether the code of the project runs. Semilla stores them by these values and
+   reads them again. The facts have one text for the reviewer when a part of the project did not
+   load or no code of the project ran. The page shows this text.
 4. [R155-8] The page opens before the facts are ready. It shows the view with no facts, and it
    loads the full data when the facts come.
 

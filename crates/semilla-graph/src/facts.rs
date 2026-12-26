@@ -2,10 +2,38 @@
 //!
 //! A path of the project is relative to its root. A path of a library is absolute. A line
 //! counts from 1. A column is a count of bytes from the start of the line.
+//!
+//! [`FactSource::collect`] makes the facts. It starts two processes of rust-analyzer in the
+//! sandbox of a check build. One writes the index of the new tree, in the SCIP format: the names
+//! with their symbols. The other is a server that has the two trees. It answers the questions
+//! that the index does not answer: the types of values, and the definitions in the libraries.
+
+mod collect;
+mod hover;
+mod items;
+mod key;
+mod library;
+mod locals;
+mod outside;
+mod program;
+mod scip;
+mod server;
+mod sources;
+mod text;
+mod trees;
+mod values;
+mod wire;
+
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+
+pub use collect::FactSource;
+pub use key::FactKey;
+pub use program::Program;
 
 /// All facts of one pair of trees. The default value has no fact.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +48,10 @@ pub struct Facts {
     pub new_values: BTreeMap<String, Vec<ValueType>>,
     /// The types of the values in each file of the old tree that has a removed line.
     pub old_values: BTreeMap<String, Vec<ValueType>>,
+    /// What the facts do not have and why, as one text for the reviewer. `None`: rust-analyzer
+    /// loaded the full project.
+    #[serde(default)]
+    pub limit: Option<String>,
 }
 
 /// An item, a field, a variant, a module, or a macro.
@@ -141,4 +173,7 @@ pub struct ValueType {
     pub text: String,
     /// The type that the compiler changes the value to at this place.
     pub coerced: Option<String>,
+    /// The type of the items when the value is an iterator.
+    #[serde(default)]
+    pub item: Option<String>,
 }

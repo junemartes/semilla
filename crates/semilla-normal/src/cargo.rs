@@ -368,7 +368,8 @@ pub fn build_environment(command: &mut Command, root: &Path, scratch: Option<&Pa
 /// The paths that each build command can read (batch 5v, part C): the build folder, the
 /// toolchain folder, the registry and the git folders of the cargo home, and each cargo
 /// configuration file outside the tree. The sandbox adds the system folders.
-fn read_list(workspace: &Path, root: &Path) -> Vec<PathBuf> {
+#[must_use]
+pub fn read_list(workspace: &Path, root: &Path) -> Vec<PathBuf> {
     let mut list = vec![workspace.to_path_buf(), root.to_path_buf()];
     if let Some(home) = cargo_home() {
         list.extend([home.join("registry"), home.join("git")]);

@@ -1,0 +1,322 @@
+//! The program rust-analyzer: where it is, and how it starts.
+
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow, bail};
+use semilla_normal::cargo::{build_environment, cargo_home, read_list, toolchain, toolchain_root};
+use semilla_normal::sandbox::{self, OpenCommand, Sandbox};
+use serde_json::{Value, json};
+
+use super::text::cores;
+use super::trees::Tree;
+
+/// The name of the program.
+const NAME: &str = "rust-analyzer";
+
+/// The setting that names the program.
+const SETTING: &str = "SEMILLA_RUST_ANALYZER";
+
+/// The time limit for the version text.
+const VERSION_LIMIT: Duration = Duration::from_secs(30);
+
+/// The count of the syntax trees that rust-analyzer keeps. The questions go from file to file, so
+/// a small count makes rust-analyzer parse each file many times.
+const KEPT_TREES: u32 = 4096;
+
+/// The profile of the build scripts and the macros. The build only makes them run, and a build
+/// with no optimization ends first.
+const PROFILE: &str = r#"[profile.dev]
+opt-level = 0
+debug = false
+incremental = false
+[profile.dev.package."*"]
+opt-level = 0
+debug = false
+[profile.dev.build-override]
+opt-level = 0
+debug = false
+"#;
+
+/// rust-analyzer and the tool chain that it uses.
+#[derive(Clone, Debug)]
+pub struct Program {
+    pub(super) path: PathBuf,
+    /// The folder of the tool chain of the check build. It gives `cargo`, `rustc`, the library
+    /// source, and the server of the procedural macros.
+    pub(super) toolchain: PathBuf,
+    /// The version text of the program.
+    pub(super) version: String,
+}
+
+impl Program {
+    /// Finds the program, in this order: the program that `SEMILLA_RUST_ANALYZER` names, the
+    /// component of the tool chain of the check build, and the first program of the search path
+    /// that gives its version.
+    ///
+    /// # Errors
+    /// Returns an error when there is no tool chain, or no program that gives its version.
+    pub fn find() -> Result<Program> {
+        let named = std::env::var_os(SETTING).filter(|path| !path.is_empty());
+        let folders = std::env::var_os("PATH").unwrap_or_default();
+        Program::search(named.as_deref(), &toolchain_root()?, &folders)
+    }
+
+    /// Finds the program with these inputs. A proxy of rustup is in the search path also when no
+    /// tool chain has the component. It then gives no version, so it is not the program.
+    pub(super) fn search(named: Option<&OsStr>, toolchain: &Path, folders: &OsStr) -> Result<Program> {
+        if let Some(path) = named {
+            let program = std::path::absolute(path).map_err(anyhow::Error::from);
+            let program = program.and_then(|path| Program::at(&path, toolchain));
+            return program.with_context(|| format!("{SETTING} names the program {}", path.display()));
+        }
+        let component = toolchain.join("bin").join(NAME);
+        if component.is_file() {
+            return Program::at(&component, toolchain);
+        }
+        std::env::split_paths(folders)
+            .map(|folder| folder.join(NAME))
+            .filter(|path| path.is_file())
+            .find_map(|path| Program::at(&path, toolchain).ok())
+            .with_context(Program::missing)
+    }
+
+    fn missing() -> String {
+        format!(
+            "cannot find {NAME}. Run `rustup component add {NAME} --toolchain {}`, or set {SETTING}",
+            toolchain()
+        )
+    }
+
+    /// The program at `path`, with the version that it gives.
+    fn at(path: &Path, toolchain: &Path) -> Result<Program> {
+        let sandbox = Sandbox {
+            read: vec![path.to_path_buf(), toolchain.to_path_buf()],
+            ..Sandbox::default()
+        };
+        let mut command = sandbox.open(path).map_err(|cause| anyhow!("cannot start the sandbox: {cause}"))?;
+        build_environment(&mut command, toolchain, None);
+        command.arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        let mut child = command.start().with_context(|| format!("cannot start {}", path.display()))?;
+        let output = child.output();
+        let Some(status) = child.wait(VERSION_LIMIT)? else {
+            bail!("{} gives no version in {} seconds", path.display(), VERSION_LIMIT.as_secs());
+        };
+        let version = output.map(std::io::read_to_string).transpose()?.unwrap_or_default();
+        if !status.success() || version.trim().is_empty() {
+            bail!("{} gives no version ({status})", path.display());
+        }
+        Ok(Program {
+            path: path.to_path_buf(),
+            toolchain: toolchain.to_path_buf(),
+            version: version.trim().to_string(),
+        })
+    }
+}
+
+/// The folder of one run, with a copy of each tree. The end of the value removes the copies. The
+/// target folder stays: the next run finds the built macros.
+#[derive(Debug)]
+pub(super) struct Workplace {
+    /// The copy of the old tree, and the copy of the new tree.
+    pub(super) old: PathBuf,
+    pub(super) new: PathBuf,
+    /// The folder of the build scripts and the macros.
+    target: PathBuf,
+    /// The home folder and the temporary folder of the programs.
+    temporary: PathBuf,
+    /// The folder of the index.
+    pub(super) output: PathBuf,
+    /// The folder of the settings and of the error texts. The sandbox lets no program write here,
+    /// so no program can put a link in the place of a file that the collector writes.
+    settings: PathBuf,
+}
+
+impl Workplace {
+    /// Makes the folders in `work`. No copy of a former run stays.
+    pub(super) fn create(work: &Path) -> Result<Workplace> {
+        let context = || format!("cannot make the work folder {}", work.display());
+        std::fs::create_dir_all(work).with_context(context)?;
+        let work = std::fs::canonicalize(work).with_context(context)?;
+        let place = Workplace {
+            old: work.join("old"),
+            new: work.join("new"),
+            target: work.join("target"),
+            temporary: work.join("tmp"),
+            output: work.join("out"),
+            settings: work.join("settings"),
+        };
+        place.clear();
+        [&place.target, &place.temporary, &place.output, &place.settings]
+            .into_iter()
+            .try_for_each(std::fs::create_dir_all)
+            .with_context(context)?;
+        std::fs::write(place.profile(), PROFILE).with_context(context)?;
+        Ok(place)
+    }
+
+    /// The file with the text [`PROFILE`].
+    fn profile(&self) -> PathBuf {
+        self.settings.join("cargo.toml")
+    }
+
+    /// Copies a tree to the folder `to`. Cargo must find a lock file: it makes a full one from
+    /// an empty one, in the temporary folder.
+    pub(super) fn copy(tree: &Tree, to: &Path, code: bool) -> Result<()> {
+        const LOCK: &str = "Cargo.lock";
+        tree.copy(to, code)?;
+        if tree.has("Cargo.toml") && !tree.has(LOCK) {
+            std::fs::write(to.join(LOCK), "").with_context(|| format!("cannot write the lock file in {}", to.display()))?;
+        }
+        Ok(())
+    }
+
+    fn clear(&self) {
+        for folder in [&self.old, &self.new, &self.temporary, &self.output] {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+}
+
+impl Drop for Workplace {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+/// How rust-analyzer runs on one pair of trees.
+#[derive(Debug)]
+pub(super) struct Launch<'a> {
+    pub(super) program: &'a Program,
+    pub(super) place: Workplace,
+    /// Why no code of the project runs, or `None` when the sandbox is full and the caller lets
+    /// the code run.
+    pub(super) no_code: Option<String>,
+}
+
+impl Launch<'_> {
+    /// Why rust-analyzer must run no code of the project.
+    pub(super) fn no_code(project_code: bool) -> Option<String> {
+        if project_code {
+            sandbox::missing().map(|missing| missing.state())
+        } else {
+            Some("this command runs no code of the project".to_string())
+        }
+    }
+
+    /// The text for the reviewer about the facts that are missing. `problem` is the problem of
+    /// the load of the project.
+    pub(super) fn limit(&self, problem: Option<String>) -> Option<String> {
+        let code = self.no_code.as_ref().map(|cause| {
+            format!("rust-analyzer ran no build script and no procedural macro: {cause}. Names and types from generated code can be missing.")
+        });
+        let load = problem.map(|problem| {
+            let first = problem.lines().find(|line| !line.trim().is_empty()).unwrap_or_default();
+            format!("rust-analyzer did not load the full project: {}", first.trim())
+        });
+        let texts: Vec<String> = code.into_iter().chain(load).collect();
+        (!texts.is_empty()).then(|| texts.join("\n"))
+    }
+
+    /// The command of rust-analyzer in the sandbox. It reads the copies of the trees, the tool
+    /// chain, and the sources of the libraries. It writes only the target folder, the temporary
+    /// folder, and the output folder.
+    pub(super) fn command(&self) -> Result<OpenCommand> {
+        let place = &self.place;
+        let mut read = read_list(&place.new, &self.program.toolchain);
+        read.extend([&self.program.path, &place.old, &place.settings].map(PathBuf::clone));
+        let sandbox = Sandbox {
+            folders: vec![place.target.clone(), place.temporary.clone(), place.output.clone()],
+            files: Vec::new(),
+            read,
+        };
+        let mut command = sandbox
+            .open(&self.program.path)
+            .map_err(|cause| anyhow!("cannot start the sandbox for {NAME}: {cause}"))?;
+        self.environment(&mut command);
+        command.current_dir(&place.new);
+        Ok(command)
+    }
+
+    /// The environment of a check build, with the programs of the tool chain by their full paths.
+    ///
+    /// rust-analyzer starts the `cargo` of its cargo home first, and that is a proxy of rustup. So
+    /// its own cargo home is an empty folder, and [`Launch::settings`] gives the cargo home of the
+    /// user to cargo. An empty wrapper is no wrapper: no program that a configuration names runs
+    /// in place of the compiler.
+    fn environment(&self, command: &mut Command) {
+        let toolchain = &self.program.toolchain;
+        build_environment(command, toolchain, Some(&self.place.temporary));
+        command
+            .env("CARGO_HOME", &self.place.temporary)
+            .env("CARGO", toolchain.join("bin/cargo"))
+            .env("RUSTC", toolchain.join("bin/rustc"))
+            .env("RUSTUP_TOOLCHAIN", toolchain)
+            .env("RUSTC_WRAPPER", "")
+            .env("RUSTC_WORKSPACE_WRAPPER", "")
+            .env("CARGO_NET_OFFLINE", "true");
+    }
+
+    /// The settings of rust-analyzer.
+    ///
+    /// The index program always runs the command of the build scripts, and it has no setting that
+    /// stops it. So with no code of the project, that command is a command of the compiler that
+    /// builds nothing. With no build, rust-analyzer finds no macro library to load.
+    pub(super) fn settings(&self) -> Value {
+        let code = self.no_code.is_none();
+        let toolchain = &self.program.toolchain;
+        let nothing = json!([toolchain.join("bin/rustc"), "--version"]);
+        json!({
+            "cargo": {
+                "sysroot": toolchain,
+                "targetDir": self.place.target,
+                "configPath": self.place.profile(),
+                "extraEnv": cargo_home().map(|home| json!({ "CARGO_HOME": home })),
+                "buildScripts": { "enable": code, "overrideCommand": (!code).then_some(nothing) },
+            },
+            "procMacro": { "enable": code },
+            "checkOnSave": false,
+            "cachePriming": { "enable": false },
+            "files": { "watcher": "server" },
+            "numThreads": cores(),
+            "lru": { "capacity": KEPT_TREES },
+            "hover": { "memoryLayout": { "enable": false }, "dropGlue": { "enable": false } },
+        })
+    }
+
+    /// The file for the errors of one process, by its name.
+    pub(super) fn log(&self, name: &str) -> Log {
+        Log(self.place.settings.join(name).with_extension("log"))
+    }
+
+    /// Writes the settings to a file for the index program.
+    pub(super) fn settings_file(&self) -> Result<PathBuf> {
+        let file = self.place.settings.join("index.json");
+        std::fs::write(&file, self.settings().to_string()).with_context(|| format!("cannot write {}", file.display()))?;
+        Ok(file)
+    }
+}
+
+/// The error texts of a process.
+#[derive(Clone, Debug)]
+pub(super) struct Log(PathBuf);
+
+impl Log {
+    /// The count of the last lines that an error shows.
+    const SHOWN: usize = 8;
+
+    pub(super) fn create(&self) -> Result<std::fs::File> {
+        std::fs::File::create(&self.0).with_context(|| format!("cannot write {}", self.0.display()))
+    }
+
+    /// The last lines, for an error.
+    pub(super) fn end(&self) -> String {
+        let text = std::fs::read(&self.0).unwrap_or_default();
+        let text = String::from_utf8_lossy(&text);
+        let mut lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).rev().take(Log::SHOWN).collect();
+        lines.reverse();
+        lines.join("\n")
+    }
+}
