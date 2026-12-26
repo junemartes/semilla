@@ -1,5 +1,6 @@
 //! The text of a file with the place of each byte, and the helpers for the nodes of its tree.
 
+use std::borrow::Cow;
 use std::iter;
 
 use semilla_syntax::rs::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
@@ -29,8 +30,39 @@ impl From<TextRange> for Part {
     }
 }
 
+/// The text of a file with only `\n` at the end of a line. The file can have `\r\n`.
+pub(super) struct LineText<'a> {
+    text: Cow<'a, str>,
+    /// The end of each line that has a `\r` in the file, and the count of the `\r` up to it.
+    returns: Vec<(TextSize, u32)>,
+}
+
+impl<'a> LineText<'a> {
+    pub(super) fn new(file: &'a str) -> LineText<'a> {
+        let lines = file.split_inclusive("\r\n").filter_map(|line| line.strip_suffix("\r\n"));
+        let ends = lines.scan(TextSize::new(0), |next, line| {
+            let end = *next + TextSize::of(line);
+            *next = end + TextSize::of('\n');
+            Some(end)
+        });
+        let returns: Vec<(TextSize, u32)> = ends.zip(1..).collect();
+        let text = if returns.is_empty() {
+            Cow::Borrowed(file)
+        } else {
+            Cow::Owned(file.replace("\r\n", "\n"))
+        };
+        LineText { text, returns }
+    }
+
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 pub(super) struct Source<'a> {
     text: &'a str,
+    /// See [`LineText::returns`].
+    returns: &'a [(TextSize, u32)],
     /// The first byte of each line.
     starts: Vec<TextSize>,
     /// The spot of each byte, and of the end of the text.
@@ -38,7 +70,8 @@ pub(super) struct Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    pub(super) fn new(text: &'a str) -> Source<'a> {
+    pub(super) fn new(file: &'a LineText<'a>) -> Source<'a> {
+        let text = file.text();
         let starts = text.match_indices('\n').map(|(at, line)| TextSize::of(&text[..at + line.len()]));
         // The parser accepts a text of 4 GiB at most, so a count of its characters fits a `u32`.
         let spots = text.chars().chain(iter::once('\n')).scan(Spot { line: 1, at: 0 }, |next, ch| {
@@ -52,6 +85,7 @@ impl<'a> Source<'a> {
         });
         Source {
             text,
+            returns: &file.returns,
             starts: iter::once(TextSize::new(0)).chain(starts).collect(),
             spots: spots.flatten().collect(),
         }
@@ -69,6 +103,22 @@ impl<'a> Source<'a> {
     pub(super) fn span(&self, part: impl Into<Part>) -> Span {
         let part = part.into();
         Span(self.spot(part.start), self.spot(part.end))
+    }
+
+    /// The bytes of a range in the file.
+    pub(super) fn bytes(&self, range: TextRange) -> (u32, u32) {
+        let place = |at: TextSize| {
+            let row = self.returns.partition_point(|(end, _)| *end < at);
+            let returns = row.checked_sub(1).map_or(0, |row| self.returns[row].1);
+            // A place in the file, and the parser accepts a file of 4 GiB at most.
+            u32::from(at) + returns
+        };
+        (place(range.start()), place(range.end()))
+    }
+
+    /// The count of the characters of a range that are not white space.
+    pub(super) fn solid(&self, range: TextRange) -> u32 {
+        self.text(range).chars().map(|ch| u32::from(!ch.is_whitespace())).sum()
     }
 
     /// The line and the byte column of a place.

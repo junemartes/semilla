@@ -79,7 +79,7 @@ impl Boxes<'_> {
         self.marks.set([name.syntax().text_range()], &Mark::CallName);
         let facts = self.code.facts;
         let chooses = arguments.args().next().is_none() && facts.has_result_of_choice(self.code.place(name.syntax()));
-        let made = chooses.then(|| facts.type_name(call.syntax().text_range())).flatten();
+        let made = chooses.then(|| facts.type_name(self.code.bytes(call.syntax()))).flatten();
         if let Some(made) = made {
             self.marks.set(types.iter().flat_map(NodeExt::tokens), &Mark::Quiet);
             self.marks.set(arguments.l_paren_token(), &Mark::Makes(made));

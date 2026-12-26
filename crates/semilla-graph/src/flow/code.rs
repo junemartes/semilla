@@ -5,9 +5,8 @@ use std::collections::HashSet;
 use semilla_syntax::rs::ast::HasArgList as _;
 use semilla_syntax::rs::{AstNode as _, Edition, SyntaxKind, SyntaxNode, ast};
 
-use super::FlowInput;
 use super::facts::FlowFacts;
-use super::source::{NodeExt as _, Source};
+use super::source::{LineText, NodeExt as _, Source};
 
 pub(super) struct Code<'a> {
     pub(super) source: Source<'a>,
@@ -18,28 +17,31 @@ pub(super) struct Code<'a> {
 }
 
 impl<'a> Code<'a> {
-    pub(super) fn new(input: &'a FlowInput<'a>) -> Code<'a> {
-        let source = Source::new(input.text);
-        let root = ast::SourceFile::parse(input.text, Edition::Edition2021).syntax_node();
+    pub(super) fn new(text: &'a LineText<'a>, facts: &'a FlowFacts<'a>) -> Code<'a> {
+        let source = Source::new(text);
+        let root = ast::SourceFile::parse(text.text(), Edition::Edition2021).syntax_node();
         let quiet = root
             .descendants()
             .filter_map(ast::MethodCallExpr::cast)
-            .filter(|call| Self::keeps_value(call, &source, &input.facts))
+            .filter(|call| Self::keeps_value(call, &source, facts))
             .map(|call| call.syntax().clone())
             .collect();
-        Code {
-            source,
-            root,
-            facts: &input.facts,
-            quiet,
-        }
+        Code { source, root, facts, quiet }
     }
 
     fn keeps_value(call: &ast::MethodCallExpr, source: &Source, facts: &FlowFacts) -> bool {
         let node = call.syntax();
         let plain = call.arg_list().is_none_or(|list| list.args().next().is_none()) && !node.has(SyntaxKind::COMMENT);
         let parts = node.first_child().zip(call.name_ref()).filter(|_| plain);
-        parts.is_some_and(|(value, name)| facts.keeps_value(source.text(name.syntax().text_range()), value.text_range(), node.text_range()))
+        parts.is_some_and(|(value, name)| {
+            let name = name.syntax().text_range();
+            facts.keeps_value(
+                source.text(name),
+                source.column(name.start()),
+                source.bytes(value.text_range()),
+                source.bytes(node.text_range()),
+            )
+        })
     }
 
     pub(super) fn is_quiet(&self, call: &SyntaxNode) -> bool {
@@ -49,6 +51,11 @@ impl<'a> Code<'a> {
     /// The line and the byte column of a node.
     pub(super) fn place(&self, node: &SyntaxNode) -> (u32, u32) {
         self.source.column(node.text_range().start())
+    }
+
+    /// The bytes of a node in the file.
+    pub(super) fn bytes(&self, node: &SyntaxNode) -> (u32, u32) {
+        self.source.bytes(node.text_range())
     }
 
     /// The closure of `let name = |args| body`.
@@ -62,15 +69,34 @@ impl<'a> Code<'a> {
 
     /// The `if` and each `else if` after it.
     pub(super) fn branches(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> + use<> {
-        std::iter::successors(Some(node.clone()), |branch| {
-            let last = branch.kid(SyntaxKind::IF_EXPR)?;
-            branch.has(SyntaxKind::ELSE_KW).then_some(last)
+        std::iter::successors(Some(node.clone()), |branch| match Self::other(branch)? {
+            ast::ElseBranch::IfExpr(other) => Some(other.syntax().clone()),
+            ast::ElseBranch::Block(_) => None,
         })
     }
 
-    /// The blocks of one `if`, in the order of the text.
-    pub(super) fn blocks(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> + use<> {
-        node.children().filter(|kid| kid.kind() == SyntaxKind::BLOCK_EXPR)
+    fn other(branch: &SyntaxNode) -> Option<ast::ElseBranch> {
+        ast::IfExpr::cast(branch.clone())?.else_branch()
+    }
+
+    /// The block after the condition of one `if`. The condition can have a block too.
+    pub(super) fn then(branch: &SyntaxNode) -> Option<SyntaxNode> {
+        let then = ast::IfExpr::cast(branch.clone())?.then_branch()?;
+        Some(then.syntax().clone())
+    }
+
+    /// The block after the last `else` of one `if`.
+    pub(super) fn otherwise(branch: &SyntaxNode) -> Option<SyntaxNode> {
+        match Self::other(branch)? {
+            ast::ElseBranch::Block(other) => Some(other.syntax().clone()),
+            ast::ElseBranch::IfExpr(_) => None,
+        }
+    }
+
+    /// The body of a loop or of a function: the last block. A block before it is a part of the
+    /// head.
+    pub(super) fn body(node: &SyntaxNode) -> Option<SyntaxNode> {
+        node.last_child().filter(|body| body.kind() == SyntaxKind::BLOCK_EXPR)
     }
 
     /// True for a `match` with its cases on their own lines.

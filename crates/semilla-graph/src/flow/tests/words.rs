@@ -39,6 +39,14 @@ fn an_operator_in_the_arguments_of_a_macro_is_a_word() {
 }
 
 #[test]
+fn an_operator_after_each_kind_of_literal_in_a_macro_is_a_word() {
+    assert_eq!(
+        words("fn a() {\n    b!(c\"d\" == e, 'f' == g, 1.5 == h);\n}\n"),
+        ["w == = is", "w == = is", "w == = is"]
+    );
+}
+
+#[test]
 fn a_macro_in_the_arguments_of_a_macro_keeps_its_sign() {
     assert_eq!(words("fn a() {\n    b!(c!(d), e!{f});\n}\n"), NONE);
 }

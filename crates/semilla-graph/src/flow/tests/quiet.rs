@@ -14,11 +14,17 @@ fn a_reference_and_its_opposite_do_not_show() {
 #[test]
 fn a_pointer_in_unsafe_code_shows() {
     assert_eq!(quiet("fn a() {\n    unsafe { b(*c, &d) };\n    &raw const e;\n}\n"), NONE);
+    assert_eq!(quiet("fn a() {\n    unsafe { b!(*c, *(d)) };\n}\n"), NONE);
 }
 
 #[test]
 fn a_reference_in_the_arguments_of_a_macro_does_not_show() {
     assert_eq!(quiet("fn a() {\n    b!(&c, d & e, *f);\n}\n"), ["u &", "u *"]);
+    assert_eq!(
+        quiet("fn a() {\n    b!(&(c), *(d), &[e], &1, &mut f);\n}\n"),
+        ["u &", "u *", "u &", "u &", "u &"]
+    );
+    assert_eq!(quiet("fn a() {\n    b!(*, c);\n    b!(*);\n}\n"), NONE);
     assert_eq!(quiet("macro_rules! a {\n    () => { b!(&c) };\n}\n"), NONE);
 }
 
@@ -45,6 +51,11 @@ fn a_call_with_an_argument_or_a_comment_shows() {
 #[test]
 fn an_attribute_with_no_effect_does_not_show() {
     assert_eq!(quiet("#[inline]\nfn a() {}\n"), ["u #", "u [", "u inline", "u ]"]);
+    assert_eq!(
+        quiet("#[must_use = \"b c\"]\nfn a() {}\n"),
+        ["u #", "u [", "u must_use", "u =", "u \"b c\"", "u ]"]
+    );
+    assert_eq!(quiet("#[b::inline]\nfn a() {}\n"), NONE);
     assert_eq!(quiet("#[cfg(test)]\nfn a() {}\n"), NONE);
 }
 
@@ -79,4 +90,18 @@ fn a_short_else_of_a_let_shows_only_its_code() {
 fn a_field_with_the_value_of_the_same_name_shows_one_time() {
     let fixture = Fixture::new("fn a() {\n    A { b: &b, c: d };\n}\n");
     assert_eq!(fixture.signs("u"), ["u b", "u :", "u &"]);
+}
+
+#[test]
+fn a_short_decision_keeps_the_braces_of_its_condition() {
+    let fixture = Fixture::new("fn a() {\n    let b = if unsafe { c } { 1 } else { 2 };\n}\n");
+    assert_eq!(fixture.signs("uw"), ["w { = then", "u }", "u {", "u }"]);
+    let first = fixture.flow().signs[&2].iter().find(|sign| sign.letter == 'w').map(|sign| sign.at);
+    assert_eq!(first, Some(16));
+}
+
+#[test]
+fn a_short_decision_in_a_condition_shows_its_words() {
+    let fixture = Fixture::new("fn a() {\n    let b = if if c { d } else { e } { 1 } else { 2 };\n}\n");
+    assert_eq!(fixture.signs("w"), ["w { = then", "w { = then"]);
 }

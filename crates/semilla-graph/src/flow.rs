@@ -35,10 +35,13 @@ use controls::Controls;
 pub use facts::{FlowFacts, ProjectFacts};
 use marks::Marks;
 use signs::Signs;
+use source::LineText;
 
 /// The text of one file and what the project knows about it.
 #[derive(Default)]
 pub struct FlowInput<'a> {
+    /// The unchanged text of the file: the facts count its bytes. A line can end with `\r\n`, and
+    /// the flow is the same as with `\n`.
     pub text: &'a str,
     pub facts: FlowFacts<'a>,
 }
@@ -47,7 +50,8 @@ impl FlowInput<'_> {
     /// The boxes and the signs of a file of the new tree.
     #[must_use]
     pub fn flow(&self) -> FileFlow {
-        let code = Code::new(self);
+        let text = LineText::new(self.text);
+        let code = Code::new(&text, &self.facts);
         let controls = Controls::new(&code);
         let mut boxes = Boxes::new(&controls);
         let functions = boxes.functions();
@@ -68,7 +72,8 @@ impl FlowInput<'_> {
     /// show, and they have no box.
     #[must_use]
     pub fn old_flow(&self) -> FileFlow {
-        let code = Code::new(self);
+        let text = LineText::new(self.text);
+        let code = Code::new(&text, &self.facts);
         let mut signs = Signs {
             code: &code,
             marks: Marks::default(),
@@ -111,7 +116,7 @@ pub struct FunctionFlow {
     /// The end of the head: the place after the opening brace.
     pub body: Spot,
     pub boxes: Vec<FlowBox>,
-    /// The line of each `return` that leaves an inner function with no box.
+    /// The line of each `return` that leaves an inner function with no box, from the first line.
     pub inner_returns: Vec<u32>,
 }
 
@@ -150,9 +155,9 @@ pub enum Exit {
     Return,
     Break,
     Continue,
-    /// A macro that stops the thread or the function, such as `panic!`.
+    /// A call that does not return, such as `panic!()` or `exit(1)`.
     Stop,
-    /// A chain at the end of a `return` or a `break`.
+    /// A chain at the end of a `return` or a `break`, or a chain that does not return.
     Leaves,
 }
 
@@ -188,10 +193,14 @@ pub struct Capture {
     pub home: (u32, u32),
 }
 
-/// What the page shows in place of `size` characters after `at`.
+/// What the page shows in place of some characters. The place and the size count the characters
+/// that are not white space.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sign {
+    /// The count of the characters before the sign on its line.
     pub at: u32,
+    /// The count of the characters from the first one to the last one. The last one can be on a
+    /// line below.
     pub size: u32,
     /// The kind of the sign, as the page knows it.
     pub letter: char,

@@ -12,8 +12,9 @@ use super::marks::Marks;
 use super::source::{NodeExt as _, Part, Source};
 use super::{BoxKind, Exit, FlowBox, FunctionFlow, Lane, Span};
 
-/// The macros that stop the thread or the function. The facts have no type for a call of a macro.
-const STOPS: [&str; 5] = ["panic", "unreachable", "todo", "unimplemented", "bail"];
+/// The macros of the standard prelude with the result type `!`. They are only for a call whose
+/// type is not known: a call in a library, or in a project with no facts.
+const STOPS: [&str; 4] = ["panic", "unreachable", "todo", "unimplemented"];
 
 /// How a call of a chain uses its closure.
 #[derive(Clone, Copy)]
@@ -145,7 +146,7 @@ impl<'a> Boxes<'a> {
     }
 
     /// Marks each `return` of the function. The result is the line of each `return` that leaves
-    /// a closure or an inner function with no box, from the end of the text to its start.
+    /// a closure or an inner function with no box, from the first line.
     fn returns(&mut self, function: &SyntaxNode) -> Vec<u32> {
         let mut open: Vec<(SyntaxNode, bool)> = function.children().map(|kid| (kid, false)).collect();
         let (inner, own): (Vec<_>, Vec<_>) = iter::from_fn(|| {
@@ -159,7 +160,9 @@ impl<'a> Boxes<'a> {
         for (node, _) in &own {
             self.marks.set_return(node);
         }
-        inner.iter().map(|(node, _)| self.code.place(node).0).collect()
+        let mut lines: Vec<u32> = inner.iter().map(|(node, _)| self.code.place(node).0).collect();
+        lines.sort_unstable();
+        lines
     }
 
     /// True when a `return` in the node leaves only the node. `None`: the node does not change it.
@@ -197,7 +200,7 @@ impl<'a> Boxes<'a> {
             self.control(run, &control);
         }
         let rest = Part::new(run.at, range.end());
-        let exit = Self::exit_of(statement);
+        let exit = self.exit_of(statement);
         if run.at <= range.start() || run.source.has_code(rest) {
             run.back_to_brace(range);
             run.plain(range.end());
@@ -220,17 +223,40 @@ impl<'a> Boxes<'a> {
     }
 
     /// How a statement, or the body of a case, leaves its box.
-    pub(super) fn exit_of(statement: &SyntaxNode) -> Exit {
+    pub(super) fn exit_of(&self, statement: &SyntaxNode) -> Exit {
         let value = statement.first_child().filter(|_| statement.kind() == SyntaxKind::EXPR_STMT);
         let value = value.unwrap_or_else(|| statement.clone());
-        let call = ast::MacroCall::cast(value.clone()).or_else(|| ast::MacroExpr::cast(value.clone())?.macro_call());
-        let name = call.and_then(|call| call.path()?.segment()?.name_ref());
         match value.kind() {
             SyntaxKind::RETURN_EXPR => Exit::Return,
             SyntaxKind::BREAK_EXPR => Exit::Break,
             SyntaxKind::CONTINUE_EXPR => Exit::Continue,
-            _ if name.is_some_and(|name| STOPS.iter().any(|stop| name.text() == *stop)) => Exit::Stop,
+            _ if self.never_returns(&value) => Exit::Stop,
             _ => Exit::Next,
         }
+    }
+
+    /// True for a call with the result type `!`. The signature of a function gives the type. A
+    /// macro has no signature, so the facts have the type of each call.
+    fn never_returns(&self, value: &SyntaxNode) -> bool {
+        let facts = self.code.facts;
+        let is_never = |name: ast::NameRef| facts.never_returns(self.code.place(name.syntax()));
+        match ast::Expr::cast(value.clone()) {
+            Some(ast::Expr::MethodCallExpr(call)) => call.name_ref().is_some_and(is_never),
+            Some(ast::Expr::CallExpr(call)) => match call.expr() {
+                Some(ast::Expr::PathExpr(function)) => Self::name(function.path()).is_some_and(is_never),
+                _ => false,
+            },
+            Some(ast::Expr::MacroExpr(call)) => {
+                let stops = |name: ast::NameRef| STOPS.iter().any(|stop| name.text() == *stop);
+                let is_known = facts.is_never(self.code.bytes(value));
+                is_known.unwrap_or_else(|| Self::name(call.macro_call().and_then(|call| call.path())).is_some_and(stops))
+            }
+            _ => false,
+        }
+    }
+
+    /// The last name of a path.
+    fn name(path: Option<ast::Path>) -> Option<ast::NameRef> {
+        path?.segment()?.name_ref()
     }
 }

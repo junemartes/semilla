@@ -11,7 +11,11 @@ use regex::Regex;
 
 use crate::facts::ValueType;
 
-/// The words of the language for who owns a value.
+/// The part of a type that rust-analyzer does not know.
+pub(super) const UNKNOWN: &str = "{unknown}";
+
+/// The words of the standard library for who owns a value. The types must agree too, but they are
+/// not sufficient: `trim` and `take` give the type that they get, and they change the value.
 const OWNERSHIP: [&str; 9] = ["clone", "cloned", "copied", "owned", "ref", "deref", "borrow", "into", "mut"];
 
 /// The count of the changes from one form to the next form. The forms of a project can make a
@@ -101,6 +105,14 @@ impl<'a> TypeText<'a> {
     }
 }
 
+/// The method of a call with no argument.
+#[derive(Clone, Copy)]
+pub(super) struct Callee<'a> {
+    pub(super) name: &'a str,
+    /// The index proves that the method only puts the items of an iterator into a value.
+    pub(super) collects: bool,
+}
+
 /// The types that are different forms of the same data. Make it one time for a project.
 #[derive(Default)]
 pub(super) struct TypeTable {
@@ -186,10 +198,11 @@ impl TypeTable {
         ))
     }
 
-    /// True when the call `name()` gives the same value: the type before the call and after it.
-    pub(super) fn same(&self, name: &str, before: &ValueType, after: &ValueType) -> bool {
+    /// True when the call gives the same value: the type before the call and after it.
+    pub(super) fn same(&self, callee: Callee, before: &ValueType, after: &ValueType) -> bool {
+        let Callee { name, collects } = callee;
         let texts = [before, after].map(|value| [Some(&value.text), value.coerced.as_ref(), value.item.as_ref()]);
-        if texts.iter().flatten().flatten().any(|text| text.contains("{unknown}")) {
+        if texts.iter().flatten().flatten().any(|text| text.contains(UNKNOWN)) {
             return false;
         }
         let item = |value: &ValueType| value.item.as_deref().map(|item| self.data(item)).filter(|item| !item.is_empty());
@@ -199,8 +212,9 @@ impl TypeTable {
             (None, Some(item)) if name.split('_').any(|word| word == "iter" || OWNERSHIP.contains(&word)) => {
                 Self::items(&from).is_some_and(|items| items == item)
             }
-            // `.collect()` into a list: the same items.
-            (Some(item), None) => to == format!("[{item}]"),
+            // `.collect()` into a list: the same items. The types do not show a different order,
+            // so a method such as `into_sorted_vec` needs a proof from the index.
+            (Some(item), None) => collects && to == format!("[{item}]"),
             // An adapter such as `rev` keeps the type of the items, but not their order.
             (Some(one), Some(two)) => one == two && OWNERSHIP.contains(&Self::subject(name).as_str()),
             (None, _) => from == to && Self::converts(&Self::subject(name), &after.text),

@@ -11,7 +11,8 @@ use super::marks::{Mark, Marks};
 use super::source::NodeExt as _;
 use super::tokens::{Token, Tokens};
 
-/// The types of the language: a name with a small first letter that is not a module.
+/// The types of the language: a name with a small first letter that is not a module. The index has
+/// no name for them, and also no name for a module of a crate that it does not know.
 const PRIMITIVES: [&str; 17] = [
     "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64",
 ];

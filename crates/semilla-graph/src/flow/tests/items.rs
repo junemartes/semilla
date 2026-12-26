@@ -3,6 +3,15 @@
 use super::{Fixture, NONE};
 use crate::flow::Sign;
 
+/// The place and the size of each sign with one of the letters.
+fn places(text: &'static str, letters: &str) -> Vec<(u32, u32)> {
+    let signs = Fixture::new(text).flow().signs.into_values().flatten();
+    signs
+        .filter(|sign| letters.contains(sign.letter))
+        .map(|sign| (sign.at, sign.size))
+        .collect()
+}
+
 #[test]
 fn a_place_counts_the_characters_that_are_not_white_space() {
     let flow = Fixture::new("fn a() {\n    é( 1 );  let  b = 2;\n}\n").flow();
@@ -13,6 +22,24 @@ fn a_place_counts_the_characters_that_are_not_white_space() {
         word: None,
     };
     assert_eq!(flow.signs[&2], [sign(5, 3, 'l'), sign(9, 1, '=')]);
+}
+
+#[test]
+fn a_place_and_a_size_count_characters_and_not_bytes() {
+    // `é` has two bytes. The emoji has four bytes, and it is two units of a string of a browser.
+    assert_eq!(places("fn a() {\n\tb(\"é\");\tlet é = 1;\n}\n", "l="), [(7, 3), (11, 1)]);
+    assert_eq!(places("fn a() {\n\tb(\"😀\"); let c = 1;\n}\n", "l="), [(7, 3), (11, 1)]);
+    assert_eq!(places("fn é() {}\n", "n"), [(0, 2), (2, 1)]);
+}
+
+#[test]
+fn a_size_does_not_count_white_space() {
+    assert_eq!(places("struct A<B: C + D>(B);\n", "n"), [(0, 6), (6, 1), (7, 7)]);
+}
+
+#[test]
+fn a_size_counts_the_characters_of_all_lines_of_a_sign() {
+    assert_eq!(places("trait A {\n    fn b() {\n        c();\n    }\n}\n", "B"), [(5, 6)]);
 }
 
 #[test]

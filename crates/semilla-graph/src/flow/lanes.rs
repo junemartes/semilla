@@ -79,18 +79,18 @@ impl Boxes<'_> {
         let mut lanes = vec![Lane::new("yes", Vec::new(), boxes)];
         let branches: Vec<SyntaxNode> = Code::branches(node).collect();
         lanes.extend(branches.windows(2).filter_map(|pair| {
-            let [_, brace] = Code::blocks(&pair[0]).next()?.braces();
+            let [_, brace] = Code::then(&pair[0])?.braces();
             let (head, boxes) = self.branch(&pair[1], brace.start())?;
             Some(head.into_lane("else if", boxes))
         }));
-        let other = branches.last().and_then(|branch| Code::blocks(branch).nth(1));
+        let other = branches.last().and_then(Code::otherwise);
         lanes.extend(other.map(|block| Lane::new("else", Vec::new(), self.block(&block))));
         Some(head.into_box(BoxKind::If, lanes))
     }
 
     /// The question of one `if`, and the boxes of its first block.
     fn branch(&mut self, node: &SyntaxNode, start: TextSize) -> Option<(Head, Vec<FlowBox>)> {
-        let then = Code::blocks(node).next()?;
+        let then = Code::then(node)?;
         let end = then.inside().start;
         Some((self.head(Part::new(start, end), node.first_child()), self.block(&then)))
     }
@@ -139,7 +139,7 @@ impl Boxes<'_> {
         let head = self.code.source.span(Part::new(part.start, inner.start));
         let last = if boxes.is_empty() { note } else { end };
         let lane = Lane::new("", vec![head], boxes);
-        let ends = lane.ends || !has_box && Self::exit_of(&body) != Exit::Next;
+        let ends = lane.ends || !has_box && self.exit_of(&body) != Exit::Next;
         Some((Lane { ends, ..lane }, last))
     }
 
@@ -172,7 +172,7 @@ impl Boxes<'_> {
     }
 
     fn inner_function_box(&mut self, node: &SyntaxNode, start: TextSize) -> Option<FlowBox> {
-        let body = node.kid(SyntaxKind::BLOCK_EXPR)?;
+        let body = Code::body(node)?;
         self.boxed.insert(node.clone());
         self.marks.set(node.place_of(SyntaxKind::FN_KW), &Mark::InnerFunction);
         let end = body.inside().start;
@@ -188,7 +188,7 @@ impl Boxes<'_> {
     }
 
     fn loop_box(&mut self, node: &SyntaxNode, start: TextSize) -> Option<FlowBox> {
-        let body = node.kid(SyntaxKind::BLOCK_EXPR)?;
+        let body = Code::body(node)?;
         let end = body.inside().start;
         let parts: Vec<SyntaxNode> = node.children().filter(|kid| kid.kind() != SyntaxKind::LABEL).collect();
         // The value before the body: the condition of a `while`, or the iterator of a `for`.

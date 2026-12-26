@@ -92,7 +92,7 @@ impl Code<'_> {
                 before.filter_map(ast::LetStmt::cast).filter_map(|binding| binding.pat()).collect()
             }
             SyntaxKind::MATCH_ARM => scope.children().find_map(ast::Pat::cast).into_iter().collect(),
-            SyntaxKind::FOR_EXPR if inner.kind() == SyntaxKind::BLOCK_EXPR => scope.children().find_map(ast::Pat::cast).into_iter().collect(),
+            SyntaxKind::FOR_EXPR if Code::body(scope).as_ref() == Some(inner) => scope.children().find_map(ast::Pat::cast).into_iter().collect(),
             SyntaxKind::CLOSURE_EXPR | SyntaxKind::FN => {
                 let list = scope.children().find_map(ast::ParamList::cast);
                 list.iter()
@@ -100,7 +100,8 @@ impl Code<'_> {
                     .filter_map(|parameter| parameter.pat())
                     .collect()
             }
-            SyntaxKind::IF_EXPR | SyntaxKind::WHILE_EXPR if scope.kid(SyntaxKind::BLOCK_EXPR).as_ref() == Some(inner) => Self::conditions(scope),
+            SyntaxKind::IF_EXPR if Code::then(scope).as_ref() == Some(inner) => Self::conditions(scope),
+            SyntaxKind::WHILE_EXPR if Code::body(scope).as_ref() == Some(inner) => Self::conditions(scope),
             SyntaxKind::BIN_EXPR if scope.first_child().as_ref() != Some(inner) => Self::conditions(scope),
             _ => Vec::new(),
         };

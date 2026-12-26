@@ -4,9 +4,8 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
-use semilla_syntax::rs::TextRange;
 
-use super::types::TypeTable;
+use super::types::{Callee, TypeTable, UNKNOWN};
 use crate::facts::{Facts, Home, Meaning, Name, Place, Symbol, ValueType};
 
 /// A method that returns a type of its caller's choice: `fn collect<B>(self) -> B`.
@@ -20,8 +19,14 @@ static QUESTION: LazyLock<Regex> =
 /// The count of lines in which the body of a short macro ends.
 const MACRO_LINES: usize = 31;
 
+/// The signature of a function with the result type `!`.
+static NEVER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\) -> !\s*(?:where\b|$)").expect("a correct pattern"));
+
 /// A line and a byte column.
 type At = (u32, u32);
+
+/// The first byte of an expression in its file, and the byte after it.
+type Bytes = (u32, u32);
 
 /// What the flow of each file needs to know about the project. Make it one time, and use it for
 /// each file.
@@ -41,7 +46,7 @@ pub struct FlowFacts<'a> {
 
 struct Values<'a> {
     types: &'a TypeTable,
-    by_range: HashMap<(u32, u32), &'a ValueType>,
+    by_range: HashMap<Bytes, &'a ValueType>,
 }
 
 /// What a name means for the flow.
@@ -50,10 +55,22 @@ struct NameUse {
     kind: NameKind,
     /// A method of an iterator trait: it runs its closure one time for each item.
     each: bool,
-    /// A method that returns a type of its caller's choice.
-    chooses: bool,
+    /// A method that only puts the items of an iterator into a value: `Iterator::collect`.
+    collects: bool,
+    result: ResultKind,
     /// A macro that is a `match` with the results true and false.
     question: bool,
+}
+
+/// The type that a function returns.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum ResultKind {
+    /// A type of the caller's choice, for a method.
+    OfChoice,
+    /// The type `!`: the function does not return.
+    Never,
+    #[default]
+    Other,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -118,7 +135,8 @@ impl NameUse {
         *self = NameUse {
             kind: other.kind,
             each: self.each || other.each,
-            chooses: self.chooses || other.chooses,
+            collects: self.collects || other.collects,
+            result: if other.result == ResultKind::Other { self.result } else { other.result },
             question: self.question || other.question,
         };
     }
@@ -154,7 +172,8 @@ impl<'a> IndexItem<'a> {
                 NameKind::Other
             },
             each: self.runs_for_each_item(),
-            chooses: same.has_result_of_choice(),
+            collects: self.collects(),
+            result: same.result(),
             question: same.is_question(),
         }
     }
@@ -174,27 +193,49 @@ impl<'a> IndexItem<'a> {
         names.iter().filter(here).find_map(|name| Self::of(self.facts, name))
     }
 
+    fn is_word(ch: char) -> bool {
+        ch.is_alphanumeric() || ch == '_'
+    }
+
+    /// The symbol text before the name of a method, without its last sign: `lib/Iterator` for
+    /// `lib/Iterator#map().`, and `lib/impl#[Iter][Iterator` for the own version of a type.
+    fn owner(self) -> Option<&'a str> {
+        let method = self.symbol.id.strip_suffix("().")?;
+        method.trim_end_matches(Self::is_word).strip_suffix(['#', ']'])
+    }
+
+    /// True for a method that the trait `Iterator` of the language defines and whose result has
+    /// the type that its caller chooses. Such a method cannot sort: it gives each item in its
+    /// order. A different trait, and the own version of a type, can do more.
+    fn collects(self) -> bool {
+        let is_core = self.symbol.id.split(' ').nth(2) == Some("core");
+        let is_iterator = self.owner().is_some_and(|owner| owner.ends_with("/Iterator"));
+        is_core && is_iterator && self.result() == ResultKind::OfChoice
+    }
+
     /// True for a method of an iterator trait, or for the own version of a type:
     /// `Iterator#map().` and `impl#[Iter][Iterator]any().`.
     fn runs_for_each_item(self) -> bool {
-        let word = |ch: char| ch.is_alphanumeric() || ch == '_';
-        let method = self.symbol.id.strip_suffix("().").map(|id| (id, id.trim_end_matches(word)));
-        let owner = method
-            .filter(|(id, owner)| id.len() > owner.len())
-            .and_then(|(_, owner)| owner.strip_suffix(['#', ']']));
-        owner.is_some_and(|owner| {
-            let start = owner.trim_end_matches(word);
+        self.owner().is_some_and(|owner| {
+            let start = owner.trim_end_matches(Self::is_word);
             let name = &owner[start.len()..];
             start.ends_with(['/', '[']) && name.ends_with("Iterator") && !name.starts_with("Into") && !name.starts_with("From")
         })
     }
 
-    fn has_result_of_choice(self) -> bool {
+    fn result(self) -> ResultKind {
         let signature = self.symbol.signature.split_whitespace().collect::<Vec<_>>().join(" ");
-        OWN_RESULT.captures(&signature).is_some_and(|found| {
+        let is_parameter = |found: &regex::Captures| {
             let mut parameters = found[1].split(|ch: char| !(ch.is_alphanumeric() || ch == '_'));
             parameters.any(|parameter| parameter == &found[2])
-        })
+        };
+        if NEVER.is_match(&signature) {
+            ResultKind::Never
+        } else if OWN_RESULT.captures(&signature).is_some_and(|found| is_parameter(&found)) {
+            ResultKind::OfChoice
+        } else {
+            ResultKind::Other
+        }
     }
 
     /// True for a library macro such as `matches!`: its text is only a `match` with the results
@@ -206,7 +247,7 @@ impl<'a> IndexItem<'a> {
             Some((&self.facts.library.files.get(&place.path)?.text, before))
         });
         text.is_some_and(|(text, before)| {
-            let body: Vec<&str> = text.split('\n').skip(before).take(MACRO_LINES).take_while(|line| *line != "}").collect();
+            let body: Vec<&str> = text.lines().skip(before).take(MACRO_LINES).take_while(|line| *line != "}").collect();
             QUESTION.is_match(&body.join("\n"))
         })
     }
@@ -224,33 +265,48 @@ impl FlowFacts<'_> {
     }
 
     pub(super) fn has_result_of_choice(&self, at: At) -> bool {
-        self.names.get(&at).is_some_and(|name| name.chooses)
+        self.names.get(&at).is_some_and(|name| name.result == ResultKind::OfChoice)
+    }
+
+    /// True for a function with the result type `!`.
+    pub(super) fn never_returns(&self, at: At) -> bool {
+        self.names.get(&at).is_some_and(|name| name.result == ResultKind::Never)
     }
 
     pub(super) fn is_question(&self, at: At) -> bool {
         self.names.get(&at).is_some_and(|name| name.question)
     }
 
-    fn value(&self, range: TextRange) -> Option<(&TypeTable, &ValueType)> {
+    fn value(&self, bytes: Bytes) -> Option<(&TypeTable, &ValueType)> {
         let values = self.values.as_ref()?;
-        let value = values.by_range.get(&(range.start().into(), range.end().into()))?;
+        let value = values.by_range.get(&bytes)?;
         Some((values.types, value))
     }
 
     /// The name of the type of an expression.
-    pub(super) fn type_name(&self, range: TextRange) -> Option<String> {
-        self.value(range).and_then(|(_, value)| TypeTable::name(&value.text))
+    pub(super) fn type_name(&self, bytes: Bytes) -> Option<String> {
+        self.value(bytes).and_then(|(_, value)| TypeTable::name(&value.text))
     }
 
     /// True for an expression that is a text.
-    pub(super) fn is_text(&self, range: TextRange) -> bool {
-        self.value(range).is_some_and(|(types, value)| types.data(&value.text) == "str")
+    pub(super) fn is_text(&self, bytes: Bytes) -> bool {
+        self.value(bytes).is_some_and(|(types, value)| types.data(&value.text) == "str")
+    }
+
+    /// True for an expression with the type `!`. It is `None` when its type is not known.
+    pub(super) fn is_never(&self, bytes: Bytes) -> Option<bool> {
+        let known = self.value(bytes).filter(|(_, value)| !value.text.contains(UNKNOWN));
+        known.map(|(_, value)| value.text.trim() == "!")
     }
 
     /// True when a call with no argument gives the value that it has: it borrows, copies, or
-    /// converts the value.
-    pub(super) fn keeps_value(&self, name: &str, before: TextRange, after: TextRange) -> bool {
+    /// converts the value. The name of the call is at the place.
+    pub(super) fn keeps_value(&self, name: &str, at: At, before: Bytes, after: Bytes) -> bool {
+        let callee = Callee {
+            name,
+            collects: self.names.get(&at).is_some_and(|name| name.collects),
+        };
         let values = self.value(before).zip(self.value(after));
-        values.is_some_and(|((types, before), (_, after))| types.same(name, before, after))
+        values.is_some_and(|((types, before), (_, after))| types.same(callee, before, after))
     }
 }

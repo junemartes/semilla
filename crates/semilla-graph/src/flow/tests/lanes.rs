@@ -122,3 +122,44 @@ fn a_case_with_a_control_expression_has_its_box() {
         ]
     );
 }
+
+#[test]
+fn a_block_in_a_condition_is_a_part_of_the_head() {
+    let fixture = Fixture::new(
+        "fn a() {\n    if unsafe { b() } {\n        one();\n    } else if const { c() } {\n        two();\n    } else {\n        three();\n    }\n}\n",
+    );
+    assert_eq!(
+        fixture.boxes(),
+        [
+            "If: if unsafe { b() } {",
+            "  [yes]",
+            "    Run: one();",
+            "  [else if] } else if const { c() } {",
+            "    Run: two();",
+            "  [else]",
+            "    Run: three();"
+        ]
+    );
+}
+
+#[test]
+fn a_block_before_the_body_of_a_loop_is_a_part_of_the_head() {
+    let fixture = Fixture::new("fn a() {\n    while unsafe { b() } {\n        one();\n    }\n    for c in { d() } {\n        two();\n    }\n}\n");
+    assert_eq!(
+        fixture.boxes(),
+        [
+            "Loop: while unsafe { b() } {",
+            "  []",
+            "    Run: one();",
+            "Loop: for c in { d() } {",
+            "  []",
+            "    Run: two();"
+        ]
+    );
+}
+
+#[test]
+fn an_if_in_a_condition_is_not_a_branch() {
+    let fixture = Fixture::new("fn a() {\n    if if b { c } else { d } {\n        one();\n    }\n}\n");
+    assert_eq!(fixture.boxes(), ["If: if if b { c } else { d } {", "  [yes]", "    Run: one();"]);
+}

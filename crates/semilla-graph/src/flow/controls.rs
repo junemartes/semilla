@@ -218,7 +218,7 @@ impl<'a> Controls<'a> {
             SyntaxKind::MATCH_EXPR => self.code.has_open_cases(node),
             SyntaxKind::LET_STMT => Code::named_closure(node).is_some() || node.has(SyntaxKind::LET_ELSE),
             SyntaxKind::IF_EXPR => Code::branches(node)
-                .flat_map(|branch| Code::blocks(&branch))
+                .flat_map(|branch| Code::then(&branch).into_iter().chain(Code::otherwise(&branch)))
                 .all(|block| self.code.is_open(&block)),
             SyntaxKind::CLOSURE_EXPR => {
                 let body = ast::ClosureExpr::cast(node.clone()).and_then(|closure| closure.body());
@@ -228,7 +228,7 @@ impl<'a> Controls<'a> {
                 })
             }
             SyntaxKind::FOR_EXPR | SyntaxKind::WHILE_EXPR | SyntaxKind::LOOP_EXPR | SyntaxKind::FN => {
-                node.kid(SyntaxKind::BLOCK_EXPR).is_some_and(|block| self.code.is_open(&block))
+                Code::body(node).is_some_and(|body| self.code.is_open(&body))
             }
             _ => false,
         }

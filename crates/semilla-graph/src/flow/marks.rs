@@ -155,7 +155,7 @@ impl Marks {
             let (letter, word) = mark.sign();
             signs.entry(spot.line).or_default().push(Sign {
                 at: spot.at,
-                size: (*end - *start).into(),
+                size: source.solid(TextRange::new(*start, *end)),
                 letter,
                 word: word.map(str::to_string),
             });

@@ -78,3 +78,53 @@ fn an_old_file_has_the_types_of_the_old_tree() {
     };
     assert_eq!(fixture.draw_signs(&input.old_flow(), "u"), ["u .", "u clone", "u (", "u )"]);
 }
+
+/// The quiet signs of a call from an iterator to a list of the same items.
+fn quiet_list(id: &str, signature: &str) -> Vec<String> {
+    let symbol = Symbol {
+        id: id.to_string(),
+        signature: signature.to_string(),
+        ..Symbol::default()
+    };
+    let fixture = Fixture::new("fn a() {\n    names.made();\n}\n").item("made", symbol);
+    let mut fixture = fixture.value("names.made()", "[Name; 2]").value("names", "Iter<Name>");
+    let values = fixture.facts.new_values.get_mut(FILE).expect("the values of the file");
+    values[1].item = Some("Name".to_string());
+    fixture.signs("u")
+}
+
+#[test]
+fn only_a_method_of_the_language_that_gives_the_choice_of_its_caller_is_a_quiet_list() {
+    let choice = "pub fn made<B>(self) -> B\nwhere\n    B: FromIterator<Self::Item>,";
+    let quiet = ["u .", "u made", "u (", "u )"];
+    assert_eq!(quiet_list("rust-analyzer cargo core 1 lib/iter/Iterator#made().", choice), quiet);
+    assert_eq!(
+        quiet_list("rust-analyzer cargo core 1 lib/iter/Iterator#made().", "fn made(self) -> Vec<Name>"),
+        NONE
+    );
+    // A trait of a project can sort the items.
+    assert_eq!(quiet_list("rust-analyzer cargo own 1 lib/Iterator#made().", choice), NONE);
+    assert_eq!(quiet_list("rust-analyzer cargo core 1 lib/iter/SortIterator#made().", choice), NONE);
+    // The own version of a type can sort the items.
+    assert_eq!(
+        quiet_list("rust-analyzer cargo core 1 lib/iter/impl#[Iter][Iterator]made().", choice),
+        NONE
+    );
+    assert_eq!(quiet_list("", choice), NONE);
+}
+
+#[test]
+fn a_list_from_a_method_with_no_name_in_the_index_shows() {
+    let choice = "pub fn made<B>(self) -> B";
+    let mut fixture = Fixture::new("fn a() {\n    names.made();\n}\n")
+        .value("names", "Iter<Name>")
+        .value("names.made()", "[Name; 2]");
+    fixture.facts.new_values.get_mut(FILE).expect("the values of the file")[0].item = Some("Name".to_string());
+    assert_eq!(fixture.signs("u"), NONE);
+    let symbol = Symbol {
+        id: "rust-analyzer cargo core 1 lib/iter/Iterator#made().".to_string(),
+        signature: choice.to_string(),
+        ..Symbol::default()
+    };
+    assert_eq!(fixture.item("made", symbol).signs("u"), ["u .", "u made", "u (", "u )"]);
+}

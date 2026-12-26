@@ -8,6 +8,7 @@ mod exits;
 mod facts;
 mod items;
 mod lanes;
+mod lines;
 mod paths;
 mod quiet;
 mod rows;
@@ -25,7 +26,7 @@ const FILE: &str = "src/lib.rs";
 const LIBRARY: &str = "/core/lib.rs";
 
 /// A drawing with no line.
-const NONE: [&str; 0] = [];
+const NONE: &[String] = &[];
 
 /// A small file and the facts about it.
 struct Fixture {

@@ -1,7 +1,7 @@
 //! Which calls only borrow, copy, or convert a value.
 
 use crate::facts::ValueType;
-use crate::flow::types::TypeTable;
+use crate::flow::types::{Callee, TypeTable};
 
 fn value(text: &str) -> ValueType {
     ValueType {
@@ -18,6 +18,11 @@ fn iterator(item: &str) -> ValueType {
         item: Some(item.to_string()),
         ..value("Iter")
     }
+}
+
+/// A method with no proof that it only collects.
+fn named(name: &str) -> Callee<'_> {
+    Callee { name, collects: false }
 }
 
 /// A project in which the compiler changes each first type to the second type, two times.
@@ -62,47 +67,59 @@ fn types_that_change_to_each_other_have_an_end() {
 #[test]
 fn a_call_with_a_word_for_the_owner_keeps_the_value() {
     let table = table(&[("&String", "&str")]);
-    assert!(table.same("clone", &value("&Name"), &value("Name")));
-    assert!(table.same("as_deref", &value("Option<String>"), &value("Option<&str>")));
-    assert!(!table.same("next", &value("Name"), &value("Name")));
-    assert!(!table.same("into", &value("Name"), &value("Other")));
+    assert!(table.same(named("clone"), &value("&Name"), &value("Name")));
+    assert!(table.same(named("as_deref"), &value("Option<String>"), &value("Option<&str>")));
+    assert!(!table.same(named("next"), &value("Name"), &value("Name")));
+    assert!(!table.same(named("into"), &value("Name"), &value("Other")));
 }
 
 #[test]
 fn a_call_with_the_name_of_its_result_keeps_the_value() {
     let table = table(&[("&String", "&str")]);
-    assert!(table.same("to_string", &value("&str"), &value("String")));
-    assert!(!table.same("to_string", &value("u8"), &value("String")));
-    assert!(!table.same("to_lowercase", &value("&str"), &value("String")));
+    assert!(table.same(named("to_string"), &value("&str"), &value("String")));
+    assert!(!table.same(named("to_string"), &value("u8"), &value("String")));
+    assert!(!table.same(named("to_lowercase"), &value("&str"), &value("String")));
 }
 
 #[test]
 fn a_type_that_is_not_known_shows_its_call() {
     let table = TypeTable::default();
-    assert!(!table.same("clone", &value("Vec<{unknown}>"), &value("Vec<{unknown}>")));
+    assert!(!table.same(named("clone"), &value("Vec<{unknown}>"), &value("Vec<{unknown}>")));
 }
 
 #[test]
 fn an_iterator_of_all_items_of_a_list_keeps_the_value() {
     let table = table(&[("&Vec<u8>", "&[u8]")]);
-    assert!(table.same("iter", &value("Vec<Name>"), &iterator("&Name")));
-    assert!(table.same("into_iter", &value("Map<Key, Name>"), &iterator("(Key, Name)")));
-    assert!(!table.same("iter", &value("Vec<Name>"), &iterator("Other")));
-    assert!(!table.same("drain", &value("Vec<Name>"), &iterator("Name")));
+    assert!(table.same(named("iter"), &value("Vec<Name>"), &iterator("&Name")));
+    assert!(table.same(named("into_iter"), &value("Map<Key, Name>"), &iterator("(Key, Name)")));
+    assert!(!table.same(named("iter"), &value("Vec<Name>"), &iterator("Other")));
+    assert!(!table.same(named("drain"), &value("Vec<Name>"), &iterator("Name")));
 }
 
 #[test]
-fn a_list_of_the_same_items_keeps_the_value() {
+fn a_method_that_only_collects_keeps_the_value_in_a_list_of_the_same_items() {
     let table = table(&[("&Vec<u8>", "&[u8]")]);
-    assert!(table.same("collect", &iterator("&Name"), &value("Vec<Name>")));
-    assert!(!table.same("collect", &iterator("Name"), &value("Set<Name>")));
+    let collect = Callee {
+        name: "collect",
+        collects: true,
+    };
+    assert!(table.same(collect, &iterator("&Name"), &value("Vec<Name>")));
+    assert!(!table.same(collect, &iterator("Name"), &value("Vec<Other>")));
+    assert!(!table.same(collect, &iterator("Name"), &value("Set<Name>")));
+}
+
+#[test]
+fn a_list_of_the_same_items_is_no_proof_of_the_same_order() {
+    let table = table(&[("&Vec<u8>", "&[u8]")]);
+    assert!(!table.same(named("into_sorted_vec"), &iterator("Name"), &value("Vec<Name>")));
+    assert!(!table.same(named("collect"), &iterator("Name"), &value("Vec<Name>")));
 }
 
 #[test]
 fn an_adapter_that_can_change_the_order_shows() {
     let table = TypeTable::default();
-    assert!(table.same("cloned", &iterator("&Name"), &iterator("Name")));
-    assert!(!table.same("rev", &iterator("Name"), &iterator("Name")));
+    assert!(table.same(named("cloned"), &iterator("&Name"), &iterator("Name")));
+    assert!(!table.same(named("rev"), &iterator("Name"), &iterator("Name")));
 }
 
 #[test]
@@ -143,6 +160,6 @@ fn half_of_the_changes_of_a_type_are_not_a_rule() {
 #[test]
 fn a_call_can_have_the_name_of_its_result_in_two_words() {
     let table = table(&[("&PathBuf", "&Path")]);
-    assert!(table.same("into_path_buf", &value("&Path"), &value("PathBuf")));
-    assert!(!table.same("into_other_name", &value("&Path"), &value("PathBuf")));
+    assert!(table.same(named("into_path_buf"), &value("&Path"), &value("PathBuf")));
+    assert!(!table.same(named("into_other_name"), &value("&Path"), &value("PathBuf")));
 }

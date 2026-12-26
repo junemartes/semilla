@@ -25,18 +25,10 @@ impl Token {
     pub(super) fn ends_value(&self) -> bool {
         // An identifier or a keyword.
         self.kind.is_any_identifier()
+            || self.kind.is_literal()
             || matches!(
                 self.kind,
-                SyntaxKind::R_PAREN
-                    | SyntaxKind::R_BRACK
-                    | SyntaxKind::R_CURLY
-                    | SyntaxKind::QUESTION
-                    | SyntaxKind::STRING
-                    | SyntaxKind::CHAR
-                    | SyntaxKind::BYTE
-                    | SyntaxKind::BYTE_STRING
-                    | SyntaxKind::INT_NUMBER
-                    | SyntaxKind::FLOAT_NUMBER
+                SyntaxKind::R_PAREN | SyntaxKind::R_BRACK | SyntaxKind::R_CURLY | SyntaxKind::QUESTION
             )
     }
 }

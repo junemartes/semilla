@@ -63,6 +63,7 @@ fn a_pattern_defines_a_variable_only_for_its_own_code() {
     );
     assert_eq!(homes("fn a() {\n    if let E(b) = d && c!(\"{b}\") {}\n}\n"), [(2, 13)]);
     assert_eq!(homes("fn a() {\n    d(|b| c!(\"{b}\"));\n}\n"), [(2, 7)]);
+    assert_eq!(homes("fn a(b: u8) {\n    for b in { c!(\"{b}\") } {}\n}\n"), [(1, 5)]);
 }
 
 #[test]
