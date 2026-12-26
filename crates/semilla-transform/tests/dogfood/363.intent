@@ -1,0 +1,56 @@
+step "Register the first parent and merged revision of PR 362 so later checks replay its reviewed intent." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "362\t.\t836806605d08f0fd4c9784e68bd2e5a58847d672\tf7cf00fffc3b86decb77104cf6f4c562f394cc5e\t362.intent\topen\n" at end
+    }
+}
+
+step "Add a spike script that builds a review page from two commits and an accepted intent file. It takes the checked diff from the offline report, asks rust-analyzer for names, types and library items, and refuses a work folder that is not empty. rust-analyzer runs the build scripts of the two trees, so the script is only for trusted code." {
+    add file "spikes/graph-view/run.sh"
+    add file "spikes/graph-view/.gitignore"
+    add file "spikes/graph-view/build/review_data.py"
+    add file "spikes/graph-view/build/analyzer.py"
+    add file "spikes/graph-view/build/scip.py"
+    add file "spikes/graph-view/build/typedefs.py"
+    add file "spikes/graph-view/build/externals.py"
+    add file "spikes/graph-view/build/exprs.py"
+}
+
+step "Turn each function into boxes that follow its control flow. The builder reads the syntax tree that Semilla prints, hides calls that keep the same data by their types, and keeps each hidden part with a change visible. It writes the map, the moves and the text of each item as JSON for the page." {
+    add file "spikes/graph-view/build/flow.py"
+    add file "spikes/graph-view/build/sametype.py"
+    add file "spikes/graph-view/build/layout.py"
+    add file "spikes/graph-view/build/relate.py"
+    add file "spikes/graph-view/build/graph_build.py"
+}
+
+step "Show the map and the cards on a phone. A card has a flow view with fewer signs, and a code view and a file view with the exact text. The page colors the code and formats the markdown of comments with no library, and it sends no request outside its own folder." {
+    add file "spikes/graph-view/page/index.html"
+    add file "spikes/graph-view/page/lex.js"
+    add file "spikes/graph-view/page/md.js"
+}
+
+step "Test the page in Chromium: each word of the code shows one time, no change disappears, and names, comments and paths open their details. Compare the colors with the syntax tree and the markdown with markdown-it. The check of the review and its list of groups need the graph of PR 360. CI does not run these tests." {
+    add file "spikes/graph-view/tests/package.json"
+    add file "spikes/graph-view/tests/compare.js"
+    add file "spikes/graph-view/tests/allwords.js"
+    add file "spikes/graph-view/tests/changes.js"
+    add file "spikes/graph-view/tests/check.js"
+    add file "spikes/graph-view/tests/groups.json"
+    add file "spikes/graph-view/tests/hints.js"
+    add file "spikes/graph-view/tests/lextest.js"
+    add file "spikes/graph-view/tests/libs.js"
+    add file "spikes/graph-view/tests/mdref.js"
+    add file "spikes/graph-view/tests/paths.js"
+    add file "spikes/graph-view/tests/size.js"
+}
+
+step "Describe how to build the page, its rules, its test results and its known limits, and list the spike with the other experiments. The product keeps its own graph pages." {
+    add file "spikes/graph-view/README.md"
+    file "docs/README.md" changed {
+        insert "| [Graph view](../spikes/graph-view/README.md) | A review page for a phone with control flow boxes; the product has its own graph pages. |\n" after "| [rust-analyzer front end](../spikes/ra-front/README.md) | A separate crate and pinned experiment, not the product's semantic front end. |\n"
+    }
+}
+
+step "Keep the reviewed intent of this change with the dogfood set." {
+    add file "crates/semilla-transform/tests/dogfood/363.intent"
+}
