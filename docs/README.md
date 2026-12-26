@@ -37,6 +37,7 @@ supersede earlier rules. Use the command and intent guides above for current ins
 | [S2: Charon](../spikes/s2/README.md) | The pinned experiment and its results; Charon is not a product dependency. |
 | [S3: compile cost](../spikes/s3/README.md) | Historical benchmark. Its script uses removed CLI commands. |
 | [rust-analyzer front end](../spikes/ra-front/README.md) | A separate crate and pinned experiment, not the product's semantic front end. |
+| [Graph view](../spikes/graph-view/README.md) | A review page for a phone with control flow boxes; the product has its own graph pages. |
 
 ## Rust API documentation
 

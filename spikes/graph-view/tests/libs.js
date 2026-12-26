@@ -1,0 +1,19 @@
+// Library names: a tap shows the signature, a second tap opens the definition, Back returns, and File shows the line. node libs.js URL [names per page]
+const { chromium, devices } = require('playwright');
+(async () => { const b = await chromium.launch(), N = 4; const parts = await Promise.all([...Array(N).keys()].map(async w => { const p = await (await b.newContext({ ...devices['iPhone 14'], reducedMotion: 'reduce' })).newPage(); p.on('pageerror', e => console.log('ERR', e.message)); await p.goto(process.argv[2]); await p.waitForFunction(() => window.app && app.names().parts.length);
+  return p.evaluate(async ([w, N, count]) => { const out = { names: 0, signature: 0, comment: 0, opened: 0, inItem: 0, back: 0, file: 0, noPlace: 0 }, bad = [], rest = ms => new Promise(r => setTimeout(r, ms)), D = app.D;
+    const settle = async f => { for (let i = 0; i < 200; i++) { if (f()) return true; await rest(10); } return false; };
+    const fns = D.members.map((m, i) => i).filter(i => D.members[i][1] === 'fn' && !far(i)), step = Math.floor(fns.length / count), end = performance.now() + 48000;
+    for (let k = w; k < count && performance.now() < end; k += N) { const m = fns[k * step]; state.code = {}; state.kept = []; state.name = null; await show({ m }); history.replaceState(null, '', '#m' + m);
+      const all = [...layer.querySelectorAll('.card .ln a[e]')].filter(a => a.textContent), a = all[(k * 7) % (all.length || 1)]; if (!a) continue;
+      const key = keyOf(a), word = a.textContent, where = `${D.members[m][2]} (${m}) ${word} ${key}`; out.names++; const n = usesOf(key).indexOf(a); tapName(a);
+      const sig = document.querySelector('#dock .name code')?.textContent || ''; if (sig.includes(word) && sig.length > word.length + 2) out.signature++; else bad.push(['no signature', where, sig.slice(0, 60)]);
+      const home = homeOf(key); if (home === undefined) { out.noPlace++; continue; }
+      await settle(() => content(home)[0]); renderBars(); if (document.querySelector('#dock .name .q')) out.comment++;
+      tapName(a); if (home === m) continue; if (!await settle(() => state.at?.m === home && shown === 'm' + home && layer.querySelector('.card h2'))) { bad.push(['not opened', where]); continue; } out.opened++; await rest(30);
+      if (state.name?.key === key) out.inItem++; else bad.push(['name not selected', where, D.members[home][2], D.files[D.members[home][3]].p + ':' + D.members[home][4]]);
+      const t = performance.now(); state.code[home] = 2; await redraw(); const line = layer.querySelector(`.file [data-l="${D.members[home][4]}"]`), box = layer.querySelector('.body').getBoundingClientRect(), r = line?.getBoundingClientRect(); out.slow = Math.max(out.slow || 0, Math.round(performance.now() - t)); out.rows = Math.max(out.rows || 0, layer.querySelectorAll('.file .ln').length);
+      const own = D.members[home][1] === 'def' ? D.nodes[D.members[home][0]].n : D.members[home][2].split(' ').pop(); if (line?.textContent.includes(own) && r.top >= box.top - 1 && r.bottom <= box.bottom + 30) out.file++; else bad.push(['file line', where, D.members[home][4], line?.textContent.slice(0, 50), r && Math.round(r.top - box.top)]);
+      state.code = {}; history.back(); if (await settle(() => state.at?.m === m && state.name?.key === key && state.name.k === n)) out.back++; else bad.push(['back', where, state.at?.m, state.name?.key]); }
+    return [out, bad]; }, [w, N, Number(process.argv[3] || 240)]); }));
+  const total = {}; for (const [o] of parts) for (const k in o) total[k] = ['slow', 'rows'].includes(k) ? Math.max(total[k] || 0, o[k]) : (total[k] || 0) + o[k]; console.log(JSON.stringify(total)); const bad = parts.flatMap(x => x[1]); console.log(bad.length, 'problems'); bad.slice(0, 14).forEach(x => console.log(x.join(' | '))); await b.close(); })();
